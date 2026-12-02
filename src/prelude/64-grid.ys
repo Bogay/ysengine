@@ -37,6 +37,9 @@ defn grid-map(g f):
 # The cells of g whose value pred is true for, in reading order.
 defn grid-where(g pred): filterv(\(pred(grid-get(g _))) grid-cells(g))
 
+grid-impl-dirs4 =:: [[0, -1], [1, 0], [0, 1], [-1, 0]]
+grid-impl-dirs8 =:: [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]
+
 # The cells next to c that are inside the grid: up, right, down, left, then
 # with diag true the corners (up-right, down-right, down-left, up-left).
 defn grid-neighbors:
@@ -44,9 +47,6 @@ defn grid-neighbors:
   (g c diag):
     steps =: if(diag grid-impl-dirs8 grid-impl-dirs4)
     =>: filterv(\(grid-in?(g _)) map(\(vector((get(c 0) + get(_ 0)) (get(c 1) + get(_ 1)))) steps))
-
-grid-impl-dirs4 =:: [[0, -1], [1, 0], [0, 1], [-1, 0]]
-grid-impl-dirs8 =:: [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]
 
 # The cells connected to start (through neighbours, diagonals too with diag)
 # whose values pred is true for: a flood fill. Nearest first (breadth
