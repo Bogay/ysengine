@@ -19,6 +19,84 @@ fn unicode_classes() {
     assert_eq!(eval("re-seq(/\\p{Lu}/ 'aÄbC')"), serde_json::json!(["Ä", "C"]));
 }
 
+/// Script classes and Go's spellings of `\p`, each expected value checked
+/// on libys.
+#[test]
+fn script_classes_match_libys() {
+    use serde_json::json;
+    let cases = [
+        ("re-seq(/\\p{Greek}+/ 'abc αβγ ΔΕ x')", json!(["αβγ", "ΔΕ"])),
+        ("re-find(/\\p{Han}+/ '漢字かな')", json!("漢字")),
+        ("re-find(/\\p{Common}+/ '123 !')", json!("123 !")),
+        (
+            "re-find(/\\p{Inherited}/ str(char(0x300)))",
+            json!("\u{300}"),
+        ),
+        // Script, not Script_Extensions: U+0345 is Inherited, not Greek.
+        ("re-find(/\\p{Greek}/ str(char(0x345)))", json!(null)),
+        ("re-find(/\\p{^Greek}+/ 'αβabc')", json!("abc")),
+        ("re-find(/\\P{^Greek}/ 'aβ')", json!("β")),
+        ("re-find(/[^\\P{Greek}]/ 'aβ')", json!("β")),
+        ("re-find(/[\\p{Greek}\\d]+/ '1αβ2')", json!("1αβ2")),
+        ("re-find(/\\PL+/ 'ab12c')", json!("12")),
+        ("re-find(/[\\P{L}]+/ 'ab12')", json!("12")),
+        ("re-find(/\\pN/ 'x٣')", json!("٣")),
+        ("re-find(/\\p{Any}/ 'α')", json!("α")),
+        ("re-find(/\\pC/ 'a\tb')", json!("\t")),
+        // Go's C leaves out unassigned code points.
+        (
+            "count(re-seq(/\\p{C}/ str(char(0x378) char(0xE000) char(0xAD))))",
+            json!(2),
+        ),
+        ("count(re-seq(/[\\P{C}]/ str(char(0x378) 'a')))", json!(2)),
+        ("re-find(/(?i)\\p{Greek}/ 'Ω')", json!("Ω")),
+        ("re-find(/(?i)\\P{Greek}/ 'Ω')", json!(null)),
+        ("re-find(/(?i)\\P{Lu}/ 'A')", json!(null)),
+        ("re-find(/(?i)[^\\p{Lu}]/ 'A')", json!(null)),
+        // A string holds no surrogates: Cs matches nothing, and its negation anything.
+        ("re-find(/\\p{Cs}|[\\p{Cs}x]/ 'ax')", json!("x")),
+        ("re-find(/\\P{Cs}/ 'α')", json!("α")),
+        ("re-find(/[^\\p{Cs}]/ 'α')", json!("α")),
+        ("re-find(/[\\P{Cs}]/ 'α')", json!("α")),
+        ("count(re-seq(/\\PC/ str(char(0x378) 'a' char(0xAD))))", json!(2)),
+    ];
+    for (src, want) in cases {
+        assert_eq!(eval(src), want, "{src}");
+    }
+}
+
+/// Names libys refuses are errors on ysc too (Rust's `regex` alone would
+/// take most of them), with a hint for a wrong case.
+#[test]
+fn unknown_unicode_classes_are_errors() {
+    for src in [
+        "\\p{greek}",
+        "\\p{Grek}",
+        "\\p{sc=Greek}",
+        "\\p{Alphabetic}",
+        "\\p{LC}",
+        "\\p{Cn}",
+        "\\p{Unknown}",
+        "\\p{ Greek}",
+        "\\p{Greek",
+        "\\p",
+        "\\pG",
+    ] {
+        let mut i = ysc_host::Instance::new();
+        let e = i
+            .eval(&format!("!ys-0\nre-find(/{src}/ 'a')"))
+            .expect_err(src)
+            .to_string();
+        assert!(e.contains("bad regex"), "{src}: {e}");
+    }
+    let mut i = ysc_host::Instance::new();
+    let e = i
+        .eval("!ys-0\nre-find(/\\p{greek}/ 'a')")
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("did you mean \\p{Greek}"), "{e}");
+}
+
 #[test]
 fn json_by_its_short_name() {
     assert_eq!(eval("json/load('{\"a\":[1,2]}')"), serde_json::json!({"a": [1, 2]}));

@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Regex script classes on ysc:** `\p{Greek}`, `\p{Han}`, `\p{Arabic}` and every other Unicode
+  script now work in YS on ysc, desktop and browser, so no regex works only on libys any more.
+  They mean what they mean on libys (Go): the Script property, `\p{^Greek}` for "not Greek",
+  and Go's `\p{C}`, which leaves out unassigned code points. Scripts new in Unicode 16 (such as
+  `\p{Garay}`) work on ysc only. **Breaking** (ysc only): names in `\p{..}` must be spelled as Go
+  spells them, as on libys; `\p{greek}`, `\p{Letter}` or `\p{Grek}` used to work on ysc and are
+  now an error that names the right spelling (`\p{Greek}`, `\p{L}`).
 - **Native plugins** ([#101](https://github.com/Bogay/ysengine/issues/101)): Rust crates built
   into the engine that give YS functions it calls directly, answering in the same tick, on the
   desktop and in the browser alike. A game names the ones it uses in `requires:`; they run on
