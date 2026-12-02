@@ -1,0 +1,113 @@
+!ys-0
+
+# HEXES: the hex package (packages/hex, docs/packages/hex.md) on a small
+# map. Point at a hex to see the way there and how far it is; click to walk
+# there. The shaded hexes are those within 3 moves. Tab switches between
+# pointy tops (odd-r rows) and flat tops (odd-q columns); the map is the
+# same rows of text read the other way.
+#
+# plugins/hex/ is a copy of packages/hex/ until games can ask for the
+# built-in package with `requires: [hex]`.
+
+W =: 640
+H =: 400
+REACH =: 3
+
+# The map: rows of text, # a wall, . a floor.
+MAP-TEXT =::
+- '.............'
+- '..##.....#...'
+- '...#.....#...'
+- '...#..####...'
+- '.............'
+- '..####...#...'
+- '.....#...#...'
+- '.....#.......'
+- '.............'
+
+MAP =: mapv(\(mapv(str _)) MAP-TEXT)
+COLS =: count(first(MAP))
+ROWS =: count(MAP)
+
+defn config()::
+  title: Hexes
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#151a24'
+
+# Each orientation: how the rows are read and where the map sits.
+defn layout(s):
+  if (s.orient == "pointy"):
+    then: hex-layout("pointy" 20 [122 76])
+    else: hex-layout("flat" 20 [141 50])
+
+defn kind(s): if((s.orient == "pointy") "odd-r" "odd-q")
+
+defn floor?(s h): hex-grid-get(MAP h kind(s)) == "."
+
+defn init(env)::
+  orient: pointy
+  player:: hex-from-offset([1 1] "odd-r")
+  target:: hex-from-offset([10 7] "odd-r")
+  path: []
+  wait: 0
+
+defn update(s in):
+  s =: if(get(in.pressed "tab") switch-orient(s) s)
+  under =: hex-from-pixel(layout(s) vector(in.mouse.x in.mouse.y))
+  moved =: (in.mouse.dx != 0) || (in.mouse.dy != 0)
+  s =: if((moved && hex-grid-in?(MAP under kind(s))) assoc(s "target" under) s)
+  s =: if(in.mouse.pressed walk-to(s s.target) s)
+  =>: step(s)
+
+# The other orientation: the player stays on the same row and column.
+defn switch-orient(s):
+  cell =: hex-to-offset(s.player kind(s))
+  t =: assoc(s "orient" if((s.orient == "pointy") "flat" "pointy") "path" vector())
+  =>: assoc(t "player" hex-from-offset(cell kind(t)) "target" hex-from-offset(cell kind(t)))
+
+defn way(s to):
+  when floor?(s to):
+    hex-path(s.player to \(floor?(s _)))
+
+defn walk-to(s to):
+  p =: way(s to)
+  =>: if(p assoc(s "path" vec(rest(p))) s)
+
+# One hex every 4 ticks along the path.
+defn step(s):
+  cond:
+    empty?(s.path): s
+    (s.wait > 0): assoc(s "wait" dec(s.wait))
+    else: assoc(s "player" first(s.path) "path" vec(rest(s.path)) "wait" 3)
+
+defn tile(s lay reach h):
+  wall =: not(floor?(s h))
+  color =:
+    cond:
+      wall: "#3b4252"
+      contains?(reach h): "#2f6f73"
+      else: "#222a38"
+  =>: hash-map("poly" hex-corners(lay h 0.92) "color" color)
+
+defn view(s):
+  lay =: layout(s)
+  reach =: set(hex-reachable(s.player REACH \(floor?(s _))))
+  ahead =: if(empty?(s.path) way(s s.target) s.path)
+  tiles =: mapv(partial(tile s lay reach) hex-grid-hexes(COLS ROWS kind(s)))
+  dots =: mapv(\(hash-map("circle" conj(hex-to-pixel(lay _) 4) "color" "#ffd38a")) rest(ahead))
+  pc =: hex-to-pixel(lay s.player)
+  far =: hex-distance(s.player s.target)
+  info =:
+    if ahead:
+      then: str(far " away, " (count(ahead) - 1) " moves")
+      else: str(far " away, no way there")
+  =>: concat(
+    tiles
+    dots
+    vector(
+      hash-map("polyline" hex-corners(lay s.target) "closed" true "width" 3 "color" "#ffd38a")
+      hash-map("circle" vector(pc.0 pc.1 11) "color" "#f25f5c")
+      hash-map("text" info "x" 16 "y" 12 "size" 2 "color" "#e5e9f0")
+      hash-map("text" "click to walk, Tab turns the hexes" "x" 16 "y" (H - 24) "size" 2 "color" "#8f9bb3")))
