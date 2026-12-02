@@ -70,6 +70,9 @@ pub struct Walker {
     later: Vec<(Value, Rect, String)>,
     /// The layer being drawn (see [`Out::areas`]).
     layer: usize,
+    /// Where a paragraph put the text cursor; a placed node drawn over it
+    /// hides it.
+    cursor: Option<(u16, u16)>,
 }
 
 impl Walker {
@@ -84,8 +87,14 @@ impl Walker {
             let (v, area, path) = self.later[i].clone();
             self.layer = i + 1;
             self.out.layers.push(area);
+            if self.cursor.is_some_and(|(x, y)| area.contains((x, y).into())) {
+                self.cursor = None;
+            }
             self.node(f, &v, area, &path, 0, true)?;
             i += 1;
+        }
+        if let Some(c) = self.cursor {
+            f.set_cursor_position(c);
         }
         Ok(())
     }
@@ -206,7 +215,7 @@ impl Walker {
                         && x < inner.right() as usize
                         && y < inner.bottom() as usize
                     {
-                        f.set_cursor_position((x as u16, y as u16));
+                        self.cursor = Some((x as u16, y as u16));
                     }
                 }
                 f.render_widget(p, slot);
