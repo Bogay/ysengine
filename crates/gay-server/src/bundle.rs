@@ -45,11 +45,12 @@ pub fn unpack(bundle: &ServerBundle) -> Result<PathBuf, String> {
     }
     let hex: String = h.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect();
     let dir = std::env::temp_dir().join(format!("gay-server-app-{hex}"));
-    if dir.join(".complete").exists() {
+    if dir.join(".complete").exists() && ours(&dir) {
         return Ok(dir);
     }
     let tmp = std::env::temp_dir().join(format!("gay-server-app-{hex}.{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
+    private_dir(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
     for (name, data) in &bundle.0 {
         let p = tmp.join(name);
         if let Some(parent) = p.parent() {
@@ -59,13 +60,39 @@ pub fn unpack(bundle: &ServerBundle) -> Result<PathBuf, String> {
     }
     std::fs::write(tmp.join(".complete"), b"").map_err(|e| e.to_string())?;
     // Another start may have won the race: then its copy is the same.
-    if std::fs::rename(&tmp, &dir).is_err() {
+    if std::fs::rename(&tmp, &dir).is_ok() || (dir.join(".complete").exists() && ours(&dir)) {
         let _ = std::fs::remove_dir_all(&tmp);
+        return Ok(dir);
     }
-    if !dir.join(".complete").exists() {
-        return Err(format!("couldn't unpack the app into {}", dir.display()));
+    // The shared name is taken by a folder this user didn't make (the temp
+    // directory is shared): run from this start's own copy.
+    eprintln!("[gay-server] {} isn't this user's; running from {}", dir.display(), tmp.display());
+    Ok(tmp)
+}
+
+/// A folder only this user can read or change.
+fn private_dir(p: &Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(p)
+}
+
+/// Whether `dir` is a folder this user made for an app and nobody else can
+/// change: the temp directory is shared, so another user could otherwise
+/// put an app of their own where this binary looks.
+fn ours(dir: &Path) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(dir) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and can't fail.
+        m.is_dir() && m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o077 == 0
     }
-    Ok(dir)
+    #[cfg(not(unix))]
+    {
+        m.is_dir()
+    }
 }
 
 /// The bytes appended for the app in `dir`: what `dev` watches (no test/,

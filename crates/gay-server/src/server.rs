@@ -104,13 +104,18 @@ impl Out {
     }
 
     /// The request failed: a 500, or a streamed body broken off.
-    fn fail(self, dev: bool, id: &str, e: &str) {
+    fn fail(self, dev: bool, id: &str, e: &str, rt: &tokio::runtime::Handle) {
         match self {
             Out::Reply(r) => {
                 let _ = r.send(fail(dev, id, e).into());
             }
             Out::Stream(s) => {
-                let _ = s.try_send(Err(std::io::Error::other(e.to_string())));
+                // Waits behind parts not yet sent: dropping the sender
+                // without the error would end the body as if complete.
+                let e = std::io::Error::other(e.to_string());
+                rt.spawn(async move {
+                    let _ = s.send(Err(e)).await;
+                });
             }
         }
     }
@@ -263,13 +268,13 @@ fn worker(
                     Out::Reply(tx) => {
                         let _ = tx.send(r.into());
                     }
-                    out @ Out::Stream(_) => out.fail(dev, &id, "a reply in the middle of a streamed one"),
+                    out @ Out::Stream(_) => out.fail(dev, &id, "a reply in the middle of a streamed one", &rt),
                 }
                 done(&load);
             }
             Ok(Ok(Step::Stream { reply, k })) => {
                 let Out::Reply(tx) = out else {
-                    out.fail(dev, &id, "a streamed reply in the middle of a streamed one");
+                    out.fail(dev, &id, "a streamed reply in the middle of a streamed one", &rt);
                     done(&load);
                     continue;
                 };
@@ -281,7 +286,7 @@ fn worker(
             }
             Ok(Ok(Step::Chunk { text, k })) => {
                 let Out::Stream(ptx) = out else {
-                    out.fail(dev, &id, "a chunk without a streamed reply");
+                    out.fail(dev, &id, "a chunk without a streamed reply", &rt);
                     done(&load);
                     continue;
                 };
@@ -310,7 +315,7 @@ fn worker(
             Ok(Ok(Step::Ask { effect, all, k })) => {
                 ctx.metrics.asked(&effect, all);
                 if asks >= config.asks {
-                    out.fail(dev, &id, &format!("more than {} asks in one request (app.yaml limits.asks)", config.asks));
+                    out.fail(dev, &id, &format!("more than {} asks in one request (app.yaml limits.asks)", config.asks), &rt);
                     done(&load);
                     continue;
                 }
@@ -323,7 +328,7 @@ fn worker(
             }
             Ok(Err(e)) => {
                 eprintln!("[{}] request {id}: {e}", app.main_name);
-                out.fail(dev, &id, &e);
+                out.fail(dev, &id, &e, &rt);
                 done(&load);
             }
             Err(_) => {
@@ -331,10 +336,10 @@ fn worker(
                 // the requests waiting on it fail and a fresh one loads.
                 eprintln!("[{}] request {id}: the runtime panicked; reloading this isolate", app.main_name);
                 ctx.metrics.isolate_restarted();
-                out.fail(dev, &id, "the runtime panicked");
+                out.fail(dev, &id, "the runtime panicked", &rt);
                 done(&load);
                 for (_, p) in pending.drain() {
-                    p.out.fail(dev, &p.id, "the runtime panicked");
+                    p.out.fail(dev, &p.id, "the runtime panicked", &rt);
                     done(&load);
                 }
                 match catch_unwind(|| Isolate::load(&app)) {

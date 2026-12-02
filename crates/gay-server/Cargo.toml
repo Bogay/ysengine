@@ -37,6 +37,10 @@ getrandom = "0.3"
 # Naming the folder a one-file build unpacks into.
 sha2 = "0.10"
 
+[target.'cfg(unix)'.dependencies]
+# The folder a one-file build unpacks into must be this user's (geteuid).
+libc = "0.2"
+
 [dev-dependencies]
 # tests/server.rs talks to the server over HTTP.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
