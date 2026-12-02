@@ -717,8 +717,9 @@ export class Game {
     if (!this.error) {
       const need = cfg.data?.requires ?? null;
       const why = await this.missingCapabilities(need);
-      const packages = [...new Set((this.sources ?? []).map((f) => f.name.match(/^packages\/([^/]+)\//)?.[1]).filter(Boolean))];
-      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why), JSON.stringify(packages));
+      // The built-in packages loaded and the game's own plugins (one stands
+      // in for the built-in of its name), as on the desktop.
+      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why), JSON.stringify(this.plugins ?? []));
       if (req) this.error = `config(): ${req}`;
     }
     if (!cfg.error) {

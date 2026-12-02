@@ -43,8 +43,9 @@ pub fn check_engine(need_json: &str) -> Result<Option<String>, JsError> {
 
 /// Config `requires:` (as JSON) against this page: nothing when the game
 /// can run, else the error. `missing_json` says why the page lacks each
-/// capability it lacks, `{name: why}`. `packages_json` lists the built-in
-/// packages the page loaded for the game (sources.json's `packages/<name>/`).
+/// capability it lacks, `{name: why}`. `packages_json` lists the plugins
+/// the page loaded for the game: built-in packages (sources.json's
+/// `packages/<name>/`) and its own `plugins/<name>/`.
 #[wasm_bindgen(js_name = checkRequires)]
 pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str) -> Result<Option<String>, JsError> {
     let need = parse("config requires", need_json)?;

@@ -29,7 +29,9 @@ fn native_missing(name: &str) -> Option<String> {
 }
 
 /// Check config `requires:` against this desktop engine. `loaded` are the
-/// built-in packages the game loaded, `builtin` all this engine has.
+/// plugins the game loaded (built-in packages and its own `plugins/<name>/`,
+/// which stands in for the built-in of that name), `builtin` all the
+/// built-in packages this engine has.
 pub fn check_requires(need: Option<&Value>, loaded: &[String], builtin: &[&str]) -> Result<()> {
     check_requires_with(need, native_missing, "engine", loaded, builtin)
 }

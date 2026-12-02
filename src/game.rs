@@ -686,8 +686,10 @@ impl Game {
                 for w in crate::plugin_manifest::config_warnings(&v, &self.plugins) {
                     eprintln!("warning: {w}");
                 }
+                // A game's own plugins/<name>/ stands in for the built-in
+                // package of that name, so requires: may name it too.
                 if self.error.is_none()
-                    && let Err(e) = crate::capabilities::check_requires(v.get("requires"), &self.packages, &builtin_names())
+                    && let Err(e) = crate::capabilities::check_requires(v.get("requires"), &self.plugins, &builtin_names())
                 {
                     self.error = Some(format!("config(): {e}"));
                 }
@@ -2264,7 +2266,6 @@ pub fn plugin_manifests(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
 
 pub use crate::plugin_manifest::Setup as PluginSetup;
 
-/// The built-in packages' names.
 /// Add the code of the built-in packages that `files` (a game's YS files,
 /// by path relative to the game folder) ask for, as packages/<name>/<file>,
 /// for code analysis (the Code tool, `gay-engine lsp`).
@@ -2278,6 +2279,7 @@ pub fn add_builtin_texts(files: &mut Vec<(String, String)>) {
     }
 }
 
+/// The built-in packages' names.
 pub fn builtin_names() -> Vec<&'static str> {
     let mut v: Vec<&str> = PACKAGES.iter().map(|(p, _, _)| *p).collect();
     v.dedup();
@@ -3128,6 +3130,17 @@ bx-walk =: \(_ != "#")
             assert!(game.poll_reload());
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.state()["n"], 1);
+            // A built-in package loads with requires:, and the game's own
+            // plugins/<name>/ stands in for the built-in of that name.
+            std::fs::write(dir.join("main.ys"), src("[hex]")).unwrap();
+            let game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.packages, ["hex"]);
+            std::fs::create_dir_all(dir.join("plugins/hex")).unwrap();
+            std::fs::write(dir.join("plugins/hex/05-hex.ys"), "!ys-0\ndefn my-hex(): 1\n").unwrap();
+            let game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert!(game.packages.is_empty(), "{:?}", game.packages);
             let _ = std::fs::remove_dir_all(&dir);
         });
     }

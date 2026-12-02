@@ -37,9 +37,16 @@ def wanted_packages(texts, own):
             continue
         m = os.path.join(PACKAGES, n, 'plugin.yaml')
         if os.path.isfile(m):
+            # requires: [a, b] or a block list under it (- a, - name: b).
+            block = False
             for line in open(m, encoding='utf-8'):
                 if line.startswith('requires'):
                     todo += [r for r in re.findall(r'[\w.-]+', line.split(':', 1)[1]) if r in builtin]
+                    block = True
+                elif block and line[:1] in ' \t-#\n':
+                    todo += [r for r in re.findall(r'[\w.-]+', line.split('#', 1)[0]) if r in builtin]
+                else:
+                    block = False
         out.append(n)
     return sorted(out)
 
