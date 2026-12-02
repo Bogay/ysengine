@@ -1027,6 +1027,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
 - [geom](docs/prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
 - [curve](docs/prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`); `path-follow` walks a baked curve
+- [move](docs/prelude/move.md): smooth followers and springs (`smooth-damp`, `spring-step`), angles (`angle-diff`, `angle-approach`, `angle-to`) and steering (`steer-seek`, `steer-arrive`, `steer-separate`, `steer-wander`, `v-steer`)
 - [noise](docs/prelude/noise.md): smooth random values for terrain, caves, clouds and wobble (`noise1`, `noise2`, `noise3`, `noise-fbm`, `noise-grid`), the same bits on every machine
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`, `roll-weighted`, `roll-normal`, `roll-dice`, `roll-in-circle`, `roll-in-rect`, shuffle bags (`bag-draw`, `bag-left`) and separate streams (`roll-on`)
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)

@@ -51,6 +51,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `scene-fade-to(s "play" 0.6)` fades out, switches and fades back in (options `"color"`
   and `"how"`: go, push or pop); `scene-fade-pop` pops behind a fade. See [docs/prelude/scene.md](docs/prelude/scene.md#pushing-a-scene-over-another).
 
+- **Smooth motion and steering:** a new `move` prelude module: `smooth-damp` (ease toward a
+  target without overshoot, like Unity's SmoothDamp) and `spring-step` for numbers and
+  points, `v-approach`, `v-limit`, `angle-diff`, `angle-approach` and `angle-to`, and
+  steering behaviours (`steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`,
+  `steer-wander`, `v-steer`). See [docs/prelude/move.md](docs/prelude/move.md).
+
 - **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
   3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
   (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
