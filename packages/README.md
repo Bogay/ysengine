@@ -1,0 +1,19 @@
+# Built-in packages
+
+Each folder here is a plugin that ships with GAY Engine but loads only into a game
+that asks for it in config's `requires:` (`requires: [hex]`). See
+[docs/plugins.md](../docs/plugins.md#built-in-packages).
+
+Layout, as for any plugin:
+
+```
+packages/<name>/
+  plugin.yaml      # name (= folder), version ("1.0"), description, engine if needed
+  NN-<name>.ys     # top-level .ys files load by file name with the game's
+  tests/           # tests and anything else here don't load
+  README.md
+```
+
+build/prelude.rs embeds each package's top-level `.ys` files and `plugin.yaml` into the
+engine; web/sources.py lists them for the browser. Prefix public names with the
+package's name, and add a CHANGELOG entry when a package's names change.

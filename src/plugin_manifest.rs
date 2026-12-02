@@ -221,17 +221,72 @@ pub fn no_code_in_assets(sources: &[String], info: &Value) -> Result<(), String>
 }
 
 /// The plugin folders among a game's files (paths relative to the game
-/// folder: `plugins/<name>/<file>`), sorted, each once.
+/// folder: `plugins/<name>/<file>`, or `packages/<name>/<file>` for a
+/// built-in package), sorted, each once.
 pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = files
         .into_iter()
         .filter_map(|n| {
             let mut parts = n.split('/');
-            (parts.next() == Some("plugins")).then(|| parts.next()).flatten().map(str::to_string)
+            matches!(parts.next(), Some("plugins" | "packages")).then(|| parts.next()).flatten().map(str::to_string)
         })
         .collect();
     out.sort();
     out.dedup();
+    out
+}
+
+/// The names a game's source lists in a `requires:` list written on one
+/// line (`requires: [physics, hex]`, or `"requires" ["hex"]`), which is how
+/// the engine sees which built-in packages to load before running any of
+/// the game's code. Names are as written; the caller keeps the packages.
+pub fn requires_in_source(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut rest = line;
+        while let Some(i) = rest.find("requires") {
+            let after = rest[i + "requires".len()..].trim_start_matches(['"', '\'']).trim_start();
+            let after = after.trim_start_matches(':').trim_start();
+            rest = &rest[i + "requires".len()..];
+            let Some(list) = after.strip_prefix('[') else { continue };
+            let Some(end) = list.find(']') else { continue };
+            for item in list[..end].split([',', ' ', '\t']) {
+                let item = item.trim().trim_matches(['"', '\'']);
+                if !item.is_empty() {
+                    out.push(item.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The built-in packages (`packages`: (name, file, text), as build.rs
+/// embeds them) a game loads: the ones its sources' `requires:` name
+/// ([`requires_in_source`]), and the built-ins those require in their
+/// plugin.yaml, leaving out any the game has its own `plugins/<name>/` of
+/// (`own`). Sorted.
+pub fn wanted_packages<'a>(
+    sources: impl IntoIterator<Item = &'a str>,
+    packages: &[(&str, &str, &str)],
+    own: &[String],
+) -> Vec<String> {
+    let is_builtin = |n: &str| packages.iter().any(|(p, _, _)| *p == n);
+    let mut todo: Vec<String> = sources.into_iter().flat_map(requires_in_source).filter(|n| is_builtin(n)).collect();
+    let mut out: Vec<String> = Vec::new();
+    while let Some(n) = todo.pop() {
+        if out.contains(&n) || own.contains(&n) {
+            continue;
+        }
+        if let Some((_, _, text)) = packages.iter().find(|(p, f, _)| *p == n && *f == FILE)
+            && let Ok(v) = parse(&n, text)
+            && let Ok(reqs) = requires_of(&shown(&n), v.get("requires"))
+        {
+            todo.extend(reqs.into_iter().map(|(r, _)| r).filter(|r| is_builtin(r)));
+        }
+        out.push(n);
+    }
+    out.sort();
     out
 }
 
@@ -305,6 +360,20 @@ mod tests {
         let ms = [("trail".to_string(), yaml("requires: [math, noise]"))];
         let e = check_all(&ms, &have).unwrap_err();
         assert!(e.contains("needs the plugin noise") && e.contains("plugins/noise"), "{e}");
+    }
+
+    #[test]
+    fn requires_lists_are_found_in_source() {
+        assert_eq!(requires_in_source("  requires: [physics, hex]\n"), ["physics", "hex"]);
+        assert_eq!(requires_in_source("=>:: {title: X, requires: [\"hex\" 'grid']}"), ["hex", "grid"]);
+        assert_eq!(requires_in_source("hash-map(\"requires\" [\"hex\"])"), ["hex"]);
+        assert!(requires_in_source("requires:\n  - hex\n").is_empty());
+        assert!(requires_in_source("# requires something").is_empty());
+        let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", ""), ("hex", "plugin.yaml", "requires: [grid]"), ("grid", "a.ys", "")];
+        assert_eq!(wanted_packages(["requires: [hex, physics]"], pk, &[]), ["grid", "hex"]);
+        assert_eq!(wanted_packages(["requires: [hex]"], pk, &["grid".to_string()]), ["hex"]);
+        assert!(wanted_packages(["requires: [physics]"], pk, &[]).is_empty());
+        assert_eq!(names(["packages/hex/a.ys", "plugins/b/x.ys"]), ["b", "hex"]);
     }
 
     #[test]

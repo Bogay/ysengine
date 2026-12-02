@@ -1940,13 +1940,8 @@ fn dump(args: Args) -> Result<()> {
     if let Some(e) = &game.error {
         bail!("{e}");
     }
-    let mut texts = Vec::new();
-    for p in game::sources(&platform::Native, &args.dir) {
-        let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
-        let name = p.strip_prefix(&args.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-        texts.push((name, text));
-    }
-    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str())).map_err(anyhow::Error::msg)?.line;
+    let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
+    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
     let (fonts, _) = fonts::all_metrics(&args.dir.join("assets"));
     println!(

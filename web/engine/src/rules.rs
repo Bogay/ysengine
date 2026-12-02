@@ -43,13 +43,18 @@ pub fn check_engine(need_json: &str) -> Result<Option<String>, JsError> {
 
 /// Config `requires:` (as JSON) against this page: nothing when the game
 /// can run, else the error. `missing_json` says why the page lacks each
-/// capability it lacks, `{name: why}`.
+/// capability it lacks, `{name: why}`. `packages_json` lists the built-in
+/// packages the page loaded for the game (sources.json's `packages/<name>/`).
 #[wasm_bindgen(js_name = checkRequires)]
-pub fn check_requires(need_json: &str, missing_json: &str) -> Result<Option<String>, JsError> {
+pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str) -> Result<Option<String>, JsError> {
     let need = parse("config requires", need_json)?;
     let missing = parse("missing", missing_json)?;
+    let packages: Vec<String> = parse("packages", packages_json)?
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
     let why = |name: &str| missing.get(name).and_then(Value::as_str).map(str::to_string);
-    Ok(capabilities::check_requires_with(Some(&need), why, "browser").err().map(|e| e.to_string()))
+    Ok(capabilities::check_requires_with(Some(&need), why, "browser", &packages, &[]).err().map(|e| e.to_string()))
 }
 
 /// The slot a `save` or `_save` effect (as JSON) writes, `{"key", "slot"}`

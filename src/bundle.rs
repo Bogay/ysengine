@@ -288,14 +288,27 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
     // can't list a folder, so sources.json says which, in load order, and
     // then the plugins' manifests (plugins/<name>/plugin.yaml).
+    // The built-in packages it requires (src/game.rs game_texts) come in
+    // among them as packages/<name>/<file>, their manifests after the
+    // plugins'.
     let mut names = Vec::new();
-    let main = o.game.join("main.ys");
-    let files = crate::game::sources(&crate::platform::Native, &o.game).into_iter().chain(crate::game::plugin_manifests(&crate::platform::Native, &o.game));
-    for p in files.filter(|p| *p != main) {
+    let (texts, packages) = crate::game::game_texts(&crate::platform::Native, &o.game)?;
+    for (name, text) in texts.iter().filter(|(n, _)| n != "main.ys") {
+        sink.file(&format!("game/{name}"), text.as_bytes(), false)?;
+        names.push(name.clone());
+    }
+    for p in crate::game::plugin_manifests(&crate::platform::Native, &o.game) {
         let rel = p.strip_prefix(&o.game).unwrap_or(&p);
         let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
         names.push(name);
+    }
+    for (p, f, t) in crate::game::PACKAGES {
+        if *f == crate::plugin_manifest::FILE && packages.iter().any(|w| w == p) {
+            let name = format!("packages/{p}/{f}");
+            sink.file(&format!("game/{name}"), t.as_bytes(), false)?;
+            names.push(name);
+        }
     }
     sink.file("game/sources.json", serde_json::to_string(&names)?.as_bytes(), false)?;
     if o.game.join("assets").is_dir() {

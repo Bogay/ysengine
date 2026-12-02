@@ -191,6 +191,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # src/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way.
+        # A built-in package's file, as a game's sources.json names it.
+        m = re.fullmatch(r'/(?:games/[\w-]+|editor)/packages/([\w.-]+)/([\w.-]+\.(?:ys|yaml))', self.path.split('?')[0])
+        if m and os.path.isfile(os.path.join('packages', m.group(1), m.group(2))):
+            body = open(os.path.join('packages', m.group(1), m.group(2)), 'rb').read()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         m = re.fullmatch(r'/(games/[\w-]+|editor)/(data|scenes|sources)\.json', self.path.split('?')[0])
         if m and os.path.isdir(m.group(1)):
             try:

@@ -9,11 +9,19 @@ its pictures explain the ideas here.
 
 ## Using it
 
-Copy `packages/hex/` into your game's `plugins/` folder (as
-[`games/hexes`](../../games/hexes/) does): it loads like any
-[plugin](../plugins.md), on the desktop and in the browser. Once the engine
-ships built-in packages, `requires: [hex]` in `config()` will load it without
-the copy.
+Name it in `config()`'s `requires:` (as [`games/hexes`](../../games/hexes/)
+does):
+
+```yaml
+defn config()::
+  title: My game
+  requires: [hex]
+```
+
+It loads like any [plugin](../plugins.md#built-in-packages), on the desktop,
+in the browser and in bundles. Keep the list on one line: the engine reads it
+before the game runs. To change the package, copy `packages/hex/` into your
+game's `plugins/hex/`; the game's own copy wins.
 
 Every name starts with `hex-`. Everything is plain data and plain arithmetic
 (`+ - * /` and `floor`), so a hex in the state saves, replays and stays in
