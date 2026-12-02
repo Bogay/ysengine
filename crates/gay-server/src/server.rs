@@ -671,7 +671,11 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, 
     let at = listener.local_addr().map_err(|e| e.to_string())?;
     tokio::spawn(async move {
         loop {
-            let Ok((stream, _)) = listener.accept().await else { continue };
+            let Ok((stream, _)) = listener.accept().await else {
+                // Out of file descriptors, say: wait rather than spin.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            };
             let m = metrics.clone();
             tokio::spawn(async move {
                 let svc = service_fn(move |req: Request<Incoming_>| {
@@ -696,9 +700,10 @@ async fn handle(req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Re
     let t0 = Instant::now();
     let method = req.method().as_str().to_string();
     let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
-    st.metrics.started();
+    let in_flight = st.metrics.started();
     let a = answer(req, &st, peer).await;
     st.metrics.finished(a.reply.status, t0.elapsed());
+    drop(in_flight);
     if !st.opts.quiet {
         let streamed = if a.parts.is_some() { " (streaming)" } else { "" };
         eprintln!("{method} {target} {}{streamed} {:.1} ms", a.reply.status, t0.elapsed().as_secs_f64() * 1000.0);
