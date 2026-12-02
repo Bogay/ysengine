@@ -13,6 +13,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   after `empty`, as on libys and in Clojure; before, only the items it was made with were
   sorted and later ones went at the end. Adding an item that doesn't compare with the others
   (a string to a set of numbers) is an error, as in Clojure.
+
 - **Aseprite import:** the editor's new `aseprite-import` tool (and `aseprite-info` /
   `aseprite-import` commands) turns Aseprite's sprite-sheet export (JSON, with tags and
   slices; TexturePacker's JSON too) into `assets/<sheet>.atlas.json` and a clip per tag in
