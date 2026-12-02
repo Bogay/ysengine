@@ -6,7 +6,7 @@
 # Space waits a turn. Collect gold ($), drink potions (!), and take the
 # stairs (>) down. Reach the bottom of level 6 to win. R restarts.
 # Levels 1-3 are drawn by hand below; 4-6 are made from the seed by the
-# procgen package (plugins/procgen, docs/packages/procgen.md).
+# procgen package (requires: [procgen], docs/packages/procgen.md).
 # M turns the music on and off; V steps the volume down (and back to full).
 # Both are saved, and init sets them again with the volume effect.
 #
@@ -74,6 +74,7 @@ defn config()::
   height:: (ROWS * T) + HUD
   tick-rate: 0
   background: '#0b0c12'
+  requires: [procgen]
 
 #----------------------------------------------------------------------- setup
 
