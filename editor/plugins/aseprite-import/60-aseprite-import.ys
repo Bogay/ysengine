@@ -1,0 +1,276 @@
+!ys-0
+
+# ---- aseprite-import: the editor tool (docs/aseprite.md) ----
+# "aseprite-import" in the Tool menu: pick a sprite-sheet export (the JSON
+# Aseprite writes beside the sheet) in the folder, see what an import would
+# write (a dry run: new, changed and unchanged files, files edited by hand
+# since the last import, warnings), Import, and Watch: import again each
+# time the export or its sheet image is saved. The game's live reload then
+# shows the new frames and clips, in Play too.
+#
+# A run is the aseprite-import command's (91-aseprite-cmd.ys) with "panel"
+# set: it waits in s.ase-wait, not in the agent's s.cmd-wait, and
+# ase-panel-done takes its result. ed-aseprite-import-update runs on every
+# update, whichever tool is on, so Watch keeps importing while another tool
+# is used.
+#
+# State (s.tools.aseprite-import): files (the exports found, nil until
+# listed), listing, found and probing (while looking), file (the one
+# picked), running ("check" or "import"), result and result-file (the last
+# run's reply and its export), watch (on or off), watched (the paths
+# watched), again (a run asked for while one was going: "check" or
+# "import").
+
+ASE-TEXT =: "#e8ebf5"
+ASE-DIM =: "#7a8197"
+ASE-ERR =: "#ff8a8a"
+ASE-WARN =: "#f5c26b"
+ASE-NEW =: "#8fd18f"
+ASE-LH =: 18
+ASE-FONT =:: {font: outfit, size: 13}
+
+defn ase-st(s): get-in(s ["tools" "aseprite-import"] {})
+defn ase-set(s st): assoc-in(s ["tools" "aseprite-import"] st)
+defn ase-merge(s m): ase-set(s merge(ase-st(s) m))
+
+#---------------------------------------------------------------- exports
+
+# Look for .json files in the folder and its folders (one level down), then
+# read each to keep the sprite-sheet exports.
+defn ase-list(s):
+  vector: ase-merge(s {"listing" ["ase-list:"] "found" [] "probing" nil}) vector(fs-list("ase-list:" ""))
+
+defn ase-list-path(id): subs(id count("ase-list:"))
+
+defn ase-json?(e):
+  name =: clojure::string/lower-case(str(get(e "name")))
+  =>: not(get(e "dir")) && clojure::string/ends-with?(name ".json") && not(clojure::string/ends-with?(name ".atlas.json")) && not(clojure::string/starts-with?(name "."))
+
+# One listing's .json files, and the folders to list next (only the top
+# folder's, leaving out hidden ones).
+defn ase-list-answer(in id):
+  dir =: ase-list-path(id)
+  es =: get(fs-answer(in id) "entries") || []
+  path =: \(if(empty?(dir) get(_ "name") str(dir "/" get(_ "name"))))
+  files =: map(path filter(ase-json? es))
+  more =: if(empty?(dir) map(\(str("ase-list:" get(_ "name"))) filter(\(get(_ "dir") && not(clojure::string/starts-with?(get(_ "name") "."))) es)) [])
+  =>: vector(files more)
+
+# Listings answered in this input; once all are in, read the .json files.
+defn ase-listed(s in):
+  st =: ase-st(s)
+  ids =: vec(filter(\(fs-answer(in _)) get(st "listing" [])))
+  if empty?(ids):
+    then: vector(s [])
+    else:
+      got =: mapv(partial(ase-list-answer in) ids)
+      found =: vec(concat(get(st "found" []) mapcat(first got)))
+      more =: vec(mapcat(second got))
+      listing =: vec(concat(remove(\(contains?(set(ids) _)) get(st "listing")) more))
+      cond:
+        seq(listing): vector(ase-set(s merge(st {"listing" listing "found" found})) mapv(\(fs-list(_ ase-list-path(_))) more))
+        empty?(found): ase-found(ase-set(s merge(dissoc(st "listing") {"found" []})) [])
+        else:
+          probes =: mapv(\(str("ase-probe:" _)) found)
+          =>: vector(ase-set(s merge(dissoc(st "listing") {"found" found "probing" probes "exports" []})) mapv(\(fs-read(str("ase-probe:" _) _ "json")) found))
+
+# Reads answered in this input; once all are in, keep the exports.
+defn ase-probed(s in):
+  st =: ase-st(s)
+  ids =: vec(filter(\(fs-answer(in _)) get(st "probing" [])))
+  if empty?(ids):
+    then: vector(s [])
+    else:
+      ok =: filter(\(ase-export?(fs-data(in _))) ids)
+      exports =: vec(concat(get(st "exports" []) map(\(subs(_ count("ase-probe:"))) ok)))
+      left =: vec(remove(\(contains?(set(ids) _)) get(st "probing")))
+      if seq(left):
+        then: vector(ase-set(s merge(st {"probing" left "exports" exports})) [])
+        else: ase-found(ase-set(s dissoc(st "probing" "exports" "found")) exports)
+
+# The exports are known: keep the one picked (or pick the first), and check it.
+defn ase-found(s exports):
+  st =: ase-st(s)
+  files =: vec(sort(exports))
+  file =: if(some(\(_ == get(st "file")) files) get(st "file") first(files))
+  s =: ase-set(s merge(dissoc(st "found") {"files" files "file" file}))
+  w =: ase-rewatch(s)
+  r =: ase-run(w.0 file true)
+  =>: vector(r.0 vec(concat(w.1 r.1)))
+
+#---------------------------------------------------------------- runs
+
+# Check (a dry run) or import file. While a run is going, the panel's next
+# one waits for it ("again"; an import wins over a check).
+defn ase-run(s file dry):
+  st =: ase-st(s)
+  cond:
+    nil?(file): vector(s [])
+    get(s "ase-wait"):
+      again =: if(((get(st "again") == "import") || not(dry)) "import" "check")
+      =>: vector(ase-set(s assoc(st "again" again)) [])
+    else:
+      c =: hash-map("cmd" "aseprite-import" "file" file "dry-run" dry "panel" true)
+      ase-cmd-begin: ase-set(s assoc(st "running" if(dry "check" "import"))) c
+
+# A panel run ended with reply m (ase-ok, ase-fail). An import says so in
+# the status bar too, since Watch imports while other tools are shown.
+defn ase-panel-done(s c m):
+  st =: ase-st(s)
+  dry =: boolean(get(c "dry-run"))
+  file =: get(c "file")
+  n =: count(get(m "written" []))
+  msg =:
+    cond:
+      not(get(m "ok")): str("aseprite-import - " file " - " get(m "error"))
+      (n == 0): str("imported " file " - nothing changed")
+      else: str("imported " file " - " ase-count(n "file") " written")
+  again =: get(st "again")
+  s =: ase-set(s merge(dissoc(st "running" "again") {"result" assoc(m "dry-run" dry) "result-file" file}))
+  s =: if(dry s assoc(s "msg" msg))
+  w =: ase-rewatch(s)
+  r =: if(again ase-run(w.0 get(ase-st(w.0) "file") (again == "check")) vector(w.0 []))
+  =>: vector(r.0 vec(concat(w.1 r.1)))
+
+#---------------------------------------------------------------- watch
+
+# What Watch watches: the files the last run read (the export and its sheet
+# image), or the export alone before a run says.
+defn ase-watch-paths(st):
+  file =: get(st "file")
+  r =: get(st "result")
+  cond:
+    not(get(st "watch") && file): vector()
+    ((get(st "result-file") == file) && seq(get(r "sources"))): get(r "sources")
+    else: vector(file)
+
+defn ase-rewatch(s):
+  st =: ase-st(s)
+  paths =: ase-watch-paths(st)
+  if (paths == get(st "watched" [])):
+    then: vector(s [])
+    else: vector(ase-set(s assoc(st "watched" paths)) vector(fs-watch("ase-watch" paths)))
+
+# Every update, whichever tool is on (25-tools.ys): the panel's run, the
+# listings, and saves Watch sees.
+defn ed-aseprite-import-update(s in):
+  a =: ase-step(s in "ase-wait")
+  b =: ase-listed(a.0 in)
+  p =: ase-probed(b.0 in)
+  st =: ase-st(p.0)
+  saved =: get(st "watch") && seq(fs-changed(in "ase-watch"))
+  c =: if(saved ase-run(p.0 get(st "file") false) vector(p.0 []))
+  =>: vector(c.0 vec(concat(a.1 b.1 p.1 c.1)))
+
+#---------------------------------------------------------------- the panel
+
+defn ed-aseprite-import-edits(s ui in lay):
+  st =: ase-st(s)
+  files =: get(st "files")
+  cond:
+    (nil?(files) && nil?(get(st "listing")) && nil?(get(st "probing"))): ase-list(s)
+    ui-clicked?(ui "ase-refresh"): ase-list(s)
+    ui-changed?(ui "ase-file"):
+      file =: nth(files ui-value(ui "ase-file" 0) nil)
+      w =: ase-rewatch(ase-merge(s {"file" file}))
+      r =: ase-run(w.0 file true)
+      =>: vector(r.0 vec(concat(w.1 r.1)))
+    ui-clicked?(ui "ase-import"): ase-run(s get(st "file") false)
+    ui-clicked?(ui "ase-check"): ase-run(s get(st "file") true)
+    ui-changed?(ui "ase-watch"):
+      on =: boolean(ui-value(ui "ase-watch" false))
+      w =: ase-rewatch(ase-merge(s {"watch" on}))
+      # Turning Watch on imports at once, so the files start in step.
+      r =: if(on ase-run(w.0 get(st "file") false) vector(w.0 []))
+      =>: vector(r.0 vec(concat(w.1 r.1)))
+    else: vector(s [])
+
+defn ed-aseprite-import-panel(ui s r):
+  st =: ase-st(s)
+  ui =: ui-panel(ui "ase-panel" r "Aseprite import")
+  b =: ui-inset(ui-body(ui "ase-panel") 8)
+  files =: get(st "files")
+  cond:
+    nil?(files): ase-lines(ui vector(vector("Looking for sprite-sheet exports..." ASE-DIM)) b)
+    empty?(files):
+      ui =: ui-button(ui "ase-refresh" vector(b.0 b.1 96 28) "Refresh")
+      ase-lines: ui vector(vector("No sprite-sheet export (.json) here or in a folder of this one. In Aseprite, File > Export Sprite Sheet with JSON Data (Array, Tags and Slices), the sheet in assets/ and the JSON in a folder such as aseprite/, then Refresh." ASE-DIM)) vector(b.0 (b.1 + ROWH) b.2 (b.3 - ROWH))
+    else: ase-body(ui st files b)
+
+defn ase-body(ui st files b):
+  x =: b.0
+  file =: get(st "file")
+  idx =: first(keep-indexed(fn([i f] when((f == file) i)) files)) || 0
+  busy =: boolean(get(st "running"))
+  ui =: ui-button(ui "ase-refresh" vector(((x + b.2) - 80) b.1 80 28) "Refresh")
+  y =: b.1 + ROWH
+  ui =: ui-button(ui "ase-import" vector(x y 88 28) "Import" {"disabled" busy})
+  ui =: ui-button(ui "ase-check" vector((x + 96) y 80 28) "Check" {"disabled" busy})
+  ui =: ui-toggle(ui "ase-watch" vector((x + 184) y 90 28) "Watch" boolean(get(st "watch")))
+  ly =: y + (ROWH + 4)
+  ui =: ase-lines(ui ase-report(st) vector(x ly b.2 ((b.1 + b.3) - ly)))
+  # The export list last, so its popup opens over the report.
+  ui-dropdown: ui "ase-file" vector(x b.1 (b.2 - 88) 28) files idx
+
+# Lines of what the panel says: [text color].
+defn ase-report(st):
+  r =: when((get(st "result-file") == get(st "file")) get(st "result"))
+  running =: get(st "running")
+  status =:
+    cond:
+      (running == "check"): vector(vector("Checking..." ASE-DIM))
+      (running == "import"): vector(vector("Importing..." ASE-DIM))
+      else: vector()
+  watch =:
+    if get(st "watch"):
+      then: vector(vector(str("Watching " ase-count(count(get(st "watched" [])) "file") " - exporting from Aseprite imports again.") ASE-DIM))
+      else: vector()
+  =>: vec(concat(status watch if(r ase-result-lines(r) [])))
+
+defn ase-paths(mark color paths): map(\(vector(str(mark " " _) color)) paths)
+
+defn ase-result-lines(r):
+  dry =: get(r "dry-run")
+  if not(get(r "ok")):
+    then: vector(vector(if(dry "Can't import:" "Import failed:") ASE-ERR) vector(str(get(r "error")) ASE-ERR))
+    else:
+      todo =: vec(concat(get(r "new" []) get(r "changed" [])))
+      un =: count(get(r "unchanged" []))
+      hand =: get(r "hand-edited" [])
+      warns =: remove(\(clojure::string/starts-with?(_ "edited by hand")) get(r "warnings" []))
+      clips =: get(r "clips" [])
+      head =:
+        cond:
+          (dry && empty?(todo)): str("Up to date - " ase-count(un "file") " as the export has them.")
+          dry: str("An import would write " ase-count(count(todo) "file") ":")
+          empty?(todo): "Imported - nothing changed."
+          else: str("Imported " ase-count(count(todo) "file") ":")
+      vec:
+        concat:
+          vector(vector(head ASE-TEXT))
+          ase-paths("+" ASE-NEW get(r "new" []))
+          ase-paths("~" ASE-TEXT get(r "changed" []))
+          if(((un > 0) && seq(todo)) vector(vector(str(ase-count(un "file") " unchanged") ASE-DIM)) [])
+          vector(vector(str("Sheet " get(r "sheet") if(seq(clips) str(", clips " clojure::string/join(", " clips)) ", no clips")) ASE-DIM))
+          if(seq(hand) vector(vector(if(dry "Edited by hand, and replaced by an import:" "Were edited by hand (replaced):") ASE-WARN)) [])
+          ase-paths("!" ASE-WARN hand)
+          if(seq(warns) vector(vector("Warnings:" ASE-WARN)) [])
+          ase-paths("-" ASE-WARN warns)
+
+defn ase-wrapped(w item):
+  map: \(vector(_ second(item))) clojure::string/split-lines(text-wrap(first(item) w ASE-FONT))
+
+defn ase-line(r u il):
+  l =: second(il)
+  =>: ui-label(u first(l) r.0 (r.1 + (first(il) * ASE-LH)) merge(ASE-FONT {"color" second(l)}))
+
+# Draw the lines (wrapped to r's width) down from r's top; what doesn't fit
+# ends in "... n more lines".
+defn ase-lines(ui items r):
+  lines =: vec(mapcat(partial(ase-wrapped r.2) items))
+  room =: max(1 int(r.3 / ASE-LH))
+  shown =:
+    if (count(lines) > room):
+      then: conj(vec(take((room - 1) lines)) vector(str("... " (count(lines) - (room - 1)) " more lines") ASE-DIM))
+      else: lines
+  =>: reduce(partial(ase-line r) ui map-indexed(vector shown))

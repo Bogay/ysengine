@@ -1,0 +1,46 @@
+# Tests for the scene stack and fades in 45-scene.ys.
+
+ss-s0 =:: {"scene": "play", "n": 0}
+defn ss-play-up(s in): assoc(s "n" (s.n + 1))
+defn ss-pause-up(s in): s
+defn ss-play-view(s): vector(hash-map("text" "play"))
+defn ss-pause-view(s): vector(hash-map("text" "pause"))
+ss-up =: hash-map("play" ss-play-up "pause" ss-pause-up "title" ss-pause-up)
+ss-views =: hash-map("play" ss-play-view "pause" ss-pause-view "title" ss-pause-view)
+
+ss-p =: scene-push(ss-s0 "pause")
+ss-pp =: scene-update(ss-p {"dt" 0.1} ss-up)
+ss-back =: scene-pop(ss-p)
+ss-go =: scene-go(ss-p "title")
+
+ss-f0 =: scene-fade-to(ss-s0 "title" 1)
+ss-f1 =: scene-update(ss-f0 {"dt" 0.25} ss-up)
+ss-f2 =: scene-update(ss-f1 {"dt" 0.3} ss-up)
+ss-f3 =: scene-update(ss-f2 {"dt" 0.5} ss-up)
+ss-fp =: scene-update(scene-fade-to(ss-s0 "pause" 0.2 {"how" "push" "color" "#ffffff"}) {"dt" 0.15} ss-up)
+ss-fpop =: scene-update(scene-fade-pop(ss-p 0.2) {"dt" 0.15} ss-up)
+
+=>: check(
+  expect("push" ss-p.scene "pause")
+  expect("stack" scene-stack(ss-p) ["play"])
+  expect("under" scene-under(ss-p) "play")
+  expect("only the top updates" ss-pp.n 0)
+  expect("both draw, bottom first" scene-view(ss-p ss-views) [{"text" "play"} {"text" "pause"}])
+  expect("pop" ss-back.scene "play")
+  expect("pop clears the stack" contains?(ss-back "scene-stack") false)
+  expect("pop with no stack" scene-pop(ss-s0) ss-s0)
+  expect("go drops the stack" [ss-go.scene contains?(ss-go "scene-stack")] ["title" false])
+  expect("go without a stack adds nothing" scene-go(ss-s0 "x") {"scene" "x" "scene-prev" "play" "n" 0})
+  expect("plain view unchanged" scene-view(ss-s0 ss-views) [{"text" "play"}])
+  expect("fading" scene-fading?(ss-f0) true)
+  near("fade half way out" scene-fade-alpha(ss-f1) 0.5)
+  expect("not switched before the middle" ss-f1.scene "play")
+  expect("switched after the middle" ss-f2.scene "title")
+  near("fading back in" scene-fade-alpha(ss-f2) 0.9)
+  expect("the old scene updated before the switch" ss-f1.n 1)
+  expect("fade over" scene-fading?(ss-f3) false)
+  expect("fade draws on top" last(scene-view(ss-f1 ss-views)) {"rect" [-100000 -100000 200000 200000] "color" "#00000080"})
+  expect("fade push" [ss-fp.scene scene-stack(ss-fp)] ["pause" ["play"]])
+  expect("fade colour" get(last(scene-view(ss-fp ss-views)) "color") "#ffffff80")
+  expect("fade pop" ss-fpop.scene "play")
+  expect("no fade, alpha 0" scene-fade-alpha(ss-s0) 0))
