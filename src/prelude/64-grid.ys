@@ -1,0 +1,175 @@
+# ---- grid: neighbours, flood fill, lines, matches and turns on cell grids ----
+# The same grids as the tilemap module: a vector of rows, each a vector of
+# values, and cells as [cx cy] with [0 0] at the top left. These are the
+# grid chores of puzzle games and roguelikes (docs/prelude/grid.md):
+#   region =: grid-flood(g [3 4] \(_ != "#"))         cells reachable from [3 4]
+#   runs =: grid-runs(g 3)                            match-3: lines of 3 or more
+#   seen =: grid-fov(g [px py] 8 \(_ == "#"))         what the player can see
+#   g =: grid-drop(g nil)                             let the pieces fall
+
+# A grid of cols x rows cells, all v.
+defn grid-new(cols rows v): vec(repeat(rows vec(repeat(cols v))))
+
+# [cols rows] of a grid.
+defn grid-size(g): vector(count(first(g)) count(g))
+
+# Is cell c inside the grid?
+defn grid-in?(g c):
+  cx cy =: c
+  =>: (cy >= 0) && (cy < count(g)) && (cx >= 0) && (cx < count(get(g cy)))
+
+# The value at cell c, or nil outside the grid.
+defn grid-get(g c): get-in(g vector(get(c 1) get(c 0)))
+
+# The grid with cell c set to v (unchanged outside the grid).
+defn grid-set(g c v): if(grid-in?(g c) assoc-in(g vector(get(c 1) get(c 0)) v) g)
+
+# Every cell, in reading order (left to right, top to bottom).
+defn grid-cells(g):
+  vec: mapcat(fn([cy] map(\(vector(_ cy)) range(count(get(g cy))))) range(count(g)))
+
+# The grid with f(value cell) in every cell.
+defn grid-map(g f):
+  vec:
+    map-indexed _ g:
+      fn(cy row): vec(map-indexed(\(f(_2 vector(_1 cy))) row))
+
+# The cells of g whose value pred is true for, in reading order.
+defn grid-where(g pred): filterv(\(pred(grid-get(g _))) grid-cells(g))
+
+grid-impl-dirs4 =:: [[0, -1], [1, 0], [0, 1], [-1, 0]]
+grid-impl-dirs8 =:: [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]
+
+# The cells next to c that are inside the grid: up, right, down, left, then
+# with diag true the corners (up-right, down-right, down-left, up-left).
+defn grid-neighbors:
+  (g c): grid-neighbors(g c false)
+  (g c diag):
+    steps =: if(diag grid-impl-dirs8 grid-impl-dirs4)
+    =>: filterv(\(grid-in?(g _)) map(\(vector((get(c 0) + get(_ 0)) (get(c 1) + get(_ 1)))) steps))
+
+# The cells connected to start (through neighbours, diagonals too with diag)
+# whose values pred is true for: a flood fill. Nearest first (breadth
+# first); empty when pred is false at start.
+defn grid-flood:
+  (g start pred): grid-flood(g start pred false)
+  (g start pred diag):
+    if (grid-in?(g start) && pred(grid-get(g start))):
+      then:
+        loop [out vector(start) seen hash-set(start) i 0]:
+          if (i >= count(out)):
+            then: out
+            else:
+              next =: filterv(\(not(contains?(seen _)) && pred(grid-get(g _))) grid-neighbors(g get(out i) diag))
+              recur: into(out next) into(seen next) (i + 1)
+      else: vector()
+
+# Every group of connected cells whose values pred is true for, each as
+# grid-flood gives it, in reading order of their first cell.
+defn grid-regions:
+  (g pred): grid-regions(g pred false)
+  (g pred diag):
+    first:
+      reduce _ vector(vector() hash-set()) grid-where(g pred):
+        fn(acc c):
+          regions seen =: acc
+          if contains?(seen c):
+            then: acc
+            else:
+              r =: grid-flood(g c pred diag)
+              vector: conj(regions r) into(seen r)
+
+# The cells on the straight line from a to b, both included (Bresenham).
+# Coordinates are cut to whole numbers first: with a float end the steps
+# would never land on it.
+defn grid-line(a b):
+  x0 y0 =: mapv(int a)
+  x1 y1 =: mapv(int b)
+  dx =: abs(x1 - x0)
+  dy =: 0 - abs(y1 - y0)
+  sx =: if((x0 < x1) 1 -1)
+  sy =: if((y0 < y1) 1 -1)
+  loop [x x0 y y0 err (dx + dy) out vector()]:
+    out =: conj(out vector(x y))
+    if ((x == x1) && (y == y1)):
+      then: out
+      else:
+        e2 =: 2 * err
+        stepx =: e2 >= dy
+        stepy =: e2 <= dx
+        recur: if(stepx (x + sx) x) if(stepy (y + sy) y) (err + if(stepx dy 0) + if(stepy dx 0)) out
+
+# Runs of n or more equal values in a row or a column (match-3), each a
+# vector of cells: rows first, top to bottom, then columns, left to right.
+# nil cells never match. A cell can be in a row run and a column run.
+defn grid-runs(g n):
+  rows =: map(fn([cy] mapv(\(vector(_ cy)) range(count(get(g cy))))) range(count(g)))
+  cols =: map(fn([cx] mapv(\(vector(cx _)) range(count(g)))) range(count(first(g))))
+  =>: vec(mapcat(\(grid-impl-runs(g _ n)) concat(rows cols)))
+
+defn grid-impl-runs(g line n):
+  groups =: reduce(partial(grid-impl-group g) vector() line)
+  =>: filterv(\((count(_) >= n) && not(nil?(grid-get(g first(_))))) groups)
+
+# Cells of a line split where the value changes.
+defn grid-impl-group(g acc c):
+  last-group =: peek(acc)
+  if (last-group && (grid-get(g first(last-group)) == grid-get(g c))):
+    then: conj(pop(acc) conj(last-group c))
+    else: conj(acc vector(c))
+
+# The grid turned a quarter turn clockwise (cols and rows swap).
+defn grid-rotate(g):
+  cols rows =: grid-size(g)
+  =>: mapv(fn([cx] mapv(\(get-in(g vector(_ cx))) reverse(range(rows)))) range(cols))
+
+# The grid flipped left to right.
+defn grid-flip-x(g): mapv(\(vec(reverse(_))) g)
+
+# The grid flipped top to bottom.
+defn grid-flip-y(g): vec(reverse(g))
+
+# Rows become columns.
+defn grid-transpose(g):
+  cols rows =: grid-size(g)
+  =>: mapv(fn([cx] mapv(\(get-in(g vector(_ cx))) range(rows))) range(cols))
+
+# Let the values fall: in each column, the values that aren't blank drop to
+# the bottom in the same order, and blank fills the top.
+defn grid-drop(g blank):
+  cols rows =: grid-size(g)
+  columns =: mapv(partial(grid-impl-fall g rows blank) range(cols))
+  =>: grid-transpose(columns)
+
+defn grid-impl-fall(g rows blank cx):
+  kept =: remove(\(_ == blank) map(\(get-in(g vector(_ cx))) range(rows)))
+  =>: vec(concat(repeat((rows - count(kept)) blank) kept))
+
+# The cells seen from c within radius r (cells, a circle), where opaque?
+# is true for values that block sight (walls; they are seen themselves).
+# Rays go from c to every cell on the edge of the square around it, so the
+# result is symmetric enough for small radii. Sorted in reading order.
+defn grid-fov(g c r opaque?):
+  cx cy =: c
+  edge =: distinct(mapcat(partial(grid-impl-edge cx cy r) range((0 - r) (r + 1))))
+  seen =:
+    reduce _ hash-set() edge:
+      fn(acc target):
+        into: acc grid-impl-ray(g grid-line(c target) c r opaque?)
+  =>: vec(sort-by(\(vector(get(_ 1) get(_ 0))) filter(\(grid-in?(g _)) seen)))
+
+defn grid-impl-edge(cx cy r i):
+  vector: vector((cx + i) (cy - r)) vector((cx + i) (cy + r)) vector((cx - r) (cy + i)) vector((cx + r) (cy + i))
+
+# The cells of a line up to and including the first opaque one, inside r.
+defn grid-impl-ray(g line c r opaque?):
+  r2 =: (r * r) + r
+  reduce _ vector() line:
+    fn(acc p):
+      dx =: get(p 0) - get(c 0)
+      dy =: get(p 1) - get(c 1)
+      cond:
+        (((dx * dx) + (dy * dy)) > r2): reduced(acc)
+        not(grid-in?(g p)): reduced(acc)
+        ((p != c) && opaque?(grid-get(g p))): reduced(conj(acc p))
+        else: conj(acc p)
