@@ -139,6 +139,18 @@ fn tgz_files(bytes: &[u8]) -> Result<Files, LoadError> {
     Ok(Files(out))
 }
 
+/// A zip's comment, if `bytes` is a zip and has one in UTF-8. `pkg pack`
+/// writes `gay-package 1` there, so tools can tell a `.gay` from a renamed
+/// zip (the files are still read with [`Files`]).
+pub fn zip_comment(bytes: &[u8]) -> Option<String> {
+    if !bytes.starts_with(b"PK") {
+        return None;
+    }
+    let z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let c = std::str::from_utf8(z.comment()).ok()?;
+    (!c.is_empty()).then(|| c.to_string())
+}
+
 impl Fuzzable for Files {
     const KINDS: &'static [InputKind] = &[InputKind::PackageArchive];
     type Input<'a> = &'a [u8];

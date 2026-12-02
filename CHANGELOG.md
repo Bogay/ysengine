@@ -30,6 +30,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (a string to a set of numbers) is an error, as in Clojure, and `contains?`, `get` and `disj`
   find an item that compares equal (`1.0` finds `1`).
 
+- **Asset packs and `.gay` files:** `pkg add`, `pkg pack` and `pkg show` refuse a
+  `kind: assets` package that has a `.ys` file. `pkg pack` now writes `.gay/index.yaml` (every file's size and
+  SHA-256, and the package's hash) and the zip comment `gay-package 1`, and stores images and
+  sounds uncompressed; `pkg add` checks a `.gay` against its index and names a file changed
+  after packing. `gay-engine pkg show <source>` lists a package's manifest, licence, hash and
+  files without installing it. See [docs/plugins.md](docs/plugins.md#the-gay-file).
+
 - **Packages:** `gay-engine pkg add <game> <source>` copies a plugin from a git repository
   (`git+https://host/repo#v1.2`, with `--subdir` for one in a folder), an `https://` `.gay`,
   `.zip` or `.tgz`, or a local folder or `.gay` file into `plugins/<name>/`, and records
