@@ -272,13 +272,14 @@ impl Files {
     /// with the request's `files` ({path text}: unsaved edits) over them,
     /// analyzed with the prelude (crates/ysc-host/src/code.rs).
     fn code(&self, r: &Value) -> Result<Value, String> {
-        let disk: Vec<(String, String)> = code_paths(&self.root)
+        let mut disk: Vec<(String, String)> = code_paths(&self.root)
             .into_iter()
             .filter_map(|p| {
                 let t = self.resolve(&p).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
                 Some((p, t))
             })
             .collect();
+        crate::game::add_builtin_texts(&mut disk);
         crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
 }

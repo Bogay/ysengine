@@ -6,8 +6,7 @@
 # pointy tops (odd-r rows) and flat tops (odd-q columns); the map is the
 # same rows of text read the other way.
 #
-# plugins/hex/ is a copy of packages/hex/ until games can ask for the
-# built-in package with `requires: [hex]`.
+# `requires: [hex]` in config loads the built-in package.
 
 W =: 640
 H =: 400
@@ -35,6 +34,7 @@ defn config()::
   height:: H
   tick-rate: 30
   background: '#151a24'
+  requires: [hex]
 
 # Each orientation: how the rows are read and where the map sits.
 defn layout(s):
