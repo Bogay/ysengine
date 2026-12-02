@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Aseprite import:** the editor's new `aseprite-import` tool (and `aseprite-info` /
+  `aseprite-import` commands) turns Aseprite's sprite-sheet export (JSON, with tags and
+  slices; TexturePacker's JSON too) into `assets/<sheet>.atlas.json` and a clip per tag in
+  `animations/`, with frame durations, forward / reverse / ping-pong order and repeat
+  counts. A slice's pivot becomes the frames' pivots, and 9-patch slices become nine-slice
+  regions. **Watch** imports again on each export. `games/aseprite-demo` shows it; see
+  [docs/aseprite.md](docs/aseprite.md).
+
 - **Hex grids:** a new optional package in `packages/hex/` (copy it into a game's `plugins/`;
   not part of the prelude): axial and cube coordinates, offset maps stored as rows
   (`odd-r`, `even-r`, `odd-q`, `even-q`), neighbours, distance, turning, `hex-line`,
