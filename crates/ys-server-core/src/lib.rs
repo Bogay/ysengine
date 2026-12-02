@@ -16,9 +16,9 @@ pub mod http;
 #[path = "../../../src/auth.rs"]
 #[allow(dead_code)]
 pub mod auth;
-/// For src/http.rs's user agent (native only).
-#[allow(dead_code)]
-mod version {
+/// For the fetch ask's user agent (src/http.rs natively; the Workers module
+/// hands it to worker.js).
+pub mod version {
     pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 }
 

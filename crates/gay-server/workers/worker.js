@@ -205,7 +205,7 @@ async function job(j, env, deadline) {
 
 /** A checked request: {status, text}, or {error}. */
 async function doFetch(f) {
-  const headers = { accept: 'application/json' };
+  const headers = { accept: 'application/json', 'user-agent': f['user-agent'] };
   if (f.method === 'POST') headers['content-type'] = 'application/json';
   for (const [k, v] of f.headers) headers[k] = v;
   try {
