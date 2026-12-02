@@ -122,8 +122,8 @@ Sources:
 
 | source | what it fetches |
 | --- | --- |
-| `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too. Runs your `git`, so private repositories work with your own credentials. |
-| `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine. |
+| `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too (`git+http://` only from this machine). Runs your `git`, so private repositories work with your own credentials; with `--subdir`, only that folder is read. Files come out as committed, whatever your `core.autocrlf`, so the hash is the same on every machine. |
+| `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
 | `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
 
 To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest

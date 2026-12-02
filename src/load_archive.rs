@@ -88,8 +88,39 @@ fn zip_files(bytes: &[u8]) -> Result<Files, LoadError> {
     Ok(Files(out))
 }
 
+/// The most bytes a `.tgz`'s tar stream may unpack to, headers included: the
+/// files' cap, a header for each file, and room for long names and pax
+/// records. The tar reader keeps a long name or pax record in memory whole,
+/// so without this cap a header claiming gigabytes of (well-compressed)
+/// zeros would fill memory before any file is counted.
+const MAX_TAR_STREAM: u64 = MAX_TOTAL + (MAX_FILES as u64) * 4096;
+
+/// A reader that fails, rather than ending, past `left` bytes.
+struct Capped<R> {
+    inner: R,
+    left: u64,
+}
+
+impl<R: Read> Read for Capped<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            // One byte more means the stream really is too big.
+            let mut one = [0u8];
+            return match self.inner.read(&mut one)? {
+                0 => Ok(0),
+                _ => Err(std::io::Error::other(format!("it unpacks to more than {} MB", MAX_TAR_STREAM >> 20))),
+            };
+        }
+        let n = buf.len().min(self.left.min(usize::MAX as u64) as usize);
+        let got = self.inner.read(&mut buf[..n])?;
+        self.left -= got as u64;
+        Ok(got)
+    }
+}
+
 fn tgz_files(bytes: &[u8]) -> Result<Files, LoadError> {
-    let mut a = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+    let gz = Capped { inner: flate2::read::GzDecoder::new(bytes), left: MAX_TAR_STREAM };
+    let mut a = tar::Archive::new(gz);
     let mut out = Vec::new();
     let mut total = 0;
     for e in a.entries().map_err(bad)? {
@@ -180,5 +211,26 @@ mod tests {
         let bytes = t.into_inner().unwrap().finish().unwrap();
         let e = load::<Files>(&bytes).unwrap_err();
         assert!(e.0.contains("link"), "{e}");
+    }
+
+    #[test]
+    fn a_huge_tar_header_is_refused_before_it_is_read() {
+        // A pax record that claims 200 MB of zeros: tiny once gzip'd, and
+        // the tar reader would hold it all in memory.
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        let mut h = tar::Header::new_ustar();
+        h.set_entry_type(tar::EntryType::XHeader);
+        h.set_path("pax").unwrap();
+        h.set_size(200 << 20);
+        h.set_cksum();
+        gz.write_all(h.as_bytes()).unwrap();
+        let zeros = vec![0u8; 1 << 20];
+        for _ in 0..200 {
+            gz.write_all(&zeros).unwrap();
+        }
+        let bytes = gz.finish().unwrap();
+        assert!(bytes.len() < 1 << 20);
+        let e = load::<Files>(&bytes).unwrap_err();
+        assert!(e.0.contains("more than"), "{e}");
     }
 }
