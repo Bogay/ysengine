@@ -220,7 +220,7 @@ const HEX_DIRS: [(i64, i64); 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (
 
 /// Coordinates further out than this are off every grid (and can't
 /// overflow the offset sums).
-const FAR: i64 = 1 << 40;
+const FAR: u64 = 1 << 40;
 
 /// Axial hex `(q, r)` to offset cell `(col, row)`, as `hex-to-offset`.
 fn to_offset((q, r): (i64, i64), k: Offset) -> (i64, i64) {
@@ -264,7 +264,7 @@ impl Field {
 
     /// The index of a cell (`[x y]`, or an axial hex), if it is on the grid.
     fn index(&self, c: (i64, i64)) -> Option<usize> {
-        if c.0.abs() > FAR || c.1.abs() > FAR {
+        if c.0.unsigned_abs() > FAR || c.1.unsigned_abs() > FAR {
             return None;
         }
         let (x, y) = match self.shape {
@@ -568,6 +568,17 @@ fn cost_of(what: impl Fn() -> String, v: &Value) -> R<Option<Num>> {
     }
 }
 
+/// A cost to enter a cell, as `nav-grid` and `nav-set` take it: nil (or
+/// false) for closed, or a number not below 0 (two cells costing less than
+/// 0 would make a loop that gets cheaper each time round, and the search
+/// would never end).
+fn step_cost(what: impl Fn() -> String, v: &Value) -> R<Option<Num>> {
+    match cost_of(&what, v)? {
+        Some(c) if c.cmp(I(0)) == Ordering::Less => err(format!("{}: want 0 or more, got {}", what(), show(v))),
+        c => Ok(c),
+    }
+}
+
 fn nav_grid(a: &[Value]) -> R<Value> {
     const F: &str = "nav-grid";
     // A row is a list of tiles, or a string of one-letter tiles.
@@ -615,10 +626,10 @@ fn nav_grid(a: &[Value]) -> R<Value> {
         match &cost_opt {
             None => Ok(Some(I(1))),
             Some(Value::Map(m)) => match m.get(tile) {
-                Some(c) => cost_of(what, c),
+                Some(c) => step_cost(what, c),
                 None => Ok(Some(I(1))),
             },
-            Some(c) => cost_of(what, &call(c, std::slice::from_ref(tile))?),
+            Some(c) => step_cost(what, &call(c, std::slice::from_ref(tile))?),
         }
     };
     let h = rows.len();
@@ -673,14 +684,14 @@ fn field(fname: &str, v: &Value) -> R<Field> {
     if cv.len() as i64 != w * h {
         return err(format!("{fname}: want {A_GRID} (its cost list is not w x h long)"));
     }
-    let cost = cv.iter().enumerate().map(|(i, c)| cost_of(|| format!("{fname}: the grid's cost {i}"), c)).collect::<R<_>>()?;
+    let cost = cv.iter().enumerate().map(|(i, c)| step_cost(|| format!("{fname}: the grid's cost {i}"), c)).collect::<R<_>>()?;
     Ok(Field { w, h, shape, cost })
 }
 
 fn nav_set(a: &[Value]) -> R<Value> {
     const F: &str = "nav-set";
     let f = field(F, &a[0])?;
-    let cost = cost_of(|| format!("{F}: cost"), &a[2])?.map_or(Value::Nil, Num::value);
+    let cost = step_cost(|| format!("{F}: cost"), &a[2])?.map_or(Value::Nil, Num::value);
     let m = the_map(F, &a[0], A_GRID)?;
     let Some(Value::Vec(cv)) = m.get(&key("cost")) else { unreachable!("field checked it") };
     let mut cv = cv.clone();
@@ -923,6 +934,18 @@ mod tests {
         assert!(matches!(I(2).mul(root2()), F(_)));
         assert!(matches!(I(i64::MAX).add(I(1)), F(_)));
         assert_eq!(I(3).cmp(F(3.0)), Ordering::Equal);
+    }
+
+    #[test]
+    fn costs_below_zero_and_far_cells_are_refused() {
+        let rows = Value::vec(vec![Value::str("..")]);
+        let opts = Value::map(Map::from_distinct(vec![(key("cost"), Value::map(Map::from_distinct(vec![(Value::str("."), Value::Int(-1))])))]));
+        assert!(nav_grid(&[rows.clone(), Value::Nil, opts]).is_err());
+        let Ok(grid) = nav_grid(&[rows, Value::Nil]) else { panic!("a grid") };
+        let cell = Value::vec(vec![Value::Int(0), Value::Int(0)]);
+        assert!(nav_set(&[grid.clone(), cell, Value::Float(-0.5)]).is_err());
+        let far = Value::vec(vec![Value::Int(i64::MIN), Value::Int(i64::MIN)]);
+        assert!(nav_cost(&[grid, far]).is_ok_and(|v| v.is_nil()));
     }
 
     #[test]

@@ -53,6 +53,12 @@ pt-to =: vector(145 45)
 pt-err =: try(scene-path(pt-s "nope" pt-from pt-to) catch(Exception e ex-message(e)))
 pt-want-err =: str("scene-path" ":" " no spawned tilemap layer named \"nope\"")
 
+# The search heap: push in a scrambled order, pop everything back in order.
+# (The push once put entries one place past the end, so pops came out of order.)
+pt-heap-in =: map(\(vector(rem((_ * 37) 101) _)) range(60))
+pt-heap =: reduce(tilemap-impl-push [] pt-heap-in)
+pt-heap-out =: (loop [hp pt-heap out []] (if (empty? hp) out (recur (tilemap-impl-pop hp) (conj out (nth hp 0)))))
+
 =>: check(
   expect("no cost goes through" tilemap-path(pt-mud [0 1] [4 1] pt-walk) [[0 1] [1 1] [2 1] [3 1] [4 1]])
   expect("mud costs 3, so around" tilemap-path(pt-mud [0 1] [4 1] pt-walk {"cost" {"m" 3}})
@@ -115,4 +121,6 @@ pt-want-err =: str("scene-path" ":" " no spawned tilemap layer named \"nope\"")
   near("scene-path with cost" scene-path(pt-s "ground" pt-from pt-to {"solid" "wall" "cost" {"mud" 3} "smooth" true})
     [[105 45] [105 25] [145 25] [145 45]])
   expect("scene-path nothing solid" count(scene-path(pt-s "ground" [105 25] [105 45] {"diagonal" true})) 3)
-  expect("scene-path unknown layer" subs(pt-err 0 count(pt-want-err)) pt-want-err))
+  expect("scene-path unknown layer" subs(pt-err 0 count(pt-want-err)) pt-want-err)
+  expect("heap keeps one entry per push" count(pt-heap) 60)
+  expect("heap pops in order" pt-heap-out sort(pt-heap-in)))

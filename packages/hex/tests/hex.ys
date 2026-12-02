@@ -12,6 +12,10 @@ wall? =: \(not(contains?(set([[1 0] [1 -1] [0 1] [-1 1] [0 -1]]) _)))
 ring? =: \(not(contains?(set(hex-ring([0 0] 2)) _)))
 board =: vector(vector("a" "b" "c") vector("d" "e" "f"))
 
+heap-in =: map(\(vector(rem((_ * 37) 101) _)) range(60))
+heap =: reduce(hex-impl-push [] heap-in)
+heap-out =: (loop [hp heap out []] (if (empty? hp) out (recur (hex-impl-pop hp) (conj out (nth hp 0)))))
+
 =>: check(
   expect("cube coordinates add up to 0" hex-cube([2 -5]) [2 -5 3])
   expect("and back" hex-from-cube([2 -5 3]) [2 -5])
@@ -77,4 +81,6 @@ board =: vector(vector("a" "b" "c") vector("d" "e" "f"))
   expect("six corners" count(hex-corners(lay [2 -1])) 6)
   near("the bottom corner of a pointy hex" second(hex-corners(lay [0 0])) [100 60])
   truthy("corners are size from the centre" \(every?(\(abs(_ - 10) < 0.000001) _)) map(\(v-dist([100 50] _)) hex-corners(lay [0 0])))
-  near("scaled corners" first(hex-corners(flat [0 0] 0.5)) [5 0]))
+  near("scaled corners" first(hex-corners(flat [0 0] 0.5)) [5 0])
+  expect("path heap keeps one entry per push" count(heap) 60)
+  expect("path heap pops in order" heap-out sort(heap-in)))
