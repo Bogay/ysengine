@@ -72,3 +72,10 @@
     status: 200
     headers: {content-type: text/event-stream}
     text: "event: tick\ndata: {\"n\":1}\n\nevent: tick\ndata: {\"n\":2}\n\nevent: tick\ndata: {\"n\":3}\n\n"
+
+- name: scheduled health check
+  scheduled: {cron: '*/15 * * * *', time: 1796202000000}
+  answers:
+  - ask: {fetch: {url: https://api.example.com/health}}
+    answer: {ok: false, status: 503}
+  reply: {status: 200, json: false}

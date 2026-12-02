@@ -63,6 +63,18 @@ pub fn config_from_text(text: &str) -> Result<AppConfig, String> {
     check_config(&v)
 }
 
+/// A scheduled run's event: the cron expression that came due, when it was
+/// due (`time`, ms) and when it runs (`now`), the app's env, an id for logs.
+pub fn scheduled_event(cron: &str, time: u64, now: u64, env: &Map<String, Json>, id: &str) -> Map<String, Json> {
+    let mut m = Map::new();
+    m.insert("cron".into(), json!(cron));
+    m.insert("time".into(), json!(time));
+    m.insert("now".into(), json!(now));
+    m.insert("env".into(), Json::Object(env.clone()));
+    m.insert("id".into(), json!(id));
+    m
+}
+
 /// A finished answer: status, headers, body bytes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reply {
@@ -166,6 +178,8 @@ pub struct Isolate {
     chains: Vec<Value>,
     not_found: Value,
     not_allowed: Value,
+    /// main.ys's `scheduled(event)`, for app.yaml `cron`.
+    scheduled: Option<Value>,
     cpu_ms: f64,
     memory_mb: usize,
 }
@@ -225,6 +239,7 @@ impl Isolate {
             chains: Vec::new(),
             not_found: Value::Nil,
             not_allowed: Value::Nil,
+            scheduled: None,
             cpu_ms: app.config.cpu_ms,
             memory_mb: app.config.memory_mb,
         };
@@ -264,6 +279,14 @@ impl Isolate {
                 iso.not_allowed = f;
             }
         }
+        iso.scheduled = match iso.inst.get("scheduled") {
+            Some(f @ (Value::Fn(_) | Value::Var(_))) => Some(f),
+            None | Some(Value::Nil) if app.config.cron.is_empty() => None,
+            None | Some(Value::Nil) => {
+                return Err(format!("app.yaml has cron, but {m} defines no scheduled(event) for it to call"));
+            }
+            Some(other) => return Err(format!("{m}: scheduled is a function of the event, not {}", to_json(&other))),
+        };
         Ok(iso)
     }
 
@@ -305,6 +328,20 @@ impl Isolate {
             }
         };
         self.run(f, from_json(&Json::Object(req)))
+    }
+
+    /// Start a scheduled run (app.yaml `cron`): main.ys's `scheduled(event)`,
+    /// with `event` {"cron" expr "time" ms "now" ms "env" {..} "id" ..}. It
+    /// may ask as a handler does; what it ends with becomes a reply as a
+    /// handler's would (nil: 204), which the host only logs.
+    pub fn scheduled(&mut self, event: Map<String, Json>) -> Result<Step, String> {
+        let f = self.scheduled.clone().ok_or("main.ys defines no scheduled(event)")?;
+        self.run(f, from_json(&Json::Object(event)))
+    }
+
+    /// Does main.ys define `scheduled(event)`?
+    pub fn has_scheduled(&self) -> bool {
+        self.scheduled.is_some()
     }
 
     /// Hand an ask's answer to its continuation.

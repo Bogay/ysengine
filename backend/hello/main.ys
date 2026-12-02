@@ -64,3 +64,12 @@ defn tick(n):
     chunk(event)
 
 defn wait-then-tick(n): ask(sleep(100) \(tick(n)))
+
+# app.yaml cron: every 15 minutes, see that the weather service answers.
+# It asks as a handler does; what it ends with only goes in the log.
+defn scheduled(event):
+  ask fetch('https://api.example.com/health'):
+    fn(res):
+      when-not res.ok:
+        say: "the weather service is down ($(event.cron))"
+      =>: res.ok

@@ -191,7 +191,20 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::PackageArchive => package_archive(data)?,
         InputKind::ServerConfig => {
             let Some(d) = yaml(data) else { return Ok(()) };
-            let _ = server_config::check_config(&d);
+            if let Ok(c) = server_config::check_config(&d) {
+                // A schedule's next run matches it, and reads back the same.
+                for cron in &c.cron {
+                    let again = server_config::Cron::parse(&cron.expr).map_err(|e| Finding(format!("cron {:?} doesn't read back: {e}", cron.expr)))?;
+                    if again != *cron {
+                        return Err(Finding(format!("cron {:?} reads back differently", cron.expr)));
+                    }
+                    if let Some(t) = cron.next(1_796_202_420)
+                        && !cron.matches(t)
+                    {
+                        return Err(Finding(format!("cron {:?}: next gave {t}, which doesn't match", cron.expr)));
+                    }
+                }
+            }
         }
         InputKind::ServerTest => {
             let Some(d) = yaml(data) else { return Ok(()) };

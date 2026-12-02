@@ -237,3 +237,36 @@ fn framing_stays_the_servers() {
     assert!(slow.starts_with("HTTP/1.1 408"), "{slow}");
     assert!(t.elapsed() < Duration::from_secs(2));
 }
+
+#[test]
+fn scheduled_runs() {
+    let main = "routes =::\n- [GET, /last, last]\n\
+                defn scheduled(event):\n  ask kv-put('last' hash-map('cron' event.cron 'time' number?(event.time))): \\(nil)\n\
+                defn last(req): ask(kv-get('last') \\(json(_.value)))\n";
+    let dir = app("cron", main, "cron: ['*/5 * * * *', '0 3 * * mon']\ndb: .data/cron.sqlite\n");
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, test_scheduled: true, ..Options::default() }).unwrap();
+    // The first of app.yaml's, then a given one.
+    let (status, body) = get(&s, "/__scheduled");
+    assert_eq!((status, body.as_str()), (200, r#"{"cron":"*/5 * * * *","ran":{"status":204,"headers":{}}}"#));
+    assert_eq!(get(&s, "/last"), (200, r#"{"cron":"*/5 * * * *","time":true}"#.to_string()));
+    assert_eq!(get(&s, "/__scheduled?cron=0+3+*+*+mon").0, 200);
+    assert_eq!(get(&s, "/last"), (200, r#"{"cron":"0 3 * * mon","time":true}"#.to_string()));
+    assert_eq!(get(&s, "/__scheduled?cron=nope").0, 400);
+    drop(s);
+
+    // Not without --test-scheduled (or dev).
+    let s = serve(&dir, 1);
+    assert_eq!(get(&s, "/__scheduled").0, 404);
+    drop(s);
+
+    // A run that fails is a 500 here and in the log.
+    let dir = app("cron-boom", "routes =:: []\ndefn scheduled(event): die('boom')\n", "");
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, test_scheduled: true, ..Options::default() }).unwrap();
+    assert_eq!(get(&s, "/__scheduled").0, 500);
+    drop(s);
+
+    // cron without scheduled(event) doesn't load.
+    let dir = app("cron-none", "routes =:: []\n", "cron: '* * * * *'\n");
+    let e = start(&dir, Options { port: Some(0), ..Options::default() }).err().expect("refused");
+    assert!(e.contains("no scheduled(event)"), "{e}");
+}

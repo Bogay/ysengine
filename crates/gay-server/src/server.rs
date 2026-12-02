@@ -19,7 +19,7 @@ use crate::asks::{perform, perform_all, Ctx};
 use crate::metrics::Metrics;
 use crate::storage::Slot;
 use crate::config::AppConfig;
-use crate::isolate::{App, Isolate, Reply, Step};
+use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::request::{build, Incoming};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
@@ -54,6 +54,9 @@ pub struct Options {
     pub tls: Option<(PathBuf, PathBuf)>,
     /// Serve metrics here, instead of app.yaml `metrics`.
     pub metrics: Option<String>,
+    /// Run main.ys's `scheduled(event)` on `GET /__scheduled?cron=..` (as
+    /// `wrangler dev --test-scheduled`); always on in dev.
+    pub test_scheduled: bool,
 }
 
 /// How long a client may take to send a request's headers (slowloris).
@@ -68,6 +71,8 @@ const STACK: usize = 64 << 20;
 
 enum Job {
     Request { req: Map<String, Json>, reply: oneshot::Sender<Answer> },
+    /// A scheduled run (app.yaml cron): main.ys's `scheduled(event)`.
+    Scheduled { event: Map<String, Json>, reply: oneshot::Sender<Answer> },
     Answer { id: u64, answer: Json },
     Stop,
 }
@@ -176,10 +181,19 @@ impl Pool {
 
     /// Hand a request to the least busy worker.
     fn dispatch(&self, req: Map<String, Json>) -> oneshot::Receiver<Answer> {
+        self.send(|reply| Job::Request { req, reply })
+    }
+
+    /// Hand a scheduled run to the least busy worker.
+    fn dispatch_scheduled(&self, event: Map<String, Json>) -> oneshot::Receiver<Answer> {
+        self.send(|reply| Job::Scheduled { event, reply })
+    }
+
+    fn send(&self, job: impl FnOnce(oneshot::Sender<Answer>) -> Job) -> oneshot::Receiver<Answer> {
         let (tx, rx) = oneshot::channel();
         let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
         w.load.fetch_add(1, Ordering::Relaxed);
-        if let Err(mpsc::SendError(Job::Request { reply, .. })) = w.tx.send(Job::Request { req, reply: tx }) {
+        if let Err(mpsc::SendError(Job::Request { reply, .. } | Job::Scheduled { reply, .. })) = w.tx.send(job(tx)) {
             w.load.fetch_sub(1, Ordering::Relaxed);
             let _ = reply.send(Reply::error(503, json!({"error": "the server is restarting"})).into());
         }
@@ -238,6 +252,11 @@ fn worker(
                 let id = req.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
                 (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id)
+            }
+            Job::Scheduled { event, reply } => {
+                let id = event.get("id").and_then(Json::as_str).unwrap_or("").to_string();
+                let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
+                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id)
             }
             Job::Answer { id, answer } => {
                 let Some(p) = pending.remove(&id) else { continue };
@@ -526,6 +545,10 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         let all = tokio::time::timeout(drain, graceful.shutdown()).await.is_ok();
         let _ = drained_tx.send(all);
     });
+    {
+        let (st, stopping) = (state.clone(), stop.subscribe());
+        rt.spawn(async move { cron(st, stopping).await });
+    }
     let handle = rt.handle().clone();
     if opts.dev {
         let (st, dir) = (state.clone(), dir.to_path_buf());
@@ -549,6 +572,80 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     }
     let https = tls_files.is_some();
     Ok(Running { addr, metrics_addr, https, rt: Some(rt), stop, drained: Some(drained) })
+}
+
+/// Run app.yaml's cron schedules: wake at each minute, and start a
+/// scheduled run for each schedule due then. The schedules are read each
+/// minute, so a reload changes them.
+async fn cron(st: Arc<State>, mut stopping: watch::Receiver<bool>) {
+    // The minute last run: the timer sleeps on the monotonic clock, so a wall
+    // clock a little behind it (NTP) could otherwise wake before the minute
+    // and pick it again.
+    let mut last = 0;
+    loop {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let minute = (now.as_secs() / 60 * 60 + 60).max(last + 60);
+        last = minute;
+        let wait = Duration::from_secs(minute).saturating_sub(now);
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => {}
+            _ = stopping.changed() => return,
+        }
+        let due: Vec<String> = st.config.read().unwrap().cron.iter().filter(|c| c.matches(minute)).map(|c| c.expr.clone()).collect();
+        for expr in due {
+            let st = st.clone();
+            tokio::spawn(async move {
+                run_scheduled(&st, &expr, minute * 1000).await;
+            });
+        }
+    }
+}
+
+/// One scheduled run of `cron`, due at `time` (ms): its reply, logged.
+async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
+    let t0 = Instant::now();
+    let n = st.next_id.fetch_add(1, Ordering::Relaxed);
+    let id = format!("{:x}-{n:x}", st.started);
+    let pool = st.pool.read().unwrap().clone();
+    let deadline_ms = st.config.read().unwrap().deadline_ms;
+    let reply = match pool {
+        None => Reply::error(500, json!({"error": "the app doesn't load", "id": id})),
+        Some(pool) => {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+            let env = st.env.read().unwrap().clone();
+            let rx = pool.dispatch_scheduled(scheduled_event(cron, time, now, &env, &id));
+            drop(pool);
+            match tokio::time::timeout(Duration::from_millis(deadline_ms), rx).await {
+                // A streamed reply's parts are never pulled: dropping them ends it.
+                Ok(Ok(a)) => a.reply,
+                Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})),
+                Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})),
+            }
+        }
+    };
+    st.metrics.ran_scheduled(reply.status);
+    if !st.opts.quiet || reply.status >= 500 {
+        eprintln!("cron {cron:?} {} {:.1} ms (id {id})", reply.status, t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    reply
+}
+
+/// `GET /__scheduled?cron=..` (dev, or --test-scheduled): a scheduled run
+/// now, as wrangler dev's; `cron` defaults to app.yaml's first.
+async fn test_scheduled(st: &Arc<State>, req: &Map<String, Json>) -> Reply {
+    let given = req.get("query").and_then(|q| q.get("cron")).and_then(Json::as_str).map(str::to_string);
+    let first = st.config.read().unwrap().cron.first().map(|c| c.expr.clone());
+    let cron = match given.or(first) {
+        Some(e) => match crate::config::Cron::parse(&e) {
+            Ok(c) => c.expr,
+            Err(why) => return Reply::error(400, json!({"error": format!("cron {e:?}: {why}")})),
+        },
+        None => "* * * * *".into(),
+    };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let r = run_scheduled(st, &cron, now).await;
+    // What the run ended with, as a reply's data (status, json/text, ..).
+    Reply::error(if r.status >= 500 { r.status } else { 200 }, json!({"cron": cron, "ran": r.data}))
 }
 
 /// Load the app again into a new generation of workers; on an error keep
@@ -754,6 +851,10 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
         Ok(r) => r,
         Err(e) => return Reply::error(400, json!({"error": e})).into(),
     };
+    if (st.opts.dev || st.opts.test_scheduled) && req.get("path").and_then(Json::as_str) == Some("/__scheduled") {
+        drop(pool);
+        return test_scheduled(st, &req).await.into();
+    }
     let rx = pool.dispatch(req);
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {

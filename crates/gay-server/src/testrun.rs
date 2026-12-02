@@ -13,11 +13,15 @@
 //!     answer: {ok: false, status: 404}
 //!   reply: {status: 404, json: {error: no such user}}
 //! ```
+//!
+//! A test of main.ys's `scheduled(event)` (app.yaml `cron`) has `scheduled:
+//! {cron, time}` in place of the request; its reply (optional) is what the
+//! run ended with, as a handler's would be (nil: 204).
 
 use crate::asks::local;
 use crate::config::{check_tests, partial, same, TestCase};
 use crate::storage::{migrations, Slot};
-use crate::isolate::{App, Isolate, Reply, Step};
+use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::load::{load, Yaml};
 use crate::request::{build, Incoming};
 use serde_json::Value;
@@ -93,18 +97,22 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
 /// One test in a fresh isolate, so tests never see each other's globals.
 pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> {
     let mut iso = Isolate::load(app)?;
-    let incoming = Incoming {
-        method: &case.method,
-        target: &case.target,
-        headers: &case.headers,
-        body: &case.body,
-        ip: "127.0.0.1".into(),
-        id: "test".into(),
-        now: case.now,
-        env: &case.env,
+    let mut step = match &case.scheduled {
+        Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, "test")),
+        None => {
+            let incoming = Incoming {
+                method: &case.method,
+                target: &case.target,
+                headers: &case.headers,
+                body: &case.body,
+                ip: "127.0.0.1".into(),
+                id: "test".into(),
+                now: case.now,
+                env: &case.env,
+            };
+            iso.begin(build(&incoming).map_err(|e| format!("the request: {e}"))?)
+        }
     };
-    let req = build(&incoming).map_err(|e| format!("the request: {e}"))?;
-    let mut step = iso.begin(req);
     let mut answers = case.answers.iter();
     let mut n = 0;
     // A streamed reply's head, and its body so far.

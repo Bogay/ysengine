@@ -14,6 +14,7 @@ routes =::
 - [GET,  /boom,   boom]
 - [POST, /echo,   echo]
 - [GET,  /stream, streamed]
+- [GET,  /last-cron, last-cron]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -94,3 +95,9 @@ defn part(n):
     chunk('last')
 
 defn ask-then-part(n): ask(sha256(str(n)) \(part(n)))
+
+# app.yaml cron: note what ran, for /last-cron.
+defn scheduled(event):
+  ask kv-put('last-cron' hash-map('cron' event.cron 'time' number?(event.time) 'id' string?(event.id))): \(nil)
+
+defn last-cron(req): ask(kv-get('last-cron') \(json(_.value)))
