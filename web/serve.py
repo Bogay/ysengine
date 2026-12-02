@@ -14,7 +14,7 @@ file (?list lists a folder, ?stat says whether it exists), PUT writes one,
 and POST {"op": "rename", "to": "/fs/<path>"} / {"op": "delete"} / {"op":
 "mkdir"} do the rest. The server only listens on 127.0.0.1.
 """
-from sources import game_sources
+from sources import game_scenes, game_sources
 import http.server, json, os, re, sys, urllib.parse
 
 FS_ROOT = 'games'
@@ -50,22 +50,6 @@ def game_data(game_dir):
         return {}
     return {f[:-5]: json.load(open(os.path.join(d, f)))
             for f in sorted(os.listdir(d)) if f.endswith('.json')}
-
-def game_scenes(game_dir):
-    """scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and lang/*.yaml as text, {"yaml": {kind: {name: text}}},
-    plus input.yaml's text as "input" when there is one: the page parses them with
-    js-yaml (src/scenes.rs reads them natively)."""
-    out = {}
-    for kind in ('scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx', 'lang'):
-        d = os.path.join(game_dir, kind)
-        files = sorted(os.listdir(d)) if os.path.isdir(d) else []
-        out[kind] = {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding='utf-8').read()
-                     for f in files if f.endswith(('.yaml', '.yml'))}
-    for f in ('input.yaml', 'input.yml'):
-        if os.path.isfile(os.path.join(game_dir, f)):
-            out['input'] = open(os.path.join(game_dir, f), encoding='utf-8').read()
-            break
-    return {'yaml': out}
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -192,11 +176,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way.
         # A built-in package's file, as a game's sources.json names it.
-        m = re.fullmatch(r'/(?:games/[\w-]+|editor)/packages/([\w.-]+)/([\w.-]+\.(?:ys|yaml))', self.path.split('?')[0])
-        if m and os.path.isfile(os.path.join('packages', m.group(1), m.group(2))):
+        # A built-in package's file, as a game's sources.json names it, or
+        # one of its assets (pack://<name>/<path>, web/engine.js assetUrl).
+        m = re.fullmatch(r'/(?:games/[\w-]+|editor)/packages/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
+        if m and m.group(1) not in ('.', '..') and '..' not in m.group(2).split('/') and os.path.isfile(os.path.join('packages', m.group(1), m.group(2))):
             body = open(os.path.join('packages', m.group(1), m.group(2)), 'rb').read()
             self.send_response(200)
-            self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            self.send_header('Content-Type', self.guess_type(m.group(2)) if m.group(2).startswith('assets/') else 'text/plain; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)

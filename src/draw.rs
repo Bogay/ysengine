@@ -937,7 +937,7 @@ impl<'a> Builder<'a> {
         let linear = self.filter(cmd, "tilemap")?;
         let sheet = self.sc(name);
         let Some((tex, sw, sh)) = self.textures.sprite(&sheet) else {
-            return Err(format!("no sprite assets/{name}.png"));
+            return Err(format!("no sprite {}", asset_file(name, "png")));
         };
         let pair = |k: &str| match cmd.get(k) {
             Some(v) if v.is_list() => match fixed(Some(v)) {
@@ -1562,7 +1562,7 @@ impl<'a> Builder<'a> {
         let linear = self.filter(cmd, "sprites")?;
         let sheet = self.sc(name);
         let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
-            return Err(format!("no sprite assets/{name}.png"));
+            return Err(format!("no sprite {}", asset_file(name, "png")));
         };
         let colors = batch_colors(cmd, "sprites")?;
         let rots = batch_rots(cmd, n, "sprites")?;
@@ -1721,7 +1721,7 @@ impl<'a> Builder<'a> {
             let linear = self.filter(cmd, "sprite")?;
             let sheet = self.sc(name);
             let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
-                return Err(format!("no sprite assets/{name}.png"));
+                return Err(format!("no sprite {}", asset_file(name, "png")));
             };
             let region = match cmd.get("region").and_then(N::as_str) {
                 Some(r) => Some(self.textures.region(&sheet, r).map_err(|e| format!("sprite {name}: {e}"))?),
@@ -2336,6 +2336,12 @@ pub type Hosted = HashMap<String, std::sync::Arc<HostedView>>;
 /// renderer, so `gpu::Mounts` reads them from the game's own folder.
 pub fn scope_prefix(id: &str) -> String {
     format!("\u{1}{id}\u{1}")
+}
+
+/// How a message names asset `name`'s file: `assets/<name>.<ext>`, or a
+/// package's address as it is (`pack://ui/blue.png`, src/packs.rs).
+pub fn asset_file(name: &str, ext: &str) -> String {
+    if name.starts_with("pack://") { format!("{name}.{ext}") } else { format!("assets/{name}.{ext}") }
 }
 
 /// Split a scoped name (`scope_prefix(id) + name`) into (id, name).

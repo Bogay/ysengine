@@ -74,8 +74,39 @@ impl Scenes {
             }
             out.insert(kind.to_string(), Value::Object(m));
         }
+        let packs = crate::packs::all(disk, game_dir);
+        // A package's data files join under their pack:// address
+        // (src/packs.rs), so they never clash with the game's own names.
+        for (pack, dir) in &packs {
+            for kind in KINDS {
+                let Some(Value::Object(m)) = out.get_mut(kind) else { continue };
+                for (name, p) in yaml_files(disk, &dir.join(kind)) {
+                    let key = format!("{}{pack}/{name}", crate::packs::SCHEME);
+                    if m.contains_key(&key) {
+                        anyhow::bail!("{}: both a .yaml and a .yml file", dir.join(kind).join(&name).display());
+                    }
+                    let v = read_yaml(disk, &p)?;
+                    crate::version::check_format(&format!("{pack}/{kind}/{}", p.file_name().unwrap_or_default().to_string_lossy()), &v, crate::version::FILE_FORMAT)?;
+                    m.insert(key, v);
+                }
+            }
+        }
         out.insert(INPUT.to_string(), read_input(disk, game_dir)?);
-        out.insert(LANG.to_string(), read_lang(disk, game_dir)?);
+        let mut lang = read_lang(disk, game_dir)?;
+        // A package's string tables go under the game's: the game's keys win.
+        for (_, dir) in &packs {
+            if let (Value::Object(game), Value::Object(theirs)) = (&mut lang, read_lang(disk, dir)?) {
+                for (locale, table) in theirs {
+                    let into = game.entry(locale).or_insert_with(|| json!({}));
+                    if let (Value::Object(into), Value::Object(table)) = (into, table) {
+                        for (k, v) in table {
+                            into.entry(k).or_insert(v);
+                        }
+                    }
+                }
+            }
+        }
+        out.insert(LANG.to_string(), lang);
         Ok(Scenes(Value::Object(out)))
     }
 
@@ -276,6 +307,25 @@ mod tests {
         assert_eq!(s.0["scenes"]["level1"]["legend"]["1"], "wall");
         assert_eq!(s.0["prefabs"]["crate"]["look"]["rect"], json!([26, 26]));
         assert_eq!(s.get("scenes").len(), 1);
+    }
+
+    #[test]
+    fn package_data_joins_under_its_address() {
+        let g = tmp("packs");
+        fs::create_dir_all(g.join("prefabs")).unwrap();
+        fs::create_dir_all(g.join("lang")).unwrap();
+        fs::create_dir_all(g.join("plugins/ui/prefabs")).unwrap();
+        fs::create_dir_all(g.join("plugins/ui/lang")).unwrap();
+        fs::write(g.join("prefabs/button.yaml"), "look: {rect: [1, 1]}\n").unwrap();
+        fs::write(g.join("plugins/ui/prefabs/button.yaml"), "look: {sprite: pack://ui/blue}\n").unwrap();
+        fs::write(g.join("lang/en.yaml"), "ui.ok: Fine\n").unwrap();
+        fs::write(g.join("plugins/ui/lang/en.yaml"), "ui.ok: OK\nui.cancel: Cancel\n").unwrap();
+        fs::write(g.join("plugins/ui/lang/fr.yaml"), "ui.ok: D'accord\n").unwrap();
+        let s = Scenes::read(&crate::platform::Native, &g).unwrap();
+        assert_eq!(s.0["prefabs"]["button"]["look"], json!({"rect": [1, 1]}));
+        assert_eq!(s.0["prefabs"]["pack://ui/button"]["look"], json!({"sprite": "pack://ui/blue"}));
+        // The game's strings win; the package fills in the rest.
+        assert_eq!(s.lang(), json!({"en": {"ui.ok": "Fine", "ui.cancel": "Cancel"}, "fr": {"ui.ok": "D'accord"}}));
     }
 
     #[test]

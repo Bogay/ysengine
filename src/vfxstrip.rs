@@ -90,7 +90,7 @@ pub fn run(dir: &Path, name: &str, out: &Path, o: &Opts, seed: Option<u64>, qual
     }
     let (view, _) = sheet(name, &counts, o, seed);
     let instance = gpu::instance();
-    let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, dir.join("assets")))?;
+    let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, crate::packs::GameAssets::of(dir)))?;
     gpu.set_particles(&game.particles);
     gpu.vfx_quality = quality.unwrap_or(1.0);
     gpu.linear = game.config.linear;
