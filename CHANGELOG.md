@@ -9,7 +9,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-<<<<<<< HEAD
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
@@ -34,12 +33,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `grid-runs` (match-3), `grid-drop` (let pieces fall), `grid-rotate`, `grid-flip-x`,
   `grid-flip-y` and `grid-transpose`, plus `grid-get` / `grid-set` by cell. See
   [docs/prelude/grid.md](docs/prelude/grid.md).
-=======
+
 - **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
   3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
   (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
   from a seed matches online. See [docs/prelude/noise.md](docs/prelude/noise.md).
->>>>>>> origin/claude/project-thread-ngvcc7-noise
 
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
