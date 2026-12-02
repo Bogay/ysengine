@@ -467,7 +467,16 @@ enum Shape {
 fn shape(path: &str, v: &Value) -> R<Shape> {
     let kinds = ["line", "rect", "circle", "points", "label"];
     let f = Fields::new(v, path, "a canvas shape", &["line", "rect", "circle", "points", "label", "color", "x", "y"])?;
-    let kind = kinds.iter().copied().find(|k| f.has(k));
+    let mut given = kinds.iter().copied().filter(|k| f.has(k));
+    let kind = given.next();
+    if let Some(other) = given.next() {
+        return err(format!("{path}: a canvas shape is one of {}, not both {} and {other}", kinds.join(", "), kind.unwrap_or_default()));
+    }
+    if kind != Some("label")
+        && let Some(k) = ["x", "y"].into_iter().find(|k| f.has(k))
+    {
+        return err(format!("{}: only a label takes x and y", f.at(k)));
+    }
     let color = match f.get("color") {
         Some(c) => read::color(&f.at("color"), c)?,
         None => Color::Reset,
