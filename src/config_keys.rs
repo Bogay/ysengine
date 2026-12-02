@@ -104,24 +104,24 @@ pub const KEYS: &[Key] = &[
     key("background", Type::Color, "0.1.0", "the clear colour"),
     key("fonts", Type::Names, "0.1.0", "TTF fonts the browser loads"),
     key("scale", Type::Text, "0.1.0", "fit, integer or stretch"),
-    key("filter", Type::Text, UNRELEASED, "nearest or linear sprite sampling"),
+    key("filter", Type::Text, "0.2.0", "nearest or linear sprite sampling"),
     key("resizable", Type::Bool, "0.1.0", "the logical size follows the window"),
     key("fullscreen", Type::Bool, "0.1.0", "start in borderless fullscreen"),
     start_only(key("zoom", Type::Number, "0.1.0", "the window starts at width x height times this")),
-    key("icon", Type::Text, UNRELEASED, "assets/<name>.png is the window icon"),
+    key("icon", Type::Text, "0.2.0", "assets/<name>.png is the window icon"),
     start_only(key("relay", Type::Text, "0.1.0", "start in this relay's lobby")),
-    start_only(key("netcode", Type::Text, UNRELEASED, "online: lockstep (default) or rollback (ysc)")),
-    start_only(key("rollback-window", Type::Whole, UNRELEASED, "ticks a rollback game may run on guessed inputs (8)")),
-    key("http", Type::NameOrNames, UNRELEASED, "hosts the http effect may reach"),
+    start_only(key("netcode", Type::Text, "0.2.0", "online: lockstep (default) or rollback (ysc)")),
+    start_only(key("rollback-window", Type::Whole, "0.2.0", "ticks a rollback game may run on guessed inputs (8)")),
+    key("http", Type::NameOrNames, "0.2.0", "hosts the http effect may reach"),
     key("engine", Type::Text, "0.1.0", "the GAY Engine version the game was made for"),
-    key("memory-limit", Type::Whole, UNRELEASED, "MB the game may use (ysc)"),
-    key("default-locale", Type::Text, UNRELEASED, "the language of lang/*.yaml every key has"),
-    key("vfx-quality", Type::Number, UNRELEASED, "the share of cosmetic particles drawn, 0 to 1"),
-    key("assets", Type::Map, UNRELEASED, "override: package files replaced by the game's (docs/plugins.md)"),
-    key("plugins", Type::Map, UNRELEASED, "each plugin's settings, read with plugin-config (docs/plugins.md)"),
+    key("memory-limit", Type::Whole, "0.2.0", "MB the game may use (ysc)"),
+    key("default-locale", Type::Text, "0.2.0", "the language of lang/*.yaml every key has"),
+    key("vfx-quality", Type::Number, "0.2.0", "the share of cosmetic particles drawn, 0 to 1"),
+    key("assets", Type::Map, "0.2.0", "override: package files replaced by the game's (docs/plugins.md)"),
+    key("plugins", Type::Map, "0.2.0", "each plugin's settings, read with plugin-config (docs/plugins.md)"),
     // Not start-only: a fixed list on hot reload lets a refused game start.
     // needs_engine: an older engine ignores it and starts a game it can't run.
-    Key { needs_engine: true, ..key("requires", Type::Names, UNRELEASED, "capabilities the game can't run without (README config section)") },
+    Key { needs_engine: true, ..key("requires", Type::Names, "0.2.0", "capabilities the game can't run without (README config section)") },
 ];
 
 #[cfg(test)]
@@ -362,7 +362,7 @@ mod tests {
     }
 
     /// scripts/release.sh finds each unreleased row by a one-line pattern
-    /// (`key("name", Type::X, UNRELEASED`), so keep every row on one line.
+    /// (`key("name", Type::X, "0.2.0"`), so keep every row on one line.
     #[test]
     fn unreleased_rows_match_release_script() {
         let src = include_str!("config_keys.rs");

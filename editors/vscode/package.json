@@ -2,7 +2,7 @@
   "name": "gay-engine-ys",
   "displayName": "GAY Engine YS",
   "description": "YS (YAMLScript) for GAY Engine games: problems as you type, completion, signature help, hover and go to definition from `gay-engine lsp`.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "gay-engine",
   "license": "MIT",
   "private": true,

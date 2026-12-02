@@ -1,6 +1,6 @@
 [package]
 name = "gay-nav"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "GAY Engine's pathfinding, a native plugin: A*, flow fields and movement ranges on square and hex grids, in Rust, giving the same paths as the prelude's tilemap-path and tilemap-flow and the hex package's hex-path."
 license = "MIT"
