@@ -29,6 +29,12 @@ check('a plain name', redirect(map, 'blue.png'), 'blue.png');
 check('no map', redirect(undefined, 'pack://ui/blue.png'), 'pack://ui/blue.png');
 check('a renamed data file', overrideData([], [['pack://ui/old', 'pack://ui/new']], { 'pack://ui/new': 5 }),
   { 'pack://ui/new': 5, 'pack://ui/old': 5 });
+check('a renamed data file, the new address overridden',
+  overrideData([['pack://ui/new', 'mine']], [['pack://ui/old', 'pack://ui/new']], { 'pack://ui/new': 5, mine: 6 }),
+  { 'pack://ui/new': 6, mine: 6, 'pack://ui/old': 6 });
+check('a renamed data file, the old address overridden',
+  overrideData([['pack://ui/old', 'mine']], [['pack://ui/old', 'pack://ui/new']], { 'pack://ui/new': 5, mine: 6 }),
+  { 'pack://ui/new': 5, mine: 6, 'pack://ui/old': 6 });
 check('a renamed file', redirect([['pack://ui/old', 'pack://ui/new']], 'pack://ui/old.png'), 'pack://ui/new.png');
 check('data with the replacement', overrideData(map, [], { 'pack://ui/blue': 1, 'my-blue': 2, 'pack://ui/click': 3 }),
   { 'pack://ui/blue': 2, 'my-blue': 2, 'pack://ui/click': 3 });

@@ -125,7 +125,22 @@ pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>
             }
         }
     }
-    Ok(out)
+    // A file moved twice (a: b, then b: c in a later release) goes straight
+    // to where it is now; a loop has no answer.
+    let next = |p: &str| out.iter().find(|(o, _)| o == p).map(|(_, n)| n.clone());
+    let mut flat = Vec::with_capacity(out.len());
+    for (old, first) in &out {
+        let mut path = vec![old.clone(), first.clone()];
+        while let Some(n) = next(path.last().unwrap()) {
+            if path.contains(&n) {
+                path.push(n);
+                return Err(format!("{file}: renamed: {} goes in a circle; list each file's latest move once", path.join(" -> ")));
+            }
+            path.push(n);
+        }
+        flat.push((old.clone(), path.pop().unwrap()));
+    }
+    Ok(flat)
 }
 
 /// Every rename in a game's package manifests ((package, text) pairs, as
@@ -439,6 +454,10 @@ mod tests {
         assert!(e("renamed: {a: ../b}").contains("inside the package"));
         assert!(e("renamed: {a: 3}").contains("inside the package"));
         assert!(e("renamed: {a: a}").contains("inside the package"));
+        // Chains go to the latest path; loops are an error.
+        assert_eq!(renamed_of("f", Some(&yaml("{a: b, b: c, c: d}"))).unwrap(), [("a".into(), "d".into()), ("b".into(), "d".into()), ("c".into(), "d".into())]);
+        assert!(e("renamed: {a: b, b: a}").contains("a -> b -> a goes in a circle"), "{}", e("renamed: {a: b, b: a}"));
+        assert!(e("renamed: {x: a, a: b, b: c, c: a}").contains("goes in a circle"));
         let r = renames(&[("ui".into(), "renamed: {a: b}\n".into()), ("bad".into(), "renamed: 3\n".into())]);
         assert_eq!(r, [("ui".to_string(), "a".to_string(), "b".to_string())]);
     }

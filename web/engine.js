@@ -350,16 +350,21 @@ export class Game {
    * sources.json lists. Null for a package the game doesn't have.
    */
   assetUrl(file) {
-    // The game's override first, else the package's rename (src/pack_override.rs redirect).
+    // The game's override first, else the package's rename, which the
+    // game's override of the new address still applies to (src/pack_override.rs redirect).
     const over = redirect(this.packOverrides, file);
-    const moved = over === file ? redirect(this.packRenamed, file) : over;
-    if (over === file && moved !== file) {
-      const old = this.packRenamed.find(([f]) => file.startsWith(f))[0];
-      if (!(this.renamedWarned ??= new Set()).has(old)) {
-        this.renamedWarned.add(old);
-        this.log(`warning: ${old} was renamed in its package's plugin.yaml (renamed:): reading ${moved}; use the new address`);
+    let moved = file;
+    if (over === file) {
+      const m = renamedFrom(this.packRenamed, file);
+      if (m) {
+        moved = redirect(this.packOverrides, m.file);
+        if (!(this.renamedWarned ??= new Set()).has(m.old)) {
+          this.renamedWarned.add(m.old);
+          const pack = m.old.match(/^pack:\/\/([^/]+)\//)?.[1];
+          this.log(`warning: ${m.old} was renamed in ${pack}'s plugin.yaml (renamed:): reading ${m.file}; use the new address`);
+        }
       }
-    }
+    } else moved = over;
     file = moved;
     const dir = packDir(file, [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name));
     if (dir === undefined) return new URL(`assets/${file}`, this.gameUrl);
@@ -2525,24 +2530,34 @@ const ENDINGS = ['.png', '.atlas.json', '.wav', '.ogg', '.mp3', '.ttf', '.otf', 
  * replacement with the same ending, or `file` (src/pack_override.rs redirect).
  */
 export function redirect(map, file) {
-  if (!map?.length || !file.startsWith('pack://')) return file;
+  return renamedFrom(map, file)?.file ?? file;
+}
+
+/** The entry of `map` that `file` uses: {old: its address, file: the
+ *  replacement with the same ending}, or undefined (src/pack_override.rs step). */
+export function renamedFrom(map, file) {
+  if (!map?.length || !file.startsWith('pack://')) return undefined;
   for (const [from, to] of map) {
     if (!file.startsWith(from)) continue;
     const rest = file.slice(from.length);
-    if (rest === '' || ENDINGS.includes(rest)) return to + rest;
+    if (rest === '' || ENDINGS.includes(rest)) return { old: from, file: to + rest };
   }
-  return file;
+  return undefined;
 }
 
 /** One kind's data files with the overridden ones replaced, when the kind
  *  has the replacement, and renamed ones also under their old address
  *  (src/pack_override.rs data). */
 export function overrideData(map, renamed, files) {
-  for (const [old, now] of renamed ?? []) {
-    if (!(old in files) && now in files) files[old] = files[now];
-  }
+  const moved = (renamed ?? []).filter(([old, now]) => !(old in files) && now in files);
+  for (const [old, now] of moved) files[old] = files[now];
   for (const [from, to] of map ?? []) {
     if (from in files && to in files) files[from] = files[to];
+  }
+  // As the new address reads after the overrides, unless the game overrides the old one.
+  for (const [old, now] of moved) {
+    const to = (map ?? []).find(([f]) => f === old)?.[1];
+    if (to === undefined || !(to in files)) files[old] = files[now];
   }
   return files;
 }

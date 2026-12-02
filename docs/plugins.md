@@ -339,7 +339,12 @@ renamed:
 A game that still uses `pack://kenney-ui/buttons/blue` then reads
 `ui/buttons/blue`'s files and gets one warning naming the new address. A
 data file (prefab, scene, ...) moved this way is in `env` under both
-addresses. The game's own override of the old address (above) comes first.
+addresses. The game's own override of the old address (above) comes first,
+and its override of the new address applies to the old one too.
+
+Keep earlier moves in the list when a file moves again: `a: b` then `b: c`
+sends `a` straight to `c`. A list that goes in a circle (`a: b, b: a`) stops
+the game with an error, since no file is the latest.
 
 ## Settings
 
