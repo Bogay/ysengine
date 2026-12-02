@@ -624,6 +624,12 @@ impl Game {
         for w in &plugins.warnings {
             eprintln!("warning: {w}");
         }
+        // The game's own files naming a package's internal files.
+        for w in self.export_warnings(&texts) {
+            if self.config_warned.insert(w.clone()) {
+                eprintln!("warning: {w}");
+            }
+        }
         self.plugins = plugins.names;
         let pre = plugins.line;
         let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
@@ -988,6 +994,26 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 }
             })
             .collect()
+    }
+
+    /// Warnings for the game's own code (`texts`, its source files) and data
+    /// files naming a package's internal file (src/pack_exports.rs).
+    fn export_warnings(&self, texts: &[(String, String)]) -> Vec<String> {
+        let manifests = package_manifests(&*self.platform, &self.dir, &self.packages).unwrap_or_default();
+        let exports = package_exports(&manifests);
+        if exports.is_empty() {
+            return vec![];
+        }
+        let mut files: Vec<(String, String)> =
+            texts.iter().filter(|(n, _)| !n.starts_with("plugins/") && !n.starts_with("packages/")).cloned().collect();
+        for kind in scenes::KINDS {
+            for (name, v) in self.scenes.get(kind) {
+                if !name.starts_with(crate::packs::SCHEME) {
+                    files.push((format!("{kind}/{name}.yaml"), v.to_string()));
+                }
+            }
+        }
+        crate::pack_exports::warnings(&files, &exports)
     }
 
     /// env.scenes, env.prefabs, env.animations, env.tilesets or env.particles: the files, with `scene_overrides` in place
@@ -2367,6 +2393,23 @@ fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> R
 pub fn plugin_setup<'a>(disk: &dyn Disk, dir: &Path, sources: impl IntoIterator<Item = &'a str>, packages: &[String]) -> Result<PluginSetup, String> {
     let sources: Vec<String> = sources.into_iter().map(str::to_string).collect();
     crate::plugin_manifest::setup(&sources, &package_manifests(disk, dir, packages)?)
+}
+
+/// The `exports:` of each package that has one, from its manifest text
+/// ((name, text), as [`package_manifests`] gives them), plus the old paths
+/// of its `renamed:`, which aren't internal files but moved public ones.
+pub fn package_exports(manifests: &[(String, String)]) -> Vec<(String, Vec<String>)> {
+    manifests
+        .iter()
+        .filter_map(|(n, t)| {
+            let v = crate::plugin_manifest::parse(n, t).ok()?;
+            let mut ex = crate::pack_exports::exports_of(n, v.get("exports")).ok()??;
+            // An old address in `renamed:` already warns when it's read
+            // (src/pack_override.rs), with the new address to use instead.
+            ex.extend(crate::plugin_manifest::renamed_of(n, v.get("renamed")).unwrap_or_default().into_iter().map(|(old, _)| old));
+            Some((n.clone(), ex))
+        })
+        .collect()
 }
 
 /// The manifests of the game's packages, (name, text): the built-in

@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Public and internal package files:** `exports: [buttons/**, click]` in a package's
+  `plugin.yaml` names its public files. Loading a game and `gay-engine pkg verify` warn when the
+  game's own code or data names one of the others, which the package may move in any update.
+  See [docs/plugins.md](docs/plugins.md#public-and-internal-files-exports).
+
 - **Packages can move files:** `renamed: {buttons/blue: ui/buttons/blue}` in a package's
   `plugin.yaml` keeps the old address `pack://<package>/buttons/blue` working: it reads the new
   file and warns once with the new address, and a moved data file is in `env` under both. See

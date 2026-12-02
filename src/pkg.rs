@@ -662,10 +662,43 @@ fn verify(game: &Path) -> Result<()> {
             Some(false) => println!("ok {name}"),
         }
     }
+    for w in internal_uses(game) {
+        eprintln!("warning: {w}");
+    }
     if !bad.is_empty() {
         bail!("{}", bad.join("\n"));
     }
     Ok(())
+}
+
+/// Warnings for the game's own files (main.ys, src/, its data folders)
+/// naming a package's internal files (src/pack_exports.rs).
+fn internal_uses(game: &Path) -> Vec<String> {
+    let mut manifests = Vec::new();
+    for e in fs::read_dir(game.join("plugins")).into_iter().flatten().flatten() {
+        if let Ok(t) = fs::read_to_string(e.path().join(plugin_manifest::FILE)) {
+            manifests.push((e.file_name().to_string_lossy().into_owned(), t));
+        }
+    }
+    let exports = crate::game::package_exports(&manifests);
+    if exports.is_empty() {
+        return vec![];
+    }
+    let mut files = Vec::new();
+    let mut add = |rel: String| {
+        if let Ok(t) = fs::read_to_string(game.join(&rel)) {
+            files.push((rel, t));
+        }
+    };
+    add("main.ys".into());
+    for dir in ["src", "scenes", "prefabs", "animations", "tilesets", "particles", "vfx"] {
+        let mut names: Vec<String> = fs::read_dir(game.join(dir)).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        for n in names.into_iter().filter(|n| [".ys", ".yaml", ".yml"].iter().any(|x| n.ends_with(x))) {
+            add(format!("{dir}/{n}"));
+        }
+    }
+    crate::pack_exports::warnings(&files, &exports)
 }
 
 fn list(game: &Path) -> Result<()> {
@@ -1184,6 +1217,18 @@ mod tests {
         fs::write(d.join("assets/b.png"), b"x").unwrap();
         run(args(&["add", gs, d.to_str().unwrap()])).unwrap();
         assert_eq!(read_lock(&g.0).unwrap().packages["ui"].version.as_deref(), Some("1.0"));
+    }
+
+    #[test]
+    fn verify_warns_about_internal_files_the_game_uses() {
+        let g = game();
+        fs::create_dir_all(g.0.join("plugins/ui")).unwrap();
+        fs::create_dir_all(g.0.join("prefabs")).unwrap();
+        fs::write(g.0.join("plugins/ui/plugin.yaml"), "kind: assets\nexports: [buttons/**]\nrenamed: {blue: buttons/blue}\n").unwrap();
+        fs::write(g.0.join("prefabs/a.yaml"), "sprite: pack://ui/secret\nicon: pack://ui/buttons/blue\nold: pack://ui/blue\n").unwrap();
+        let w = internal_uses(&g.0);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].starts_with("prefabs/a.yaml: pack://ui/secret is internal"), "{w:?}");
     }
 
     #[test]

@@ -73,6 +73,7 @@ description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
 repository: https://github.com/someone/gay-trail   # optional: where it lives
 renamed: {old/path: new/path}   # optional: files the package moved (below)
+exports: [buttons/**, click]    # optional: its public files (below); without it, all are
 ```
 
 An entry in `requires` can also ask for the oldest version it works with:
@@ -345,6 +346,38 @@ and its override of the new address applies to the old one too.
 Keep earlier moves in the list when a file moves again: `a: b` then `b: c`
 sends `a` straight to `c`. A list that goes in a circle (`a: b, b: a`) stops
 the game with an error, since no file is the latest.
+
+### Public and internal files: `exports:`
+
+A package can say which of its files are its public API; the rest are
+internal, and it may move them in any version without a `renamed:` entry:
+
+```yaml
+exports:
+  - buttons/**        # every file under buttons/
+  - prefabs/button    # one data file: the prefab button
+  - click
+```
+
+`*` is any part of one name and `**` any number of folders. A pattern may
+start with a kind's folder (`assets/`, `prefabs/`, `scenes/`, ...). Without
+`exports:` every file is public.
+
+This is checked, not enforced: the engine still loads an internal file when
+asked, since a package's own prefabs and code name its files the same way a
+game does. Instead, loading the game and `gay-engine pkg verify` warn about
+each internal address the game's own files name (its code, scenes, prefabs
+and other data, and the override map in `config()`):
+
+```
+warning: prefabs/door.yaml: pack://kenney-ui/secret is internal to the package kenney-ui (not in its plugin.yaml exports:): it may move or go in any update
+```
+
+Overriding an internal file is allowed, with the same warning: it's the way
+to patch a package without forking it, and the lock pins the version.
+
+An old path in the package's `renamed:` doesn't count as internal: it gets
+the renamed warning instead, which names the new address.
 
 ## Settings
 

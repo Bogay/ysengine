@@ -57,6 +57,7 @@ mod net;
 mod node;
 #[cfg(test)]
 mod packed;
+mod pack_exports;
 mod pack_override;
 mod packs;
 mod package;

@@ -78,6 +78,9 @@ mod sources;
 mod save_slot;
 #[path = "../../../src/plugin_manifest.rs"]
 mod plugin_manifest;
+#[path = "../../../src/pack_exports.rs"]
+#[allow(dead_code)]
+mod pack_exports;
 #[path = "../../../src/pack_override.rs"]
 mod pack_override;
 
