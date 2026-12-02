@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Fix:** on ysc, a `sorted-set` now stays sorted as items are added (`conj`, `into`) and
+  after `empty`, as on libys and in Clojure; before, only the items it was made with were
+  sorted and later ones went at the end. Adding an item that doesn't compare with the others
+  (a string to a set of numbers) is an error, as in Clojure.
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)

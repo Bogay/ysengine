@@ -585,3 +585,27 @@ fn debugger_stops_each_round_of_a_loop() {
     let in_fn = rec.stops.iter().filter(|s| matches!(s.kind, ysc::debug::StopKind::Line) && s.depth == 2).count();
     assert_eq!(in_fn, 3, "{:?}", rec.stops.iter().map(|s| (s.depth, s.locals.clone())).collect::<Vec<_>>());
 }
+
+/// A sorted set keeps its items in order as they are added (conj, into),
+/// removed (disj) and after empty, as Clojure's does; 1 and 1.0 compare
+/// equal, so they are one item. A plain set keeps insertion order.
+#[test]
+fn sorted_sets_stay_sorted() {
+    let mut rt = Runtime::new();
+    let cases = [
+        ("(vec (conj (sorted-set 5 1 3) 4 0 9 3))", "[0 1 3 4 5 9]"),
+        ("(vec (into (sorted-set 5 1) [7 2 -1]))", "[-1 1 2 5 7]"),
+        ("(first (reduce conj (sorted-set) [[2 1] [1 9] [1 2]]))", "[1 2]"),
+        ("(vec (disj (conj (sorted-set 3 1) 2 0) 1))", "[0 2 3]"),
+        ("(vec (conj (empty (sorted-set 9)) 8 6 7))", "[6 7 8]"),
+        ("(vec (conj (sorted-set 2 1) 1.0))", "[1 2]"),
+        ("(vec (conj (sorted-set \"b\") \"c\" \"a\"))", "[\"a\" \"b\" \"c\"]"),
+        ("(= (conj (sorted-set 2) 1) #{1 2})", "true"),
+        ("(vec (conj (hash-set 3) 1 2))", "[3 1 2]"),
+        ("(vec (conj (empty #{3}) 2 1))", "[2 1]"),
+    ];
+    for (src, want) in cases {
+        assert_eq!(rt.load(src).unwrap(), rt.load(want).unwrap(), "{src}");
+    }
+    assert!(rt.load("(conj (sorted-set 1) \"a\")").is_err(), "a number and a string don't compare");
+}

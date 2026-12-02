@@ -333,9 +333,7 @@ pub fn conj_mut(c: &mut Value, x: Value) -> R<()> {
             v.extend_from_slice(l.as_slice());
             *c = Value::list(v);
         }
-        Value::Set(s) => {
-            Rc::make_mut(s).insert(x);
-        }
+        Value::Set(s) => set_insert(Rc::make_mut(s), x)?,
         Value::Map(mm) => match &x {
             Value::Vec(kv) if kv.len() == 2 => {
                 Rc::make_mut(mm).insert(kv[0].clone(), kv[1].clone());
@@ -439,6 +437,28 @@ fn cmp_num(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
             .partial_cmp(&flt(b)?)
             .map_or_else(|| Ok(std::cmp::Ordering::Less), Ok),
     }
+}
+
+/// Add x to a set: at the end of an ordinary set (insertion order), or in
+/// `compare` order in a sorted one, as Clojure's sorted sets keep it.
+fn set_insert(s: &mut Set, x: Value) -> R<()> {
+    if !s.sorted {
+        s.insert(x);
+        return Ok(());
+    }
+    // Binary search; an item that compares equal is already there (so, as
+    // in Clojure, 1 and 1.0 are one item of a sorted set).
+    let (mut lo, mut hi) = (0, s.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        match compare(&s[mid], &x)? {
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+            std::cmp::Ordering::Equal => return Ok(()),
+        }
+    }
+    s.shift_insert(lo, x);
+    Ok(())
 }
 
 fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
@@ -730,7 +750,7 @@ fn into_mut(mut out: Value, from: &Value) -> R<Value> {
         (Value::Set(s), _) => {
             let ss = Rc::make_mut(s);
             for_each_finite(from, |x| {
-                ss.insert(x);
+                set_insert(ss, x)?;
                 Ok(true)
             })?;
             return Ok(out);
@@ -1789,9 +1809,11 @@ pub fn install() {
         a.iter().cloned().collect()
     ))));
     native!("sorted-set", |a| {
-        let mut v = a.to_vec();
-        sort_values(&mut v, None)?;
-        Ok(Value::Set(Rc::new(v.into_iter().collect())))
+        let mut s = Set::new_sorted();
+        for x in a {
+            set_insert(&mut s, x.clone())?;
+        }
+        Ok(Value::Set(Rc::new(s)))
     });
     native_mut!("disj", |a| {
         let (head, rest) = a.split_first_mut().unwrap();
@@ -1821,6 +1843,7 @@ pub fn install() {
     native!("empty", |a| Ok(match &a[0] {
         Value::Vec(_) => Value::vec(vec![]),
         Value::Map(_) => Value::map(Map::default()),
+        Value::Set(s) if s.sorted => Value::Set(Rc::new(Set::new_sorted())),
         Value::Set(_) => Value::Set(Rc::new(Set::default())),
         Value::List(_) => Value::list(vec![]),
         _ => Value::Nil,
