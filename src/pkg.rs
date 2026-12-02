@@ -1,0 +1,863 @@
+//! `gay-engine pkg`: get plugins from somewhere, pin them, check them.
+//!
+//!   gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
+//!   gay-engine pkg update <game-dir> [NAME...] [--force]
+//!   gay-engine pkg install <game-dir>
+//!   gay-engine pkg verify <game-dir>
+//!   gay-engine pkg list <game-dir>
+//!   gay-engine pkg remove <game-dir> <NAME>
+//!   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
+//!
+//! A package is copied into `plugins/<name>/` and recorded in
+//! `plugins.lock` (src/package.rs): nothing is fetched while a game runs.
+//! Sources are `git+https://host/repo#ref` (git runs, so any host and your
+//! own credentials work), an `https://` `.zip` or `.tgz`, or a folder. No
+//! package code runs while installing: there are no install or build
+//! scripts.
+
+use crate::load::load;
+use crate::load_archive::{safe_path, Files as ArchiveFiles};
+use crate::package::{self, parse_source, Entry, Files, Lock, Source, LOCK_FILE};
+use crate::plugin_manifest;
+use anyhow::{anyhow, bail, Context, Result};
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const USAGE: &str = "usage:
+  gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
+  gay-engine pkg update <game-dir> [NAME...] [--force]
+  gay-engine pkg install <game-dir>
+  gay-engine pkg verify <game-dir>
+  gay-engine pkg list <game-dir>
+  gay-engine pkg remove <game-dir> <NAME>
+  gay-engine pkg pack <plugin-dir> [--out FILE.gay]
+sources: git+https://host/repo#tag-branch-or-commit, git+ssh://..., git+file://...,
+         https://host/file.gay, .zip or .tgz, path:DIR, a folder or a .gay file";
+
+/// The most bytes an archive download may be.
+const MAX_DOWNLOAD: u64 = 64 << 20;
+
+pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
+    let cmd = args.next().ok_or_else(|| anyhow!("{USAGE}"))?;
+    let mut pos = Vec::new();
+    let mut name = None;
+    let mut subdir = None;
+    let mut hash = None;
+    let mut force = false;
+    let mut out = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--out" => out = Some(PathBuf::from(args.next().ok_or_else(|| anyhow!("--out needs a file"))?)),
+            "--name" => name = Some(args.next().ok_or_else(|| anyhow!("--name needs a name"))?),
+            "--subdir" => subdir = Some(args.next().ok_or_else(|| anyhow!("--subdir needs a folder"))?),
+            "--hash" => hash = Some(args.next().ok_or_else(|| anyhow!("--hash needs sha256-..."))?),
+            "--force" => force = true,
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            s if s.starts_with("--") => bail!("pkg: unknown option {s}\n{USAGE}"),
+            _ => pos.push(a),
+        }
+    }
+    if cmd == "pack" {
+        let [dir] = &pos[..] else { bail!("pkg pack: give the plugin's folder\n{USAGE}") };
+        return pack(Path::new(dir), out.as_deref());
+    }
+    let game = PathBuf::from(pos.first().ok_or_else(|| anyhow!("pkg {cmd}: which game folder?\n{USAGE}"))?);
+    if !game.join("main.ys").is_file() {
+        bail!("{}: not a game folder (no main.ys)", game.display());
+    }
+    let rest = &pos[1..];
+    match cmd.as_str() {
+        "add" => {
+            let [src] = rest else { bail!("pkg add: give one source\n{USAGE}") };
+            add(&game, src, Opts { name, subdir, hash, force })
+        }
+        "update" => update(&game, rest, force),
+        "install" => install(&game),
+        "verify" => verify(&game),
+        "list" => list(&game),
+        "remove" => {
+            let [n] = rest else { bail!("pkg remove: give one package name\n{USAGE}") };
+            remove(&game, n)
+        }
+        other => bail!("pkg: unknown command {other}\n{USAGE}"),
+    }
+}
+
+struct Opts {
+    name: Option<String>,
+    subdir: Option<String>,
+    hash: Option<String>,
+    force: bool,
+}
+
+//------------------------------------------------------------------ the lock
+
+fn read_lock(game: &Path) -> Result<Lock> {
+    match fs::read_to_string(game.join(LOCK_FILE)) {
+        Ok(t) => package::parse_lock(&t).map_err(|e| anyhow!("{e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Lock::default()),
+        Err(e) => Err(e).with_context(|| format!("reading {LOCK_FILE}")),
+    }
+}
+
+fn write_lock(game: &Path, lock: &Lock) -> Result<()> {
+    let p = game.join(LOCK_FILE);
+    if lock.packages.is_empty() {
+        return match fs::remove_file(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        };
+    }
+    fs::write(&p, lock.text()).with_context(|| format!("writing {}", p.display()))
+}
+
+//----------------------------------------------------------------- the files
+
+/// The files in a folder, by `/`-separated path, leaving out `.git`.
+/// Links are refused: a package is plain files.
+fn read_tree(dir: &Path) -> Result<Files> {
+    fn walk(root: &Path, dir: &Path, out: &mut Files, total: &mut u64) -> Result<()> {
+        let mut entries: Vec<_> = fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let p = e.path();
+            let ty = e.file_type()?;
+            if e.file_name() == ".git" {
+                continue;
+            }
+            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            if ty.is_symlink() {
+                bail!("{rel} is a link; a package holds plain files only");
+            } else if ty.is_dir() {
+                walk(root, &p, out, total)?;
+            } else if ty.is_file() {
+                if !safe_path(&rel) {
+                    bail!("{rel}: not a path a package may hold");
+                }
+                let b = fs::read(&p).with_context(|| format!("reading {}", p.display()))?;
+                *total += b.len() as u64;
+                if out.len() >= crate::load_archive::MAX_FILES || *total > crate::load_archive::MAX_TOTAL {
+                    bail!("{}: too big for a package (at most {} files, {} MB)", root.display(), crate::load_archive::MAX_FILES, crate::load_archive::MAX_TOTAL >> 20);
+                }
+                out.push((rel, b));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out, &mut 0)?;
+    Ok(out)
+}
+
+/// Put `files` in `plugins/<name>/`, replacing what is there. The new folder
+/// is written beside the game first and moved in at the end, so a failure
+/// leaves the old one.
+fn write_package(game: &Path, name: &str, files: &Files) -> Result<()> {
+    let plugins = game.join("plugins");
+    fs::create_dir_all(&plugins)?;
+    let new = game.join(format!(".pkg-{name}.new"));
+    let old = game.join(format!(".pkg-{name}.old"));
+    let _ = fs::remove_dir_all(&new);
+    let _ = fs::remove_dir_all(&old);
+    for (p, b) in files {
+        if !safe_path(p) {
+            bail!("{p}: not a path a package may hold");
+        }
+        let dest = new.join(p);
+        if let Some(d) = dest.parent() {
+            fs::create_dir_all(d)?;
+        }
+        fs::write(&dest, b).with_context(|| format!("writing {}", dest.display()))?;
+    }
+    fs::create_dir_all(&new)?;
+    let target = plugins.join(name);
+    if target.exists() {
+        fs::rename(&target, &old).with_context(|| format!("moving {} aside", target.display()))?;
+    }
+    if let Err(e) = fs::rename(&new, &target) {
+        let _ = fs::rename(&old, &target);
+        return Err(e).with_context(|| format!("moving the package into {}", target.display()));
+    }
+    let _ = fs::remove_dir_all(&old);
+    Ok(())
+}
+
+//--------------------------------------------------------------- fetching
+
+/// A temporary folder, removed when dropped.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Result<TempDir> {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // A new folder of our own: create_dir fails when the name is taken,
+        // so another user can't hand us a folder (or link) they control.
+        let mut last = None;
+        for _ in 0..16 {
+            let mut r = [0u8; 8];
+            let _ = getrandom::fill(&mut r);
+            let p = std::env::temp_dir().join(format!("gay-pkg-{}-{n}-{:016x}", std::process::id(), u64::from_le_bytes(r)));
+            match fs::create_dir(&p) {
+                Ok(()) => return Ok(TempDir(p)),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.map(anyhow::Error::from).unwrap_or_else(|| anyhow!("can't make a temporary folder")))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        // Only the transports a source may name, even after a redirect.
+        .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:file")
+        .output()
+        .map_err(|e| anyhow!("running git (needed for git+ sources): {e}"))?;
+    if !out.status.success() {
+        bail!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Fetch `rev` (or the default branch) of a git repository: its files and
+/// the exact commit.
+fn fetch_git(url: &str, rev: Option<&str>, subdir: &str) -> Result<(Files, String)> {
+    if url.starts_with("http://") {
+        check_https(url)?;
+    }
+    let tmp = TempDir::new()?;
+    let d = &tmp.0;
+    git(d, &["init", "-q"])?;
+    let want = rev.unwrap_or("HEAD");
+    // A shallow fetch of just that ref (or commit, which most hosts allow);
+    // otherwise everything, then look the ref up.
+    let commit = match git(d, &["fetch", "-q", "--depth", "1", "--", url, want]) {
+        Ok(_) => git(d, &["rev-parse", "FETCH_HEAD^{commit}"])?,
+        Err(shallow) => {
+            git(d, &["fetch", "-q", "--tags", "--", url, "+refs/heads/*:refs/remotes/origin/*"])
+                .map_err(|e| anyhow!("{e}\n(before that: {shallow})"))?;
+            let try_ref = |r: &str| git(d, &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]);
+            try_ref(want)
+                .or_else(|_| try_ref(&format!("origin/{want}")))
+                .map_err(|_| anyhow!("{url} has no branch, tag or commit {want}"))?
+        }
+    };
+    // The files as committed, whatever this machine's line-ending settings,
+    // so the hash is the same on every machine.
+    git(d, &["-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "checkout", "-q", &commit])?;
+    Ok((read_sub(d, subdir)?, commit))
+}
+
+/// The files of `subdir` (all of `dir` for "") of a folder: only that
+/// folder is read, so the rest of a big repository doesn't count against
+/// the caps, and a subdir that is a link out of `dir` is refused.
+fn read_sub(dir: &Path, subdir: &str) -> Result<Files> {
+    let sub = subdir.trim_matches('/');
+    if sub.is_empty() {
+        return read_tree(dir);
+    }
+    if !safe_path(sub) {
+        bail!("--subdir {subdir:?} should be a folder inside the source");
+    }
+    let mut at = dir.to_path_buf();
+    for part in sub.split('/') {
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => bail!("{sub} is a link; a package holds plain files only"),
+            Ok(m) if m.is_dir() => {}
+            _ => bail!("the source has no folder {sub}/"),
+        }
+    }
+    read_tree(&at)
+}
+
+/// Is `url` allowed: https, or http only to this machine (local mirrors and tests).
+fn check_https(url: &str) -> Result<()> {
+    if url.starts_with("https://") {
+        return Ok(());
+    }
+    let host = url.strip_prefix("http://").and_then(|r| r.split(['/', ':']).next()).unwrap_or("");
+    if matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
+        return Ok(());
+    }
+    bail!("{url}: packages download over https:// only (http:// only from this machine)")
+}
+
+fn fetch_archive(url: &str) -> Result<Files> {
+    check_https(url)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(300)))
+        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        // An https download never follows a redirect to plain http.
+        .https_only(url.starts_with("https://"))
+        .build()
+        .into();
+    let mut resp = agent.get(url).call().map_err(|e| anyhow!("downloading {url}: {e}"))?;
+    let bytes = resp
+        .body_mut()
+        .with_config()
+        .limit(MAX_DOWNLOAD)
+        .read_to_vec()
+        .map_err(|e| anyhow!("downloading {url}: {e}"))?;
+    let files = load::<ArchiveFiles>(&bytes).map_err(|e| {
+        let hint = if bytes.starts_with(b"<") { " (that's a web page: for a git repository, write git+https://...)" } else { "" };
+        anyhow!("{url}: {e}{hint}")
+    })?;
+    Ok(package::strip_top(files.0))
+}
+
+/// Where a `path:` source is, from the game's folder.
+fn source_dir(game: &Path, path: &str) -> PathBuf {
+    let p = Path::new(path);
+    if p.is_absolute() { p.to_path_buf() } else { game.join(p) }
+}
+
+/// Fetch a source: its files (a subdir taken out) and what it resolved to.
+fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
+    let at = |e: anyhow::Error| anyhow!("{}: {e}", src.text());
+    let (files, resolved) = match src {
+        Source::Git { url, rev } => {
+            let (files, commit) = fetch_git(url, rev.as_deref(), subdir).map_err(at)?;
+            return Ok((files, format!("git+{url}#{commit}")));
+        }
+        Source::Archive { url } => (fetch_archive(url)?, url.clone()),
+        Source::Path { path } => {
+            let d = source_dir(game, path);
+            if d.is_file() {
+                let bytes = fs::read(&d).with_context(|| format!("reading {}", d.display()))?;
+                if bytes.len() as u64 > MAX_DOWNLOAD {
+                    bail!("{}: bigger than {} MB", d.display(), MAX_DOWNLOAD >> 20);
+                }
+                let files = load::<ArchiveFiles>(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?;
+                (package::strip_top(files.0), src.text())
+            } else if d.is_dir() {
+                return Ok((read_sub(&d, subdir).map_err(at)?, src.text()));
+            } else {
+                bail!("{}: no such folder or archive", d.display());
+            }
+        }
+    };
+    // read_tree (what verify hashes) leaves out .git, so an archive's must go too.
+    let files = files.into_iter().filter(|(p, _)| !p.split('/').any(|c| c == ".git")).collect();
+    Ok((package::take_subdir(files, subdir).map_err(|e| anyhow!("{}: {e}", src.text()))?, resolved))
+}
+
+/// What a resolved source fetches again: the exact commit or archive.
+fn resolved_source(e: &Entry) -> Result<Source> {
+    parse_source(&e.resolved).map_err(|m| anyhow!("{LOCK_FILE}: {m}"))
+}
+
+//-------------------------------------------------------------- the checks
+
+/// The package's manifest, checked as the engine will, and its name.
+fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Result<(String, Option<Value>)> {
+    let raw = match files.iter().find(|(p, _)| p == plugin_manifest::FILE) {
+        Some((_, b)) => {
+            let text = std::str::from_utf8(b).map_err(|_| anyhow!("{}: not UTF-8 text", plugin_manifest::FILE))?;
+            Some(plugin_manifest::parse("(package)", text).map_err(|e| anyhow!("{e}"))?)
+        }
+        None => None,
+    };
+    let declared = raw.as_ref().and_then(|m| m.get("name")).and_then(Value::as_str).map(str::to_string);
+    let name = match (given, &declared) {
+        (Some(g), Some(d)) if g != d => bail!("the package calls itself {d} in its plugin.yaml, not {g}: leave out --name"),
+        (Some(g), _) => g.to_string(),
+        (None, Some(d)) => d.clone(),
+        (None, None) => name_hint.map(str::to_string).ok_or_else(|| anyhow!("can't tell the package's name: give --name"))?,
+    };
+    if !package::valid_name(&name) {
+        bail!("{name:?} is not a package name (letters, digits, -, _ and ., starting with a letter or digit)");
+    }
+    if !files.iter().any(|(p, _)| !p.contains('/') && (p.ends_with(".ys") || p == plugin_manifest::FILE)) {
+        bail!("{name}: not a plugin: no .ys files or {} at its top (use --subdir for a package in a folder)", plugin_manifest::FILE);
+    }
+    let checked = match &raw {
+        Some(v) => {
+            let (m, warnings) = plugin_manifest::check(&name, v).map_err(|e| anyhow!("{e}"))?;
+            for w in warnings {
+                eprintln!("warning: {w}");
+            }
+            Some(m)
+        }
+        None => None,
+    };
+    Ok((name, checked))
+}
+
+/// Warn about plugins a package requires that the game doesn't have.
+fn warn_requires(game: &Path, name: &str, m: Option<&Value>) {
+    let Some(m) = m else { return };
+    for r in m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if !game.join("plugins").join(r).is_dir() {
+            eprintln!("warning: {name} needs the plugin {r}, which this game doesn't have: add it with `gay-engine pkg add`");
+        }
+    }
+}
+
+/// Did the files in `plugins/<name>/` change since the lock was written?
+fn changed(game: &Path, name: &str, e: &Entry) -> Result<Option<bool>> {
+    let d = game.join("plugins").join(name);
+    if !d.is_dir() {
+        return Ok(None);
+    }
+    Ok(Some(package::tree_hash(&read_tree(&d)?) != e.hash))
+}
+
+//------------------------------------------------------------- the commands
+
+fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
+    let mut src = parse_source(src_text).map_err(|e| anyhow!("{e}"))?;
+    // A folder given from here: write it in the lock from the game's folder.
+    if let Source::Path { path } = &src {
+        let abs = fs::canonicalize(path).with_context(|| format!("{path}: no such folder"))?;
+        let game_abs = fs::canonicalize(game)?;
+        if abs.starts_with(game_abs.join("plugins")) {
+            bail!("{path} is already in this game's plugins/ folder");
+        }
+        src = Source::Path { path: relative(&game_abs, &abs) };
+    }
+    let subdir = o.subdir.unwrap_or_default().trim_matches('/').to_string();
+    if !subdir.is_empty() && !safe_path(&subdir) {
+        bail!("--subdir {subdir:?} should be a folder inside the source, such as plugins/trail");
+    }
+    let (files, resolved) = fetch(game, &src, &subdir)?;
+    let (name, m) = manifest(&files, package::name_from_source(&src).as_deref(), o.name.as_deref())?;
+    let hash = package::tree_hash(&files);
+    if let Some(want) = &o.hash
+        && *want != hash
+    {
+        bail!("{name}: the files' hash is {hash}, not {want}: the source changed, or it isn't the package you meant");
+    }
+    let mut lock = read_lock(game)?;
+    let target = game.join("plugins").join(&name);
+    if target.exists() && !o.force {
+        match lock.packages.get(&name) {
+            None => bail!("plugins/{name} is already there and not from `pkg`: remove it, or give --force to replace it"),
+            Some(e) if changed(game, &name, e)? == Some(true) => {
+                bail!("plugins/{name} was changed since it was installed: give --force to replace your changes")
+            }
+            Some(_) => {}
+        }
+    }
+    write_package(game, &name, &files)?;
+    let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
+    let extra = lock.packages.get(&name).map(|e| e.extra.clone()).unwrap_or_default();
+    lock.packages.insert(name.clone(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: version.clone(), hash, extra });
+    write_lock(game, &lock)?;
+    println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
+    warn_requires(game, &name, m.as_ref());
+    Ok(())
+}
+
+fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
+    let mut lock = read_lock(game)?;
+    if lock.packages.is_empty() {
+        println!("no packages in {LOCK_FILE}");
+        return Ok(());
+    }
+    for n in names {
+        if !lock.packages.contains_key(n) {
+            bail!("{n} is not in {LOCK_FILE}");
+        }
+    }
+    let todo: Vec<String> = if names.is_empty() { lock.packages.keys().cloned().collect() } else { names.to_vec() };
+    for name in todo {
+        let e = lock.packages[&name].clone();
+        if changed(game, &name, &e)? == Some(true) && !force {
+            bail!("plugins/{name} was changed since it was installed: give --force to replace your changes");
+        }
+        let src = parse_source(&e.source).map_err(|m| anyhow!("{LOCK_FILE}: {m}"))?;
+        let (files, resolved) = fetch(game, &src, &e.subdir)?;
+        let (got, m) = manifest(&files, Some(&name), None)?;
+        if got != name {
+            bail!("{name}: the new version calls itself {got} in its plugin.yaml");
+        }
+        let hash = package::tree_hash(&files);
+        if hash == e.hash && game.join("plugins").join(&name).is_dir() {
+            println!("{name}: up to date ({resolved})");
+            continue;
+        }
+        write_package(game, &name, &files)?;
+        let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
+        println!(
+            "updated {name}{} -> {}{}",
+            e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(),
+            version.as_deref().unwrap_or("?"),
+            format_args!(" ({resolved})")
+        );
+        warn_requires(game, &name, m.as_ref());
+        lock.packages.insert(name.clone(), Entry { resolved, version, hash, ..e });
+        write_lock(game, &lock)?;
+    }
+    Ok(())
+}
+
+fn install(game: &Path) -> Result<()> {
+    let lock = read_lock(game)?;
+    let mut n = 0;
+    for (name, e) in &lock.packages {
+        if game.join("plugins").join(name).is_dir() {
+            continue;
+        }
+        let (files, _) = fetch(game, &resolved_source(e)?, &e.subdir)?;
+        let hash = package::tree_hash(&files);
+        if hash != e.hash {
+            bail!("{name}: {} gives files with hash {hash}, but {LOCK_FILE} says {}: it changed since it was locked", e.resolved, e.hash);
+        }
+        write_package(game, name, &files)?;
+        println!("installed {name} from {}", e.resolved);
+        n += 1;
+    }
+    if n == 0 {
+        println!("every package in {LOCK_FILE} is installed");
+    }
+    Ok(())
+}
+
+fn verify(game: &Path) -> Result<()> {
+    let lock = read_lock(game)?;
+    let mut bad = Vec::new();
+    for (name, e) in &lock.packages {
+        match changed(game, name, e)? {
+            None => bad.push(format!("{name}: plugins/{name} is missing (`gay-engine pkg install` gets it)")),
+            Some(true) => bad.push(format!("{name}: plugins/{name} was changed since it was installed")),
+            Some(false) => println!("ok {name}"),
+        }
+    }
+    if !bad.is_empty() {
+        bail!("{}", bad.join("\n"));
+    }
+    Ok(())
+}
+
+fn list(game: &Path) -> Result<()> {
+    let lock = read_lock(game)?;
+    let mut names: Vec<String> = match fs::read_dir(game.join("plugins")) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
+        Err(_) => vec![],
+    };
+    names.extend(lock.packages.keys().filter(|k| !names.contains(k)).cloned().collect::<Vec<_>>());
+    names.sort();
+    if names.is_empty() {
+        println!("no plugins");
+    }
+    for name in names {
+        let Some(e) = lock.packages.get(&name) else {
+            println!("{name}  (local plugin, not from pkg)");
+            continue;
+        };
+        let state = match changed(game, &name, e)? {
+            None => " [missing]",
+            Some(true) => " [changed]",
+            Some(false) => "",
+        };
+        println!("{name} {}  {}{state}", e.version.as_deref().unwrap_or("-"), e.resolved);
+    }
+    Ok(())
+}
+
+fn remove(game: &Path, name: &str) -> Result<()> {
+    let mut lock = read_lock(game)?;
+    if !lock.packages.contains_key(name) {
+        bail!("{name} is not in {LOCK_FILE} (a plugin you added by hand is just its folder: delete plugins/{name})");
+    }
+    // Another plugin that needs it?
+    if let Ok(rd) = fs::read_dir(game.join("plugins")) {
+        for d in rd.filter_map(|e| e.ok()) {
+            let other = d.file_name().to_string_lossy().into_owned();
+            if other == name {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(d.path().join(plugin_manifest::FILE)) else { continue };
+            let Ok(v) = plugin_manifest::parse(&other, &text) else { continue };
+            if let Ok((m, _)) = plugin_manifest::check(&other, &v)
+                && m["requires"].as_array().into_iter().flatten().any(|r| r.as_str() == Some(name))
+            {
+                bail!("{other} needs {name}: remove {other} first");
+            }
+        }
+    }
+    let d = game.join("plugins").join(name);
+    if d.exists() {
+        fs::remove_dir_all(&d).with_context(|| format!("removing {}", d.display()))?;
+    }
+    lock.packages.remove(name);
+    write_lock(game, &lock)?;
+    println!("removed {name}");
+    Ok(())
+}
+
+/// Pack a plugin's folder into a `.gay` file (a zip of `<name>-<version>/`
+/// and its files) for others to `pkg add`. Checks the manifest first, as
+/// `add` will.
+fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
+    use std::io::Write;
+    if !dir.is_dir() {
+        bail!("{}: no such folder", dir.display());
+    }
+    let files = read_tree(dir)?;
+    let hint = fs::canonicalize(dir).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let (name, m) = manifest(&files, hint.as_deref(), None)?;
+    let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
+    let top = match &version {
+        Some(v) => format!("{name}-{v}"),
+        None => name.clone(),
+    };
+    if !top.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) {
+        bail!("{name}: version {:?} can't be part of a file name: use letters, digits, . - and _", version.unwrap_or_default());
+    }
+    let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .last_modified_time(zip::DateTime::default());
+    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    for (p, b) in sorted {
+        z.start_file(format!("{top}/{p}"), opts)?;
+        z.write_all(b)?;
+    }
+    let bytes = z.finish()?.into_inner();
+    fs::write(&out, bytes).with_context(|| format!("writing {}", out.display()))?;
+    println!("packed {name}{} into {} ({} files, hash {})", version.map(|v| format!(" {v}")).unwrap_or_default(), out.display(), files.len(), package::tree_hash(&files));
+    if m.is_none() {
+        eprintln!("warning: {name} has no {}: add one with name and version so others can tell versions apart", plugin_manifest::FILE);
+    }
+    Ok(())
+}
+
+/// `to` written from `from` (both absolute): `../shared/trail`.
+fn relative(from: &Path, to: &Path) -> String {
+    let a: Vec<_> = from.components().collect();
+    let b: Vec<_> = to.components().collect();
+    let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    if common == 0 {
+        return to.to_string_lossy().into_owned();
+    }
+    let mut parts: Vec<String> = vec!["..".into(); a.len() - common];
+    parts.extend(b[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    if parts.is_empty() { ".".into() } else { parts.join("/") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    /// A game folder with a main.ys, removed at the end.
+    fn game() -> TempDir {
+        let t = TempDir::new().unwrap();
+        fs::write(t.0.join("main.ys"), "!ys-0\n").unwrap();
+        t
+    }
+
+    fn pkg_dir(root: &Path, name: &str, version: &str) -> PathBuf {
+        let d = root.join(name);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("plugin.yaml"), format!("name: {name}\nversion: \"{version}\"\n")).unwrap();
+        fs::write(d.join(format!("05-{name}.ys")), format!("!ys-0\ndefn {name}-v(): \"{version}\"\n")).unwrap();
+        d
+    }
+
+    fn sh(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t").env("GIT_COMMITTER_EMAIL", "t@t").status().unwrap().success();
+        assert!(ok, "git {args:?}");
+    }
+
+    fn args(v: &[&str]) -> impl Iterator<Item = String> {
+        v.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn a_folder_package_adds_verifies_and_removes() {
+        let g = game();
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "1.0");
+        let gs = g.0.to_str().unwrap();
+        run(args(&["pkg", "add", gs, d.to_str().unwrap()]).skip(1)).unwrap();
+        assert!(g.0.join("plugins/trail/05-trail.ys").is_file());
+        let lock = read_lock(&g.0).unwrap();
+        let e = &lock.packages["trail"];
+        assert_eq!(e.version.as_deref(), Some("1.0"));
+        assert!(e.source.starts_with("path:../"), "{}", e.source);
+        run(args(&["verify", gs])).unwrap();
+        // A local change shows, and blocks a re-add without --force.
+        fs::write(g.0.join("plugins/trail/05-trail.ys"), "!ys-0\n").unwrap();
+        assert!(run(args(&["verify", gs])).unwrap_err().to_string().contains("changed"));
+        assert!(run(args(&["add", gs, d.to_str().unwrap()])).unwrap_err().to_string().contains("--force"));
+        run(args(&["add", gs, d.to_str().unwrap(), "--force"])).unwrap();
+        run(args(&["verify", gs])).unwrap();
+        // install brings back a missing folder, checked against the hash.
+        fs::remove_dir_all(g.0.join("plugins/trail")).unwrap();
+        run(args(&["install", gs])).unwrap();
+        run(args(&["verify", gs])).unwrap();
+        run(args(&["remove", gs, "trail"])).unwrap();
+        assert!(!g.0.join("plugins/trail").exists());
+        assert!(!g.0.join(LOCK_FILE).exists());
+    }
+
+    #[test]
+    fn a_hand_made_plugin_is_not_replaced() {
+        let g = game();
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "1.0");
+        fs::create_dir_all(g.0.join("plugins/trail")).unwrap();
+        let e = run(args(&["add", g.0.to_str().unwrap(), d.to_str().unwrap()])).unwrap_err();
+        assert!(e.to_string().contains("not from `pkg`"), "{e}");
+    }
+
+    #[test]
+    fn a_wrong_hash_or_a_bad_manifest_installs_nothing() {
+        let g = game();
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "1.0");
+        let gs = g.0.to_str().unwrap();
+        let e = run(args(&["add", gs, d.to_str().unwrap(), "--hash", "sha256-AAAA"])).unwrap_err();
+        assert!(e.to_string().contains("hash"), "{e}");
+        fs::write(d.join("plugin.yaml"), "name: other\n").unwrap();
+        let e = run(args(&["add", gs, d.to_str().unwrap(), "--name", "trail"])).unwrap_err();
+        assert!(e.to_string().contains("calls itself other"), "{e}");
+        fs::write(d.join("plugin.yaml"), "kind: component\n").unwrap();
+        assert!(run(args(&["add", gs, d.to_str().unwrap()])).is_err());
+        assert!(!g.0.join("plugins/trail").exists());
+        assert!(!g.0.join(LOCK_FILE).exists());
+    }
+
+    #[test]
+    fn a_git_package_pins_the_commit_and_updates_along_its_branch() {
+        let g = game();
+        let repo = TempDir::new().unwrap();
+        let r = &repo.0;
+        sh(r, &["init", "-q", "-b", "main"]);
+        fs::create_dir_all(r.join("pkgs")).unwrap();
+        pkg_dir(&r.join("pkgs"), "trail", "1.0");
+        sh(r, &["add", "."]);
+        sh(r, &["commit", "-q", "-m", "one"]);
+        sh(r, &["tag", "v1"]);
+        let gs = g.0.to_str().unwrap();
+        let url = format!("git+file://{}#main", r.display());
+        run(args(&["add", gs, &url, "--subdir", "pkgs/trail"])).unwrap();
+        let first = read_lock(&g.0).unwrap().packages["trail"].clone();
+        assert_eq!(first.subdir, "pkgs/trail");
+        assert!(first.resolved.len() > url.len(), "{}", first.resolved);
+        // A new commit on the branch: update moves to it.
+        pkg_dir(&r.join("pkgs"), "trail", "1.1");
+        sh(r, &["commit", "-q", "-am", "two"]);
+        run(args(&["update", gs])).unwrap();
+        let second = read_lock(&g.0).unwrap().packages["trail"].clone();
+        assert_eq!(second.version.as_deref(), Some("1.1"));
+        assert_ne!(second.resolved, first.resolved);
+        assert!(fs::read_to_string(g.0.join("plugins/trail/05-trail.ys")).unwrap().contains("1.1"));
+        // A tag works too, and install fetches the locked commit.
+        run(args(&["add", gs, &format!("git+file://{}#v1", r.display()), "--subdir", "pkgs/trail", "--force"])).unwrap();
+        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.0"));
+        fs::remove_dir_all(g.0.join("plugins/trail")).unwrap();
+        run(args(&["install", gs])).unwrap();
+        run(args(&["verify", gs])).unwrap();
+        assert!(run(args(&["add", gs, &format!("git+file://{}#nope", r.display())])).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_subdir_is_read_alone_and_may_not_be_a_link() {
+        let g = game();
+        let repo = TempDir::new().unwrap();
+        let r = &repo.0;
+        sh(r, &["init", "-q", "-b", "main"]);
+        fs::create_dir_all(r.join("pkgs")).unwrap();
+        pkg_dir(&r.join("pkgs"), "trail", "1.0");
+        // A link elsewhere in the repository doesn't stop --subdir...
+        std::os::unix::fs::symlink("pkgs", r.join("elsewhere")).unwrap();
+        // ...but a subdir that is a link out of it is refused.
+        std::os::unix::fs::symlink("/etc", r.join("out")).unwrap();
+        sh(r, &["add", "."]);
+        sh(r, &["commit", "-q", "-m", "one"]);
+        let gs = g.0.to_str().unwrap();
+        let url = format!("git+file://{}", r.display());
+        run(args(&["add", gs, &url, "--subdir", "pkgs/trail"])).unwrap();
+        run(args(&["verify", gs])).unwrap();
+        let e = run(args(&["add", gs, &url, "--subdir", "out", "--name", "x"])).unwrap_err();
+        assert!(e.to_string().contains("link"), "{e}");
+        let e = run(args(&["add", gs, &url, "--subdir", "../x", "--name", "x"])).unwrap_err();
+        assert!(e.to_string().contains("inside the source"), "{e}");
+        let e = run(args(&["add", gs, "git+http://example.org/r#main"])).unwrap_err();
+        assert!(e.to_string().contains("https"), "{e}");
+    }
+
+    #[test]
+    fn pack_refuses_a_version_that_is_not_a_file_name() {
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "../../x");
+        let e = run(args(&["pack", d.to_str().unwrap()])).unwrap_err();
+        assert!(e.to_string().contains("file name"), "{e}");
+    }
+
+    #[test]
+    fn an_archive_package_downloads_from_a_local_server() {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (p, b) in [("trail-1.2/plugin.yaml", "name: trail\nversion: \"1.2\"\n"), ("trail-1.2/05-trail.ys", "!ys-0\n")] {
+            w.start_file(p, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(b.as_bytes()).unwrap();
+        }
+        let body = w.finish().unwrap().into_inner();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            for _ in 0..1 {
+                let (mut s, _) = server.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = std::io::Read::read(&mut s, &mut buf);
+                write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                s.write_all(&body).unwrap();
+            }
+        });
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        run(args(&["add", gs, &format!("http://127.0.0.1:{port}/dl/trail-1.2.zip")])).unwrap();
+        t.join().unwrap();
+        assert!(g.0.join("plugins/trail/05-trail.ys").is_file());
+        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.2"));
+        assert!(check_https("http://example.org/x.zip").is_err());
+    }
+
+    #[test]
+    fn a_packed_gay_file_installs_with_the_same_hash() {
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "1.0");
+        let out = src.0.join("trail-1.0.gay");
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        run(args(&["add", gs, out.to_str().unwrap()])).unwrap();
+        let lock = read_lock(&g.0).unwrap();
+        let e = &lock.packages["trail"];
+        assert_eq!(e.hash, package::tree_hash(&read_tree(&d).unwrap()));
+        assert!(e.source.ends_with("trail-1.0.gay"), "{}", e.source);
+        // Packing twice gives the same bytes.
+        let first = fs::read(&out).unwrap();
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), first);
+    }
+
+    #[test]
+    fn relative_paths() {
+        assert_eq!(relative(Path::new("/a/b/game"), Path::new("/a/shared/t")), "../../shared/t");
+        assert_eq!(relative(Path::new("/a/game"), Path::new("/a/game/x")), "x");
+    }
+}

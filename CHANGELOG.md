@@ -9,6 +9,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Packages:** `gay-engine pkg add <game> <source>` copies a plugin from a git repository
+  (`git+https://host/repo#v1.2`, with `--subdir` for one in a folder), an `https://` `.gay`,
+  `.zip` or `.tgz`, or a local folder or `.gay` file into `plugins/<name>/`, and records
+  where it came from, the exact commit and a hash of its files in `plugins.lock`.
+  `pkg update`, `install` (bring back missing folders), `verify` (did the files change?), `list`
+  and `remove` look after them, and `pkg pack <plugin>` writes a `.gay` file (a zip) to
+  share one. Nothing is fetched while a game runs and no package code runs while installing,
+  so the browser, bundles and replays see plain plugin folders. A manifest's `requires` can
+  now ask for a version: `requires: [{name: geom, version: "1.2"}]`. See
+  [docs/plugins.md](docs/plugins.md#packages).
+
 - **Plugin name clashes are warned about:** when a plugin's file defines a name the prelude
   has, a name another plugin defines, or one of the game's hooks (`init`, `update`, `view`,
   `config`, `scene-edited`), the engine prints a warning naming both, once per game. They all
