@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Fix:** on ysc, a `sorted-set` now stays sorted as items are added (`conj`, `into`) and
+  after `empty`, as on libys and in Clojure; before, only the items it was made with were
+  sorted and later ones went at the end. Adding an item that doesn't compare with the others
+  (a string to a set of numbers) is an error, as in Clojure, and `contains?`, `get` and `disj`
+  find an item that compares equal (`1.0` finds `1`).
+
 - **Packages:** `gay-engine pkg add <game> <source>` copies a plugin from a git repository
   (`git+https://host/repo#v1.2`, with `--subdir` for one in a folder), an `https://` `.gay`,
   `.zip` or `.tgz`, or a local folder or `.gay` file into `plugins/<name>/`, and records
