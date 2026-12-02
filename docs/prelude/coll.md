@@ -16,7 +16,7 @@ defn say(s msg): assoc(s "log" push-capped(s.log msg 4))   # keep the last 4 lin
 
 | Function | What it does |
 |---|---|
-| `where(k v ...)` | A predicate for maps with these values: `where("kind" "goblin" "hp" 3)`. |
+| `where(k v ...)` | A predicate for maps with these values: `where("kind" "goblin" "hp" 3)`. An odd number of arguments is an error. |
 | `find-index(coll pred)` | The index of the first item `pred` is true for, or nil. |
 | `find-first(coll pred)` | The first item `pred` is true for, or nil. |
 | `count-where(coll pred)` | How many items `pred` is true for. |
@@ -27,8 +27,8 @@ defn say(s msg): assoc(s "log" push-capped(s.log msg 4))   # keep the last 4 lin
 | `remove-where(v pred)` | `v` without the items `pred` is true for. |
 | `push-capped(v x n)` | `x` added at the end, keeping only the last `n` items (a message log, a trail). |
 | `index-by(coll k)` | A map from each item's `k` to the item: `index-by(s.enemies "id")`. |
-| `sum-by(f coll)` | The sum of `f` over `coll`. `f` is a function or a key: `sum-by("gold" s.chests)`. |
-| `min-by(f coll)`, `max-by(f coll)` | The item with the smallest or largest `f` (a function or a key), or nil when `coll` is empty. The first of equal items wins. |
+| `sum-by(coll f)` | The sum of `f` over `coll`. `f` is a function or a key: `sum-by(s.chests "gold")`. |
+| `min-by(coll f)`, `max-by(coll f)` | The item with the smallest or largest `f` (a function or a key), or nil when `coll` is empty. The first of equal items wins. |
 | `nearest(coll [x y])` | The item nearest to the point, or nil. An item is a map with `"x"` and `"y"`, a map with `"pos" [x y]`, or an `[x y]` pair. |
 | `within(coll [x y] r)` | The items within `r` of the point, nearest first. |
 

@@ -2,9 +2,15 @@
 
 co-foes =:: [{"id": "a", "x": 1, "y": 2, "hp": 3}, {"id": "b", "x": 5, "y": 5, "hp": 1}, {"id": "c", "x": 2, "y": 2, "hp": 3}]
 
+defn co-where-error():
+  try where("x"):
+    catch e: ex-message(e)
+
 =>: check(
   expect("where" filterv(where("hp" 3) co-foes) [co-foes.0 co-foes.2])
+  expect("where odd args" subs(co-where-error() 0 27) "where wants key value pairs")
   expect("where two" find-index(co-foes where("x" 2 "y" 2)) 2)
+  expect("find-index chained" co-foes.find-index(where("id" "c")) 2)
   expect("find-index none" find-index(co-foes where("x" 9)) nil)
   expect("find-first" get(find-first(co-foes \(_.hp < 2)) "id") "b")
   expect("count-where" count-where(co-foes where("hp" 3)) 2)
@@ -20,11 +26,11 @@ co-foes =:: [{"id": "a", "x": 1, "y": 2, "hp": 3}, {"id": "b", "x": 5, "y": 5, "
   expect("push-capped" push-capped(["a" "b" "c"] "d" 3) ["b" "c" "d"])
   expect("push-capped nil" push-capped(nil "a" 3) ["a"])
   expect("index-by" keys(index-by(co-foes "id")).sort() ["a" "b" "c"])
-  expect("sum-by key" sum-by("hp" co-foes) 7)
-  expect("sum-by fn" sum-by(\(_ * 2) [1 2]) 6)
-  expect("min-by" get(min-by("hp" co-foes) "id") "b")
-  expect("max-by first wins" get(max-by("hp" co-foes) "id") "a")
-  expect("min-by empty" min-by("hp" []) nil)
+  expect("sum-by key" sum-by(co-foes "hp") 7)
+  expect("sum-by fn" sum-by([1 2] \(_ * 2)) 6)
+  expect("min-by" get(min-by(co-foes "hp") "id") "b")
+  expect("max-by first wins" get(max-by(co-foes "hp") "id") "a")
+  expect("min-by empty" min-by([] "hp") nil)
   expect("nearest maps" get(nearest(co-foes [2 3]) "id") "c")
   expect("nearest pairs" nearest([[0 0] [10 0]] [8 1]) [10 0])
   expect("nearest pos" nearest([{"pos" [0 0]} {"pos" [3 3]}] [2 2]) {"pos" [3 3]})

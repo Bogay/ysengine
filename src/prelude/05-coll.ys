@@ -4,12 +4,15 @@
 #   i =: find-index(s.enemies where("x" 3 "y" 4))
 #   s =: assoc(s "enemies" update-where(s.enemies where("id" id) \(assoc(_ "hp" 0))))
 #   s =: assoc(s "log" push-capped(s.log "You found gold." 4))
-# Every one returns a vector (or a value) and never changes its input.
+# Every one takes the list first (so s.enemies.find-index(pred) reads well),
+# returns a vector (or a value) and never changes its input.
 # Note: a game that defines update(s in) replaces clojure's update, so use
 # update-at for "change the item at i".
 
 # A predicate: does a map have these values? where("kind" "goblin" "hp" 3)
 defn where(& kvs):
+  when odd?(count(kvs)):
+    throw: ex-info(str("where wants key value pairs, got " pr-str(kvs)) {})
   partial: coll-impl-match? vec(partition(2 kvs))
 
 # The index of the first item for which pred is true, or nil.
@@ -59,19 +62,20 @@ defn index-by(coll k):
   reduce(\(assoc(_1 get(_2 k) _2)) hash-map() coll)
 
 # The sum of f over coll (f a function, or a key of maps).
-defn sum-by(f coll):
+#   sum-by(s.chests "gold")
+defn sum-by(coll f):
   g =: coll-impl-fn(f)
   =>: reduce(+ 0 map(g coll))
 
 # The item with the smallest f (a function, or a key of maps), or nil for
 # an empty coll. The first of equal ones wins.
-defn min-by(f coll):
+defn min-by(coll f):
   g =: coll-impl-fn(f)
   when seq(coll):
     reduce(\(if((g(_2) < g(_1)) _2 _1)) first(coll) rest(coll))
 
 # The item with the largest f, or nil. The first of equal ones wins.
-defn max-by(f coll):
+defn max-by(coll f):
   g =: coll-impl-fn(f)
   when seq(coll):
     reduce(\(if((g(_2) > g(_1)) _2 _1)) first(coll) rest(coll))
@@ -79,7 +83,7 @@ defn max-by(f coll):
 # The item nearest to the point [x y], or nil. An item is a map with "x"
 # and "y", or with "pos" [x y], or an [x y] pair itself.
 defn nearest(coll p):
-  min-by(\(coll-impl-dist2(coll-impl-pos(_) p)) coll)
+  min-by(coll \(coll-impl-dist2(coll-impl-pos(_) p)))
 
 # The items within r of the point [x y], nearest first.
 defn within(coll p r):
