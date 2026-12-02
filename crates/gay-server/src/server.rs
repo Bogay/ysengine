@@ -15,7 +15,8 @@
 //! workers (a *generation*); new requests go to it, and the old workers
 //! stop once their requests are done.
 
-use crate::asks::{perform, perform_all};
+use crate::asks::{perform, perform_all, Ctx};
+use crate::storage::Slot;
 use crate::config::AppConfig;
 use crate::isolate::{App, Isolate, Reply, Step};
 use crate::request::{build, Incoming};
@@ -46,6 +47,8 @@ pub struct Options {
     pub isolates: Option<usize>,
     /// Print one line per request.
     pub quiet: bool,
+    /// The database file, instead of app.yaml `db`.
+    pub db: Option<PathBuf>,
 }
 
 /// How long a client may take to send a request's headers (slowloris).
@@ -86,18 +89,19 @@ impl Drop for Pool {
 
 impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
-    pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool) -> Result<Pool, String> {
+    pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>) -> Result<Pool, String> {
+        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone() });
         let app = Arc::new(app);
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut workers = Vec::new();
         for i in 0..n.max(1) {
             let (tx, rx) = mpsc::channel();
             let load = Arc::new(AtomicUsize::new(0));
-            let (app2, tx2, load2, rt2, ready) = (app.clone(), tx.clone(), load.clone(), rt.clone(), ready_tx.clone());
+            let (app2, tx2, load2, rt2, ready, ctx2) = (app.clone(), tx.clone(), load.clone(), rt.clone(), ready_tx.clone(), ctx.clone());
             std::thread::Builder::new()
                 .name(format!("isolate-{i}"))
                 .stack_size(STACK)
-                .spawn(move || worker(app2, rx, tx2, load2, rt2, ready, dev))
+                .spawn(move || worker(app2, ctx2, rx, tx2, load2, rt2, ready, dev))
                 .map_err(|e| format!("starting a worker: {e}"))?;
             workers.push(Worker { tx, load });
         }
@@ -135,8 +139,10 @@ struct Pending {
     id: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn worker(
     app: Arc<App>,
+    ctx: Arc<Ctx>,
     rx: mpsc::Receiver<Job>,
     tx: mpsc::Sender<Job>,
     load: Arc<AtomicUsize>,
@@ -153,7 +159,7 @@ fn worker(
     };
     let _ = ready.send(Ok(()));
     drop(ready);
-    let config = Arc::new(app.config.clone());
+    let config = &ctx.config;
     let mut pending: HashMap<u64, Pending> = HashMap::new();
     let mut next = 0u64;
     let mut stopping = false;
@@ -201,9 +207,9 @@ fn worker(
                 let n = next;
                 next += 1;
                 pending.insert(n, Pending { k, reply, asks: asks + 1, deadline, id });
-                let (tx, config) = (tx.clone(), config.clone());
+                let (tx, ctx) = (tx.clone(), ctx.clone());
                 rt.spawn(async move {
-                    let answer = if all { perform_all(effect, config, deadline).await } else { perform(effect, &config, deadline).await };
+                    let answer = if all { perform_all(effect, ctx, deadline).await } else { perform(effect, ctx, deadline).await };
                     let _ = tx.send(Job::Answer { id: n, answer });
                 });
             }
@@ -307,7 +313,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         Ok(app) => {
             let config = app.config.clone();
             let n = isolates(&config, &opts);
-            match Pool::start(app, n, rt.handle().clone(), opts.dev) {
+            match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref()) {
                 Ok(p) => (Some(Arc::new(p)), None, config),
                 Err(e) if opts.dev => (None, Some(e), config),
                 Err(e) => return Err(e),
@@ -386,7 +392,7 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
         let app = App::read(&dir2)?;
         let config = app.config.clone();
         let n = isolates(&config, &opts);
-        Pool::start(app, n, rt, dev).map(|p| (p, config))
+        Pool::start(app, n, rt, dev, opts.db.as_deref()).map(|p| (p, config))
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()));
@@ -407,7 +413,8 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
     }
 }
 
-/// Every file of the app folder (not test/, not hidden), with size and time.
+/// Every file of the app folder (not test/, hidden ones or databases),
+/// with size and time.
 fn fingerprint(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -416,7 +423,8 @@ fn fingerprint(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || (d == dir && name == "test") {
+            let db_file = [".sqlite", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal", ".db"].iter().any(|x| name.ends_with(x));
+            if name.starts_with('.') || db_file || (d == dir && name == "test") {
                 continue;
             }
             let Ok(md) = e.metadata() else { continue };

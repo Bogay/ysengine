@@ -209,6 +209,12 @@ by ysc compiled to wasm: the same API and settings, and the same checks
 It is an experiment; its [README](../backend/ys-leaderboard/README.md) says
 what it costs.
 
+`backend/server-leaderboard` is the same board as a [gay-server](server.md) app, for
+hosting on your own machine instead of Cloudflare: YS rules, every score a row in SQLite,
+and the same 42 checks (`GAY_SERVER=target/release/gay-server
+LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs`; its
+[README](../backend/server-leaderboard/README.md)).
+
 ## Later
 
 Daily seeds and fetched content (often a static JSON file is enough), crash
