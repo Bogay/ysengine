@@ -27,7 +27,10 @@ check('the deeper address', redirect(map, 'pack://ui/blue/dark.png'), 'dark.png'
 check('a name that only starts the same', redirect(map, 'pack://ui/blue2.png'), 'pack://ui/blue2.png');
 check('a plain name', redirect(map, 'blue.png'), 'blue.png');
 check('no map', redirect(undefined, 'pack://ui/blue.png'), 'pack://ui/blue.png');
-check('data with the replacement', overrideData(map, { 'pack://ui/blue': 1, 'my-blue': 2, 'pack://ui/click': 3 }),
+check('a renamed data file', overrideData([], [['pack://ui/old', 'pack://ui/new']], { 'pack://ui/new': 5 }),
+  { 'pack://ui/new': 5, 'pack://ui/old': 5 });
+check('a renamed file', redirect([['pack://ui/old', 'pack://ui/new']], 'pack://ui/old.png'), 'pack://ui/new.png');
+check('data with the replacement', overrideData(map, [], { 'pack://ui/blue': 1, 'my-blue': 2, 'pack://ui/click': 3 }),
   { 'pack://ui/blue': 2, 'my-blue': 2, 'pack://ui/click': 3 });
 
 if (failed) {

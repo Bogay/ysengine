@@ -695,6 +695,9 @@ impl Game {
                 let packs: Vec<String> = crate::packs::all(&*self.platform, &self.dir).into_iter().map(|(n, _)| n).collect();
                 let (o, w) = crate::pack_override::Overrides::read(&v, &packs);
                 warn.extend(w);
+                // Files the packages moved (renamed: in their plugin.yaml).
+                let manifests = package_manifests(&*self.platform, &self.dir, &self.packages).unwrap_or_default();
+                let o = o.with_renames(&crate::plugin_manifest::renames(&manifests));
                 crate::packs::set_overrides(&self.dir, o.clone());
                 self.pack_overrides = o;
                 // A game's own plugins/<name>/ stands in for the built-in
@@ -2363,6 +2366,12 @@ fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> R
 /// is a folder with .ys files or a manifest. A bad manifest is the error.
 pub fn plugin_setup<'a>(disk: &dyn Disk, dir: &Path, sources: impl IntoIterator<Item = &'a str>, packages: &[String]) -> Result<PluginSetup, String> {
     let sources: Vec<String> = sources.into_iter().map(str::to_string).collect();
+    crate::plugin_manifest::setup(&sources, &package_manifests(disk, dir, packages)?)
+}
+
+/// The manifests of the game's packages, (name, text): the built-in
+/// packages it loads (`packages`), then its plugins that have one.
+pub fn package_manifests(disk: &dyn Disk, dir: &Path, packages: &[String]) -> Result<Vec<(String, String)>, String> {
     let mut manifests: Vec<(String, String)> = PACKAGES
         .iter()
         .filter(|(p, f, _)| *f == crate::plugin_manifest::FILE && packages.iter().any(|w| w == p))
@@ -2373,7 +2382,7 @@ pub fn plugin_setup<'a>(disk: &dyn Disk, dir: &Path, sources: impl IntoIterator<
         let text = disk.read_to_string(&p).map_err(|e| format!("reading plugins/{name}/{}: {e}", crate::plugin_manifest::FILE))?;
         manifests.push((name, text));
     }
-    crate::plugin_manifest::setup(&sources, &manifests)
+    Ok(manifests)
 }
 
 /// The files a hot reload watches: the sources (`sources`), then the
@@ -2525,6 +2534,33 @@ mod tests {
             assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"mine".to_vec()));
             crate::packs::set_overrides(&dir, Default::default());
             assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"pack".to_vec()));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn renamed_package_files_keep_their_old_address_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-renamed-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            for d in ["assets", "plugins/ui/assets/ui", "plugins/ui/prefabs"] {
+                std::fs::create_dir_all(dir.join(d)).unwrap();
+            }
+            std::fs::write(dir.join("plugins/ui/plugin.yaml"), "kind: assets\nrenamed:\n  blue: ui/blue\n  button: button2\n").unwrap();
+            std::fs::write(dir.join("plugins/ui/assets/ui/blue.png"), b"moved").unwrap();
+            std::fs::write(dir.join("plugins/ui/prefabs/button2.yaml"), "look: moved\n").unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn init(env)::\n  button:: get(env.prefabs \"pack://ui/button\")\ndefn update(s _): s\ndefn view(_):: []\n",
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["button"]["look"], "moved");
+            use crate::gpu::Assets;
+            let mut a = crate::packs::GameAssets::of(&dir);
+            assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"moved".to_vec()));
+            crate::packs::set_overrides(&dir, Default::default());
             let _ = std::fs::remove_dir_all(&dir);
         });
     }

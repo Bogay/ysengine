@@ -99,7 +99,46 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     m.insert("kind".into(), json!(kind));
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
     m.insert("requires".into(), Value::Array(requires));
+    renamed_of(&file, m.get("renamed"))?;
     Ok((Value::Object(m), warnings))
+}
+
+/// A manifest's `renamed:`, the files a package moved: `{old path: new
+/// path}`, each a path under the package as its addresses give it
+/// (`buttons/blue`, for `pack://<name>/buttons/blue`). Games that still use
+/// the old address get the new file and a warning (src/pack_override.rs).
+pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>, String> {
+    let plain = |p: &str| !p.is_empty() && !p.contains(['\\', ':', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..");
+    let m = match v {
+        None | Some(Value::Null) => return Ok(vec![]),
+        Some(Value::Object(m)) => m,
+        Some(other) => return Err(format!("{file}: renamed should be a map from old paths to new ones, like {{buttons/blue: ui/blue}}, got {other}")),
+    };
+    let mut out = Vec::new();
+    for (old, new) in m {
+        match new {
+            Value::String(new) if plain(old) && plain(new) && old != new => out.push((old.clone(), new.clone())),
+            _ => {
+                return Err(format!(
+                    "{file}: renamed: {old}: {new} should map an old path to a new one, both inside the package (like buttons/blue: ui/blue)"
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Every rename in a game's package manifests ((package, text) pairs, as
+/// [`setup`] takes them): (package, old path, new path). A manifest that
+/// doesn't read is left out here; [`setup`] reports it.
+pub fn renames(manifests: &[(String, String)]) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for (name, text) in manifests {
+        let Ok(v) = parse(name, text) else { continue };
+        let Ok(r) = renamed_of(&shown(name), v.get("renamed")) else { continue };
+        out.extend(r.into_iter().map(|(o, n)| (name.clone(), o, n)));
+    }
+    out
 }
 
 /// The plugins a manifest's `requires` lists, each with the oldest version
@@ -389,6 +428,19 @@ mod tests {
         assert!(e.contains("without a version"), "{e}");
         assert!(check("trail", &yaml("requires: [{version: \"1.0\"}]")).unwrap_err().contains("needs a name"));
         assert!(check("trail", &yaml("requires: [{name: m, version: \"x\"}]")).unwrap_err().contains("version should be"));
+    }
+
+    #[test]
+    fn renamed_maps_old_paths_to_new_ones() {
+        let (m, _) = check("ui", &yaml("renamed: {buttons/blue: ui/blue}\n")).unwrap();
+        assert_eq!(m["renamed"], json!({"buttons/blue": "ui/blue"}));
+        let e = |s: &str| check("ui", &yaml(s)).unwrap_err();
+        assert!(e("renamed: [a]").contains("should be a map"), "{}", e("renamed: [a]"));
+        assert!(e("renamed: {a: ../b}").contains("inside the package"));
+        assert!(e("renamed: {a: 3}").contains("inside the package"));
+        assert!(e("renamed: {a: a}").contains("inside the package"));
+        let r = renames(&[("ui".into(), "renamed: {a: b}\n".into()), ("bad".into(), "renamed: 3\n".into())]);
+        assert_eq!(r, [("ui".to_string(), "a".to_string(), "b".to_string())]);
     }
 
     #[test]

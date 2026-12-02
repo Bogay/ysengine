@@ -31,9 +31,10 @@ const SCHEME: &str = "pack://";
 const ENDINGS: &[&str] = &[".png", ".atlas.json", ".wav", ".ogg", ".mp3", ".ttf", ".otf", ".glb", ".gltf", ".obj"];
 
 /// A game's override map, from config `assets: {override: ...}`: (address,
-/// replacement) pairs.
+/// replacement) pairs, and its packages' renames (`renamed:` in each
+/// plugin.yaml, [`Overrides::with_renames`]): (old address, new address).
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Overrides(pub Vec<(String, String)>);
+pub struct Overrides(pub Vec<(String, String)>, pub Vec<(String, String)>);
 
 /// Is `s` a pack address: `pack://<package>/<path>` with a package name and
 /// a relative path (src/packs.rs `split`).
@@ -65,12 +66,12 @@ impl Overrides {
     pub fn read(config: &Value, packs: &[String]) -> (Overrides, Vec<String>) {
         let mut out = Vec::new();
         let mut warnings = Vec::new();
-        let Some(assets) = config.get("assets") else { return (Overrides(out), warnings) };
+        let Some(assets) = config.get("assets") else { return (Overrides(out, vec![]), warnings) };
         let Some(Value::Object(m)) = assets.get("override") else {
             if let Some(v) = assets.get("override") {
                 warnings.push(format!("assets: override should be a map from pack:// addresses to files, got {v}"));
             }
-            return (Overrides(out), warnings);
+            return (Overrides(out, vec![]), warnings);
         };
         for (from, to) in m {
             let Some(pack) = pack_of(from) else {
@@ -98,11 +99,19 @@ impl Overrides {
         // The longest address first, so a deeper one wins over a shorter one
         // that happens to be its start.
         out.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
-        (Overrides(out), warnings)
+        (Overrides(out, vec![]), warnings)
+    }
+
+    /// Add the packages' renames, (package, old path, new path), as
+    /// src/plugin_manifest.rs `renames` gives them.
+    pub fn with_renames(mut self, renames: &[(String, String, String)]) -> Overrides {
+        self.1 = renames.iter().map(|(p, o, n)| (format!("{SCHEME}{p}/{o}"), format!("{SCHEME}{p}/{n}"))).collect();
+        self.1.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+        self
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.is_empty() && self.1.is_empty()
     }
 
     /// The replacement of an address, if it has one.
@@ -116,16 +125,19 @@ impl Overrides {
     /// overridden, else `file`. A replacement that is the game's own name is
     /// relative to the game's assets/, as plain names always are.
     pub fn redirect<'a>(&self, file: &'a str) -> Cow<'a, str> {
-        if self.0.is_empty() || !file.starts_with(SCHEME) {
-            return Cow::Borrowed(file);
+        match step(&self.0, file) {
+            Some(to) => Cow::Owned(to),
+            None => self.renamed(file).map(|(_, to)| Cow::Owned(to)).unwrap_or(Cow::Borrowed(file)),
         }
-        for (from, to) in &self.0 {
-            let Some(rest) = file.strip_prefix(from.as_str()) else { continue };
-            if rest.is_empty() || ENDINGS.contains(&rest) {
-                return Cow::Owned(format!("{to}{rest}"));
-            }
-        }
-        Cow::Borrowed(file)
+    }
+
+    /// When `file` (a name as [`Overrides::redirect`] takes it) uses an
+    /// address its package renamed: (the old address, the file under the
+    /// new one). An override of the old address comes first.
+    pub fn renamed(&self, file: &str) -> Option<(String, String)> {
+        let to = step(&self.1, file)?;
+        let old = self.1.iter().find(|(f, _)| file.starts_with(f.as_str()))?.0.clone();
+        Some((old, to))
     }
 
     /// Put each overridden data file (one kind's files, `{name: data}`) in
@@ -134,6 +146,14 @@ impl Overrides {
     /// of its prefab can be the same, so a replacement only counts for the
     /// kinds it has.
     pub fn data(&self, files: &mut Map<String, Value>) {
+        // A renamed file stays reachable under its old address.
+        for (old, new) in &self.1 {
+            if !files.contains_key(old)
+                && let Some(v) = files.get(new).cloned()
+            {
+                files.insert(old.clone(), v);
+            }
+        }
         for (from, to) in &self.0 {
             if files.contains_key(from)
                 && let Some(v) = files.get(to).cloned()
@@ -142,6 +162,21 @@ impl Overrides {
             }
         }
     }
+}
+
+/// One lookup of `file` in `map` (longest address first): the replacement
+/// with the file's ending, when an address matches.
+fn step(map: &[(String, String)], file: &str) -> Option<String> {
+    if map.is_empty() || !file.starts_with(SCHEME) {
+        return None;
+    }
+    for (from, to) in map {
+        let Some(rest) = file.strip_prefix(from.as_str()) else { continue };
+        if rest.is_empty() || ENDINGS.contains(&rest) {
+            return Some(format!("{to}{rest}"));
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -188,6 +223,23 @@ mod tests {
         // One step only.
         let (o, _) = read(json!({"pack://ui/a": "pack://ui/b", "pack://ui/b": "c"}));
         assert_eq!(o.redirect("pack://ui/a.png"), "pack://ui/b.png");
+    }
+
+    #[test]
+    fn renamed_files_follow_their_new_address() {
+        let renames = [("ui".to_string(), "buttons/blue".to_string(), "ui/blue".to_string())];
+        let o = Overrides::default().with_renames(&renames);
+        assert_eq!(o.redirect("pack://ui/buttons/blue.png"), "pack://ui/ui/blue.png");
+        assert_eq!(o.renamed("pack://ui/buttons/blue.png"), Some(("pack://ui/buttons/blue".into(), "pack://ui/ui/blue.png".into())));
+        assert_eq!(o.renamed("pack://ui/ui/blue.png"), None);
+        // An override of the old address wins.
+        let (o, _) = read(json!({"pack://ui/buttons/blue": "mine"}));
+        let o = o.with_renames(&renames);
+        assert_eq!(o.redirect("pack://ui/buttons/blue.png"), "mine.png");
+        // Data: the old address finds the new file, unless the old one is still there.
+        let mut prefabs = json!({"pack://ui/ui/blue": 1});
+        Overrides::default().with_renames(&renames).data(prefabs.as_object_mut().unwrap());
+        assert_eq!(prefabs["pack://ui/buttons/blue"], 1);
     }
 
     #[test]
