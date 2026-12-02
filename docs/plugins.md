@@ -477,11 +477,16 @@ defn config():
   requires: [spatial]      # spatial-grid, grid-near, grid-pairs
 ```
 
-This engine has one:
+This engine has two:
 
 | Name | Functions | Docs |
 | --- | --- | --- |
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
+| `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
+
+A native plugin can come with a built-in package of the same name, its YS half:
+`requires: [yarn]` loads both, the Rust parser and `packages/yarn/`'s `dlg-*`
+functions that run what it parses.
 
 - They run on **ysc**, the default runtime, on the desktop and in the browser
   alike. A game on `--runtime libys` (or `?runtime=libys`) that asks for one stops

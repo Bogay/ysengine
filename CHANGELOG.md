@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Yarn-compatible dialogue** ([#317](https://github.com/Bogay/ysengine/issues/317)):
+  `requires: [yarn]` plays branching dialogue written in Yarn Spinner's script language from a
+  game's `dialogue/*.yarn` files: lines with speakers, options with conditions, `<<if>>`,
+  `<<declare>>`/`<<set>>`, `<<jump>>`, `<<detour>>`, commands, `<<once>>`, node and line groups
+  with saliency, smart variables, enums, markup with `[select]`/`[plural]`, and a type checker
+  whose errors name the file and line. A native plugin parses the scripts (again when one is
+  saved); the `yarn` package runs them with `dlg-start`, `dlg-step`, `dlg-choose`, `dlg-line`
+  and `dlg-options`, keeping all its state in the game's state, and draws a default box with
+  `dlg-update`/`dlg-view`. Unhandled `<<commands>>` become `dlg.<name>` events; `#line:` ids
+  are translated from `lang/` as `dialogue.<file>.<id>`. It passes Yarn Spinner's own test
+  scripts. `games/dialogue` now uses it. See [docs/packages/yarn.md](docs/packages/yarn.md).
+
 - **Native plugins** ([#101](https://github.com/Bogay/ysengine/issues/101)): Rust crates built
   into the engine that give YS functions it calls directly, answering in the same tick, on the
   desktop and in the browser alike. A game names the ones it uses in `requires:`; they run on

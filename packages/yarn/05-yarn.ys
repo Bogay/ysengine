@@ -20,7 +20,7 @@
 # The program from src: an env (its "dialogue", the dialogue/ files) or a
 # map of file names to text. Errors name the file and line.
 defn yarn-load(src):
-  files =: if(map?(get(src "dialogue")) get(src "dialogue") src)
+  files =: if(contains?(src "seed") get(src "dialogue" {}) src)
   assoc: yarn-compile(files || hash-map()) "sources" files
 
 # s with the program from src (as yarn-load) in s["yarn"]. The dialogue's
@@ -115,6 +115,16 @@ defn dlg-impl-name(name):
 
 # How many times a node (or node group) was left: Yarn's visited_count.
 defn dlg-visits(s node): get(get(dlg-impl(s) "visits" {}) str(node) 0)
+
+# The line or options shown, with their text again in the language in use:
+# call it in the update after a set-locale effect.
+defn dlg-retranslate(s):
+  d =: dlg-impl(s)
+  re =: fn([m] merge(m dlg-impl-render(get(m "src"))))
+  cond:
+    (get(d "status") == "line"): assoc-in(s ["dlg" "line"] re(get(d "line")))
+    (get(d "status") == "options"): assoc-in(s ["dlg" "options"] mapv(re get(d "options")))
+    else: s
 
 #---------------------------------------------------------------- the default box
 
@@ -302,10 +312,17 @@ defn dlg-impl-return(s):
 
 defn dlg-impl-text(s op opts):
   vals s1 =: dlg-impl-eval-all(s get(op "exprs" []) opts)
-  key =: get(op "key")
-  template =: if((key && tr?(key)) tr(key) get(op "text"))
-  r =: yarn-line(template vals (locale() || "en"))
-  vector: merge(r hash-map("id" get(op "id") "tags" get(op "tags" []) "node" get(get(s1 "dlg") "node"))) s1
+  src =: hash-map("text" get(op "text") "key" get(op "key") "values" vals)
+  r =: dlg-impl-render(src)
+  vector: merge(r hash-map("id" get(op "id") "tags" get(op "tags" []) "node" get(get(s1 "dlg") "node") "src" src)) s1
+
+# A line's text in the language in use: its string table entry
+# (dialogue.<file>.<id> in lang/, for a line with #line:<id>), else the
+# script's own text, with its values filled in.
+defn dlg-impl-render(src):
+  key =: get(src "key")
+  template =: if((key && tr?(key)) tr(key) get(src "text"))
+  =>: yarn-line(template get(src "values" []) (locale() || "en"))
 
 defn dlg-impl-show-line(s op opts):
   line s1 =: dlg-impl-text(s op opts)
@@ -574,13 +591,13 @@ defn dlg-impl-options-input(s in opts):
   os =: get(d "options")
   live =: mapv(\(get(_ "index")) filter(\(get(_ "enabled")) os))
   sel =: get(d "sel" first(live))
-  at =: max(0 .indexOf(live sel))
+  at =: first(keep-indexed(\(if((_2 == sel) _1 nil)) live)) || 0
   up =: dlg-impl-pressed?(in ["up" "w"])
   down =: dlg-impl-pressed?(in ["down" "s"])
   digit =: first(keep(\(if(get(get(in "pressed" {}) str(_)) dec(_) nil)) range(1 10)))
   mouse =: get(in "mouse" {})
   hover =: dlg-impl-option-at(d opts get(mouse "x") get(mouse "y"))
-  sel2 =: cond(up get(live mod((at - 1) count(live))) down get(live mod((at + 1) count(live))) (hover && some(\(_ == hover) live)) hover else sel)
+  sel2 =: cond(up get(live mod((at - 1) count(live))) down get(live mod((at + 1) count(live))) (hover && some(\(_ == hover) live)) hover true sel)
   cond:
     (digit && get(get(os digit) "enabled")): dlg-choose(s digit opts)
     (get(mouse "pressed") && hover): dlg-choose(s hover opts)
@@ -598,7 +615,7 @@ defn dlg-impl-box(d opts):
 defn dlg-impl-text-opts(d opts):
   box =: dlg-impl-box(d opts)
   pad =: get(opts "pad" 12)
-  base =: hash-map("size" (if(get(opts "font") 18 2)) "color" "#e8e6f0" "w" ((box.2 - pad) - pad))
+  base =: hash-map("size" if(get(opts "font") 18 2) "color" "#e8e6f0" "w" ((box.2 - pad) - pad))
   =>: merge(base select-keys(opts ["font" "size" "color" "w" "tags" "icons" "binds" "bold-font" "italic-font" "bold-italic-font"]))
 
 # Each option's row: [index x y w h].
@@ -646,5 +663,5 @@ defn dlg-impl-draw-options(d opts topt):
       o =: get(os r.0)
       on =: get(o "enabled")
       mark =: if((r.0 == sel) "> " "  ")
-      col =: if(on (if((r.0 == sel) get(opts "name-color" "#ffd166") get(topt "color"))) get(opts "dim-color" "#6c6880"))
+      col =: if(on if((r.0 == sel) get(opts "name-color" "#ffd166") get(topt "color")) get(opts "dim-color" "#6c6880"))
       =>: rich-text(str(mark get(o "rich" "")) merge(topt hash-map("x" r.1 "y" (r.2 + 3) "color" col "w" r.3)))

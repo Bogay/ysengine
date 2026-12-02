@@ -1,0 +1,33 @@
+// The dialogue's script, in Yarn Spinner's language (docs/packages/yarn.md).
+// The lines are English here; lang/es.yaml has them in Spanish under
+// dialogue.intro.<id>, by each line's #line: id. Markup is rich text's
+// (docs/prelude/rich.md), plus the game's own tags [hero], [npc] and
+// [rainbow] (main.ys).
+
+title: Start
+---
+<<declare $coins = 2>>
+<<declare $hearts = 0>>
+<<set $coins += 1>>
+Narrator: Welcome, [hero]! Press [key next] to go on. #line:welcome
+Narrator: [b]Bold[/b], [i]italic[/i], [color=gold]gold[/color] and [color=\#7cc4ff]any colour[/color]. Letters can [wave]wave about[/wave] or [shake]shake with fear[/shake]. #line:styles
+Narrator: You found a [icon coin]. Now you have [plural value={$coins} one="% coin" other="% coins"/]. #line:found
+<<jump Market>>
+===
+
+title: Market
+---
+Bo: A [icon heart] for 2 [icon coin]? #line:offer
+-> Yes, please! <<if $coins >= 2>> #line:yes
+    <<set $coins -= 2>>
+    <<set $hearts += 1>>
+    <<shake 0.4>>
+    Bo: [rainbow]Thank you![/rainbow] That's {$hearts} [icon heart] for you. #line:thanks
+    <<jump Market>>
+-> Who are you? <<once>> #line:who
+    Bo: [npc Bo], at your service. Long lines wrap by themselves at spaces, and the [color=gold]colours[/color] and [wave amp=2]effects[/wave] go along with the words. #line:bo
+    <<jump Market>>
+-> No, thanks. #line:no
+    Bo: Come back when you have more [icon coin]. #line:later
+Narrator: The end. Press [key next] to play again. #line:end
+===

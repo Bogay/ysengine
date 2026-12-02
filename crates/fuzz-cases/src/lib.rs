@@ -189,6 +189,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let Some(d) = yaml(data) else { return Ok(()) };
             lang(d);
         }
+        InputKind::Yarn => yarn(data),
         InputKind::PluginManifest => plugin(data)?,
         InputKind::PackageLock => package_lock(data)?,
         InputKind::PackageArchive => package_archive(data)?,
@@ -403,6 +404,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Vfx => glob(&["games/*/vfx"], &["yaml", "yml"]),
         InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
+        InputKind::Yarn => glob(&["games/*/dialogue", "crates/gay-yarn/tests/yarn-spinner", "crates/gay-yarn/tests/yarn-spinner/ParseFailures"], &["yarn"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
         InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
         InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
@@ -602,6 +604,27 @@ fn lang(table: Value) {
 /// A plugin manifest: checked as the engine checks it (with every plugin it
 /// requires there, and without them), then the lines that hand it to the
 /// game must load and give it back through `plugin-info`.
+/// A Yarn script through the yarn plugin's natives, as the yarn package
+/// calls them: compiled, then every line's and command's text filled in.
+/// Errors are fine; a panic or a hang is the finding.
+fn yarn(data: &[u8]) {
+    use ysc_host::ysc::value::{Value as V, to_json};
+    let Some(text) = std::str::from_utf8(data).ok() else { return };
+    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the yarn feature")).f;
+    let Ok(prog) = native("yarn-compile")(&[V::str(text)]) else { return };
+    let prog = to_json(&prog);
+    let ops = prog["nodes"].as_object().into_iter().flat_map(|n| n.values()).flat_map(|n| n["code"].as_array().cloned().unwrap_or_default());
+    for op in ops {
+        let items = op["items"].as_array().cloned().unwrap_or_else(|| vec![op.clone()]);
+        for it in items {
+            let Some(t) = it["text"].as_str() else { continue };
+            let vals = V::vec(vec![V::Float(1.0), V::str("[b]x[/b]"), V::Bool(true)]);
+            let f = if op["op"] == "command" { "yarn-command" } else { "yarn-line" };
+            let _ = native(f)(&[V::str(t), vals, V::str("ru")]);
+        }
+    }
+}
+
 fn plugin(data: &[u8]) -> Result<(), Finding> {
     let Some(text) = std::str::from_utf8(data).ok() else { return Ok(()) };
     let Ok(v) = plugin_manifest::parse("f", text) else { return Ok(()) };

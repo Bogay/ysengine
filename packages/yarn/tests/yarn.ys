@@ -29,7 +29,7 @@ s4 =: dlg-step(s3)
 s5 =: dlg-step(s4)
 
 =>: check(
-  expect("a line with its speaker" dlg-line(s1) hash-map("speaker" "Mae" "text" "Hi Ana!" "full" str("Mae:" " Hi Ana!") "rich" "Hi Ana!" "id" "line:hi" "tags" ["line:hi"] "node" "Start"))
+  expect("a line with its speaker" dissoc(dlg-line(s1) "src") hash-map("speaker" "Mae" "text" "Hi Ana!" "full" str("Mae:" " Hi Ana!") "rich" "Hi Ana!" "id" "line:hi" "tags" ["line:hi"] "node" "Start"))
   expect("then options" map(\(get(_ "text")) dlg-options(s2)) ["Buy a pie" "Too dear" "Leave"])
   expect("disabled by their condition" map(\(get(_ "enabled")) dlg-options(s2)) [true false true])
   expect("the option's body" get(dlg-line(s3) "text") "Enjoy!")

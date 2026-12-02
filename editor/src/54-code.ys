@@ -1,7 +1,7 @@
 !ys-0
 
-# The Code tool: the game's YAMLScript (main.ys and src/*.ys) in a text
-# area under the view. Saving writes the file; the game in the view hot
+# The Code tool: the game's YAMLScript (main.ys and src/*.ys), and its
+# dialogue/*.yarn scripts, in a text area under the view. Saving writes the file; the game in the view hot
 # reloads it and keeps its state, as `gay-engine run` does, and its YS
 # error shows in the panel until the file is fixed. Pointed at editor/
 # (`gay-engine edit editor`), it edits the editor itself. Ctrl+f finds in
@@ -28,9 +28,18 @@ defn ed-code-dirty?(st): boolean(get(st "file") && (get(st "text") != get(st "sa
 
 defn ed-code-src?(e): clojure::string/ends-with?(get(e "name" "") ".ys") && not(get(e "dir"))
 
+defn ed-code-yarn?(e): clojure::string/ends-with?(get(e "name" "") ".yarn") && not(get(e "dir"))
+
 # The files: main.ys, then src/*.ys in the order they load.
 defn ed-code-files(entries):
   vec: cons("main.ys" sort(map(\(str("src/" get(_ "name"))) filter(ed-code-src? (entries || [])))))
+
+# dialogue/*.yarn: Yarn scripts (docs/packages/yarn.md), after the code.
+defn ed-code-dialogue(entries):
+  vec: sort(map(\(str("dialogue/" get(_ "name"))) filter(ed-code-yarn? (entries || []))))
+
+# Is the shown file a Yarn script? Code intelligence is for YS only.
+defn ed-code-yarn-file?(st): clojure::string/ends-with?(str(get(st "file")) ".yarn")
 
 # Ask for a file, unless the shown one has unsaved changes. Returns [st fx].
 defn ed-code-open(st path):
@@ -42,9 +51,10 @@ defn ed-code-open(st path):
 
 # The src/ listing (a game without src/ answers with an error: only main.ys).
 defn ed-code-on-list(st in):
+  st =: if(fs-answer(in "code-dlg") assoc(st "dialogue" ed-code-dialogue(fs-entries(in "code-dlg")) "files" vec(concat(get(st "files" ["main.ys"]) ed-code-dialogue(fs-entries(in "code-dlg"))))) st)
   if fs-answer(in "code-src"):
     then:
-      st =: assoc(st "files" ed-code-files(fs-entries(in "code-src")))
+      st =: assoc(st "files" vec(concat(ed-code-files(fs-entries(in "code-src")) get(st "dialogue" []))))
       =>: if(get(st "file") vector(st []) ed-code-open(st "main.ys"))
     else: vector(st [])
 
@@ -85,7 +95,7 @@ defn ed-code-text-id(st): str("code:" get(st "file"))
 # Every update while the tool is on: answers, then the widgets.
 defn ed-code-edits(s ui in lay):
   st =: ed-tool-state(s)
-  ask =: if(get(st "listed") [] vector(fs-list("code-src" "src")))
+  ask =: if(get(st "listed") [] vector(fs-list("code-dlg" "dialogue") fs-list("code-src" "src")))
   st =: assoc(st "listed" true "err" host-error(in GAME))
   l =: ed-code-on-list(st in)
   st =: ed-code-on-save(ed-code-on-open(l.0 in) in)

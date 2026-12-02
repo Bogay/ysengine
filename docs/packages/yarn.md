@@ -1,0 +1,148 @@
+# yarn: Yarn-compatible dialogue
+
+Branching dialogue written in [Yarn Spinner](https://www.yarnspinner.dev/)'s
+script language, played by the game. Writers keep the tools and habits they
+know (nodes, `->` options, `<<if>>`, `<<set>>`, `<<jump>>`, markup), and the
+game keeps every bit of the dialogue's state in its own state map, so saves,
+replays, rollback netcode and hot reload work as they do for any other value.
+
+It comes in two halves with the same name, both loaded by `requires: [yarn]`:
+
+- the **yarn native plugin** (`crates/gay-yarn`, Rust): parses and type-checks
+  `.yarn` files into plain data when the game starts and when a file changes,
+  and fills in and marks up lines. It keeps nothing between calls.
+- the **yarn package** (`packages/yarn/`, YS): runs that data. `dlg-start`,
+  `dlg-step`, `dlg-choose`, `dlg-line`, `dlg-options`, the variables, and a
+  default dialogue box (`dlg-update`, `dlg-view`).
+
+This is a clean-room implementation of the language, not Yarn Spinner's own
+code. It runs Yarn Spinner's own test scripts (MIT, in
+[`crates/gay-yarn/tests/yarn-spinner/`](../../crates/gay-yarn/tests/yarn-spinner/))
+and plays their test plans line for line. `games/dialogue` shows it.
+
+## Using it
+
+```yaml
+defn config()::
+  title: My game
+  requires: [yarn]
+
+defn init(env):
+  s =: dlg-load(hash-map("seed" env.seed) env)   # compiles dialogue/*.yarn
+  =>: dlg-start(s "Start")
+
+defn update(s in): dlg-update(s in)               # Space, Enter, Z, click, Up/Down, digits
+defn view(s): dlg-view(s)                         # a box at the bottom of the screen
+```
+
+Scripts go in the game's `dialogue/` folder, one or more `.yarn` files. Nodes
+from every file share one namespace, as in Yarn Spinner. Native plugins run on
+ysc, the default runtime, on the desktop and in the browser; on `--runtime
+libys` a game that needs yarn stops and says so.
+
+The state needs a `"seed"` (dice, random and random saliency roll from it with
+`roll-on`, so a replay rolls the same). The program is in `s["yarn"]` and the
+dialogue's own state (where it is, the variables, the visits, used `<<once>>`s)
+in `s["dlg"]`.
+
+## Running dialogue yourself
+
+The default box is optional. A game that draws its own reads these:
+
+| Function | What it does |
+| --- | --- |
+| `dlg-load(s src)` | compile `src` into `s`: an `env` (its `dialogue/` files) or a map of file name to text. Variables and visits stay |
+| `yarn-load(src)` | just the program, for a game that keeps it elsewhere |
+| `dlg-start(s node opts?)` | start at a node (or node group) and run to the first line, options or the end |
+| `dlg-step(s opts?)` | go on past the line shown (or a `<<wait>>`) |
+| `dlg-choose(s i opts?)` | pick option `i` (0-based); a disabled one is ignored |
+| `dlg-status(s)` | `"line"`, `"options"`, `"wait"` or `"done"` |
+| `dlg-running?(s)`, `dlg-done?(s)` | |
+| `dlg-line(s)` | `{"speaker" "Mae" "text" "Hi!" "full" "Mae: Hi!" "rich" ... "id" "line:hi" "tags" [...] "node" "Start"}` or nil |
+| `dlg-options(s)` | `[{"index" 0 "text" "Yes" "enabled" true ...} ...]` or nil |
+| `dlg-vars(s)` | every stored variable, `{"$gold" 10.0 ...}` |
+| `dlg-var(s name)`, `dlg-set(s name v)` | one variable, smart variables too |
+| `dlg-visits(s node)` | Yarn's `visited_count` |
+| `dlg-retranslate(s)` | the shown line again in the language now in use, after `set-locale` |
+| `dlg-update(s in opts?)`, `dlg-view(s opts?)` | the default box |
+
+Name variables **without their `$`** in YS: `dlg-var(s "gold")`. YS reads
+`"$gold"` inside a string as its own variable `gold`; `'$gold'` works too.
+
+`"rich"` is the line with its markup, ready for
+[`rich-text`](../prelude/rich.md): `[b]`, `[color=...]`, `[wave]`, the game's
+own tags. Yarn's `[select]`, `[plural]` and `[ordinal]` are already replaced,
+and `[nomarkup]` and `\[` escapes are kept as text. Write `#` inside a line as
+`\#` (`[color=\#7cc4ff]`): an unescaped `#` starts a hashtag.
+
+### Commands and functions
+
+`opts` is an optional last argument of `dlg-start`, `dlg-step`, `dlg-choose`
+and `dlg-update`:
+
+- `"commands"`: `{name fn(s cmd)}` runs `<<name ...>>` in the same tick. `cmd`
+  is `{"command" "shake" "args" [0.4] "text" "shake 0.4"}`.
+- A command without a handler is queued as the event `"dlg.<name>"`, the same
+  map with a `"name"`, for [`events-run`](../../README.md) the next update.
+  `games/dialogue` shakes its box that way.
+- `"functions"`: `{name fn(s args)}` for `{my_function(1)}` in the script. Its
+  argument and return types are inferred from how the script uses it.
+- `<<wait 2>>` is built in: the status is `"wait"`, `dlg-update` counts it down.
+- `"saliency"`: how a node group or line group picks one candidate: `"best"`
+  (the default: least seen, then most complex, then first), `"first"`,
+  `"random"` or `"random-best"`.
+- `dlg-update` and `dlg-view` also take the box's look: `"box" [x y w h]`,
+  `"font"`, `"size"`, `"color"`, `"name-color"`, `"dim-color"`, `"bg"`,
+  `"border"`, `"pad"`, `"w"`, `"cps"` (typing speed, 40 a second; 0 shows lines
+  at once), and rich-text's `"tags"`, `"icons"` and `"binds"`.
+
+### Translations
+
+A line with a `#line:<id>` tag is looked up in the game's
+[string tables](../../README.md) as `dialogue.<file>.<id>`, so
+`dialogue/intro.yarn`'s `#line:welcome` is `dialogue.intro.welcome` in
+`lang/es.yaml`. Its `{0}`, `{1}` are the line's `{expressions}` in order. A
+line without one, or a key missing from the table, shows the script's own text.
+
+### Hot reload
+
+Saving a `.yarn` file while the game runs compiles it again and keeps the
+dialogue where it was (a node that is gone ends it; a node that got shorter
+goes on from its end). A file with an error keeps the old program, and
+`dlg-view` shows the error with its file and line until it's fixed. The
+editor's Code tool opens `dialogue/*.yarn` files.
+
+## The language
+
+Everything in Yarn Spinner 3's language:
+
+- nodes with headers (`title`, `tags`, `tracking: never`, custom ones), lines
+  with speakers, `//` comments, `#tags` and `#line:` ids
+- options (`->`), with `<<if>>` conditions and `<<once>>`; disabled options are
+  listed with `"enabled" false`
+- `<<if>>`/`<<elseif>>`/`<<else>>`, `<<once>>`/`<<endonce>>`, `<<declare>>`,
+  `<<set>>` with `= += -= *= /= %=`, `<<jump>>`, `<<detour>>`/`<<return>>`,
+  `<<stop>>`, `<<wait>>`, `<<call f()>>`, `<<jump {expression}>>`, other commands with `{expressions}`
+- expressions with `and or xor not`, `is eq neq lt gt lte gte`, string `+`
+- the type checker: types of declared and undeclared variables, functions'
+  argument and return types, `enum`s with `.Case` shorthand, smart variables
+  (`<<declare $rich = $gold > 10>>`), with errors that name the file and line
+- `visited`, `visited_count`, `dice`, `random`, `random_range`,
+  `random_range_float`, `round`, `round_places`, `floor`, `ceil`, `inc`, `dec`,
+  `decimal`, `int`, `min`, `max`, `string`, `number`, `bool`, `format_invariant`,
+  `has_any_content`
+- node groups (several nodes with one title and `when:` headers) and line
+  groups (`=>`), picked by saliency
+- markup: attributes, self-closing tags, `[/]`, `[nomarkup]`, `\` escapes,
+  `[select]`, `[plural]` and `[ordinal]` with CLDR plural rules, the
+  speaker's name split off, whitespace trimmed after a self-closing tag
+
+Not here: `.yarnproject` files, compiled `.yarnc` programs, Yarn Spinner's
+string table CSVs (use `lang/` tables).
+
+## Limits
+
+- Numbers are floats, as in Yarn (`dlg-var` gives `3.0`). `yarn-str(v)` prints a
+  value the way a line would (`3`, `True`).
+- The program is plain data in `s["yarn"]`; a save holds it too. A game that
+  saves often can `dissoc` it and `dlg-load` again on load.

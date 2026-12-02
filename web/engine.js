@@ -424,7 +424,7 @@ export class Game {
    */
   async loadScenes() {
     await loadRules();
-    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -436,7 +436,8 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {} };
+      // dialogue/*.yarn stay text: the yarn plugin compiles them (src/scenes.rs).
+      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: { ...got.yaml.dialogue } };
       // lang/<locale>.yaml: string tables, each a map (src/scenes.rs read_lang).
       for (const [name, text] of Object.entries(got.yaml.lang ?? {})) {
         let v;
@@ -848,6 +849,8 @@ export class Game {
       vfx: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
+    // dialogue/*.yarn as text, only when there are some (src/game.rs env).
+    if (Object.keys(this.scenes.dialogue ?? {}).length) env.dialogue = this.scenes.dialogue;
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     if (this.edit) env.edit = this.edit;
@@ -1366,6 +1369,7 @@ export class Game {
     }
     if (typeof this.sceneTexts?.input === 'string') files['input.yaml'] = this.sceneTexts.input;
     else if (Object.keys(this.scenes.input ?? {}).length) files['input.yaml'] = toYaml(this.scenes.input);
+    for (const [name, text] of Object.entries(this.scenes.dialogue ?? {})) files[`dialogue/${name}.yarn`] = text;
     return files;
   }
 

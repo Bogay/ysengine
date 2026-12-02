@@ -416,7 +416,8 @@ fn text(s: &str, line: usize) -> Result<Text, Error> {
             continue;
         }
         let rest: String = cs[i..].iter().collect();
-        return Err(Error::at(line, format!("unexpected {:?} after a line's condition or tags", rest.trim())));
+        let hint = if out.tags.is_empty() { "" } else { " (# starts a line's #tags: write \\# for the character, as in [color=\\#fc0])" };
+        return Err(Error::at(line, format!("unexpected {:?} after a line's condition or tags{hint}", rest.trim())));
     }
     Ok(out)
 }
