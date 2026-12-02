@@ -988,6 +988,15 @@ fn def_json(d: &Def) -> Json {
     json!({"name": d.name, "kind": d.kind, "file": d.file, "line": d.line, "col": d.col, "sig": d.sig, "doc": d.doc})
 }
 
+/// A core name as completion and def-of give it; a native plugin's
+/// function (`crate::plugins`) has its own signature and doc.
+fn core_json(name: &str, doc: &str) -> Json {
+    match crate::plugins::function(name) {
+        Some(f) => json!({"name": name, "kind": "core", "sig": crate::plugins::signature(f), "doc": f.doc}),
+        None => json!({"name": name, "kind": "core", "sig": name, "doc": doc}),
+    }
+}
+
 /// Prelude names a game is not meant to call: the modules' internals.
 fn internal(name: &str) -> bool {
     name.contains("-impl-")
@@ -1085,7 +1094,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             }
             CORE_SORTED.with(|core| {
                 for n in core {
-                    push(n, json!({"name": n, "kind": "core", "sig": n, "doc": ""}), &mut items);
+                    push(n, core_json(n, ""), &mut items);
                 }
             });
             items.truncate(limit);
@@ -1103,7 +1112,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 return Ok(def_json(d));
             }
             if is_core(name) {
-                return Ok(json!({"name": name, "kind": "core", "sig": name, "doc": "clojure.core (no source here)"}));
+                return Ok(core_json(name, "clojure.core (no source here)"));
             }
             Err(CodeError::NoDefinition(name.to_string()))
         }
@@ -1316,6 +1325,9 @@ mod tests {
         let src = vec![("main.ys".to_string(), main.to_string())];
         let r = request(&json!({"op": "complete", "prefix": "grid-p"}), &src, PRE).unwrap();
         assert_eq!((r["items"][0]["name"].as_str(), r["items"][0]["kind"].as_str()), (Some("grid-pairs"), Some("core")), "{r}");
+        assert_eq!(r["items"][0]["sig"], "grid-pairs(g r?)", "{r}");
+        let r = request(&json!({"op": "def-of", "name": "grid-near"}), &src, PRE).unwrap();
+        assert!(r["doc"].as_str().unwrap().contains("within r of [x y]"), "{r}");
         let r = request(&json!({"op": "lint"}), &src, PRE).unwrap();
         assert_eq!(r["problems"], json!([]), "{r}");
     }

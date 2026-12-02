@@ -229,16 +229,22 @@ impl Keys {
 /// (string keys, as `get(e "x")` reads them).
 fn position(fname: &str, keys: &Keys, i: usize, e: &Value) -> R<(f64, f64)> {
     let what = |c: &'static str| move || format!("{fname}: entity {i}'s {c}");
-    let pair = |v: &ysc::imbl::Vector<Value>| -> R<(f64, f64)> {
-        match (v.get(0), v.get(1)) {
+    // Any sequence of two numbers, as the reference's `sequential?` takes.
+    let pair = |v: &Value| -> R<(f64, f64)> {
+        let (x, y) = match v {
+            Value::Vec(v) => (v.get(0), v.get(1)),
+            Value::List(l) => (l.as_slice().first(), l.as_slice().get(1)),
+            _ => (None, None),
+        };
+        match (x, y) {
             (Some(x), Some(y)) => Ok((num(what("x"), x)?, num(what("y"), y)?)),
             _ => err(format!("{fname}: entity {i} is a position with fewer than 2 numbers")),
         }
     };
     match e {
-        Value::Vec(v) => pair(v),
+        Value::Vec(_) | Value::List(_) => pair(e),
         Value::Map(m) => match m.get(&keys.pos) {
-            Some(Value::Vec(v)) => pair(v),
+            Some(v @ (Value::Vec(_) | Value::List(_))) => pair(v),
             Some(other) => err(format!("{fname}: entity {i}'s pos is a {}, not [x y]", other.type_name())),
             None => match (m.get(&keys.x), m.get(&keys.y)) {
                 (Some(x), Some(y)) => Ok((num(what("x"), x)?, num(what("y"), y)?)),
