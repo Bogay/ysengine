@@ -10,9 +10,12 @@
 # The seed is a whole number; use a constant, or the state's seed when a
 # level is made, not one that changes every tick.
 
-# A cell's hash, 0..2^31-1.
+# A cell's hash, 0..2^31-1. Each term is taken mod 2^31 first, which
+# leaves the result the same and keeps the sum inside a long however far
+# out the point is.
 defn noise-impl-hash(seed x y z):
-  sum =: (mod(seed 2147483648) * 1442695041) + (x * 374761393) + (y * 668265263) + (z * 1274126177)
+  m =: 2147483648
+  sum =: (mod(seed m) * 1442695041) + (mod(x m) * 374761393) + (mod(y m) * 668265263) + (mod(z m) * 1274126177)
   h =: mod(sum 2147483648)
   h =: mod((bit-xor(h bit-shift-right(h 13)) * 1103515245) 2147483648)
   =>: bit-xor(h bit-shift-right(h 16))
@@ -60,8 +63,8 @@ defn noise1(seed x): noise2(seed x 0.5)
 defn noise2(seed x y):
   x0 =: noise-impl-floor(x)
   y0 =: noise-impl-floor(y)
-  fx =: x - x0
-  fy =: y - y0
+  fx =: double(x) - x0
+  fy =: double(y) - y0
   g =: \(noise-impl-grad2(mod(noise-impl-hash(seed (x0 + _1) (y0 + _2) 0) 8) (fx - _1) (fy - _2)))
   u =: noise-impl-fade(fx)
   v =: noise-impl-fade(fy)
@@ -74,9 +77,9 @@ defn noise3(seed x y z):
   x0 =: noise-impl-floor(x)
   y0 =: noise-impl-floor(y)
   z0 =: noise-impl-floor(z)
-  fx =: x - x0
-  fy =: y - y0
-  fz =: z - z0
+  fx =: double(x) - x0
+  fy =: double(y) - y0
+  fz =: double(z) - z0
   g =: \(noise-impl-grad3(mod(noise-impl-hash(seed (x0 + _1) (y0 + _2) (z0 + _3)) 12) (fx - _1) (fy - _2) (fz - _3)))
   u =: noise-impl-fade(fx)
   v =: noise-impl-fade(fy)
