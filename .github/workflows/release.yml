@@ -70,6 +70,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0  # check.sh compares with origin/main; release.sh looks for tags
+          # The write token is handed to the push step only, not left in .git/config
+          # while check.sh and the npm packages it installs run.
+          persist-credentials: false
 
       - name: Install build and test packages
         run: |
@@ -98,6 +101,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Only a bump name or a number, so the input can't pass release.sh an option.
+          [[ "$VERSION" =~ ^(patch|minor|major|[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
+            || { echo "::error::version must be patch, minor, major or X.Y.Z, not '$VERSION'"; exit 1; }
           args=("$VERSION")
           [ "$SKIP_CHECKS" = true ] && args+=(--skip-checks)
           [ "$DRY_RUN" = true ] && args+=(--dry-run)
@@ -120,7 +126,10 @@ jobs:
         run: |
           new=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           branch="release/v$new"
-          git push origin "HEAD:refs/heads/$branch"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "HEAD:refs/heads/$branch"
           checks="scripts/check.sh --full passed on the runner."
           [ "$SKIPPED" = true ] && checks="**scripts/check.sh was skipped** (skip_checks): run it before merging."
           body=$(cat <<EOF
@@ -153,6 +162,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Version, tag and CHANGELOG
         id: plan
         env:
@@ -161,7 +171,7 @@ jobs:
           sha=$(git rev-parse HEAD)
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Cargo.toml has no X.Y.Z version (got '$version')"; exit 1; }
-          grep -q "^## $version\b" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version' section at $sha: is this a release commit?"; exit 1; }
+          grep -q "^## ${version//./\\.}\b" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version' section at $sha: is this a release commit?"; exit 1; }
           tagged=false
           if tag_sha=$(git rev-parse -q --verify "refs/tags/v$version^{commit}"); then
             if [ "$tag_sha" != "$sha" ]; then
@@ -198,14 +208,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
       - name: Install Linux packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-${{ matrix.target }}
       - name: cargo build --release --locked
         run: cargo build --release --locked
       - name: Check the version
@@ -241,6 +249,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
       - name: web/build-artifact.sh (the browser REPL bundle)
