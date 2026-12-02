@@ -24,6 +24,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and flat tops (`hex-from-pixel` for the mouse, `hex-corners` to draw). `games/hexes` shows
   it. See [docs/packages/hex.md](docs/packages/hex.md).
 
+- **Asset packs:** a plugin whose `plugin.yaml` says `kind: assets` carries only assets and
+  data, never code: a `.ys` file in one stops the game with an error naming it, so adding an
+  asset pack can't run anything. See [docs/plugins.md](docs/plugins.md#asset-packs-kind-assets).
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
@@ -52,6 +56,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   points, `v-approach`, `v-limit`, `angle-diff`, `angle-approach` and `angle-to`, and
   steering behaviours (`steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`,
   `steer-wander`, `v-steer`). See [docs/prelude/move.md](docs/prelude/move.md).
+
+- **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
+  3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
+  (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
+  from a seed matches online. See [docs/prelude/noise.md](docs/prelude/noise.md).
 
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
