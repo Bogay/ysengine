@@ -454,11 +454,14 @@ fn block_or_braille(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
             // Braille: dots 1-3 and 7 down the left, 4-6 and 8 down the right.
             let dots = c - 0x2800;
             let at = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)];
+            // Dots on whole pixels, about half their slot, so a gap of at
+            // least a pixel stays between them even in small cells (at
+            // 8 x 12, fractional dots blur into solid lines).
             let (dw, dh) = (b.w / 2.0, b.h / 4.0);
-            let (sw, sv) = ((dw * 0.7).max(1.0).min(dw), (dh * 0.7).max(1.0).min(dh));
+            let (sw, sv) = ((dw / 2.0).round().max(1.0), (dh / 2.0).round().max(1.0));
             for (bit, (col, row)) in at.into_iter().enumerate() {
                 if dots & (1 << bit) != 0 {
-                    let (x, y) = (b.x + col as f64 * dw + (dw - sw) / 2.0, b.y + row as f64 * dh + (dh - sv) / 2.0);
+                    let (x, y) = ((b.x + col as f64 * dw + (dw - sw) / 2.0).round(), (b.y + row as f64 * dh + (dh - sv) / 2.0).round());
                     sh.rect(x, y, sw, sv, color);
                 }
             }
@@ -702,5 +705,9 @@ mod tests {
         assert!(block_or_braille(0x28ff, b, red, &mut sh)); // ⣿ all 8 dots
         assert_eq!(sh.rects.len(), 8);
         assert!(!block_or_braille('x' as u32, b, red, &mut sh));
+        // In a small cell (8 x 12) the dots stay on whole pixels, with gaps.
+        let mut sh = Shapes::default();
+        assert!(block_or_braille(0x2847, Bx { x: 0.0, y: 0.0, w: 8.0, h: 12.0, lw: 1.0 }, red, &mut sh)); // ⡇ left column
+        assert_eq!(rects(&sh), vec![[1.0, 1.0, 2.0, 2.0], [1.0, 4.0, 2.0, 2.0], [1.0, 7.0, 2.0, 2.0], [1.0, 10.0, 2.0, 2.0]]);
     }
 }
