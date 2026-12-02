@@ -1027,6 +1027,8 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
 - [geom](docs/prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
 - [curve](docs/prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`); `path-follow` walks a baked curve
+- [move](docs/prelude/move.md): smooth followers and springs (`smooth-damp`, `spring-step`), angles (`angle-diff`, `angle-approach`, `angle-to`) and steering (`steer-seek`, `steer-arrive`, `steer-separate`, `steer-wander`, `v-steer`)
+- [noise](docs/prelude/noise.md): smooth random values for terrain, caves, clouds and wobble (`noise1`, `noise2`, `noise3`, `noise-fbm`, `noise-grid`), the same bits on every machine
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`, `roll-weighted`, `roll-normal`, `roll-dice`, `roll-in-circle`, `roll-in-rect`, shuffle bags (`bag-draw`, `bag-left`) and separate streams (`roll-on`)
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [pick](docs/prelude/pick.md): which draw commands (by `id`) are under a point (`pick-at`, `pick-mouse`, `picked`, `picked-top`)
@@ -1050,6 +1052,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [http](docs/prelude/http.md): GET and POST JSON to the game's own backend, such as a leaderboard (`http-get`, `http-post`, `http-body`, `http-error`)
 - [sound](docs/prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `play-music`, `sound-pan`, `roll-pitch`)
+- [grid](docs/prelude/grid.md): cell grid chores: neighbours, flood fill and regions, Bresenham lines, field of view, match-3 runs, falling values, turns and flips (`grid-flood`, `grid-regions`, `grid-line`, `grid-fov`, `grid-runs`, `grid-drop`, `grid-rotate`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
