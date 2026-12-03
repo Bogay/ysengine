@@ -131,7 +131,9 @@ defn dlg-retranslate(s):
 # Input for the default box (dlg-view): a click in the box (opts "click":
 # "box" (default), "screen" for a click anywhere, false for none), Space, Enter or Z shows the
 # whole line, then goes on; Up/Down (or W/S) pick an option, digits pick
-# one by number, a click picks the one under the mouse. Also counts down
+# one by number, a click picks the one under the mouse. The gamepad's A and
+# d-pad / left stick work too; opts "actions" {"next" "use" "up" "up" "down"
+# "down"} reads the game's actions instead (named in opts "binds"). Also counts down
 # <<wait>> and types out lines (opts "cps", 40 characters a second; 0
 # shows lines at once). Uses the same opts as dlg-view for where options are.
 defn dlg-update:
@@ -571,15 +573,26 @@ defn dlg-impl-bool(a):
 
 # ---- the default box's input and drawing
 
-dlg-impl-next-keys =:: ["space", "enter", "z"]
+dlg-impl-next-keys =:: ["space", "enter", "z", "pad-a"]
+dlg-impl-up-keys =:: ["up", "w", "pad-up", "pad-lstick-up"]
+dlg-impl-down-keys =:: ["down", "s", "pad-down", "pad-lstick-down"]
 
 defn dlg-impl-pressed?(in keys):
   some?: some(\(get(get(in "pressed" {}) _)) keys)
 
+# Is the role ("next", "up", "down") pressed? opts "actions" names the game's
+# action for it (read with opts "binds"); otherwise the keys.
+defn dlg-impl-act?(in opts role keys):
+  a =: get(get(opts "actions" {}) role)
+  if a: action-pressed?(in get(opts "binds" {}) a) dlg-impl-pressed?(in keys)
+
+defn dlg-impl-next?(in opts):
+  dlg-impl-act?(in opts "next" get(opts "next" dlg-impl-next-keys))
+
 defn dlg-impl-line-input(s in dt opts):
   d =: get(s "dlg")
   shown =: get(d "shown" 0) + (get(opts "cps" 40) * dt)
-  go =: dlg-impl-pressed?(in get(opts "next" dlg-impl-next-keys)) || dlg-impl-click?(d in opts)
+  go =: dlg-impl-next?(in opts) || dlg-impl-click?(d in opts)
   cps =: get(opts "cps" 40)
   total =: if((go && (cps > 0)) rich-length(get(get(d "line") "rich" "") dlg-impl-text-opts(d opts)) 0)
   cond:
@@ -605,8 +618,8 @@ defn dlg-impl-options-input(s in opts):
   live =: mapv(\(get(_ "index")) filter(\(get(_ "enabled")) os))
   sel =: get(d "sel" first(live))
   at =: first(keep-indexed(\(if((_2 == sel) _1 nil)) live)) || 0
-  up =: dlg-impl-pressed?(in ["up" "w"])
-  down =: dlg-impl-pressed?(in ["down" "s"])
+  up =: dlg-impl-act?(in opts "up" dlg-impl-up-keys)
+  down =: dlg-impl-act?(in opts "down" dlg-impl-down-keys)
   digit =: first(keep(\(if(get(get(in "pressed" {}) str(_)) dec(_) nil)) range(1 10)))
   mouse =: get(in "mouse" {})
   hover =: dlg-impl-option-at(d opts get(mouse "x") get(mouse "y"))
@@ -614,7 +627,7 @@ defn dlg-impl-options-input(s in opts):
   cond:
     (digit && get(get(os digit) "enabled")): dlg-choose(s digit opts)
     (get(mouse "pressed") && hover): dlg-choose(s hover opts)
-    dlg-impl-pressed?(in get(opts "next" dlg-impl-next-keys)): dlg-choose(s sel2 opts)
+    dlg-impl-next?(in opts): dlg-choose(s sel2 opts)
     else: assoc-in(s ["dlg" "sel"] sel2)
 
 # [x y w h] of the box: opts "box", else the bottom of the screen.
