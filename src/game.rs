@@ -423,8 +423,9 @@ pub struct Game {
     /// input's fs.
     fs_events: Map<String, Value>,
     /// An answered `fs` request changed a file under assets/ (the editor
-    /// sliced a sheet): the renderer should forget what it loaded.
-    pub assets_written: bool,
+    /// sliced a sheet, a game wrote a mesh): the renderer should reload
+    /// these (`assets/...` paths).
+    pub assets_written: Vec<String>,
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
@@ -584,7 +585,7 @@ impl Game {
             fs_requests: Vec::new(),
             http,
             fs_events: Map::new(),
-            assets_written: false,
+            assets_written: Vec::new(),
             edit: Value::Null,
         };
         Ok(game)
@@ -1290,10 +1291,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 Value::Object(m) => m,
                 _ => Map::new(),
             };
-            self.assets_written |= reqs.iter().any(|r| {
-                let ok = fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none());
-                ok && crate::files::written_paths(r).iter().any(|p| p.starts_with("assets/"))
-            });
+            for r in &reqs {
+                if fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none()) {
+                    self.assets_written.extend(crate::files::written_paths(r).into_iter().filter(|p| p.starts_with("assets/")));
+                }
+            }
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
             input["fs"] = Value::Object(fs);
