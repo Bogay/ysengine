@@ -2,7 +2,7 @@
 
 Layout for the [ui](ui.md) widgets: helpers that cut a rect into rows and
 columns, split panes with draggable dividers, panels with title bars, tabs,
-scroll views and a status bar. They use the same `ui` map as the widgets, with
+scroll views, zoomed canvases (transforms) and a status bar. They use the same `ui` map as the widgets, with
 `ui-begin` / `ui-end` around them, and are just as pure: the scene editor is
 built from them, and so can a game's inventory or options screen. The Layout
 page of `games/widgets` uses all of them.
@@ -139,6 +139,37 @@ view emits `"change"` with the new one.
 - `"color"` draws a background; `"step"` is the px per wheel line (32).
 
 Scroll views nest; each `ui-scroll-begin` needs its `ui-scroll-end`.
+
+## Transforms: widgets on a zoomed canvas
+
+```yaml
+ui =: ui-transform-begin(ui "canvas" {"x" s.pan.0 "y" s.pan.1 "scale" s.zoom "clip" [0 40 640 360]})
+ui =: ui-number(ui "gain" [n.x (n.y + 24) 80 24] n.gain)   # canvas coordinates
+ui =: ui-dropdown(ui "wave" [n.x (n.y + 52) 80 24] waves n.wave)
+ui =: ui-transform-end(ui)
+```
+
+For a node editor, a map with labels, or anything else the player pans and
+zooms: between `ui-transform-begin(ui id t)` and `ui-transform-end(ui)`,
+widgets are laid out in **canvas coordinates**, which show on screen at
+`[x y] + canvas * scale`. `t` is `{"x" "y" "scale" "clip"}` (`[0 0]` and 1 by
+default). Pair it with [camera-pan-zoom](camera.md) or your own pan and zoom.
+
+- The widgets' draw commands become one `group` with that `x`, `y` and
+  `scale`, so they draw (and their text grows) with the zoom.
+- The mouse is mapped back the same way, so hit rects, drags, wheel targets, a
+  text field's cursor and selection, and the IME's place all follow the zoom.
+  A number field dragged at zoom 2 moves half as fast in canvas units, as it
+  does on screen.
+- `"clip"` (a screen rect) clips the group and keeps a new press outside it
+  from reaching the canvas (a drag that started inside keeps the mouse).
+- Popups opened inside (a dropdown's list, a colour picker, a menu: anything
+  that calls `ui-block`) are drawn at **screen size**, starting where their
+  canvas top left lands (under the scaled field), so they stay readable at any
+  zoom, and the mouse over them is mapped unscaled. Other overlay drawing
+  (tooltips) follows the transform.
+- `id` names the transform's memory (where its popups were last frame).
+  Transforms nest, and nest with scroll views either way round.
 
 ## Status bar
 

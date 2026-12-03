@@ -514,3 +514,127 @@ defn ui-impl-layout-reveal(off view at len):
     (at < off): at
     ((at + len) > (off + view)): max(0 ((at + len) - view))
     else: off
+
+# ---- transform: widgets on a panned and zoomed canvas ----
+
+# Start a transform: between ui-transform-begin and ui-transform-end, lay
+# widgets out in canvas coordinates, which show on screen at
+# [x y] + canvas * scale (t: {"x" "y" "scale" "clip"}, scale 1 and [0 0] by
+# default). Their pictures go in one group with that transform, and the
+# mouse is mapped back the same way, so hit rects, drags, a text field's
+# cursor and the IME's place all follow the zoom (a node editor's fields on
+# its nodes). "clip" (a screen rect) clips the group and keeps the mouse out
+# of the canvas outside it. Popups that widgets open inside (a dropdown's
+# list, a colour picker; anything that calls ui-block) are drawn at screen
+# size from where they would start, so they stay readable at any zoom.
+# Transforms nest, and nest with scroll views. id names the transform's own
+# memory (where its popups were).
+#   ui =: ui-transform-begin(ui "canvas" {"x" s.pan.0 "y" s.pan.1 "scale" s.zoom})
+#   ui =: ui-number(ui "gain" [n.x (n.y + 24) 80 24] n.gain)
+#   ui =: ui-transform-end(ui)
+defn ui-transform-begin(ui id t):
+  k =: get(t "scale" 1)
+  o =: vector(get(t "x" 0) get(t "y" 0))
+  clip =: get(t "clip")
+  pops =: get-in(ui ["mem" id "pops"]) || vector()
+  frame =: hash-map("id" id "k" k "o" o "clip" clip "draw" get(ui "draw") "in" get(ui "in") "last-mouse" get(ui "last-mouse") "blocks" get(ui "blocks") "overlay" count(get(ui "overlay")) "next-blocks" count(get(ui "next-blocks")) "ime" get(ui "next-ime"))
+  ui =: assoc(ui "ui-impl-layout-transforms" conj(vec(get(ui "ui-impl-layout-transforms")) frame))
+  m =: ui-impl-mouse(ui)
+  x =: get(m "x")
+  y =: get(m "y")
+  pt =: (number?(x) && number?(y))
+  pop =: when(pt ui-impl-layout-pop-at(pops x y))
+  c =: when(pt ui-impl-layout-to-canvas(k o pops vector(x y)))
+  # A drag that started before keeps the mouse; outside the clip a new
+  # press never reaches the canvas.
+  keep =: not(clip) || boolean(pop) || (pt && ui-impl-inside?(clip x y)) || (get(ui "active") && not(get(m "pressed")))
+  m =: if(c assoc(m "x" c.0 "y" c.1) m)
+  m =: if(pop m assoc(m "dx" (get(m "dx" 0) / k) "dy" (get(m "dy" 0) / k)))
+  m =: if(keep m assoc(m "pressed" false "x" -1000000 "y" -1000000))
+  lm =: get(ui "last-mouse")
+  lm =: if((lm && number?(lm.0) && number?(lm.1)) ui-impl-layout-to-canvas(k o pops lm) lm)
+  blocks =: mapv(fn([b] vector(first(b) ui-impl-layout-block-in(k o pops second(b)))) get(ui "blocks"))
+  assoc: ui "draw" vector() "in" assoc(ui-impl-in(ui) "mouse" m) "last-mouse" lm "blocks" blocks
+
+# A canvas point p on screen, and back.
+defn ui-impl-layout-to-screen(k o p): vector(((p.0 * k) + o.0) ((p.1 * k) + o.1))
+defn ui-impl-layout-from-screen(k o p): vector(((p.0 - o.0) / k) ((p.1 - o.1) / k))
+
+# The popup (of the last frame) whose screen rect holds x y, or nil.
+defn ui-impl-layout-pop-at(pops x y):
+  first: filter(fn([p] ui-impl-inside?(get(p "screen") x y)) pops)
+
+# A popup's rect in canvas coordinates: its canvas top left, its screen size.
+defn ui-impl-layout-pop-rect(p):
+  a =: get(p "at")
+  s =: get(p "screen")
+  =>: vector(a.0 a.1 s.2 s.3)
+
+# A screen point in canvas coordinates: over a popup, unscaled from where
+# the popup starts; elsewhere through the transform.
+defn ui-impl-layout-to-canvas(k o pops p):
+  pop =: ui-impl-layout-pop-at(pops p.0 p.1)
+  if pop:
+    then:
+      s =: get(pop "screen")
+      a =: get(pop "at")
+      =>: vector(((p.0 - s.0) + a.0) ((p.1 - s.1) + a.1))
+    else: ui-impl-layout-from-screen(k o p)
+
+# A screen block rect r in canvas coordinates.
+defn ui-impl-layout-block-in(k o pops r):
+  pop =: first(filter(fn([p] (get(p "screen") == r)) pops))
+  if pop:
+    then: ui-impl-layout-pop-rect(pop)
+    else:
+      a =: ui-impl-layout-from-screen(k o r)
+      =>: vector(a.0 a.1 (r.2 / k) (r.3 / k))
+
+# A popup a widget blocked this frame ([id rect] in canvas coordinates):
+# {"id" "at" (its canvas top left) "screen" (its rect on screen, unscaled)}.
+defn ui-impl-layout-pop(k o b):
+  r =: second(b)
+  s =: ui-impl-layout-to-screen(k o r)
+  =>: hash-map("id" first(b) "at" vector(r.0 r.1) "screen" vector(s.0 s.1 r.2 r.3))
+
+# The IME's rect asked for inside the transform, on screen.
+defn ui-impl-layout-ime-out(k o pops ime):
+  p =: vector(get(ime "x") get(ime "y"))
+  pop =: first(filter(fn([q] ui-impl-inside?(ui-impl-layout-pop-rect(q) p.0 p.1)) pops))
+  if pop:
+    then:
+      s =: get(pop "screen")
+      a =: get(pop "at")
+      =>: merge(ime hash-map("x" round((p.0 - a.0) + s.0) "y" round((p.1 - a.1) + s.1)))
+    else:
+      s =: ui-impl-layout-to-screen(k o p)
+      =>: merge(ime hash-map("x" round(s.0) "y" round(s.1) "h" round(get(ime "h") * k)))
+
+# End the innermost transform: its draw commands become one group with the
+# transform (clipped to "clip"), and the popups opened inside go in the
+# overlay at screen size.
+defn ui-transform-end(ui):
+  st =: get(ui "ui-impl-layout-transforms")
+  f =: last(st)
+  k =: f.k
+  o =: f.o
+  clip =: f.clip
+  inner =: get(ui "draw")
+  nb =: get(ui "next-blocks")
+  n0 =: get(f "next-blocks")
+  pops =: mapv(partial(ui-impl-layout-pop k o) drop(n0 nb))
+  over =: vec(drop(get(f "overlay") get(ui "overlay")))
+  ime =: get(ui "next-ime")
+  ime =: if((map?(ime) && (ime != get(f "ime"))) ui-impl-layout-ime-out(k o pops ime) ime)
+  ui =: assoc(ui "draw" f.draw "in" f.in "last-mouse" get(f "last-mouse") "blocks" f.blocks "next-ime" ime "ui-impl-layout-transforms" vec(butlast(st)))
+  ui =: assoc(ui "next-blocks" into(vec(take(n0 nb)) mapv(fn([p] vector(get(p "id") get(p "screen"))) pops)))
+  ui =: assoc-in(ui ["mem" f.id "pops"] pops)
+  # Popups start where their canvas top left lands, at screen size; other
+  # overlay drawing (tooltips) follows the transform.
+  a =: when(seq(pops) get(first(pops) "at"))
+  s =: when(seq(pops) get(first(pops) "screen"))
+  pop-group =: if(a hash-map("group" over "x" (s.0 - a.0) "y" (s.1 - a.1)) hash-map("group" over "x" o.0 "y" o.1 "scale" k))
+  ui =: if(empty?(over) ui assoc(ui "overlay" conj(vec(take(get(f "overlay") get(ui "overlay"))) pop-group)))
+  ui =: if(empty?(get(ui "ui-impl-layout-transforms")) dissoc(ui "ui-impl-layout-transforms") ui)
+  g =: hash-map("group" inner "x" o.0 "y" o.1 "scale" k)
+  ui-impl-draw: ui if(clip assoc(g "clip" clip) g)
