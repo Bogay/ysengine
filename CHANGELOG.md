@@ -9,10 +9,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
+  game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
+  Before, a 480 x 270 game always gave a 480 x 270 picture.
+
+- **`zoom: auto`** in `config` opens the window at the biggest whole zoom that fits the screen, so
+  a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
+  laptop, instead of a 480 x 270 window everywhere. A number still works as before.
+
 - **Fixes: time-travel trimming, `quit` with `--profile`, closing the window.** `engine-forget` returns nil, so a full
   history no longer converts the whole kept-states map to JSON every update (#428). A game that quits with `{"quit" true}`
   now leaves through the event loop, so `run --profile` prints its table (#432). A resize or redraw that arrives while the
   window closes (or at zero size) no longer reconfigures the surface, which panicked under Xvfb/lavapipe (#369).
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
