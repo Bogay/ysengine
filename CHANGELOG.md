@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Spikes: each tick's time.** The engine keeps the last 600 ticks' update, YS, frame and GPU
+  times. F1 draws them as a graph with a line at one tick's budget and spikes in red; while F2
+  is paused, `[` and `]` jump to the previous and next spike, marked red on the timeline.
+  `--profile` ends with a `frames:` line (p50/p95/p99/max and the spike ticks), `{cmd: profile}`
+  in `edit --cmd` and `host-frames-of` give the same numbers as JSON (`frames`), and the browser
+  has `game.stats.frames.report()`. See [docs/performance.md](docs/performance.md#spikes-each-ticks-time).
+
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
   Before, a 480 x 270 game always gave a 480 x 270 picture.

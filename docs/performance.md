@@ -345,6 +345,57 @@ pong/gpu                      2.060
 sparks/gpu                    1.473
 ```
 
+## Spikes: each tick's time
+
+Averages hide the one slow tick that makes a game stutter. The engine keeps the times of
+the last 600 ticks (the same window F2's time travel keeps states for), one sample per
+tick: `tick-ms` (the whole update), `ys-ms` (the part in YS), and in a window `frame-ms`
+(the longest frame interval while that tick was the newest) and `gpu-ms` (see above;
+it comes back a frame or two late, so it lands on a nearby tick).
+
+A tick is a **spike** when its update took longer than one tick's budget
+(`1000 / tick-rate` ms, 16.7 at 60; `why: "tick"`), or when a frame took longer than
+1.5 budgets and twice the run's median frame (`why: "frame"`: a hitch outside the
+update, such as the GPU or the OS; the "twice the median" part keeps a 30 Hz screen
+from making every frame a spike).
+
+- **F1**: under the numbers, a graph of those ticks, newest at the right: frame time
+  behind, tick time in front, spikes red, a yellow line at the budget (the top is two
+  budgets). The line under it gives the slowest tick and the number of spikes.
+- **F2**: spikes are red marks on the timeline; `[` and `]` jump to the previous and
+  next one, so time travel lands on the state right after the slow tick (the bar says
+  `SPIKE (tick) tick 23.1 ms`). With F1 on, a white line marks it on the graph.
+- **`--profile`**: `run` and `shot` end with
+  `frames: last 120 ticks  tick ms p50 0.05  p95 0.08  p99 0.12  max 0.40 (tick 1)  spikes 0 (budget 16.7 ms)`.
+  `shot` draws no frames between ticks, so it has tick and YS times only.
+- **The editor**: `{cmd: profile, ticks: N}` replies `frames` for those N ticks of the
+  hosted game ([editor.md](editor.md)), and `host-frames-of` gives a hosting game the
+  same ([host](prelude/host.md)).
+- **The browser**: `window.game.stats.frames.report()` gives the same section, and
+  `profileRequest({take: true})` answers `frames` beside `rows`.
+
+## For agents
+
+Everything above that people read as text or pixels is also JSON, with units in the key
+names and `null` where something wasn't measured.
+
+### `frames`
+
+From `{cmd: profile}` (and `host-frames-of`), `game.stats.frames.report()` in the
+browser, and the profile report:
+
+| key | what |
+|---|---|
+| `budget-ms` | one tick's budget, `1000 / tick-rate` |
+| `spike-frame-ms` | the frame time above which a frame counts as a spike |
+| `count`, `first-tick`, `last-tick` | how many ticks are listed, and which |
+| `summary` | for `tick-ms`, `ys-ms`, `frame-ms`, `gpu-ms`: `{avg, p50, p95, p99, max, max-tick}`, or `null` when none was measured |
+| `spikes` | `[{tick, why, tick-ms, ys-ms, frame-ms, gpu-ms}]`, oldest first; `why` is `"tick"` or `"frame"` |
+| `ticks` | `[{tick, tick-ms, ys-ms, frame-ms, gpu-ms}]`, every kept tick, oldest first |
+
+To look at a spike, replay the run to that tick: `shot <game> --input FILE --ticks T
+--state s.json` saves the state after it.
+
 ## Regression check
 
 ```bash

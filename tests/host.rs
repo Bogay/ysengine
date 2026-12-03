@@ -161,7 +161,7 @@ defn on(p k e): if(get(p k) vector(e) vector())
 BP =: vector(hash-map(\"file\" \"main.ys\" \"line\" 4))
 defn update(s in):
   p =: get(in \"pressed\" {})
-  s2 =: assoc(s \"debugs\" conj(get(s \"debugs\") host-debug-of(in \"g\")) \"tick\" host-tick(in \"g\") \"value\" or(host-debug-value-of(in \"g\") get(s \"value\")) \"profile\" or(host-profile-of(in \"g\") get(s \"profile\")))
+  s2 =: assoc(s \"debugs\" conj(get(s \"debugs\") host-debug-of(in \"g\")) \"tick\" host-tick(in \"g\") \"value\" or(host-debug-value-of(in \"g\") get(s \"value\")) \"profile\" or(host-profile-of(in \"g\") get(s \"profile\")) \"frames\" or(host-frames-of(in \"g\") get(s \"frames\")))
   effects =:
     concat:
       on(p \"b\" host-debug(\"g\" hash-map(\"breakpoints\" BP)))
@@ -223,6 +223,14 @@ fn debug_and_profile(rt: &str) {
     let rows = state["profile"].as_array().expect("profile rows");
     let update = rows.iter().find(|r| r["name"] == "update").expect("update row");
     assert_eq!((update["file"].as_str(), update["line"].as_u64()), (Some("main.ys"), Some(3)), "{update}");
+    // And each of its updates' times since p (src/frames.rs).
+    let frames = &state["frames"];
+    let ticks = frames["ticks"].as_array().expect("frames ticks");
+    assert!(!ticks.is_empty(), "{frames}");
+    assert!(ticks.iter().all(|t| t["tick-ms"].as_f64().is_some() && t["frame-ms"].is_null()), "{frames}");
+    assert_eq!(frames["count"].as_u64(), Some(ticks.len() as u64));
+    assert!(frames["summary"]["tick-ms"]["p95"].as_f64().is_some(), "{frames}");
+    assert!(frames["spikes"].is_array());
 }
 
 #[test]
