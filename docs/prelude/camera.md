@@ -83,7 +83,7 @@ The camera lives in `s["camera"]`. The scene glue:
 
 ```yaml
 defn init(env):
-  s =: first(engine-split(scene-spawn({} scene-file(env "level"))))
+  s =: first(fx-split(scene-spawn({} scene-file(env "level"))))
   =>: scene-camera-init(s "level" W H)
 
 defn update(s in):
