@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Big save slots load fast.** `env` (with the save slots) reaches `init` as data, not as source the
+  engine compiled: a 3 MB slot took about 1 GB and 1.6 s to load, now 280 MB and 0.4 s.
+
 - **ui kit: a nil `"color"` and clicks on empty canvas** ([#364](https://github.com/Bogay/ysengine/issues/364), [#366](https://github.com/Bogay/ysengine/issues/366)):
   `{"color" nil}` now draws the themed fill like a missing `"color"` in every widget, and a mouse press
   on empty space keeps the keyboard focus (only a text field or text area loses it), so the first click on the page
