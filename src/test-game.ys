@@ -3,7 +3,7 @@
 # engine-env and engine-test-dt are set by the test runner.
 
 # The state init returns for this seed (the env otherwise matches the engine's:
-# config size, data/*.json, scenes/ and prefabs/, and no save slots).
+# config size, data/*.json and data/*.yaml, scenes/ and prefabs/, and no save slots).
 defn test-init(seed): engine-split(init(assoc(engine-env "seed" seed))).0
 
 defn test-key-set(ks):

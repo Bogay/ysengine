@@ -176,7 +176,7 @@ defn ui-split:
         w.held: "accent"
         w.over: "hover"
         else: "bg"
-    ui-impl-draw: ui ui-impl-rect(br get(opts "color" ui-impl-layout-color(ui if((k == "bg") "divider" k) k)))
+    ui-impl-draw: ui ui-impl-rect(br (get(opts "color") || ui-impl-layout-color(ui if((k == "bg") "divider" k) k)))
 
 # A dragged split size kept inside the pane limits, as the size ui-split
 # reports.
@@ -221,7 +221,7 @@ defn ui-panel:
     ui =: if(flip ui-impl-emit(ui id "change" v) ui)
     body =: if(v vector(r.0 (r.1 + bh) r.2 max(0 (r.3 - bh))) vector(r.0 (r.1 + bh) r.2 0))
     ui =: assoc-in(ui ["mem" id "body"] body)
-    fill =: if(contains?(opts "color") ui-impl-rect(body get(opts "color")) ui-impl-skin(ui "panel-sprite" body ui-impl-layout-color(ui "panel" "press") nil))
+    fill =: if(get(opts "color") ui-impl-rect(body get(opts "color")) ui-impl-skin(ui "panel-sprite" body ui-impl-layout-color(ui "panel" "press") nil))
     ui =: if(v ui-impl-draw(ui fill) ui)
     ui =: ui-impl-draw(ui ui-impl-rect(bar ui-impl-color(ui if((coll && (w.held || w.over)) "hover" "bg"))))
     ui =: if(coll ui-impl-focus-ring(ui hit w) ui)
@@ -334,7 +334,7 @@ defn ui-status-bar:
     items =: if(string?(items) vector(items) vec(items))
     right =: vec(get(opts "right" []))
     ui =: ui-impl-draw(ui
-      ui-impl-rect(r get(opts "color" ui-impl-layout-color(ui "panel" "press")))
+      ui-impl-rect(r (get(opts "color") || ui-impl-layout-color(ui "panel" "press")))
       ui-impl-rect(vector(r.0 r.1 r.2 1) ui-impl-layout-color(ui "divider" "bg")))
     lx =: ui-impl-layout-starts((r.0 + pad) mapv(fn([t] text-width(str(t) to)) items) gap)
     ui =: reduce(fn([u [t x]] ui-impl-draw(u ui-impl-text-in(u t vector(x r.1 0 r.3) assoc(opts "pad" 0) ui-impl-color(u if((x == first(lx)) "text" "dim")) "left"))) ui map(vector items lx))
