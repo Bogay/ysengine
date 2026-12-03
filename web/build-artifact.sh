@@ -31,7 +31,7 @@ print(json.dumps(game_sources(sys.argv[1])))' "$g" > "$out/$g/sources.json"
     mkdir -p "$(dirname "$out/$g/$f")" && cp "$(python3 -c 'import sys; sys.path.insert(0, "web"); from sources import source_path; print(source_path(sys.argv[1], sys.argv[2]))' "$g" "$f")" "$out/$g/$f"
   done
   [ -d "$g/assets" ] && cp -r "$g/assets" "$out/$g"
-  # data/*.json joined into one data.json, as serve.py does.
+  # data/*.json joined into one data.json, as serve.py does (data/*.yaml travel in scenes.json).
   python3 -c 'import json, os, sys; d = os.path.join(sys.argv[1], "data")
 print(json.dumps({f[:-5]: json.load(open(os.path.join(d, f)))
                   for f in sorted(os.listdir(d)) if f.endswith(".json")} if os.path.isdir(d) else {}))' "$g" > "$out/$g/data.json"

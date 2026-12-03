@@ -114,6 +114,12 @@ rich-test-lang-before =: engine-lang
 engine-lang =: lang-impl-load(hash-map("files" {"en" {"hi" "Hi [b]{name}[/b]!"}} "want" ["en"] "fallback" "en"))
 rich-test-tr =: rich-parse(tr("hi" "name" "Bo"))
 rich-test-tr-escaped =: rich-plain(tr("hi" "name" rich-escape("[i]Bo")))
+rich-test-c1 =: rich-layout("a [b]b[/b] a b" rich-test-tf)
+rich-test-c5 =: rich-impl-layout("a [b]b[/b] a b" rich-test-tf)
+rich-test-c2 =: rich-layout("a [b]b[/b] a b" rich-test-tf)
+rich-test-c3 =: rich-layout("a [b]b[/b] a b" assoc(rich-test-tf "w" 20))
+rich-test-c4a =: count(mapv(\(rich-layout(str("x" _) rich-test-tf)) range(300)))
+rich-test-c4 =: count(deref(rich-impl-cache))
 engine-lang =: rich-test-lang-before
 engine-fonts =: rich-test-fonts-before
 
@@ -123,5 +129,9 @@ engine-fonts =: rich-test-fonts-before
   expect("rich-tags from main.ys" rich-test-global "I am Ana.")
   rich-test-layout
   rich-test-draw
+  expect("a cached layout is the one rich-impl-layout makes" rich-test-c1 rich-test-c5)
+  expect("and the same again" rich-test-c2 rich-test-c1)
+  truthy("a layout depends on w" \(_ != rich-test-c1) rich-test-c3)
+  truthy("the cache stays bounded" \(_ <= rich-impl-cache-max) rich-test-c4)
   expect("tr then markup" rich-test-tr [{"text" "Hi "} {"text" "Bo" "b" true} {"text" "!"}])
   expect("an escaped name shows its brackets" rich-test-tr-escaped "Hi [i]Bo!"))

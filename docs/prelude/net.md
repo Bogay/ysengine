@@ -34,7 +34,9 @@ defn update(s in):
 ## Helpers
 
 - `net-online?(x)` is true for an online game's env, input, or a state that kept
-  `env.net` under `"net"`.
+  `env.net` under `"net"`. A state with its own
+  `"players"` key is not taken for online input: that needs `"tick"` and a vector of
+  inputs (maps with `"keys"`).
 - `net-me(env)` is the player this machine controls, from 0 (0 offline). It also
   reads a state that kept `env.net` under `"net"`.
 - `net-name(env p)` is player `p`'s name: their account's name on a relay with

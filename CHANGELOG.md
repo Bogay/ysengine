@@ -9,6 +9,26 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Game data in YAML** ([#399](https://github.com/Bogay/ysengine/issues/399)): `data/<name>.yaml`
+  and `.yml` reach `env.data` like `data/<name>.json` (map keys are strings, as in scenes), in
+  `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
+  `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](README.md#initenv).
+
+- **`bench --rollback` takes one game folder or a folder of them, and `--input FILE`.** It warns when a game has no `bench.jsonl`/`demo.jsonl` and is timed on empty input. `docs/testing.md` now says how `test-step` passes an `http` answer to `update` and how to record input with `run --record` for `shot --input`.
+
+- **`rich-text` remembers its layouts.** `rich-layout` keeps the last 256 layouts by text and
+  layout options, so cards, tooltips and the yarn box that draw the same markup every frame are
+  laid out once (28 cards: 28 ms to 3.4 ms an update on ysc, same pixels).
+
+- **yarn: the default box goes on only on a click inside it.** `dlg-update` took a press anywhere
+  on the screen; the new option `"click"` is `"box"` (default), `"screen"` (the old behaviour) or
+  `false`. The docs now say a translated line must repeat its `Name: ` speaker, and describe `"next"`.
+
+- **Built-in plugins no longer warn on 0.2.** `hex`, `procgen`, `yarn` and the editor's plugins said
+  `engine: "0.1"`, so every game using one and every `edit` run printed "was made for GAY Engine 0.1"
+  ([#398](https://github.com/Bogay/ysengine/issues/398)). They say 0.2 now, a test fails when one
+  falls behind, and `scripts/release.sh` bumps them.
+
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
   Before, a 480 x 270 game always gave a 480 x 270 picture.
@@ -17,6 +37,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
   laptop, instead of a 480 x 270 window everywhere. A number still works as before.
 
+- **More key names.** `f1`-`f12`, `pageup`, `pagedown`, `insert` and the punctuation keys (`, . / - = [ ] ; '`, backtick, backslash) reach games on the desktop and the web (the engine still keeps F1, F2 and F11 on the desktop; in the browser F5, F11 and F12 keep their browser meaning too). A `phys-set` of `pos` followed by `phys-move` in the same update now moves from the new position instead of losing the set.
+
+- **Fixes**: `net-online?` no longer takes a game state with its own `"players"` vector for an online
+  input (it needs `"tick"` and inputs with `"keys"`) ([#417](https://github.com/Bogay/ysengine/issues/417));
+  a hosted game whose code fails to load no longer prints "keeping state" every tick, and `host-error`
+  still has the real error ([#416](https://github.com/Bogay/ysengine/issues/416)).
 - **Fixes: time-travel trimming, `quit` with `--profile`, closing the window.** `engine-forget` returns nil, so a full
   history no longer converts the whole kept-states map to JSON every update (#428). A game that quits with `{"quit" true}`
   now leaves through the event loop, so `run --profile` prints its table (#432). A resize or redraw that arrives while the
