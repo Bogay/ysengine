@@ -17,6 +17,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   colour, with the plain text kept in the draw command's `"label"`. Plain-string menus are unchanged.
   See [ui](docs/prelude/ui.md).
 
+- **Markdown native plugin** (`requires: [markdown]`, docs/markdown.md): `md-parse` turns Markdown
+  (CommonMark with GitHub's tables, task lists, strikethrough and alerts, footnotes, `[[wiki links]]` and
+  front matter, parsed by pulldown-cmark) into a flat list of blocks of styled spans, each with its source
+  line, ready for `rich-layout`. `md-search` finds every word of a query across many notes (case and
+  full-width folded, no spaces needed between CJK words) with line, column and snippet per hit;
+  `md-outline`, `md-plain`, `md-words` (CJK characters count as words) and `md-html` for an export.
+
+- **Text areas in a big font place the cursor right.** `ui-text-area` measured every character of a
+  font with more than 1,024 characters (most CJK fonts) that isn't Latin-1 as the missing glyph, so in
+  Chinese or Japanese the cursor, selections, clicks and the right edge drifted, and lines drew past the
+  box. It now measures as `text-width` does.
+
 - **Lint rules for speed and config**: the `perf` group gets `nth-on-seq`, `last-on-vector`,
   `concat-in-reduce` and `json-in-update`; the `engine` group gets `unknown-config-key`, a key in a
   literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`).

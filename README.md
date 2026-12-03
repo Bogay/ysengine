@@ -1273,6 +1273,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
 | [docs/table.md](docs/table.md) | Tables, a native plugin (`requires: [table]`): CSV reading, filters, sorting, statistics, grouping and histograms for data tools |
+| [docs/markdown.md](docs/markdown.md) | Markdown with pulldown-cmark, a native plugin (`requires: [markdown]`): blocks of styled spans to draw, search across notes, outline, word counts, HTML export |
 | [docs/lsp.md](docs/lsp.md), [docs/lint.md](docs/lint.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), the lint and its rules, doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |
