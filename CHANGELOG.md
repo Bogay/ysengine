@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`tilemap-colliders` turns solid tiles into physics bodies** ([#352](https://github.com/Bogay/ysengine/issues/352)).
+  `tilemap-colliders(grid size solid opts)` gives `phys-add` effects for fixed boxes: runs of
+  solid cells on a row join, and so do runs with the same columns on the rows below, so a wall
+  is one body. `"top" {"plank" 6}` makes thin boxes at the top of the cell, and body keys such
+  as `"friction"` go to every body.
+
 - **Clickable links in rich text: `rich-hit`, `rich-rects` and `rich-pieces`**
   ([#510](https://github.com/Bogay/ysengine/issues/510)): `rich-hit(layout x y opts)` gives the
   piece of a `rich-layout` under a point, with its span's keys (`"link"` from `md-parse`, or any

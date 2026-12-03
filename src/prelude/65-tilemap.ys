@@ -130,6 +130,32 @@ defn tilemap-view(grid opts):
       else: grid
   merge: dissoc(opts "tiles") {"tilemap" cells}
 
+# Fixed physics bodies for a grid's solid tiles, as phys-add effects: each
+# row's runs of solid cells become one box, and a run with the same columns
+# on the rows below joins it, so a wall is one body. Options: "origin"
+# [x y], "id" (the bodies' id prefix, default "tile"), "top" {tile h}
+# (those tiles are a box h high at the top of the cell, for planks; their
+# runs don't join down), and any body keys ("friction" "restitution" ...),
+# given to every body.
+defn tilemap-colliders:
+  (grid size solid): tilemap-colliders(grid size solid {})
+  (grid size solid opts):
+    w h =: tilemap-impl-size(size)
+    ox oy =: tilemap-impl-origin(get(opts "origin"))
+    ok =: tilemap-impl-pred(solid)
+    tops =: get(opts "top" {})
+    kind =: partial(tilemap-impl-kind tops ok)
+    base =: merge(dissoc(opts "origin" "id" "top") {"type" "fixed" "shape" "box"})
+    prefix =: get(opts "id" "tile")
+    boxes =: tilemap-impl-boxes(mapv(\(mapv(kind _)) grid))
+    mapv _ boxes:
+      fn(b):
+        x0 y0 x1 y1 k =: b
+        bw =: (x1 - x0) * w
+        bh =: if((k == "full") ((y1 - y0) * h) k)
+        phys-add: str(prefix "-" x0 "-" y0)
+          merge(base hash-map("pos" vector((ox + (x0 * w) + (bw / 2)) (oy + (y0 * h) + (bh / 2))) "size" vector(bw bh)))
+
 #---------------------------------------------------------------- internals
 
 defn tilemap-impl-row(legend line):
@@ -363,3 +389,45 @@ defn tilemap-impl-dijkstra(costs seeds blocked diagonal maxd):
                     [open dist nxt]
                     (tilemap-impl-near u w h open? diagonal))]
             (recur (r 0) (r 1) (r 2)))))))
+
+# A tile's collider kind: its "top" height, "full" when solid, or nil.
+defn tilemap-impl-kind(tops ok v):
+  cond:
+    contains?(tops v): get(tops v)
+    ok(v): "full"
+    else: nil
+
+# A row's runs of cells of one kind (nil is none): [x0 x1 kind], x1 past the end.
+defn tilemap-impl-runs(row):
+  loop [x 0 out [] start nil k nil]:
+    v =: get(row x)
+    cond:
+      (x > count(row)): out
+      (v == k): recur(inc(x) out start k)
+      else:
+        out2 =: if(some?(k) conj(out vector(start x k)) out)
+        recur: inc(x) out2 x v
+
+# Rows of kinds to boxes [x0 y0 x1 y1 kind]: a "full" run under one with the
+# same columns ending on the row above makes that box taller. Sorted by
+# [y0 x0].
+defn tilemap-impl-boxes(kinds):
+  fin =: reduce(partial(tilemap-impl-box-row kinds) vector({} []) range(count(kinds)))
+  vec: sort-by(\(vector(_.1 _.0)) concat(fin.1 vals(fin.0)))
+
+# One row: open is {[x0 x1] box} of full boxes ending at row y, done the
+# finished boxes.
+defn tilemap-impl-box-row(kinds acc y):
+  open =: acc.0
+  runs =: tilemap-impl-runs(nth(kinds y))
+  full =: filter(\(_.2 == "full") runs)
+  next =: reduce(partial(tilemap-impl-grow open y) {} full)
+  tops =: map(\(vector(_.0 y _.1 inc(y) _.2)) remove(\(_.2 == "full") runs))
+  closed =: remove(\(contains?(next vector(_.0 _.2))) vals(open))
+  vector: next concat(acc.1 closed tops)
+
+defn tilemap-impl-grow(open y next run):
+  key =: vector(run.0 run.1)
+  b =: get(open key)
+  assoc next key:
+    if b: assoc(b 3 inc(y)) vector(run.0 y run.1 inc(y) "full")

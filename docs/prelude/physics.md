@@ -118,6 +118,10 @@ cart =: phys-add("cart" {"pos" [100 100] "shapes" [{"size" [60 10]}
 
 A body with no shape at all is allowed (a joint anchor, say).
 
+A tilemap's solid tiles become fixed boxes with
+[`tilemap-colliders`](tilemap.md#physics-bodies-for-the-solid-tiles), which joins
+runs of tiles into as few bodies as it can.
+
 ### Changing bodies
 
 | Helper | Does |
