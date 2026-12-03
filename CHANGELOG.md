@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`rich-text` remembers its layouts.** `rich-layout` keeps the last 256 layouts by text and layout options, so cards, tooltips and the yarn box that draw the same markup every frame are laid out once (28 cards: 28 ms to 3.4 ms an update on ysc, same pixels).
+- **yarn: the default box goes on only on a click inside it.** `dlg-update` took a press anywhere on the screen; the new option `"click"` is `"box"` (default), `"screen"` (the old behaviour) or `false`. The docs now say a translated line must repeat its `Name: ` speaker, and describe `"next"`.
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row

@@ -887,7 +887,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             eprintln!("{p}");
         }
         if metrics.as_object().is_some_and(|m| !m.is_empty())
-            && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\n=>: nil\n")) {
+            && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\nreset!: rich-impl-cache {{}}\n=>: nil\n")) {
             self.error = Some(format!("font metrics: {e}"));
         }
     }
