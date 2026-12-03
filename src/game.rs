@@ -4508,7 +4508,7 @@ defn view(s): vector()
         let mut stepped = Game::open(&dir, 7, Saves::memory(Map::new())).unwrap();
         // Start again through the steps (open already ran init once).
         let step = stepped.begin_start();
-        assert!(matches!(step.call, Call::Eval(_)), "{step:?}");
+        assert!(matches!(&step.call, Call::Fn("engine-start-env", args) if args.len() == 1), "{step:?}");
         let answer = stepped.run(&step.call);
         assert!(stepped.finish(step, answer).is_empty());
         plain.start();
