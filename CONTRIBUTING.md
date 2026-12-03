@@ -113,7 +113,10 @@ tab, and runs only when started by hand (Actions > Release > Run workflow):
    version in that commit's `Cargo.toml`: it builds `gay-engine` for Linux x86_64, macOS
    (Apple silicon) and Windows x86_64 with the example games, and the browser REPL bundle,
    tags the commit `v<version>` (annotated), and makes a GitHub Release with those files,
-   `SHA256SUMS` and the version's CHANGELOG section as its notes. It stops if the commit has no
+   `SHA256SUMS` and the version's CHANGELOG section as its notes. It also attaches
+   `gay-engine-web-pkg-<version>.tar.gz` (web/engine/pkg and web/physics/pkg) and its `.sha256`:
+   `gay-engine bundle --web` downloads it for engines without a checkout, so check the release
+   lists both files (without them that engine's web export fails). It stops if the commit has no
    `## <version>` CHANGELOG section, if the tag already points elsewhere, or if the release
    exists; a rerun after a failed run keeps an existing tag on the same commit. `dry_run`
    builds everything without tagging; `draft` makes the release a draft.
