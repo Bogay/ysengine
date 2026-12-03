@@ -139,15 +139,17 @@ custom:
   appears again (`max($X $X)`); `$_` matches any one form; `$$$` matches any number of forms.
 - **`inside` / `not-inside`** limit where it matches: a pattern an enclosing form must match, or
   `defn NAME` for the body of that function.
-- **`message`** may name the metavariables (`$IMG`); they show as the code they matched.
+- **`message`** may name the one-form metavariables (`$IMG`); they show as the code they matched.
+  `$$$` is left as written.
 - **`fix`** is a YS template with the same metavariables, filled from the source when the call is
   written on one line as `name(...)`. The LSP offers it as a quick fix. `gay-engine lint --fix`
   doesn't make custom fixes, since nothing proves they keep the meaning.
 
 A custom rule's level is set like any other's: `rules: {my-game/no-raw-draw: off}`, its group,
 `paths`, `-D my-game/no-raw-draw`, and `# lint: allow(my-game/no-raw-draw)`. A rule lint.yaml
-can't read (no id, an id without `/`, a pattern that doesn't compile, an unknown group) is
-reported as a `lint-config` problem and skipped; the others still run.
+can't read (no id, an id without `/`, a pattern that doesn't compile, an unknown group or level) is
+reported as a `lint-config` problem and skipped; the others still run. A problem is reported where
+the pattern's call name is written, so `pattern: draw-image($$$)` points at `draw-image`.
 
 ## Silencing one place
 

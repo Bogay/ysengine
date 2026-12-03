@@ -1305,13 +1305,15 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 for f in crate::custom::find(&info.clj, &config.custom) {
                     let c = &config.custom[f.rule];
                     let (line, col) = info.places.get(&f.off).copied().unwrap_or((1, 1));
+                    // The list holding the match starts there; point at the call itself.
+                    let (line, col, end) = crate::custom::locate(text, c, line, col).unwrap_or((line, col, col));
                     let level = config.level(path, &c.id);
                     if level == crate::rules::Level::Off || allows.allows_id(line, &c.id, &c.group) {
                         continue;
                     }
-                    let mut j = json!({"file": path, "line": line, "col": col, "end": col, "severity": level.name(), "kind": "custom",
+                    let mut j = json!({"file": path, "line": line, "col": col, "end": end, "severity": level.name(), "kind": "custom",
                                        "rule": c.id, "group": c.group, "msg": f.msg});
-                    if let Some(fx) = crate::custom::fix_for(text, c, line) {
+                    if let Some(fx) = crate::custom::fix_for(text, c, line, col) {
                         j["fix"] = json!({"line": fx.line, "col": fx.col, "end": fx.end, "text": fx.text, "safe": false});
                     }
                     problems.push(j);
