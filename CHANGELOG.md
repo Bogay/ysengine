@@ -18,6 +18,33 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   effect too. A CJK character a font lacks now measures one em in `text-width` (half for
   halfwidth forms), drawn with the fallback or as the missing glyph, instead of the missing
   glyph's width, so text measures the same whichever font draws it.
+- **Clickable links in rich text: `rich-hit`, `rich-rects` and `rich-pieces`**
+  ([#510](https://github.com/Bogay/ysengine/issues/510)): `rich-hit(layout x y opts)` gives the
+  piece of a `rich-layout` under a point, with its span's keys (`"link"` from `md-parse`, or any
+  of the game's own), `rich-rects(layout match opts)` the boxes of the pieces whose span matches,
+  for underlines and hover, and `rich-pieces` every piece with its place. A game no longer reads
+  the layout's internals. Neighbouring spans that look the same but carry different keys (two
+  links in a row, or a link in the text's own colour) are now separate pieces; before, they were
+  drawn as one run that kept only the first span's keys. See
+  [links and hit tests](docs/prelude/rich.md#links-and-hit-tests).
+- **Rect tests take `[x y w h]` vectors, and stateless rolls.** `point-in-rect?`,
+  `circle-rect-hit?` and `hit?` take rects as `{x y w h}` maps or `[x y w h]` vectors (the ui
+  kit's form), and points as maps or `[x y]`. `roll-at(seed keys...)` gives a float in [0, 1)
+  from a seed and any numbers or strings, and `roll-at?(seed p keys...)` gives a chance, with no
+  state passed along. They're the same on every machine, for per-hit crits and drops (#392).
+- **3D: textures on meshes and camera-facing sprites.** `{"mesh" "wall" "texture" "bricks"}` draws
+  a PNG asset (named like a sprite; `region` and `filter` work too) over the mesh's uvs, now read
+  from glTF `TEXCOORD_0`, OBJ `vt`, `mesh-make`'s `uvs` (`mesh-heightfield` makes them) and the
+  built-in shapes; it is lit like a colour, or `unlit`. `{"billboard" "tree" "pos" [x y z] "w" 1.2}`
+  draws an image or atlas region at a 3D point that faces the camera (`lock: y` keeps it upright,
+  `pivot`, `color`, `unlit`, `flip-x`), with the depth test, after the meshes and farthest first;
+  clear texels are cut out and the rest blends. Desktop, WebGPU and WebGL2. `games/mesh-terrain`
+  shows both (#402).
+- **`http` effects trust the system's certificates** ([#491](https://github.com/Bogay/ysengine/issues/491)):
+  on the desktop, https requests used only Mozilla's bundled roots, so behind a TLS-inspecting
+  proxy (companies, schools, some cloud containers) every request failed with `invalid peer
+  certificate: UnknownIssuer`. They now use the system's store, and `SSL_CERT_FILE` and
+  `SSL_CERT_DIR` when set, as curl and git do. See [http](docs/prelude/http.md#certificates).
 - **Breaking: libys is gone from the engine** ([#157](https://github.com/Bogay/ysengine/issues/157)).
   Deprecated in 0.2.0, as promised: games run on ysc, the engine's own YS runtime, and nothing
   else. `--runtime libys` and `GAY_ENGINE_RUNTIME=libys` stop with an error that says so (`--runtime
@@ -29,6 +56,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and `--libys`/`--wasm` from scripts; a game that used host interop (`System/...`, `.method`) on
   libys has to do without it, as on ysc in 0.2. The relay still turns away 0.1 and 0.2 clients
   that play on libys, and a recording made on libys replays with the usual runtime warning.
+- **`fx` composes, and `fx-split` is public.** `fx(r effect...)` on an fx result adds the effects
+  after its own instead of wrapping it again, so a helper's `fx(...)` can be extended by its caller.
+  `fx-split(r)` gives `[state effects]` (`engine-split` stays as another name for it). An fx result
+  with a key added by hand, or one holding another fx result as its state, now stops with an error
+  that says so, where the state used to be lost silently (#385, #388).
 - **`mesh-make`: 3D meshes from vertex data at runtime.** `{"mesh-make" "chunk" "positions" [...]
   "indices" [...]}` (also `normals`, `uvs`, `colors`) uploads a mesh once under a name, replacing
   any mesh of that name, and `{"mesh" "chunk"}` draws it like a mesh from a file, picking included;

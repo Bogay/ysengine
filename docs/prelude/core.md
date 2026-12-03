@@ -1,9 +1,18 @@
 # core (`src/prelude/00-core.ys`)
 
-- `fx(state effect...)`: return effects with the new state.
+- `fx(state effect...)`: return effects with the new state. `state` may itself be an fx
+  result: then the new effects go after its own, so a helper that returns `fx(...)` can be
+  given more by its caller (`fx(save-and-leave(s) {"sound" "coin"})`).
+- `fx-split(r)` takes what `init`, `update` or a helper returned apart into
+  `[state effects]`; a plain state gives `[state []]`. Use it to change the state inside an
+  fx result (`s effects =: fx-split(r)`, then `apply(fx changed effects)`). An fx result with a
+  key added by hand (`assoc(r "score" 1)`) or holding another fx result as its state stops
+  with an error, because the state would otherwise be lost without a word. `engine-split` is
+  the same function under its old name. In tests, `test-update` and `test-effects` give the
+  effects of one update (docs/testing.md).
 - `roll(state)` returns `[r state']`, a deterministic random float in [0, 1).
   It uses and advances `state.seed`, so put the seed into the state in `init`.
-- `clamp(x lo hi)`, and `hit?(a b)` for overlap of maps that have `x y w h`.
+- `clamp(x lo hi)`, and `hit?(a b)` for overlap of rects, maps that have `x y w h` or `[x y w h]` vectors.
 - `System/exit` and `exit` don't quit: they stop the game with an error, because they
   would close the editor or a host with it. Quit with the `{"quit" true}` effect. The
   other `System/` functions (`getenv`, `nanoTime`, ...) work as before.
