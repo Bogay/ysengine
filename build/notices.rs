@@ -1,6 +1,6 @@
 //! Third-party notices: `notices.yaml` at the repo root lists every crate
 //! and asset a build is made from (name, version, SPDX license, repository,
-//! license texts), grouped as `native` (this binary: its crates, libys, the
+//! license texts), grouped as `native` (this binary: its crates and the
 //! editor's fonts) and `web` (a web export: the web/engine and web/physics
 //! wasm crates, ys.wasm, js-yaml).
 //!
@@ -92,8 +92,7 @@ fn generate(root: &Path) -> Value {
     };
     let native = entries(&mut texts, "", crates(&root.join("Cargo.toml"), &target, Some(&features)));
     let native_texts = text_list(std::mem::take(&mut texts));
-    let mut native_other = other(root, &[YAMLSCRIPT_NATIVE]);
-    native_other.extend(fonts(root));
+    let native_other = fonts(root);
 
     // A web export: the wasm crates, then ys.wasm and js-yaml.
     let wasm = "wasm32-unknown-unknown";
@@ -317,16 +316,6 @@ struct Extra {
     /// A license file in the repo, relative to its root.
     file: Option<&'static str>,
 }
-
-const YAMLSCRIPT_NATIVE: Extra = Extra {
-    name: "YAMLScript (libys, in lib/)",
-    about: "https://github.com/yaml/yamlscript (MIT License, below).\n\
-            libys is a GraalVM native image. It also contains the Clojure runtime\n\
-            (Eclipse Public License 1.0, https://github.com/clojure/clojure) and GraalVM\n\
-            and OpenJDK runtime code (GPL-2.0 with the Classpath Exception,\n\
-            https://github.com/oracle/graal).",
-    file: Some("licenses/yamlscript-LICENSE.txt"),
-};
 
 const YAMLSCRIPT_WASM: Extra = Extra {
     name: "YAMLScript (ys-gz.wasm)",
