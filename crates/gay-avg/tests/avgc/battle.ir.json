@@ -1,0 +1,750 @@
+{
+  "ir_version": "1.1-poc",
+  "script_id": "battle",
+  "content_hash": "0c3af5bec70525e5bbf49d672eedb788",
+  "vars": {
+    "battle_hp": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "none",
+          "low",
+          "mid",
+          "high"
+        ]
+      },
+      "init": "none",
+      "external": true,
+      "writes": [
+        "low",
+        "mid",
+        "high"
+      ]
+    },
+    "battle_result": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "none",
+          "win",
+          "lose",
+          "flee"
+        ]
+      },
+      "init": "none",
+      "external": true,
+      "writes": [
+        "win",
+        "lose",
+        "flee"
+      ]
+    },
+    "rescued": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "sword": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 10
+      },
+      "init": 0
+    }
+  },
+  "ops": [
+    {
+      "op": "scene_begin",
+      "name": "start",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "mountain_path",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": null,
+      "line_id": "L4602ebece995",
+      "plain": "山下官道近來不太平，聽說有一夥山賊攔路劫財。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "山下官道近來不太平，聽說有一夥山賊攔路劫財。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": null,
+      "line_id": "L9f5c9001ab7d",
+      "plain": "你要是想下山，最好先把劍練熟了。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你要是想下山，最好先把劍練熟了。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "苦練劍法一個時辰"
+              }
+            ]
+          },
+          "to": "train",
+          "when": null,
+          "line_id": "L6e4e59ba828e",
+          "plain": "苦練劍法一個時辰"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "直接上路"
+              }
+            ]
+          },
+          "to": "road",
+          "when": null,
+          "line_id": "L0b1a83ec462b",
+          "plain": "直接上路"
+        }
+      ],
+      "op_id": "Ccb795a0da7f3"
+    },
+    {
+      "op": "scene_end",
+      "name": "start"
+    },
+    {
+      "op": "scene_begin",
+      "name": "train",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "narrate",
+      "line_id": "L72554b689d52",
+      "plain": "你在松樹下一遍又一遍地出劍，直到劍尖能刺穿落下的松針。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你在松樹下一遍又一遍地出劍，直到劍尖能刺穿落下的松針。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "sword",
+      "expr": 4
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": null,
+      "line_id": "L06a8d49dc546",
+      "plain": "不錯，劍勢沉穩多了。走吧。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "不錯，劍勢沉穩多了。走吧。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "road",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "train"
+    },
+    {
+      "op": "scene_begin",
+      "name": "road",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "forest_road",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "山賊",
+      "mood": null,
+      "line_id": "L71df0c4480cd",
+      "plain": "此山是我開，此樹是我栽！要從此路過，留下買路財！",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "此山是我開，此樹是我栽！要從此路過，留下買路財！"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "battle",
+      "args": {
+        "enemies": [
+          "bandit",
+          "bandit"
+        ],
+        "allies": [],
+        "with": {
+          "atk": [
+            "*",
+            [
+              "var",
+              "sword"
+            ],
+            3
+          ]
+        }
+      },
+      "wait": true,
+      "op_id": "Wdbe9d875e01e"
+    },
+    {
+      "op": "input",
+      "var": "battle_result",
+      "op_id": "I9e5fadb6ac0d"
+    },
+    {
+      "op": "input",
+      "var": "battle_hp",
+      "op_id": "Ibd9975c371c9"
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "battle_result"
+        ],
+        "win"
+      ],
+      "then": "road.win",
+      "else": "road.not_won"
+    },
+    {
+      "op": "label",
+      "name": "road.win"
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "battle_hp"
+        ],
+        "low"
+      ],
+      "then": "road.hurt",
+      "else": "road.clean"
+    },
+    {
+      "op": "label",
+      "name": "road.hurt"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L4e9802323073",
+      "plain": "山賊落荒而逃，你也掛了彩，左臂隱隱作痛。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "山賊落荒而逃，你也掛了彩，左臂隱隱作痛。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "camp",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "road.clean"
+    },
+    {
+      "op": "narrate",
+      "line_id": "Lc643cd2e151f",
+      "plain": "兩名山賊被你打得抱頭鼠竄，你連衣角都沒亂。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "兩名山賊被你打得抱頭鼠竄，你連衣角都沒亂。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "camp",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "road.not_won"
+    },
+    {
+      "op": "set",
+      "var": "rescued",
+      "expr": true
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": "worried",
+      "line_id": "L4d0f21ddb872",
+      "plain": "師弟！住手！  ……還好我跟來了。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "師弟！"
+          },
+          {
+            "t": "fx",
+            "k": "shake",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "住手"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "！ "
+          },
+          {
+            "t": "pause",
+            "ms": 300
+          },
+          {
+            "t": "text",
+            "s": " ……還好我跟來了。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "camp",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "road"
+    },
+    {
+      "op": "scene_begin",
+      "name": "camp",
+      "requires": [
+        "!=",
+        [
+          "var",
+          "battle_result"
+        ],
+        "none"
+      ],
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "camp_night",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": null,
+      "line_id": "L9f6bb8f4fef1",
+      "plain": "山賊的寨子就在前面。頭目武功不弱，要不要一起去會會他？",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "山賊的寨子就在前面。頭目武功不弱，要不要一起去會會他？"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "與師兄同去挑了寨子"
+              }
+            ]
+          },
+          "to": "chief",
+          "when": null,
+          "line_id": "L9b68d82f08d0",
+          "plain": "與師兄同去挑了寨子"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "回山覆命"
+              }
+            ]
+          },
+          "to": "retreat",
+          "when": null,
+          "line_id": "Lf8e770e79c56",
+          "plain": "回山覆命"
+        }
+      ],
+      "op_id": "C5a9548d43733"
+    },
+    {
+      "op": "scene_end",
+      "name": "camp"
+    },
+    {
+      "op": "scene_begin",
+      "name": "chief",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "bandit_fort",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "山賊頭目",
+      "mood": null,
+      "line_id": "L8764e5618056",
+      "plain": "哪來的毛頭小子，也敢闖我的寨子？",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "哪來的毛頭小子，也敢闖我的寨子？"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "battle",
+      "args": {
+        "enemies": [
+          "bandit_chief"
+        ],
+        "allies": [
+          "senior"
+        ],
+        "with": {
+          "atk": [
+            "*",
+            [
+              "var",
+              "sword"
+            ],
+            3
+          ]
+        }
+      },
+      "wait": true,
+      "op_id": "W05b8d6b72266"
+    },
+    {
+      "op": "input",
+      "var": "battle_result",
+      "op_id": "I2fc53107bfc4"
+    },
+    {
+      "op": "input",
+      "var": "battle_hp",
+      "op_id": "I42d6f9d1b637"
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "battle_result"
+        ],
+        "win"
+      ],
+      "then": "chief.win",
+      "else": "chief.other"
+    },
+    {
+      "op": "label",
+      "name": "chief.win"
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": "happy",
+      "line_id": "Ld962aaebdb93",
+      "plain": "好！這一戰之後，江湖上就有人記得你的名字了。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "好！這一戰之後，江湖上就有人記得你的名字了。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "俠名初顯",
+      "op_id": "E42e53972f370"
+    },
+    {
+      "op": "label",
+      "name": "chief.other"
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "battle_result"
+        ],
+        "flee"
+      ],
+      "then": "chief.fled",
+      "else": "chief.lost"
+    },
+    {
+      "op": "label",
+      "name": "chief.fled"
+    },
+    {
+      "op": "narrate",
+      "line_id": "Lb5065ac97758",
+      "plain": "你們趁亂退出寨門，頭也不回地跑下了山。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你們趁亂退出寨門，頭也不回地跑下了山。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "知難而退",
+      "op_id": "Ea23e76ea7fec"
+    },
+    {
+      "op": "label",
+      "name": "chief.lost"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L7152232a6b17",
+      "plain": "師兄背著你殺出重圍。這一夜，你第一次知道江湖有多大。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "師兄背著你殺出重圍。這一夜，你第一次知道江湖有多大。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "鎩羽而歸",
+      "op_id": "E17956ff161de"
+    },
+    {
+      "op": "scene_end",
+      "name": "chief"
+    },
+    {
+      "op": "scene_begin",
+      "name": "retreat",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": null,
+      "line_id": "Lb9b094d4320c",
+      "plain": "也好，留得青山在。下次再來。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "也好，留得青山在。下次再來。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "知難而退",
+      "op_id": "Ef54ac7dcc03d"
+    },
+    {
+      "op": "scene_end",
+      "name": "retreat"
+    }
+  ],
+  "labels": {
+    "camp": 32,
+    "chief": 37,
+    "chief.fled": 49,
+    "chief.lost": 52,
+    "chief.other": 47,
+    "chief.win": 44,
+    "retreat": 56,
+    "road": 12,
+    "road.clean": 24,
+    "road.hurt": 21,
+    "road.not_won": 27,
+    "road.win": 19,
+    "start": 0,
+    "train": 6
+  },
+  "op_ids": {
+    "C5a9548d43733": 35,
+    "Ccb795a0da7f3": 4,
+    "E17956ff161de": 54,
+    "E42e53972f370": 46,
+    "Ea23e76ea7fec": 51,
+    "Ef54ac7dcc03d": 58,
+    "I2fc53107bfc4": 41,
+    "I42d6f9d1b637": 42,
+    "I9e5fadb6ac0d": 16,
+    "Ibd9975c371c9": 17,
+    "L06a8d49dc546": 9,
+    "L4602ebece995": 2,
+    "L4d0f21ddb872": 29,
+    "L4e9802323073": 22,
+    "L7152232a6b17": 53,
+    "L71df0c4480cd": 14,
+    "L72554b689d52": 7,
+    "L8764e5618056": 39,
+    "L9f5c9001ab7d": 3,
+    "L9f6bb8f4fef1": 34,
+    "Lb5065ac97758": 50,
+    "Lb9b094d4320c": 57,
+    "Lc643cd2e151f": 25,
+    "Ld962aaebdb93": 45,
+    "W05b8d6b72266": 40,
+    "Wdbe9d875e01e": 15
+  },
+  "scenes": [
+    {
+      "name": "start",
+      "begin": 0,
+      "end": 5
+    },
+    {
+      "name": "train",
+      "begin": 6,
+      "end": 11
+    },
+    {
+      "name": "road",
+      "begin": 12,
+      "end": 31
+    },
+    {
+      "name": "camp",
+      "begin": 32,
+      "end": 36
+    },
+    {
+      "name": "chief",
+      "begin": 37,
+      "end": 55
+    },
+    {
+      "name": "retreat",
+      "begin": 56,
+      "end": 59
+    }
+  ],
+  "events": [],
+  "endings": []
+}

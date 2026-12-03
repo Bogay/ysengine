@@ -1,0 +1,47 @@
+{
+  "name": "gullhaven: garden, shells for Mrs. Odell, Fenwick's trust, help pour the bell, solve it, win the bake-off",
+  "inputs": [
+    "Of course I'll help.",
+    "Walk around town", { "go": "store.shop" }, "Seeds (2 coins)", "Flour (1 coin)", "Flour (1 coin)", "That's all, thanks",
+    "Tend the garden", "Plant a packet of seeds",
+    "Look at the request board", "“Three shells for my window. — Mrs. Odell”",
+    "Walk around town", { "go": "beach.comb" }, { "roll": "high" },
+    "Sit with Aunt Marigold", { "go": "evening.album" }, "Go to bed",
+
+    "Walk around town", { "go": "store.gossip" }, "Work at the tea shop",
+    "Go to bed",
+
+    "Tend the garden", "Pick the strawberries",
+    "Walk around town", { "go": "lighthouse.meet" },
+    "Walk around town", { "go": "forge.meet" },
+    "Bake something", "Strawberry tart (strawberries, flour)", "Strawberry tart (strawberries, flour)", "Done baking",
+    "Sit with Aunt Marigold", { "go": "evening.fenwick" }, "Go to bed",
+
+    { "weather": "clear" },
+    "Walk around town", { "go": "lighthouse.gift" }, "Strawberry tart",
+    "Walk around town", { "go": "lighthouse.heart2" },
+    "Go to bed",
+
+    "Walk around town",
+    "Walk around town", { "go": "forge.help" }, "Roll up your sleeves", { "roll": "high" },
+    "Go to bed",
+
+    "Walk around town", { "go": "beach.comb" }, { "roll": "high" },
+    "Walk around town", { "go": "beach.comb" }, { "roll": "high" },
+    "Go to bed",
+
+    "Walk around town", { "go": "post.shells" },
+
+    "Call everyone to the square", "Fenwick",
+    "Because of the hairline crack", "The casting wax from the store", "Fenwick's savings book",
+    "Tell everyone the whole story",
+    "Enter a strawberry tart in the bake-off", { "roll": "high" }
+  ],
+  "expect": {
+    "ending": "The Bell Rings True",
+    "vars": { "day": 7, "clues": 4, "proof": 3, "accused": "keeper", "helped_cast": true, "won_bakeoff": true,
+              "theo_in_town": false, "req_shells": "done", "coins": 9, "hearts_fenwick": 3, "tart": 0 },
+    "lines": ["(The ferry horn sounds across the bay. From the hill you watch Captain Theo's crates swing aboard, and then the captain himself.)",
+              "Juno: Look at that pour. Not a bubble in it."]
+  }
+}

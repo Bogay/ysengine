@@ -1,0 +1,10 @@
+{
+  "name": "three talks make the guard sleep, then the key opens the vault",
+  "inputs": ["Skip the library", "Talk to Mira", "Talk to Mira", "Talk to Mira",
+             "Ask Mira for the key", "Open the vault"],
+  "expect": {
+    "ending": "vault",
+    "vars": { "trust": 3, "guard": "asleep", "has_key": true, "knows_password": false },
+    "lines": ["(Somewhere down the hall, the guard starts snoring.)"]
+  }
+}

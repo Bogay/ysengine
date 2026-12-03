@@ -1,0 +1,5 @@
+{
+  "name": "tutorial: the quiz is hidden until three lessons are done",
+  "inputs": ["Writing dialogue", "I'm ready for the quiz"],
+  "expect": { "error_contains": "option \"I'm ready for the quiz\" not visible" }
+}

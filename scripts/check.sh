@@ -162,6 +162,7 @@ parse_guard_allowed=(
   crates/ysc/src/web.rs           # JSON from the engine's own page
   crates/ysc/src/main.rs          # the ysc CLI reading its own parity files
   build/notices.rs                # cargo metadata's output
+  crates/gay-avg/src/lib.rs       # a story IR (InputKind::Story; the story fuzz case covers it)
 )
 parse_guard() {
   cargo clippy --release --workspace --all-features --quiet -- -A clippy::all -D clippy::disallowed_methods || return 1

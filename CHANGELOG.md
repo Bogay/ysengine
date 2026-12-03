@@ -9,6 +9,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **avg: stories built and verified by avgc.** `requires: [avg]` plays a story written in
+  Typst for [avgc](https://github.com/Bogay/avgc) from `story/<name>.ir.json`, with avgc's
+  own VM (copied into `crates/avg-vm`, refreshed by `scripts/sync-avgc.sh`), so the game
+  runs the code avgc's verifier checked. The native plugin (`avg-story`, `avg-start`,
+  `avg-step`) keeps nothing; the `avg` package keeps the story's state in `s["avg"]` and
+  draws a stage, a typewriter box with avgc's rich text, menus and endings
+  (`avg-load`, `avg-update`, `avg-view`), and hands waiting stage commands to the game's
+  own modes (`avg-mode`, `avg-finish`). `story/` files reach `init` as `env.story` and
+  reload while the game runs, staying on the same line. `games/avg-tutorial` plays avgc's
+  tutorial. See [docs/packages/avg.md](docs/packages/avg.md).
+
 - **`run` no longer warns "no mesh" for meshes `init` makes** ([#551](https://github.com/Bogay/ysengine/issues/551)).
   A window now applies init's `mesh-make` effects when it opens, so the first frame (drawn before the first
   update in a turn-based game) finds them.

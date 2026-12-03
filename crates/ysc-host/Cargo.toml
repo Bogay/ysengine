@@ -22,9 +22,10 @@ gay-nav = { path = "../gay-nav", optional = true }
 gay-yarn = { path = "../gay-yarn", optional = true }
 gay-table = { path = "../gay-table", optional = true }
 gay-markdown = { path = "../gay-markdown", optional = true }
+gay-avg = { path = "../gay-avg", optional = true }
 
 [features]
-default = ["spatial", "tui", "nav", "yarn", "table", "markdown"]
+default = ["spatial", "tui", "nav", "yarn", "table", "markdown", "avg"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
 # Terminal-style UIs with ratatui: tui-buffer, tui-text.
@@ -37,3 +38,5 @@ yarn = ["dep:gay-yarn"]
 table = ["dep:gay-table"]
 # Markdown with pulldown-cmark: md-parse, md-search, md-outline, md-html.
 markdown = ["dep:gay-markdown"]
+# AVG stories built by avgc: avg-story, avg-start, avg-step.
+avg = ["dep:gay-avg"]

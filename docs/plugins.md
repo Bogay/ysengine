@@ -485,11 +485,13 @@ This engine has these:
 | `tui` | `tui(ui opts)`, `tui-hit(r x y)`, `tui-row(r id x y)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
 | `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
 | `table` | `table-csv(text opts)`, `table-of(data)`, `table-query(t q)`, `table-page(t idx from n cols)`, `table-row(t i)`, `table-column(t col idx)`, `table-stats(t col idx)`, `table-group(t idx by opts)`, `table-hist(t col idx opts)`, `table-xy(t idx x y opts)`, `table-csv-out(t idx cols)`, `table-text(v)` | [table.md](table.md) |
+| `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [packages/avg.md](packages/avg.md) |
 | `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-words(text)` | [markdown.md](markdown.md) |
 
 A native plugin can come with a built-in package of the same name, its YS half:
 `requires: [yarn]` loads both, the Rust parser and `packages/yarn/`'s `dlg-*`
-functions that run what it parses.
+functions that run what it parses, and `requires: [avg]` loads avgc's story VM and
+`packages/avg/`'s `avg-*` runner.
 
 - They run on the desktop and in the browser alike. A plugin that has a YS
   reference (the spatial hash's is `crates/gay-spatial/reference.ys`) can be

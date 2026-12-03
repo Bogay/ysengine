@@ -193,6 +193,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             lang(d);
         }
         InputKind::Yarn => yarn(data),
+        InputKind::Story => story(data),
         InputKind::Markdown => markdown(data),
         InputKind::Csv => csv(data),
         InputKind::PluginManifest => plugin(data)?,
@@ -427,6 +428,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
         InputKind::Csv => glob(&["games/*/data", "crates/gay-table/tests"], &["csv", "tsv"]),
         InputKind::Yarn => glob(&["games/*/dialogue", "crates/gay-yarn/tests/yarn-spinner", "crates/gay-yarn/tests/yarn-spinner/ParseFailures"], &["yarn"]),
+        InputKind::Story => glob(&["games/*/story", "crates/gay-avg/tests/avgc"], &["json"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
         InputKind::LintConfig => glob(&["games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
         InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
@@ -647,6 +649,41 @@ fn yarn(data: &[u8]) {
             let f = if op["op"] == "command" { "yarn-command" } else { "yarn-line" };
             let _ = native(f)(&[V::str(t), vals, V::str("ru")]);
         }
+    }
+}
+
+/// A story IR through the avg plugin's natives, as the avg package calls
+/// them: read, started, then played for a while, answering every
+/// suspension (the first option, each value an input may take in turn,
+/// each event or idle), the state going out to YS data and back each step.
+/// Errors are fine; a panic or a hang is the finding.
+fn story(data: &[u8]) {
+    use ysc_host::ysc::value::{Value as V, from_json, to_json};
+    let Some(text) = std::str::from_utf8(data).ok() else { return };
+    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the avg feature")).f;
+    let ir = V::str(text);
+    if native("avg-story")(&[ir.clone()]).is_err() {
+        return;
+    }
+    let Ok(mut st) = native("avg-start")(&[ir.clone()]) else { return };
+    let mut ans = V::Nil;
+    for i in 0..200usize {
+        let opts = from_json(&json!({"debug": i % 2 == 0}));
+        let Ok(r) = native("avg-step")(&[ir.clone(), st.clone(), ans.clone(), opts]) else { return };
+        let r = to_json(&r);
+        let s = &r["suspend"];
+        st = from_json(&r["state"]);
+        let pick = |n: usize| if n == 0 { 0 } else { i % n };
+        ans = from_json(&match s["kind"].as_str() {
+            Some("choice") => json!({"choose": pick(s["options"].as_array().map_or(0, Vec::len))}),
+            Some("input") => json!({"provide": s["values"].get(pick(s["values"].as_array().map_or(0, Vec::len))).cloned().unwrap_or(json!(0))}),
+            Some("dispatch") => match s["options"].get(pick(s["options"].as_array().map_or(0, Vec::len))) {
+                Some(o) if i % 3 != 0 || s["idle"] != true => json!({"go": o["name"]}),
+                _ => json!("idle"),
+            },
+            Some("end") => return,
+            _ => json!("advance"),
+        });
     }
 }
 

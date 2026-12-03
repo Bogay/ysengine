@@ -1,0 +1,361 @@
+{
+  "ir_version": "1.1-poc",
+  "script_id": "zh",
+  "content_hash": "fafdd93389899de7b387710e74d0adab",
+  "vars": {
+    "path": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "sword",
+          "rest"
+        ]
+      },
+      "init": "rest"
+    },
+    "skill": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 3
+      },
+      "init": 0
+    }
+  },
+  "ops": [
+    {
+      "op": "scene_begin",
+      "name": "gate",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "mountain_gate",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "L543f0e054fdf",
+      "plain": "晨霧未散，山門前的石階濕滑如油。你背著師父留下的那柄舊劍，一步一步往上走，數到第三百六十五階時，終於聽見了鐘聲。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "晨霧未散，山門前的石階濕滑如油。你背著師父留下的那柄舊劍，一步一步往上走，數到第三百六十五階時，終於聽見了鐘聲。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": "stern",
+      "line_id": "Lcad7a0c4bc42",
+      "plain": "你就是新來的弟子？從今天起，每月只有一次機會向師父請教，別浪費了。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你就是新來的弟子？從今天起，每月只有一次機會向師父請教，"
+          },
+          {
+            "t": "style",
+            "k": "bold",
+            "c": [
+              {
+                "t": "text",
+                "s": "別浪費了"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": null,
+      "line_id": "Lba862b86a6d0",
+      "plain": "聽好，劍法講究的是「心到、眼到、手到」，三者缺一不可！你可明白？",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "聽好，劍法講究的是「心到、眼到、手到」，三者缺一不可！你可明白？"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "留在後山練劍"
+              }
+            ]
+          },
+          "to": "train",
+          "when": null,
+          "line_id": "Lbe26c0eb2050",
+          "plain": "留在後山練劍"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "先回房休息，明日再說"
+              }
+            ]
+          },
+          "to": "rest",
+          "when": null,
+          "line_id": "Lbb798a0c5781",
+          "plain": "先回房休息，明日再說"
+        }
+      ],
+      "op_id": "C2c73959c1664"
+    },
+    {
+      "op": "scene_end",
+      "name": "gate"
+    },
+    {
+      "op": "scene_begin",
+      "name": "train",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "set",
+      "var": "path",
+      "expr": "sword"
+    },
+    {
+      "op": "set",
+      "var": "skill",
+      "expr": [
+        "+",
+        [
+          "var",
+          "skill"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "narrate",
+      "line_id": "L7355efc97411",
+      "plain": "劍光一閃，竹葉簌簌落下。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "劍光一閃，竹葉"
+          },
+          {
+            "t": "fx",
+            "k": "shake",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "簌簌"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "落下。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "mood": "surprised",
+      "line_id": "L2d337a5ba8bb",
+      "plain": "……你的劍法，竟然已經到了第 {skill} 重？師父知道了，怕是要高興壞了。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "……你的劍法，竟然已經到了第 "
+          },
+          {
+            "t": "var",
+            "name": "skill"
+          },
+          {
+            "t": "text",
+            "s": " 重？"
+          },
+          {
+            "t": "fx",
+            "k": "whisper",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "師父知道了，怕是要高興壞了。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "night",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "train"
+    },
+    {
+      "op": "scene_begin",
+      "name": "rest",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "narrate",
+      "line_id": "L572376e9bb64",
+      "plain": "你在床上翻來覆去，窗外的風聲像是有人在練一套很慢、很慢的掌法。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你在床上翻來覆去，窗外的風聲像是有人在練一套"
+          },
+          {
+            "t": "pause",
+            "ms": 300
+          },
+          {
+            "t": "text",
+            "s": "很慢、很慢的掌法。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "night",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "rest"
+    },
+    {
+      "op": "scene_begin",
+      "name": "night",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "師父",
+      "mood": null,
+      "line_id": "L79f338df3464",
+      "plain": "江湖路遠，不在一時。記住：練劍先練心。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "江湖路遠，不在一時。記住："
+          },
+          {
+            "t": "style",
+            "k": "bold",
+            "c": [
+              {
+                "t": "text",
+                "s": "練劍先練心"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "第一夜",
+      "op_id": "E3d47f6b14e79"
+    },
+    {
+      "op": "scene_end",
+      "name": "night"
+    }
+  ],
+  "labels": {
+    "gate": 0,
+    "night": 18,
+    "rest": 14,
+    "train": 7
+  },
+  "op_ids": {
+    "C2c73959c1664": 5,
+    "E3d47f6b14e79": 20,
+    "L2d337a5ba8bb": 11,
+    "L543f0e054fdf": 2,
+    "L572376e9bb64": 15,
+    "L7355efc97411": 10,
+    "L79f338df3464": 19,
+    "Lba862b86a6d0": 4,
+    "Lcad7a0c4bc42": 3
+  },
+  "scenes": [
+    {
+      "name": "gate",
+      "begin": 0,
+      "end": 6
+    },
+    {
+      "name": "train",
+      "begin": 7,
+      "end": 13
+    },
+    {
+      "name": "rest",
+      "begin": 14,
+      "end": 17
+    },
+    {
+      "name": "night",
+      "begin": 18,
+      "end": 21
+    }
+  ],
+  "events": [],
+  "endings": []
+}
