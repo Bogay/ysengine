@@ -86,3 +86,62 @@ fn scrollbars() {
     assert_eq!(text(json!({"scrollbar": 9, "length": 10, "arrows": false}), 1, 3), "║\n║\n█");
     assert_eq!(text(json!({"scrollbar": 0, "length": 4, "orientation": "bottom", "arrows": false}), 4, 1), "██══");
 }
+
+fn grid(ui: Json, cols: u16, rows: u16) -> Json {
+    let g = call(
+        "tui-buffer",
+        &[
+            from_json(&ui),
+            from_json(&json!({"cols": cols, "rows": rows})),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{}", message(e)));
+    ysc::value::to_json(&g)
+}
+
+#[test]
+fn cells() {
+    let map = json!(["#....#", "#.@..#", "######"]);
+    assert_eq!(text(json!({"cells": map}), 6, 3), "#....#\n#.@..#\n######");
+    // Each character takes its palette style; a string of digits or a vector of numbers.
+    let ui = json!({"cells": map, "styles": ["011110", [0, 1, 2, 1, 1, 0]], "palette": [{"fg": "#102030"}, {"fg": "#405060"}, {"fg": "#ffe08a", "bold": true}]});
+    let g = grid(ui, 6, 3);
+    let fg = g["fg"].as_array().unwrap();
+    assert_eq!(fg[0], json!(0x102030));
+    assert_eq!(fg[1], json!(0x405060));
+    assert_eq!(fg[6 + 2], json!(0xffe08a));
+    assert_eq!(g["mods"][6 + 2], json!(1));
+    assert_eq!(g["mods"][6 + 3], json!(0));
+    // A row with no styles is style 0.
+    assert_eq!(fg[12 + 3], json!(0x102030));
+    // Scrolled by [row col], cut to the area; a block goes round it.
+    assert_eq!(
+        text(json!({"cells": map, "scroll": [1, 2]}), 3, 2),
+        "@..\n###"
+    );
+    assert_eq!(
+        text(json!({"cells": ["ab", "cd"], "block": true}), 4, 4),
+        "┌──┐\n│ab│\n│cd│\n└──┘"
+    );
+    // Wide characters take two cells.
+    assert_eq!(
+        text(
+            json!({"cells": ["世a"], "styles": ["01"], "palette": [{}, {"bold": true}]}),
+            4,
+            1
+        ),
+        "世a"
+    );
+    // A wide character cut at the edge leaves its cell blank, whatever comes next.
+    assert_eq!(text(json!({"cells": ["ab世c"], "styles": ["0010"], "palette": [{}, {"bold": true}]}), 3, 1), "ab");
+    assert_eq!(text(json!({"cells": ["ab世c"]}), 3, 1), "ab");
+    assert!(
+        error(json!({"cells": ["ab"], "styles": ["0z"], "palette": [{}]}))
+            .contains("ui.styles[0][1] is 35, but the palette has 1 styles")
+    );
+    assert!(
+        error(json!({"cells": ["ab"], "styles": ["0-"]}))
+            .contains("ui.styles[0][1] must be a digit or a letter")
+    );
+    assert!(error(json!({"cells": [3]})).contains("ui.cells[0] must be a string"));
+}
