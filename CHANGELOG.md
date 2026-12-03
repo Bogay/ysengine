@@ -19,6 +19,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `data/*.yaml` (the same fuzzed parser) and fails with a catchable error naming the line, and
   `yaml/dump` gives the text the `fs` effect's `yaml` writes, so a game's "copy as YAML" matches its
   saved files (#478).
+- **Clickable links in rich text: `rich-hit`, `rich-rects` and `rich-pieces`**
+  ([#510](https://github.com/Bogay/ysengine/issues/510)): `rich-hit(layout x y opts)` gives the
+  piece of a `rich-layout` under a point, with its span's keys (`"link"` from `md-parse`, or any
+  of the game's own), `rich-rects(layout match opts)` the boxes of the pieces whose span matches,
+  for underlines and hover, and `rich-pieces` every piece with its place. A game no longer reads
+  the layout's internals. Neighbouring spans that look the same but carry different keys (two
+  links in a row, or a link in the text's own colour) are now separate pieces; before, they were
+  drawn as one run that kept only the first span's keys. See
+  [links and hit tests](docs/prelude/rich.md#links-and-hit-tests).
 - **Rect tests take `[x y w h]` vectors, and stateless rolls.** `point-in-rect?`,
   `circle-rect-hit?` and `hit?` take rects as `{x y w h}` maps or `[x y w h]` vectors (the ui
   kit's form), and points as maps or `[x y]`. `roll-at(seed keys...)` gives a float in [0, 1)
@@ -53,6 +62,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `fx-split(r)` gives `[state effects]` (`engine-split` stays as another name for it). An fx result
   with a key added by hand, or one holding another fx result as its state, now stops with an error
   that says so, where the state used to be lost silently (#385, #388).
+- **Breaking: the browser's libys is gone too.** Pages run on ysc only: `?runtime=libys` (and the
+  `ysweb-runtime` meta) only log a warning now, and ys.wasm's Web Worker (`web/ys-worker.js`,
+  `web/wasi.js`) and the compiled-Clojure cache (`web/codecache.js`) are removed, so web exports
+  ship three fewer files. `scripts/build-web.sh --libys` and `scripts/get-libys.sh --wasm` are
+  refused, and the e2e scripts lost `--runtime`. Online, every peer hashes every tick, as ysc
+  peers already did. What to change: drop `?runtime=libys` from links and `--libys` from scripts.
 - **`mesh-make`: 3D meshes from vertex data at runtime.** `{"mesh-make" "chunk" "positions" [...]
   "indices" [...]}` (also `normals`, `uvs`, `colors`) uploads a mesh once under a name, replacing
   any mesh of that name, and `{"mesh" "chunk"}` draws it like a mesh from a file, picking included;

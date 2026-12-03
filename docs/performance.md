@@ -787,3 +787,22 @@ second (`Watches.poll` in `web/fs.js`), and the DevTools Network domain that
 Playwright turns on keeps their response bodies. In headless Chromium with no
 DevTools attached the same page levels off (370 -> 380 MB in 12 minutes), so
 don't read renderer growth under Playwright as a leak without that check.
+
+## Bundle size without libys
+
+0.3.0 removed libys (#157), so a bundle no longer carries a second YS runtime.
+`bundle games/pong` on Linux x86_64 (release build; the web export with
+`web/engine/pkg` built, 11.7 MB of wasm, uncompressed):
+
+| | 0.2.0 on ysc | 0.2.0 with libys | 0.3.0 |
+|---|---|---|---|
+| desktop (`bundle`) | 55.0 MB | 83.8 MB (`--libys`) | 63.1 MB |
+| web (`bundle --web`) | 16.6 MB, 34 files | 26.2 MB (`--wasm`) | 16.9 MB, 33 files |
+
+What libys added and 0.3.0 no longer ships: `libys.so` (28.8 MB) on the desktop; in a
+web export ys.wasm (`ys-gz.wasm`, 9.2 MB gzipped, 51 MB once unpacked), the compiled
+prelude for it (`src/prelude.clj`, 441 KB) and its worker, WASI host and Clojure cache
+(`ys-worker.js`, `wasi.js`, `codecache.js`, 20 KB; `ys.js` went from 5.0 KB to 0.9 KB).
+The engine binary dropped `libloading` and the codecache. The rest of the difference
+between the 0.2.0 and 0.3.0 columns is features added since 0.2.0 (the binary grew from
+54.2 MB to 61.3 MB, the web export's JS and prelude by about 0.3 MB), not libys.

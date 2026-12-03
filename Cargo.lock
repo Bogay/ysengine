@@ -5658,6 +5658,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "hmac",
+ "rustls-native-certs",
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",

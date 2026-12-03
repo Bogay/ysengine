@@ -160,6 +160,52 @@ defn rich-escape(s):
   t =: clojure::string/replace(str(s) "[" "\\[")
   clojure::string/replace: t "]" "\\]"
 
+# The piece of a layout under the point (x, y), or nil: for clickable
+# links and hover. A piece is a run of letters in one span (or an icon or a
+# key), with every key of its span, the ones rich text doesn't know too:
+# spans from md-parse keep "link", so
+#   p =: rich-hit(s.layout mouse.x mouse.y OPTS)
+#   when (p && get(p "link")): ...
+# finds the link under the mouse. The piece has "text" (or "icon", or "key"
+# and its "label"), "x" "y" "w" "h", its box on screen (the line's height),
+# "line" (from 0) and "n" (its first character's index, as "chars" counts).
+# opts are the ones rich-draw gets: "x" "y" "w" and "align" place the text;
+# without them it sits at 0, 0. Effects ([wave], [shake]) and "chars" don't
+# move or hide pieces here.
+defn rich-hit:
+  (layout x y): rich-hit(layout x y {})
+  (layout x y opts):
+    first:
+      filter _ rich-pieces(layout opts):
+        fn(p): (x >= p.x) && (x < (p.x + p.w)) && (y >= p.y) && (y < (p.y + p.h))
+
+# The boxes [x y w h] of the pieces whose span matches, in reading order:
+# for underlines and hover highlights. match is a key (pieces whose span has
+# it, such as "link"), a map (pieces whose span has those keys with those
+# values, such as {"link" "https://a.example"}) or a function of the piece
+# (rich-hit's shape). opts as for rich-hit. A link split over two lines, or
+# into bold and plain runs, gives a box for each piece.
+#   rich-rects(s.layout {"link" get(hover "link")} OPTS)
+defn rich-rects:
+  (layout match): rich-rects(layout match {})
+  (layout match opts):
+    ok =: rich-impl-matcher(match)
+    mapv _ filter(ok rich-pieces(layout opts)):
+      fn(p): vector(p.x p.y p.w p.h)
+
+# Every piece of a layout placed as rich-draw places it, in reading order
+# (rich-hit's shape): for hit tests and highlights rich-hit and rich-rects
+# don't cover. A space goes with the letters of its span; line breaks, and
+# the spaces where a line wraps, are left out.
+defn rich-pieces:
+  (layout): rich-pieces(layout {})
+  (layout opts):
+    x0 y0 =: vector(get(opts "x" 0) get(opts "y" 0))
+    lh =: get(layout "lh")
+    bw =: get(opts "w")
+    align =: get(opts "align" "left")
+    vec: mapcat(fn([row l] rich-impl-line-pieces(l row (y0 + (row * lh)) lh rich-impl-line-x(l.w x0 bw align))) range(count(layout.lines)) layout.lines)
+
 # A custom effect: each letter in its own hue, cycling with time. Use it as
 # a tag: rich-tags =: hash-map("rainbow" rich-rainbow), then [rainbow]..[/rainbow].
 defn rich-rainbow(g):
@@ -440,7 +486,8 @@ defn rich-impl-place(line):
   hash-map "units" r.0 "w": r.1
 
 # Number every unit ("n", its first character's index in the text, and
-# "len", 1), then join neighbouring letters with the same look and no
+# "len", 1), then join neighbouring letters from spans with the same keys
+# (so the same look, and the same "link" or other key of the game's) and no
 # effects into runs, one text command each. Returns the lines and, last,
 # the count.
 defn rich-impl-number(lines):
@@ -451,14 +498,37 @@ defn rich-impl-number-line(acc line):
   r =: reduce(rich-impl-run-step vector([] acc.1) line.units)
   =>: vector(conj(acc.0 assoc(line "units" r.0)) r.1)
 
+# A unit's span keys and style, without its letters and place.
+defn rich-impl-span-of(u):
+  dissoc: u "c" "w" "x" "n" "len"
+
 defn rich-impl-run-step(acc u0):
   us n =: acc
   u =: assoc(u0 "n" n "len" 1)
   l =: peek(us)
-  join =: l && get(u "c") && get(l "c") && empty?(get(u "fx")) && empty?(get(l "fx")) && (get(l "look") == get(u "look"))
+  join =: l && get(u "c") && get(l "c") && empty?(get(u "fx")) && empty?(get(l "fx")) && (rich-impl-span-of(l) == rich-impl-span-of(u))
   if join:
     then: vector(conj(pop(us) assoc(l "c" str(get(l "c") get(u "c")) "w" (get(l "w") + get(u "w")) "len" (get(l "len") + 1))) (n + 1))
     else: vector(conj(us u) (n + 1))
+
+defn rich-impl-line-pieces(l row y lh lx):
+  keep _ l.units:
+    fn(u): rich-impl-piece(u lx y lh row)
+
+# A laid-out unit as rich-pieces gives it, or nil for a line break.
+defn rich-impl-piece(u lx y lh row):
+  c =: get(u "c")
+  when-not (c == "\n"):
+    p =: dissoc(u "c" "f" "fb" "fi" "look" "len")
+    p1 =: if(c assoc(p "text" c) p)
+    =>: assoc(p1 "x" (lx + get(u "x")) "y" y "h" lh "line" row)
+
+# rich-rects' match as a function of a piece.
+defn rich-impl-matcher(match):
+  cond:
+    fn?(match): match
+    map?(match): fn([p] every?(fn([[k v]] (contains?(p k) && (get(p k) == v))) match))
+    else: fn([p] contains?(p match))
 
 #---------------------------------------------------------------- drawing
 

@@ -71,8 +71,9 @@ md-parse("# Tea\n\n- [ ] buy **綠茶**\n").blocks
 The spans are the shape the [rich text](prelude/rich.md) module takes: pass them
 (after picking colours for links and code) to `rich-layout`, which wraps them,
 between CJK characters too. The keys rich text doesn't know (`"link"`,
-`"code"`) stay on each piece of the layout, so a game can find where a link was
-drawn and make it clickable.
+`"code"`) stay on each piece of the layout: `rich-hit` finds the link under the
+mouse and `rich-rects` its boxes, for an underline (see
+[links and hit tests](prelude/rich.md#links-and-hit-tests)).
 
 `"links"` lists every link and image: `{"href" "text" "line"}`, with `"wiki"`
 or `"image"` true for those; `"outline"` is `md-outline`'s list.
