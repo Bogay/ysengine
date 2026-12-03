@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Built-in plugins no longer warn on 0.2.** `hex`, `procgen`, `yarn` and the editor's plugins said
+  `engine: "0.1"`, so every game using one and every `edit` run printed "was made for GAY Engine 0.1"
+  ([#398](https://github.com/Bogay/ysengine/issues/398)). They say 0.2 now, a test fails when one
+  falls behind, and `scripts/release.sh` bumps them.
+
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
   Before, a 480 x 270 game always gave a 480 x 270 picture.
