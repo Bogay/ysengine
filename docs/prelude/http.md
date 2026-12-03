@@ -91,10 +91,27 @@ send a request. A test hands answers in as input:
 shown =: test-step(s0 {"http" {"top" {"ok" true "status" 200 "body" [{"name" "bot" "score" 12}]}}})
 ```
 
-Only `run` (and a desktop bundle) sends requests. Online games drop `http`
-effects, since each machine would get its own answer at its own tick; send
-a score after the match from a local game instead. Hosted games (an editor's
+Only `run` (and a desktop bundle) sends requests. Hosted games (an editor's
 play view) don't send them either.
+
+### Online games
+
+A request from an online game (lockstep or rollback) is a *settled* effect, like
+`save`: it goes out only once every player has confirmed the tick, never on a
+rollback guess or a re-simulated tick, and only from **one machine**, so a finished
+match is posted once. `"from"` names that player (0 is the first; 0 when left out):
+
+```yaml
+in.finished: fx(s assoc(http-post("run" "https://scores.example.com/runs" s.result) "from" 0))
+```
+
+The **answer is not delivered** online: each machine would get its own at its own
+tick, and an input that only one machine had would desync the game. `input.http`
+stays empty, so post the result and don't wait for a reply (a request the engine
+refuses, such as a host not in `config()` `http`, is only logged on the sending
+machine). A player who rejoins and replays the relay's log doesn't send it again.
+Offline behaviour is as described above. The browser build still drops online
+`http` effects.
 
 ## In the browser
 
