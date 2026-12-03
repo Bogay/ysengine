@@ -120,8 +120,6 @@ impl Problem {
             (_, "unknown") => "unknown-name",
             (_, "arity") => "wrong-arity",
             (_, "unused") => "unused-local",
-            (_, "shadow") if self.msg.contains("clojure.core") => "shadow-core",
-            (_, "shadow") => "shadow-prelude",
             (_, "duplicate") => "duplicate-def",
             (_, k) => k,
         }
@@ -939,19 +937,19 @@ impl Project {
         if !is_prelude {
             for d in &info.defs {
                 let end = d.col + d.name.chars().count() as u32 - 1;
-                let p = |kind, msg| Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: "warning", kind, msg, rule: "" };
+                let p = |kind, rule, msg| Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: "warning", kind, msg, rule };
                 // `# shadow-ok` in the comment above marks an intended override.
                 if d.doc.contains("shadow-ok") {
                 } else if is_core(&d.name) && !MACROS.contains(&d.name.as_str()) && !ENTRY_POINTS.contains(&d.name.as_str()) {
-                    out.push(p("shadow", format!("{} replaces clojure.core's {} for all code, the prelude's too", d.name, d.name)));
+                    out.push(p("shadow", "shadow-core", format!("{} replaces clojure.core's {} for all code, the prelude's too", d.name, d.name)));
                 } else if self.prelude.defs.iter().any(|x| x.name == d.name && !x.doc.contains("define its own")) {
-                    out.push(p("shadow", format!("{} replaces the prelude's {}", d.name, d.name)));
+                    out.push(p("shadow", "shadow-prelude", format!("{} replaces the prelude's {}", d.name, d.name)));
                 }
                 if let Some(last) = self.globals.get(&d.name)
                     && last.file != path
                     && last.file != PRELUDE_FILE
                 {
-                    out.push(p("duplicate", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
+                    out.push(p("duplicate", "", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
                 }
             }
         }
