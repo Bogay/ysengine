@@ -171,7 +171,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        # data/*.json of a game, joined into {name: data} the way
+        # data/*.json of a game (its .yaml files go as text in scenes.json), joined into {name: data} the way
         # src/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way.
