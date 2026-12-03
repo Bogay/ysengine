@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`run --history N`** and the `history` config key set how many states F2 time travel keeps (0 for
+  none). `run --profile` and the F1 overlay show the history's time per update, and the engine
+  now measures how much memory the history holds only every few updates when a measure is dear
+  (big states), counting the last measured growth in between.
+
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
   Before, a 480 x 270 game always gave a 480 x 270 picture.
