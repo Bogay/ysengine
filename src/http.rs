@@ -295,7 +295,17 @@ pub fn send(req: &Request) -> Value {
                 Err(err) => failed(format!("reading the response: {err}")),
             }
         }
-        Err(err) => failed(err),
+        Err(err) => failed(explain(err.to_string())),
+    }
+}
+
+/// Say what to do when no trusted certificate vouches for the server.
+#[cfg(not(target_arch = "wasm32"))]
+fn explain(msg: String) -> String {
+    if msg.contains("invalid peer certificate") {
+        format!("{msg} (no trusted certificate vouches for this server; behind a TLS-inspecting proxy, trust its CA in the system store or set SSL_CERT_FILE to a PEM file with it)")
+    } else {
+        msg
     }
 }
 
@@ -637,6 +647,12 @@ mod tests {
             ureq::tls::RootCerts::Specific(certs) => assert_eq!(certs.len(), 2),
             other => panic!("expected the system's certificates, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_untrusted_certificate_says_what_to_do() {
+        assert!(explain("io: invalid peer certificate: UnknownIssuer".into()).contains("SSL_CERT_FILE"));
+        assert_eq!(explain("io: Connection refused".into()), "io: Connection refused");
     }
 
     #[test]
