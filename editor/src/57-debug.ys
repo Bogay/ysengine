@@ -17,8 +17,11 @@
 # State, in the Code tool's (s.tools.code): tab (0 files, 1 debug, 2
 # profile), bps ([{"file" "line"}]), dbg (host-debug-of: the debugger's
 # state; its breakpoints say where each stops, "at"), dbg-at (the stop the
-# text last went to), dbg-value (the answer to a value request), prof ({"on" bool "t" seconds "rows" {key row}}),
-# prof-sort ("self-ms", "total-ms" or "calls").
+# text last went to), dbg-value (the answer to a value request), prof ({"on"
+# bool "t" seconds "rows" {key row} "stacks" {path node} "frames" (the
+# report's frames section) "memory" (its memory section)}), prof-sort
+# ("self-ms", "total-ms" or "calls"), prof-view (0 table, 1 flame, 2
+# frames, 3 memory).
 
 DBG-TABS =:: [Files, Debug, Profile]
 
@@ -28,6 +31,11 @@ DBG-STEPS =:: [[dbg-over, Over, over], [dbg-into, Into, into], [dbg-out, Out, ou
 PROF-EVERY =: 0.5
 
 PROF-SORTS =:: [self-ms, total-ms, calls]
+
+PROF-VIEWS =:: [Table, Flame, Frames, Memory]
+
+# A flame graph row's height.
+FLAME-ROW =: 18
 
 defn ed-dbg-on?(st): boolean(get-in(st ["dbg" "on"]))
 
@@ -95,6 +103,12 @@ defn ed-dbg-edits(st ui in lay):
   st =: assoc(st "dbg" d)
   st =: if(v assoc(st "dbg-value" v) st)
   st =: if(pr assoc-in(st ["prof" "rows"] ed-prof-add(get-in(st ["prof" "rows"]) pr)) st)
+  rep =: host-profile-report-of(in GAME)
+  st =: if(rep assoc-in(st ["prof" "stacks"] ed-flame-add(get-in(st ["prof" "stacks"]) get(rep "stacks" []))) st)
+  fr =: host-frames-of(in GAME)
+  st =: if(fr assoc-in(st ["prof" "frames"] fr) st)
+  mem =: host-memory-of(in GAME)
+  st =: if(mem assoc-in(st ["prof" "memory"] mem) st)
   gpu =: host-gpu-ms-of(in GAME)
   st =: if((nil?(gpu) || not(get-in(st ["prof" "on"]))) st assoc-in(st ["prof" "gpu"] gpu))
   st =: if(ui-changed?(ui "code-tabs") assoc(st "tab" ui-value(ui "code-tabs" 0)) st)
@@ -140,15 +154,18 @@ defn ed-prof-edits(st ui in):
   start =: ui-clicked?(ui "prof-go") && not(on)
   stop =: ui-clicked?(ui "prof-go") && on
   st =: if(ui-changed?(ui "prof-sort") assoc(st "prof-sort" nth(PROF-SORTS ui-value(ui "prof-sort" 0))) st)
-  st =: if(ui-clicked?(ui "prof-reset") assoc-in(st ["prof" "rows"] {}) st)
+  st =: if(ui-changed?(ui "prof-view") assoc(st "prof-view" ui-value(ui "prof-view" 0)) st)
+  st =: if(ui-clicked?(ui "prof-reset") update(st "prof" merge(hash-map("rows" {} "stacks" {} "frames" nil "memory" nil))) st)
   t =: get-in(st ["prof" "t"] 0) + get(in "dt" 0)
   due =: on && (t >= PROF-EVERY)
   pick =: when(ui-changed?(ui "prof-rows") first(ui-value(ui "prof-rows" [])))
-  row =: when(pick get(get-in(st ["prof" "rows"]) pick))
+  # A click on a flame graph box picks its function.
+  box =: when((get(st "prof-view" 0) == 1) ed-flame-click(ui st in))
+  row =: (pick && get(get-in(st ["prof" "rows"]) pick)) || box
   cond:
-    start: vector(assoc(st "prof" hash-map("on" true "t" 0 "rows" {})) vector(host-profile(GAME)))
-    stop: vector(assoc-in(st ["prof" "on"] false) vector(host-profile-take(GAME) host-profile(GAME false)))
-    due: vector(assoc-in(st ["prof" "t"] 0) vector(host-profile-take(GAME)))
+    start: vector(assoc(st "prof" hash-map("on" true "t" 0 "rows" {} "stacks" {})) vector(host-profile(GAME)))
+    stop: vector(assoc-in(st ["prof" "on"] false) vector(host-profile-take(GAME true) host-profile(GAME false)))
+    due: vector(assoc-in(st ["prof" "t"] 0) vector(host-profile-take(GAME true)))
     (row && (get(row "file") == get(st "file"))): vector(ed-code-go(assoc-in(st ["prof" "t"] t) {"line" get(row "line")}) [])
     (row && ed-dbg-game-file?(st get(row "file"))): ed-code-open(assoc(assoc-in(st ["prof" "t"] t) "goto-after" hash-map("file" get(row "file") "line" get(row "line"))) get(row "file"))
     else: vector(assoc-in(st ["prof" "t"] if(on t 0)) [])
@@ -266,13 +283,14 @@ defn ed-prof-gpu-label(gpu):
     (gpu == false): "no GPU time"
     else: ""
 
-# The Profile tab, in r.
+# The Profile tab, in r: its buttons, the view tabs and the view.
 defn ed-prof-panel(ui st r):
   on =: boolean(get-in(st ["prof" "on"]))
   ui =: ui-button(ui "prof-go" vector(r.0 r.1 90 28) if(on "Stop" "Start") {"size" 13})
   ui =: ui-button(ui "prof-reset" vector((r.0 + 96) r.1 90 28) "Reset" {"size" 13})
-  k =: get(st "prof-sort" "self-ms")
-  ui =: ui-tabs(ui "prof-sort" vector(r.0 (r.1 + 36) r.2 26) ["self" "total" "calls"] first(keep-indexed(\(when((_2 == k) _1)) PROF-SORTS)) {"size" 12})
+  ui =: ui-label(ui ed-prof-gpu-label(get-in(st ["prof" "gpu"])) (r.0 + 196) (r.1 + 7) {"color" "dim" "size" 12})
+  view =: get(st "prof-view" 0)
+  ui =: ui-tabs(ui "prof-view" vector(r.0 (r.1 + 36) r.2 26) PROF-VIEWS view {"size" 12})
   rows =: ed-prof-sorted(st)
   note =:
     cond:
@@ -281,10 +299,196 @@ defn ed-prof-panel(ui st r):
       empty?(rows): "Start, then play the game."
       else: "stopped (ms while it counted)"
   ui =: ui-label(ui note r.0 (r.1 + 68) {"color" "dim" "size" 12})
-  ui =: ui-label(ui ed-prof-gpu-label(get-in(st ["prof" "gpu"])) (r.0 + 196) (r.1 + 7) {"color" "dim" "size" 12})
-  ui =: ui-label(ui "   self   total  calls function" r.0 (r.1 + 88) {"font" "mono" "size" 12 "color" "dim"})
+  v =: ed-prof-view-rect(r)
+  case view:
+    1: ed-flame-panel(ui st v ed-flame-mouse(ui))
+    2: ed-frames-panel(ui st v)
+    3: ed-mem-panel(ui st v)
+    else: ed-prof-table(ui st v rows)
+
+# Where a view goes in the Profile tab's r.
+defn ed-prof-view-rect(r): vector(r.0 (r.1 + 88) r.2 max(40 (r.3 - 88)))
+
+# The Profile tab's rect from the code panel's body (as ed-code-panel lays
+# it out), for the clicks in edits.
+defn ed-prof-rect(ui):
+  body =: ui-body(ui "code-panel")
+  when body:
+    b0 =: ui-inset(body 8)
+    vector: b0.0 (b0.1 + 36) b0.2 (b0.3 - 36)
+
+# The table: the sort, the rows by it. A row goes to its function.
+defn ed-prof-table(ui st r rows):
+  k =: get(st "prof-sort" "self-ms")
+  ui =: ui-tabs(ui "prof-sort" vector(r.0 r.1 r.2 24) ["self" "total" "calls"] first(keep-indexed(\(when((_2 == k) _1)) PROF-SORTS)) {"size" 12})
+  ui =: ui-label(ui "   self   total  calls function" r.0 (r.1 + 30) {"font" "mono" "size" 12 "color" "dim"})
   items =: mapv(ed-prof-item take(200 rows))
-  =>: ui-list(ui "prof-rows" vector(r.0 (r.1 + 106) r.2 max(40 (r.3 - 106))) items [] {"font" "mono" "size" 12})
+  =>: ui-list(ui "prof-rows" vector(r.0 (r.1 + 48) r.2 max(40 (r.3 - 48))) items [] {"font" "mono" "size" 12})
+
+# ---- the flame graph
+
+# The call tree so far ({path node}), with a report's stacks (parents first,
+# "parent" an index) added in. A node's path names it and its callers.
+defn ed-flame-key(n): str(get(n "name") "@" get(n "file") ":" get(n "line"))
+
+defn ed-flame-add-one(acc n):
+  t =: acc.0
+  keys =: acc.1
+  pk =: when(get(n "parent") nth(keys get(n "parent") nil))
+  k =: str(pk ";" ed-flame-key(n))
+  old =: get(t k)
+  node =:
+    if old:
+      then: ed-prof-sum(old n)
+      else: hash-map("name" get(n "name") "file" get(n "file") "line" get(n "line") "calls" get(n "calls") "total-ms" get(n "total-ms") "self-ms" get(n "self-ms") "parent" pk "key" k)
+  =>: vector(assoc(t k node) conj(keys k))
+
+defn ed-flame-add(tree stacks):
+  first: reduce(ed-flame-add-one vector((tree || {}) []) stacks)
+
+# The boxes of the tree in r, top-down: each call path is a box as wide as
+# its total time, under its caller, biggest first. [{"node" "rect"}]
+defn ed-flame-boxes(tree r):
+  kids =: group-by(\(get(_ "parent")) vals(tree || {}))
+  roots =: get(kids nil [])
+  all =: reduce(+ 0 map(\(get(_ "total-ms")) roots))
+  =>: if(pos?(all) ed-flame-row(kids roots r.0 r.1 (r.2 / all) (r.1 + r.3)) [])
+
+defn ed-flame-row(kids ns x y sc bottom):
+  if ((y + FLAME-ROW) > bottom):
+    then: vector()
+    else: first(reduce(partial(ed-flame-box kids y sc bottom) vector([] x) reverse(sort-by(\(get(_ "total-ms")) ns))))
+
+defn ed-flame-box(kids y sc bottom acc n):
+  out =: acc.0
+  x0 =: acc.1
+  w =: get(n "total-ms") * sc
+  box =: hash-map("node" n "rect" vector(x0 y w (FLAME-ROW - 1)))
+  below =: if((w >= 2) ed-flame-row(kids get(kids get(n "key") []) x0 (y + FLAME-ROW) sc bottom) [])
+  out =: if((w >= 1) into(conj(out box) below) out)
+  =>: vector(out (x0 + w))
+
+# The box under the mouse, or nil.
+defn ed-flame-at(boxes x y):
+  first: filter(\(ui-impl-inside?(get(_ "rect") x y)) boxes)
+
+defn ed-flame-area(r): vector(r.0 r.1 r.2 max(20 (r.3 - 40)))
+
+# The node clicked in the flame graph (as a profile row: name, file, line).
+defn ed-flame-click(ui st in):
+  m =: get(in "mouse" {})
+  r =: ed-prof-rect(ui)
+  when (r && get(m "pressed")):
+    b =: ed-flame-at(ed-flame-boxes(get-in(st ["prof" "stacks"]) ed-flame-area(ed-prof-view-rect(r))) get(m "x" -1) get(m "y" -1))
+    when b: get(b "node")
+
+# The mouse, for the hover line under the flame graph.
+defn ed-flame-mouse(ui): ui-impl-mouse(ui)
+
+# A warm color per function name; the prelude's and the engine's are paler.
+defn ed-flame-color(n):
+  h =: hash(get(n "name"))
+  r =: 0.8 + (mod(h 50) / 250)
+  g =: 0.3 + (mod(quot(h 50) 120) / 250)
+  b =: 0.15 + (mod(quot(h 6000) 50) / 250)
+  pale =: clojure::string/starts-with?(str(get(n "file")) "prelude/") || (get(n "file") == "engine")
+  =>: if(pale vector(((r + 1) / 2) ((g + 1) / 2) ((b + 1) / 2) 1) vector(r g b 1))
+
+defn ed-flame-text(n):
+  place =: if(pos?(get(n "line" 0)) str(get(n "file") ":" get(n "line")) str(get(n "file")))
+  =>: str(get(n "name") "  " place "  total " ed-dbg-fmt(get(n "total-ms")) " ms, self " ed-dbg-fmt(get(n "self-ms")) " ms, " get(n "calls") " calls")
+
+defn ed-flame-draw(u b):
+  q =: get(b "rect")
+  n =: get(b "node")
+  u =: ui-draw(u hash-map("rect" q "color" ed-flame-color(n)))
+  chars =: int(((q.2 - 6) / 7))
+  if (chars >= 5):
+    then: ui-label(u ed-clip(get(n "name") chars) (q.0 + 3) (q.1 + 2) {"font" "mono" "size" 11 "color" "#1b1d24" "shadow" nil})
+    else: u
+
+defn ed-flame-panel(ui st r mouse):
+  tree =: get-in(st ["prof" "stacks"] {})
+  if empty?(tree):
+    then: ui-label(ui text-wrap("The flame graph shows each call path as a box as wide as its time, callers above. Start, play, then look here." r.2 {"font" "outfit" "size" 13}) r.0 r.1 {"color" "dim" "size" 13})
+    else:
+      a =: ed-flame-area(r)
+      boxes =: ed-flame-boxes(tree a)
+      ui =: reduce(ed-flame-draw ui boxes)
+      hot =: ed-flame-at(boxes get(mouse "x" -1) get(mouse "y" -1))
+      line =: if(hot ed-flame-text(get(hot "node")) "Hover a box for its numbers; click it to go to the function.")
+      ui-label: ui text-wrap(line r.2 {"font" "mono" "size" 11}) r.0 ((a.1 + a.3) + 4) {"font" "mono" "size" 11 "color" "dim"}
+
+# ---- each tick's time
+
+defn ed-frames-bar(r bw sc base spikes u it):
+  i =: it.0
+  t =: it.1
+  h =: max(1 (get(t "tick-ms" 0) * sc))
+  ui-draw: u hash-map("rect" vector((r.0 + (i * bw)) (base - h) max(1 (bw - 1)) h) "color" if(contains?(spikes get(t "tick")) "#e5484d" "#5b8def"))
+
+defn ed-frames-panel(ui st r):
+  f =: get-in(st ["prof" "frames"])
+  ticks =: get(f "ticks" [])
+  if empty?(ticks):
+    then: ui-label(ui text-wrap("Each tick's time shows here once the profiler has counted some ticks." r.2 {"font" "outfit" "size" 13}) r.0 r.1 {"color" "dim" "size" 13})
+    else:
+      budget =: get(f "budget-ms" 16.7)
+      s =: get-in(f ["summary" "tick-ms"] {})
+      spikes =: set(map(\(get(_ "tick")) get(f "spikes" [])))
+      gh =: min(180 max(40 (r.3 - 70)))
+      n =: count(ticks)
+      shown =: vec(take-last(int(max(1 r.2)) ticks))
+      bw =: max(1 (r.2 / count(shown)))
+      peak =: reduce(max 0 map(\(get(_ "tick-ms" 0)) shown))
+      # Scaled to the ticks, with the budget line when it fits.
+      top =: max((peak * 1.25) min((budget * 1.1) 1))
+      sc =: gh / top
+      base =: r.1 + gh
+      ui =: ui-draw(ui hash-map("rect" vector(r.0 r.1 r.2 gh) "color" "#161922"))
+      ui =: reduce(partial(ed-frames-bar r bw sc base spikes) ui map-indexed(vector shown))
+      by =: base - (budget * sc)
+      ui =:
+        if (budget <= top):
+          then:
+            ui =: ui-draw(ui hash-map("rect" vector(r.0 by r.2 1) "color" "#ffd33d"))
+            ui-label: ui str("budget " ed-dbg-fmt(budget) " ms") (r.0 + 4) (by - 14) {"size" 11 "color" "#ffd33d"}
+          else: ui-label(ui str("top " ed-dbg-fmt(top) " ms - budget " ed-dbg-fmt(budget) " ms is far above") (r.0 + 4) (r.1 + 2) {"size" 11 "color" "dim"})
+      line1 =: str("tick ms p50 " ed-dbg-fmt(get(s "p50" 0)) "  p95 " ed-dbg-fmt(get(s "p95" 0)))
+      line2 =: str("p99 " ed-dbg-fmt(get(s "p99" 0)) "  max " ed-dbg-fmt(get(s "max" 0)) if(get(s "max-tick") str(" (tick " get(s "max-tick") ")") ""))
+      line3 =: str(n " ticks, " count(spikes) " spike" if((count(spikes) == 1) "" "s") if(empty?(spikes) "" str(" at ticks " clojure::string/join(" " take(6 sort(spikes))))))
+      ui =: ui-label(ui line1 r.0 (base + 6) {"font" "mono" "size" 11 "color" "dim"})
+      ui =: ui-label(ui line2 r.0 (base + 22) {"font" "mono" "size" 11 "color" "dim"})
+      ui-label: ui ed-clip(line3 int((r.2 / 7))) r.0 (base + 38) {"font" "mono" "size" 11 "color" if(empty?(spikes) "dim" "#e5484d")}
+
+# ---- memory
+
+defn ed-bytes(b):
+  cond:
+    nil?(b): "-"
+    (b >= 1073741824): str(format("%.2f" double((b / 1073741824))) " GB")
+    (b >= 1048576): str(format("%.1f" double((b / 1048576))) " MB")
+    (b >= 1024): str(format("%.1f" double((b / 1024))) " KB")
+    else: str(int(b) " B")
+
+defn ed-mem-panel(ui st r):
+  m =: get-in(st ["prof" "memory"])
+  if (nil?(m) || nil?(get(m "state-bytes"))):
+    then: ui-label(ui text-wrap("The game's memory shows here while the profiler counts (ysc only)." r.2 {"font" "outfit" "size" 13}) r.0 r.1 {"color" "dim" "size" 13})
+    else:
+      l1 =: str("state   " ed-bytes(get(m "state-bytes")))
+      l2 =: str("heap    " ed-bytes(get(m "heap-bytes")) " (peak " ed-bytes(get(m "heap-peak-bytes")) ")")
+      l3 =: str("history " ed-bytes(get(m "history-bytes")) " in " get(m "history-states" 0) " states")
+      warn =: get-in(m ["growth" "warning"])
+      ui =: ui-label(ui l1 r.0 r.1 {"font" "mono" "size" 12})
+      ui =: ui-label(ui l2 r.0 (r.1 + 18) {"font" "mono" "size" 12 "color" "dim"})
+      ui =: ui-label(ui l3 r.0 (r.1 + 36) {"font" "mono" "size" 12 "color" "dim"})
+      y =: r.1 + 58
+      ui =: if(warn ui-label(ui text-wrap(warn r.2 {"font" "outfit" "size" 12}) r.0 y {"color" "#ffb224" "size" 12}) ui)
+      y =: if(warn (y + 34) y)
+      ui =: ui-label(ui "    bytes share  largest parts" r.0 y {"font" "mono" "size" 12 "color" "dim"})
+      items =: vec(map-indexed(\(hash-map("id" _1 "label" ed-clip(format("%9s %4.0f%%  %s" ed-bytes(get(_2 "bytes")) double((100 * get(_2 "share" 0))) str(get(_2 "at"))) 60))) get(m "largest" [])))
+      ui-list: ui "prof-mem" vector(r.0 (y + 18) r.2 max(40 (((r.1 + r.3) - y) - 18))) items [] {"font" "mono" "size" 12}
 
 # ---- commands (90-cmd.ys): debug and profile
 
@@ -325,10 +529,13 @@ defn ed-cmd-host-step(s in):
       m =: merge(get(w "reply" {}) hash-map("debug" (d || {"on" false "paused" false}) "tick" host-tick(in GAME)))
       m =: if(v assoc(m "value" get(v "value")) m)
       m =: if(rows assoc(m "profile" vec(take(lim rows))) m)
-      m =: if(get(w "report") assoc(m "report" get(w "report")) m)
+      m =: if((get(w "report") && get(c "report")) assoc(m "report" get(w "report")) m)
       m =: if(get(w "memory") assoc(m "memory" get(w "memory")) m)
       m =: if(get(w "frames") assoc(m "frames" get(w "frames")) m)
       st =: if(rows assoc-in(st ["prof" "rows"] ed-prof-add({} rows)) st)
+      st =: if(get(w "report") assoc-in(st ["prof" "stacks"] ed-flame-add({} get-in(w ["report" "stacks"] []))) st)
+      st =: if(get(w "frames") assoc-in(st ["prof" "frames"] get(w "frames")) st)
+      st =: if(get(w "memory") assoc-in(st ["prof" "memory"] get(w "memory")) st)
       s =: assoc-in(s ["tools" "code"] assoc(st "dbg" d))
       =>: vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c m)))
 
@@ -376,7 +583,14 @@ defn ed-cmd-debug(s c):
 # frames ...; the same as run --profile-out writes).
 defn ed-cmd-profile(s c):
   n =: get(c "ticks" 60)
+  view =: get(c "view")
+  vi =: when(view first(keep-indexed(\(when((clojure::string/lower-case(_2) == str(view)) _1)) PROF-VIEWS)))
   cond:
     not(integer?(n) && pos?(n)): ed-cmd-fail(s c "profile needs ticks, a whole number above 0")
     ed-dbg-paused?(get-in(s ["tools" "code"] {})): ed-cmd-fail(s c "the game is paused in the debugger, so it would not run - step continue or turn the debugger off first")
-    else: ed-cmd-host-wait(assoc-in(s ["tools" "code" "tab"] 2) c hash-map("ticks" n) vector(host-profile(GAME) host-step(GAME n) host-profile-take(GAME boolean(get(c "report"))) host-profile(GAME false)))
+    (view && nil?(vi)): ed-cmd-fail(s c str("view is one of table, flame, frames, memory - not " pr-str(view)))
+    else:
+      s =: assoc-in(s ["tools" "code" "tab"] 2)
+      s =: if(vi assoc-in(s ["tools" "code" "prof-view"] vi) s)
+      # The Flame view needs the call tree, which comes with the report.
+      ed-cmd-host-wait: s c hash-map("ticks" n) vector(host-profile(GAME) host-step(GAME n) host-profile-take(GAME true) host-profile(GAME false))
