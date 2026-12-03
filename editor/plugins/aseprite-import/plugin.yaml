@@ -2,6 +2,6 @@
 # into the binary with the rest of the editor.
 name: aseprite-import
 version: "1.0"
-engine: "0.1"
+engine: "0.2"
 kind: ys
 description: Imports Aseprite sprite-sheet exports (JSON) as an atlas, anim clips and nine-slice regions.
