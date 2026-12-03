@@ -217,8 +217,8 @@ defn ed-code-find-first(st):
 defn ed-code-find-edits(st ui in play):
   id =: ed-code-text-id(st)
   open =: get-in(st ["find" "open"])
-  mem =: ui-impl-fields-mem(ui id)
-  here =: min(get(mem "cur" 0) get(mem "anc" get(mem "cur" 0)))
+  cu =: ui-text-area-cursor(ui id)
+  here =: min(cu.cursor cu.anchor)
   shift =: boolean(get-in(in ["keys" "shift"]))
   esc =: ui-focused?(ui "code-find") && get-in(in ["pressed" "escape"])
   cond:
