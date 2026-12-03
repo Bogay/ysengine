@@ -21,6 +21,8 @@ hmac = "0.12"
 sha2 = "0.10"
 thiserror = "2"
 
-# src/http.rs sends requests natively with ureq.
+# src/http.rs sends requests natively with ureq, trusting the system's
+# certificates (rustls-native-certs, as the engine does).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+rustls-native-certs = "0.8"
