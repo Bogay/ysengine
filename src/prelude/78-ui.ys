@@ -101,13 +101,16 @@ defn ui-impl-start(ui):
 defn ui-end(ui):
   m =: ui-impl-mouse(ui)
   in-popup =: ui-impl-in-block?(get(ui "blocks") get(m "x") get(m "y"))
-  editing =: boolean(some(fn([e] ((first(e) == get(ui "focus")) && (second(e) == "text"))) get(ui "next-order")))
+  # A focused text field (kind "text") or text area (kind "menu", so it sets
+  # "typing") loses the focus on a click outside, so typing stops; anything
+  # else keeps it (#366).
+  editing =: get(ui "typing") || boolean(some(fn([e] ((first(e) == get(ui "focus")) && (second(e) == "text"))) get(ui "next-order")))
   ui =: if((get(m "pressed") && editing && not(get(ui "claimed") || in-popup)) assoc(ui "focus" nil) ui)
   ui =: if(get(m "down") ui dissoc(assoc(ui "active" nil) "drag"))
   ui =: assoc(ui "order" get(ui "next-order") "blocks" get(ui "next-blocks") "last-mouse" vector(get(m "x") get(m "y")))
   cur =: get(ui "next-cursor") || "default"
   ui =: if((cur == get(ui "cursor" "default")) ui ui-effect(assoc(ui "cursor" cur) hash-map("cursor" cur)))
-  dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "claimed" "navved"
+  dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "claimed" "navved" "typing"
 
 # The draw commands of the last frame, to add to view: the widgets in the
 # order they were called, then the overlays (open popups) on top.

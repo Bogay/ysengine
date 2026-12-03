@@ -11,8 +11,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 - **ui kit: a nil `"color"` and clicks on empty canvas** ([#364](https://github.com/Bogay/ysengine/issues/364), [#366](https://github.com/Bogay/ysengine/issues/366)):
   `{"color" nil}` now draws the themed fill like a missing `"color"` in every widget, and a mouse press
-  on empty space keeps the keyboard focus (only a text field loses it), so the first click on the page
+  on empty space keeps the keyboard focus (only a text field or text area loses it), so the first click on the page
   no longer stops Enter working on a title menu.
+
+- **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
+  game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
+  Before, a 480 x 270 game always gave a 480 x 270 picture.
+
+- **`zoom: auto`** in `config` opens the window at the biggest whole zoom that fits the screen, so
+  a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
+  laptop, instead of a 480 x 270 window everywhere. A number still works as before.
 
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a

@@ -577,6 +577,8 @@ defn ui-text-area:
     ui =: ui-impl-set(ui id v)
     ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
     ui =: if(w.over ui-cursor(ui "text") ui)
+    # A click outside drops its focus, like a text field's (see ui-end).
+    ui =: if(w.focused assoc(ui "typing" true) ui)
     ui-impl-fields-area-draw: ui id r v opts w
 
 defn ui-impl-fields-area-geom(ui r opts):
