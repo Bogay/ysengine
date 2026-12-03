@@ -190,6 +190,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "yarn"
 path = "fuzz_targets/yarn.rs"
 test = false
