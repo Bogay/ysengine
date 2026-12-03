@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`fs` `"code"` requests take a `"root"`** (a folder of the game or `user://`) to check another
+  folder's code, such as a hosted game or a player's program. A `"files"` path that would not be
+  checked is now an error instead of being ignored, and a name defined in two files is reported on
+  both files. See [docs/prelude/fs.md](docs/prelude/fs.md#checking-code).
+
 - **`input.music`** ([#426](https://github.com/Bogay/ysengine/issues/426)): while a `music` effect has set a
   track, every update's input carries `{"name" "waltz" "pos" 3.42 "playing" true}` (seconds into the track after its
   loop; false while it waits for the browser's first click or has not begun), recorded like the rest of the input so
