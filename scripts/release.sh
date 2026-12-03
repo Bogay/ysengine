@@ -19,7 +19,8 @@
 # every Cargo.toml [package] version and its entry in each Cargo.lock (the browser
 # takes its version from web/engine's; a Rust test checks it matches), editors/vscode's
 # package.json and package-lock.json, and the `since` of config keys added since the last
-# release (src/config_keys.rs). File formats (src/version.rs FILE_FORMAT, RECORDING_FORMAT)
+# release (src/config_keys.rs), and the `engine:` of the built-in plugins (packages/*,
+# editor/plugins/*) to the new major.minor. File formats (src/version.rs FILE_FORMAT, RECORDING_FORMAT)
 # are separate numbers and stay as they are.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -162,6 +163,12 @@ for path in ["editors/vscode/package.json", "editors/vscode/package-lock.json"]:
     text = re.sub(rf'^(  |      )"version": "{re.escape(old)}"', rf'\1"version": "{new}"', text,
                   count=count, flags=re.M)
     edit(path, text)
+
+# The built-in plugins name the engine's release line (a Rust test checks they do).
+for path in subprocess.run(["git", "ls-files", "packages/*/plugin.yaml", "editor/plugins/*/plugin.yaml"],
+                           capture_output=True, text=True, check=True).stdout.split():
+    text = pathlib.Path(path).read_text()
+    edit(path, re.sub(r'^engine: "[0-9.]+"$', 'engine: "' + ".".join(new.split(".")[:2]) + '"', text, flags=re.M))
 
 # Config keys added since the last release arrive in this one (src/config_keys.rs).
 # Rows read key("name", Type::X, UNRELEASED, "doc").

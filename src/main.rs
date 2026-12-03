@@ -678,6 +678,9 @@ struct App {
     ask_close: bool,
     /// The window was asked to close: the next update gets input.close.
     close_asked: bool,
+    /// The window is closing (close requested, or the game's `quit` effect):
+    /// the event loop exits and the surface is left alone.
+    closing: bool,
     /// A resizable game's zoom (the `content-scale` effect): its logical
     /// size is the window over the display's scale factor times this.
     content_scale: f64,
@@ -741,14 +744,18 @@ impl App {
     }
 
     fn tick_once(&mut self, mut input: Value) {
+        // The game quit earlier in this step (a catch-up loop): no more updates.
+        if self.closing {
+            return;
+        }
         let logical = self.logical();
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
         self.game.answer_http(&mut input);
-        if std::mem::take(&mut self.game.assets_written)
-            && let Some(w) = self.win.as_mut() {
-            w.gpu.reload_assets();
+        let written = std::mem::take(&mut self.game.assets_written);
+        if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
+            w.gpu.invalidate_assets(&written);
         }
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
@@ -796,7 +803,10 @@ impl App {
             fx
         };
         if !apply_effects(&fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
-            std::process::exit(0);
+            // Leave through the event loop, so the end-of-run output (the
+            // --profile table) is printed by run_window.
+            self.closing = true;
+            return;
         }
         self.input.set_locked(self.cursors.locked());
         // Replays only show what the lobby did.
@@ -819,11 +829,14 @@ impl App {
             && self.lobby.is_none()
             && !self.game.has_scene_edit()
             && !self.close_asked
-            && !self.game.assets_written
+            && self.game.assets_written.is_empty()
             && self.game.is_ysc()
     }
 
     fn tick_local(&mut self, dt: f64) {
+        if self.closing {
+            return;
+        }
         if self.can_fast_tick() {
             if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
                 self.screen = Some((w, h));
@@ -971,6 +984,9 @@ impl App {
     }
 
     fn step(&mut self) {
+        if self.closing {
+            return;
+        }
         let now = Instant::now();
         let elapsed = (now - self.last).as_secs_f64().min(0.25);
         self.last = now;
@@ -1422,6 +1438,9 @@ impl App {
     }
 
     fn redraw(&mut self) {
+        if self.closing {
+            return;
+        }
         let logical = self.logical();
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
@@ -1586,16 +1605,34 @@ impl App {
                     // quit with a `quit` effect.
                     self.close_asked = true;
                 } else {
+                    self.closing = true;
                     el.exit();
                 }
             }
             WindowEvent::Resized(size) => {
-                if let Some(w) = &mut self.win {
-                    w.surface_config.width = size.width.max(1);
-                    w.surface_config.height = size.height.max(1);
+                // A resize arriving while the window goes away (or a
+                // minimized, zero-size one) must not reconfigure the surface.
+                if let Some(w) = &mut self.win
+                    && !self.closing
+                    && size.width > 0
+                    && size.height > 0 {
+                    w.surface_config.width = size.width;
+                    w.surface_config.height = size.height;
+                    // The window may be gone already (destroyed from outside,
+                    // which sends no CloseRequested): a surface that can't be
+                    // configured ends the run instead of panicking.
+                    let scope = w.gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
                     w.surface.configure(&w.gpu.device, &w.surface_config);
+                    if pollster::block_on(scope.pop()).is_some() {
+                        self.closing = true;
+                        return el.exit();
+                    }
                 }
                 self.update_screen();
+            }
+            WindowEvent::Destroyed => {
+                self.closing = true;
+                el.exit();
             }
             WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
@@ -1743,6 +1780,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.closing {
+            return el.exit();
+        }
         // An image cursor the last update asked for (it needs the event loop).
         if let Some(w) = &self.win {
             self.cursors.flush(el, &w.window);
@@ -1869,7 +1909,7 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
@@ -2091,6 +2131,11 @@ fn main() -> Result<()> {
         (None, Some(l), _) => game::set_player_locales(l),
         (None, None, "run" | "replay" | "edit") => game::set_player_locales(game::system_locales()),
         _ => {}
+    }
+    if matches!(args.cmd.as_str(), "run" | "test" | "shot") {
+        for w in files::shadow_warnings(&args.dir) {
+            eprintln!("warning: {w} (a `# shadow-ok` comment above the definition silences this)");
+        }
     }
     match args.cmd.as_str() {
         "edit" if args.cmds.is_some() => {
@@ -2442,6 +2487,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         mods: Default::default(),
         ask_close: false,
         close_asked: false,
+        closing: false,
         content_scale: 1.0,
         hosts,
         reported_draw: Default::default(),

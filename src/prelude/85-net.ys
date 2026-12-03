@@ -19,9 +19,14 @@ net-impl-idle =::
   pads: []
   touches: []
 
+defn net-players-input?(ps):
+  boolean: (sequential?(ps) && every?(\(map?(get(_ "keys"))) ps))
+
 # true when this env (from init) or input (from update) is an online game's.
+# An input has "tick" and a "players" vector of inputs (maps with "keys"); a state
+# that merely has a "players" key is not one.
 defn net-online?(x):
-  boolean: (map?(x) && (map?(get(x "net")) || sequential?(get(x "players"))))
+  boolean: (map?(x) && (map?(get(x "net")) || (contains?(x "tick") && net-players-input?(get(x "players")))))
 
 # The player this machine controls, counting from 0: env.net.me (0 offline).
 # Keep it in the state from init; view uses it to say which side is "you".

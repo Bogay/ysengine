@@ -68,8 +68,11 @@ impl Watch {
         self.on = on;
     }
 
+    /// Add a sample. Samples at or after its tick go first: the same tick
+    /// taken again, or the game went back (time travel, a rollback) and
+    /// those ticks no longer happened.
     pub fn push(&mut self, s: Sample) {
-        if self.samples.back().is_some_and(|b| b.tick == s.tick) {
+        while self.samples.back().is_some_and(|b| b.tick >= s.tick) {
             self.samples.pop_back();
         }
         if self.samples.len() >= SAMPLES {
@@ -338,6 +341,10 @@ mod tests {
         w.push(s(SAMPLES as u64 + 9, 2));
         assert_eq!(w.samples.len(), SAMPLES);
         assert_eq!(w.last().unwrap().state_bytes, 2);
+        // Back in time: the later samples go.
+        w.push(s(5, 3));
+        assert_eq!(w.samples.back().map(|b| (b.tick, b.state_bytes)), Some((5, 3)));
+        assert!(w.samples.iter().all(|b| b.tick <= 5));
     }
 
     #[test]
