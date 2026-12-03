@@ -11,6 +11,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 - **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Such maps also take a fraction of the memory (about 4 KB at 32 keys, against 25 KB or more), which helps frame history and rollback. Iteration order is unchanged. docs/performance.md says what is left past 32.
 
+- **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
+  [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
+  `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
+  `input.load`. Off in online games. The ui kit gets `ui-over?(ui)` (the mouse is over a widget,
+  or a `ui-block` rect) and `ui-claimed?(ui)` (this frame's press went to a widget), so a click on a HUD needn't also
+  reach the game under it. See [save](docs/prelude/save.md) and [ui](docs/prelude/ui.md).
+
+- **`gay-engine test` errors name the game's file and line.** An error in game code called from a
+  test led with `main.ys: ys:7:9` and a quoted line of the test helpers; it now leads with the
+  innermost frame in `src/...`, `main.ys` or the test file, with that line quoted, and each
+  `in f, calling g` line has its file:line, as under `run` and `shot`.
+
+- **Big save slots load fast.** `env` (with the save slots) reaches `init` as data, not as source the
+  engine compiled: a 3 MB slot took about 1 GB and 1.6 s to load, now 280 MB and 0.4 s.
+
 - **ui kit: a nil `"color"` and clicks on empty canvas** ([#364](https://github.com/Bogay/ysengine/issues/364), [#366](https://github.com/Bogay/ysengine/issues/366)):
   `{"color" nil}` now draws the themed fill like a missing `"color"` in every widget, and a mouse press
   on empty space keeps the keyboard focus (only a text field or text area loses it), so the first click on the page
