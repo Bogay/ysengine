@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
+  flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each
+  tick and YS call on a timeline that Perfetto and `chrome://tracing` open) and `--profile-out
+  out.json` (every function and the call tree as JSON, for scripts and agents). `{cmd: profile,
+  report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
+  [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
+
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
   Before, a 480 x 270 game always gave a 480 x 270 picture.

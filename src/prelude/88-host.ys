@@ -104,9 +104,14 @@ defn host-profile(id on=true): hash-map("game" "profile" "id" id "on" on)
 # Ask for what the profiler counted since it was turned on or last taken;
 # host-profile-of has the rows ({"name" "file" "line" "calls" "total-ms"
 # "self-ms"}, most self time first) in the next input.
-defn host-profile-take(id): hash-map("game" "profile" "id" id "take" true)
+# With report=true host-profile-report-of also has the whole profile
+# report (call tree too; docs/performance.md#the-report-for-tools-and-agents).
+defn host-profile-take(id report=false):
+  hash-map("game" "profile" "id" id "take" true "report" report)
 
 defn host-profile-of(in id): get(host-status(in id) "profile")
+
+defn host-profile-report-of(in id): get(host-status(in id) "profile-report")
 
 # While its profiler is on: the GPU time of the hosting window's latest
 # frame in ms (the hosted game draws inside that frame), false when the GPU

@@ -308,6 +308,7 @@ defn ed-cmd-host-step(s in):
   # Answers that come while it waits (each is in one input only).
   w =: if(host-debug-value-of(in GAME) assoc(w "value" host-debug-value-of(in GAME)) w)
   w =: if(host-profile-of(in GAME) assoc(w "rows" host-profile-of(in GAME)) w)
+  w =: if(host-profile-report-of(in GAME) assoc(w "report" host-profile-report-of(in GAME)) w)
   s =: if(n assoc(s "cmd-wait" w) s)
   cond:
     nil?(n): vector(s [])
@@ -322,6 +323,7 @@ defn ed-cmd-host-step(s in):
       m =: merge(get(w "reply" {}) hash-map("debug" (d || {"on" false "paused" false}) "tick" host-tick(in GAME)))
       m =: if(v assoc(m "value" get(v "value")) m)
       m =: if(rows assoc(m "profile" vec(take(lim rows))) m)
+      m =: if(get(w "report") assoc(m "report" get(w "report")) m)
       st =: if(rows assoc-in(st ["prof" "rows"] ed-prof-add({} rows)) st)
       s =: assoc-in(s ["tools" "code"] assoc(st "dbg" d))
       =>: vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c m)))
@@ -365,9 +367,11 @@ defn ed-cmd-debug(s c):
 # {cmd: profile, ticks: 120}: play that many ticks with the profiler on and
 # reply its rows (profile: name, file, line, calls, total-ms, self-ms; most
 # self time first; limit: 30).
+# report: true also replies the whole report (report: functions, stacks ...;
+# the same as run --profile-out writes).
 defn ed-cmd-profile(s c):
   n =: get(c "ticks" 60)
   cond:
     not(integer?(n) && pos?(n)): ed-cmd-fail(s c "profile needs ticks, a whole number above 0")
     ed-dbg-paused?(get-in(s ["tools" "code"] {})): ed-cmd-fail(s c "the game is paused in the debugger, so it would not run - step continue or turn the debugger off first")
-    else: ed-cmd-host-wait(assoc-in(s ["tools" "code" "tab"] 2) c hash-map("ticks" n) vector(host-profile(GAME) host-step(GAME n) host-profile-take(GAME) host-profile(GAME false)))
+    else: ed-cmd-host-wait(assoc-in(s ["tools" "code" "tab"] 2) c hash-map("ticks" n) vector(host-profile(GAME) host-step(GAME n) host-profile-take(GAME boolean(get(c "report"))) host-profile(GAME false)))

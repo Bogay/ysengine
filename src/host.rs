@@ -338,8 +338,19 @@ impl Child_ {
             "profile" => {
                 let g = self.game.as_mut().unwrap();
                 if req.get("take").and_then(Value::as_bool) == Some(true) {
-                    let rows: Vec<Value> = g.profile_take().iter().map(crate::profiler::Row::to_json).collect();
+                    let p = g.profile_take_all();
+                    let rows: Vec<Value> =
+                        p.rows.iter().map(crate::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
+                    // The whole report (call tree too) when asked for.
+                    if req.get("report").and_then(Value::as_bool) == Some(true) {
+                        let r = crate::profiler::report(crate::profiler::ReportBase {
+                            runtime: g.runtime_name(),
+                            profile: &p,
+                            gpu: None,
+                        });
+                        extra.insert("profile-report".into(), Value::Object(r));
+                    }
                 }
                 if let Some(on) = req.get("on").and_then(Value::as_bool)
                     && !g.profile(on)
@@ -492,6 +503,7 @@ struct Host {
     /// next input.
     debug_value: Option<Value>,
     profile: Option<Value>,
+    profile_report: Option<Value>,
     /// Its profiler is on: its status carries the GPU's frame time.
     profiling: bool,
     view: Arc<HostedView>,
@@ -610,6 +622,7 @@ impl Host {
             debug: None,
             debug_value: None,
             profile: None,
+            profile_report: None,
             profiling: false,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
@@ -709,6 +722,9 @@ impl Host {
                             }
                             if let Some(p) = v.get("profile") {
                                 self.profile = Some(p.clone());
+                            }
+                            if let Some(p) = v.get("profile-report") {
+                                self.profile_report = Some(p.clone());
                             }
                         }
                         Err(e) => self.error = Some(format!("hosted game: bad reply: {e}")),
@@ -843,6 +859,9 @@ impl Host {
         }
         if let Some(p) = self.profile.take() {
             s["profile"] = p;
+        }
+        if let Some(p) = self.profile_report.take() {
+            s["profile-report"] = p;
         }
         if self.profiling
             && let Some(ms) = gpu_ms

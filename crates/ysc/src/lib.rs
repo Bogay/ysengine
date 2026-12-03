@@ -470,11 +470,53 @@ impl Runtime {
     /// What the profiler counted since it was turned on or last taken, most
     /// self time first; it counts on from zero. Empty when it is off.
     pub fn profile_take(&mut self) -> Vec<profile::ProfileRow> {
+        self.profile_take_all().rows
+    }
+
+    /// Everything the profiler counted since it was turned on or last
+    /// taken: the rows, the call tree and (while tracing) the timeline.
+    pub fn profile_take_all(&mut self) -> profile::Profile {
         let positions = self.env.positions.borrow();
         let files = self.env.files.borrow();
         match self.env.profile.borrow_mut().as_mut() {
             Some(p) => p.take(&positions, &files),
-            None => Vec::new(),
+            None => profile::Profile::default(),
+        }
+    }
+
+    /// While the profiler is on, also record each call on a timeline,
+    /// keeping the last `cap` calls (0 stops). False when the profiler is
+    /// off.
+    pub fn profile_trace(&mut self, cap: usize) -> bool {
+        match self.env.profile.borrow_mut().as_mut() {
+            Some(p) => {
+                p.trace(cap);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Is the profiler recording a timeline?
+    pub fn profile_tracing(&self) -> bool {
+        self.env
+            .profile
+            .borrow()
+            .as_ref()
+            .is_some_and(|p| p.tracing())
+    }
+
+    /// The profiler's clock, in ms (what timeline spans are measured in).
+    pub fn profile_now(&self) -> f64 {
+        eval::profile_now()
+    }
+
+    /// Mark a span on the profiler's timeline (a tick), from `start` (a
+    /// [`Runtime::profile_now`] reading) to now. Nothing unless tracing.
+    pub fn profile_span(&mut self, name: impl Into<String>, start: f64) {
+        let end = eval::profile_now();
+        if let Some(p) = self.env.profile.borrow_mut().as_mut() {
+            p.span(name.into(), start, end);
         }
     }
 

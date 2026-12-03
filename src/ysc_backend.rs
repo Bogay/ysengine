@@ -101,6 +101,28 @@ impl Ysc {
         self.rt.borrow_mut().profile_take()
     }
 
+    /// The rows, the call tree and the timeline (ysc_host::Instance::profile_take_all).
+    pub fn profile_take_all(&self) -> Value {
+        self.rt.borrow_mut().profile_take_all()
+    }
+
+    /// Record a timeline too, the last `cap` calls (0 stops).
+    pub fn profile_trace(&self, cap: usize) -> bool {
+        self.rt.borrow_mut().profile_trace(cap)
+    }
+
+    pub fn profile_tracing(&self) -> bool {
+        self.rt.borrow().profile_tracing()
+    }
+
+    pub fn profile_now(&self) -> f64 {
+        self.rt.borrow().profile_now()
+    }
+
+    pub fn profile_span(&self, name: impl Into<String>, start: f64) {
+        self.rt.borrow_mut().profile_span(name, start);
+    }
+
     /// Approximate heap bytes of one entry of a global map, alone or on top of
     /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
     pub fn global_entry_bytes(
