@@ -211,6 +211,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "story"
+path = "fuzz_targets/story.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "markdown"
 path = "fuzz_targets/markdown.rs"
 test = false

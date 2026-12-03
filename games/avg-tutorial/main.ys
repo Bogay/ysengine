@@ -1,0 +1,98 @@
+!ys-0
+
+# AVG TUTORIAL: "The Workshop", avgc's interactive tutorial for its story
+# language, played with the avg package (docs/packages/avg.md). The story
+# is written in Typst in avgc (typst/tutorial.typ), linked and verified by
+# `avgc build` into story/tutorial.ir.json, and run here by avgc's own VM,
+# so every path through it is the one avgc's verifier checked.
+#   Space, Enter or a click: show the whole line, then the next one.
+#   Up/Down (or 1-7) and Space, or a click: pick an option.
+#   In the dice lesson: Space or a click rolls the die, Esc cancels the roll.
+#   At the end: R starts again.
+# Ada is drawn here (the story has no character art); the dice roll is
+# the game's own mode, which hands its result back to the story.
+# Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: The Workshop
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#101015'
+  fonts: [outfit]
+  engine: "0.2"
+  requires: [avg]
+
+font =:: {"font": "outfit", "size": 22}
+
+# The avg package's views: the text box along the bottom, rows above it.
+LOOK =: merge(font {"box" [60 360 840 150] "pad" 22 "cps" 45})
+
+ENDINGS =:: {"honors": "Honours", "graduate": "Graduate", "dropout": "Left the workshop"}
+
+defn init(env):
+  s =: avg-load(hash-map("t" 0 "seed" env.seed) env "tutorial")
+  =>: avg-begin(s)
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt))
+  cond:
+    avg-mode(s): dice-update(s in)
+    (avg-done?(s) && get(in.pressed "r")): avg-restart(dissoc(s "dice"))
+    else: avg-update(s in LOOK)
+
+defn view(s):
+  look =: assoc(LOOK "endings" ENDINGS "names" {"ada" "Ada"})
+  =>: vec(concat(avg-view-stage(s look) ada(s) avg-view-ui(s look) dice-view(s) hud(s)))
+
+# ---- Ada, drawn in shapes: she faces you while she talks, and her mood
+# (#say("ada", mood: ...)) shows on her face.
+
+defn ada(s):
+  sus =: avg-line(s)
+  talking =: ((get(sus "speaker") == "ada") && (avg-status(s) == "line"))
+  when contains?(set(["line" "choice"]) avg-status(s)):
+    mood =: get(sus "mood") || "normal"
+    bob =: 3 * det-sin((s.t * 2))
+    x =: 830
+    y =: 225 + bob
+    mouth =: if(talking (4 + (3 * abs(det-sin((s.t * 14))))) 2)
+    eyes =: if((mood == "excited") 7 5)
+    smile =: contains?(set(["happy" "excited"]) mood)
+    lips =: if(smile hash-map("poly" vector(vector((x - 14) (y + 16)) vector((x + 14) (y + 16)) vector(x ((y + 16) + mouth + 6))) "color" "#9b3b3b") hash-map("rect" vector((x - 10) (y + 16) 20 mouth) "color" "#9b3b3b"))
+    body =: vector(hash-map("circle" vector(x (y + 110) 70) "color" "#3b5b7a") hash-map("circle" vector(x y 46) "color" "#f1c9a5") hash-map("rect" vector((x - 50) (y - 52) 100 30) "color" "#5a3825") hash-map("circle" vector((x - 16) (y - 4) eyes) "color" "#1d1d26") hash-map("circle" vector((x + 16) (y - 4) eyes) "color" "#1d1d26"))
+    =>: conj(body lips)
+
+defn hud(s):
+  =>: vector(merge(font hash-map("text" str("Lessons " (avg-var(s "lessons") || 0) " / 5") "x" 20 "y" 16 "size" 18 "color" "#c8c3d8")))
+
+# ---- the dice mode: #stage("dice", wait: true) then #await-input("dice").
+# Space or a click rolls a d6 from the game's seed (1-3 is "low", 4-6
+# "high"); Esc cancels ("none", and the story asks again).
+
+defn dice-update(s in):
+  d =: get(s "dice") || hash-map("phase" "ready" "t" 0)
+  go =: get(in.pressed "space") || get(in.pressed "enter") || get(in.mouse "pressed")
+  t =: get(d "t") + in.dt
+  phase =: get(d "phase")
+  cond:
+    ((phase == "ready") && get(in.pressed "escape")): dice-done(s "none")
+    ((phase == "ready") && go):
+      face s2 =: roll-on(s "dice" roll-int 1 6)
+      =>: assoc(s2 "dice" hash-map("phase" "rolling" "t" 0 "face" face))
+    ((phase == "rolling") && (t > 0.8)): assoc(s "dice" merge(d hash-map("phase" "shown" "t" 0)))
+    ((phase == "shown") && ((t > 1.2) || go)): dice-done(s if((get(d "face") >= 4) "high" "low"))
+    else: assoc(s "dice" assoc(d "t" t))
+
+defn dice-done(s value): avg-finish(dissoc(s "dice") [value])
+
+defn dice-view(s):
+  when avg-mode(s):
+    d =: get(s "dice") || hash-map("phase" "ready" "t" 0)
+    phase =: get(d "phase")
+    face =: if((phase == "rolling") inc(mod(int((get(d "t") * 20)) 6)) get(d "face"))
+    label =: cond((phase == "ready") "Space or click to roll  ·  Esc to cancel" (phase == "rolling") "..." true if((get(d "face") >= 4) "High roll!" "Low roll."))
+    =>: vector(hash-map("rect" [0 0 960 540] "color" "#00000080") merge(font hash-map("text" "Roll the die" "x" 480 "y" 110 "size" 34 "align" "center" "color" "#f4f1ea")) hash-map("rect" [390 180 180 180] "color" "#f1e9da") hash-map("rect" [390 180 180 180] "color" "#5a3825" "fill" false "line" 4) merge(font hash-map("text" if(face str(face) "?") "x" 480 "y" 225 "size" 80 "align" "center" "color" "#5a3825")) merge(font hash-map("text" label "x" 480 "y" 400 "size" 24 "align" "center" "color" "#f4f1ea")))

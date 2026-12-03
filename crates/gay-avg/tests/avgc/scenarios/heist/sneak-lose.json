@@ -1,0 +1,5 @@
+{
+  "name": "losing the stealth minigame ends the game",
+  "inputs": ["Skip the library", "Sneak past the guard", { "stealth": "lose" }],
+  "expect": { "ending": "caught", "lines": ["(A flashlight beam hits your face.)"] }
+}

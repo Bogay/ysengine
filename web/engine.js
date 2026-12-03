@@ -536,7 +536,7 @@ export class Game {
    */
   async loadScenes() {
     await loadRules();
-    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: {}, story: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -548,8 +548,8 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      // dialogue/*.yarn stay text: the yarn plugin compiles them (src/scenes.rs).
-      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: { ...got.yaml.dialogue } };
+      // dialogue/*.yarn and story/*.ir.json stay text: their plugins read them (src/scenes.rs).
+      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: { ...got.yaml.dialogue }, story: { ...got.yaml.story } };
       // lang/<locale>.yaml: string tables, each a map (src/scenes.rs read_lang).
       for (const [name, text] of Object.entries(got.yaml.lang ?? {})) {
         let v;
@@ -958,6 +958,8 @@ export class Game {
     };
     // dialogue/*.yarn as text, only when there are some (src/game.rs env).
     if (Object.keys(this.scenes.dialogue ?? {}).length) env.dialogue = this.scenes.dialogue;
+    // story/*.ir.json the same way, for the avg package.
+    if (Object.keys(this.scenes.story ?? {}).length) env.story = this.scenes.story;
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     if (this.edit) env.edit = this.edit;
@@ -1554,6 +1556,7 @@ export class Game {
     if (typeof this.sceneTexts?.input === 'string') files['input.yaml'] = this.sceneTexts.input;
     else if (Object.keys(this.scenes.input ?? {}).length) files['input.yaml'] = toYaml(this.scenes.input);
     for (const [name, text] of Object.entries(this.scenes.dialogue ?? {})) files[`dialogue/${name}.yarn`] = text;
+    for (const [name, text] of Object.entries(this.scenes.story ?? {})) files[`story/${name}.ir.json`] = text;
     return files;
   }
 

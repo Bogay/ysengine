@@ -1,0 +1,10 @@
+{
+  "name": "tutorial: three lessons and a perfect quiz",
+  "inputs": ["Writing dialogue", "Making choices", "The left door", "Curious!", "Remembering things",
+             "I'm ready for the quiz", "#say", "Before the game ships", "The engine"],
+  "expect": {
+    "ending": "honors",
+    "vars": { "lessons": 3, "score": 3, "mood": "curious" },
+    "lines": ["ada: You got 3 out of 3.", "ada: A perfect score! Go and write something wonderful."]
+  }
+}

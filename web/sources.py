@@ -115,7 +115,7 @@ def yaml_texts(d):
 def game_scenes(game_dir):
     """scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and
     lang/*.yaml and data/*.yaml as text, {"yaml": {kind: {name: text}}}, plus input.yaml's
-    text as "input" when there is one and dialogue/*.yarn as "dialogue": the page parses them with js-yaml
+    text as "input" when there is one and dialogue/*.yarn as "dialogue" (story/*.ir.json as "story"): the page parses them with js-yaml
     (src/scenes.rs reads them natively). A package's data files come in
     under their pack://<pack>/<name> address, and its string tables as
     "pack-lang": [{locale: text}], which the page puts under the game's."""
@@ -142,4 +142,10 @@ def game_scenes(game_dir):
     if os.path.isdir(d):
         out['dialogue'] = {f[:-5]: open(os.path.join(d, f), encoding='utf-8').read()
                            for f in sorted(os.listdir(d)) if f.endswith('.yarn') and os.path.isfile(os.path.join(d, f))}
+    # story/*.ir.json: AVG stories from avgc, as text (src/scenes.rs read_text).
+    d = os.path.join(game_dir, 'story')
+    if os.path.isdir(d):
+        out['story'] = {f[:-len('.ir.json')]: open(os.path.join(d, f), encoding='utf-8').read()
+                        for f in sorted(os.listdir(d))
+                        if f.endswith('.ir.json') and len(f) > len('.ir.json') and os.path.isfile(os.path.join(d, f))}
     return {'yaml': out}

@@ -1,0 +1,5 @@
+{
+  "name": "battle: the engine may not write a value outside `writes`",
+  "inputs": ["直接上路", { "battle_result": "none" }],
+  "expect": { "error_contains": "\"none\" is not a valid value for external `battle_result`" }
+}

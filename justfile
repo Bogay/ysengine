@@ -121,6 +121,10 @@ server-test app="backend/hello":
 libys *args:
     scripts/get-libys.sh {{args}}
 
+# Copy avgc's VM, test stories and the tutorial's IR from avgc at REV (needs Typst 0.15)
+sync-avgc *args:
+    scripts/sync-avgc.sh {{args}}
+
 # ysc against libys on every game and test file, tick by tick
 parity *args:
     scripts/parity.sh {{args}}

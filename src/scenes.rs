@@ -24,6 +24,10 @@
 //! (`"dialogue": {name: text-or-null}` in an edit, only when one changed);
 //! the yarn native plugin compiles them (crates/gay-yarn).
 //!
+//! `story/<name>.ir.json`, AVG stories built and verified by avgc, work the
+//! same way: text in `env.story` (only when there are some), `"story"` in an
+//! edit, read by the avg native plugin (crates/gay-avg).
+//!
 //! While `run` is going, changed files reach the game as `input.scene-edit`
 //! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...},
 //! "tilesets": {...}, "particles": {...}, "vfx": {...}}`, only what changed;
@@ -56,6 +60,15 @@ pub const LANG: &str = "lang";
 /// edits and scenes.json.
 pub const DIALOGUE: &str = "dialogue";
 
+/// The story folder: `story/<name>.ir.json`, AVG stories built by avgc, kept
+/// as text (the avg native plugin reads them, crates/gay-avg). Its key in
+/// env, edits and scenes.json.
+pub const STORY: &str = "story";
+
+/// The folders whose files are kept as text, with the file ending that
+/// names them (`intro.yarn` is `intro`, `tutorial.ir.json` is `tutorial`).
+pub const TEXT_FOLDERS: [(&str, &str); 2] = [(DIALOGUE, ".yarn"), (STORY, ".ir.json")];
+
 /// `{"scenes": {...}, "prefabs": {...}, "animations": {...}, "tilesets": {...},
 /// "particles": {...}, "input": {...}}` as read from a game folder.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,7 +76,7 @@ pub struct Scenes(pub Value);
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}, "input": {}, "lang": {}, "dialogue": {}}))
+        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}, "input": {}, "lang": {}, "dialogue": {}, "story": {}}))
     }
 }
 
@@ -117,7 +130,9 @@ impl Scenes {
             }
         }
         out.insert(LANG.to_string(), lang);
-        out.insert(DIALOGUE.to_string(), read_dialogue(disk, game_dir)?);
+        for (kind, ending) in TEXT_FOLDERS {
+            out.insert(kind.to_string(), read_text(disk, game_dir, kind, ending)?);
+        }
         Ok(Scenes(Value::Object(out)))
     }
 
@@ -161,20 +176,22 @@ impl Scenes {
             edit.insert(INPUT.to_string(), new.input());
             any = true;
         }
-        // The same for dialogue/: only the files that changed (null: gone).
-        let (old, new) = (self.get(DIALOGUE), new.get(DIALOGUE));
-        let mut d: Map<String, Value> = new.iter().filter(|(n, v)| old.get(*n) != Some(*v)).map(|(n, v)| (n.clone(), v.clone())).collect();
-        d.extend(old.keys().filter(|n| !new.contains_key(*n)).map(|n| (n.clone(), Value::Null)));
-        if !d.is_empty() {
-            edit.insert(DIALOGUE.to_string(), Value::Object(d));
-            any = true;
+        // The same for dialogue/ and story/: only the files that changed (null: gone).
+        for (kind, _) in TEXT_FOLDERS {
+            let (old, new) = (self.get(kind), new.get(kind));
+            let mut d: Map<String, Value> = new.iter().filter(|(n, v)| old.get(*n) != Some(*v)).map(|(n, v)| (n.clone(), v.clone())).collect();
+            d.extend(old.keys().filter(|n| !new.contains_key(*n)).map(|n| (n.clone(), Value::Null)));
+            if !d.is_empty() {
+                edit.insert(kind.to_string(), Value::Object(d));
+                any = true;
+            }
         }
         any.then_some(Value::Object(edit))
     }
 
     /// A short hash of the contents, for recording headers. serde_json keeps
     /// maps sorted, so the same files give the same hash on every machine.
-    /// An empty animations/, tilesets/, particles/, vfx/ or dialogue/ and a missing input.yaml are left out,
+    /// An empty animations/, tilesets/, particles/, vfx/, dialogue/ or story/ and a missing input.yaml are left out,
     /// so games without them hash as they did before those files existed (older recordings still
     /// match).
     pub fn hash(&self) -> String {
@@ -182,7 +199,7 @@ impl Scenes {
         if let Some(m) = v.as_object_mut() {
             // Strings never reach the state, so they don't change a replay.
             m.remove(LANG);
-            for kind in ["animations", "tilesets", "particles", "vfx", INPUT, DIALOGUE] {
+            for kind in ["animations", "tilesets", "particles", "vfx", INPUT, DIALOGUE, STORY] {
                 if m.get(kind).and_then(Value::as_object).is_some_and(Map::is_empty) {
                     m.remove(kind);
                 }
@@ -193,7 +210,7 @@ impl Scenes {
     }
 
     pub fn is_empty(&self) -> bool {
-        KINDS.iter().all(|k| self.get(k).is_empty()) && self.get(INPUT).is_empty() && self.get(LANG).is_empty() && self.get(DIALOGUE).is_empty()
+        KINDS.iter().all(|k| self.get(k).is_empty()) && self.get(INPUT).is_empty() && self.get(LANG).is_empty() && TEXT_FOLDERS.iter().all(|(k, _)| self.get(k).is_empty())
     }
 }
 
@@ -233,25 +250,29 @@ fn read_lang(disk: &dyn Disk, game_dir: &Path) -> Result<Value> {
     Ok(Value::Object(m))
 }
 
-/// `dialogue/<name>.yarn`: `{name: text}`. The yarn plugin parses them, so
-/// here they are only text.
-fn read_dialogue(disk: &dyn Disk, game_dir: &Path) -> Result<Value> {
+/// `dialogue/<name>.yarn` or `story/<name>.ir.json`: `{name: text}`. Their
+/// native plugins parse them, so here they are only text.
+fn read_text(disk: &dyn Disk, game_dir: &Path, kind: &str, ending: &str) -> Result<Value> {
     let mut m = Map::new();
-    for (name, p) in yarn_files(disk, &game_dir.join(DIALOGUE)) {
+    for (name, p) in text_files(disk, &game_dir.join(kind), ending) {
         let text = disk.read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
         m.insert(name, Value::String(text));
     }
     Ok(Value::Object(m))
 }
 
-/// The `.yarn` files in `dir`, sorted, with their stems.
-fn yarn_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
+/// The files in `dir` whose names end in `ending` (`.yarn`), sorted, with
+/// their names without it.
+fn text_files(disk: &dyn Disk, dir: &Path, ending: &str) -> Vec<(String, PathBuf)> {
     let Ok(mut files) = disk.list(dir) else { return Vec::new() };
     files.sort();
     files
         .into_iter()
-        .filter(|p| disk.is_file(p) && p.extension().is_some_and(|x| x == "yarn"))
-        .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
+        .filter(|p| disk.is_file(p))
+        .filter_map(|p| {
+            let name = p.file_name()?.to_str()?.strip_suffix(ending)?.to_string();
+            (!name.is_empty()).then_some((name, p))
+        })
         .collect()
 }
 
@@ -276,11 +297,12 @@ pub fn merge_edits(older: &mut Value, newer: Value) {
             }
         }
     }
-    if let Some(Value::Object(n)) = newer.get(DIALOGUE) {
-        match old.get_mut(DIALOGUE).and_then(Value::as_object_mut) {
+    for (kind, _) in TEXT_FOLDERS {
+        let Some(Value::Object(n)) = newer.get(kind) else { continue };
+        match old.get_mut(kind).and_then(Value::as_object_mut) {
             Some(o) => o.extend(n.iter().map(|(k, v)| (k.clone(), v.clone()))),
             None => {
-                old.insert(DIALOGUE.to_string(), Value::Object(n.clone()));
+                old.insert(kind.to_string(), Value::Object(n.clone()));
             }
         }
     }
@@ -301,7 +323,8 @@ pub fn stamp(disk: &dyn Disk, game_dir: &Path) -> Vec<(PathBuf, Option<SystemTim
             out.push((p, meta.and_then(|m| m.modified), meta.map_or(0, |m| m.len)));
         }
     }
-    for p in input_files(disk, game_dir).into_iter().chain(yarn_files(disk, &game_dir.join(DIALOGUE)).into_iter().map(|(_, p)| p)) {
+    let text = TEXT_FOLDERS.iter().flat_map(|(kind, ending)| text_files(disk, &game_dir.join(kind), ending)).map(|(_, p)| p);
+    for p in input_files(disk, game_dir).into_iter().chain(text) {
         let meta = disk.meta(&p);
         out.push((p, meta.and_then(|m| m.modified), meta.map_or(0, |m| m.len)));
     }
@@ -366,6 +389,30 @@ mod tests {
         merge_edits(&mut e, json!({"dialogue": {"a": "1"}}));
         merge_edits(&mut e, json!({"dialogue": {"b": "2"}}));
         assert_eq!(e["dialogue"], json!({"a": "1", "b": "2"}));
+    }
+
+    #[test]
+    fn stories_are_text_and_reload() {
+        let g = tmp("story");
+        fs::create_dir_all(g.join("story")).unwrap();
+        fs::write(g.join("story/tutorial.ir.json"), "{}").unwrap();
+        fs::write(g.join("story/notes.json"), "not a story").unwrap();
+        fs::write(g.join("story/.ir.json"), "no name").unwrap();
+        let a = Scenes::read(&crate::platform::Native, &g).unwrap();
+        assert_eq!(a.0["story"], json!({"tutorial": "{}"}));
+        assert!(!a.is_empty());
+        let stamp_a = stamp(&crate::platform::Native, &g);
+        assert!(stamp_a.iter().any(|(p, ..)| p.ends_with("story/tutorial.ir.json")));
+        fs::write(g.join("story/tutorial.ir.json"), "{\"x\": 1}").unwrap();
+        let b = Scenes::read(&crate::platform::Native, &g).unwrap();
+        assert_eq!(a.diff(&b).unwrap(), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}, "story": {"tutorial": "{\"x\": 1}"}}));
+        assert_ne!(a.hash(), b.hash());
+        fs::remove_file(g.join("story/tutorial.ir.json")).unwrap();
+        let c = Scenes::read(&crate::platform::Native, &g).unwrap();
+        assert_eq!(b.diff(&c).unwrap()["story"], json!({"tutorial": null}));
+        let mut e = json!({"dialogue": {"a": "1"}});
+        merge_edits(&mut e, json!({"story": {"s": "2"}}));
+        assert_eq!(e, json!({"dialogue": {"a": "1"}, "story": {"s": "2"}}));
     }
 
     #[test]

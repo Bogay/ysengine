@@ -1,0 +1,6 @@
+{
+  "name": "zh-sample: train with the sword",
+  "inputs": ["留在後山練劍"],
+  "expect": { "ending": "第一夜", "vars": { "skill": 1, "path": "sword" },
+              "lines": ["師兄: ……你的劍法，竟然已經到了第 1 重？師父知道了，怕是要高興壞了。"] }
+}

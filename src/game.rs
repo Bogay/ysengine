@@ -931,6 +931,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if !dialogue.is_empty() {
             env["dialogue"] = Value::Object(dialogue.clone());
         }
+        // story/*.ir.json as text, for the avg package (docs/packages/avg.md).
+        let story = self.scenes.get(scenes::STORY);
+        if !story.is_empty() {
+            env["story"] = Value::Object(story.clone());
+        }
         if !self.net.is_null() {
             env["net"] = self.net.clone();
         }

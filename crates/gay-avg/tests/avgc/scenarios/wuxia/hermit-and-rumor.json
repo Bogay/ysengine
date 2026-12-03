@@ -1,0 +1,15 @@
+{
+  "name": "wuxia: eight months of 內功; the first trip out in month 9 brings the forced rumor",
+  "inputs": [
+    "修習內功", "修習內功", "修習內功", "修習內功", "修習內功", "修習內功", "修習內功", "修習內功",
+    "下山闖蕩",
+    "下山闖蕩", { "go": "bamboo.beggar" },
+    "下山闖蕩", { "go": "road.bandits" }, { "battle_result": "lose" }, { "hp_after": 2 },
+    "靜養"
+  ],
+  "expect": {
+    "ending": "平凡弟子",
+    "vars": { "inner": 10, "knows_palm": true, "fame": 0, "hp": 10, "fired_rumor_village": true },
+    "lines": ["(山腳的村子傳來消息：山上有個黑風寨，寨裡的人昨夜下山搶了糧。村民們看你的眼神，帶著一點期待。)", "(你帶著一身傷逃回了山門。)"]
+  }
+}
