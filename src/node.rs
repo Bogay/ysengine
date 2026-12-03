@@ -3,7 +3,7 @@
 //! The renderer (src/draw.rs, src/mesh.rs) reads commands through [`Node`]
 //! instead of `serde_json::Value`, so a view can be drawn straight from the
 //! values the YS runtime made (ysc's `Value`, src/view.rs) without turning it
-//! into JSON first. JSON views (libys, hosted games, the browser) implement it
+//! into JSON first. JSON views (hosted games, the browser) implement it
 //! too. Every implementation answers as the JSON of the same value would: a
 //! node is null exactly where its JSON is `null`, and so on.
 

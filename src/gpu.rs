@@ -144,8 +144,6 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
     let Some(map) = shaders.as_object() else { return (ok, problems) };
     for (name, info) in map {
         if let Some(e) = info.get("error").and_then(|v| v.as_str()) {
-            // libys appends a Glojure stack trace that only shows converter internals.
-            let e = e.split("\n\nGLJ Stack").next().unwrap_or(e);
             problems.push(format!("shader {name}: {}", e.trim_end()));
             continue;
         }
@@ -2178,7 +2176,6 @@ mod tests {
         ] {
             let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
             assert!(p.contains(msg), "{p}");
-            assert!(!p.contains("GLJ Stack"), "{p}");
         }
         let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
         assert_eq!(hp.params, ["glow-amt"]);

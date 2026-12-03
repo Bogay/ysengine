@@ -147,8 +147,9 @@ pub fn section(game: &mut Game) -> Value {
     let g = game.mem.growth();
     let samples: Vec<Value> = game.mem.samples.iter().map(Sample::to_json).collect();
     let mem = ysc_host::ysc::mem::limit();
-    let (counts, largest) = match &census {
-        Some(c) => {
+    let (counts, largest) = {
+        let c = &census;
+        {
             let k = &c.counts;
             let counts = json!({
                 "total": k.total(), "maps": k.maps, "vectors": k.vectors, "lists": k.lists, "sets": k.sets,
@@ -169,7 +170,6 @@ pub fn section(game: &mut Game) -> Value {
                 .collect();
             (counts, largest)
         }
-        None => (Value::Null, Vec::new()),
     };
     let warning = g.growing.then(|| {
         format!(
@@ -178,7 +178,7 @@ pub fn section(game: &mut Game) -> Value {
         )
     });
     json!({
-        "runtime": if census.is_some() { "ysc" } else { "libys" },
+        "runtime": "ysc",
         "tick": s.tick,
         "state-bytes": s.state_bytes,
         "state-values": counts,
@@ -252,9 +252,6 @@ pub fn overlay(w: &Watch) -> Vec<String> {
 pub fn text(m: &Value) -> String {
     let n = |k: &str| m[k].as_u64().unwrap_or(0) as usize;
     let mut out = String::new();
-    if m["runtime"] == "libys" {
-        return "memory: needs the ysc runtime\n".into();
-    }
     let values = m["state-values"]["total"].as_u64().unwrap_or(0);
     out.push_str(&format!("memory: state {} ({values} values)", size(n("state-bytes"))));
     out.push_str(&format!(", heap {} (peak {}", size(n("heap-bytes")), size(n("heap-peak-bytes"))));

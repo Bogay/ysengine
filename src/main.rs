@@ -17,7 +17,6 @@
 //!   gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/lint.rs)
 //!   gay-engine lsp [--stdio]   (a language server for editors; src/lsp.rs)
 //!   gay-engine licenses [--self | --web] [--yaml]   (src/licenses.rs)
-//!   gay-engine prelude-clj FILE   (the compiled prelude for the browser; src/codecache.rs)
 //!   gay-engine host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
 
 mod atlas;
@@ -37,7 +36,7 @@ mod load_media;
 mod load_archive;
 mod lsp;
 mod clipboard;
-mod codecache;
+mod cache;
 mod config_keys;
 mod crash;
 mod devtools;
@@ -423,9 +422,7 @@ fn wanted_rollback(game: &Game, say: bool) -> Option<u64> {
     if !game.config.rollback {
         return None;
     }
-    let why = if !game.is_ysc() {
-        "rollback needs the ysc runtime"
-    } else if game.config.tick_rate == 0 {
+    let why = if game.config.tick_rate == 0 {
         "a turn-based game has nothing to predict"
     } else {
         return Some(game.config.rollback_window.unwrap_or(net::ROLLBACK_WINDOW));
@@ -863,7 +860,6 @@ impl App {
             && !self.game.has_scene_edit()
             && !self.close_asked
             && self.game.assets_written.is_empty()
-            && self.game.is_ysc()
     }
 
     fn tick_local(&mut self, dt: f64) {
@@ -1281,18 +1277,15 @@ impl App {
                 self.quiet = false;
                 self.game.catching_up = false;
             }
-            // Every HASH_EVERY ticks (every tick on ysc), compare state hashes
-            // with the others (unless that tick took the game back to the lobby). While the
+            // Every tick, compare state hashes with the others (unless that tick took the game back to the lobby). While the
             // log replays, only the ticks the others still remember.
             let Some(np) = self.net.as_mut() else { return };
             let t = np.sync.next();
             let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
-            let every = if self.game.runtime() == ys::Runtime::Ysc { 1 } else { net::HASH_EVERY };
-            if net::DesyncCheck::due_every(t, every) && np.desync.is_none() && recent
+            if net::DesyncCheck::due_every(t, 1) && np.desync.is_none() && recent
                 && let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
-                // On ysc every tick is hashed, sent HASH_BATCH at a time.
-                let batch = if every == 1 { net::HASH_BATCH } else { 1 };
-                for msg in np.hashes.push(t, h, every, batch) {
+                // Every tick is hashed, sent HASH_BATCH at a time.
+                for msg in np.hashes.push(t, h, 1, net::HASH_BATCH) {
                     if np.reconnect.is_none() {
                         np.client.send(msg);
                     }
@@ -1864,7 +1857,7 @@ pub(crate) struct Recording {
     /// Hash of the scene and prefab files the recording started with (see
     /// src/scenes.rs). Older recordings don't have one.
     pub scenes: Option<String>,
-    /// Runtime version that recorded this file (`"ysc 0.1.0"`, `"libys"`, etc.).
+    /// Runtime version that recorded this file (`"ysc 0.1.0"`; `"libys"` from 0.2 and before).
     pub runtime: Option<String>,
     /// The player's languages when it was recorded. Older recordings don't
     /// have them.
@@ -1960,7 +1953,7 @@ struct Args {
 }
 
 /// `gay-engine --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -2098,23 +2091,31 @@ fn time_seed() -> u64 {
         % 2147483648
 }
 
-/// `--runtime ysc|libys` anywhere on the command line picks the YS runtime
-/// (src/ys.rs). It goes into `GAY_ENGINE_RUNTIME`, so hosted games, which
-/// run as child processes, use the same one. The flag is taken out of the
-/// arguments the commands see, so every command takes it.
+/// `--runtime ysc` anywhere on the command line, or `GAY_ENGINE_RUNTIME=ysc`,
+/// is accepted and changes nothing: ysc is the only YS runtime (src/ys.rs).
+/// `libys`, removed in 0.3.0, is an error that says so. The flag is taken
+/// out of the arguments the commands see, so every command takes it.
 fn take_runtime_flag() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    let Some(i) = args.iter().position(|a| a == "--runtime" || a.starts_with("--runtime=")) else {
-        return Ok(());
+    let value = match args.iter().position(|a| a == "--runtime" || a.starts_with("--runtime=")) {
+        Some(i) => match args[i].strip_prefix("--runtime=") {
+            Some(v) => v.to_string(),
+            None => args.get(i + 1).cloned().context("--runtime needs a value: ysc")?,
+        },
+        None => match std::env::var("GAY_ENGINE_RUNTIME") {
+            Ok(v) if !v.is_empty() => v,
+            _ => return Ok(()),
+        },
     };
-    let value = match args[i].strip_prefix("--runtime=") {
-        Some(v) => v.to_string(),
-        None => args.get(i + 1).cloned().context("--runtime needs a value: ysc or libys")?,
-    };
-    anyhow::ensure!(ys::Runtime::parse(&value).is_some(), "--runtime: unknown runtime {value:?} (ysc or libys)");
-    // Safety: nothing else runs yet (main has not started any thread).
-    unsafe { std::env::set_var("GAY_ENGINE_RUNTIME", &value) };
-    Ok(())
+    check_runtime_name(&value)
+}
+
+fn check_runtime_name(value: &str) -> Result<()> {
+    match value {
+        "ysc" => Ok(()),
+        "libys" => bail!("--runtime libys: {}", ys::LIBYS_REMOVED),
+        _ => bail!("--runtime: unknown runtime {value:?} (the only one is ysc)"),
+    }
 }
 
 /// The command line without `--runtime X` (see `take_runtime_flag`).
@@ -2136,13 +2137,6 @@ fn main() -> Result<()> {
     // Game code stops past this (a game's config can change it); the tests
     // run many games in one process, so they leave it off.
     game::set_memory_limit(None);
-    // A bundle made for libys says so in its `runtime` file.
-    if std::env::var_os("GAY_ENGINE_RUNTIME").is_none()
-        && bundle::bundled_runtime() == Some(ys::Runtime::Libys)
-    {
-        unsafe { std::env::set_var("GAY_ENGINE_RUNTIME", "libys") };
-        ys::quiet_libys_deprecated();
-    }
     if matches!(cli_args().nth(1).as_deref(), Some("--help" | "-h" | "help")) {
         println!("{USAGE}");
         return Ok(());
@@ -2182,9 +2176,6 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("licenses") {
         return licenses::run(cli_args().skip(2));
-    }
-    if cli_args().nth(1).as_deref() == Some("prelude-clj") {
-        return codecache::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("bench") {
         return bench::run(cli_args().skip(2));
@@ -2467,8 +2458,8 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
             game.files.user = Some(d.join("user"));
         }
     }
-    if args.profile && !game.profile(true) {
-        bail!("--profile needs the ysc runtime (not --runtime libys)");
+    if args.profile {
+        game.profile(true);
     }
     if args.prof.trace.is_some() {
         game.profile_trace(true);
@@ -2518,7 +2509,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     let seed = game.seed;
     crash::set_title(&game.config.title);
-    println!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_name());
+    println!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_version());
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
@@ -2642,8 +2633,8 @@ impl Headless {
         if let Some(r) = &recording {
             r.check_scenes(&game);
         }
-        if args.profile && !game.profile(true) {
-            bail!("--profile needs the ysc runtime (not --runtime libys)");
+        if args.profile {
+            game.profile(true);
         }
         if args.prof.trace.is_some() {
             game.profile_trace(true);
@@ -2811,7 +2802,7 @@ fn finish_profile(
     eprint!("{}", memprof::text(&memory));
     if opts.any() {
         let mut report = profiler::report(profiler::ReportBase {
-            runtime: game.runtime_name(),
+            runtime: game.runtime_version(),
             profile: &p,
             gpu,
         });

@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Breaking: libys is gone from the engine** ([#157](https://github.com/Bogay/ysengine/issues/157)).
+  Deprecated in 0.2.0, as promised: games run on ysc, the engine's own YS runtime, and nothing
+  else. `--runtime libys` and `GAY_ENGINE_RUNTIME=libys` stop with an error that says so (`--runtime
+  ysc` is still accepted and changes nothing); `bundle --libys FILE` and `bundle --web --wasm FILE`
+  are refused, and bundles no longer write a `runtime` file. `gay-engine prelude-clj` and the
+  compiled-Clojure cache it fed (`src/codecache.rs`) are removed, and so is the libys perf
+  baseline (`perf/baseline.json`; `bench` compares with `perf/baseline-ysc.json`). `--profile`, the
+  debugger and rollback no longer have a "needs ysc" case. What to change: drop `--runtime libys`
+  and `--libys`/`--wasm` from scripts; a game that used host interop (`System/...`, `.method`) on
+  libys has to do without it, as on ysc in 0.2. The relay still turns away 0.1 and 0.2 clients
+  that play on libys, and a recording made on libys replays with the usual runtime warning.
+
 - **`bundle.ignore`, `env.platform`, `--help` and the git revision.** A `bundle.ignore` file in the
   game folder (`.gitignore` syntax, nothing ignored by default) leaves files out of `bundle` and
   `bundle --web` (sources, data and scenes included), and the bundle summary says how many files each line removed; the sample games
