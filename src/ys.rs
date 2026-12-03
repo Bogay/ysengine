@@ -13,10 +13,10 @@
 
 use anyhow::Result;
 #[cfg(not(target_arch = "wasm32"))]
-use anyhow::{Context, anyhow, bail};
+use anyhow::{anyhow, bail, Context};
 use serde_json::Value;
 #[cfg(not(target_arch = "wasm32"))]
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -56,10 +56,7 @@ pub fn runtime() -> Runtime {
     if let Some(r) = TEST_RUNTIME.with(|c| c.get()) {
         return r;
     }
-    std::env::var("GAY_ENGINE_RUNTIME")
-        .ok()
-        .and_then(|v| Runtime::parse(&v))
-        .unwrap_or(Runtime::Ysc)
+    std::env::var("GAY_ENGINE_RUNTIME").ok().and_then(|v| Runtime::parse(&v)).unwrap_or(Runtime::Ysc)
 }
 
 #[cfg(test)]
@@ -112,19 +109,11 @@ impl Ys {
             Runtime::Libys => {
                 warn_libys_deprecated();
                 let l = Libys::open()?;
-                Ys {
-                    path: l.path.clone(),
-                    backend: Backend::Libys(l),
-                }
+                Ys { path: l.path.clone(), backend: Backend::Libys(l) }
             }
             #[cfg(target_arch = "wasm32")]
-            Runtime::Libys => {
-                anyhow::bail!("libys runs in a worker in the browser, not in the module")
-            }
-            Runtime::Ysc => Ys {
-                path: PathBuf::from("ysc"),
-                backend: Backend::Ysc(crate::ysc_backend::Ysc::new()),
-            },
+            Runtime::Libys => anyhow::bail!("libys runs in a worker in the browser, not in the module"),
+            Runtime::Ysc => Ys { path: PathBuf::from("ysc"), backend: Backend::Ysc(crate::ysc_backend::Ysc::new()) },
         })
     }
 
@@ -194,10 +183,7 @@ impl Ys {
             #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(l) => {
                 let text = Value::Array(args.to_vec()).to_string();
-                l.eval(&crate::game::tick_source(
-                    &text,
-                    &format!("(apply {name} engine-input)"),
-                ))
+                l.eval(&crate::game::tick_source(&text, &format!("(apply {name} engine-input)")))
             }
             Backend::Ysc(y) => y.call(name, args),
         }
@@ -214,7 +200,8 @@ impl Ys {
 }
 
 /// What the engine says (once per process) when a game runs on libys.
-pub const LIBYS_DEPRECATED: &str = "warning: libys (--runtime libys) is deprecated and will be removed in gay-engine 0.3.0; \
+pub const LIBYS_DEPRECATED: &str =
+    "warning: libys (--runtime libys) is deprecated and will be removed in gay-engine 0.3.0; \
      games run on ysc, the default. See README.md, \"libys (deprecated)\".";
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -310,14 +297,7 @@ impl Libys {
             if create(std::ptr::null_mut(), &mut isolate, &mut thread) != 0 {
                 bail!("libys: failed to create isolate");
             }
-            let ys = Libys {
-                _lib: lib,
-                thread,
-                load,
-                path,
-                calls: std::cell::Cell::new(0),
-                version: Default::default(),
-            };
+            let ys = Libys { _lib: lib, thread, load, path, calls: std::cell::Cell::new(0), version: Default::default() };
             ys.eval_raw(NO_CHUNKS).map_err(|e| anyhow!("libys: {e}"))?;
             Ok(ys)
         }
@@ -327,12 +307,10 @@ impl Libys {
     /// compiled code, src/codecache.rs).
     pub fn version(&self) -> String {
         self.version
-            .get_or_init(
-                || match self.eval_raw("!ys-0\n=>: !clj |\n  ys.v0.global/VERSION\n") {
-                    Ok(Value::String(v)) => v,
-                    _ => format!("unknown {}", self.path.display()),
-                },
-            )
+            .get_or_init(|| match self.eval_raw("!ys-0\n=>: !clj |\n  ys.v0.global/VERSION\n") {
+                Ok(Value::String(v)) => v,
+                _ => format!("unknown {}", self.path.display()),
+            })
             .clone()
     }
 
@@ -341,8 +319,7 @@ impl Libys {
         let calls = self.calls.get() + 1;
         self.calls.set(calls % FORGET_STREAM_EVERY);
         if calls == FORGET_STREAM_EVERY
-            && let Err(e) = self.eval_raw(FORGET_STREAM)
-        {
+            && let Err(e) = self.eval_raw(FORGET_STREAM) {
             eprintln!("libys: could not empty the YS stream: {e}");
         }
         self.eval_raw(source)
@@ -359,13 +336,10 @@ impl Libys {
             free(ptr as *mut c_void);
             s
         };
-        let mut resp: Value = crate::load::trusted_json(&text)
-            .map_err(|e| YsError(format!("bad JSON from libys: {e}")))?;
+        let mut resp: Value =
+            crate::load::trusted_json(&text).map_err(|e| YsError(format!("bad JSON from libys: {e}")))?;
         if let Some(err) = resp.get("error") {
-            let cause = err
-                .get("cause")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown error");
+            let cause = err.get("cause").and_then(Value::as_str).unwrap_or("unknown error");
             return Err(YsError(cause.trim().to_string()));
         }
         Ok(resp.get_mut("data").map(Value::take).unwrap_or(Value::Null))
@@ -384,8 +358,7 @@ pub fn find_libys() -> Option<PathBuf> {
     }
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe()
-        && let Some(d) = exe.parent()
-    {
+        && let Some(d) = exe.parent() {
         dirs.push(d.to_path_buf());
         dirs.push(d.join("lib"));
         // target/debug/gay-engine -> project root lib/
@@ -400,16 +373,14 @@ pub fn find_libys() -> Option<PathBuf> {
     }
     dirs.push(PathBuf::from("/usr/local/lib"));
     for dir in dirs {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         let mut found: Vec<PathBuf> = entries
             .flatten()
             .map(|e| e.path())
             .filter(|p| {
-                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                    n.starts_with("libys.so") || n == "libys.dylib" || n == "ys.dll"
-                })
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("libys.so") || n == "libys.dylib" || n == "ys.dll")
             })
             .collect();
         found.sort();
@@ -434,20 +405,11 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         };
-        let held = || {
-            ys.eval_raw("!ys-0\n=>: count(deref(ys::v0::global/stream-values))\n")
-                .unwrap()
-                .as_u64()
-                .unwrap()
-        };
+        let held = || ys.eval_raw("!ys-0\n=>: count(deref(ys::v0::global/stream-values))\n").unwrap().as_u64().unwrap();
         for _ in 0..100 {
             ys.eval("!ys-0\n=>: vec(range(100))\n").unwrap();
         }
-        assert!(
-            held() <= FORGET_STREAM_EVERY as u64 + 1,
-            "the stream holds {} values",
-            held()
-        );
+        assert!(held() <= FORGET_STREAM_EVERY as u64 + 1, "the stream holds {} values", held());
     }
 
     /// A sorted set stays sorted as it grows: conj and disj on ysc as on

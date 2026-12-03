@@ -24,11 +24,7 @@ fn op() -> impl Strategy<Value = Op> {
 
 fn key(k: i64) -> Value {
     // Ints and strings, which hash and compare differently.
-    if k % 3 == 0 {
-        Value::Str(format!("k{k}").into())
-    } else {
-        Value::Int(k)
-    }
+    if k % 3 == 0 { Value::Str(format!("k{k}").into()) } else { Value::Int(k) }
 }
 
 proptest! {

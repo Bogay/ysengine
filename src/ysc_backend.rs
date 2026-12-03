@@ -21,9 +21,7 @@ pub struct Ysc {
 
 impl Ysc {
     pub fn new() -> Ysc {
-        Ysc {
-            rt: RefCell::new(on_big_stack(ysc_host::Instance::new)),
-        }
+        Ysc { rt: RefCell::new(on_big_stack(ysc_host::Instance::new)) }
     }
 
     /// `ysc <crate version>`: part of compiled-code keys and the online
@@ -149,16 +147,9 @@ mod tests {
     #[test]
     fn evaluates_ys_to_json() {
         let ys = Ysc::new();
-        assert_eq!(
-            ys.eval("!ys-0\ndefn add(a b): a + b\n=>: add(40 2)\n")
-                .unwrap(),
-            serde_json::json!(42)
-        );
+        assert_eq!(ys.eval("!ys-0\ndefn add(a b): a + b\n=>: add(40 2)\n").unwrap(), serde_json::json!(42));
         // Definitions stay for later calls, as with libys.
-        assert_eq!(
-            ys.eval("!ys-0\n=>: add(1 2)\n").unwrap(),
-            serde_json::json!(3)
-        );
+        assert_eq!(ys.eval("!ys-0\n=>: add(1 2)\n").unwrap(), serde_json::json!(3));
     }
 
     #[test]
@@ -172,14 +163,8 @@ mod tests {
     #[test]
     fn deep_recursion_throws_instead_of_crashing() {
         let ys = Ysc::new();
-        let e = ys
-            .eval("!ys-0\ndefn down(n): if(zero?(n) 0 inc(down(dec(n))))\n=>: down(100000)\n")
-            .unwrap_err()
-            .0;
+        let e = ys.eval("!ys-0\ndefn down(n): if(zero?(n) 0 inc(down(dec(n))))\n=>: down(100000)\n").unwrap_err().0;
         assert!(e.contains("stack overflow"), "{e}");
-        assert_eq!(
-            ys.eval("!ys-0\n=>: down(500)\n").unwrap(),
-            serde_json::json!(500)
-        );
+        assert_eq!(ys.eval("!ys-0\n=>: down(500)\n").unwrap(), serde_json::json!(500));
     }
 }

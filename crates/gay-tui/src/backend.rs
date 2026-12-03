@@ -110,12 +110,7 @@ impl Backend for GayBackend {
 
     fn clear_region(&mut self, clear_type: ClearType) -> Result<(), TuiError> {
         let cols = self.cols as usize;
-        let here = self
-            .index(
-                self.cursor.x.min(self.cols.saturating_sub(1)),
-                self.cursor.y.min(self.rows.saturating_sub(1)),
-            )
-            .unwrap_or(0);
+        let here = self.index(self.cursor.x.min(self.cols.saturating_sub(1)), self.cursor.y.min(self.rows.saturating_sub(1))).unwrap_or(0);
         let line = here - here % cols.max(1);
         match clear_type {
             ClearType::All => self.blank(0, self.cells.len()),
@@ -132,14 +127,8 @@ impl Backend for GayBackend {
     }
 
     fn window_size(&mut self) -> Result<WindowSize, TuiError> {
-        let px = Size::new(
-            self.cols.saturating_mul(self.cell.0),
-            self.rows.saturating_mul(self.cell.1),
-        );
-        Ok(WindowSize {
-            columns_rows: Size::new(self.cols, self.rows),
-            pixels: px,
-        })
+        let px = Size::new(self.cols.saturating_mul(self.cell.0), self.rows.saturating_mul(self.cell.1));
+        Ok(WindowSize { columns_rows: Size::new(self.cols, self.rows), pixels: px })
     }
 
     fn flush(&mut self) -> Result<(), TuiError> {
@@ -156,9 +145,7 @@ mod tests {
 
     #[test]
     fn a_frame_lands_in_the_grid() {
-        let opts = TerminalOptions {
-            viewport: Viewport::Fixed(Rect::new(0, 0, 6, 2)),
-        };
+        let opts = TerminalOptions { viewport: Viewport::Fixed(Rect::new(0, 0, 6, 2)) };
         let mut t = Terminal::with_options(GayBackend::new(6, 2, (8, 16)), opts).unwrap();
         t.draw(|f| {
             f.render_widget(Line::from("hi"), Rect::new(1, 1, 5, 1));

@@ -79,16 +79,10 @@ pub fn split_sql(text: &str) -> Vec<String> {
 /// A CREATE TRIGGER whose body hasn't reached its END yet: its BEGIN and
 /// each CASE inside it take an END. `stmt` has no quoted parts.
 fn in_trigger(stmt: &str) -> bool {
-    let words: Vec<String> = stmt
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .filter(|w| !w.is_empty())
-        .map(str::to_ascii_uppercase)
-        .collect();
+    let words: Vec<String> = stmt.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).map(str::to_ascii_uppercase).collect();
     let trigger = match words.as_slice() {
         [a, b, ..] if a == "CREATE" && b == "TRIGGER" => true,
-        [a, b, c, ..] if a == "CREATE" && (b == "TEMP" || b == "TEMPORARY") && c == "TRIGGER" => {
-            true
-        }
+        [a, b, c, ..] if a == "CREATE" && (b == "TEMP" || b == "TEMPORARY") && c == "TRIGGER" => true,
         _ => false,
     };
     if !trigger {
@@ -102,7 +96,7 @@ fn in_trigger(stmt: &str) -> bool {
 /// them: an error (and for a batch, the index of the statement) when a
 /// query holds more than one. None when they are fine.
 pub fn more_than_one(effect: &serde_json::Value) -> Option<serde_json::Value> {
-    use serde_json::{Value, json};
+    use serde_json::{json, Value};
     let query = |s: &Value| -> Option<String> {
         match s {
             Value::String(q) => Some(q.clone()),
@@ -140,24 +134,15 @@ mod tests {
         assert!(split_sql("-- nothing\n;;").is_empty());
         // An END in a CASE, a string or a name doesn't end the trigger.
         let t = "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE a SET x = CASE WHEN 1 THEN 'end' ELSE \"end\" END; DELETE FROM a; END";
-        assert_eq!(
-            split_sql(&format!("{t};SELECT 2;")),
-            vec![t.to_string(), "SELECT 2".to_string()]
-        );
+        assert_eq!(split_sql(&format!("{t};SELECT 2;")), vec![t.to_string(), "SELECT 2".to_string()]);
     }
 
     #[test]
     fn one_statement_each() {
         use serde_json::json;
         assert!(more_than_one(&json!({"sql": {"query": "SELECT ';'; -- x"}})).is_none());
-        assert_eq!(
-            more_than_one(&json!({"sql": "SELECT 1; DROP TABLE t"})).unwrap()["ok"],
-            json!(false)
-        );
-        let b = more_than_one(
-            &json!({"sql-batch": [{"query": "SELECT 1"}, {"query": "SELECT 1; SELECT 2"}]}),
-        )
-        .unwrap();
+        assert_eq!(more_than_one(&json!({"sql": "SELECT 1; DROP TABLE t"})).unwrap()["ok"], json!(false));
+        let b = more_than_one(&json!({"sql-batch": [{"query": "SELECT 1"}, {"query": "SELECT 1; SELECT 2"}]})).unwrap();
         assert_eq!(b["at"], json!(1));
         assert!(more_than_one(&json!({"kv": {"get": "a;b"}})).is_none());
     }

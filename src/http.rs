@@ -27,8 +27,8 @@
 //! different answer at a different tick. Hosted games (src/host.rs) don't send
 //! them either.
 
-use serde_json::{Map, Value, json};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use serde_json::{json, Map, Value};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
 
 /// At most this many requests out at once; more fail at once.
@@ -98,24 +98,15 @@ pub fn failed(msg: impl std::fmt::Display) -> Value {
 /// Does the allow-list let `url` through? Entries are `host` (any port),
 /// `host:port`, or `*.domain` (any subdomain of it, not the domain itself).
 pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let host = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_ascii_lowercase();
+    let Some(host) = url.host_str() else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
     let port = url.port_or_known_default();
     allow.iter().any(|entry| {
         let entry = entry.trim().to_ascii_lowercase();
         let (name, want_port) = split_port(&entry);
         let port_ok = want_port.is_none() || want_port == port;
         let name_ok = match name.strip_prefix("*.") {
-            Some(domain) => {
-                !domain.is_empty()
-                    && host.len() > domain.len() + 1
-                    && host.ends_with(&format!(".{domain}"))
-            }
+            Some(domain) => !domain.is_empty() && host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}")),
             None => name.trim_start_matches('[').trim_end_matches(']') == host,
         };
         port_ok && name_ok
@@ -143,19 +134,11 @@ fn split_port(entry: &str) -> (&str, Option<u16>) {
 /// the answer it gets at once.
 pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
     let id = request_id(e);
-    let method = e
-        .get("http")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let method = e.get("http").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
     let post = match method.as_str() {
         "get" => false,
         "post" => true,
-        other => {
-            return Err(failed(format!(
-                "unknown method {other:?} (use get or post)"
-            )));
-        }
+        other => return Err(failed(format!("unknown method {other:?} (use get or post)"))),
     };
     let Some(raw) = e.get("url").and_then(Value::as_str) else {
         return Err(failed("a request needs a \"url\""));
@@ -168,16 +151,11 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         return Err(failed("no user or password in the url (use a header)"));
     }
     if allow.is_empty() {
-        return Err(failed(
-            "requests are off: list the hosts the game may use in config(), http: [\"api.example.com\"]",
-        ));
+        return Err(failed("requests are off: list the hosts the game may use in config(), http: [\"api.example.com\"]"));
     }
     if !host_allowed(allow, &url) {
         let host = url.host_str().unwrap_or("");
-        let at = url
-            .port()
-            .map(|p| format!("{host}:{p}"))
-            .unwrap_or_else(|| host.to_string());
+        let at = url.port().map(|p| format!("{host}:{p}")).unwrap_or_else(|| host.to_string());
         return Err(failed(format!("{at} is not in config() http")));
     }
     let body = match (post, e.get("body")) {
@@ -185,11 +163,7 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         (true, b) => {
             let text = b.unwrap_or(&Value::Null).to_string();
             if text.len() > MAX_REQUEST {
-                return Err(failed(format!(
-                    "the body is {} KB, more than {} KB",
-                    text.len() >> 10,
-                    MAX_REQUEST >> 10
-                )));
+                return Err(failed(format!("the body is {} KB, more than {} KB", text.len() >> 10, MAX_REQUEST >> 10)));
             }
             Some(text)
         }
@@ -204,21 +178,11 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
                     return Err(failed(format!("header {k:?} wants a string")));
                 };
                 let lower = k.to_ascii_lowercase();
-                let token = !k.is_empty()
-                    && k.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+                let token = !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
                 if !token || v.contains(['\r', '\n']) {
                     return Err(failed(format!("bad header {k:?}")));
                 }
-                if matches!(
-                    lower.as_str(),
-                    "host"
-                        | "content-length"
-                        | "content-type"
-                        | "cookie"
-                        | "connection"
-                        | "transfer-encoding"
-                ) {
+                if matches!(lower.as_str(), "host" | "content-length" | "content-type" | "cookie" | "connection" | "transfer-encoding") {
                     return Err(failed(format!("the engine sets header {k:?} itself")));
                 }
                 headers.push((k.clone(), v.to_string()));
@@ -230,29 +194,16 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         None | Some(Value::Null) => DEFAULT_TIMEOUT,
         Some(t) => match t.as_f64() {
             Some(s) if s > 0.0 && s <= MAX_TIMEOUT => s,
-            _ => {
-                return Err(failed(format!(
-                    "timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"
-                )));
-            }
+            _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"))),
         },
     };
-    Ok(Request {
-        id,
-        post,
-        url: url.to_string(),
-        body,
-        headers,
-        timeout: Duration::from_secs_f64(secs),
-    })
+    Ok(Request { id, post, url: url.to_string(), body, headers, timeout: Duration::from_secs_f64(secs) })
 }
 
 /// The answer for a response: its status, and the body as JSON (or text).
 pub fn answer(status: u16, text: &str) -> Value {
     // HttpAnswer never fails: a body that isn't JSON is kept as text.
-    crate::load::load::<crate::load::HttpAnswer>((status, text))
-        .map(|a| a.0)
-        .unwrap_or(Value::Null)
+    crate::load::load::<crate::load::HttpAnswer>((status, text)).map(|a| a.0).unwrap_or(Value::Null)
 }
 
 /// How requests go out: [`Threads`] natively; `fetch` in the browser
@@ -291,10 +242,7 @@ pub fn send(req: &Request) -> Value {
         .build()
         .into();
     let result = if req.post {
-        let mut r = agent
-            .post(&req.url)
-            .header("accept", "application/json")
-            .header("content-type", "application/json");
+        let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", "application/json");
         for (k, v) in &req.headers {
             r = r.header(k, v);
         }
@@ -309,12 +257,7 @@ pub fn send(req: &Request) -> Value {
     match result {
         Ok(mut resp) => {
             let status = resp.status().as_u16();
-            match resp
-                .body_mut()
-                .with_config()
-                .limit(MAX_RESPONSE)
-                .read_to_string()
-            {
+            match resp.body_mut().with_config().limit(MAX_RESPONSE).read_to_string() {
                 Ok(text) => answer(status, &text),
                 Err(err) => failed(format!("reading the response: {err}")),
             }
@@ -346,17 +289,7 @@ pub struct Http {
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http {
-            live: false,
-            queued: Vec::new(),
-            now: Map::new(),
-            ready: Map::new(),
-            out: 0,
-            generation: 0,
-            tx,
-            rx,
-            transport: default_transport(),
-        }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), out: 0, generation: 0, tx, rx, transport: default_transport() }
     }
 }
 
@@ -387,21 +320,14 @@ impl Http {
             return rest;
         }
         if online {
-            eprintln!(
-                "[http] requests are off in online games: {} dropped",
-                reqs.len()
-            );
+            eprintln!("[http] requests are off in online games: {} dropped", reqs.len());
             return rest;
         }
         for e in &reqs {
             match check(e, allow) {
                 Ok(r) => self.queued.push(r),
                 Err(a) => {
-                    eprintln!(
-                        "[http] {}: {}",
-                        request_id(e),
-                        a["error"].as_str().unwrap_or("")
-                    );
+                    eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or(""));
                     self.now.insert(request_id(e), a);
                 }
             }
@@ -418,10 +344,7 @@ impl Http {
                 continue;
             }
             if self.out >= MAX_IN_FLIGHT {
-                self.now.insert(
-                    r.id.clone(),
-                    failed(format!("more than {MAX_IN_FLIGHT} requests out at once")),
-                );
+                self.now.insert(r.id.clone(), failed(format!("more than {MAX_IN_FLIGHT} requests out at once")));
                 continue;
             }
             let Some(transport) = &self.transport else {
@@ -430,12 +353,9 @@ impl Http {
             };
             self.out += 1;
             let (tx, generation, id) = (self.tx.clone(), self.generation, r.id.clone());
-            transport.send(
-                r,
-                Box::new(move |a| {
-                    let _ = tx.send((generation, id, a));
-                }),
-            );
+            transport.send(r, Box::new(move |a| {
+                let _ = tx.send((generation, id, a));
+            }));
         }
         while let Ok((generation, id, a)) = self.rx.try_recv() {
             self.out = self.out.saturating_sub(1);
@@ -497,125 +417,50 @@ mod tests {
     fn hosts_on_the_list_pass() {
         let get = |u: &str| json!({"http": "get", "url": u});
         ok(get("https://api.example.com/top"), &["api.example.com"]);
-        ok(
-            get("https://API.Example.com:8443/top"),
-            &["api.example.com"],
-        );
+        ok(get("https://API.Example.com:8443/top"), &["api.example.com"]);
         ok(get("http://localhost:8787/x"), &["localhost:8787"]);
         ok(get("https://eu.scores.dev/x"), &["*.scores.dev"]);
         ok(get("https://example.com/"), &["example.com:443"]);
         ok(get("http://[::1]:9000/"), &["[::1]:9000"]);
-        assert!(
-            err(get("http://localhost:8788/x"), &["localhost:8787"])
-                .contains("localhost:8788 is not in config() http")
-        );
+        assert!(err(get("http://localhost:8788/x"), &["localhost:8787"]).contains("localhost:8788 is not in config() http"));
         assert!(err(get("https://scores.dev/x"), &["*.scores.dev"]).contains("not in config"));
-        assert!(
-            err(
-                get("https://evil.com/?api.example.com"),
-                &["api.example.com"]
-            )
-            .contains("not in config")
-        );
-        assert!(
-            err(
-                get("https://api.example.com.evil.com/"),
-                &["api.example.com"]
-            )
-            .contains("not in config")
-        );
+        assert!(err(get("https://evil.com/?api.example.com"), &["api.example.com"]).contains("not in config"));
+        assert!(err(get("https://api.example.com.evil.com/"), &["api.example.com"]).contains("not in config"));
         assert!(err(get("http://example.com/"), &["example.com:443"]).contains("not in config"));
         assert!(err(get("https://api.example.com/"), &[]).contains("requests are off"));
-        assert!(
-            err(get("https://evil.com./"), &["*."]).contains("not in config"),
-            "an empty wildcard allows nothing"
-        );
+        assert!(err(get("https://evil.com./"), &["*."]).contains("not in config"), "an empty wildcard allows nothing");
     }
 
     #[test]
     fn requests_are_checked() {
         let a = &["h.dev"];
-        let r = ok(
-            json!({"http": "POST", "id": "send", "url": "https://h.dev/s", "body": {"name": "ann", "score": 3},
-                          "headers": {"Authorization": "Bearer x"}, "timeout": 2}),
-            a,
-        );
+        let r = ok(json!({"http": "POST", "id": "send", "url": "https://h.dev/s", "body": {"name": "ann", "score": 3},
+                          "headers": {"Authorization": "Bearer x"}, "timeout": 2}), a);
         assert_eq!(r.id, "send");
         assert!(r.post);
         assert_eq!(r.body.as_deref(), Some(r#"{"name":"ann","score":3}"#));
         assert_eq!(r.headers, vec![("Authorization".into(), "Bearer x".into())]);
         assert_eq!(r.timeout, Duration::from_secs(2));
-        assert_eq!(
-            ok(json!({"http": "get", "url": "https://h.dev/"}), a).id,
-            "http"
-        );
+        assert_eq!(ok(json!({"http": "get", "url": "https://h.dev/"}), a).id, "http");
         assert!(err(json!({"http": "put", "url": "https://h.dev/"}), a).contains("unknown method"));
         assert!(err(json!({"http": "get"}), a).contains("needs a \"url\""));
-        assert!(
-            err(json!({"http": "get", "url": "file:///etc/passwd"}), a)
-                .contains("only http and https")
-        );
+        assert!(err(json!({"http": "get", "url": "file:///etc/passwd"}), a).contains("only http and https"));
         assert!(err(json!({"http": "get", "url": "https://u:p@h.dev/"}), a).contains("no user"));
-        assert!(
-            err(
-                json!({"http": "get", "url": "https://h.dev/", "body": 1}),
-                a
-            )
-            .contains("has no body")
-        );
-        assert!(
-            err(
-                json!({"http": "get", "url": "https://h.dev/", "headers": {"Host": "x"}}),
-                a
-            )
-            .contains("itself")
-        );
-        assert!(
-            err(
-                json!({"http": "get", "url": "https://h.dev/", "headers": {"a b": "x"}}),
-                a
-            )
-            .contains("bad header")
-        );
-        assert!(
-            err(
-                json!({"http": "get", "url": "https://h.dev/", "headers": {"x": "a\r\nb: c"}}),
-                a
-            )
-            .contains("bad header")
-        );
-        assert!(
-            err(
-                json!({"http": "get", "url": "https://h.dev/", "timeout": 600}),
-                a
-            )
-            .contains("timeout")
-        );
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "body": 1}), a).contains("has no body"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"Host": "x"}}), a).contains("itself"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"a b": "x"}}), a).contains("bad header"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"x": "a\r\nb: c"}}), a).contains("bad header"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "timeout": 600}), a).contains("timeout"));
         let big = "x".repeat(MAX_REQUEST);
-        assert!(
-            err(
-                json!({"http": "post", "url": "https://h.dev/", "body": big}),
-                a
-            )
-            .contains("more than 64 KB")
-        );
+        assert!(err(json!({"http": "post", "url": "https://h.dev/", "body": big}), a).contains("more than 64 KB"));
     }
 
     #[test]
     fn config_lists_hosts() {
         let mut warned = Vec::new();
         let mut warn = |w: String| warned.push(w);
-        assert_eq!(
-            host_list(
-                Some(&json!(["a.dev", " b.dev:80 ", "https://c.dev/", 3])),
-                &mut warn
-            ),
-            allow(&["a.dev", "b.dev:80"])
-        );
-        assert_eq!(
-            host_list(Some(&json!("a.dev")), &mut warn),
-            allow(&["a.dev"])
-        );
+        assert_eq!(host_list(Some(&json!(["a.dev", " b.dev:80 ", "https://c.dev/", 3])), &mut warn), allow(&["a.dev", "b.dev:80"]));
+        assert_eq!(host_list(Some(&json!("a.dev")), &mut warn), allow(&["a.dev"]));
         assert!(host_list(None, &mut warn).is_empty());
         assert!(host_list(Some(&json!({"a": 1})), &mut warn).is_empty());
         // Wrong types (3, the map) are config_keys::check's warnings.
@@ -625,14 +470,8 @@ mod tests {
 
     #[test]
     fn answers_parse_json_or_keep_text() {
-        assert_eq!(
-            answer(200, r#"{"a":1}"#),
-            json!({"ok": true, "status": 200, "body": {"a": 1}})
-        );
-        assert_eq!(
-            answer(404, "nope"),
-            json!({"ok": false, "status": 404, "body": null, "text": "nope"})
-        );
+        assert_eq!(answer(200, r#"{"a":1}"#), json!({"ok": true, "status": 200, "body": {"a": 1}}));
+        assert_eq!(answer(404, "nope"), json!({"ok": false, "status": 404, "body": null, "text": "nope"}));
     }
 
     /// A one-shot HTTP server on a free port: answers one request with
@@ -652,11 +491,7 @@ mod tests {
                 if let Some(end) = text.find("\r\n\r\n") {
                     let len = text
                         .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse::<usize>().unwrap())
-                        })
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
                         .unwrap_or(0);
                     if got.len() >= end + 4 + len {
                         break;
@@ -674,13 +509,8 @@ mod tests {
 
     #[test]
     fn a_live_request_is_answered_in_a_later_input() {
-        let (port, server) = serve_once(
-            "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"rank\": 3 }",
-        );
-        let mut h = Http {
-            live: true,
-            ..Http::default()
-        };
+        let (port, server) = serve_once("HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"rank\": 3 }");
+        let mut h = Http { live: true, ..Http::default() };
         let fx = vec![
             json!({"http": "post", "id": "send", "url": format!("http://127.0.0.1:{port}/scores"), "body": {"score": 7}}),
             json!({"http": "get", "id": "bad", "url": "https://elsewhere.dev/"}),
@@ -691,20 +521,10 @@ mod tests {
         // The refused one is answered in the very next input.
         let mut first = json!({});
         h.answer(&mut first);
-        assert!(
-            first["http"]["bad"]["error"]
-                .as_str()
-                .unwrap()
-                .contains("elsewhere.dev is not in config() http"),
-            "{first}"
-        );
+        assert!(first["http"]["bad"]["error"].as_str().unwrap().contains("elsewhere.dev is not in config() http"), "{first}");
         let got = server.join().unwrap();
         assert!(got.starts_with("POST /scores HTTP/1.1"), "{got}");
-        assert!(
-            got.to_ascii_lowercase()
-                .contains("content-type: application/json"),
-            "{got}"
-        );
+        assert!(got.to_ascii_lowercase().contains("content-type: application/json"), "{got}");
         assert!(got.ends_with(r#"{"score":7}"#), "{got}");
         let start = std::time::Instant::now();
         while !h.waiting() {
@@ -713,21 +533,14 @@ mod tests {
         }
         let mut later = json!({});
         h.answer(&mut later);
-        assert_eq!(
-            later["http"],
-            json!({"send": {"ok": true, "status": 201, "body": {"rank": 3}}})
-        );
+        assert_eq!(later["http"], json!({"send": {"ok": true, "status": 201, "body": {"rank": 3}}}));
         assert_eq!(h.out(), 0);
     }
 
     #[test]
     fn a_replay_keeps_its_recorded_answers_and_sends_nothing() {
         let mut h = Http::default(); // not live
-        let rest = h.take(
-            vec![json!({"http": "get", "id": "top", "url": "http://127.0.0.1:9/"})],
-            &allow(&["127.0.0.1"]),
-            false,
-        );
+        let rest = h.take(vec![json!({"http": "get", "id": "top", "url": "http://127.0.0.1:9/"})], &allow(&["127.0.0.1"]), false);
         assert!(rest.is_empty());
         assert!(!h.waiting(), "nothing sent, nothing waits");
         assert_eq!(h.out(), 0);
@@ -739,10 +552,7 @@ mod tests {
     #[test]
     fn online_and_restarts_drop_requests() {
         let mut h = Http::default();
-        assert!(
-            h.take(vec![json!({"http": "get", "url": "x"})], &[], true)
-                .is_empty()
-        );
+        assert!(h.take(vec![json!({"http": "get", "url": "x"})], &[], true).is_empty());
         assert!(!h.waiting());
         h.take(vec![json!({"http": "get", "url": "x"})], &[], false);
         h.reset();
@@ -753,13 +563,8 @@ mod tests {
     fn a_redirect_comes_back_as_it_is() {
         // The Location points at a host that is not on the list: following it
         // would leave the allowed hosts.
-        let (port, server) = serve_once(
-            "HTTP/1.1 302 Found\r\nLocation: http://elsewhere.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        );
-        let r = ok(
-            json!({"http": "get", "url": format!("http://127.0.0.1:{port}/top"), "timeout": 5}),
-            &[&format!("127.0.0.1:{port}")],
-        );
+        let (port, server) = serve_once("HTTP/1.1 302 Found\r\nLocation: http://elsewhere.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/top"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
         let a = send(&r);
         server.join().unwrap();
         assert_eq!(a["status"], 302, "{a}");
@@ -771,10 +576,7 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         drop(l);
-        let mut h = Http {
-            live: true,
-            ..Http::default()
-        };
+        let mut h = Http { live: true, ..Http::default() };
         h.take(vec![json!({"http": "get", "id": "x", "url": format!("http://127.0.0.1:{port}/"), "timeout": 2})], &allow(&["127.0.0.1"]), false);
         let start = std::time::Instant::now();
         while !h.waiting() {

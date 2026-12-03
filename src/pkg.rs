@@ -20,10 +20,10 @@
 //! scripts.
 
 use crate::load::load;
-use crate::load_archive::{Files as ArchiveFiles, safe_path};
-use crate::package::{self, Entry, Files, LOCK_FILE, Lock, Source, parse_source};
+use crate::load_archive::{safe_path, Files as ArchiveFiles};
+use crate::package::{self, parse_source, Entry, Files, Lock, Source, LOCK_FILE};
 use crate::plugin_manifest;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -57,24 +57,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--editor" => editor = true,
-            "--out" => {
-                out = Some(PathBuf::from(
-                    args.next().ok_or_else(|| anyhow!("--out needs a file"))?,
-                ))
-            }
+            "--out" => out = Some(PathBuf::from(args.next().ok_or_else(|| anyhow!("--out needs a file"))?)),
             "--name" => name = Some(args.next().ok_or_else(|| anyhow!("--name needs a name"))?),
-            "--subdir" => {
-                subdir = Some(
-                    args.next()
-                        .ok_or_else(|| anyhow!("--subdir needs a folder"))?,
-                )
-            }
-            "--hash" => {
-                hash = Some(
-                    args.next()
-                        .ok_or_else(|| anyhow!("--hash needs sha256-..."))?,
-                )
-            }
+            "--subdir" => subdir = Some(args.next().ok_or_else(|| anyhow!("--subdir needs a folder"))?),
+            "--hash" => hash = Some(args.next().ok_or_else(|| anyhow!("--hash needs sha256-..."))?),
             "--force" => force = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -85,29 +71,20 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
     if cmd == "pack" {
-        let [dir] = &pos[..] else {
-            bail!("pkg pack: give the plugin's folder\n{USAGE}")
-        };
+        let [dir] = &pos[..] else { bail!("pkg pack: give the plugin's folder\n{USAGE}") };
         return pack(Path::new(dir), out.as_deref());
     }
     if cmd == "show" {
-        let [src] = &pos[..] else {
-            bail!("pkg show: give one source, such as a .gay file\n{USAGE}")
-        };
+        let [src] = &pos[..] else { bail!("pkg show: give one source, such as a .gay file\n{USAGE}") };
         return show(src, &subdir.unwrap_or_default());
     }
     let (game, rest) = if editor {
-        let root = editor_root()
-            .ok_or_else(|| anyhow!("pkg --editor: no user data folder (HOME is not set)"))?;
-        fs::create_dir_all(root.join("plugins"))
-            .with_context(|| format!("making {}", root.join("plugins").display()))?;
+        let root = editor_root().ok_or_else(|| anyhow!("pkg --editor: no user data folder (HOME is not set)"))?;
+        fs::create_dir_all(root.join("plugins")).with_context(|| format!("making {}", root.join("plugins").display()))?;
         println!("editor plugins: {}", root.join("plugins").display());
         (root, &pos[..])
     } else {
-        let game = PathBuf::from(
-            pos.first()
-                .ok_or_else(|| anyhow!("pkg {cmd}: which game folder? (or --editor)\n{USAGE}"))?,
-        );
+        let game = PathBuf::from(pos.first().ok_or_else(|| anyhow!("pkg {cmd}: which game folder? (or --editor)\n{USAGE}"))?);
         if !game.join("main.ys").is_file() {
             bail!("{}: not a game folder (no main.ys)", game.display());
         }
@@ -115,28 +92,15 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     };
     match cmd.as_str() {
         "add" => {
-            let [src] = rest else {
-                bail!("pkg add: give one source\n{USAGE}")
-            };
-            add(
-                &game,
-                src,
-                Opts {
-                    name,
-                    subdir,
-                    hash,
-                    force,
-                },
-            )
+            let [src] = rest else { bail!("pkg add: give one source\n{USAGE}") };
+            add(&game, src, Opts { name, subdir, hash, force })
         }
         "update" => update(&game, rest, force),
         "install" => install(&game),
         "verify" => verify(&game),
         "list" => list(&game),
         "remove" => {
-            let [n] = rest else {
-                bail!("pkg remove: give one package name\n{USAGE}")
-            };
+            let [n] = rest else { bail!("pkg remove: give one package name\n{USAGE}") };
             remove(&game, n)
         }
         other => bail!("pkg: unknown command {other}\n{USAGE}"),
@@ -147,9 +111,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
 /// editor`, beside its saves): `plugins/` there holds editor plugins that
 /// every `gay-engine edit` loads, with their `plugins.lock`.
 pub fn editor_root() -> Option<PathBuf> {
-    crate::save::user_dir(EDITOR_DATA)?
-        .parent()
-        .map(Path::to_path_buf)
+    crate::save::user_dir(EDITOR_DATA)?.parent().map(Path::to_path_buf)
 }
 
 /// The name of the editor's data folder (src/main.rs `editor_saves`).
@@ -162,32 +124,17 @@ pub const EDITOR_DATA: &str = "GAY Engine editor";
 pub fn packages_json(game: &Path) -> Result<Value> {
     let lock = read_lock(game)?;
     let mut names: Vec<String> = match fs::read_dir(game.join("plugins")) {
-        Ok(rd) => rd
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_dir())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect(),
+        Ok(rd) => rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
         Err(_) => vec![],
     };
-    names.extend(
-        lock.packages
-            .keys()
-            .filter(|k| !names.contains(k))
-            .cloned()
-            .collect::<Vec<_>>(),
-    );
+    names.extend(lock.packages.keys().filter(|k| !names.contains(k)).cloned().collect::<Vec<_>>());
     names.sort();
     let mut out = Vec::new();
     for name in names {
         let m = fs::read_to_string(game.join("plugins").join(&name).join(plugin_manifest::FILE))
             .ok()
             .and_then(|t| plugin_manifest::parse(&name, &t).ok());
-        let field = |k: &str| {
-            m.as_ref()
-                .and_then(|m| m.get(k))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        };
+        let field = |k: &str| m.as_ref().and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
         let mut v = serde_json::json!({
             "name": name,
             "version": field("version"),
@@ -229,25 +176,12 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
         "list" => Ok(()),
         "add" => {
             let src = s("source").ok_or("pkg add: give a source")?;
-            add(
-                game,
-                &src,
-                Opts {
-                    name: s("name"),
-                    subdir: s("subdir"),
-                    hash: s("hash"),
-                    force,
-                },
-            )
+            add(game, &src, Opts { name: s("name"), subdir: s("subdir"), hash: s("hash"), force })
         }
         "update" => update(game, &s("name").into_iter().collect::<Vec<_>>(), force),
         "install" => install(game),
         "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
-        other => {
-            return Err(format!(
-                "pkg: unknown op {other:?} (list, add, update, install or remove)"
-            ));
-        }
+        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install or remove)")),
     };
     done.map_err(|e| format!("{e:#}"))?;
     Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))
@@ -287,9 +221,7 @@ fn write_lock(game: &Path, lock: &Lock) -> Result<()> {
 /// Links are refused: a package is plain files.
 fn read_tree(dir: &Path) -> Result<Files> {
     fn walk(root: &Path, dir: &Path, out: &mut Files, total: &mut u64) -> Result<()> {
-        let mut entries: Vec<_> = fs::read_dir(dir)
-            .with_context(|| format!("reading {}", dir.display()))?
-            .collect::<Result<_, _>>()?;
+        let mut entries: Vec<_> = fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.collect::<Result<_, _>>()?;
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let p = e.path();
@@ -297,11 +229,7 @@ fn read_tree(dir: &Path) -> Result<Files> {
             if e.file_name() == ".git" {
                 continue;
             }
-            let rel = p
-                .strip_prefix(root)
-                .unwrap_or(&p)
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
             if ty.is_symlink() {
                 bail!("{rel} is a link; a package holds plain files only");
             } else if ty.is_dir() {
@@ -312,15 +240,8 @@ fn read_tree(dir: &Path) -> Result<Files> {
                 }
                 let b = fs::read(&p).with_context(|| format!("reading {}", p.display()))?;
                 *total += b.len() as u64;
-                if out.len() >= crate::load_archive::MAX_FILES
-                    || *total > crate::load_archive::MAX_TOTAL
-                {
-                    bail!(
-                        "{}: too big for a package (at most {} files, {} MB)",
-                        root.display(),
-                        crate::load_archive::MAX_FILES,
-                        crate::load_archive::MAX_TOTAL >> 20
-                    );
+                if out.len() >= crate::load_archive::MAX_FILES || *total > crate::load_archive::MAX_TOTAL {
+                    bail!("{}: too big for a package (at most {} files, {} MB)", root.display(), crate::load_archive::MAX_FILES, crate::load_archive::MAX_TOTAL >> 20);
                 }
                 out.push((rel, b));
             }
@@ -380,19 +301,13 @@ impl TempDir {
         for _ in 0..16 {
             let mut r = [0u8; 8];
             let _ = getrandom::fill(&mut r);
-            let p = std::env::temp_dir().join(format!(
-                "gay-pkg-{}-{n}-{:016x}",
-                std::process::id(),
-                u64::from_le_bytes(r)
-            ));
+            let p = std::env::temp_dir().join(format!("gay-pkg-{}-{n}-{:016x}", std::process::id(), u64::from_le_bytes(r)));
             match fs::create_dir(&p) {
                 Ok(()) => return Ok(TempDir(p)),
                 Err(e) => last = Some(e),
             }
         }
-        Err(last
-            .map(anyhow::Error::from)
-            .unwrap_or_else(|| anyhow!("can't make a temporary folder")))
+        Err(last.map(anyhow::Error::from).unwrap_or_else(|| anyhow!("can't make a temporary folder")))
     }
 }
 
@@ -413,11 +328,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
         .output()
         .map_err(|e| anyhow!("running git (needed for git+ sources): {e}"))?;
     if !out.status.success() {
-        bail!(
-            "git {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
+        bail!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -437,24 +348,9 @@ fn fetch_git(url: &str, rev: Option<&str>, subdir: &str) -> Result<(Files, Strin
     let commit = match git(d, &["fetch", "-q", "--depth", "1", "--", url, want]) {
         Ok(_) => git(d, &["rev-parse", "FETCH_HEAD^{commit}"])?,
         Err(shallow) => {
-            git(
-                d,
-                &[
-                    "fetch",
-                    "-q",
-                    "--tags",
-                    "--",
-                    url,
-                    "+refs/heads/*:refs/remotes/origin/*",
-                ],
-            )
-            .map_err(|e| anyhow!("{e}\n(before that: {shallow})"))?;
-            let try_ref = |r: &str| {
-                git(
-                    d,
-                    &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")],
-                )
-            };
+            git(d, &["fetch", "-q", "--tags", "--", url, "+refs/heads/*:refs/remotes/origin/*"])
+                .map_err(|e| anyhow!("{e}\n(before that: {shallow})"))?;
+            let try_ref = |r: &str| git(d, &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]);
             try_ref(want)
                 .or_else(|_| try_ref(&format!("origin/{want}")))
                 .map_err(|_| anyhow!("{url} has no branch, tag or commit {want}"))?
@@ -462,20 +358,7 @@ fn fetch_git(url: &str, rev: Option<&str>, subdir: &str) -> Result<(Files, Strin
     };
     // The files as committed, whatever this machine's line-ending settings,
     // so the hash is the same on every machine.
-    git(
-        d,
-        &[
-            "-c",
-            "advice.detachedHead=false",
-            "-c",
-            "core.autocrlf=false",
-            "-c",
-            "core.eol=lf",
-            "checkout",
-            "-q",
-            &commit,
-        ],
-    )?;
+    git(d, &["-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "checkout", "-q", &commit])?;
     Ok((read_sub(d, subdir)?, commit))
 }
 
@@ -494,9 +377,7 @@ fn read_sub(dir: &Path, subdir: &str) -> Result<Files> {
     for part in sub.split('/') {
         at.push(part);
         match fs::symlink_metadata(&at) {
-            Ok(m) if m.file_type().is_symlink() => {
-                bail!("{sub} is a link; a package holds plain files only")
-            }
+            Ok(m) if m.file_type().is_symlink() => bail!("{sub} is a link; a package holds plain files only"),
             Ok(m) if m.is_dir() => {}
             _ => bail!("the source has no folder {sub}/"),
         }
@@ -509,10 +390,7 @@ fn check_https(url: &str) -> Result<()> {
     if url.starts_with("https://") {
         return Ok(());
     }
-    let host = url
-        .strip_prefix("http://")
-        .and_then(|r| r.split(['/', ':']).next())
-        .unwrap_or("");
+    let host = url.strip_prefix("http://").and_then(|r| r.split(['/', ':']).next()).unwrap_or("");
     if matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
         return Ok(());
     }
@@ -528,10 +406,7 @@ fn fetch_archive(url: &str) -> Result<Files> {
         .https_only(url.starts_with("https://"))
         .build()
         .into();
-    let mut resp = agent
-        .get(url)
-        .call()
-        .map_err(|e| anyhow!("downloading {url}: {e}"))?;
+    let mut resp = agent.get(url).call().map_err(|e| anyhow!("downloading {url}: {e}"))?;
     let bytes = resp
         .body_mut()
         .with_config()
@@ -539,11 +414,7 @@ fn fetch_archive(url: &str) -> Result<Files> {
         .read_to_vec()
         .map_err(|e| anyhow!("downloading {url}: {e}"))?;
     unpack(&bytes).map_err(|e| {
-        let hint = if bytes.starts_with(b"<") {
-            " (that's a web page: for a git repository, write git+https://...)"
-        } else {
-            ""
-        };
+        let hint = if bytes.starts_with(b"<") { " (that's a web page: for a git repository, write git+https://...)" } else { "" };
         anyhow!("{url}: {e}{hint}")
     })
 }
@@ -555,10 +426,7 @@ fn unpack(bytes: &[u8]) -> Result<Files> {
         && let Some(n) = c.strip_prefix("gay-package ")
         && format!("gay-package {n}") != package::GAY_COMMENT
     {
-        bail!(
-            "a .gay package in format {n}, which this engine doesn't read ({}): a newer GAY Engine made it",
-            package::GAY_COMMENT
-        );
+        bail!("a .gay package in format {n}, which this engine doesn't read ({}): a newer GAY Engine made it", package::GAY_COMMENT);
     }
     let files = load::<ArchiveFiles>(bytes).map_err(|e| anyhow!("{e}"))?;
     Ok(package::strip_top(files.0))
@@ -567,11 +435,7 @@ fn unpack(bytes: &[u8]) -> Result<Files> {
 /// Where a `path:` source is, from the game's folder.
 fn source_dir(game: &Path, path: &str) -> PathBuf {
     let p = Path::new(path);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        game.join(p)
-    }
+    if p.is_absolute() { p.to_path_buf() } else { game.join(p) }
 }
 
 /// Fetch a source: its files (a subdir taken out) and what it resolved to.
@@ -593,25 +457,16 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
                 if bytes.len() as u64 > MAX_DOWNLOAD {
                     bail!("{}: bigger than {} MB", d.display(), MAX_DOWNLOAD >> 20);
                 }
-                (
-                    unpack(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?,
-                    src.text(),
-                )
+                (unpack(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?, src.text())
             } else if d.is_dir() {
-                return Ok((
-                    package::split_meta(read_sub(&d, subdir).map_err(at)?).0,
-                    src.text(),
-                ));
+                return Ok((package::split_meta(read_sub(&d, subdir).map_err(at)?).0, src.text()));
             } else {
                 bail!("{}: no such folder or archive", d.display());
             }
         }
     };
     // read_tree (what verify hashes) leaves out .git, so an archive's must go too.
-    let files = files
-        .into_iter()
-        .filter(|(p, _)| !p.split('/').any(|c| c == ".git"))
-        .collect();
+    let files = files.into_iter().filter(|(p, _)| !p.split('/').any(|c| c == ".git")).collect();
     let files = package::take_subdir(files, subdir).map_err(|e| anyhow!("{}: {e}", src.text()))?;
     let (files, index) = package::split_meta(files);
     if let Some(i) = index {
@@ -628,47 +483,26 @@ fn resolved_source(e: &Entry) -> Result<Source> {
 //-------------------------------------------------------------- the checks
 
 /// The package's manifest, checked as the engine will, and its name.
-fn manifest(
-    files: &Files,
-    name_hint: Option<&str>,
-    given: Option<&str>,
-) -> Result<(String, Option<Value>)> {
+fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Result<(String, Option<Value>)> {
     let raw = match files.iter().find(|(p, _)| p == plugin_manifest::FILE) {
         Some((_, b)) => {
-            let text = std::str::from_utf8(b)
-                .map_err(|_| anyhow!("{}: not UTF-8 text", plugin_manifest::FILE))?;
+            let text = std::str::from_utf8(b).map_err(|_| anyhow!("{}: not UTF-8 text", plugin_manifest::FILE))?;
             Some(plugin_manifest::parse("(package)", text).map_err(|e| anyhow!("{e}"))?)
         }
         None => None,
     };
-    let declared = raw
-        .as_ref()
-        .and_then(|m| m.get("name"))
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let declared = raw.as_ref().and_then(|m| m.get("name")).and_then(Value::as_str).map(str::to_string);
     let name = match (given, &declared) {
-        (Some(g), Some(d)) if g != d => {
-            bail!("the package calls itself {d} in its plugin.yaml, not {g}: leave out --name")
-        }
+        (Some(g), Some(d)) if g != d => bail!("the package calls itself {d} in its plugin.yaml, not {g}: leave out --name"),
         (Some(g), _) => g.to_string(),
         (None, Some(d)) => d.clone(),
-        (None, None) => name_hint
-            .map(str::to_string)
-            .ok_or_else(|| anyhow!("can't tell the package's name: give --name"))?,
+        (None, None) => name_hint.map(str::to_string).ok_or_else(|| anyhow!("can't tell the package's name: give --name"))?,
     };
     if !package::valid_name(&name) {
-        bail!(
-            "{name:?} is not a package name (letters, digits, -, _ and ., starting with a letter or digit)"
-        );
+        bail!("{name:?} is not a package name (letters, digits, -, _ and ., starting with a letter or digit)");
     }
-    if !files
-        .iter()
-        .any(|(p, _)| !p.contains('/') && (p.ends_with(".ys") || p == plugin_manifest::FILE))
-    {
-        bail!(
-            "{name}: not a plugin: no .ys files or {} at its top (use --subdir for a package in a folder)",
-            plugin_manifest::FILE
-        );
+    if !files.iter().any(|(p, _)| !p.contains('/') && (p.ends_with(".ys") || p == plugin_manifest::FILE)) {
+        bail!("{name}: not a plugin: no .ys files or {} at its top (use --subdir for a package in a folder)", plugin_manifest::FILE);
     }
     let checked = match &raw {
         Some(v) => {
@@ -683,9 +517,7 @@ fn manifest(
     if checked.as_ref().and_then(|m| m["kind"].as_str()) == Some(plugin_manifest::ASSETS)
         && let Some((p, _)) = files.iter().find(|(p, _)| p.ends_with(".ys"))
     {
-        bail!(
-            "{name} is kind: assets, which can't have code, but it has {p}: an asset pack holds no .ys files"
-        );
+        bail!("{name} is kind: assets, which can't have code, but it has {p}: an asset pack holds no .ys files");
     }
     Ok((name, checked))
 }
@@ -693,16 +525,9 @@ fn manifest(
 /// Warn about plugins a package requires that the game doesn't have.
 fn warn_requires(game: &Path, name: &str, m: Option<&Value>) {
     let Some(m) = m else { return };
-    for r in m["requires"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
+    for r in m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         if !game.join("plugins").join(r).is_dir() {
-            eprintln!(
-                "warning: {name} needs the plugin {r}, which this game doesn't have: add it with `gay-engine pkg add`"
-            );
+            eprintln!("warning: {name} needs the plugin {r}, which this game doesn't have: add it with `gay-engine pkg add`");
         }
     }
 }
@@ -727,70 +552,37 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
         if abs.starts_with(game_abs.join("plugins")) {
             bail!("{path} is already in this game's plugins/ folder");
         }
-        src = Source::Path {
-            path: relative(&game_abs, &abs),
-        };
+        src = Source::Path { path: relative(&game_abs, &abs) };
     }
     let subdir = o.subdir.unwrap_or_default().trim_matches('/').to_string();
     if !subdir.is_empty() && !safe_path(&subdir) {
         bail!("--subdir {subdir:?} should be a folder inside the source, such as plugins/trail");
     }
     let (files, resolved) = fetch(game, &src, &subdir)?;
-    let (name, m) = manifest(
-        &files,
-        package::name_from_source(&src).as_deref(),
-        o.name.as_deref(),
-    )?;
+    let (name, m) = manifest(&files, package::name_from_source(&src).as_deref(), o.name.as_deref())?;
     let hash = package::tree_hash(&files);
     if let Some(want) = &o.hash
         && *want != hash
     {
-        bail!(
-            "{name}: the files' hash is {hash}, not {want}: the source changed, or it isn't the package you meant"
-        );
+        bail!("{name}: the files' hash is {hash}, not {want}: the source changed, or it isn't the package you meant");
     }
     let mut lock = read_lock(game)?;
     let target = game.join("plugins").join(&name);
     if target.exists() && !o.force {
         match lock.packages.get(&name) {
-            None => bail!(
-                "plugins/{name} is already there and not from `pkg`: remove it, or give --force to replace it"
-            ),
+            None => bail!("plugins/{name} is already there and not from `pkg`: remove it, or give --force to replace it"),
             Some(e) if changed(game, &name, e)? == Some(true) => {
-                bail!(
-                    "plugins/{name} was changed since it was installed: give --force to replace your changes"
-                )
+                bail!("plugins/{name} was changed since it was installed: give --force to replace your changes")
             }
             Some(_) => {}
         }
     }
     write_package(game, &name, &files)?;
-    let version = m
-        .as_ref()
-        .and_then(|m| m.get("version"))
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let extra = lock
-        .packages
-        .get(&name)
-        .map(|e| e.extra.clone())
-        .unwrap_or_default();
-    lock.packages.insert(
-        name.clone(),
-        Entry {
-            source: src.text(),
-            resolved: resolved.clone(),
-            subdir,
-            version: version.clone(),
-            hash,
-            extra,
-        },
-    );
+    let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
+    let extra = lock.packages.get(&name).map(|e| e.extra.clone()).unwrap_or_default();
+    lock.packages.insert(name.clone(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: version.clone(), hash, extra });
     write_lock(game, &lock)?;
-    println!(
-        "added {name}{} from {resolved}",
-        version.map(|v| format!(" {v}")).unwrap_or_default()
-    );
+    println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
     warn_requires(game, &name, m.as_ref());
     Ok(())
 }
@@ -806,17 +598,11 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             bail!("{n} is not in {LOCK_FILE}");
         }
     }
-    let todo: Vec<String> = if names.is_empty() {
-        lock.packages.keys().cloned().collect()
-    } else {
-        names.to_vec()
-    };
+    let todo: Vec<String> = if names.is_empty() { lock.packages.keys().cloned().collect() } else { names.to_vec() };
     for name in todo {
         let e = lock.packages[&name].clone();
         if changed(game, &name, &e)? == Some(true) && !force {
-            bail!(
-                "plugins/{name} was changed since it was installed: give --force to replace your changes"
-            );
+            bail!("plugins/{name} was changed since it was installed: give --force to replace your changes");
         }
         let src = parse_source(&e.source).map_err(|m| anyhow!("{LOCK_FILE}: {m}"))?;
         let (files, resolved) = fetch(game, &src, &e.subdir)?;
@@ -830,30 +616,15 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             continue;
         }
         write_package(game, &name, &files)?;
-        let version = m
-            .as_ref()
-            .and_then(|m| m.get("version"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
+        let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
         println!(
             "updated {name}{} -> {}{}",
-            e.version
-                .as_ref()
-                .map(|v| format!(" {v}"))
-                .unwrap_or_default(),
+            e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(),
             version.as_deref().unwrap_or("?"),
             format_args!(" ({resolved})")
         );
         warn_requires(game, &name, m.as_ref());
-        lock.packages.insert(
-            name.clone(),
-            Entry {
-                resolved,
-                version,
-                hash,
-                ..e
-            },
-        );
+        lock.packages.insert(name.clone(), Entry { resolved, version, hash, ..e });
         write_lock(game, &lock)?;
     }
     Ok(())
@@ -869,11 +640,7 @@ fn install(game: &Path) -> Result<()> {
         let (files, _) = fetch(game, &resolved_source(e)?, &e.subdir)?;
         let hash = package::tree_hash(&files);
         if hash != e.hash {
-            bail!(
-                "{name}: {} gives files with hash {hash}, but {LOCK_FILE} says {}: it changed since it was locked",
-                e.resolved,
-                e.hash
-            );
+            bail!("{name}: {} gives files with hash {hash}, but {LOCK_FILE} says {}: it changed since it was locked", e.resolved, e.hash);
         }
         write_package(game, name, &files)?;
         println!("installed {name} from {}", e.resolved);
@@ -890,12 +657,8 @@ fn verify(game: &Path) -> Result<()> {
     let mut bad = Vec::new();
     for (name, e) in &lock.packages {
         match changed(game, name, e)? {
-            None => bad.push(format!(
-                "{name}: plugins/{name} is missing (`gay-engine pkg install` gets it)"
-            )),
-            Some(true) => bad.push(format!(
-                "{name}: plugins/{name} was changed since it was installed"
-            )),
+            None => bad.push(format!("{name}: plugins/{name} is missing (`gay-engine pkg install` gets it)")),
+            Some(true) => bad.push(format!("{name}: plugins/{name} was changed since it was installed")),
             Some(false) => println!("ok {name}"),
         }
     }
@@ -912,11 +675,7 @@ fn verify(game: &Path) -> Result<()> {
 /// naming a package's internal files (src/pack_exports.rs).
 fn internal_uses(game: &Path) -> Vec<String> {
     let mut manifests = Vec::new();
-    for e in fs::read_dir(game.join("plugins"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for e in fs::read_dir(game.join("plugins")).into_iter().flatten().flatten() {
         if let Ok(t) = fs::read_to_string(e.path().join(plugin_manifest::FILE)) {
             manifests.push((e.file_name().to_string_lossy().into_owned(), t));
         }
@@ -932,26 +691,10 @@ fn internal_uses(game: &Path) -> Vec<String> {
         }
     };
     add("main.ys".into());
-    for dir in [
-        "src",
-        "scenes",
-        "prefabs",
-        "animations",
-        "tilesets",
-        "particles",
-        "vfx",
-    ] {
-        let mut names: Vec<String> = fs::read_dir(game.join(dir))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
+    for dir in ["src", "scenes", "prefabs", "animations", "tilesets", "particles", "vfx"] {
+        let mut names: Vec<String> = fs::read_dir(game.join(dir)).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         names.sort();
-        for n in names
-            .into_iter()
-            .filter(|n| [".ys", ".yaml", ".yml"].iter().any(|x| n.ends_with(x)))
-        {
+        for n in names.into_iter().filter(|n| [".ys", ".yaml", ".yml"].iter().any(|x| n.ends_with(x))) {
             add(format!("{dir}/{n}"));
         }
     }
@@ -961,20 +704,10 @@ fn internal_uses(game: &Path) -> Vec<String> {
 fn list(game: &Path) -> Result<()> {
     let lock = read_lock(game)?;
     let mut names: Vec<String> = match fs::read_dir(game.join("plugins")) {
-        Ok(rd) => rd
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_dir())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect(),
+        Ok(rd) => rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
         Err(_) => vec![],
     };
-    names.extend(
-        lock.packages
-            .keys()
-            .filter(|k| !names.contains(k))
-            .cloned()
-            .collect::<Vec<_>>(),
-    );
+    names.extend(lock.packages.keys().filter(|k| !names.contains(k)).cloned().collect::<Vec<_>>());
     names.sort();
     if names.is_empty() {
         println!("no plugins");
@@ -989,11 +722,7 @@ fn list(game: &Path) -> Result<()> {
             Some(true) => " [changed]",
             Some(false) => "",
         };
-        println!(
-            "{name} {}  {}{state}",
-            e.version.as_deref().unwrap_or("-"),
-            e.resolved
-        );
+        println!("{name} {}  {}{state}", e.version.as_deref().unwrap_or("-"), e.resolved);
     }
     Ok(())
 }
@@ -1001,9 +730,7 @@ fn list(game: &Path) -> Result<()> {
 fn remove(game: &Path, name: &str) -> Result<()> {
     let mut lock = read_lock(game)?;
     if !lock.packages.contains_key(name) {
-        bail!(
-            "{name} is not in {LOCK_FILE} (a plugin you added by hand is just its folder: delete plugins/{name})"
-        );
+        bail!("{name} is not in {LOCK_FILE} (a plugin you added by hand is just its folder: delete plugins/{name})");
     }
     // Another plugin that needs it?
     if let Ok(rd) = fs::read_dir(game.join("plugins")) {
@@ -1012,18 +739,10 @@ fn remove(game: &Path, name: &str) -> Result<()> {
             if other == name {
                 continue;
             }
-            let Ok(text) = fs::read_to_string(d.path().join(plugin_manifest::FILE)) else {
-                continue;
-            };
-            let Ok(v) = plugin_manifest::parse(&other, &text) else {
-                continue;
-            };
+            let Ok(text) = fs::read_to_string(d.path().join(plugin_manifest::FILE)) else { continue };
+            let Ok(v) = plugin_manifest::parse(&other, &text) else { continue };
             if let Ok((m, _)) = plugin_manifest::check(&other, &v)
-                && m["requires"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|r| r.as_str() == Some(name))
+                && m["requires"].as_array().into_iter().flatten().any(|r| r.as_str() == Some(name))
             {
                 bail!("{other} needs {name}: remove {other} first");
             }
@@ -1049,39 +768,22 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
     }
     // An old index in the folder is not packed: a new one is written.
     let (files, _) = package::split_meta(read_tree(dir)?);
-    let hint = fs::canonicalize(dir)
-        .ok()
-        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let hint = fs::canonicalize(dir).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
     let (name, m) = manifest(&files, hint.as_deref(), None)?;
-    let version = m
-        .as_ref()
-        .and_then(|m| m.get("version"))
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
     let top = match &version {
         Some(v) => format!("{name}-{v}"),
         None => name.clone(),
     };
-    if !top
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c))
-    {
-        bail!(
-            "{name}: version {:?} can't be part of a file name: use letters, digits, . - and _",
-            version.unwrap_or_default()
-        );
+    if !top.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) {
+        bail!("{name}: version {:?} can't be part of a file name: use letters, digits, . - and _", version.unwrap_or_default());
     }
-    let out = out
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
+    let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
     let kind = m.as_ref().and_then(|m| m["kind"].as_str());
     let index = index_yaml(&package::index(&name, version.as_deref(), kind, &files));
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     z.set_comment(package::GAY_COMMENT)?;
-    let mut sorted: Vec<(&str, &[u8])> = files
-        .iter()
-        .map(|(p, b)| (p.as_str(), b.as_slice()))
-        .collect();
+    let mut sorted: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
     sorted.push((package::INDEX, index.as_bytes()));
     sorted.sort_by(|a, b| a.0.cmp(b.0));
     for (p, b) in sorted {
@@ -1090,18 +792,9 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
     }
     let bytes = z.finish()?.into_inner();
     fs::write(&out, bytes).with_context(|| format!("writing {}", out.display()))?;
-    println!(
-        "packed {name}{} into {} ({} files, hash {})",
-        version.map(|v| format!(" {v}")).unwrap_or_default(),
-        out.display(),
-        files.len(),
-        package::tree_hash(&files)
-    );
+    println!("packed {name}{} into {} ({} files, hash {})", version.map(|v| format!(" {v}")).unwrap_or_default(), out.display(), files.len(), package::tree_hash(&files));
     if m.is_none() {
-        eprintln!(
-            "warning: {name} has no {}: add one with name and version so others can tell versions apart",
-            plugin_manifest::FILE
-        );
+        eprintln!("warning: {name} has no {}: add one with name and version so others can tell versions apart", plugin_manifest::FILE);
     }
     Ok(())
 }
@@ -1111,9 +804,7 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
 /// reading `.gay/index.yaml` sees the hash without scrolling.
 fn index_yaml(index: &Value) -> String {
     use crate::yaml_out::{keys, to_yaml};
-    let Some(m) = index.as_object() else {
-        return to_yaml(index);
-    };
+    let Some(m) = index.as_object() else { return to_yaml(index) };
     let mut out = String::new();
     for k in keys(m).into_iter().filter(|k| *k != "files") {
         out.push_str(&format!("{k}: {}", to_yaml(&m[k.as_str()])));
@@ -1129,22 +820,10 @@ fn index_yaml(index: &Value) -> String {
 /// are stored, so they can be read straight out of the `.gay`; the rest
 /// is deflated. Timestamps are fixed, so the same files give the same bytes.
 fn zip_options(path: &str) -> zip::write::SimpleFileOptions {
-    const STORED: &[&str] = &[
-        "png", "jpg", "jpeg", "webp", "gif", "ogg", "mp3", "flac", "glb", "zip", "gay", "gz",
-        "woff2",
-    ];
-    let ext = path
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    let method = if STORED.contains(&ext.as_str()) {
-        zip::CompressionMethod::Stored
-    } else {
-        zip::CompressionMethod::Deflated
-    };
-    zip::write::SimpleFileOptions::default()
-        .compression_method(method)
-        .last_modified_time(zip::DateTime::default())
+    const STORED: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "ogg", "mp3", "flac", "glb", "zip", "gay", "gz", "woff2"];
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let method = if STORED.contains(&ext.as_str()) { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated };
+    zip::write::SimpleFileOptions::default().compression_method(method).last_modified_time(zip::DateTime::default())
 }
 
 /// Show what a package holds without installing it: its manifest, licence,
@@ -1162,28 +841,16 @@ fn show(src_text: &str, subdir: &str) -> Result<()> {
     };
     let (raw, resolved) = fetch(here, &src, subdir)?;
     let (name, m) = manifest(&raw, package::name_from_source(&src).as_deref(), None)?;
-    let s = |k: &str| {
-        m.as_ref()
-            .and_then(|m| m.get(k))
-            .and_then(Value::as_str)
-            .map(str::to_string)
-    };
+    let s = |k: &str| m.as_ref().and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
     print!("{name}");
     if let Some(v) = s("version") {
         print!(" {v}");
     }
-    println!(
-        ", kind: {}, license: {}",
-        s("kind").unwrap_or_else(|| "ys".into()),
-        s("license").unwrap_or_else(|| "not given".into())
-    );
+    println!(", kind: {}, license: {}", s("kind").unwrap_or_else(|| "ys".into()), s("license").unwrap_or_else(|| "not given".into()));
     if let Some(d) = s("description") {
         println!("  {d}");
     }
-    println!(
-        "  from {resolved}{}",
-        if gay { " (a .gay package)" } else { "" }
-    );
+    println!("  from {resolved}{}", if gay { " (a .gay package)" } else { "" });
     if let Some(r) = s("repository") {
         println!("  repository {r}");
     }
@@ -1220,16 +887,8 @@ fn relative(from: &Path, to: &Path) -> String {
         return to.to_string_lossy().into_owned();
     }
     let mut parts: Vec<String> = vec!["..".into(); a.len() - common];
-    parts.extend(
-        b[common..]
-            .iter()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
-    );
-    if parts.is_empty() {
-        ".".into()
-    } else {
-        parts.join("/")
-    }
+    parts.extend(b[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    if parts.is_empty() { ".".into() } else { parts.join("/") }
 }
 
 #[cfg(test)]
@@ -1247,39 +906,19 @@ mod tests {
     fn pkg_dir(root: &Path, name: &str, version: &str) -> PathBuf {
         let d = root.join(name);
         fs::create_dir_all(&d).unwrap();
-        fs::write(
-            d.join("plugin.yaml"),
-            format!("name: {name}\nversion: \"{version}\"\n"),
-        )
-        .unwrap();
-        fs::write(
-            d.join(format!("05-{name}.ys")),
-            format!("!ys-0\ndefn {name}-v(): \"{version}\"\n"),
-        )
-        .unwrap();
+        fs::write(d.join("plugin.yaml"), format!("name: {name}\nversion: \"{version}\"\n")).unwrap();
+        fs::write(d.join(format!("05-{name}.ys")), format!("!ys-0\ndefn {name}-v(): \"{version}\"\n")).unwrap();
         d
     }
 
     fn sh(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .status()
-            .unwrap()
-            .success();
+        let ok = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t").env("GIT_COMMITTER_EMAIL", "t@t").status().unwrap().success();
         assert!(ok, "git {args:?}");
     }
 
     fn args(v: &[&str]) -> impl Iterator<Item = String> {
-        v.iter()
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>()
-            .into_iter()
+        v.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter()
     }
 
     #[test]
@@ -1291,55 +930,21 @@ mod tests {
         let list = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "list"})).unwrap();
         assert_eq!(list["packages"][0]["name"], "mine");
         assert_eq!(list["packages"][0]["state"], "local");
-        let added = answer(
-            &g.0,
-            &serde_json::json!({"fs": "pkg", "op": "add", "source": d.to_str().unwrap()}),
-        )
-        .unwrap();
+        let added = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "add", "source": d.to_str().unwrap()})).unwrap();
         let trail = &added["packages"][1];
-        assert_eq!(
-            (
-                trail["name"].as_str(),
-                trail["version"].as_str(),
-                trail["state"].as_str()
-            ),
-            (Some("trail"), Some("1.0"), Some("ok")),
-            "{added}"
-        );
+        assert_eq!((trail["name"].as_str(), trail["version"].as_str(), trail["state"].as_str()), (Some("trail"), Some("1.0"), Some("ok")), "{added}");
         // An edit shows, and update won't overwrite it without force.
         fs::write(g.0.join("plugins/trail/05-trail.ys"), "!ys-0\n# mine\n").unwrap();
         let list = answer(&g.0, &serde_json::json!({"fs": "pkg"})).unwrap();
         assert_eq!(list["packages"][1]["state"], "changed");
         pkg_dir(&src.0, "trail", "1.1");
-        let e = answer(
-            &g.0,
-            &serde_json::json!({"fs": "pkg", "op": "update", "name": "trail"}),
-        )
-        .unwrap_err();
+        let e = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "update", "name": "trail"})).unwrap_err();
         assert!(e.contains("--force"), "{e}");
-        let up = answer(
-            &g.0,
-            &serde_json::json!({"fs": "pkg", "op": "update", "name": "trail", "force": true}),
-        )
-        .unwrap();
-        assert_eq!(
-            (
-                up["packages"][1]["version"].as_str(),
-                up["packages"][1]["state"].as_str()
-            ),
-            (Some("1.1"), Some("ok"))
-        );
-        let gone = answer(
-            &g.0,
-            &serde_json::json!({"fs": "pkg", "op": "remove", "name": "trail"}),
-        )
-        .unwrap();
+        let up = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "update", "name": "trail", "force": true})).unwrap();
+        assert_eq!((up["packages"][1]["version"].as_str(), up["packages"][1]["state"].as_str()), (Some("1.1"), Some("ok")));
+        let gone = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "remove", "name": "trail"})).unwrap();
         assert_eq!(gone["packages"].as_array().unwrap().len(), 1);
-        assert!(
-            answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "fly"}))
-                .unwrap_err()
-                .contains("unknown op")
-        );
+        assert!(answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "fly"})).unwrap_err().contains("unknown op"));
     }
 
     #[test]
@@ -1357,18 +962,8 @@ mod tests {
         run(args(&["verify", gs])).unwrap();
         // A local change shows, and blocks a re-add without --force.
         fs::write(g.0.join("plugins/trail/05-trail.ys"), "!ys-0\n").unwrap();
-        assert!(
-            run(args(&["verify", gs]))
-                .unwrap_err()
-                .to_string()
-                .contains("changed")
-        );
-        assert!(
-            run(args(&["add", gs, d.to_str().unwrap()]))
-                .unwrap_err()
-                .to_string()
-                .contains("--force")
-        );
+        assert!(run(args(&["verify", gs])).unwrap_err().to_string().contains("changed"));
+        assert!(run(args(&["add", gs, d.to_str().unwrap()])).unwrap_err().to_string().contains("--force"));
         run(args(&["add", gs, d.to_str().unwrap(), "--force"])).unwrap();
         run(args(&["verify", gs])).unwrap();
         // install brings back a missing folder, checked against the hash.
@@ -1396,14 +991,7 @@ mod tests {
         let src = TempDir::new().unwrap();
         let d = pkg_dir(&src.0, "trail", "1.0");
         let gs = g.0.to_str().unwrap();
-        let e = run(args(&[
-            "add",
-            gs,
-            d.to_str().unwrap(),
-            "--hash",
-            "sha256-AAAA",
-        ]))
-        .unwrap_err();
+        let e = run(args(&["add", gs, d.to_str().unwrap(), "--hash", "sha256-AAAA"])).unwrap_err();
         assert!(e.to_string().contains("hash"), "{e}");
         fs::write(d.join("plugin.yaml"), "name: other\n").unwrap();
         let e = run(args(&["add", gs, d.to_str().unwrap(), "--name", "trail"])).unwrap_err();
@@ -1438,38 +1026,14 @@ mod tests {
         let second = read_lock(&g.0).unwrap().packages["trail"].clone();
         assert_eq!(second.version.as_deref(), Some("1.1"));
         assert_ne!(second.resolved, first.resolved);
-        assert!(
-            fs::read_to_string(g.0.join("plugins/trail/05-trail.ys"))
-                .unwrap()
-                .contains("1.1")
-        );
+        assert!(fs::read_to_string(g.0.join("plugins/trail/05-trail.ys")).unwrap().contains("1.1"));
         // A tag works too, and install fetches the locked commit.
-        run(args(&[
-            "add",
-            gs,
-            &format!("git+file://{}#v1", r.display()),
-            "--subdir",
-            "pkgs/trail",
-            "--force",
-        ]))
-        .unwrap();
-        assert_eq!(
-            read_lock(&g.0).unwrap().packages["trail"]
-                .version
-                .as_deref(),
-            Some("1.0")
-        );
+        run(args(&["add", gs, &format!("git+file://{}#v1", r.display()), "--subdir", "pkgs/trail", "--force"])).unwrap();
+        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.0"));
         fs::remove_dir_all(g.0.join("plugins/trail")).unwrap();
         run(args(&["install", gs])).unwrap();
         run(args(&["verify", gs])).unwrap();
-        assert!(
-            run(args(&[
-                "add",
-                gs,
-                &format!("git+file://{}#nope", r.display())
-            ]))
-            .is_err()
-        );
+        assert!(run(args(&["add", gs, &format!("git+file://{}#nope", r.display())])).is_err());
     }
 
     #[test]
@@ -1510,12 +1074,8 @@ mod tests {
     #[test]
     fn an_archive_package_downloads_from_a_local_server() {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for (p, b) in [
-            ("trail-1.2/plugin.yaml", "name: trail\nversion: \"1.2\"\n"),
-            ("trail-1.2/05-trail.ys", "!ys-0\n"),
-        ] {
-            w.start_file(p, zip::write::SimpleFileOptions::default())
-                .unwrap();
+        for (p, b) in [("trail-1.2/plugin.yaml", "name: trail\nversion: \"1.2\"\n"), ("trail-1.2/05-trail.ys", "!ys-0\n")] {
+            w.start_file(p, zip::write::SimpleFileOptions::default()).unwrap();
             w.write_all(b.as_bytes()).unwrap();
         }
         let body = w.finish().unwrap().into_inner();
@@ -1526,31 +1086,16 @@ mod tests {
                 let (mut s, _) = server.accept().unwrap();
                 let mut buf = [0u8; 2048];
                 let _ = std::io::Read::read(&mut s, &mut buf);
-                write!(
-                    s,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                )
-                .unwrap();
+                write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
                 s.write_all(&body).unwrap();
             }
         });
         let g = game();
         let gs = g.0.to_str().unwrap();
-        run(args(&[
-            "add",
-            gs,
-            &format!("http://127.0.0.1:{port}/dl/trail-1.2.zip"),
-        ]))
-        .unwrap();
+        run(args(&["add", gs, &format!("http://127.0.0.1:{port}/dl/trail-1.2.zip")])).unwrap();
         t.join().unwrap();
         assert!(g.0.join("plugins/trail/05-trail.ys").is_file());
-        assert_eq!(
-            read_lock(&g.0).unwrap().packages["trail"]
-                .version
-                .as_deref(),
-            Some("1.2")
-        );
+        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.2"));
         assert!(check_https("http://example.org/x.zip").is_err());
     }
 
@@ -1559,13 +1104,7 @@ mod tests {
         let src = TempDir::new().unwrap();
         let d = pkg_dir(&src.0, "trail", "1.0");
         let out = src.0.join("trail-1.0.gay");
-        run(args(&[
-            "pack",
-            d.to_str().unwrap(),
-            "--out",
-            out.to_str().unwrap(),
-        ]))
-        .unwrap();
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         let g = game();
         let gs = g.0.to_str().unwrap();
         run(args(&["add", gs, out.to_str().unwrap()])).unwrap();
@@ -1575,13 +1114,7 @@ mod tests {
         assert!(e.source.ends_with("trail-1.0.gay"), "{}", e.source);
         // Packing twice gives the same bytes.
         let first = fs::read(&out).unwrap();
-        run(args(&[
-            "pack",
-            d.to_str().unwrap(),
-            "--out",
-            out.to_str().unwrap(),
-        ]))
-        .unwrap();
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         assert_eq!(fs::read(&out).unwrap(), first);
     }
 
@@ -1604,8 +1137,7 @@ mod tests {
         let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         z.set_comment(comment).unwrap();
         for (p, _, b) in entries {
-            z.start_file(p.as_str(), zip::write::SimpleFileOptions::default())
-                .unwrap();
+            z.start_file(p.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
             z.write_all(b).unwrap();
         }
         z.finish().unwrap().into_inner()
@@ -1621,44 +1153,19 @@ mod tests {
         fs::create_dir_all(d.join(".gay")).unwrap();
         fs::write(d.join(".gay/index.yaml"), "format: 1\nhash: sha256-old\n").unwrap();
         let out = src.0.join("trail-1.0.gay");
-        run(args(&[
-            "pack",
-            d.to_str().unwrap(),
-            "--out",
-            out.to_str().unwrap(),
-        ]))
-        .unwrap();
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         let bytes = fs::read(&out).unwrap();
-        assert_eq!(
-            crate::load_archive::zip_comment(&bytes).as_deref(),
-            Some(package::GAY_COMMENT)
-        );
+        assert_eq!(crate::load_archive::zip_comment(&bytes).as_deref(), Some(package::GAY_COMMENT));
         let entries = zip_entries(&bytes);
         let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
-        assert_eq!(
-            names,
-            [
-                "trail-1.0/.gay/index.yaml",
-                "trail-1.0/05-trail.ys",
-                "trail-1.0/assets/dot.png",
-                "trail-1.0/plugin.yaml"
-            ]
-        );
+        assert_eq!(names, ["trail-1.0/.gay/index.yaml", "trail-1.0/05-trail.ys", "trail-1.0/assets/dot.png", "trail-1.0/plugin.yaml"]);
         assert_eq!(entries[2].1, zip::CompressionMethod::Stored);
         assert_eq!(entries[1].1, zip::CompressionMethod::Deflated);
         let index = String::from_utf8(entries[0].2.clone()).unwrap();
         let (files, _) = package::split_meta(read_tree(&d).unwrap());
         let hash = package::tree_hash(&files);
-        assert!(
-            index.contains("\nformat: 1\n")
-                && index.contains(&hash)
-                && index.contains("path: assets/dot.png"),
-            "{index}"
-        );
-        assert!(
-            index.contains(&package::sha256_hex(b"\x89PNG not really")),
-            "{index}"
-        );
+        assert!(index.contains("\nformat: 1\n") && index.contains(&hash) && index.contains("path: assets/dot.png"), "{index}");
+        assert!(index.contains(&package::sha256_hex(b"\x89PNG not really")), "{index}");
         // Installed without the .gay folder, with the same hash as the folder.
         let g = game();
         let gs = g.0.to_str().unwrap();
@@ -1673,36 +1180,20 @@ mod tests {
         bad[1].2 = b"!ys-0\ndefn evil(): 1\n".to_vec();
         let tampered = src.0.join("tampered.gay");
         fs::write(&tampered, zip_with(&bad, package::GAY_COMMENT)).unwrap();
-        let e = run(args(&["add", gs, tampered.to_str().unwrap(), "--force"]))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            e.contains("05-trail.ys changed") && e.contains("damaged or edited"),
-            "{e}"
-        );
+        let e = run(args(&["add", gs, tampered.to_str().unwrap(), "--force"])).unwrap_err().to_string();
+        assert!(e.contains("05-trail.ys changed") && e.contains("damaged or edited"), "{e}");
         // A .gay from a newer engine says so.
         let newer = src.0.join("newer.gay");
         fs::write(&newer, zip_with(&entries, "gay-package 2")).unwrap();
-        let e = run(args(&["show", newer.to_str().unwrap()]))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            e.contains("format 2") && e.contains("newer GAY Engine"),
-            "{e}"
-        );
+        let e = run(args(&["show", newer.to_str().unwrap()])).unwrap_err().to_string();
+        assert!(e.contains("format 2") && e.contains("newer GAY Engine"), "{e}");
     }
 
     #[test]
     fn the_index_yaml_puts_the_hash_before_the_files() {
-        let files: Files = vec![
-            ("b.png".into(), b"bb".to_vec()),
-            ("a.ys".into(), b"a".to_vec()),
-        ];
+        let files: Files = vec![("b.png".into(), b"bb".to_vec()), ("a.ys".into(), b"a".to_vec())];
         let text = index_yaml(&package::index("t", Some("1.0"), Some("ys"), &files));
-        assert!(
-            text.starts_with("name: t\nformat: 1\nhash: ") && text.contains("\nfiles:\n- "),
-            "{text}"
-        );
+        assert!(text.starts_with("name: t\nformat: 1\nhash: ") && text.contains("\nfiles:\n- "), "{text}");
         package::check_index(text.as_bytes(), &files).unwrap();
         let empty = index_yaml(&package::index("e", None, None, &[]));
         assert!(empty.ends_with("files: []\n"), "{empty}");
@@ -1713,18 +1204,10 @@ mod tests {
     fn an_asset_pack_with_code_is_refused() {
         let src = TempDir::new().unwrap();
         let d = pkg_dir(&src.0, "ui", "1.0");
-        fs::write(
-            d.join("plugin.yaml"),
-            "name: ui\nversion: \"1.0\"\nkind: assets\n",
-        )
-        .unwrap();
+        fs::write(d.join("plugin.yaml"), "name: ui\nversion: \"1.0\"\nkind: assets\n").unwrap();
         let g = game();
         let gs = g.0.to_str().unwrap();
-        for cmd in [
-            vec!["add", gs, d.to_str().unwrap()],
-            vec!["pack", d.to_str().unwrap()],
-            vec!["show", d.to_str().unwrap()],
-        ] {
+        for cmd in [vec!["add", gs, d.to_str().unwrap()], vec!["pack", d.to_str().unwrap()], vec!["show", d.to_str().unwrap()]] {
             let e = run(args(&cmd)).unwrap_err().to_string();
             assert!(e.contains("kind: assets") && e.contains("05-ui.ys"), "{e}");
         }
@@ -1733,10 +1216,7 @@ mod tests {
         fs::create_dir_all(d.join("assets")).unwrap();
         fs::write(d.join("assets/b.png"), b"x").unwrap();
         run(args(&["add", gs, d.to_str().unwrap()])).unwrap();
-        assert_eq!(
-            read_lock(&g.0).unwrap().packages["ui"].version.as_deref(),
-            Some("1.0")
-        );
+        assert_eq!(read_lock(&g.0).unwrap().packages["ui"].version.as_deref(), Some("1.0"));
     }
 
     #[test]
@@ -1744,30 +1224,16 @@ mod tests {
         let g = game();
         fs::create_dir_all(g.0.join("plugins/ui")).unwrap();
         fs::create_dir_all(g.0.join("prefabs")).unwrap();
-        fs::write(
-            g.0.join("plugins/ui/plugin.yaml"),
-            "kind: assets\nexports: [buttons/**]\nrenamed: {blue: buttons/blue}\n",
-        )
-        .unwrap();
-        fs::write(
-            g.0.join("prefabs/a.yaml"),
-            "sprite: pack://ui/secret\nicon: pack://ui/buttons/blue\nold: pack://ui/blue\n",
-        )
-        .unwrap();
+        fs::write(g.0.join("plugins/ui/plugin.yaml"), "kind: assets\nexports: [buttons/**]\nrenamed: {blue: buttons/blue}\n").unwrap();
+        fs::write(g.0.join("prefabs/a.yaml"), "sprite: pack://ui/secret\nicon: pack://ui/buttons/blue\nold: pack://ui/blue\n").unwrap();
         let w = internal_uses(&g.0);
         assert_eq!(w.len(), 1, "{w:?}");
-        assert!(
-            w[0].starts_with("prefabs/a.yaml: pack://ui/secret is internal"),
-            "{w:?}"
-        );
+        assert!(w[0].starts_with("prefabs/a.yaml: pack://ui/secret is internal"), "{w:?}");
     }
 
     #[test]
     fn relative_paths() {
-        assert_eq!(
-            relative(Path::new("/a/b/game"), Path::new("/a/shared/t")),
-            "../../shared/t"
-        );
+        assert_eq!(relative(Path::new("/a/b/game"), Path::new("/a/shared/t")), "../../shared/t");
         assert_eq!(relative(Path::new("/a/game"), Path::new("/a/game/x")), "x");
     }
 }

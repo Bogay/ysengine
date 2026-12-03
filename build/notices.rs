@@ -22,34 +22,18 @@ use std::{
 };
 
 /// Names (upper-cased) of files in a crate's root that hold license text.
-const TEXT_PREFIXES: &[&str] = &[
-    "LICENSE",
-    "LICENCE",
-    "COPYING",
-    "COPYRIGHT",
-    "NOTICE",
-    "UNLICENSE",
-];
+const TEXT_PREFIXES: &[&str] = &["LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE"];
 
 pub fn write() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    println!(
-        "cargo:rerun-if-changed={}",
-        root.join("Cargo.lock").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        root.join("build/notices.rs").display()
-    );
+    println!("cargo:rerun-if-changed={}", root.join("Cargo.lock").display());
+    println!("cargo:rerun-if-changed={}", root.join("build/notices.rs").display());
 
     // This binary: the target and features being built.
     let target = env::var("TARGET").unwrap();
     let mut features: Vec<String> = env::vars()
-        .filter_map(|(k, _)| {
-            k.strip_prefix("CARGO_FEATURE_")
-                .map(|f| f.to_lowercase().replace('_', "-"))
-        })
+        .filter_map(|(k, _)| k.strip_prefix("CARGO_FEATURE_").map(|f| f.to_lowercase().replace('_', "-")))
         .filter(|f| f != "default")
         .collect();
     features.sort();
@@ -63,17 +47,9 @@ pub fn write() {
     let wasm = "wasm32-unknown-unknown";
     let mut web = header("A GAY Engine web export", wasm, &["default".to_string()]);
     for dir in ["web/engine", "web/physics"] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            root.join(dir).join("Cargo.lock").display()
-        );
-        println!(
-            "cargo:rerun-if-changed={}",
-            root.join(dir).join("Cargo.toml").display()
-        );
-        web.push_str(&format!(
-            "\n\n######## {dir} (its wasm module, when built)\n"
-        ));
+        println!("cargo:rerun-if-changed={}", root.join(dir).join("Cargo.lock").display());
+        println!("cargo:rerun-if-changed={}", root.join(dir).join("Cargo.toml").display());
+        web.push_str(&format!("\n\n######## {dir} (its wasm module, when built)\n"));
         web.push_str(&crates(&root.join(dir).join("Cargo.toml"), wasm, None));
     }
     web.push_str(&extras(&root, &[YAMLSCRIPT_WASM, JS_YAML]));
@@ -81,11 +57,7 @@ pub fn write() {
 }
 
 fn header(what: &str, target: &str, features: &[String]) -> String {
-    let feats = if features.is_empty() {
-        "none".to_string()
-    } else {
-        features.join(", ")
-    };
+    let feats = if features.is_empty() { "none".to_string() } else { features.join(", ") };
     format!(
         "THIRD-PARTY NOTICES\n\n\
          GAY Engine is under the MIT License (LICENSE; `gay-engine licenses --self`).\n\
@@ -102,10 +74,7 @@ fn crates(manifest: &Path, target: &str, features: Option<&[String]>) -> String 
     match metadata(manifest, target, features) {
         Ok(meta) => render(&meta),
         Err(e) => {
-            println!(
-                "cargo:warning=third-party notices for {}: {e}",
-                manifest.display()
-            );
+            println!("cargo:warning=third-party notices for {}: {e}", manifest.display());
             format!(
                 "\n(The Rust dependency list could not be generated for this build: {e}.\n\
                  Run `cargo metadata` on {} to list them.)\n",
@@ -118,15 +87,7 @@ fn crates(manifest: &Path, target: &str, features: Option<&[String]>) -> String 
 fn metadata(manifest: &Path, target: &str, features: Option<&[String]>) -> Result<Value, String> {
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut cmd = Command::new(cargo);
-    cmd.args([
-        "metadata",
-        "--format-version",
-        "1",
-        "--offline",
-        "--locked",
-        "--filter-platform",
-        target,
-    ]);
+    cmd.args(["metadata", "--format-version", "1", "--offline", "--locked", "--filter-platform", target]);
     cmd.arg("--manifest-path").arg(manifest);
     if let Some(features) = features {
         cmd.arg("--no-default-features");
@@ -134,16 +95,10 @@ fn metadata(manifest: &Path, target: &str, features: Option<&[String]>) -> Resul
             cmd.args(["--features", &features.join(",")]);
         }
     }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("running cargo metadata: {e}"))?;
+    let out = cmd.output().map_err(|e| format!("running cargo metadata: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(err
-            .lines()
-            .find(|l| l.starts_with("error"))
-            .unwrap_or("cargo metadata failed")
-            .to_string());
+        return Err(err.lines().find(|l| l.starts_with("error")).unwrap_or("cargo metadata failed").to_string());
     }
     // cargo's own output, not outside input.
     #[allow(clippy::disallowed_methods)]
@@ -165,12 +120,8 @@ struct Crate {
 /// build) dependencies, minus the root and other path crates.
 fn reachable(meta: &Value) -> Vec<Crate> {
     let resolve = &meta["resolve"];
-    let nodes: BTreeMap<&str, &Value> = resolve["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|n| (n["id"].as_str().unwrap(), n))
-        .collect();
+    let nodes: BTreeMap<&str, &Value> =
+        resolve["nodes"].as_array().unwrap().iter().map(|n| (n["id"].as_str().unwrap(), n)).collect();
     let mut seen = BTreeSet::new();
     let mut stack = vec![resolve["root"].as_str().unwrap()];
     while let Some(id) = stack.pop() {
@@ -178,12 +129,7 @@ fn reachable(meta: &Value) -> Vec<Crate> {
             continue;
         }
         for d in nodes[id]["deps"].as_array().unwrap() {
-            if d["dep_kinds"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|k| k["kind"].is_null())
-            {
+            if d["dep_kinds"].as_array().unwrap().iter().any(|k| k["kind"].is_null()) {
                 stack.push(d["pkg"].as_str().unwrap());
             }
         }
@@ -194,9 +140,7 @@ fn reachable(meta: &Value) -> Vec<Crate> {
         .iter()
         .filter(|p| seen.contains(p["id"].as_str().unwrap()) && !p["source"].is_null())
         .map(|p| {
-            let dir = Path::new(p["manifest_path"].as_str().unwrap())
-                .parent()
-                .unwrap();
+            let dir = Path::new(p["manifest_path"].as_str().unwrap()).parent().unwrap();
             Crate {
                 name: p["name"].as_str().unwrap().into(),
                 version: p["version"].as_str().unwrap().into(),
@@ -220,8 +164,7 @@ fn license_texts(dir: &Path, license_file: Option<&str>) -> Vec<(String, String)
         let Ok(rd) = fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_uppercase();
-            if e.path().is_file() && (d != dir || TEXT_PREFIXES.iter().any(|p| name.starts_with(p)))
-            {
+            if e.path().is_file() && (d != dir || TEXT_PREFIXES.iter().any(|p| name.starts_with(p))) {
                 files.insert(e.path());
             }
         }
@@ -239,17 +182,9 @@ fn license_texts(dir: &Path, license_file: Option<&str>) -> Vec<(String, String)
 fn render(meta: &Value) -> String {
     let crates = reachable(meta);
     let mut s = format!("\n{} Rust crates:\n\n", crates.len());
-    let w = crates
-        .iter()
-        .map(|c| c.name.len() + c.version.len() + 1)
-        .max()
-        .unwrap_or(0);
+    let w = crates.iter().map(|c| c.name.len() + c.version.len() + 1).max().unwrap_or(0);
     for c in &crates {
-        s.push_str(&format!(
-            "  {:w$}  {}\n",
-            format!("{} {}", c.name, c.version),
-            c.license
-        ));
+        s.push_str(&format!("  {:w$}  {}\n", format!("{} {}", c.name, c.version), c.license));
     }
 
     // Many crates ship the same file (the Apache-2.0 text, a project's
@@ -267,49 +202,29 @@ fn render(meta: &Value) -> String {
         for (name, text) in &c.texts {
             let key = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let who = format!("{} {} ({name})", c.name, c.version);
-            texts
-                .entry(key)
-                .or_insert_with(|| (Vec::new(), text))
-                .0
-                .push(who);
+            texts.entry(key).or_insert_with(|| (Vec::new(), text)).0.push(who);
         }
     }
     let mut texts: Vec<_> = texts.into_values().collect();
     texts.sort();
     for (who, text) in texts {
-        s.push_str(&format!(
-            "\n\n{}\n\n{text}\n",
-            wrap(&format!("======== {}", who.join(", ")))
-        ));
+        s.push_str(&format!("\n\n{}\n\n{text}\n", wrap(&format!("======== {}", who.join(", ")))));
     }
     if !missing.is_empty() {
-        println!(
-            "cargo:warning=third-party notices: {} crates were never fetched, so their license texts are missing",
-            missing.len()
-        );
+        println!("cargo:warning=third-party notices: {} crates were never fetched, so their license texts are missing", missing.len());
         s.push_str("\n\n======== Crates whose source was not fetched when this was built (see each repository):\n\n");
         for c in &missing {
-            s.push_str(&format!(
-                "  {} {}: {} {}\n",
-                c.name, c.version, c.license, c.repo
-            ));
+            s.push_str(&format!("  {} {}: {} {}\n", c.name, c.version, c.license, c.repo));
         }
     }
     if !bare.is_empty() {
         s.push_str("\n\n======== Crates that ship no license file (their licenses' standard texts follow):\n\n");
         for c in &bare {
-            s.push_str(&format!(
-                "  {} {}: {} {}\n",
-                c.name, c.version, c.license, c.repo
-            ));
+            s.push_str(&format!("  {} {}: {} {}\n", c.name, c.version, c.license, c.repo));
         }
         let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
         for (id, file) in STANDARD_TEXTS {
-            if bare.iter().any(|c| {
-                c.license
-                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '.' || ch == '-'))
-                    .any(|w| w == *id)
-            }) {
+            if bare.iter().any(|c| c.license.split(|ch: char| !(ch.is_alphanumeric() || ch == '.' || ch == '-')).any(|w| w == *id)) {
                 let p = root.join(file);
                 println!("cargo:rerun-if-changed={}", p.display());
                 let text = fs::read_to_string(&p).unwrap();
@@ -339,11 +254,8 @@ fn wrap(line: &str) -> String {
 }
 
 /// Standard license texts (in licenses/) for crates that ship none.
-const STANDARD_TEXTS: &[(&str, &str)] = &[
-    ("Apache-2.0", "licenses/Apache-2.0.txt"),
-    ("MIT", "licenses/MIT.txt"),
-    ("MPL-2.0", "licenses/MPL-2.0.txt"),
-];
+const STANDARD_TEXTS: &[(&str, &str)] =
+    &[("Apache-2.0", "licenses/Apache-2.0.txt"), ("MIT", "licenses/MIT.txt"), ("MPL-2.0", "licenses/MPL-2.0.txt")];
 
 //------------------------------------------------------------ non-Rust parts
 
@@ -394,17 +306,11 @@ fn extras(root: &Path, list: &[Extra]) -> String {
 /// The editor's fonts (editor/assets/*.ttf), which this binary embeds.
 fn fonts(root: &Path) -> String {
     let mut s = String::new();
-    for (font, license) in [
-        ("mono.ttf", "mono-LICENSE.txt"),
-        ("outfit.ttf", "outfit-OFL.txt"),
-    ] {
+    for (font, license) in [("mono.ttf", "mono-LICENSE.txt"), ("outfit.ttf", "outfit-OFL.txt")] {
         let p = root.join("editor/assets").join(license);
         println!("cargo:rerun-if-changed={}", p.display());
         let text = fs::read_to_string(&p).unwrap();
-        s.push_str(&format!(
-            "\n\n======== Editor font editor/assets/{font}\n\n{}\n",
-            text.trim_end()
-        ));
+        s.push_str(&format!("\n\n======== Editor font editor/assets/{font}\n\n{}\n", text.trim_end()));
     }
     s
 }

@@ -81,12 +81,7 @@ impl<'a> Node<'a> for &'a serde_json::Value {
         self.as_array().map(Vec::len)
     }
     fn entries(self) -> Option<Self::Entries> {
-        self.as_object().map(|m| {
-            m.iter().map(
-                (|(k, v): (&'a String, &'a serde_json::Value)| (Cow::Borrowed(k.as_str()), v))
-                    as fn(_) -> _,
-            )
-        })
+        self.as_object().map(|m| m.iter().map((|(k, v): (&'a String, &'a serde_json::Value)| (Cow::Borrowed(k.as_str()), v)) as fn(_) -> _))
     }
     fn to_json(self) -> serde_json::Value {
         self.clone()
@@ -99,9 +94,7 @@ impl<'a> Node<'a> for &'a serde_json::Value {
 /// A list of numbers as f32s, skipping what isn't a number (empty when `v`
 /// is not a list).
 pub fn nums<'a, N: Node<'a>>(v: Option<N>) -> Vec<f32> {
-    v.and_then(N::items)
-        .map(|a| a.filter_map(N::as_f64).map(|x| x as f32).collect())
-        .unwrap_or_default()
+    v.and_then(N::items).map(|a| a.filter_map(N::as_f64).map(|x| x as f32).collect()).unwrap_or_default()
 }
 
 /// The first `K` numbers of a list of exactly `K` numbers (after skipping

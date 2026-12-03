@@ -86,14 +86,8 @@ impl Error {
     /// column counts characters (not bytes or UTF-16 units), as go-yaml does.
     pub fn place(&self) -> Option<(&str, u32, u32)> {
         match self {
-            Error::Front { error, file, .. } => error
-                .mark
-                .map(|m| (file.as_str(), m.line + 1, m.column + 1)),
-            Error::Ysc { error, .. } => error
-                .at
-                .first()
-                .filter(|l| l.line > 0)
-                .map(|l| (l.file.as_str(), l.line, l.col)),
+            Error::Front { error, file, .. } => error.mark.map(|m| (file.as_str(), m.line + 1, m.column + 1)),
+            Error::Ysc { error, .. } => error.at.first().filter(|l| l.line > 0).map(|l| (l.file.as_str(), l.line, l.col)),
         }
     }
 
@@ -152,11 +146,7 @@ impl Instance {
     }
 
     /// Call a global function with ysc values directly, without JSON conversion.
-    pub fn call_values(
-        &mut self,
-        name: &str,
-        args: &[ysc::value::Value],
-    ) -> Result<ysc::value::Value, Error> {
+    pub fn call_values(&mut self, name: &str, args: &[ysc::value::Value]) -> Result<ysc::value::Value, Error> {
         let r = ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, args));
         self.debug_after_call();
         match r {
@@ -182,8 +172,9 @@ impl Instance {
     pub fn eval_file(&mut self, file: &str, src: &str) -> Result<Json, Error> {
         let (clj, spans) = compile_spanned(src, file)?;
         self.file_srcs.insert(file.to_string(), src.to_string());
-        let r =
-            ysc::eval::with_time_limit(EVAL_LIMIT_MS, || self.rt.load_spanned(file, &clj, &spans));
+        let r = ysc::eval::with_time_limit(EVAL_LIMIT_MS, || {
+            self.rt.load_spanned(file, &clj, &spans)
+        });
         self.debug_after_call();
         self.debug_reloaded();
         match r {
@@ -230,9 +221,7 @@ impl Instance {
                         "ys-eval" => self.tick_src.as_deref(),
                         other => self.file_srcs.get(other).map(String::as_str),
                     };
-                    let defs = lines
-                        .entry(r.file.clone())
-                        .or_insert_with(|| src.map(defn_lines).unwrap_or_default());
+                    let defs = lines.entry(r.file.clone()).or_insert_with(|| src.map(defn_lines).unwrap_or_default());
                     let line = match defs.get(&r.name) {
                         Some(d) if d.function => d.line as u32,
                         _ => r.line,
@@ -253,12 +242,7 @@ impl Instance {
 
     /// Approximate heap bytes of one entry of a global map, alone or on top of
     /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
-    pub fn global_entry_bytes(
-        &self,
-        name: &str,
-        key: &ysc::value::Value,
-        prev: Option<&ysc::value::Value>,
-    ) -> usize {
+    pub fn global_entry_bytes(&self, name: &str, key: &ysc::value::Value, prev: Option<&ysc::value::Value>) -> usize {
         self.rt.global_entry_bytes(name, key, prev)
     }
 
@@ -296,11 +280,7 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), Error> {
             Some(m) => format!("{} at L{}.C{}", e.message, m.line + 1, m.column + 1),
             None => e.message.clone(),
         };
-        Error::Front {
-            error: e,
-            file: "ys".to_string(),
-            text,
-        }
+        Error::Front { error: e, file: "ys".to_string(), text }
     })?;
     let mut clj = String::new();
     let mut lines = Vec::new();
@@ -319,22 +299,10 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), Error> {
 pub fn compile_spanned(src: &str, file: &str) -> Result<(String, Vec<ysc::SpanEntry>), Error> {
     let blocks = ys_front::compile_blocks_mapped(src).map_err(|e| {
         let text = match e.mark {
-            Some(m) => format_error(
-                file,
-                m.line + 1,
-                m.column + 1,
-                &e.message,
-                Some(src),
-                &[],
-                0,
-            ),
+            Some(m) => format_error(file, m.line + 1, m.column + 1, &e.message, Some(src), &[], 0),
             None => e.message.clone(),
         };
-        Error::Front {
-            error: e,
-            file: file.to_string(),
-            text,
-        }
+        Error::Front { error: e, file: file.to_string(), text }
     })?;
     let mut clj = String::new();
     let mut spans = Vec::new();
@@ -423,20 +391,11 @@ fn defn_lines(src: &str) -> HashMap<String, Def> {
             .iter()
             .find_map(|p| line.strip_prefix(p))
             .map(|r| (r, true))
-            .or_else(|| {
-                line.split_once(" =:")
-                    .filter(|(n, _)| !n.contains(' '))
-                    .map(|(n, _)| (n, false))
-            });
-        let Some((rest, function)) = def else {
-            continue;
-        };
+            .or_else(|| line.split_once(" =:").filter(|(n, _)| !n.contains(' ')).map(|(n, _)| (n, false)));
+        let Some((rest, function)) = def else { continue };
         let name = rest.split(['(', ' ', ':']).next().unwrap_or("");
         if !name.is_empty() {
-            out.entry(name.to_string()).or_insert(Def {
-                line: i + 1,
-                function,
-            });
+            out.entry(name.to_string()).or_insert(Def { line: i + 1, function });
         }
     }
     out
@@ -468,7 +427,12 @@ fn is_static_map_key(v: &ysc::value::Value) -> bool {
     use ysc::value::Value;
     matches!(
         v,
-        Value::Str(_) | Value::Kw(_) | Value::Sym(_) | Value::Int(_) | Value::Bool(_) | Value::Nil
+        Value::Str(_)
+            | Value::Kw(_)
+            | Value::Sym(_)
+            | Value::Int(_)
+            | Value::Bool(_)
+            | Value::Nil
     )
 }
 
@@ -539,11 +503,7 @@ fn extract_init_shape(form: &ysc::value::Value, head: &str) -> InitShape {
                 {
                     let args = &items[1..];
                     if args.len().is_multiple_of(2)
-                        && args
-                            .as_chunks::<2>()
-                            .0
-                            .iter()
-                            .all(|kv| is_static_map_key(&kv[0]))
+                        && args.as_chunks::<2>().0.iter().all(|kv| is_static_map_key(&kv[0]))
                     {
                         let keys = args
                             .as_chunks::<2>()
@@ -596,12 +556,7 @@ pub fn inspect_defs(src: &str) -> Result<FileDefs, Error> {
     let forms = ysc::reader::read_all(&clj).map_err(|e| {
         let text = format!("inspect: {e}");
         Error::Ysc {
-            error: ysc::Error {
-                kind: ErrorKind::Compile,
-                message: text.clone(),
-                at: Vec::new(),
-                more: 0,
-            },
+            error: ysc::Error { kind: ErrorKind::Compile, message: text.clone(), at: Vec::new(), more: 0 },
             text,
         }
     })?;
@@ -627,12 +582,7 @@ mod tests {
         );
         assert_eq!(ys.eval("!ys-0\n=>: add(1 2)\n").unwrap(), json!(3));
         assert_eq!(ys.call("add", &[json!(1), json!(2.5)]).unwrap(), json!(3.5));
-        assert!(
-            ys.call("nope", &[])
-                .unwrap_err()
-                .to_string()
-                .contains("nope")
-        );
+        assert!(ys.call("nope", &[]).unwrap_err().to_string().contains("nope"));
         let v = ys
             .eval("!ys-0\n=>: !clj |\n  (ys.v0.json/load \"{\\\"a\\\": [1, 2.5, null]}\")\n")
             .unwrap();
@@ -652,10 +602,7 @@ mod tests {
         assert!(e.starts_with("ys-eval:2:5:"), "{e}");
         assert!(e.contains("2 | a: b: c"), "{e}");
         // One position, not go-yaml's plus ours.
-        let e = ys
-            .eval("!ys-0\ndefn init(env): {\"t\" 0}\n")
-            .unwrap_err()
-            .to_string();
+        let e = ys.eval("!ys-0\ndefn init(env): {\"t\" 0}\n").unwrap_err().to_string();
         assert_eq!(e.matches(" at L").count(), 1, "{e}");
     }
 
@@ -691,24 +638,18 @@ mod tests {
         // Columns count characters, so an LSP server converts them itself.
         let e = Instance::new().eval("!ys-0\né: b: c\n").unwrap_err();
         assert_eq!(e.place(), Some(("ys", 2, 5)));
-        let e = ys
-            .eval("!ys-0\ndefn step(x):\n  x + nil\n=>: step(1)\n")
-            .unwrap_err();
+        let e = ys.eval("!ys-0\ndefn step(x):\n  x + nil\n=>: step(1)\n").unwrap_err();
         assert_eq!(e.kind(), ErrorKind::Runtime);
         assert_eq!(e.place(), Some(("ys", 3, 3)));
         assert!(!e.message().contains('\n'), "{e}");
-        let e = ys
-            .eval_within("!ys-0\ndefn spin(n): recur(inc(n))\n=>: spin(0)\n", 100.0)
-            .unwrap_err();
+        let e = ys.eval_within("!ys-0\ndefn spin(n): recur(inc(n))\n=>: spin(0)\n", 100.0).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::Timeout, "{e}");
         // The stack budget wants the desktop main thread's 8 MB.
         std::thread::Builder::new()
             .stack_size(32 << 20)
             .spawn(|| {
                 let mut ys = Instance::new();
-                let e = ys
-                    .eval("!ys-0\ndefn down(n): inc(down(n))\n=>: down(1)\n")
-                    .unwrap_err();
+                let e = ys.eval("!ys-0\ndefn down(n): inc(down(n))\n=>: down(1)\n").unwrap_err();
                 assert_eq!(e.kind(), ErrorKind::StackOverflow, "{e}");
             })
             .unwrap()
@@ -738,20 +679,29 @@ mod tests {
             "!ys-0\ndefonce counter: atom(0)\ndefn bump(): swap!(counter inc)\n",
         )
         .unwrap();
-        ys.eval_file("b.ys", "!ys-0\ndefn step():\n  bump()\n  10\n")
-            .unwrap();
+        ys.eval_file(
+            "b.ys",
+            "!ys-0\ndefn step():\n  bump()\n  10\n",
+        )
+        .unwrap();
         assert_eq!(ys.call("step", &[]).unwrap(), json!(10));
         assert_eq!(ys.eval("!ys-0\n=>: deref(counter)\n").unwrap(), json!(1));
 
         // Reload only b.ys: defonce counter stays at 1, step is updated.
-        ys.eval_file("b.ys", "!ys-0\ndefn step():\n  bump()\n  20\n")
-            .unwrap();
+        ys.eval_file(
+            "b.ys",
+            "!ys-0\ndefn step():\n  bump()\n  20\n",
+        )
+        .unwrap();
         assert_eq!(ys.call("step", &[]).unwrap(), json!(20));
         assert_eq!(ys.eval("!ys-0\n=>: deref(counter)\n").unwrap(), json!(2));
 
         // Runtime error in b.ys names b.ys:<line>:<col> with snippet and caret.
-        ys.eval_file("b.ys", "!ys-0\ndefn step():\n  1 + nil\n")
-            .unwrap();
+        ys.eval_file(
+            "b.ys",
+            "!ys-0\ndefn step():\n  1 + nil\n",
+        )
+        .unwrap();
         let e = ys.call("step", &[]).unwrap_err().to_string();
         assert!(e.starts_with("b.ys:3:3:"), "{e}");
         assert!(e.contains("3 |   1 + nil"), "{e}");
@@ -761,10 +711,8 @@ mod tests {
     #[test]
     fn inspect_defs_detects_init_shape_changes_vs_same_shape_edits() {
         let a = inspect_defs("!ys-0\ndefn init(env):: {x: 1, y: 2}\ndefn helper(): 1\n").unwrap();
-        let b =
-            inspect_defs("!ys-0\ndefn init(env):: {x: 100, y: 2 + 3}\ndefn helper(): 2\n").unwrap();
-        let c =
-            inspect_defs("!ys-0\ndefn init(env):: {x: 1, y: 2, z: 3}\ndefn helper(): 1\n").unwrap();
+        let b = inspect_defs("!ys-0\ndefn init(env):: {x: 100, y: 2 + 3}\ndefn helper(): 2\n").unwrap();
+        let c = inspect_defs("!ys-0\ndefn init(env):: {x: 1, y: 2, z: 3}\ndefn helper(): 1\n").unwrap();
 
         assert!(a.defs.contains("init"));
         assert!(a.defs.contains("helper"));

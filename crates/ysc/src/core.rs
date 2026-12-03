@@ -287,10 +287,7 @@ pub fn assoc_mut(m: &mut Value, k: Value, v: Value) -> R<()> {
             }
             Ok(())
         }
-        other => err(format!(
-            "expected a map or vector, got {}",
-            other.type_name()
-        )),
+        other => err(format!("expected a map or vector, got {}", other.type_name())),
     }
 }
 
@@ -854,10 +851,7 @@ impl std::ops::Deref for Re {
 pub fn compile_regex(src: &str) -> Result<Re, String> {
     let pat = go_to_rust_regex(src).map_err(|e| format!("bad regex {src:?}: {e}"))?;
     regex::Regex::new(&pat)
-        .map(|re| Re {
-            re,
-            src: src.into(),
-        })
+        .map(|re| Re { re, src: src.into() })
         .map_err(|e| format!("bad regex {src:?}: {e}"))
 }
 
@@ -1162,236 +1156,42 @@ fn seqable(v: &Value) -> bool {
 /// there.
 pub fn min_args(name: &str) -> u8 {
     match name {
-        "-"
-        | "/"
-        | "Integer/parseInt"
-        | "abs"
-        | "add+"
-        | "alter-var-root"
-        | "assoc"
-        | "atom"
-        | "bit-not"
-        | "blank?"
-        | "boolean"
-        | "boolean?"
-        | "butlast"
-        | "call"
-        | "char"
-        | "clojure.math/abs"
-        | "clojure.math/atan"
-        | "clojure.math/ceil"
-        | "clojure.math/cos"
-        | "clojure.math/exp"
-        | "clojure.math/floor"
-        | "clojure.math/log"
-        | "clojure.math/log10"
-        | "clojure.math/rint"
-        | "clojure.math/round"
-        | "clojure.math/sin"
-        | "clojure.math/sqrt"
-        | "clojure.math/tan"
-        | "clojure.string/blank?"
-        | "clojure.string/capitalize"
-        | "clojure.string/join"
-        | "clojure.string/lower-case"
-        | "clojure.string/split-lines"
-        | "clojure.string/trim"
-        | "clojure.string/triml"
-        | "clojure.string/trimr"
-        | "clojure.string/upper-case"
-        | "coll?"
-        | "complement"
-        | "constantly"
-        | "count"
-        | "create-ns"
-        | "cycle"
-        | "dec"
-        | "dec+"
-        | "deref"
-        | "destructure-map"
-        | "disj"
-        | "dissoc"
-        | "distinct"
-        | "div"
-        | "div+"
-        | "doall"
-        | "double"
-        | "double?"
-        | "drop-last"
-        | "empty"
-        | "empty?"
-        | "eval"
-        | "even?"
-        | "ex-data"
-        | "ex-info"
-        | "ex-message"
-        | "false?"
-        | "find-ns"
-        | "first"
-        | "flatten"
-        | "float"
-        | "float?"
-        | "floor"
-        | "fn?"
-        | "fnil"
-        | "format"
-        | "frequencies"
-        | "hash"
-        | "identity"
-        | "ifn?"
-        | "inc"
-        | "inc+"
-        | "int"
-        | "int?"
-        | "integer?"
-        | "join"
-        | "key"
-        | "keys"
-        | "keyword"
-        | "keyword?"
-        | "last"
-        | "len"
-        | "lines"
-        | "list*"
-        | "list?"
-        | "load-string"
-        | "long"
-        | "map?"
-        | "mapv"
-        | "max"
-        | "merge-with"
-        | "min"
-        | "mul+"
-        | "name"
-        | "neg?"
-        | "next"
-        | "nil?"
-        | "not"
-        | "not-empty"
-        | "num"
-        | "number?"
-        | "odd?"
-        | "parse-double"
-        | "parse-long"
-        | "partial"
-        | "peek"
-        | "pop"
-        | "pos?"
-        | "put"
-        | "re-pattern"
-        | "read-string"
-        | "reduced"
-        | "regex?"
-        | "repeat"
-        | "replace"
-        | "resolve"
-        | "rest"
-        | "reverse"
-        | "round"
-        | "second"
-        | "seq"
-        | "seq?"
-        | "seqable?"
-        | "sequential?"
-        | "set"
-        | "set?"
-        | "some?"
-        | "sort"
-        | "sqrt"
-        | "string?"
-        | "sub"
-        | "sub+"
-        | "sum"
-        | "symbol"
-        | "symbol?"
-        | "to-num"
-        | "to-str"
-        | "to-vec"
-        | "trim"
-        | "true?"
-        | "type"
-        | "val"
-        | "vals"
-        | "var?"
-        | "vec"
-        | "vector?"
-        | "words"
-        | "ys.v0.json/dump"
-        | "ys.v0.json/load"
-        | "zero?" => 1,
-        "+map"
-        | "+nth"
-        | "alias"
-        | "apply"
-        | "bit-shift-left"
-        | "bit-shift-right"
-        | "clojure.math/atan2"
-        | "clojure.math/pow"
-        | "clojure.string/ends-with?"
-        | "clojure.string/includes?"
-        | "clojure.string/index-of"
-        | "clojure.string/last-index-of"
-        | "clojure.string/split"
-        | "clojure.string/starts-with?"
-        | "compare"
-        | "cons"
-        | "contains?"
-        | "drop"
-        | "drop-while"
-        | "every?"
-        | "filter"
-        | "filterv"
-        | "find"
-        | "get"
-        | "get+"
-        | "get-in"
-        | "group-by"
-        | "identical?"
-        | "intern"
-        | "interpose"
-        | "iterate"
-        | "keep"
-        | "keep-indexed"
-        | "map"
-        | "map-indexed"
-        | "mapcat"
-        | "max-key"
-        | "min-key"
-        | "mod"
-        | "not-any?"
-        | "ns-resolve"
-        | "nth"
-        | "nthnext"
-        | "partition"
-        | "partition-all"
-        | "pow"
-        | "quot"
-        | "re-find"
-        | "re-matches"
-        | "re-seq"
-        | "reduce"
-        | "reductions"
-        | "rem"
-        | "remove"
-        | "reset!"
-        | "run!"
-        | "select-keys"
-        | "some"
-        | "sort-by"
-        | "subs"
-        | "subvec"
-        | "swap!"
-        | "take"
-        | "take-last"
-        | "take-while"
-        | "unsigned-bit-shift-right"
-        | "zipmap" => 2,
-        "assoc-in"
-        | "clojure.string/replace"
-        | "reduce-kv"
-        | "tree-seq"
-        | "update"
-        | "update-in" => 3,
+        "-" | "/" | "Integer/parseInt" | "abs" | "add+" | "alter-var-root" | "assoc" | "atom" |
+        "bit-not" | "blank?" | "boolean" | "boolean?" | "butlast" | "call" | "char" |
+        "clojure.math/abs" | "clojure.math/atan" | "clojure.math/ceil" | "clojure.math/cos" |
+        "clojure.math/exp" | "clojure.math/floor" | "clojure.math/log" | "clojure.math/log10" |
+        "clojure.math/rint" | "clojure.math/round" | "clojure.math/sin" | "clojure.math/sqrt" |
+        "clojure.math/tan" | "clojure.string/blank?" | "clojure.string/capitalize" |
+        "clojure.string/join" | "clojure.string/lower-case" | "clojure.string/split-lines" |
+        "clojure.string/trim" | "clojure.string/triml" | "clojure.string/trimr" |
+        "clojure.string/upper-case" | "coll?" | "complement" | "constantly" | "count" |
+        "create-ns" | "cycle" | "dec" | "dec+" | "deref" | "destructure-map" | "disj" | "dissoc" |
+        "distinct" | "div" | "div+" | "doall" | "double" | "double?" | "drop-last" | "empty" |
+        "empty?" | "eval" | "even?" | "ex-data" | "ex-info" | "ex-message" | "false?" | "find-ns" |
+        "first" | "flatten" | "float" | "float?" | "floor" | "fn?" | "fnil" | "format" |
+        "frequencies" | "hash" | "identity" | "ifn?" | "inc" | "inc+" | "int" | "int?" |
+        "integer?" | "join" | "key" | "keys" | "keyword" | "keyword?" | "last" | "len" | "lines" |
+        "list*" | "list?" | "load-string" | "long" | "map?" | "mapv" | "max" | "merge-with" |
+        "min" | "mul+" | "name" | "neg?" | "next" | "nil?" | "not" | "not-empty" | "num" |
+        "number?" | "odd?" | "parse-double" | "parse-long" | "partial" | "peek" | "pop" | "pos?" |
+        "put" | "re-pattern" | "read-string" | "reduced" | "regex?" | "repeat" | "replace" |
+        "resolve" | "rest" | "reverse" | "round" | "second" | "seq" | "seq?" | "seqable?" |
+        "sequential?" | "set" | "set?" | "some?" | "sort" | "sqrt" | "string?" | "sub" | "sub+" |
+        "sum" | "symbol" | "symbol?" | "to-num" | "to-str" | "to-vec" | "trim" | "true?" | "type" |
+        "val" | "vals" | "var?" | "vec" | "vector?" | "words" | "ys.v0.json/dump" |
+        "ys.v0.json/load" | "zero?" => 1,
+        "+map" | "+nth" | "alias" | "apply" | "bit-shift-left" | "bit-shift-right" |
+        "clojure.math/atan2" | "clojure.math/pow" | "clojure.string/ends-with?" |
+        "clojure.string/includes?" | "clojure.string/index-of" | "clojure.string/last-index-of" |
+        "clojure.string/split" | "clojure.string/starts-with?" | "compare" | "cons" | "contains?" |
+        "drop" | "drop-while" | "every?" | "filter" | "filterv" | "find" | "get" | "get+" |
+        "get-in" | "group-by" | "identical?" | "intern" | "interpose" | "iterate" | "keep" |
+        "keep-indexed" | "map" | "map-indexed" | "mapcat" | "max-key" | "min-key" | "mod" |
+        "not-any?" | "ns-resolve" | "nth" | "nthnext" | "partition" | "partition-all" | "pow" |
+        "quot" | "re-find" | "re-matches" | "re-seq" | "reduce" | "reductions" | "rem" | "remove" |
+        "reset!" | "run!" | "select-keys" | "some" | "sort-by" | "subs" | "subvec" | "swap!" | "take" |
+        "take-last" | "take-while" | "unsigned-bit-shift-right" | "zipmap" => 2,
+        "assoc-in" | "clojure.string/replace" | "reduce-kv" | "tree-seq" | "update" | "update-in" => 3,
         _ => 0,
     }
 }
@@ -2453,10 +2253,7 @@ pub fn install() {
                 0 => 0,
                 _ => ((e128 - s128 + st128 - st128.signum()) / st128).max(0),
             };
-            crate::eval::reserve(
-                n.min(usize::MAX as i128) as usize,
-                std::mem::size_of::<Value>(),
-            )?;
+            crate::eval::reserve(n.min(usize::MAX as i128) as usize, std::mem::size_of::<Value>())?;
             let mut i = *s;
             while (*st > 0 && i < *e) || (*st < 0 && i > *e) {
                 out.push(Value::Int(i));
@@ -2466,15 +2263,8 @@ pub fn install() {
             let (s, e, st) = (flt(&s)?, flt(&e)?, flt(&st)?);
             // As many as the loop below makes: none for a step of 0 or a NaN.
             let n = ((e - s) / st).ceil();
-            let n = if n.is_nan() || st == 0.0 {
-                0.0
-            } else {
-                n.max(0.0)
-            };
-            crate::eval::reserve(
-                n.min(usize::MAX as f64) as usize,
-                std::mem::size_of::<Value>(),
-            )?;
+            let n = if n.is_nan() || st == 0.0 { 0.0 } else { n.max(0.0) };
+            crate::eval::reserve(n.min(usize::MAX as f64) as usize, std::mem::size_of::<Value>())?;
             let mut i = 0.0;
             loop {
                 let x = s + i * st;

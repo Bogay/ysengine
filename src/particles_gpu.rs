@@ -108,11 +108,7 @@ pub fn program_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 }
 
 /// One pipeline per blend mode (`draw::Blend::index`).
-pub fn pipelines(
-    device: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    format: wgpu::TextureFormat,
-) -> [wgpu::RenderPipeline; draw::Blend::ALL.len()] {
+pub fn pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; draw::Blend::ALL.len()] {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("particles"),
         source: wgpu::ShaderSource::Wgsl(render_wgsl().into()),
@@ -121,21 +117,12 @@ pub fn pipelines(
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("particles"),
             layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(crate::gpu::blend_state(blend)),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(crate::gpu::blend_state(blend)), write_mask: wgpu::ColorWrites::ALL })],
             }),
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
@@ -201,9 +188,7 @@ fn word(i: u32) -> u32 {
             let (device, queue) = device()?;
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: None,
-                source: wgpu::ShaderSource::Wgsl(
-                    format!("{}\n{CHECK}", gay_particles::gpu::WGSL).into(),
-                ),
+                source: wgpu::ShaderSource::Wgsl(format!("{}\n{CHECK}", gay_particles::gpu::WGSL).into()),
             });
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: None,
@@ -213,11 +198,7 @@ fn word(i: u32) -> u32 {
                 compilation_options: Default::default(),
                 cache: None,
             });
-            Some(Checker {
-                device,
-                queue,
-                pipeline,
-            })
+            Some(Checker { device, queue, pipeline })
         }
 
         /// What the shader works out for each instance of a program:
@@ -225,13 +206,11 @@ fn word(i: u32) -> u32 {
         fn run(&self, words: &[u32], count: u32) -> Vec<[[f32; 4]; 4]> {
             let mut w = words.to_vec();
             w.resize(gay_particles::gpu::MAX_WORDS, 0);
-            let prog = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: None,
-                    contents: bytemuck::cast_slice(&w),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
+            let prog = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&w),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
             let size = (count.max(1) as u64) * 64;
             let out = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: None,
@@ -249,14 +228,8 @@ fn word(i: u32) -> u32 {
                 label: None,
                 layout: &self.pipeline.get_bind_group_layout(0),
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: prog.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: out.as_entire_binding(),
-                    },
+                    wgpu::BindGroupEntry { binding: 0, resource: prog.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() },
                 ],
             });
             let mut enc = self.device.create_command_encoder(&Default::default());
@@ -270,15 +243,9 @@ fn word(i: u32) -> u32 {
             self.queue.submit([enc.finish()]);
             let slice = read.slice(..);
             slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            self.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .unwrap();
-            let data: Vec<f32> =
-                bytemuck::cast_slice::<u8, f32>(&slice.get_mapped_range().unwrap()[..]).to_vec();
-            data.chunks_exact(16)
-                .take(count as usize)
-                .map(|c| [0, 1, 2, 3].map(|k| [c[k * 4], c[k * 4 + 1], c[k * 4 + 2], c[k * 4 + 3]]))
-                .collect()
+            self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let data: Vec<f32> = bytemuck::cast_slice::<u8, f32>(&slice.get_mapped_range().unwrap()[..]).to_vec();
+            data.chunks_exact(16).take(count as usize).map(|c| [0, 1, 2, 3].map(|k| [c[k * 4], c[k * 4 + 1], c[k * 4 + 2], c[k * 4 + 3]])).collect()
         }
     }
 
@@ -286,9 +253,7 @@ fn word(i: u32) -> u32 {
     fn game_systems() -> Vec<(String, Library)> {
         let mut out = Vec::new();
         for g in ["sparks", "juice"] {
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("games")
-                .join(g);
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("games").join(g);
             let game = crate::game::Game::open(&dir, 1, crate::save::Saves::default()).unwrap();
             let mut lib = Library::new();
             lib.set(&game.particles);
@@ -306,35 +271,15 @@ fn word(i: u32) -> u32 {
     }
 
     /// Compare the shader with the CPU evaluator, instance by instance.
-    fn compare(
-        ck: &Checker,
-        what: &str,
-        sys: &Sys,
-        inst: &Instance,
-        quality: f64,
-        worst: &mut Worst,
-    ) {
+    fn compare(ck: &Checker, what: &str, sys: &Sys, inst: &Instance, quality: f64, worst: &mut Worst) {
         let runs = plan(sys, inst).unwrap_or_else(|e| panic!("{what}: no GPU plan: {e}"));
         for (oi, o) in sys.outputs.iter().enumerate() {
             let frames = match &o.look {
-                gay_particles::system::Look::Sprite { clip: Some(c), .. }
-                    if !c.frames.is_empty() =>
-                {
-                    c.frames.len()
-                }
+                gay_particles::system::Look::Sprite { clip: Some(c), .. } if !c.frames.is_empty() => c.frames.len(),
                 _ => 1,
             };
             let uvs = vec![[0.0, 0.0, 1.0, 1.0]; frames];
-            let p = program(
-                sys,
-                &runs,
-                inst,
-                quality,
-                [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
-                oi,
-                &uvs,
-            )
-            .unwrap();
+            let p = program(sys, &runs, inst, quality, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], oi, &uvs).unwrap();
             let got = ck.run(&p.words, p.count);
             let mut i = 0;
             for r in &runs {
@@ -351,10 +296,7 @@ fn word(i: u32) -> u32 {
                             continue;
                         }
                         Some(w) if !alive => {
-                            assert!(
-                                w.life - w.age < 1e-3 || w.age < 1e-3,
-                                "{what} #{i}: the GPU dropped a live particle {w:?}"
-                            );
+                            assert!(w.life - w.age < 1e-3 || w.age < 1e-3, "{what} #{i}: the GPU dropped a live particle {w:?}");
                             worst.edge += 1;
                             continue;
                         }
@@ -362,21 +304,10 @@ fn word(i: u32) -> u32 {
                     }
                     let w = want.unwrap();
                     let scale = 1.0 + w.x.abs().max(w.y.abs()) * 1e-5;
-                    let dp = ((g[0][1] as f64 - w.x)
-                        .abs()
-                        .max((g[0][2] as f64 - w.y).abs()))
-                        / scale;
+                    let dp = ((g[0][1] as f64 - w.x).abs().max((g[0][2] as f64 - w.y).abs())) / scale;
                     let ds = (g[0][3] as f64 - w.size).abs() / (1.0 + w.size.abs());
-                    let dc = (0..4)
-                        .map(|k| (g[2][k] as f64 - w.color[k]).abs())
-                        .fold(0.0, f64::max);
-                    assert!(
-                        dp < 0.05,
-                        "{what} #{i}: position {:?} vs ({}, {}) {w:?}",
-                        g[0],
-                        w.x,
-                        w.y
-                    );
+                    let dc = (0..4).map(|k| (g[2][k] as f64 - w.color[k]).abs()).fold(0.0, f64::max);
+                    assert!(dp < 0.05, "{what} #{i}: position {:?} vs ({}, {}) {w:?}", g[0], w.x, w.y);
                     assert!(ds < 1e-3, "{what} #{i}: size {} vs {}", g[0][3], w.size);
                     assert!(dc < 2e-3, "{what} #{i}: colour {:?} vs {:?}", g[2], w.color);
                     // What the output block draws.
@@ -385,17 +316,9 @@ fn word(i: u32) -> u32 {
                     let line = matches!(o.look, gay_particles::system::Look::Line { .. });
                     let drawn = a > 1e-4 && (size > 1e-4 || line);
                     if drawn && g[3][0] > 0.5 {
-                        assert!(
-                            (g[3][2] as f64 - a.clamp(0.0, 1.0)).abs() < 2e-3,
-                            "{what} #{i}: alpha {} vs {a}",
-                            g[3][2]
-                        );
+                        assert!((g[3][2] as f64 - a.clamp(0.0, 1.0)).abs() < 2e-3, "{what} #{i}: alpha {} vs {a}", g[3][2]);
                         if !line {
-                            assert!(
-                                (g[3][1] as f64 - size).abs() / (1.0 + size) < 1e-3,
-                                "{what} #{i}: drawn size {} vs {size}",
-                                g[3][1]
-                            );
+                            assert!((g[3][1] as f64 - size).abs() / (1.0 + size) < 1e-3, "{what} #{i}: drawn size {} vs {size}", g[3][1]);
                         }
                     }
                     worst.pos = worst.pos.max(dp);
@@ -409,17 +332,8 @@ fn word(i: u32) -> u32 {
 
     fn instances(sys: &Sys) -> Vec<Instance> {
         let mut out = Vec::new();
-        for (k, t) in [0.0, 0.05, 0.4, 1.0, 2.7, 12.5, 300.25]
-            .into_iter()
-            .enumerate()
-        {
-            let mut inst = Instance {
-                t,
-                seed: 7 + k as u64,
-                x: 120.0,
-                y: 80.0,
-                ..Default::default()
-            };
+        for (k, t) in [0.0, 0.05, 0.4, 1.0, 2.7, 12.5, 300.25].into_iter().enumerate() {
+            let mut inst = Instance { t, seed: 7 + k as u64, x: 120.0, y: 80.0, ..Default::default() };
             if k % 2 == 1 {
                 inst.rot = 0.6;
                 inst.scale = 1.5;
@@ -438,23 +352,14 @@ fn word(i: u32) -> u32 {
             eprintln!("no GPU adapter: skipped");
             return;
         };
-        let mut worst = Worst {
-            pos: 0.0,
-            color: 0.0,
-            size: 0.0,
-            compared: 0,
-            edge: 0,
-        };
+        let mut worst = Worst { pos: 0.0, color: 0.0, size: 0.0, compared: 0, edge: 0 };
         let mut systems: Vec<(String, Arc<Sys>)> = Vec::new();
         for (g, lib) in game_systems() {
             for name in lib.names() {
                 systems.push((format!("{g}/{name}"), lib.system(&name, None).unwrap()));
                 // As effects draw them: a burst, a stream, params.
                 let cmd = json!({"particles": name, "burst": 30, "rate": 25});
-                systems.push((
-                    format!("{g}/{name}+burst+rate"),
-                    lib.system_for(&cmd).unwrap(),
-                ));
+                systems.push((format!("{g}/{name}+burst+rate"), lib.system_for(&cmd).unwrap()));
             }
         }
         // Blocks no game uses yet.
@@ -486,14 +391,7 @@ fn word(i: u32) -> u32 {
                     if gay_particles::gpu::plan(sys, inst).is_err() {
                         continue;
                     }
-                    compare(
-                        &ck,
-                        &format!("{name} t {} q {q} (#{k})", inst.t),
-                        sys,
-                        inst,
-                        q,
-                        &mut worst,
-                    );
+                    compare(&ck, &format!("{name} t {} q {q} (#{k})", inst.t), sys, inst, q, &mut worst);
                 }
             }
         }
@@ -501,17 +399,8 @@ fn word(i: u32) -> u32 {
             "compared {} particles: worst position {:.2e} px, size {:.2e}, colour {:.2e}; {} at the edge of life",
             worst.compared, worst.pos, worst.size, worst.color, worst.edge
         );
-        assert!(
-            worst.compared > 1000,
-            "only {} particles compared",
-            worst.compared
-        );
-        assert!(
-            worst.edge * 100 < worst.compared,
-            "{} edge cases of {}",
-            worst.edge,
-            worst.compared
-        );
+        assert!(worst.compared > 1000, "only {} particles compared", worst.compared);
+        assert!(worst.edge * 100 < worst.compared, "{} edge cases of {}", worst.edge, worst.compared);
     }
 
     /// Every game particle system drawn both ways, inside a turned and
@@ -521,15 +410,8 @@ fn word(i: u32) -> u32 {
     fn gpu_and_cpu_draw_the_same_pictures() {
         let instance = crate::gpu::instance();
         for (g, lib) in game_systems() {
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("games")
-                .join(&g);
-            let Ok((mut gpu, _)) = pollster::block_on(crate::gpu::Gpu::new(
-                &instance,
-                None,
-                None,
-                dir.join("assets"),
-            )) else {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("games").join(&g);
+            let Ok((mut gpu, _)) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))) else {
                 eprintln!("no GPU adapter: skipped");
                 return;
             };
@@ -547,10 +429,7 @@ fn word(i: u32) -> u32 {
             let mut shots = Vec::new();
             for on in [false, true] {
                 gpu.gpu_particles = on;
-                shots.push(
-                    gpu.render_to_image(size, [0.0, 0.0, 0.0, 1.0], view.iter(), None)
-                        .unwrap(),
-                );
+                shots.push(gpu.render_to_image(size, [0.0, 0.0, 0.0, 1.0], view.iter(), None).unwrap());
             }
             let (a, b) = (&shots[0], &shots[1]);
             if let Ok(d) = std::env::var("GAY_PARTICLE_SHOTS") {
@@ -559,10 +438,7 @@ fn word(i: u32) -> u32 {
             }
             let (mut sum, mut off, mut lit) = (0u64, 0usize, 0usize);
             for (p, q) in a.pixels().zip(b.pixels()) {
-                let d = (0..3)
-                    .map(|c| (p[c] as i32 - q[c] as i32).unsigned_abs())
-                    .max()
-                    .unwrap();
+                let d = (0..3).map(|c| (p[c] as i32 - q[c] as i32).unsigned_abs()).max().unwrap();
                 sum += d as u64;
                 if d > 40 {
                     off += 1;
@@ -572,9 +448,7 @@ fn word(i: u32) -> u32 {
                 }
             }
             let mean = sum as f64 / (a.width() * a.height()) as f64;
-            eprintln!(
-                "{g}: {lit} lit pixels, {off} differ by more than 40, mean difference {mean:.3}"
-            );
+            eprintln!("{g}: {lit} lit pixels, {off} differ by more than 40, mean difference {mean:.3}");
             assert!(lit > 2000, "{g}: too little drawn ({lit} pixels)");
             // Small circles: their edges are most of what differs.
             assert!(off * 20 < lit, "{g}: {off} of {lit} pixels differ");
@@ -590,21 +464,9 @@ fn word(i: u32) -> u32 {
     fn frame_times() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("games/sparks");
         let instance = crate::gpu::instance();
-        let (mut gpu, adapter) = pollster::block_on(crate::gpu::Gpu::new(
-            &instance,
-            None,
-            None,
-            dir.join("assets"),
-        ))
-        .unwrap();
+        let (mut gpu, adapter) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))).unwrap();
         eprintln!("adapter: {:?}", adapter.get_info().name);
-        for (name, look) in [
-            (
-                "sprites",
-                json!([{"sprite": {"image": "glow", "blend": "add", "facing": "velocity"}}]),
-            ),
-            ("circles", json!([{"shape": "circle"}])),
-        ] {
+        for (name, look) in [("sprites", json!([{"sprite": {"image": "glow", "blend": "add", "facing": "velocity"}}])), ("circles", json!([{"shape": "circle"}]))] {
             gpu.set_particles(&json!({"probe": {
                 "spawn": [{"rate": 100000}],
                 "init": [{"position": {"circle": 20}}, {"velocity": {"speed": [30, 90]}}, {"life": [0.8, 1.2]}, {"size": 6}, {"spin": [-2, 2]}],
@@ -614,20 +476,13 @@ fn word(i: u32) -> u32 {
                 gpu.gpu_particles = on;
                 let mut ms = Vec::new();
                 for i in 0..8 {
-                    let view = [
-                        json!({"particles": "probe", "t": 5.0 + i as f64 / 60.0, "seed": 1, "x": 240, "y": 160}),
-                    ];
+                    let view = [json!({"particles": "probe", "t": 5.0 + i as f64 / 60.0, "seed": 1, "x": 240, "y": 160})];
                     let t = std::time::Instant::now();
-                    gpu.render_to_image((480, 320), [0.0, 0.0, 0.0, 1.0], view.iter(), None)
-                        .unwrap();
+                    gpu.render_to_image((480, 320), [0.0, 0.0, 0.0, 1.0], view.iter(), None).unwrap();
                     ms.push(t.elapsed().as_secs_f64() * 1000.0);
                 }
                 ms.sort_by(f64::total_cmp);
-                eprintln!(
-                    "100k {name}, {}: {:.1} ms a frame (median of 8, with readback)",
-                    if on { "GPU" } else { "CPU" },
-                    ms[4]
-                );
+                eprintln!("100k {name}, {}: {:.1} ms a frame (median of 8, with readback)", if on { "GPU" } else { "CPU" }, ms[4]);
             }
         }
     }

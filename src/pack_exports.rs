@@ -25,15 +25,7 @@ const SCHEME: &str = "pack://";
 
 /// The folders a package's files are in, as a pattern may start with them
 /// (src/load.rs `DATA_FOLDERS`, plus assets/).
-const KIND_DIRS: &[&str] = &[
-    "assets",
-    "scenes",
-    "prefabs",
-    "animations",
-    "tilesets",
-    "particles",
-    "vfx",
-];
+const KIND_DIRS: &[&str] = &["assets", "scenes", "prefabs", "animations", "tilesets", "particles", "vfx"];
 
 /// A manifest's `exports:`: None when it has none (everything public), else
 /// its patterns. A bad one is the error, naming `file`.
@@ -41,28 +33,15 @@ pub fn exports_of(file: &str, v: Option<&Value>) -> Result<Option<Vec<String>>, 
     let a = match v {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Array(a)) => a,
-        Some(other) => {
-            return Err(format!(
-                "{file}: exports should be a list of paths, like [buttons/**, click], got {other}"
-            ));
-        }
+        Some(other) => return Err(format!("{file}: exports should be a list of paths, like [buttons/**, click], got {other}")),
     };
     let mut out = Vec::new();
     for p in a {
         match p.as_str() {
-            Some(s)
-                if !s.is_empty()
-                    && !s.starts_with('/')
-                    && !s.contains(['\\', ':'])
-                    && s.split('/').all(|c| !c.is_empty() && c != "." && c != "..") =>
-            {
+            Some(s) if !s.is_empty() && !s.starts_with('/') && !s.contains(['\\', ':']) && s.split('/').all(|c| !c.is_empty() && c != "." && c != "..") => {
                 out.push(s.to_string())
             }
-            _ => {
-                return Err(format!(
-                    "{file}: exports: {p} should be a path in the package, like buttons/** or click"
-                ));
-            }
+            _ => return Err(format!("{file}: exports: {p} should be a path in the package, like buttons/** or click")),
         }
     }
     Ok(Some(out))
@@ -99,9 +78,7 @@ pub fn glob(pat: &str, path: &str) -> bool {
 pub fn exported(exports: &[String], path: &str) -> bool {
     exports.iter().any(|pat| {
         glob(pat, path)
-            || pat
-                .split_once('/')
-                .is_some_and(|(dir, rest)| KIND_DIRS.contains(&dir) && glob(rest, path))
+            || pat.split_once('/').is_some_and(|(dir, rest)| KIND_DIRS.contains(&dir) && glob(rest, path))
     })
 }
 
@@ -113,20 +90,12 @@ pub fn addresses(text: &str) -> Vec<(String, String)> {
     let mut rest = text;
     while let Some(i) = rest.find(SCHEME) {
         let after = &rest[i + SCHEME.len()..];
-        let end = after
-            .find(|c: char| c.is_whitespace() || "\"'()[]{},;`<>|\\".contains(c))
-            .unwrap_or(after.len());
+        let end = after.find(|c: char| c.is_whitespace() || "\"'()[]{},;`<>|\\".contains(c)).unwrap_or(after.len());
         let addr = &after[..end];
         if let Some((pack, path)) = addr.split_once('/') {
             let path = path.trim_end_matches([':', '.']);
             let path = match path.rsplit_once('.') {
-                Some((stem, ext))
-                    if !stem.is_empty()
-                        && !ext.contains('/')
-                        && ext.chars().all(|c| c.is_ascii_alphanumeric()) =>
-                {
-                    stem
-                }
+                Some((stem, ext)) if !stem.is_empty() && !ext.contains('/') && ext.chars().all(|c| c.is_ascii_alphanumeric()) => stem,
                 _ => path,
             };
             if !pack.is_empty() && !path.is_empty() {
@@ -147,9 +116,7 @@ pub fn warnings(files: &[(String, String)], exports: &[(String, Vec<String>)]) -
     let mut out = Vec::new();
     for (file, text) in files {
         for (pack, path) in addresses(text) {
-            let Some((_, ex)) = exports.iter().find(|(p, _)| *p == pack) else {
-                continue;
-            };
+            let Some((_, ex)) = exports.iter().find(|(p, _)| *p == pack) else { continue };
             if exported(ex, &path) || seen.iter().any(|(p, q)| *p == pack && *q == path) {
                 continue;
             }
@@ -184,20 +151,9 @@ mod tests {
     #[test]
     fn exports_are_read_and_checked() {
         assert_eq!(exports_of("f", None).unwrap(), None);
-        assert_eq!(
-            exports_of("f", Some(&json!(["buttons/**", "click"]))).unwrap(),
-            Some(vec!["buttons/**".into(), "click".into()])
-        );
-        assert!(
-            exports_of("f", Some(&json!("x")))
-                .unwrap_err()
-                .contains("list of paths")
-        );
-        assert!(
-            exports_of("f", Some(&json!(["../x"])))
-                .unwrap_err()
-                .contains("a path in the package")
-        );
+        assert_eq!(exports_of("f", Some(&json!(["buttons/**", "click"]))).unwrap(), Some(vec!["buttons/**".into(), "click".into()]));
+        assert!(exports_of("f", Some(&json!("x"))).unwrap_err().contains("list of paths"));
+        assert!(exports_of("f", Some(&json!(["../x"]))).unwrap_err().contains("a path in the package"));
         assert!(exports_of("f", Some(&json!([3]))).is_err());
         let ex = vec!["buttons/**".to_string(), "prefabs/button".to_string()];
         assert!(exported(&ex, "buttons/blue"));
@@ -207,43 +163,22 @@ mod tests {
 
     #[test]
     fn addresses_are_found_in_code_and_data() {
-        let got = addresses(
-            "sprite: pack://ui/buttons/blue\nx: \"pack://ui/click.ogg\" [pack://sfx/a, pack://ui/b]\npack://bad pack:// pack://ui/c:",
-        );
-        let want: Vec<(String, String)> = [
-            ("ui", "buttons/blue"),
-            ("ui", "click"),
-            ("sfx", "a"),
-            ("ui", "b"),
-            ("ui", "c"),
-        ]
-        .iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .collect();
+        let got = addresses("sprite: pack://ui/buttons/blue\nx: \"pack://ui/click.ogg\" [pack://sfx/a, pack://ui/b]\npack://bad pack:// pack://ui/c:");
+        let want: Vec<(String, String)> = [("ui", "buttons/blue"), ("ui", "click"), ("sfx", "a"), ("ui", "b"), ("ui", "c")]
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
         assert_eq!(got, want);
     }
 
     #[test]
     fn internal_addresses_in_the_games_files_warn_once() {
         let files = vec![
-            (
-                "main.ys".to_string(),
-                "x: \"pack://ui/secret\"\ny: \"pack://ui/buttons/blue\"\nz: \"pack://free/any\""
-                    .to_string(),
-            ),
-            (
-                "prefabs/a.yaml".to_string(),
-                "sprite: pack://ui/secret\n".to_string(),
-            ),
+            ("main.ys".to_string(), "x: \"pack://ui/secret\"\ny: \"pack://ui/buttons/blue\"\nz: \"pack://free/any\"".to_string()),
+            ("prefabs/a.yaml".to_string(), "sprite: pack://ui/secret\n".to_string()),
         ];
-        let w = warnings(
-            &files,
-            &[("ui".to_string(), vec!["buttons/**".to_string()])],
-        );
+        let w = warnings(&files, &[("ui".to_string(), vec!["buttons/**".to_string()])]);
         assert_eq!(w.len(), 1, "{w:?}");
-        assert!(
-            w[0].starts_with("main.ys: pack://ui/secret is internal to the package ui"),
-            "{w:?}"
-        );
+        assert!(w[0].starts_with("main.ys: pack://ui/secret is internal to the package ui"), "{w:?}");
     }
 }

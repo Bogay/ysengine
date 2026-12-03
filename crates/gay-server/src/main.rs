@@ -9,7 +9,7 @@
 //!   gay-server --version
 
 use gay_server::isolate::{App, Isolate};
-use gay_server::server::{Options, start};
+use gay_server::server::{start, Options};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
@@ -37,44 +37,22 @@ fn die(msg: impl std::fmt::Display) -> ! {
 
 /// dev and run's options.
 fn options(dev: bool, rest: &[String]) -> Options {
-    let mut opts = Options {
-        dev,
-        ..Options::default()
-    };
+    let mut opts = Options { dev, ..Options::default() };
     let mut i = 0;
     while i < rest.len() {
-        let val = || {
-            rest.get(i + 1)
-                .cloned()
-                .unwrap_or_else(|| die(format!("{} wants a value", rest[i])))
-        };
+        let val = || rest.get(i + 1).cloned().unwrap_or_else(|| die(format!("{} wants a value", rest[i])));
         match rest[i].as_str() {
-            "--port" => {
-                opts.port = Some(
-                    val()
-                        .parse()
-                        .unwrap_or_else(|_| die("--port wants a number")),
-                )
-            }
+            "--port" => opts.port = Some(val().parse().unwrap_or_else(|_| die("--port wants a number"))),
             "--host" => opts.host = Some(val()),
             "--db" => opts.db = Some(PathBuf::from(val())),
             "--metrics" => opts.metrics = Some(val()),
             "--tls" => {
-                let key = rest
-                    .get(i + 2)
-                    .cloned()
-                    .unwrap_or_else(|| die("--tls wants two files: CERT KEY"));
+                let key = rest.get(i + 2).cloned().unwrap_or_else(|| die("--tls wants two files: CERT KEY"));
                 opts.tls = Some((PathBuf::from(val()), PathBuf::from(key)));
                 i += 3;
                 continue;
             }
-            "--isolates" => {
-                opts.isolates = Some(
-                    val()
-                        .parse()
-                        .unwrap_or_else(|_| die("--isolates wants a number")),
-                )
-            }
+            "--isolates" => opts.isolates = Some(val().parse().unwrap_or_else(|_| die("--isolates wants a number"))),
             "--test-scheduled" => {
                 opts.test_scheduled = true;
                 i += 1;
@@ -105,20 +83,13 @@ fn serve(dir: &Path, label: &str, opts: Options) {
 /// A binary `gay-server build` made, with an app inside: run it.
 fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
-        println!(
-            "usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet]\n\
+        println!("usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet]\n\
                   an app built with gay-server {}; its database is app.yaml db, from the working directory",
-            std::env::args().next().unwrap_or_default(),
-            env!("CARGO_PKG_VERSION")
-        );
+                 std::env::args().next().unwrap_or_default(), env!("CARGO_PKG_VERSION"));
         return;
     }
     if matches!(args.first().map(String::as_str), Some("-V" | "--version")) {
-        println!(
-            "gay-server {} ({})",
-            env!("CARGO_PKG_VERSION"),
-            ysc_host::version()
-        );
+        println!("gay-server {} ({})", env!("CARGO_PKG_VERSION"), ysc_host::version());
         return;
     }
     let dir = gay_server::bundle::unpack(bundle).unwrap_or_else(|e| {
@@ -134,10 +105,7 @@ fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
         });
         opts.db = Some(std::env::current_dir().unwrap_or_default().join(db));
     }
-    let name = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
+    let name = std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
     serve(&dir, &name, opts)
 }
 
@@ -152,37 +120,20 @@ fn main() {
     }
     let cmd = args.first().map(String::as_str).unwrap_or("");
     if cmd == "--version" || cmd == "-V" {
-        println!(
-            "gay-server {} ({})",
-            env!("CARGO_PKG_VERSION"),
-            ysc_host::version()
-        );
+        println!("gay-server {} ({})", env!("CARGO_PKG_VERSION"), ysc_host::version());
         return;
     }
     if matches!(cmd, "" | "-h" | "--help" | "help") {
         println!("{USAGE}");
         return;
     }
-    let Some(dir) = args
-        .get(1)
-        .filter(|a| !a.starts_with("--"))
-        .map(PathBuf::from)
-    else {
-        die(USAGE)
-    };
+    let Some(dir) = args.get(1).filter(|a| !a.starts_with("--")).map(PathBuf::from) else { die(USAGE) };
     let rest = &args[2..];
     match cmd {
-        "dev" | "run" => serve(
-            &dir,
-            &dir.display().to_string(),
-            options(cmd == "dev", rest),
-        ),
+        "dev" | "run" => serve(&dir, &dir.display().to_string(), options(cmd == "dev", rest)),
         "test" => {
             let db = rest.iter().any(|a| a == "--db");
-            let filter = rest
-                .iter()
-                .find(|a| !a.starts_with("--"))
-                .map(String::as_str);
+            let filter = rest.iter().find(|a| !a.starts_with("--")).map(String::as_str);
             match gay_server::testrun::run(&dir, filter, db) {
                 Ok(o) => {
                     println!("{} passed, {} failed", o.passed, o.failed.len());
@@ -200,11 +151,7 @@ fn main() {
             let (mut target, mut out, mut wasm) = (None, None, gay_server::workers::Wasm::Build);
             let mut i = 0;
             while i < rest.len() {
-                let val = || {
-                    rest.get(i + 1)
-                        .cloned()
-                        .unwrap_or_else(|| die(format!("{} wants a value", rest[i])))
-                };
+                let val = || rest.get(i + 1).cloned().unwrap_or_else(|| die(format!("{} wants a value", rest[i])));
                 match rest[i].as_str() {
                     "--target" => target = Some(val()),
                     "--out" => out = Some(PathBuf::from(val())),
@@ -215,18 +162,11 @@ fn main() {
             }
             let r = match target.as_deref() {
                 None | Some("exe") => {
-                    let out = out.unwrap_or_else(|| {
-                        dir.join("dist")
-                            .join(gay_server::workers::worker_name(&dir))
-                    });
+                    let out = out.unwrap_or_else(|| dir.join("dist").join(gay_server::workers::worker_name(&dir)));
                     gay_server::bundle::build(&dir, &out)
                 }
-                Some("workers") => {
-                    gay_server::workers::build(&dir, &out.unwrap_or_else(|| dir.join("dist")), wasm)
-                }
-                Some(t) => die(format!(
-                    "build --target wants exe (one file, the default) or workers, not {t}"
-                )),
+                Some("workers") => gay_server::workers::build(&dir, &out.unwrap_or_else(|| dir.join("dist")), wasm),
+                Some(t) => die(format!("build --target wants exe (one file, the default) or workers, not {t}")),
             };
             if let Err(e) = r {
                 eprintln!("{e}");
@@ -243,11 +183,7 @@ fn main() {
                 exit(1)
             });
             for r in iso.rows() {
-                let mw = if r.middleware.is_empty() {
-                    String::new()
-                } else {
-                    format!("  [{}]", r.middleware.join(" "))
-                };
+                let mw = if r.middleware.is_empty() { String::new() } else { format!("  [{}]", r.middleware.join(" ")) };
                 println!("{:<7} {:<30} {}{mw}", r.method, r.path, r.handler);
             }
         }

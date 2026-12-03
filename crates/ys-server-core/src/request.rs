@@ -1,6 +1,6 @@
 //! A request as the app sees it: plain data built from what came in.
 
-use crate::load::{RequestInput, ServerRequest, load};
+use crate::load::{load, RequestInput, ServerRequest};
 use serde_json::{Map, Value};
 
 /// What came in, before it is data.
@@ -21,20 +21,10 @@ pub struct Incoming<'a> {
 /// The request map handed to the app: method, path, query, headers, body
 /// (and text, body-error), ip, id, now, env. `params` comes from the route.
 pub fn build(i: &Incoming) -> Result<Map<String, Value>, String> {
-    let content_type = i
-        .headers
-        .iter()
-        .find(|(k, _)| k == "content-type")
-        .map(|(_, v)| v.as_str());
-    let ServerRequest(v) = load::<ServerRequest>(RequestInput {
-        target: i.target,
-        content_type,
-        body: i.body,
-    })
-    .map_err(|e| e.0)?;
-    let Value::Object(mut m) = v else {
-        unreachable!("a ServerRequest is a map")
-    };
+    let content_type = i.headers.iter().find(|(k, _)| k == "content-type").map(|(_, v)| v.as_str());
+    let ServerRequest(v) =
+        load::<ServerRequest>(RequestInput { target: i.target, content_type, body: i.body }).map_err(|e| e.0)?;
+    let Value::Object(mut m) = v else { unreachable!("a ServerRequest is a map") };
     let mut headers = Map::new();
     for (k, v) in i.headers {
         match headers.get_mut(k) {
@@ -47,10 +37,7 @@ pub fn build(i: &Incoming) -> Result<Map<String, Value>, String> {
             }
         }
     }
-    m.insert(
-        "method".into(),
-        Value::String(i.method.to_ascii_uppercase()),
-    );
+    m.insert("method".into(), Value::String(i.method.to_ascii_uppercase()));
     m.insert("headers".into(), Value::Object(headers));
     m.insert("ip".into(), Value::String(i.ip.clone()));
     m.insert("id".into(), Value::String(i.id.clone()));

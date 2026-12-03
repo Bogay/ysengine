@@ -10,7 +10,7 @@
 //! rest of the engine but the YAML and JSON writer.
 
 use crate::yaml_out;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
@@ -38,18 +38,11 @@ pub fn parse_path(p: &str) -> Result<Vec<&str>, String> {
     if p.is_empty() || p == "." {
         return Ok(Vec::new());
     }
-    if p.starts_with('/')
-        || p.contains('\\')
-        || p.contains('\0')
-        || (p.len() > 1 && p.as_bytes()[1] == b':')
-    {
+    if p.starts_with('/') || p.contains('\\') || p.contains('\0') || (p.len() > 1 && p.as_bytes()[1] == b':') {
         return Err(format!("{p:?}: paths are relative and use /"));
     }
     let parts: Vec<&str> = p.trim_end_matches('/').split('/').collect();
-    if parts
-        .iter()
-        .any(|s| s.is_empty() || *s == "." || *s == "..")
-    {
+    if parts.iter().any(|s| s.is_empty() || *s == "." || *s == "..") {
         return Err(format!("{p:?}: no empty, . or .. parts in a path"));
     }
     // Each part must stay one plain name to the OS too: on Windows a part
@@ -96,10 +89,7 @@ pub fn target(p: &str, rules: &Rules) -> Result<Target, String> {
         Some(rest) => (true, rest),
         None => (false, p),
     };
-    Ok(Target {
-        user,
-        parts: parse_path(rest)?.into_iter().map(str::to_string).collect(),
-    })
+    Ok(Target { user, parts: parse_path(rest)?.into_iter().map(str::to_string).collect() })
 }
 
 /// May this path be changed here?
@@ -108,9 +98,7 @@ fn writable(p: &str, rules: &Rules) -> Result<(), String> {
         return Err("files are read-only here (replay, shot or test)".into());
     }
     if rules.root_read_only && !p.starts_with(USER) {
-        return Err(format!(
-            "{p:?}: the game's own folder is read-only in a bundle; write under user:// instead"
-        ));
+        return Err(format!("{p:?}: the game's own folder is read-only in a bundle; write under user:// instead"));
     }
     Ok(())
 }
@@ -121,24 +109,15 @@ pub enum Op {
     List,
     /// `as`: text (also when missing), yaml, json or image; checked when
     /// the bytes are there (`read_answer`).
-    Read {
-        as_: Option<String>,
-    },
+    Read { as_: Option<String> },
     /// The text to write, header and all.
-    Write {
-        text: String,
-    },
+    Write { text: String },
     /// Fails with `clash` when `to` exists (the caller looks).
-    Rename {
-        to: Target,
-        clash: String,
-    },
+    Rename { to: Target, clash: String },
     Delete,
     Mkdir,
     /// The watched paths, each checked.
-    Watch {
-        paths: Vec<String>,
-    },
+    Watch { paths: Vec<String> },
     /// The editor's Code tool: the caller answers it.
     Code,
     /// The editor's Packages tool (src/pkg.rs `answer`): the caller answers it.
@@ -167,75 +146,36 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         Some(Value::String(s)) => s.as_str(),
         Some(other) => return Err(format!("path must be a string, got {other}")),
     };
-    let root = || Target {
-        user: false,
-        parts: Vec::new(),
-    };
+    let root = || Target { user: false, parts: Vec::new() };
     if op == "code" {
-        return Ok(Request {
-            op: Op::Code,
-            path: path.into(),
-            at: root(),
-            shown: ".".into(),
-        });
+        return Ok(Request { op: Op::Code, path: path.into(), at: root(), shown: ".".into() });
     }
     if op == "pkg" {
         if rules.read_only || rules.root_read_only {
             return Err("pkg: packages can only change in a folder being edited".into());
         }
-        return Ok(Request {
-            op: Op::Pkg,
-            path: path.into(),
-            at: root(),
-            shown: ".".into(),
-        });
+        return Ok(Request { op: Op::Pkg, path: path.into(), at: root(), shown: ".".into() });
     }
     if op == "watch" {
         let paths: Vec<String> = match r.get("paths") {
-            Some(Value::Array(a)) => a
-                .iter()
-                .map(|p| {
-                    p.as_str()
-                        .map(str::to_string)
-                        .ok_or("watch: paths are strings")
-                })
-                .collect::<Result<_, _>>()?,
-            None | Some(Value::Null) => {
-                if path.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![path.to_string()]
-                }
-            }
+            Some(Value::Array(a)) => a.iter().map(|p| p.as_str().map(str::to_string).ok_or("watch: paths are strings")).collect::<Result<_, _>>()?,
+            None | Some(Value::Null) => if path.is_empty() { Vec::new() } else { vec![path.to_string()] },
             Some(other) => return Err(format!("watch: paths must be a list, got {other}")),
         };
         for p in &paths {
             target(p, rules)?;
         }
-        return Ok(Request {
-            op: Op::Watch { paths },
-            path: path.into(),
-            at: root(),
-            shown: ".".into(),
-        });
+        return Ok(Request { op: Op::Watch { paths }, path: path.into(), at: root(), shown: ".".into() });
     }
     let at = target(path, rules)?;
-    let shown = if path.is_empty() {
-        ".".to_string()
-    } else {
-        path.to_string()
-    };
+    let shown = if path.is_empty() { ".".to_string() } else { path.to_string() };
     let op = match op {
         "list" => Op::List,
-        "read" => Op::Read {
-            as_: r.get("as").and_then(Value::as_str).map(str::to_string),
-        },
+        "read" => Op::Read { as_: r.get("as").and_then(Value::as_str).map(str::to_string) },
         "write" => {
             writable(path, rules)?;
             let text = if let Some(t) = r.get("text") {
-                t.as_str()
-                    .ok_or("write: text must be a string")?
-                    .to_string()
+                t.as_str().ok_or("write: text must be a string")?.to_string()
             } else if let Some(d) = r.get("yaml") {
                 yaml_header(r.get("header"))? + &yaml_out::to_yaml(d)
             } else if let Some(d) = r.get("json") {
@@ -250,10 +190,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         }
         "rename" => {
             writable(path, rules)?;
-            let to = r
-                .get("to")
-                .and_then(Value::as_str)
-                .ok_or("rename needs \"to\"")?;
+            let to = r.get("to").and_then(Value::as_str).ok_or("rename needs \"to\"")?;
             writable(to, rules)?;
             if path.starts_with(USER) != to.starts_with(USER) {
                 return Err("rename: both paths must be under user://, or neither".into());
@@ -262,10 +199,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             if at.is_root() || dest.is_root() {
                 return Err("rename can't move the folder itself".into());
             }
-            Op::Rename {
-                to: dest,
-                clash: format!("rename: {to} already exists"),
-            }
+            Op::Rename { to: dest, clash: format!("rename: {to} already exists") }
         }
         "delete" => {
             writable(path, rules)?;
@@ -278,18 +212,9 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             writable(path, rules)?;
             Op::Mkdir
         }
-        other => {
-            return Err(format!(
-                "unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code, pkg)"
-            ));
-        }
+        other => return Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code, pkg)")),
     };
-    Ok(Request {
-        op,
-        path: path.into(),
-        at,
-        shown,
-    })
+    Ok(Request { op, path: path.into(), at, shown })
 }
 
 impl Request {
@@ -308,29 +233,20 @@ impl Request {
 
 /// "read a.json: not found", "write b.yaml: <the storage's message>".
 pub fn io_error(what: &str, shown: &str, not_found: bool, message: &str) -> String {
-    if not_found {
-        format!("{what} {shown}: not found")
-    } else {
-        format!("{what} {shown}: {message}")
-    }
+    if not_found { format!("{what} {shown}: not found") } else { format!("{what} {shown}: {message}") }
 }
 
 /// A `list` answer: the entries (name, folder?, size) by name.
 pub fn list_answer(mut entries: Vec<(String, bool, u64)>) -> Value {
     entries.sort();
-    let entries: Vec<Value> = entries
-        .into_iter()
-        .map(|(name, dir, size)| json!({"name": name, "dir": dir, "size": size}))
-        .collect();
+    let entries: Vec<Value> = entries.into_iter().map(|(name, dir, size)| json!({"name": name, "dir": dir, "size": size})).collect();
     json!({ "entries": entries })
 }
 
 /// A `read` answer from the file's bytes: text, data or a PNG's size
 /// (src/load.rs `FsRead`, the fuzzed parser).
 pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown })
-        .map(|d| d.0)
-        .map_err(|e| e.0)
+    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown }).map(|d| d.0).map_err(|e| e.0)
 }
 
 /// The paths a write, rename or delete request changes.
@@ -348,16 +264,7 @@ pub fn written_paths(r: &Value) -> Vec<String> {
 pub fn yaml_header(h: Option<&Value>) -> Result<String, String> {
     match h {
         None | Some(Value::Null) => Ok(String::new()),
-        Some(Value::String(s)) => Ok(s
-            .lines()
-            .map(|l| {
-                if l.is_empty() {
-                    "#\n".to_string()
-                } else {
-                    format!("# {l}\n")
-                }
-            })
-            .collect()),
+        Some(Value::String(s)) => Ok(s.lines().map(|l| if l.is_empty() { "#\n".to_string() } else { format!("# {l}\n") }).collect()),
         Some(_) => Err("write: header must be a string".into()),
     }
 }
@@ -446,11 +353,7 @@ impl<S: Clone + PartialEq> Watches<S> {
             if now == w.stamp {
                 continue;
             }
-            let mut changed: Vec<String> = now
-                .iter()
-                .filter(|(k, v)| w.stamp.get(*k) != Some(v))
-                .map(|(k, _)| k.clone())
-                .collect();
+            let mut changed: Vec<String> = now.iter().filter(|(k, v)| w.stamp.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
             changed.extend(w.stamp.keys().filter(|k| !now.contains_key(*k)).cloned());
             changed.sort();
             w.stamp = now;
@@ -465,11 +368,7 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    const ALL: Rules = Rules {
-        user: true,
-        read_only: false,
-        root_read_only: false,
-    };
+    const ALL: Rules = Rules { user: true, read_only: false, root_read_only: false };
 
     fn err(r: Value, rules: &Rules) -> String {
         check(&r, rules).unwrap_err()
@@ -477,61 +376,22 @@ mod tests {
 
     #[test]
     fn pkg_requests_need_a_folder_being_edited() {
-        assert_eq!(
-            check(&json!({"fs": "pkg", "op": "list"}), &ALL).unwrap().op,
-            Op::Pkg
-        );
-        for rules in [
-            Rules {
-                read_only: true,
-                ..ALL
-            },
-            Rules {
-                root_read_only: true,
-                ..ALL
-            },
-        ] {
-            assert!(
-                check(&json!({"fs": "pkg"}), &rules)
-                    .unwrap_err()
-                    .contains("being edited")
-            );
+        assert_eq!(check(&json!({"fs": "pkg", "op": "list"}), &ALL).unwrap().op, Op::Pkg);
+        for rules in [Rules { read_only: true, ..ALL }, Rules { root_read_only: true, ..ALL }] {
+            assert!(check(&json!({"fs": "pkg"}), &rules).unwrap_err().contains("being edited"));
         }
     }
 
     #[test]
     fn user_paths_route_to_the_user_folder() {
-        assert_eq!(
-            target("user://levels/a.json", &ALL),
-            Ok(Target {
-                user: true,
-                parts: vec!["levels".into(), "a.json".into()]
-            })
-        );
-        assert_eq!(
-            target("scenes/", &ALL),
-            Ok(Target {
-                user: false,
-                parts: vec!["scenes".into()]
-            })
-        );
+        assert_eq!(target("user://levels/a.json", &ALL), Ok(Target { user: true, parts: vec!["levels".into(), "a.json".into()] }));
+        assert_eq!(target("scenes/", &ALL), Ok(Target { user: false, parts: vec!["scenes".into()] }));
         assert_eq!(target("user://", &ALL).map(|t| t.is_root()), Ok(true));
         assert!(target("user://../main.ys", &ALL).is_err());
         let none = Rules::default();
-        assert_eq!(
-            target("user://", &none),
-            Err("\"user://\": there is no user:// folder here".into())
-        );
-        assert!(
-            check(&json!({"fs": "list", "path": "user://"}), &ALL)
-                .unwrap()
-                .empty_if_missing()
-        );
-        assert!(
-            !check(&json!({"fs": "list", "path": "user://a"}), &ALL)
-                .unwrap()
-                .empty_if_missing()
-        );
+        assert_eq!(target("user://", &none), Err("\"user://\": there is no user:// folder here".into()));
+        assert!(check(&json!({"fs": "list", "path": "user://"}), &ALL).unwrap().empty_if_missing());
+        assert!(!check(&json!({"fs": "list", "path": "user://a"}), &ALL).unwrap().empty_if_missing());
     }
 
     #[test]
@@ -540,155 +400,56 @@ mod tests {
             Op::Write { text } => text,
             other => panic!("{other:?}"),
         };
+        assert_eq!(w(json!({"fs": "write", "path": "a", "yaml": {"id": "x", "pos": [1.0, 2.5]}})), "id: x\npos: [1, 2.5]\n");
+        assert_eq!(w(json!({"fs": "write", "path": "a", "json": {"b": 1, "a": [true]}})), "{\n  \"a\": [\n    true\n  ],\n  \"b\": 1\n}\n");
         assert_eq!(
-            w(json!({"fs": "write", "path": "a", "yaml": {"id": "x", "pos": [1.0, 2.5]}})),
-            "id: x\npos: [1, 2.5]\n"
-        );
-        assert_eq!(
-            w(json!({"fs": "write", "path": "a", "json": {"b": 1, "a": [true]}})),
-            "{\n  \"a\": [\n    true\n  ],\n  \"b\": 1\n}\n"
-        );
-        assert_eq!(
-            w(
-                json!({"fs": "write", "path": "a", "yaml": {"size": [8, 8]}, "header": "Generated by a tool\n\nedit the source\n"})
-            ),
+            w(json!({"fs": "write", "path": "a", "yaml": {"size": [8, 8]}, "header": "Generated by a tool\n\nedit the source\n"})),
             "# Generated by a tool\n#\n# edit the source\nsize: [8, 8]\n"
         );
-        assert_eq!(
-            err(
-                json!({"fs": "write", "path": "a", "yaml": {}, "header": 3}),
-                &ALL
-            ),
-            "write: header must be a string"
-        );
-        assert_eq!(
-            err(json!({"fs": "write", "path": "", "text": "x"}), &ALL),
-            "write needs a path"
-        );
-        assert_eq!(
-            err(json!({"fs": "write", "path": "a"}), &ALL),
-            "write needs text, yaml or json"
-        );
+        assert_eq!(err(json!({"fs": "write", "path": "a", "yaml": {}, "header": 3}), &ALL), "write: header must be a string");
+        assert_eq!(err(json!({"fs": "write", "path": "", "text": "x"}), &ALL), "write needs a path");
+        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml or json");
     }
 
     #[test]
     fn bad_requests_say_why() {
-        assert!(
-            err(json!({"fs": "rename", "path": "user://a", "to": "a"}), &ALL)
-                .contains("both paths")
-        );
-        assert!(
-            err(json!({"fs": "rename", "path": "a", "to": "user://a"}), &ALL)
-                .contains("both paths")
-        );
-        assert_eq!(
-            err(json!({"fs": "rename", "path": "a"}), &ALL),
-            "rename needs \"to\""
-        );
-        assert_eq!(
-            err(json!({"fs": "rename", "path": "a", "to": "."}), &ALL),
-            "rename can't move the folder itself"
-        );
-        assert_eq!(
-            err(json!({"fs": "delete", "path": "user://"}), &ALL),
-            "delete can't remove the folder itself"
-        );
-        assert_eq!(
-            err(json!({"fs": "list", "path": 3}), &ALL),
-            "path must be a string, got 3"
-        );
-        assert!(
-            err(json!({"fs": "frobnicate"}), &ALL)
-                .starts_with("unknown fs operation \"frobnicate\"")
-        );
-        assert_eq!(
-            err(json!({"fs": "watch", "paths": "a"}), &ALL),
-            "watch: paths must be a list, got \"a\""
-        );
-        assert_eq!(
-            err(json!({"fs": "watch", "paths": [1]}), &ALL),
-            "watch: paths are strings"
-        );
+        assert!(err(json!({"fs": "rename", "path": "user://a", "to": "a"}), &ALL).contains("both paths"));
+        assert!(err(json!({"fs": "rename", "path": "a", "to": "user://a"}), &ALL).contains("both paths"));
+        assert_eq!(err(json!({"fs": "rename", "path": "a"}), &ALL), "rename needs \"to\"");
+        assert_eq!(err(json!({"fs": "rename", "path": "a", "to": "."}), &ALL), "rename can't move the folder itself");
+        assert_eq!(err(json!({"fs": "delete", "path": "user://"}), &ALL), "delete can't remove the folder itself");
+        assert_eq!(err(json!({"fs": "list", "path": 3}), &ALL), "path must be a string, got 3");
+        assert!(err(json!({"fs": "frobnicate"}), &ALL).starts_with("unknown fs operation \"frobnicate\""));
+        assert_eq!(err(json!({"fs": "watch", "paths": "a"}), &ALL), "watch: paths must be a list, got \"a\"");
+        assert_eq!(err(json!({"fs": "watch", "paths": [1]}), &ALL), "watch: paths are strings");
         assert!(err(json!({"fs": "watch", "paths": ["../x"]}), &ALL).contains("no empty, . or .."));
-        let ro = Rules {
-            read_only: true,
-            ..ALL
-        };
+        let ro = Rules { read_only: true, ..ALL };
         assert!(err(json!({"fs": "mkdir", "path": "a"}), &ro).contains("read-only"));
-        let bundle = Rules {
-            root_read_only: true,
-            ..ALL
-        };
-        assert!(
-            err(json!({"fs": "write", "path": "a", "text": ""}), &bundle)
-                .contains("write under user://")
-        );
-        assert!(
-            check(
-                &json!({"fs": "write", "path": "user://a", "text": ""}),
-                &bundle
-            )
-            .is_ok()
-        );
-        assert_eq!(
-            read_answer(b"a: [1".to_vec(), Some("toml"), "x").unwrap_err(),
-            "read: unknown \"as\" \"toml\" (use text, yaml, json or image)"
-        );
-        assert_eq!(
-            read_answer(b"nope".to_vec(), Some("image"), "a.png").unwrap_err(),
-            "read a.png: not a PNG image"
-        );
-        assert_eq!(
-            io_error("read", "user://a.json", true, ""),
-            "read user://a.json: not found"
-        );
+        let bundle = Rules { root_read_only: true, ..ALL };
+        assert!(err(json!({"fs": "write", "path": "a", "text": ""}), &bundle).contains("write under user://"));
+        assert!(check(&json!({"fs": "write", "path": "user://a", "text": ""}), &bundle).is_ok());
+        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x").unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json or image)");
+        assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png").unwrap_err(), "read a.png: not a PNG image");
+        assert_eq!(io_error("read", "user://a.json", true, ""), "read user://a.json: not found");
     }
 
     #[test]
     fn lists_come_by_name_in_code_point_order() {
-        let a = list_answer(vec![
-            ("b".into(), false, 1),
-            ("ä".into(), true, 0),
-            ("B".into(), false, 2),
-        ]);
-        let names: Vec<&str> = a["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| e["name"].as_str().unwrap())
-            .collect();
+        let a = list_answer(vec![("b".into(), false, 1), ("ä".into(), true, 0), ("B".into(), false, 2)]);
+        let names: Vec<&str> = a["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["B", "b", "ä"]);
     }
 
     #[test]
     fn watches_report_changes_but_not_own_writes() {
-        let st = |kv: &[(&str, &str)]| {
-            kv.iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect::<Stamp<String>>()
-        };
+        let st = |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Stamp<String>>();
         let mut w = Watches::default();
-        w.set(
-            "disk".into(),
-            vec!["scenes".into(), "main.ys".into()],
-            st(&[("scenes/a.yaml", "1"), ("main.ys", "m")]),
-        );
-        assert_eq!(
-            w.poll(vec![st(&[("scenes/a.yaml", "1"), ("main.ys", "m")])]),
-            None
-        );
-        let got = w
-            .poll(vec![st(&[("scenes/a.yaml", "2"), ("scenes/b.yaml", "3")])])
-            .unwrap();
-        assert_eq!(
-            Value::Object(got),
-            json!({"disk": {"changed": ["main.ys", "scenes/a.yaml", "scenes/b.yaml"]}})
-        );
+        w.set("disk".into(), vec!["scenes".into(), "main.ys".into()], st(&[("scenes/a.yaml", "1"), ("main.ys", "m")]));
+        assert_eq!(w.poll(vec![st(&[("scenes/a.yaml", "1"), ("main.ys", "m")])]), None);
+        let got = w.poll(vec![st(&[("scenes/a.yaml", "2"), ("scenes/b.yaml", "3")])]).unwrap();
+        assert_eq!(Value::Object(got), json!({"disk": {"changed": ["main.ys", "scenes/a.yaml", "scenes/b.yaml"]}}));
         // The game wrote a.yaml and deleted b.yaml: nothing to report.
-        w.restamp(
-            vec![st(&[("scenes/a.yaml", "9")])],
-            &["scenes/a.yaml".into(), "scenes/b.yaml".into()],
-        );
+        w.restamp(vec![st(&[("scenes/a.yaml", "9")])], &["scenes/a.yaml".into(), "scenes/b.yaml".into()]);
         assert_eq!(w.poll(vec![st(&[("scenes/a.yaml", "9")])]), None);
         w.set("disk".into(), vec![], Stamp::new());
         assert!(w.is_empty());
@@ -711,19 +472,8 @@ mod tests {
     }
 
     fn path() -> impl Strategy<Value = String> {
-        (
-            prop::option::of(Just(USER)),
-            prop::collection::vec(piece(), 0..4),
-            prop::bool::ANY,
-        )
-            .prop_map(|(u, parts, slash)| {
-                format!(
-                    "{}{}{}",
-                    u.unwrap_or(""),
-                    parts.join("/"),
-                    if slash { "/" } else { "" }
-                )
-            })
+        (prop::option::of(Just(USER)), prop::collection::vec(piece(), 0..4), prop::bool::ANY)
+            .prop_map(|(u, parts, slash)| format!("{}{}{}", u.unwrap_or(""), parts.join("/"), if slash { "/" } else { "" }))
     }
 
     proptest! {

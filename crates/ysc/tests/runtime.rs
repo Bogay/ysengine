@@ -414,24 +414,9 @@ fn load_spanned_and_friendly_errors() {
     let mut rt = Runtime::new();
     let clj = "(defn f [] (+ 1 missing_sym)) (f)";
     let spans = vec![
-        ysc::SpanEntry {
-            clj_offset: 0,
-            file: "main.ys".into(),
-            line: 10,
-            col: 3,
-        },
-        ysc::SpanEntry {
-            clj_offset: 11,
-            file: "main.ys".into(),
-            line: 11,
-            col: 5,
-        },
-        ysc::SpanEntry {
-            clj_offset: 30,
-            file: "main.ys".into(),
-            line: 12,
-            col: 4,
-        },
+        ysc::SpanEntry { clj_offset: 0, file: "main.ys".into(), line: 10, col: 3 },
+        ysc::SpanEntry { clj_offset: 11, file: "main.ys".into(), line: 11, col: 5 },
+        ysc::SpanEntry { clj_offset: 30, file: "main.ys".into(), line: 12, col: 4 },
     ];
     let e = rt.load_spanned("main.ys", clj, &spans).unwrap_err();
     assert!(e.message.contains("unknown symbol: missing_sym"), "{e}");
@@ -441,10 +426,7 @@ fn load_spanned_and_friendly_errors() {
     assert_eq!(e.at[0].callee, "missing_sym");
 
     let e = rt.load("(nil 1)").unwrap_err();
-    assert!(
-        e.message.contains("can't call nil (expected a function)"),
-        "{e}"
-    );
+    assert!(e.message.contains("can't call nil (expected a function)"), "{e}");
 
     let e = rt.load("(merge {:a 1} 42)").unwrap_err();
     assert!(e.message.contains("expected a map, got int"), "{e}");
@@ -480,10 +462,7 @@ fn host_interop_is_a_compile_error() {
         );
     }
     // Integer/parseInt is an explicit allowlisted native and still works.
-    assert_eq!(
-        rt.load("(Integer/parseInt \"42\")").unwrap(),
-        Value::Int(42)
-    );
+    assert_eq!(rt.load("(Integer/parseInt \"42\")").unwrap(), Value::Int(42));
 }
 
 #[test]
@@ -530,11 +509,7 @@ fn profiler_counts_calls_and_time() {
     rt.call("top", &[]).unwrap();
     rt.call("top", &[]).unwrap();
     let rows = rt.profile_take();
-    let row = |n: &str| {
-        rows.iter()
-            .find(|r| r.name == n)
-            .unwrap_or_else(|| panic!("no {n} in {rows:?}"))
-    };
+    let row = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("no {n} in {rows:?}"));
     assert_eq!(row("top").calls, 2);
     assert_eq!(row("leaf").calls, 20);
     assert_eq!(row("top/fn").calls, 20);
@@ -550,14 +525,7 @@ fn profiler_counts_calls_and_time() {
     // Taking starts again from zero; off forgets.
     assert!(rt.profile_take().is_empty());
     rt.call("top", &[]).unwrap();
-    assert_eq!(
-        rt.profile_take()
-            .iter()
-            .find(|r| r.name == "top")
-            .unwrap()
-            .calls,
-        1
-    );
+    assert_eq!(rt.profile_take().iter().find(|r| r.name == "top").unwrap().calls, 1);
     rt.profile(false);
     rt.call("top", &[]).unwrap();
     assert!(rt.profile_take().is_empty());
@@ -572,23 +540,10 @@ fn debugger_records_from_a_breakpoint() {
     // Off: nothing recorded.
     rt.call("top", &[Value::Int(1)]).unwrap();
     assert!(rt.debug_take().is_none());
-    rt.debug(Some(Watch {
-        breakpoints: vec![("game.clj".into(), 5)],
-        ..Default::default()
-    }));
+    rt.debug(Some(Watch { breakpoints: vec![("game.clj".into(), 5)], ..Default::default() }));
     assert_eq!(rt.call("top", &[Value::Int(1)]).unwrap(), Value::Int(14));
     let rec = rt.debug_take().expect("a recording");
-    let lines: Vec<(u32, u32, bool)> = rec
-        .stops
-        .iter()
-        .map(|s| {
-            (
-                rt.place(s.pos).line,
-                s.depth,
-                matches!(s.kind, StopKind::Return(_)),
-            )
-        })
-        .collect();
+    let lines: Vec<(u32, u32, bool)> = rec.stops.iter().map(|s| (rt.place(s.pos).line, s.depth, matches!(s.kind, StopKind::Return(_)))).collect();
     // top L5 (hit), leaf L2, L3, leaf returns, top L6, L7, leaf L2, L3, returns, top returns.
     assert_eq!(lines[0], (5, 1, false));
     assert!(rec.stops[0].hit);
@@ -596,10 +551,7 @@ fn debugger_records_from_a_breakpoint() {
     assert_eq!(lines[2], (3, 2, false));
     assert_eq!(lines[3].2, true);
     assert_eq!((lines[4].0, lines[4].1), (6, 1));
-    assert!(matches!(
-        &rec.stops.last().unwrap().kind,
-        StopKind::Return(Value::Int(14))
-    ));
+    assert!(matches!(&rec.stops.last().unwrap().kind, StopKind::Return(Value::Int(14))));
     // Locals: at leaf L3, x and y.
     let l3 = &rec.stops[2];
     let names: Vec<&str> = l3.locals.iter().map(|(n, _)| &**n).collect();
@@ -611,10 +563,7 @@ fn debugger_records_from_a_breakpoint() {
     assert_eq!(rt.place(f.call_pos).line, 5);
     assert_eq!(&*rec.frames[f.parent.unwrap() as usize].name, "top");
     // Next call records again; break_next starts at the first stop.
-    rt.debug(Some(Watch {
-        break_next: true,
-        ..Default::default()
-    }));
+    rt.debug(Some(Watch { break_next: true, ..Default::default() }));
     rt.call("top", &[Value::Int(1)]).unwrap();
     let rec = rt.debug_take().unwrap();
     assert_eq!(rt.place(rec.stops[0].pos).line, 5);
@@ -629,32 +578,12 @@ fn debugger_records_from_a_breakpoint() {
 fn debugger_stops_each_round_of_a_loop() {
     use ysc::debug::Watch;
     let mut rt = Runtime::new();
-    rt.load_named(
-        "g.clj",
-        "(defn f [xs]\n  (reduce (fn [a x] (+ a (* x x))) 0 xs))\n",
-    )
-    .unwrap();
-    rt.debug(Some(Watch {
-        breakpoints: vec![("g.clj".into(), 2)],
-        ..Default::default()
-    }));
-    rt.call("f", &[Value::Vec((1..=3).map(Value::Int).collect())])
-        .unwrap();
+    rt.load_named("g.clj", "(defn f [xs]\n  (reduce (fn [a x] (+ a (* x x))) 0 xs))\n").unwrap();
+    rt.debug(Some(Watch { breakpoints: vec![("g.clj".into(), 2)], ..Default::default() }));
+    rt.call("f", &[Value::Vec((1..=3).map(Value::Int).collect())]).unwrap();
     let rec = rt.debug_take().unwrap();
-    let in_fn = rec
-        .stops
-        .iter()
-        .filter(|s| matches!(s.kind, ysc::debug::StopKind::Line) && s.depth == 2)
-        .count();
-    assert_eq!(
-        in_fn,
-        3,
-        "{:?}",
-        rec.stops
-            .iter()
-            .map(|s| (s.depth, s.locals.clone()))
-            .collect::<Vec<_>>()
-    );
+    let in_fn = rec.stops.iter().filter(|s| matches!(s.kind, ysc::debug::StopKind::Line) && s.depth == 2).count();
+    assert_eq!(in_fn, 3, "{:?}", rec.stops.iter().map(|s| (s.depth, s.locals.clone())).collect::<Vec<_>>());
 }
 
 /// A sorted set keeps its items in order as they are added (conj, into),
@@ -666,10 +595,7 @@ fn sorted_sets_stay_sorted() {
     let cases = [
         ("(vec (conj (sorted-set 5 1 3) 4 0 9 3))", "[0 1 3 4 5 9]"),
         ("(vec (into (sorted-set 5 1) [7 2 -1]))", "[-1 1 2 5 7]"),
-        (
-            "(first (reduce conj (sorted-set) [[2 1] [1 9] [1 2]]))",
-            "[1 2]",
-        ),
+        ("(first (reduce conj (sorted-set) [[2 1] [1 9] [1 2]]))", "[1 2]"),
         ("(vec (disj (conj (sorted-set 3 1) 2 0) 1))", "[0 2 3]"),
         ("(vec (conj (empty (sorted-set 9)) 8 6 7))", "[6 7 8]"),
         ("(vec (conj (sorted-set 2 1) 1.0))", "[1 2]"),
@@ -678,10 +604,7 @@ fn sorted_sets_stay_sorted() {
         ("(vec (disj (sorted-set 1 2) 1.0))", "[2]"),
         ("(contains? (sorted-set 1 2) \"a\")", "false"),
         ("(contains? (hash-set 1 2) 1.0)", "false"),
-        (
-            "(vec (conj (sorted-set \"b\") \"c\" \"a\"))",
-            "[\"a\" \"b\" \"c\"]",
-        ),
+        ("(vec (conj (sorted-set \"b\") \"c\" \"a\"))", "[\"a\" \"b\" \"c\"]"),
         ("(= (conj (sorted-set 2) 1) #{1 2})", "true"),
         ("(vec (conj (hash-set 3) 1 2))", "[3 1 2]"),
         ("(vec (conj (empty #{3}) 2 1))", "[2 1]"),
@@ -689,8 +612,5 @@ fn sorted_sets_stay_sorted() {
     for (src, want) in cases {
         assert_eq!(rt.load(src).unwrap(), rt.load(want).unwrap(), "{src}");
     }
-    assert!(
-        rt.load("(conj (sorted-set 1) \"a\")").is_err(),
-        "a number and a string don't compare"
-    );
+    assert!(rt.load("(conj (sorted-set 1) \"a\")").is_err(), "a number and a string don't compare");
 }

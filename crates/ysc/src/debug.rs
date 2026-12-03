@@ -123,10 +123,7 @@ pub struct Debugger {
 
 impl Debugger {
     pub fn new(watch: Watch) -> Debugger {
-        Debugger {
-            watch,
-            ..Default::default()
-        }
+        Debugger { watch, ..Default::default() }
     }
 
     pub fn watch(&self) -> &Watch {
@@ -164,9 +161,7 @@ impl Debugger {
 
     pub(crate) fn returned(&mut self, v: &Value) {
         let Some(top) = self.stack.last() else { return };
-        let (Some(id), Some(rec)) = (top.id, self.rec.as_mut()) else {
-            return;
-        };
+        let (Some(id), Some(rec)) = (top.id, self.rec.as_mut()) else { return };
         if rec.stops.len() >= MAX_STOPS {
             rec.truncated = true;
             return;
@@ -207,18 +202,8 @@ impl Debugger {
             return;
         }
         let id = |name: &str| files.iter().position(|f| &**f == name).map(|i| i as u32);
-        let bps = self
-            .watch
-            .breakpoints
-            .iter()
-            .filter_map(|(f, l)| Some((id(f)?, *l)))
-            .collect();
-        let user = self
-            .watch
-            .user
-            .iter()
-            .filter_map(|(f, a, b)| Some((id(f)?, *a, *b)))
-            .collect();
+        let bps = self.watch.breakpoints.iter().filter_map(|(f, l)| Some((id(f)?, *l))).collect();
+        let user = self.watch.user.iter().filter_map(|(f, a, b)| Some((id(f)?, *a, *b))).collect();
         self.resolved = Some((files.len(), bps, user));
     }
 
@@ -233,10 +218,7 @@ impl Debugger {
         frame: &[Value],
         up: &[Value],
     ) {
-        let Some(p) = positions
-            .get(pos as usize)
-            .filter(|p| pos > 0 && p.line > 0)
-        else {
+        let Some(p) = positions.get(pos as usize).filter(|p| pos > 0 && p.line > 0) else {
             return;
         };
         let here = (p.file, p.line, p.col);
@@ -253,9 +235,7 @@ impl Debugger {
         let (_, bps, user_ranges) = self.resolved.as_ref().unwrap();
         let hit = bps.contains(&(here.0, here.1));
         let user = user_ranges.is_empty()
-            || user_ranges
-                .iter()
-                .any(|&(f, a, b)| f == here.0 && here.1 >= a && here.1 <= b);
+            || user_ranges.iter().any(|&(f, a, b)| f == here.0 && here.1 >= a && here.1 <= b);
         if self.rec.is_none() {
             if !(hit || (self.watch.break_next && user)) {
                 return;
@@ -305,9 +285,7 @@ impl Debugger {
             if let Some(v) = frame.get(*slot as usize) {
                 // The compiler moves a local out of the frame at its last
                 // use: a parameter shows what it was called with then.
-                let arg = top
-                    .and_then(|t| t.args.get(*slot as usize))
-                    .filter(|_| v.is_nil());
+                let arg = top.and_then(|t| t.args.get(*slot as usize)).filter(|_| v.is_nil());
                 add(n, arg.unwrap_or(v));
             }
         }

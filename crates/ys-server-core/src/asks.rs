@@ -10,22 +10,10 @@
 
 use crate::config::AppConfig;
 use crate::{crypto, http};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &[
-    "fetch",
-    "sleep",
-    "sql",
-    "sql-batch",
-    "kv",
-    "hash",
-    "hmac",
-    "same",
-    "random",
-    "jwt",
-    "sign-jwt",
-];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})
@@ -36,10 +24,7 @@ pub fn reword(mut a: Value) -> Value {
     if let Some(Value::String(e)) = a.get_mut("error") {
         *e = e
             .replace("http: ", "fetch: ")
-            .replace(
-                "list the hosts the game may use in config(), http: [\"api.example.com\"]",
-                "list the hosts the app may fetch in app.yaml, fetch: [api.example.com]",
-            )
+            .replace("list the hosts the game may use in config(), http: [\"api.example.com\"]", "list the hosts the app may fetch in app.yaml, fetch: [api.example.com]")
             .replace("is not in config() http", "is not in app.yaml fetch");
     }
     a
@@ -64,14 +49,8 @@ pub enum Sorted {
 /// Sort one ask. `left_ms` is the time to the request's deadline (a fetch's
 /// timeout never goes past it); `now_ms` the request's time.
 pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> Sorted {
-    let Value::Object(m) = effect else {
-        return Sorted::Done(failed(format!(
-            "an ask is a map like {{\"fetch\" {{..}}}}, not {effect}"
-        )));
-    };
-    let Some(kind) = m.keys().next() else {
-        return Sorted::Done(failed("an empty ask"));
-    };
+    let Value::Object(m) = effect else { return Sorted::Done(failed(format!("an ask is a map like {{\"fetch\" {{..}}}}, not {effect}"))) };
+    let Some(kind) = m.keys().next() else { return Sorted::Done(failed("an empty ask")) };
     match kind.as_str() {
         "fetch" => {
             let mut e = m["fetch"].clone();
@@ -79,11 +58,7 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
                 return Sorted::Done(failed("fetch wants {\"url\" ..}"));
             }
             e["id"] = json!("fetch");
-            let timeout = e
-                .get("timeout")
-                .and_then(Value::as_f64)
-                .unwrap_or(http::DEFAULT_TIMEOUT)
-                .min((left_ms / 1000.0).max(0.001));
+            let timeout = e.get("timeout").and_then(Value::as_f64).unwrap_or(http::DEFAULT_TIMEOUT).min((left_ms / 1000.0).max(0.001));
             e["timeout"] = json!(timeout);
             match http::check(&e, &config.fetch) {
                 Ok(r) => Sorted::Fetch(r),
@@ -98,10 +73,7 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
         "random" => Sorted::Random(m["random"].clone()),
         k => match crypto::perform(effect, now_ms) {
             Some(a) => Sorted::Done(a),
-            None => Sorted::Done(failed(format!(
-                "unknown ask {k:?} (asks: {})",
-                KINDS.join(", ")
-            ))),
+            None => Sorted::Done(failed(format!("unknown ask {k:?} (asks: {})", KINDS.join(", ")))),
         },
     }
 }
@@ -112,55 +84,16 @@ mod tests {
 
     #[test]
     fn sorts() {
-        let c = AppConfig {
-            fetch: vec!["api.example.com".into()],
-            ..AppConfig::default()
-        };
-        assert!(matches!(
-            sort(
-                &json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}),
-                &c,
-                1000.0,
-                0
-            ),
-            Sorted::Fetch(_)
-        ));
-        let Sorted::Done(a) = sort(
-            &json!({"fetch": {"http": "get", "url": "https://evil.com/"}}),
-            &c,
-            1000.0,
-            0,
-        ) else {
-            panic!()
-        };
-        assert!(
-            a["error"]
-                .as_str()
-                .unwrap()
-                .contains("is not in app.yaml fetch"),
-            "{a}"
-        );
-        assert!(
-            matches!(sort(&json!({"sleep": 5000}), &c, 100.0, 0), Sorted::Sleep(ms) if ms == 100.0)
-        );
-        assert!(matches!(
-            sort(&json!({"kv": {"get": "a"}}), &c, 1.0, 0),
-            Sorted::Store(_)
-        ));
-        assert!(matches!(
-            sort(&json!({"random": {"bytes": 4}}), &c, 1.0, 0),
-            Sorted::Random(_)
-        ));
-        let Sorted::Done(h) = sort(&json!({"hash": {"text": ""}}), &c, 1.0, 0) else {
-            panic!()
-        };
-        assert_eq!(
-            h,
-            json!("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-        );
-        let Sorted::Done(u) = sort(&json!({"nope": 1}), &c, 1.0, 0) else {
-            panic!()
-        };
+        let c = AppConfig { fetch: vec!["api.example.com".into()], ..AppConfig::default() };
+        assert!(matches!(sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0), Sorted::Fetch(_)));
+        let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": "https://evil.com/"}}), &c, 1000.0, 0) else { panic!() };
+        assert!(a["error"].as_str().unwrap().contains("is not in app.yaml fetch"), "{a}");
+        assert!(matches!(sort(&json!({"sleep": 5000}), &c, 100.0, 0), Sorted::Sleep(ms) if ms == 100.0));
+        assert!(matches!(sort(&json!({"kv": {"get": "a"}}), &c, 1.0, 0), Sorted::Store(_)));
+        assert!(matches!(sort(&json!({"random": {"bytes": 4}}), &c, 1.0, 0), Sorted::Random(_)));
+        let Sorted::Done(h) = sort(&json!({"hash": {"text": ""}}), &c, 1.0, 0) else { panic!() };
+        assert_eq!(h, json!("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+        let Sorted::Done(u) = sort(&json!({"nope": 1}), &c, 1.0, 0) else { panic!() };
         assert!(u["error"].as_str().unwrap().starts_with("unknown ask"));
     }
 }

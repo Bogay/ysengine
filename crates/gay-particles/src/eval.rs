@@ -28,16 +28,7 @@ pub struct Instance {
 
 impl Default for Instance {
     fn default() -> Self {
-        Instance {
-            t: 0.0,
-            seed: 0,
-            x: 0.0,
-            y: 0.0,
-            rot: 0.0,
-            scale: 1.0,
-            path: Vec::new(),
-            until: f64::INFINITY,
-        }
+        Instance { t: 0.0, seed: 0, x: 0.0, y: 0.0, rot: 0.0, scale: 1.0, path: Vec::new(), until: f64::INFINITY }
     }
 }
 
@@ -45,9 +36,7 @@ impl Instance {
     /// Where the emitter was at instance time `s`.
     pub fn at(&self, s: f64) -> [f64; 2] {
         let p = &self.path;
-        let Some(first) = p.first() else {
-            return [self.x, self.y];
-        };
+        let Some(first) = p.first() else { return [self.x, self.y] };
         if s <= first[0] {
             return [first[1], first[2]];
         }
@@ -56,15 +45,8 @@ impl Instance {
         for q in p.iter().skip(1).chain(std::iter::once(&now)) {
             if s <= q[0] {
                 let span = q[0] - prev[0];
-                let k = if span <= 0.0 {
-                    1.0
-                } else {
-                    (s - prev[0]) / span
-                };
-                return [
-                    prev[1] + (q[1] - prev[1]) * k,
-                    prev[2] + (q[2] - prev[2]) * k,
-                ];
+                let k = if span <= 0.0 { 1.0 } else { (s - prev[0]) / span };
+                return [prev[1] + (q[1] - prev[1]) * k, prev[2] + (q[2] - prev[2]) * k];
             }
             prev = *q;
         }
@@ -135,11 +117,7 @@ pub struct Run {
 impl Run {
     /// When particle `j` of the run spawned.
     pub fn s(&self, j: u64) -> f64 {
-        if self.rate > 0.0 {
-            (self.first + j) as f64 / self.rate
-        } else {
-            self.s0
-        }
+        if self.rate > 0.0 { (self.first + j) as f64 / self.rate } else { self.s0 }
     }
 }
 
@@ -169,9 +147,7 @@ fn runs_since(sys: &Sys, inst: &Instance, from: f64) -> Vec<Run> {
                     end = end.min(f);
                 }
                 let mut hi = libm::floor(end * rate).max(-1.0) as i64;
-                let mut lo = (libm::floor(from * rate) as i64)
-                    .max(0)
-                    .max(hi - MAX_WINDOW as i64);
+                let mut lo = (libm::floor(from * rate) as i64).max(0).max(hi - MAX_WINDOW as i64);
                 // Every bound is monotone in s, so only the ends can fall outside.
                 let live = |i: i64| {
                     let s = i as f64 / rate;
@@ -184,33 +160,14 @@ fn runs_since(sys: &Sys, inst: &Instance, from: f64) -> Vec<Run> {
                     hi -= 1;
                 }
                 if lo <= hi {
-                    out.push(Run {
-                        block: b,
-                        base: bkey,
-                        first: lo as u64,
-                        count: (hi - lo + 1) as u64,
-                        rate,
-                        s0: 0.0,
-                        k: 0,
-                    });
+                    out.push(Run { block: b, base: bkey, first: lo as u64, count: (hi - lo + 1) as u64, rate, s0: 0.0, k: 0 });
                 }
             }
-            Spawn::Burst {
-                count,
-                at,
-                repeat,
-                every,
-            } => {
+            Spawn::Burst { count, at, repeat, every } => {
                 // Burst k (of repeat) goes off at at + k * every.
                 let (k_lo, k_hi) = if *every > 0.0 {
                     let lo = libm::floor((from - at) / every).max(0.0) as u64;
-                    let hi = if t < *at {
-                        0
-                    } else {
-                        (libm::floor((t - at) / every) as u64)
-                            .saturating_add(1)
-                            .min(*repeat)
-                    };
+                    let hi = if t < *at { 0 } else { (libm::floor((t - at) / every) as u64).saturating_add(1).min(*repeat) };
                     (lo, hi)
                 } else {
                     (0, *repeat)
@@ -223,15 +180,7 @@ fn runs_since(sys: &Sys, inst: &Instance, from: f64) -> Vec<Run> {
                     let kkey = hash(bkey, k);
                     let n = count_of(*count, unit(hash(kkey, F_COUNT))).min(MAX_WINDOW);
                     if n > 0 {
-                        out.push(Run {
-                            block: b,
-                            base: kkey,
-                            first: 0,
-                            count: n,
-                            rate: 0.0,
-                            s0: s,
-                            k,
-                        });
+                        out.push(Run { block: b, base: kkey, first: 0, count: n, rate: 0.0, s0: s, k });
                     }
                 }
             }
@@ -246,20 +195,11 @@ fn schedule(sys: &Sys, inst: &Instance, from: f64) -> Vec<Born> {
     for r in runs_since(sys, inst, from) {
         for j in 0..r.count {
             let i = r.first + j;
-            out.push(Born {
-                s: r.s(j),
-                block: r.block,
-                n: (r.k << 32) | i,
-                key: hash(r.base, i),
-            });
+            out.push(Born { s: r.s(j), block: r.block, n: (r.k << 32) | i, key: hash(r.base, i) });
         }
     }
     if sys.spawn.len() > 1 {
-        out.sort_by(|a, b| {
-            a.s.total_cmp(&b.s)
-                .then(a.block.cmp(&b.block))
-                .then(a.n.cmp(&b.n))
-        });
+        out.sort_by(|a, b| a.s.total_cmp(&b.s).then(a.block.cmp(&b.block)).then(a.n.cmp(&b.n)));
     }
     out
 }
@@ -321,10 +261,7 @@ fn start(sys: &Sys, key: u64) -> Start {
                     Pos::Point(x, y) => [*x, *y],
                     Pos::Box(w, h) => [(u(F_A) - 0.5) * w, (u(F_B) - 0.5) * h],
                     Pos::Circle(r) => {
-                        let (r, a) = (
-                            r.pick(u(F_C)) * libm::sqrt(u(F_A)),
-                            u(F_B) * std::f64::consts::TAU,
-                        );
+                        let (r, a) = (r.pick(u(F_C)) * libm::sqrt(u(F_A)), u(F_B) * std::f64::consts::TAU);
                         {
                             let (s, c) = libm::sincos(a);
                             [r * c, r * s]
@@ -344,11 +281,7 @@ fn start(sys: &Sys, key: u64) -> Start {
                 };
                 st.off = [st.off[0] + o[0], st.off[1] + o[1]];
             }
-            Init::Velocity {
-                angle,
-                spread,
-                speed,
-            } => {
+            Init::Velocity { angle, spread, speed } => {
                 let a = angle.pick(u(F_A)) + (u(F_B) - 0.5) * spread.pick(u(F_COUNT));
                 let sp = speed.pick(u(F_C));
                 let (s, c) = libm::sincos(a);
@@ -370,8 +303,7 @@ fn start(sys: &Sys, key: u64) -> Start {
                         AttrInit::Vec(x, y) => [*x, *y, 0.0, 0.0],
                         AttrInit::Color(c) => c.pick(uu),
                     };
-                    st.attrs[a.slot..a.slot + a.kind.width()]
-                        .copy_from_slice(&vals[..a.kind.width()]);
+                    st.attrs[a.slot..a.slot + a.kind.width()].copy_from_slice(&vals[..a.kind.width()]);
                 }
             }
         }
@@ -417,36 +349,18 @@ fn death(sys: &Sys, st: &Start) -> f64 {
 
 /// Work out one particle at age `a`. `anchor` is where the emitter was at
 /// its birth (world space), or (0, 0) in a local system.
-fn particle(
-    sys: &Sys,
-    inst: &Instance,
-    key: u64,
-    st: &Start,
-    a: f64,
-    anchor: [f64; 2],
-) -> Particle {
+fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 2]) -> Particle {
     // World-space particles take the emitter's turn at birth; local ones
     // turn with it as they are placed (below).
-    let (turn_in, turn_out) = if sys.local {
-        (0.0, inst.rot)
-    } else {
-        (inst.rot, 0.0)
-    };
+    let (turn_in, turn_out) = if sys.local { (0.0, inst.rot) } else { (inst.rot, 0.0) };
     let off = rotate(st.off, turn_in);
     let v0 = rotate(st.vel, turn_in);
     let g = sys.gravity;
-    let d: f64 = sys
-        .drag
-        .iter()
-        .map(|(tag, v)| v.pick(unit(hash3(key, *tag, F_A))))
-        .sum();
+    let d: f64 = sys.drag.iter().map(|(tag, v)| v.pick(unit(hash3(key, *tag, F_A)))).sum();
     // One solved motion of velocity, gravity + force and drag.
     let (p, v) = if d.abs() < 1e-9 {
         (
-            [
-                v0[0] * a + g[0] * a * a / 2.0,
-                v0[1] * a + g[1] * a * a / 2.0,
-            ],
+            [v0[0] * a + g[0] * a * a / 2.0, v0[1] * a + g[1] * a * a / 2.0],
             [v0[0] + g[0] * a, v0[1] + g[1] * a],
         )
     } else {
@@ -454,10 +368,7 @@ fn particle(
         let k = -libm::expm1(-d * a) / d;
         let term = |v0: f64, g: f64| (g / d) * a + (v0 - g / d) * k;
         let vel = |v0: f64, g: f64| g / d + (v0 - g / d) * e;
-        (
-            [term(v0[0], g[0]), term(v0[1], g[1])],
-            [vel(v0[0], g[0]), vel(v0[1], g[1])],
-        )
+        ([term(v0[0], g[0]), term(v0[1], g[1])], [vel(v0[0], g[0]), vel(v0[1], g[1])])
     };
     let mut rel = [off[0] + p[0], off[1] + p[1]];
     let mut size = st.size;
@@ -486,13 +397,7 @@ fn particle(
                     }
                 }
             }
-            Update::Over {
-                target,
-                by,
-                lo,
-                hi,
-                curve,
-            } => {
+            Update::Over { target, by, lo, hi, curve } => {
                 let x = match by {
                     By::LifeShare => life_share,
                     By::Age => a,
@@ -501,11 +406,7 @@ fn particle(
                     By::Speed => speed,
                     By::Attr(slot) => attrs[*slot],
                 };
-                let f = if hi == lo {
-                    0.0
-                } else {
-                    ((x - lo) / (hi - lo)).clamp(0.0, 1.0)
-                };
+                let f = if hi == lo { 0.0 } else { ((x - lo) / (hi - lo)).clamp(0.0, 1.0) };
                 let val = curve.at(f);
                 match target {
                     Target::Size => size *= val[0],
@@ -514,8 +415,7 @@ fn particle(
                     Target::Rot => rot += val[0],
                     Target::Attr(i) => {
                         let at = &sys.attrs[*i];
-                        attrs[at.slot..at.slot + at.kind.width()]
-                            .copy_from_slice(&val[..at.kind.width()]);
+                        attrs[at.slot..at.slot + at.kind.width()].copy_from_slice(&val[..at.kind.width()]);
                     }
                 }
             }
@@ -542,15 +442,7 @@ fn particle(
 }
 
 /// Where a particle was over each `trail` output's length, head first.
-fn trails(
-    sys: &Sys,
-    inst: &Instance,
-    key: u64,
-    st: &Start,
-    a: f64,
-    anchor: [f64; 2],
-    head: &Particle,
-) -> Vec<Vec<[f64; 2]>> {
+fn trails(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 2], head: &Particle) -> Vec<Vec<[f64; 2]>> {
     let mut out = Vec::new();
     for o in &sys.outputs {
         if let Look::Trail { length, points, .. } = o.look {
@@ -637,12 +529,7 @@ pub fn deaths(sys: &Sys, inst: &Instance, quality: f64, span: f64) -> Vec<Death>
         }
         let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
         let p = particle(sys, inst, b.key, &st, d, anchor);
-        out.push(Death {
-            key: b.key,
-            at,
-            x: p.x,
-            y: p.y,
-        });
+        out.push(Death { key: b.key, at, x: p.x, y: p.y });
     }
     out
 }
@@ -679,9 +566,7 @@ pub fn out_num(n: &OutNum, p: &Particle) -> f64 {
 /// The region a sprite output shows for a particle.
 pub fn region_of<'a>(look: &'a Look, p: &Particle) -> Option<&'a str> {
     match look {
-        Look::Sprite { clip: Some(c), .. } if !c.frames.is_empty() => {
-            Some(c.frames[c.index(p.age)].as_str())
-        }
+        Look::Sprite { clip: Some(c), .. } if !c.frames.is_empty() => Some(c.frames[c.index(p.age)].as_str()),
         Look::Sprite { region, .. } => region.as_deref(),
         _ => None,
     }

@@ -6,8 +6,8 @@ use rapier2d as rapier;
 
 /// Dimension-specific parsing and output.
 mod dim {
-    use super::super::{Out, arr, num};
     use super::rapier::prelude::*;
+    use super::super::{arr, num, Out};
     use serde_json::{Map, Value};
 
     pub const DIM: u8 = 2;
@@ -46,9 +46,7 @@ mod dim {
 
     fn points(v: Option<&Value>) -> Result<Vec<Vector>, String> {
         let a = v.and_then(arr).ok_or("needs points: [[x y] ...]")?;
-        a.iter()
-            .map(|p| vec(p).ok_or_else(|| format!("bad point {p}")))
-            .collect()
+        a.iter().map(|p| vec(p).ok_or_else(|| format!("bad point {p}"))).collect()
     }
 
     /// A collision shape. Sizes are full widths, not half extents.
@@ -58,26 +56,17 @@ mod dim {
         Ok(match kind {
             "ball" | "circle" => SharedShape::ball(n("radius").ok_or("a ball needs radius")?),
             "box" | "rect" => {
-                let s = m
-                    .get("size")
-                    .and_then(vec)
-                    .ok_or("a box needs size: [w h]")?;
+                let s = m.get("size").and_then(vec).ok_or("a box needs size: [w h]")?;
                 match n("round") {
-                    Some(r) if r > 0.0 => {
-                        SharedShape::round_cuboid(s.x / 2.0 - r, s.y / 2.0 - r, r)
-                    }
+                    Some(r) if r > 0.0 => SharedShape::round_cuboid(s.x / 2.0 - r, s.y / 2.0 - r, r),
                     _ => SharedShape::cuboid(s.x / 2.0, s.y / 2.0),
                 }
             }
             "capsule" => {
                 let r = n("radius").ok_or("a capsule needs radius")?;
-                SharedShape::capsule_y(
-                    (n("height").ok_or("a capsule needs height")? / 2.0 - r).max(0.0),
-                    r,
-                )
+                SharedShape::capsule_y((n("height").ok_or("a capsule needs height")? / 2.0 - r).max(0.0), r)
             }
-            "poly" | "polygon" => SharedShape::convex_hull(&points(m.get("points"))?)
-                .ok_or("poly: the points have no area")?,
+            "poly" | "polygon" => SharedShape::convex_hull(&points(m.get("points"))?).ok_or("poly: the points have no area")?,
             "line" | "chain" => {
                 let mut p = points(m.get("points"))?;
                 if p.len() < 2 {
@@ -88,11 +77,7 @@ mod dim {
                 }
                 SharedShape::polyline(p, None)
             }
-            other => {
-                return Err(format!(
-                    "unknown 2D shape {other:?} (ball, box, capsule, poly, line)"
-                ));
-            }
+            other => return Err(format!("unknown 2D shape {other:?} (ball, box, capsule, poly, line)")),
         })
     }
 

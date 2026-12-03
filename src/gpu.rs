@@ -3,7 +3,7 @@
 use crate::draw::{self, Batch, Glyph, GlyphImage, Textures, Vertex};
 use crate::fonts;
 use ab_glyph::FontArc;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use wgpu::util::DeviceExt;
@@ -20,9 +20,7 @@ pub trait Assets {
 impl Assets for PathBuf {
     fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
         let path = self.join(file);
-        std::fs::read(&path)
-            .map(Some)
-            .map_err(|e| format!("{}: {e}", path.display()))
+        std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 
@@ -143,9 +141,7 @@ pub struct ShaderSource {
 /// convert or validate are left out and reported as messages.
 pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<String>) {
     let (mut ok, mut problems) = (Vec::new(), Vec::new());
-    let Some(map) = shaders.as_object() else {
-        return (ok, problems);
-    };
+    let Some(map) = shaders.as_object() else { return (ok, problems) };
     for (name, info) in map {
         if let Some(e) = info.get("error").and_then(|v| v.as_str()) {
             // libys appends a Glojure stack trace that only shows converter internals.
@@ -153,32 +149,18 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             problems.push(format!("shader {name}: {}", e.trim_end()));
             continue;
         }
-        let list = info
-            .get("params")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let field = |p: &serde_json::Value, k: &str| {
-            p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string()
-        };
+        let list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let field = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let params: Vec<String> = list.iter().map(|p| field(p, "name")).collect();
         let fields: Vec<String> = list.iter().map(|p| field(p, "field")).collect();
         if params.len() > draw::MAX_PARAMS {
-            problems.push(format!(
-                "shader {name}: more than {} parameters ({})",
-                draw::MAX_PARAMS,
-                params.join(", ")
-            ));
+            problems.push(format!("shader {name}: more than {} parameters ({})", draw::MAX_PARAMS, params.join(", ")));
             continue;
         }
         let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
         let wgsl = shader_module_source(body, &fields);
         match validate_wgsl(&wgsl) {
-            Ok(()) => ok.push(ShaderSource {
-                name: name.clone(),
-                wgsl,
-                params,
-            }),
+            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params }),
             Err(e) => problems.push(format!("shader {name}:\n{e}")),
         }
     }
@@ -189,13 +171,10 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
 fn validate_wgsl(src: &str) -> Result<(), String> {
     use wgpu::naga;
     let module = naga::front::wgsl::parse_str(src).map_err(|e| e.emit_to_string(src))?;
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&module)
-    .map(|_| ())
-    .map_err(|e| e.emit_to_string(src))
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+        .validate(&module)
+        .map(|_| ())
+        .map_err(|e| e.emit_to_string(src))
 }
 
 struct Tex {
@@ -320,11 +299,7 @@ impl GpuTimer {
         }
         let n = TIMER_PASSES * 2;
         let bytes = n as u64 * 8;
-        let set = device.create_query_set(&wgpu::QuerySetDescriptor {
-            label: Some("gpu timer"),
-            ty: wgpu::QueryType::Timestamp,
-            count: n,
-        });
+        let set = device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("gpu timer"), ty: wgpu::QueryType::Timestamp, count: n });
         let resolve = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("gpu timer resolve"),
             size: bytes,
@@ -388,12 +363,7 @@ impl GpuTimer {
                 match slice.get_mapped_range() {
                     Ok(data) => {
                         let stamps: &[u64] = bytemuck::cast_slice(&data);
-                        Some(
-                            stamps
-                                .chunks_exact(2)
-                                .map(|p| p[1].saturating_sub(p[0]))
-                                .sum::<u64>(),
-                        )
+                        Some(stamps.chunks_exact(2).map(|p| p[1].saturating_sub(p[0])).sum::<u64>())
                     }
                     Err(_) => None,
                 }
@@ -418,28 +388,20 @@ impl GpuTimer {
         if used == 0 {
             return;
         }
-        let Some(r) = self
-            .reads
-            .iter_mut()
-            .find(|r| r.state.load(Ordering::Acquire) == FREE)
-        else {
+        let Some(r) = self.reads.iter_mut().find(|r| r.state.load(Ordering::Acquire) == FREE) else {
             return;
         };
         let bytes = used as u64 * 8;
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("gpu timer"),
-        });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gpu timer") });
         enc.resolve_query_set(&self.set, 0..used, &self.resolve, 0);
         enc.copy_buffer_to_buffer(&self.resolve, 0, &r.buf, 0, bytes);
         queue.submit([enc.finish()]);
         r.count = used;
         r.state.store(PENDING, Ordering::Release);
         let state = r.state.clone();
-        r.buf
-            .slice(..bytes)
-            .map_async(wgpu::MapMode::Read, move |res| {
-                state.store(if res.is_ok() { MAPPED } else { FREE }, Ordering::Release);
-            });
+        r.buf.slice(..bytes).map_async(wgpu::MapMode::Read, move |res| {
+            state.store(if res.is_ok() { MAPPED } else { FREE }, Ordering::Release);
+        });
     }
 }
 
@@ -448,10 +410,7 @@ impl GpuTimer {
 /// reports only "fallback adapter"), so the name counts too.
 pub fn software_adapter(info: &wgpu::AdapterInfo) -> bool {
     let name = info.name.to_lowercase();
-    info.device_type == wgpu::DeviceType::Cpu
-        || ["swiftshader", "llvmpipe", "lavapipe"]
-            .iter()
-            .any(|s| name.contains(s))
+    info.device_type == wgpu::DeviceType::Cpu || ["swiftshader", "llvmpipe", "lavapipe"].iter().any(|s| name.contains(s))
 }
 
 /// Whether `{particles ...}` is worked out on the GPU: yes on a real GPU. A
@@ -600,24 +559,15 @@ pub fn viewport(target: (u32, u32), logical: (u32, u32), mode: Scaling) -> [f32;
 /// The logical canvas for a resizable game: the window divided by a whole
 /// zoom in integer mode (the configured size is then the least it shows),
 /// else by the display's scale factor.
-pub fn resized_logical(
-    window: (u32, u32),
-    config: (u32, u32),
-    mode: Scaling,
-    scale_factor: f64,
-) -> (u32, u32) {
+pub fn resized_logical(window: (u32, u32), config: (u32, u32), mode: Scaling, scale_factor: f64) -> (u32, u32) {
     let k = match mode {
         Scaling::Integer => {
-            let fit = (window.0 as f64 / config.0.max(1) as f64)
-                .min(window.1 as f64 / config.1.max(1) as f64);
+            let fit = (window.0 as f64 / config.0.max(1) as f64).min(window.1 as f64 / config.1.max(1) as f64);
             fit.floor().max(1.0)
         }
         _ => scale_factor.max(0.01),
     };
-    (
-        ((window.0 as f64 / k).floor() as u32).max(1),
-        ((window.1 as f64 / k).floor() as u32).max(1),
-    )
+    (((window.0 as f64 / k).floor() as u32).max(1), ((window.1 as f64 / k).floor() as u32).max(1))
 }
 
 impl Gpu {
@@ -639,8 +589,7 @@ impl Gpu {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("gay-engine"),
-                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                    .using_resolution(adapter.limits()),
+                required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
                 // GPU timing, where the adapter can (desktop and WebGPU, not WebGL2).
                 required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
                 ..Default::default()
@@ -650,11 +599,7 @@ impl Gpu {
             (Some(f), _) => f,
             (None, Some(s)) => {
                 let caps = s.get_capabilities(&adapter);
-                caps.formats
-                    .iter()
-                    .copied()
-                    .find(|f| f.is_srgb())
-                    .unwrap_or(caps.formats[0])
+                caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(caps.formats[0])
             }
             (None, None) => wgpu::TextureFormat::Rgba8UnormSrgb,
         };
@@ -721,19 +666,10 @@ impl Gpu {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[
-                Some(&uniform_layout),
-                Some(&tex_layout),
-                Some(&params_layout),
-            ],
+            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout)],
             ..Default::default()
         });
-        let pipeline = make_pipelines(
-            &device,
-            &layout,
-            format,
-            &format!("{}{DEFAULT_FS}", common()),
-        );
+        let pipeline = make_pipelines(&device, &layout, format, &format!("{}{DEFAULT_FS}", common()));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
@@ -750,14 +686,8 @@ impl Gpu {
             label: None,
             layout: &uniform_layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: lights.as_entire_binding(),
-                },
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: lights.as_entire_binding() },
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -794,10 +724,7 @@ impl Gpu {
             textures: Vec::new(),
             by_name: HashMap::new(),
             atlases: HashMap::new(),
-            assets: Mounts {
-                own: Box::new(assets),
-                hosted: HashMap::new(),
-            },
+            assets: Mounts { own: Box::new(assets), hosted: HashMap::new() },
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
             hud: Vec::new(),
@@ -819,34 +746,18 @@ impl Gpu {
         gpu.add_texture(1, 1, &[255; 4]);
         // Texture 2: TTF glyphs, filled in as text is drawn.
         let n = GLYPH_ATLAS;
-        let (id, tex) = gpu.make_texture(
-            n,
-            n,
-            &vec![0; (n * n * 4) as usize],
-            wgpu::TextureUsages::COPY_DST,
-        );
+        let (id, tex) = gpu.make_texture(n, n, &vec![0; (n * n * 4) as usize], wgpu::TextureUsages::COPY_DST);
         debug_assert_eq!(id, GLYPH_TEXTURE);
         gpu.glyphs.texture = Some(tex);
         Ok((gpu, adapter))
     }
 
     fn add_texture(&mut self, w: u32, h: u32, rgba: &[u8]) -> u32 {
-        self.make_texture(w, h, rgba, wgpu::TextureUsages::empty())
-            .0
+        self.make_texture(w, h, rgba, wgpu::TextureUsages::empty()).0
     }
 
-    fn make_texture(
-        &mut self,
-        w: u32,
-        h: u32,
-        rgba: &[u8],
-        usage: wgpu::TextureUsages,
-    ) -> (u32, wgpu::Texture) {
-        let size = wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        };
+    fn make_texture(&mut self, w: u32, h: u32, rgba: &[u8], usage: wgpu::TextureUsages) -> (u32, wgpu::Texture) {
+        let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         let texture = self.device.create_texture_with_data(
             &self.queue,
             &wgpu::TextureDescriptor {
@@ -863,14 +774,7 @@ impl Gpu {
             rgba,
         );
         let bind = self.bind_texture(&texture.create_view(&Default::default()));
-        self.textures.push(Tex {
-            bind,
-            w: w as f32,
-            h: h as f32,
-            texture: None,
-            name: None,
-            smooth: None,
-        });
+        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None });
         ((self.textures.len() - 1) as u32, texture)
     }
 
@@ -886,11 +790,9 @@ impl Gpu {
         self.shader_names.clear();
         let (ok, problems) = compile_shaders(shaders);
         for sh in ok {
-            let pipeline =
-                make_pipelines(&self.device, &self.pipeline_layout, self.format, &sh.wgsl);
+            let pipeline = make_pipelines(&self.device, &self.pipeline_layout, self.format, &sh.wgsl);
             self.pipelines.push(pipeline);
-            self.shader_names
-                .insert(sh.name, ((self.pipelines.len() - 1) as u32, sh.params));
+            self.shader_names.insert(sh.name, ((self.pipelines.len() - 1) as u32, sh.params));
         }
         problems
     }
@@ -905,11 +807,7 @@ impl Gpu {
     /// `assets`, for its `viewport`. Mounting again (a game reopened from
     /// another folder) forgets what was loaded.
     pub fn mount(&mut self, id: &str, assets: impl Assets + 'static) {
-        let again = self
-            .assets
-            .hosted
-            .insert(id.to_string(), Box::new(assets))
-            .is_some();
+        let again = self.assets.hosted.insert(id.to_string(), Box::new(assets)).is_some();
         if again {
             self.reload_assets();
         }
@@ -936,11 +834,7 @@ impl Gpu {
             match self.assets.read(&file) {
                 Ok(None) => return None,
                 Ok(Some(bytes)) => {
-                    found = Some(
-                        crate::load::load::<crate::load_media::Font>(bytes)
-                            .map(|f| f.0)
-                            .map_err(|e| format!("{file}: {e}")),
-                    );
+                    found = Some(crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{file}: {e}")));
                     break;
                 }
                 Err(_) => {}
@@ -1000,10 +894,7 @@ impl Gpu {
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
         }
         t.collect(&self.device);
-        Some((
-            std::mem::take(&mut t.total_ms),
-            std::mem::take(&mut t.frames),
-        ))
+        Some((std::mem::take(&mut t.total_ms), std::mem::take(&mut t.frames)))
     }
 
     /// Timestamp writes for the next render pass of this frame (None when
@@ -1064,15 +955,7 @@ impl Gpu {
         if posts.is_empty() {
             let mut all = scene;
             all.extend(over);
-            self.draw_batches(
-                target,
-                target_size,
-                logical,
-                background,
-                &all,
-                &lights,
-                &scenes3d,
-            );
+            self.draw_batches(target, target_size, logical, background, &all, &lights, &scenes3d);
             return problems;
         }
         // Render to texture: draw the scene offscreen at the size the canvas
@@ -1080,69 +963,27 @@ impl Gpu {
         let px = (vw.round().max(1.0) as u32, vh.round().max(1.0) as u32);
         self.ensure_post_targets(px);
         let (lw, lh) = (logical.0 as f32, logical.1 as f32);
-        let quad: Vec<Vertex> = [
-            ([0.0, 0.0], [0.0, 0.0]),
-            ([lw, 0.0], [1.0, 0.0]),
-            ([lw, lh], [1.0, 1.0]),
-        ]
-        .into_iter()
-        .chain([
-            ([0.0, 0.0], [0.0, 0.0]),
-            ([lw, lh], [1.0, 1.0]),
-            ([0.0, lh], [0.0, 1.0]),
-        ])
-        .map(|(pos, uv)| Vertex {
-            pos,
-            uv,
-            color: [1.0; 4],
-        })
-        .collect();
-        let views: Vec<wgpu::TextureView> = self
-            .post_targets
-            .iter()
-            .map(|t| t.texture.as_ref().unwrap().create_view(&Default::default()))
+        let quad: Vec<Vertex> = [([0.0, 0.0], [0.0, 0.0]), ([lw, 0.0], [1.0, 0.0]), ([lw, lh], [1.0, 1.0])]
+            .into_iter()
+            .chain([([0.0, 0.0], [0.0, 0.0]), ([lw, lh], [1.0, 1.0]), ([0.0, lh], [0.0, 1.0])])
+            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0; 4] })
             .collect();
+        let views: Vec<wgpu::TextureView> =
+            self.post_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
         let saved = self.scaling;
         self.scaling = Scaling::Stretch;
-        self.draw_batches(
-            &views[0], px, logical, background, &scene, &lights, &scenes3d,
-        );
+        self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
-            let batch = Batch {
-                texture: POST_TEXTURE + (i % 2) as u32,
-                shader,
-                params,
-                verts: quad.clone(),
-                clip: None,
-                linear: false,
-                blend: draw::Blend::Alpha,
-                particles: None,
-                lit: None,
-            };
+            let batch =
+                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None, lit: None };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
                 all.extend(over);
-                self.draw_batches(
-                    target,
-                    target_size,
-                    logical,
-                    [0.0, 0.0, 0.0, 1.0],
-                    &all,
-                    &lights,
-                    &[],
-                );
+                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, &lights, &[]);
                 break;
             }
-            self.draw_batches(
-                &views[(i + 1) % 2],
-                px,
-                logical,
-                [0.0, 0.0, 0.0, 1.0],
-                &[batch],
-                &[],
-                &[],
-            );
+            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch], &[], &[]);
         }
         self.scaling = saved;
         problems
@@ -1163,9 +1004,7 @@ impl Gpu {
 
     /// Answer a hosted game's own `pick` effects against its view.
     pub fn pick_hosted(&mut self, id: &str, picks: &[serde_json::Value]) -> serde_json::Value {
-        let Some(game) = self.hosted.get(id).cloned() else {
-            return serde_json::json!({});
-        };
+        let Some(game) = self.hosted.get(id).cloned() else { return serde_json::json!({}) };
         let scale = self.last_scale;
         draw::pick_hosted(self, &game, id, scale, picks)
     }
@@ -1179,17 +1018,12 @@ impl Gpu {
         for _ in 0..2 {
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("post"),
-                size: wgpu::Extent3d {
-                    width: size.0,
-                    height: size.1,
-                    depth_or_array_layers: 1,
-                },
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: self.format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             let bind = self.bind_texture(&texture.create_view(&Default::default()));
@@ -1209,23 +1043,13 @@ impl Gpu {
         self.bind_texture_with(view, &self.sampler)
     }
 
-    fn bind_texture_with(
-        &self,
-        view: &wgpu::TextureView,
-        sampler: &wgpu::Sampler,
-    ) -> wgpu::BindGroup {
+    fn bind_texture_with(&self, view: &wgpu::TextureView, sampler: &wgpu::Sampler) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.tex_layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
             ],
         })
     }
@@ -1247,9 +1071,7 @@ impl Gpu {
     /// read again, its colour spread into transparent pixels so edges
     /// don't darken, with a mip chain, bound to the linear sampler.
     fn ensure_smooth(&mut self, id: u32) {
-        let Some(t) = self.textures.get(id as usize) else {
-            return;
-        };
+        let Some(t) = self.textures.get(id as usize) else { return };
         if t.smooth.is_some() {
             return;
         }
@@ -1259,9 +1081,7 @@ impl Gpu {
         };
         let file = format!("{name}.png");
         let img = match self.assets.read(&file) {
-            Ok(Some(bytes)) => crate::load::load::<crate::load_media::Png>(&bytes)
-                .ok()
-                .map(|p| p.0),
+            Ok(Some(bytes)) => crate::load::load::<crate::load_media::Png>(&bytes).ok().map(|p| p.0),
             _ => None,
         };
         let smooth = img.map(|img| {
@@ -1274,11 +1094,7 @@ impl Gpu {
                 &self.queue,
                 &wgpu::TextureDescriptor {
                     label: Some("smooth sprite"),
-                    size: wgpu::Extent3d {
-                        width: levels[0].0,
-                        height: levels[0].1,
-                        depth_or_array_layers: 1,
-                    },
+                    size: wgpu::Extent3d { width: levels[0].0, height: levels[0].1, depth_or_array_layers: 1 },
                     mip_level_count: levels.len() as u32,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
@@ -1289,10 +1105,7 @@ impl Gpu {
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &data,
             );
-            self.bind_texture_with(
-                &texture.create_view(&Default::default()),
-                &self.linear_sampler,
-            )
+            self.bind_texture_with(&texture.create_view(&Default::default()), &self.linear_sampler)
         });
         self.textures[id as usize].smooth = Some(smooth);
     }
@@ -1307,48 +1120,34 @@ impl Gpu {
         lights: &[draw::LightSet],
         scenes3d: &[draw::Scene3d],
     ) {
-        for b in batches
-            .iter()
-            .filter(|b| b.linear && b.texture < POST_TEXTURE)
-        {
+        for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
             self.ensure_smooth(b.texture);
         }
-        self.queue.write_buffer(
-            &self.uniform,
-            0,
-            bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]),
-        );
-        let all: Vec<Vertex> = batches
-            .iter()
-            .flat_map(|b| b.verts.iter().copied())
-            .collect();
+        self.queue
+            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
+        let all: Vec<Vertex> = batches.iter().flat_map(|b| b.verts.iter().copied()).collect();
         let vbuf = (!all.is_empty()).then(|| {
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: None,
-                    contents: bytemuck::cast_slice(&all),
-                    usage: wgpu::BufferUsages::VERTEX,
-                })
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&all),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
         });
         // One aligned slot of shader parameters per batch (slot 0: background).
-        let stride =
-            (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(PARAMS_SIZE);
+        let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(PARAMS_SIZE);
         // The lit groups' lights, one after another; each group's first.
         let mut firsts = Vec::with_capacity(lights.len());
         let mut packed: Vec<f32> = Vec::new();
         for set in lights {
             firsts.push(packed.len() / 12);
             for l in &set.lights {
-                packed.extend([
-                    l.pos[0], l.pos[1], l.radius, 0.0, l.color[0], l.color[1], l.color[2], 0.0,
-                ]);
+                packed.extend([l.pos[0], l.pos[1], l.radius, 0.0, l.color[0], l.color[1], l.color[2], 0.0]);
                 packed.extend([l.dir[0], l.dir[1], l.cone[0], l.cone[1]]);
             }
         }
         packed.truncate(draw::MAX_LIGHTS * 12);
         if !packed.is_empty() {
-            self.queue
-                .write_buffer(&self.lights, 0, bytemuck::cast_slice(&packed));
+            self.queue.write_buffer(&self.lights, 0, bytemuck::cast_slice(&packed));
         }
         let mut params = vec![0u8; (stride * (batches.len() as u64 + 1)) as usize];
         for (i, b) in batches.iter().enumerate() {
@@ -1359,26 +1158,15 @@ impl Gpu {
                 let first = firsts[b.lit.unwrap() as usize].min(draw::MAX_LIGHTS);
                 let n = set.lights.len().min(draw::MAX_LIGHTS - first);
                 let [r, g, bl] = set.ambient;
-                slot[draw::MAX_PARAMS..].copy_from_slice(&[
-                    r,
-                    g,
-                    bl,
-                    1.0,
-                    1.0,
-                    first as f32,
-                    n as f32,
-                    0.0,
-                ]);
+                slot[draw::MAX_PARAMS..].copy_from_slice(&[r, g, bl, 1.0, 1.0, first as f32, n as f32, 0.0]);
             }
             params[at..at + PARAMS_SIZE as usize].copy_from_slice(bytemuck::cast_slice(&slot));
         }
-        let pbuf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: &params,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let pbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &params,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let pbind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.params_layout,
@@ -1422,17 +1210,13 @@ impl Gpu {
             let mut clip = None;
             for i in range {
                 let b = &batches[i];
-                let Some([sx, sy, sw, sh]) = scissor(b.clip) else {
-                    continue;
-                };
+                let Some([sx, sy, sw, sh]) = scissor(b.clip) else { continue };
                 if clip != Some(b.clip) {
                     pass.set_scissor_rect(sx, sy, sw, sh);
                     clip = Some(b.clip);
                 }
                 if let Some(p) = &b.particles {
-                    let (Some(pg), Some((bind, offsets))) = (&self.particle_gpu, &progs) else {
-                        continue;
-                    };
+                    let (Some(pg), Some((bind, offsets))) = (&self.particle_gpu, &progs) else { continue };
                     pass.set_pipeline(&pg.pipelines[b.blend.index()]);
                     pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                     pass.set_bind_group(2, bind, &[offsets[i]]);
@@ -1458,10 +1242,7 @@ impl Gpu {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
                 timestamp_writes: self.pass_timing(),
                 ..Default::default()
@@ -1472,27 +1253,14 @@ impl Gpu {
             pass.set_bind_group(2, &pbind, &[0]);
             // Background: a full-canvas quad (keeps the letterbox black).
             let (lw, lh) = (logical.0 as f32, logical.1 as f32);
-            let bgq: Vec<Vertex> = [
-                [0.0, 0.0],
-                [lw, 0.0],
-                [lw, lh],
-                [0.0, 0.0],
-                [lw, lh],
-                [0.0, lh],
-            ]
-            .map(|pos| Vertex {
-                pos,
-                uv: [4.0 / 128.0, 68.0 / 72.0],
-                color: bg,
-            })
-            .to_vec();
-            let bgbuf = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: None,
-                    contents: bytemuck::cast_slice(&bgq),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
+            let bgq: Vec<Vertex> = [[0.0, 0.0], [lw, 0.0], [lw, lh], [0.0, 0.0], [lw, lh], [0.0, lh]]
+                .map(|pos| Vertex { pos, uv: [4.0 / 128.0, 68.0 / 72.0], color: bg })
+                .to_vec();
+            let bgbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&bgq),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
             pass.set_bind_group(1, &self.textures[0].bind, &[]);
             pass.set_vertex_buffer(0, bgbuf.slice(..));
             pass.draw(0..6, 0..1);
@@ -1512,10 +1280,7 @@ impl Gpu {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 })],
                 timestamp_writes: self.pass_timing(),
                 ..Default::default()
@@ -1535,31 +1300,18 @@ impl Gpu {
         }
         if self.particle_gpu.is_none() {
             let layout = crate::particles_gpu::program_layout(&self.device);
-            let pl = self
-                .device
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("particles"),
-                    bind_group_layouts: &[
-                        Some(&self.uniform_layout),
-                        Some(&self.tex_layout),
-                        Some(&layout),
-                    ],
-                    ..Default::default()
-                });
-            let pipelines = crate::particles_gpu::pipelines(&self.device, &pl, self.format);
-            let indices = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("particle quad"),
-                    contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
-            self.particle_gpu = Some(ParticleGpu {
-                pipelines,
-                layout,
-                indices,
-                programs: None,
+            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("particles"),
+                bind_group_layouts: &[Some(&self.uniform_layout), Some(&self.tex_layout), Some(&layout)],
+                ..Default::default()
             });
+            let pipelines = crate::particles_gpu::pipelines(&self.device, &pl, self.format);
+            let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("particle quad"),
+                contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            self.particle_gpu = Some(ParticleGpu { pipelines, layout, indices, programs: None });
         }
         let size = crate::particles_gpu::PROGRAM_SIZE;
         let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(size);
@@ -1592,11 +1344,7 @@ impl Gpu {
                 layout: &pg.layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(size),
-                    }),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buf, offset: 0, size: wgpu::BufferSize::new(size) }),
                 }],
             });
             pg.programs = Some((buf, bind, cap));
@@ -1678,11 +1426,7 @@ impl Gpu {
                 multiview_mask: None,
                 cache: None,
             });
-            self.three = Some(Three {
-                pipeline,
-                layout,
-                depth: None,
-            });
+            self.three = Some(Three { pipeline, layout, depth: None });
         }
         self.three.as_mut().unwrap()
     }
@@ -1694,11 +1438,7 @@ impl Gpu {
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("depth"),
-                size: wgpu::Extent3d {
-                    width: target_size.0,
-                    height: target_size.1,
-                    depth_or_array_layers: 1,
-                },
+                size: wgpu::Extent3d { width: target_size.0, height: target_size.1, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -1734,39 +1474,24 @@ impl Gpu {
             .map(|d| {
                 let n = crate::mesh::normal_matrix(&d.model);
                 let col = |i: usize, w: f32| [n[i][0], n[i][1], n[i][2], w];
-                Instance {
-                    model: d.model,
-                    normal: [
-                        col(0, if d.unlit { 1.0 } else { 0.0 }),
-                        col(1, 0.0),
-                        col(2, 0.0),
-                    ],
-                    tint: d.tint,
-                }
+                Instance { model: d.model, normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, 0.0), col(2, 0.0)], tint: d.tint }
             })
             .collect();
-        let ibuf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("3d instances"),
-                contents: bytemuck::cast_slice(&instances),
-                usage: wgpu::BufferUsages::VERTEX,
-            });
+        let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("3d instances"),
+            contents: bytemuck::cast_slice(&instances),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
         let three = self.three.as_ref().unwrap();
-        let uniform = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("3d"),
-                contents: bytemuck::cast_slice(&u),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("3d"),
+            contents: bytemuck::cast_slice(&u),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3d"),
             layout: &three.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
         });
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("3d"),
@@ -1774,17 +1499,11 @@ impl Gpu {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &three.depth.as_ref().unwrap().0,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
-                }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
             timestamp_writes: self.pass_timing(),
@@ -1814,11 +1533,7 @@ impl Gpu {
     ) -> Result<image::RgbaImage> {
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("offscreen"),
-            size: wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1842,39 +1557,22 @@ impl Gpu {
             tex.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
             },
-            wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
-                depth_or_array_layers: 1,
-            },
+            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         );
         self.queue.submit([enc.finish()]);
         let slice = buf.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| anyhow!("{e:?}"))?;
+        self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| anyhow!("{e:?}"))?;
         let data = slice.get_mapped_range().map_err(|e| anyhow!("{e:?}"))?;
         let mut img = image::RgbaImage::new(size.0, size.1);
-        let bgra = matches!(
-            self.format,
-            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-        );
+        let bgra = matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
         for y in 0..size.1 {
             for x in 0..size.0 {
                 let i = (y * row + x * 4) as usize;
                 let p = &data[i..i + 4];
-                let px = if bgra {
-                    [p[2], p[1], p[0], p[3]]
-                } else {
-                    [p[0], p[1], p[2], p[3]]
-                };
+                let px = if bgra { [p[2], p[1], p[0], p[3]] } else { [p[0], p[1], p[2], p[3]] };
                 img.put_pixel(x, y, image::Rgba(px));
             }
         }
@@ -1893,16 +1591,10 @@ const LIGHTS_SIZE: u64 = LIGHT_SIZE * draw::MAX_LIGHTS as u64;
 /// Turns a batch's or scene's clip (x0 y0 x1 y1, logical pixels) into a
 /// scissor box x y w h in the target's pixels, edges rounded so that clips
 /// sharing an edge neither overlap nor leave a gap. None: nothing is left.
-fn clip_scissor(
-    target: (u32, u32),
-    logical: (u32, u32),
-    [vx, vy, vw, vh]: [f32; 4],
-) -> impl Fn(Option<[f32; 4]>) -> Option<[u32; 4]> {
+fn clip_scissor(target: (u32, u32), logical: (u32, u32), [vx, vy, vw, vh]: [f32; 4]) -> impl Fn(Option<[f32; 4]>) -> Option<[u32; 4]> {
     let (kx, ky) = (vw / logical.0.max(1) as f32, vh / logical.1.max(1) as f32);
     move |clip| {
-        let Some([x0, y0, x1, y1]) = clip else {
-            return Some([0, 0, target.0, target.1]);
-        };
+        let Some([x0, y0, x1, y1]) = clip else { return Some([0, 0, target.0, target.1]) };
         let px = |v: f32, k: f32, o: f32, max: u32| ((o + v * k).round().max(0.0) as u32).min(max);
         let (a, b) = (px(x0, kx, vx, target.0), px(y0, ky, vy, target.1));
         let (c, d) = (px(x1, kx, vx, target.0), px(y1, ky, vy, target.1));
@@ -1998,10 +1690,7 @@ impl Textures for Gpu {
             self.atlases.insert(sheet.to_string(), parsed);
         }
         match &self.atlases[sheet] {
-            Ok(a) => a
-                .get(region)
-                .copied()
-                .ok_or_else(|| format!("no region {region:?} in {sheet}.atlas.json")),
+            Ok(a) => a.get(region).copied().ok_or_else(|| format!("no region {region:?} in {sheet}.atlas.json")),
             Err(e) => Err(e.clone()),
         }
     }
@@ -2013,27 +1702,13 @@ impl Textures for Gpu {
     fn glyph(&mut self, font: &str, c: char, em_px: f32, outline_px: f32) -> Option<Glyph> {
         let f = self.load_font(font)?;
         let outline_px = outline_px.clamp(0.0, fonts::MAX_OUTLINE_PX);
-        let key = (
-            font.to_string(),
-            (em_px * 4.0).round() as u32,
-            c,
-            (outline_px * 4.0).round() as u32,
-        );
+        let key = (font.to_string(), (em_px * 4.0).round() as u32, c, (outline_px * 4.0).round() as u32);
         if let Some((advance, im)) = self.glyphs.cache.get(&key) {
             let image = *im;
-            return Some(Glyph {
-                advance: *advance,
-                image,
-            });
+            return Some(Glyph { advance: *advance, image });
         }
         let advance = fonts::advance(&f, c);
-        let raster = fonts::rasterize(&f, c, em_px).map(|r| {
-            if key.3 > 0 {
-                fonts::dilate(&r, key.3 as f32 / 4.0)
-            } else {
-                r
-            }
-        });
+        let raster = fonts::rasterize(&f, c, em_px).map(|r| if key.3 > 0 { fonts::dilate(&r, key.3 as f32 / 4.0) } else { r });
         let image = raster.and_then(|r| {
             let (x, y) = self.glyphs.place(r.w, r.h)?;
             self.queue.write_texture(
@@ -2044,26 +1719,13 @@ impl Textures for Gpu {
                     aspect: wgpu::TextureAspect::All,
                 },
                 &r.rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(r.w * 4),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width: r.w,
-                    height: r.h,
-                    depth_or_array_layers: 1,
-                },
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(r.w * 4), rows_per_image: None },
+                wgpu::Extent3d { width: r.w, height: r.h, depth_or_array_layers: 1 },
             );
             let n = GLYPH_ATLAS as f32;
             Some(GlyphImage {
                 texture: GLYPH_TEXTURE,
-                uv: [
-                    x as f32 / n,
-                    y as f32 / n,
-                    (x + r.w) as f32 / n,
-                    (y + r.h) as f32 / n,
-                ],
+                uv: [x as f32 / n, y as f32 / n, (x + r.w) as f32 / n, (y + r.h) as f32 / n],
                 offset: r.offset,
                 size: [r.w as f32, r.h as f32],
             })
@@ -2081,18 +1743,11 @@ impl Textures for Gpu {
         self.particles.expand(cmd, self.vfx_quality)
     }
 
-    fn particle_info(
-        &mut self,
-        cmd: &serde_json::Value,
-        times: &[f64],
-    ) -> Result<serde_json::Value, String> {
+    fn particle_info(&mut self, cmd: &serde_json::Value, times: &[f64]) -> Result<serde_json::Value, String> {
         draw::particle_info_with(&self.particles, cmd, times)
     }
 
-    fn particle_plan(
-        &mut self,
-        cmd: &serde_json::Value,
-    ) -> Option<Result<draw::ParticlePlan, String>> {
+    fn particle_plan(&mut self, cmd: &serde_json::Value) -> Option<Result<draw::ParticlePlan, String>> {
         if !self.gpu_particles {
             return None;
         }
@@ -2106,12 +1761,7 @@ impl Textures for Gpu {
         };
         // A system the shader can't take is drawn on the CPU.
         let runs = gay_particles::gpu::plan(&sys, &inst).ok()?;
-        Some(Ok(draw::ParticlePlan {
-            sys,
-            inst,
-            runs,
-            quality: self.vfx_quality,
-        }))
+        Some(Ok(draw::ParticlePlan { sys, inst, runs, quality: self.vfx_quality }))
     }
 
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
@@ -2133,22 +1783,12 @@ impl Textures for Gpu {
             Some(m) => Ok(m),
             None => {
                 // A name with an extension is that file; else try .glb, .gltf, .obj.
-                let has_ext = ["glb", "gltf", "obj"]
-                    .iter()
-                    .any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
-                let files: Vec<String> = if has_ext {
-                    vec![name.to_string()]
-                } else {
-                    ["glb", "gltf", "obj"]
-                        .map(|e| format!("{name}.{e}"))
-                        .to_vec()
-                };
+                let has_ext = ["glb", "gltf", "obj"].iter().any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
+                let files: Vec<String> =
+                    if has_ext { vec![name.to_string()] } else { ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec() };
                 let assets = &mut self.assets;
                 let mut read = |f: &str| assets.read(&format!("{prefix}{f}"));
-                let mut result = Err(format!(
-                    "no mesh {name:?}: not built in, and no assets/{}",
-                    files.join(" or assets/")
-                ));
+                let mut result = Err(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/")));
                 for f in &files {
                     match read(f) {
                         // Not cached: the page is fetching it, so ask again next frame.
@@ -2162,9 +1802,7 @@ impl Textures for Gpu {
                     }
                     result = match mesh::load(f, &mut read) {
                         Ok(m) => Ok(m),
-                        Err(mesh::LoadError::Pending(p)) => {
-                            return Err(format!("assets/{p} is still loading"));
-                        }
+                        Err(mesh::LoadError::Pending(p)) => return Err(format!("assets/{p} is still loading")),
                         Err(mesh::LoadError::Bad(e)) => Err(e),
                     };
                     break;
@@ -2175,25 +1813,19 @@ impl Textures for Gpu {
         let r = loaded.map(|m| {
             let buffers = (!m.indices.is_empty()).then(|| {
                 (
-                    self.device
-                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("mesh"),
-                            contents: bytemuck::cast_slice(&m.verts),
-                            usage: wgpu::BufferUsages::VERTEX,
-                        }),
-                    self.device
-                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("mesh"),
-                            contents: bytemuck::cast_slice(&m.indices),
-                            usage: wgpu::BufferUsages::INDEX,
-                        }),
+                    self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("mesh"),
+                        contents: bytemuck::cast_slice(&m.verts),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    }),
+                    self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("mesh"),
+                        contents: bytemuck::cast_slice(&m.indices),
+                        usage: wgpu::BufferUsages::INDEX,
+                    }),
                 )
             });
-            self.meshes.push(GpuMesh {
-                buffers,
-                count: m.indices.len() as u32,
-                bounds: m.bounds(),
-            });
+            self.meshes.push(GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds() });
             (self.meshes.len() - 1) as u32
         });
         if let Err(e) = &r {
@@ -2292,16 +1924,7 @@ fn bleed(w: u32, h: u32, rgba: &mut [u8]) {
                     continue;
                 }
                 let (mut sum, mut n) = ([0u32; 3], 0u32);
-                for (dx, dy) in [
-                    (-1, 0),
-                    (1, 0),
-                    (0, -1),
-                    (0, 1),
-                    (-1, -1),
-                    (1, -1),
-                    (-1, 1),
-                    (1, 1),
-                ] {
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
                     let (nx, ny) = (x + dx, y + dy);
                     if nx < 0 || ny < 0 || nx >= w || ny >= h || !was[(ny * w + nx) as usize] {
                         continue;
@@ -2324,19 +1947,11 @@ fn bleed(w: u32, h: u32, rgba: &mut [u8]) {
 }
 
 fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
 fn linear_to_srgb(c: f32) -> f32 {
-    if c <= 0.0031308 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    }
+    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
@@ -2369,11 +1984,7 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     let bg = serde_json::json!({"rect": [0, 0, w, box_h], "color": "#200a0ef0"});
     let _ = b.command(&bg);
     for (i, l) in lines.iter().enumerate() {
-        let color = if i == 0 {
-            [1.0, 0.45, 0.45, 1.0]
-        } else {
-            [1.0, 0.85, 0.85, 1.0]
-        };
+        let color = if i == 0 { [1.0, 0.45, 0.45, 1.0] } else { [1.0, 0.85, 0.85, 1.0] };
         b.text(l, 16.0, 12.0 + i as f32 * lh, size, color);
     }
 }
@@ -2414,10 +2025,7 @@ mod tests {
     #[test]
     fn overlay_wraps_at_spaces() {
         assert_eq!(wrap("", 10), vec![""]);
-        assert_eq!(
-            wrap("one two three four", 10),
-            vec!["one two", "three four"]
-        );
+        assert_eq!(wrap("one two three four", 10), vec!["one two", "three four"]);
         assert_eq!(wrap("  ab cd", 10), vec!["  ab cd"]);
         assert_eq!(wrap("abcdefghijklmnop", 10), vec!["abcdefghij", "klmnop"]);
     }
@@ -2426,9 +2034,7 @@ mod tests {
     /// bad-* ones are reported without stopping the game from loading.
     #[test]
     fn defshader_cases() {
-        let _guard = crate::ys::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("gay-engine-shaders-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), include_str!("testdata/shaders.ys")).unwrap();
@@ -2439,16 +2045,7 @@ mod tests {
         good.sort();
         assert_eq!(
             good,
-            [
-                "booleans",
-                "branch-let",
-                "equality",
-                "hyphen-param",
-                "misc",
-                "name-clash",
-                "negate",
-                "rebind"
-            ],
+            ["booleans", "branch-let", "equality", "hyphen-param", "misc", "name-clash", "negate", "rebind"],
             "problems: {problems:#?}"
         );
         assert_eq!(problems.len(), 4, "{problems:#?}");
@@ -2458,10 +2055,7 @@ mod tests {
             ("bad-unknown-fn", "sinn"),
             ("bad-namespaced", "unknown function str/join"),
         ] {
-            let p = problems
-                .iter()
-                .find(|p| p.starts_with(&format!("shader {bad}:")))
-                .expect(bad);
+            let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
             assert!(p.contains(msg), "{p}");
             assert!(!p.contains("GLJ Stack"), "{p}");
         }
@@ -2476,24 +2070,12 @@ mod tests {
         let [x, y, w, h] = viewport((1100, 650), (160, 90), Scaling::Fit);
         assert_eq!((x, w, h), (0.0, 1100.0, 618.75));
         assert!((y - 15.625).abs() < 1e-3);
-        assert_eq!(
-            viewport((1100, 650), (160, 90), Scaling::Integer),
-            [70.0, 55.0, 960.0, 540.0]
-        );
-        assert_eq!(
-            viewport((1100, 650), (160, 90), Scaling::Stretch),
-            [0.0, 0.0, 1100.0, 650.0]
-        );
+        assert_eq!(viewport((1100, 650), (160, 90), Scaling::Integer), [70.0, 55.0, 960.0, 540.0]);
+        assert_eq!(viewport((1100, 650), (160, 90), Scaling::Stretch), [0.0, 0.0, 1100.0, 650.0]);
         // Odd leftovers round down to whole pixels.
-        assert_eq!(
-            viewport((161, 91), (160, 90), Scaling::Integer),
-            [0.0, 0.0, 160.0, 90.0]
-        );
+        assert_eq!(viewport((161, 91), (160, 90), Scaling::Integer), [0.0, 0.0, 160.0, 90.0]);
         // Smaller than the canvas: integer falls back to fit.
-        assert_eq!(
-            viewport((80, 45), (160, 90), Scaling::Integer),
-            [0.0, 0.0, 80.0, 45.0]
-        );
+        assert_eq!(viewport((80, 45), (160, 90), Scaling::Integer), [0.0, 0.0, 80.0, 45.0]);
         assert_eq!(Scaling::parse("pixel-perfect"), Some(Scaling::Integer));
         assert_eq!(Scaling::parse("zoom"), None);
     }
@@ -2501,40 +2083,20 @@ mod tests {
     #[test]
     fn resizable_sizes() {
         // Integer: the biggest whole zoom that still shows 160x90, the rest is extra world.
-        assert_eq!(
-            resized_logical((1100, 650), (160, 90), Scaling::Integer, 1.0),
-            (183, 108)
-        );
-        assert_eq!(
-            resized_logical((1280, 720), (160, 90), Scaling::Integer, 2.0),
-            (160, 90)
-        );
-        assert_eq!(
-            resized_logical((100, 50), (160, 90), Scaling::Integer, 1.0),
-            (100, 50)
-        );
+        assert_eq!(resized_logical((1100, 650), (160, 90), Scaling::Integer, 1.0), (183, 108));
+        assert_eq!(resized_logical((1280, 720), (160, 90), Scaling::Integer, 2.0), (160, 90));
+        assert_eq!(resized_logical((100, 50), (160, 90), Scaling::Integer, 1.0), (100, 50));
         // Otherwise one logical pixel per display point.
-        assert_eq!(
-            resized_logical((1600, 900), (800, 600), Scaling::Fit, 2.0),
-            (800, 450)
-        );
-        assert_eq!(
-            resized_logical((0, 0), (800, 600), Scaling::Fit, 1.0),
-            (1, 1)
-        );
+        assert_eq!(resized_logical((1600, 900), (800, 600), Scaling::Fit, 2.0), (800, 450));
+        assert_eq!(resized_logical((0, 0), (800, 600), Scaling::Fit, 1.0), (1, 1));
         // content-scale multiplies the display's factor: 1.5 on a 1x display.
-        assert_eq!(
-            resized_logical((1200, 720), (800, 600), Scaling::Fit, 1.5),
-            (800, 480)
-        );
+        assert_eq!(resized_logical((1200, 720), (800, 600), Scaling::Fit, 1.5), (800, 480));
     }
 
     /// `post` runs a shader over the finished frame; two chain in order.
     #[test]
     fn post_passes() {
-        let _guard = crate::ys::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("gay-engine-post-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((1 - c.rgb) 1)\n\
@@ -2544,47 +2106,29 @@ mod tests {
         let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
         assert_eq!(game.error, None);
         let instance = instance();
-        let Ok((mut gpu, _)) =
-            pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets")))
-        else {
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
             eprintln!("no GPU adapter; skipping");
             return;
         };
         assert!(gpu.set_shaders(&game.shaders).is_empty());
         let red = serde_json::json!({"rect": [0, 0, 8, 4], "color": [1, 0, 0, 1]});
         let px = |gpu: &mut Gpu, view: serde_json::Value| {
-            let img = gpu
-                .render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None)
-                .unwrap();
+            let img = gpu.render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
             (img.get_pixel(1, 1).0, img.get_pixel(6, 1).0)
         };
-        assert_eq!(
-            px(&mut gpu, serde_json::json!([red])),
-            ([255, 0, 0, 255], [255, 0, 0, 255])
-        );
+        assert_eq!(px(&mut gpu, serde_json::json!([red])), ([255, 0, 0, 255], [255, 0, 0, 255]));
         let inv = serde_json::json!({"post": "invert"});
-        assert_eq!(
-            px(&mut gpu, serde_json::json!([red, inv])),
-            ([0, 255, 255, 255], [0, 255, 255, 255])
-        );
+        assert_eq!(px(&mut gpu, serde_json::json!([red, inv])), ([0, 255, 255, 255], [0, 255, 255, 255]));
         // invert, then keep the left half: order matters, and passes ping-pong.
         let left = serde_json::json!({"post": "left"});
-        assert_eq!(
-            px(&mut gpu, serde_json::json!([red, inv, left])),
-            ([0, 255, 255, 255], [0, 0, 255, 255])
-        );
-        assert_eq!(
-            px(&mut gpu, serde_json::json!([red, left, inv, inv])),
-            ([255, 0, 0, 255], [0, 0, 255, 255])
-        );
+        assert_eq!(px(&mut gpu, serde_json::json!([red, inv, left])), ([0, 255, 255, 255], [0, 0, 255, 255]));
+        assert_eq!(px(&mut gpu, serde_json::json!([red, left, inv, inv])), ([255, 0, 0, 255], [0, 0, 255, 255]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn additive_blend_with_built_in_and_defshader() {
-        let _guard = crate::ys::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("gay-engine-blend-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = "!ys-0\ndefshader blue(uv color):\n  =>: vec4(0 0 1 1)\n\
@@ -2593,73 +2137,36 @@ mod tests {
         let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
         assert_eq!(game.error, None);
         let instance = instance();
-        let Ok((mut gpu, _)) =
-            pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets")))
-        else {
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
             eprintln!("no GPU adapter; skipping");
             return;
         };
         assert!(gpu.set_shaders(&game.shaders).is_empty());
         let px = |gpu: &mut Gpu, view: serde_json::Value| {
-            let img = gpu
-                .render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None)
-                .unwrap();
+            let img = gpu.render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
             img.get_pixel(2, 2).0
         };
         let red = serde_json::json!({"rect": [0, 0, 8, 4], "color": [1, 0, 0, 1]});
         // Alpha (the default) covers; add adds.
-        assert_eq!(
-            px(
-                &mut gpu,
-                serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1]}])
-            ),
-            [0, 255, 0, 255]
-        );
-        assert_eq!(
-            px(
-                &mut gpu,
-                serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1], "blend": "add"}])
-            ),
-            [255, 255, 0, 255]
-        );
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1]}])), [0, 255, 0, 255]);
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1], "blend": "add"}])), [255, 255, 0, 255]);
         // Added colour is scaled by its alpha (in linear light, like the
         // rest of the GPU blending: half of full green is 188 in sRGB).
-        let half = px(
-            &mut gpu,
-            serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 0.5], "blend": "add"}]),
-        );
+        let half = px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 0.5], "blend": "add"}]));
         assert_eq!((half[0], half[2]), (255, 0));
         assert!((186..=189).contains(&half[1]), "{half:?}");
         // Adding stacks up: two adds of a dim grey are brighter than one.
-        let grey =
-            serde_json::json!({"rect": [0, 0, 8, 4], "color": [0.5, 0.5, 0.5, 1], "blend": "add"});
+        let grey = serde_json::json!({"rect": [0, 0, 8, 4], "color": [0.5, 0.5, 0.5, 1], "blend": "add"});
         let one = px(&mut gpu, serde_json::json!([grey]));
         let two = px(&mut gpu, serde_json::json!([grey, grey]));
         assert!(two[0] > one[0], "{one:?} {two:?}");
         // A defshader shader draws additively too.
-        assert_eq!(
-            px(
-                &mut gpu,
-                serde_json::json!([red, {"rect": [0, 0, 8, 4], "shader": "blue"}])
-            ),
-            [0, 0, 255, 255]
-        );
-        assert_eq!(
-            px(
-                &mut gpu,
-                serde_json::json!([red, {"rect": [0, 0, 8, 4], "shader": "blue", "blend": "add"}])
-            ),
-            [255, 0, 255, 255]
-        );
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "shader": "blue"}])), [0, 0, 255, 255]);
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "shader": "blue", "blend": "add"}])), [255, 0, 255, 255]);
         // In a clipped group, outside the clip nothing is added.
         let clipped = serde_json::json!({"group": [{"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1]}], "clip": [4, 0, 4, 4], "blend": "add"});
-        let img = gpu
-            .render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], &[red, clipped], None)
-            .unwrap();
-        assert_eq!(
-            (img.get_pixel(1, 1).0, img.get_pixel(6, 1).0),
-            ([255, 0, 0, 255], [255, 255, 0, 255])
-        );
+        let img = gpu.render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], &[red, clipped], None).unwrap();
+        assert_eq!((img.get_pixel(1, 1).0, img.get_pixel(6, 1).0), ([255, 0, 0, 255], [255, 255, 0, 255]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2667,14 +2174,9 @@ mod tests {
     fn meshes_depth_and_layers() {
         let dir = std::env::temp_dir().join(format!("gay-engine-3d-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("quad.obj"),
-            "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n",
-        )
-        .unwrap();
+        std::fs::write(dir.join("quad.obj"), "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n").unwrap();
         let instance = instance();
-        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone()))
-        else {
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
             eprintln!("no GPU adapter; skipping");
             return;
         };
@@ -2688,34 +2190,11 @@ mod tests {
             {"mesh": "nope"},
             {"rect": [0, 0, 4, 4], "color": [1, 1, 1, 1]}
         ]);
-        let img = gpu
-            .render_to_image(
-                (32, 32),
-                [0.0, 0.0, 0.0, 1.0],
-                view.as_array().unwrap(),
-                None,
-            )
-            .unwrap();
-        assert_eq!(
-            img.get_pixel(16, 16).0,
-            [0, 255, 0, 255],
-            "near cube in front"
-        );
-        assert_eq!(
-            img.get_pixel(21, 16).0,
-            [0, 0, 255, 255],
-            "far cube around it"
-        );
-        assert_eq!(
-            img.get_pixel(28, 28).0,
-            [255, 255, 0, 255],
-            "OBJ quad behind both"
-        );
-        assert_eq!(
-            img.get_pixel(1, 1).0,
-            [255, 255, 255, 255],
-            "2D after 3D is a HUD"
-        );
+        let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        assert_eq!(img.get_pixel(16, 16).0, [0, 255, 0, 255], "near cube in front");
+        assert_eq!(img.get_pixel(21, 16).0, [0, 0, 255, 255], "far cube around it");
+        assert_eq!(img.get_pixel(28, 28).0, [255, 255, 0, 255], "OBJ quad behind both");
+        assert_eq!(img.get_pixel(1, 1).0, [255, 255, 255, 255], "2D after 3D is a HUD");
         let mut b = draw::Builder::new(&mut gpu);
         let e = b.command(&serde_json::json!({"mesh": "nope"})).unwrap_err();
         assert!(e.contains("nope.glb"), "{e}");
@@ -2727,14 +2206,7 @@ mod tests {
             {"light3d": [0, 0, -1], "ambient": "black"},
             {"mesh": "plane", "pos": [0, 0, 1], "scale": 2, "rot": [1.5707964, 0, 0], "color": [1, 1, 1, 1]}
         ]);
-        let img = gpu
-            .render_to_image(
-                (32, 32),
-                [0.0, 0.0, 0.0, 1.0],
-                view.as_array().unwrap(),
-                None,
-            )
-            .unwrap();
+        let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
         assert_eq!(img.get_pixel(1, 1).0, [255, 0, 0, 255]);
         // A plane turned to face the camera, lit head on by the sun: full white.
         assert_eq!(img.get_pixel(16, 16).0, [255, 255, 255, 255]);
@@ -2749,10 +2221,7 @@ mod tests {
         px[..4].copy_from_slice(&[255, 0, 0, 255]);
         px[4 * 7..4 * 8].copy_from_slice(&[255, 255, 255, 128]);
         let levels = mip_chain(4, 2, px);
-        assert_eq!(
-            levels.iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(),
-            [(4, 2), (2, 1), (1, 1)]
-        );
+        assert_eq!(levels.iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(), [(4, 2), (2, 1), (1, 1)]);
         // Transparent pixels took their visible neighbour's colour, alpha still 0.
         assert_eq!(levels[0].2[4..8], [255, 0, 0, 0]);
         assert_eq!(levels[0].2[8..12], [255, 255, 255, 0]);
@@ -2780,39 +2249,20 @@ mod tests {
         img.put_pixel(1, 0, image::Rgba([255, 255, 255, 255]));
         img.save(dir.join("bw.png")).unwrap();
         let instance = instance();
-        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone()))
-        else {
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
             eprintln!("no GPU adapter; skipping");
             return;
         };
         let row = |gpu: &mut Gpu, filter: serde_json::Value| {
             let view = serde_json::json!([{"sprite": "bw", "x": 0, "y": 0, "w": 32, "h": 4, "filter": filter}]);
-            let img = gpu
-                .render_to_image(
-                    (32, 4),
-                    [0.0, 0.0, 0.0, 1.0],
-                    view.as_array().unwrap(),
-                    None,
-                )
-                .unwrap();
-            (0..32)
-                .map(|x| img.get_pixel(x, 2).0[0])
-                .collect::<Vec<u8>>()
+            let img = gpu.render_to_image((32, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (0..32).map(|x| img.get_pixel(x, 2).0[0]).collect::<Vec<u8>>()
         };
         let sharp = row(&mut gpu, serde_json::Value::Null);
-        assert!(
-            sharp.iter().all(|&v| v == 0 || v == 255),
-            "nearest: two flat halves {sharp:?}"
-        );
+        assert!(sharp.iter().all(|&v| v == 0 || v == 255), "nearest: two flat halves {sharp:?}");
         let smooth = row(&mut gpu, serde_json::json!("linear"));
-        assert!(
-            smooth.windows(2).all(|w| w[0] <= w[1]),
-            "linear: a ramp {smooth:?}"
-        );
-        assert!(
-            smooth.iter().any(|&v| v > 20 && v < 235),
-            "linear: greys between {smooth:?}"
-        );
+        assert!(smooth.windows(2).all(|w| w[0] <= w[1]), "linear: a ramp {smooth:?}");
+        assert!(smooth.iter().any(|&v| v > 20 && v < 235), "linear: greys between {smooth:?}");
         // The game's default, and a command that keeps nearest.
         gpu.linear = true;
         assert_eq!(row(&mut gpu, serde_json::Value::Null), smooth);
@@ -2825,9 +2275,7 @@ mod tests {
     #[test]
     fn gpu_timing_counts_frames() {
         let instance = instance();
-        let Ok((mut gpu, _)) =
-            pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir()))
-        else {
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
             eprintln!("no GPU adapter; skipping");
             return;
         };
@@ -2842,41 +2290,28 @@ mod tests {
             {"mesh": "cube", "color": [0, 1, 0, 1]},
         ]);
         for _ in 0..4 {
-            gpu.render_to_image(
-                (64, 32),
-                [0.0, 0.0, 0.0, 1.0],
-                view.as_array().unwrap(),
-                None,
-            )
-            .unwrap();
+            gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
         }
         // The last frame's numbers come back on the next frame or a take.
         let (ms, frames) = gpu.gpu_time_take(true).unwrap();
         assert_eq!(frames, 4);
         assert!(ms > 0.0 && ms < 4000.0, "{ms} ms");
         assert!(gpu.gpu_ms().is_some_and(|m| m > 0.0));
-        assert_eq!(
-            gpu.gpu_time_take(false),
-            Some((0.0, 0)),
-            "a take empties the sum"
-        );
+        assert_eq!(gpu.gpu_time_take(false), Some((0.0, 0)), "a take empties the sum");
     }
 
     /// A lit group is darkened to its ambient and brightened by its lights;
     /// 2D outside it, `unlit` commands and `defshader` shaders as expected.
     #[test]
     fn lights_2d() {
-        let _guard = crate::ys::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("gay-engine-lights-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\ndefshader flat(uv color): vec4(1.0 1.0 1.0 1.0)\n").unwrap();
         let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
         assert_eq!(game.error, None);
         let instance = instance();
-        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone()))
-        else {
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
             eprintln!("no GPU adapter; skipping");
             return;
         };
@@ -2894,35 +2329,19 @@ mod tests {
             ], "ambient": [0.2, 0.2, 0.2, 1], "clip": [0, 0, 64, 32]},
             {"rect": [60, 0, 4, 4], "color": white},
         ]);
-        let img = gpu
-            .render_to_image(
-                (64, 32),
-                [0.0, 0.0, 0.0, 1.0],
-                view.as_array().unwrap(),
-                None,
-            )
-            .unwrap();
+        let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
         let px = |x, y| img.get_pixel(x, y).0;
         // Colours are sRGB, as everywhere: white times 0.2 grey is 0.2 grey.
         let amb = px(16, 30);
         assert_eq!(amb, [51, 51, 51, 255], "ambient");
         let red = px(16, 16);
-        assert_eq!(
-            red[0], 255,
-            "the point light's centre: ambient plus full red {red:?}"
-        );
+        assert_eq!(red[0], 255, "the point light's centre: ambient plus full red {red:?}");
         assert_eq!(red[1], amb[1]);
         let near = px(16, 22);
-        assert!(
-            near[0] > amb[0] && near[0] < 255,
-            "it fades with distance {near:?}"
-        );
+        assert!(near[0] > amb[0] && near[0] < 255, "it fades with distance {near:?}");
         assert_eq!(px(16, 29), amb, "past its radius");
         let green = px(48, 20);
-        assert!(
-            green[1] > 180 && green[0] == amb[0],
-            "in the cone {green:?}"
-        );
+        assert!(green[1] > 180 && green[0] == amb[0], "in the cone {green:?}");
         assert_eq!(px(30, 4), amb, "beside the cone");
         assert_eq!(px(31, 29), [255; 4], "unlit");
         assert_eq!(px(1, 29), amb, "a defshader shader is lit too");
@@ -2933,18 +2352,11 @@ mod tests {
     #[test]
     fn group_clips_and_clipped_3d() {
         let instance = instance();
-        let Ok((mut gpu, _)) =
-            pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir()))
-        else {
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
             eprintln!("no GPU adapter; skipping");
             return;
         };
-        let (red, green, blue, white) = (
-            [255, 0, 0, 255],
-            [0, 255, 0, 255],
-            [0, 0, 255, 255],
-            [255, 255, 255, 255],
-        );
+        let (red, green, blue, white) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]);
         let view = serde_json::json!([
             // A full red rect cut to the left half's top quarter.
             {"group": [{"rect": [0, 0, 64, 32], "color": [1, 0, 0, 1]}], "clip": [0, 0, 32, 8]},
@@ -2959,34 +2371,11 @@ mod tests {
                 {"mesh": "cube", "color": [0, 0, 1, 1], "unlit": true}
             ], "clip": [32, 0, 32, 32], "x": 32},
         ]);
-        let img = gpu
-            .render_to_image(
-                (64, 32),
-                [0.0, 0.0, 0.0, 1.0],
-                view.as_array().unwrap(),
-                None,
-            )
-            .unwrap();
+        let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
         assert_eq!(img.get_pixel(1, 1).0, red, "inside the clip");
-        assert_eq!(
-            img.get_pixel(20, 12).0,
-            green,
-            "below the clip: the view's cube"
-        );
-        assert_eq!(
-            img.get_pixel(48, 16).0,
-            blue,
-            "the clipped scene's cube, in the middle of its rect"
-        );
-        assert_eq!(
-            img.get_pixel(34, 2).0,
-            white,
-            "its own 2D behind it, over the view's scene"
-        );
-        assert_eq!(
-            img.get_pixel(30, 16).0,
-            green,
-            "the clipped group draws nothing left of its rect"
-        );
+        assert_eq!(img.get_pixel(20, 12).0, green, "below the clip: the view's cube");
+        assert_eq!(img.get_pixel(48, 16).0, blue, "the clipped scene's cube, in the middle of its rect");
+        assert_eq!(img.get_pixel(34, 2).0, white, "its own 2D behind it, over the view's scene");
+        assert_eq!(img.get_pixel(30, 16).0, green, "the clipped group draws nothing left of its rect");
     }
 }

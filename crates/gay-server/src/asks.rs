@@ -9,7 +9,7 @@ use crate::{crypto, http};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-pub use ys_server_core::asks::{KINDS, Sorted, failed, reword, sort};
+pub use ys_server_core::asks::{failed, reword, sort, Sorted, KINDS};
 
 /// What asks need from the server: the app's settings and database (and
 /// the server's metrics, which count them).
@@ -20,10 +20,7 @@ pub struct Ctx {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 fn random(body: &Value) -> Value {
@@ -55,15 +52,9 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant) -> Value {
             Value::Null
         }
         Sorted::Store(effect) => {
-            let kind = effect
-                .as_object()
-                .and_then(|m| m.keys().next().cloned())
-                .unwrap_or_default();
+            let kind = effect.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default();
             let c = ctx.clone();
-            let work = tokio::task::spawn_blocking(move || {
-                c.db.perform(&effect, now_ms())
-                    .unwrap_or_else(|| failed("not a storage ask"))
-            });
+            let work = tokio::task::spawn_blocking(move || c.db.perform(&effect, now_ms()).unwrap_or_else(|| failed("not a storage ask")));
             match tokio::time::timeout(left, work).await {
                 Ok(Ok(a)) => a,
                 Ok(Err(e)) => failed(e),
@@ -75,13 +66,8 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant) -> Value {
 
 /// Do every ask at once; their answers in order.
 pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant) -> Value {
-    let Value::Array(list) = effects else {
-        return failed("ask-all wants a list of asks");
-    };
-    let tasks: Vec<_> = list
-        .into_iter()
-        .map(|e| tokio::spawn(perform(e, ctx.clone(), deadline)))
-        .collect();
+    let Value::Array(list) = effects else { return failed("ask-all wants a list of asks") };
+    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline))).collect();
     let mut out = Vec::new();
     for t in tasks {
         out.push(t.await.unwrap_or_else(failed));

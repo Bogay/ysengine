@@ -21,9 +21,5 @@ fn main() {
             out.push('\n');
         }
     }
-    fs::write(
-        Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys"),
-        out,
-    )
-    .unwrap();
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys"), out).unwrap();
 }

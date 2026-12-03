@@ -12,11 +12,7 @@ fn main() {
     let frames = 200;
     let (mut eval, mut cmds, mut n) = (0.0, 0.0, 0);
     for i in 0..frames {
-        let inst = gay_particles::Instance {
-            t: 5.0 + i as f64 / 60.0,
-            seed: 1,
-            ..Default::default()
-        };
+        let inst = gay_particles::Instance { t: 5.0 + i as f64 / 60.0, seed: 1, ..Default::default() };
         let t = Instant::now();
         let ps = gay_particles::particles(&sys, &inst, 1.0);
         eval += t.elapsed().as_secs_f64();
@@ -27,10 +23,6 @@ fn main() {
         std::hint::black_box(c);
     }
     let per = n as f64 / frames as f64;
-    println!(
-        "{per:.0} particles a frame: work out {:.3} ms ({:.0} ns each), commands {:.3} ms",
-        eval * 1000.0 / frames as f64,
-        eval * 1e9 / n as f64,
-        cmds * 1000.0 / frames as f64
-    );
+    println!("{per:.0} particles a frame: work out {:.3} ms ({:.0} ns each), commands {:.3} ms",
+        eval * 1000.0 / frames as f64, eval * 1e9 / n as f64, cmds * 1000.0 / frames as f64);
 }

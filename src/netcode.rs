@@ -11,8 +11,8 @@
 //! The messages are listed at the top of src/net.rs; the wire format is
 //! src/wire.rs.
 
-use crate::wire::{VERSION, canon, encode, room_of_path};
-use serde_json::{Value, json};
+use crate::wire::{canon, encode, room_of_path, VERSION};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// Turn-based games (tick-rate 0) exchange input at this rate, and update
@@ -32,10 +32,7 @@ pub fn room_of(url: &str) -> String {
 /// sent in `hello` for relays started with `--token`.
 pub fn token_of(url: &str) -> Option<String> {
     let query = url.split_once('?')?.1.split('#').next()?;
-    query
-        .split('&')
-        .find_map(|kv| kv.strip_prefix("token="))
-        .map(str::to_string)
+    query.split('&').find_map(|kv| kv.strip_prefix("token=")).map(str::to_string)
 }
 
 /// The `login` query parameter of a relay URL (`ws://host/room?login=JWT`):
@@ -43,11 +40,7 @@ pub fn token_of(url: &str) -> Option<String> {
 /// takes `GAY_LOGIN` (`net::env_login`) and the browser its page's `?login=`.
 pub fn login_param(url: &str) -> Option<String> {
     let query = url.split_once('?').and_then(|(_, q)| q.split('#').next())?;
-    query
-        .split('&')
-        .find_map(|kv| kv.strip_prefix("login="))
-        .filter(|t| !t.is_empty())
-        .map(str::to_string)
+    query.split('&').find_map(|kv| kv.strip_prefix("login=")).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
 /// What init sees as env.net: `{"me" n "players" n}`, plus `accounts`
@@ -74,22 +67,12 @@ pub fn player_input(mut input: Value) -> Value {
 /// What a turn-based game updates on, in one player's input map (the same
 /// rule as `Input::has_edge`).
 pub fn has_edge(p: &Value) -> bool {
-    let nonempty = |k: &str| {
-        p.get(k)
-            .and_then(Value::as_object)
-            .is_some_and(|m| !m.is_empty())
-    };
+    let nonempty = |k: &str| p.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
     nonempty("pressed")
         || nonempty("repeated")
-        || p.get("text")
-            .and_then(Value::as_str)
-            .is_some_and(|t| !t.is_empty())
+        || p.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
         || p.get("pads").and_then(Value::as_array).is_some_and(|ps| {
-            ps.iter().any(|pad| {
-                pad.get("pressed")
-                    .and_then(Value::as_object)
-                    .is_some_and(|m| !m.is_empty())
-            })
+            ps.iter().any(|pad| pad.get("pressed").and_then(Value::as_object).is_some_and(|m| !m.is_empty()))
         })
         || touch_edge(p)
 }
@@ -119,12 +102,7 @@ pub struct Desync {
 
 impl std::fmt::Display for Desync {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "out of sync with player {} since tick {} or earlier",
-            self.player + 1,
-            self.tick
-        )
+        write!(f, "out of sync with player {} since tick {} or earlier", self.player + 1, self.tick)
     }
 }
 
@@ -165,9 +143,7 @@ impl DesyncCheck {
             self.theirs = self.theirs.split_off(&(old + 1));
         }
         let theirs = self.theirs.get(&tick).cloned().unwrap_or_default();
-        theirs
-            .into_iter()
-            .find_map(|(p, h)| self.compare(tick, p, h))
+        theirs.into_iter().find_map(|(p, h)| self.compare(tick, p, h))
     }
 
     /// Another player's hash for `tick`.
@@ -190,12 +166,7 @@ impl DesyncCheck {
         if mine == theirs || self.found.is_some() {
             return None;
         }
-        self.found = Some(Desync {
-            tick,
-            player,
-            mine,
-            theirs,
-        });
+        self.found = Some(Desync { tick, player, mine, theirs });
         self.found.clone()
     }
 }
@@ -230,10 +201,7 @@ impl HashBatch {
     /// and the one before when `tick` does not follow on from it.
     pub fn push(&mut self, tick: u64, hash: i64, every: u64, batch: usize) -> Vec<Value> {
         let mut out = vec![];
-        let follows = self
-            .pending
-            .last()
-            .is_none_or(|&(t, _)| t + every == tick && every == self.every);
+        let follows = self.pending.last().is_none_or(|&(t, _)| t + every == tick && every == self.every);
         if !follows {
             out.extend(self.flush());
         }
@@ -261,27 +229,16 @@ impl HashBatch {
 /// The (tick, hash) pairs in a `hash` message, oldest first: the newest one
 /// and, from a batch, the `earlier` ones.
 pub fn hashes_in(m: &Value) -> Vec<(u64, i64)> {
-    let (Some(tick), Some(hash)) = (
-        m.get("tick").and_then(Value::as_u64),
-        m.get("hash").and_then(Value::as_i64),
-    ) else {
+    let (Some(tick), Some(hash)) = (m.get("tick").and_then(Value::as_u64), m.get("hash").and_then(Value::as_i64)) else {
         return vec![];
     };
-    let earlier: Vec<i64> = m
-        .get("earlier")
-        .and_then(Value::as_array)
-        .map_or(vec![], |a| a.iter().filter_map(Value::as_i64).collect());
+    let earlier: Vec<i64> = m.get("earlier").and_then(Value::as_array).map_or(vec![], |a| a.iter().filter_map(Value::as_i64).collect());
     let every = m.get("every").and_then(Value::as_u64).unwrap_or(0);
     if every == 0 || earlier.len() as u64 * every > tick {
         return vec![(tick, hash)];
     }
     let n = earlier.len() as u64;
-    earlier
-        .into_iter()
-        .enumerate()
-        .map(|(i, h)| (tick - (n - i as u64) * every, h))
-        .chain([(tick, hash)])
-        .collect()
+    earlier.into_iter().enumerate().map(|(i, h)| (tick - (n - i as u64) * every, h)).chain([(tick, hash)]).collect()
 }
 
 /// Where two states differ, as paths like `ball.x: 1.5 vs 1.5000000000000002`,
@@ -291,13 +248,7 @@ pub fn state_diff(a: &Value, b: &Value, max: usize) -> Vec<String> {
         if out.len() >= max {
             return;
         }
-        let at = |k: &str| {
-            if path.is_empty() {
-                k.to_string()
-            } else {
-                format!("{path}.{k}")
-            }
-        };
+        let at = |k: &str| if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
         match (a, b) {
             (Value::Object(x), Value::Object(y)) => {
                 let keys: std::collections::BTreeSet<&String> = x.keys().chain(y.keys()).collect();
@@ -319,21 +270,12 @@ pub fn state_diff(a: &Value, b: &Value, max: usize) -> Vec<String> {
             _ if a == b => {}
             // A browser cannot tell 2 from 2.0 in JSON, so neither can this.
             (Value::Number(x), Value::Number(y)) if x.as_f64() == y.as_f64() => {}
-            _ => out.push(format!(
-                "{}: {} vs {}",
-                if path.is_empty() { "(the state)" } else { path },
-                short(a),
-                short(b)
-            )),
+            _ => out.push(format!("{}: {} vs {}", if path.is_empty() { "(the state)" } else { path }, short(a), short(b))),
         }
     }
     fn short(v: &Value) -> String {
         let s = v.to_string();
-        if s.len() > 60 {
-            format!("{}...", &s[..s.floor_char_boundary(57)])
-        } else {
-            s
-        }
+        if s.len() > 60 { format!("{}...", &s[..s.floor_char_boundary(57)]) } else { s }
     }
     fn show(v: Option<&Value>) -> String {
         v.map_or("(missing)".into(), short)
@@ -360,13 +302,7 @@ impl Lockstep {
     /// The first `delay` ticks run on `neutral` (nothing pressed) for
     /// everybody, since nobody's input can be there yet.
     pub fn new(me: usize, players: usize, delay: u64, neutral: &Value) -> Lockstep {
-        let mut l = Lockstep {
-            me,
-            players,
-            delay,
-            next: 0,
-            inputs: BTreeMap::new(),
-        };
+        let mut l = Lockstep { me, players, delay, next: 0, inputs: BTreeMap::new() };
         for t in 0..delay {
             l.inputs.insert(t, vec![Some(neutral.clone()); players]);
         }
@@ -379,33 +315,24 @@ impl Lockstep {
         if player >= self.players || tick < self.next {
             return;
         }
-        let slot = self
-            .inputs
-            .entry(tick)
-            .or_insert_with(|| vec![None; self.players]);
+        let slot = self.inputs.entry(tick).or_insert_with(|| vec![None; self.players]);
         slot[player] = Some(input);
     }
 
     /// Every player's input for the next tick is here.
     pub fn ready(&self) -> bool {
-        self.inputs
-            .get(&self.next)
-            .is_some_and(|s| s.iter().all(Option::is_some))
+        self.inputs.get(&self.next).is_some_and(|s| s.iter().all(Option::is_some))
     }
 
     /// The players whose input for the next tick has not arrived.
     pub fn waiting_for(&self) -> Vec<usize> {
         let slot = self.inputs.get(&self.next);
-        (0..self.players)
-            .filter(|&p| slot.is_none_or(|s| s[p].is_none()))
-            .collect()
+        (0..self.players).filter(|&p| slot.is_none_or(|s| s[p].is_none())).collect()
     }
 
     /// Whether `player`'s input for `tick` is here.
     pub fn has(&self, player: usize, tick: u64) -> bool {
-        self.inputs
-            .get(&tick)
-            .is_some_and(|s| s.get(player).is_some_and(Option::is_some))
+        self.inputs.get(&tick).is_some_and(|s| s.get(player).is_some_and(Option::is_some))
     }
 
     /// Our own input, sampled now: it is for the tick `delay` ahead of the
@@ -459,9 +386,7 @@ pub fn without_edges(input: &Value) -> Value {
         }
     }
     let mut v = input.clone();
-    let Value::Object(m) = &mut v else {
-        return canon(v);
-    };
+    let Value::Object(m) = &mut v else { return canon(v) };
     set(m, &["pressed", "released", "repeated"], json!({}));
     set(m, &["text"], json!(""));
     m.remove("paste");
@@ -559,10 +484,7 @@ impl Rollback {
             return;
         }
         self.heard[player] = Some(self.heard[player].map_or(tick, |h| h.max(tick)));
-        let slot = self
-            .inputs
-            .entry(tick)
-            .or_insert_with(|| vec![None; self.players]);
+        let slot = self.inputs.entry(tick).or_insert_with(|| vec![None; self.players]);
         if slot[player].is_none() {
             slot[player] = Some(input);
         }
@@ -593,11 +515,7 @@ impl Rollback {
     /// The guess for `player`'s input at `tick`: their latest real input
     /// before it, without edges.
     pub fn predicted(&self, player: usize, tick: u64) -> Value {
-        let latest = self
-            .inputs
-            .range(..tick)
-            .rev()
-            .find_map(|(_, s)| s.get(player)?.as_ref());
+        let latest = self.inputs.range(..tick).rev().find_map(|(_, s)| s.get(player)?.as_ref());
         without_edges(latest.unwrap_or(&self.last[player]))
     }
 
@@ -614,12 +532,7 @@ impl Rollback {
     /// or predicted, noted as what that tick ran on. Running `next` moves
     /// `next` on; running an earlier tick is a re-run after `rollback_to`.
     pub fn run(&mut self, tick: u64) -> Step {
-        assert!(
-            tick >= self.base && tick <= self.next,
-            "run({tick}) outside {}..={}",
-            self.base,
-            self.next
-        );
+        assert!(tick >= self.base && tick <= self.next, "run({tick}) outside {}..={}", self.base, self.next);
         let (inputs, predicted) = self.inputs_for(tick);
         self.ran.insert(tick, inputs.clone());
         if tick == self.next {
@@ -628,16 +541,8 @@ impl Rollback {
         // In the middle of a re-run, the ticks after this one still run
         // again (their state follows from this one's), even when their
         // inputs were guessed right: they don't settle before that.
-        self.forget_below(if tick + 1 < self.next {
-            tick + 1
-        } else {
-            u64::MAX
-        });
-        Step {
-            tick,
-            inputs,
-            predicted,
-        }
+        self.forget_below(if tick + 1 < self.next { tick + 1 } else { u64::MAX });
+        Step { tick, inputs, predicted }
     }
 
     /// The earliest tick that ran on inputs other than the ones it would
@@ -645,21 +550,14 @@ impl Rollback {
     /// input that has since changed): reload the state from before it and
     /// run it and every later tick again.
     pub fn rollback_to(&self) -> Option<u64> {
-        self.ran
-            .iter()
-            .find(|(t, ran)| self.inputs_for(**t).0 != **ran)
-            .map(|(t, _)| *t)
+        self.ran.iter().find(|(t, ran)| self.inputs_for(**t).0 != **ran).map(|(t, _)| *t)
     }
 
     /// The confirmed frontier: the first tick some player's real input for
     /// is still missing. Every tick below it has every real input.
     pub fn confirmed(&self) -> u64 {
         let mut t = self.base;
-        while self
-            .inputs
-            .get(&t)
-            .is_some_and(|s| s.iter().all(Option::is_some))
-        {
+        while self.inputs.get(&t).is_some_and(|s| s.iter().all(Option::is_some)) {
             t += 1;
         }
         t
@@ -692,20 +590,14 @@ impl Rollback {
     /// `SKIP_SAMPLES` frames, this says to skip one tick (run nothing this
     /// frame), and starts averaging afresh.
     pub fn should_skip(&mut self, rtt_ticks: f64) -> bool {
-        let others: Option<Vec<u64>> = (0..self.players)
-            .filter(|&p| p != self.me)
-            .map(|p| self.heard[p])
-            .collect();
-        let Some(theirs) = others.and_then(|h| h.into_iter().min()) else {
-            return false;
-        };
+        let others: Option<Vec<u64>> = (0..self.players).filter(|&p| p != self.me).map(|p| self.heard[p]).collect();
+        let Some(theirs) = others.and_then(|h| h.into_iter().min()) else { return false };
         let theirs = theirs as f64 - self.delay as f64 + rtt_ticks / 2.0;
         self.samples.push_back(self.next as f64 - theirs);
         if self.samples.len() > SKIP_SAMPLES {
             self.samples.pop_front();
         }
-        let ahead = self.samples.len() == SKIP_SAMPLES
-            && self.samples.iter().sum::<f64>() / SKIP_SAMPLES as f64 > 1.0;
+        let ahead = self.samples.len() == SKIP_SAMPLES && self.samples.iter().sum::<f64>() / SKIP_SAMPLES as f64 > 1.0;
         if ahead {
             self.samples.clear();
         }
@@ -720,18 +612,10 @@ impl Rollback {
 
     /// `forget`, settling nothing at or past `limit`.
     fn forget_below(&mut self, limit: u64) {
-        let settle = self
-            .confirmed()
-            .min(self.next)
-            .min(self.rollback_to().unwrap_or(u64::MAX))
-            .min(limit);
+        let settle = self.confirmed().min(self.next).min(self.rollback_to().unwrap_or(u64::MAX)).min(limit);
         while self.base < settle {
             // A confirmed tick has every input.
-            for (last, i) in self
-                .last
-                .iter_mut()
-                .zip(self.inputs.remove(&self.base).unwrap_or_default())
-            {
+            for (last, i) in self.last.iter_mut().zip(self.inputs.remove(&self.base).unwrap_or_default()) {
                 if let Some(i) = i {
                     *last = i;
                 }
@@ -780,13 +664,7 @@ pub fn clean_room(name: &str) -> String {
         .trim()
         .chars()
         .take(40)
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
         .collect();
     s.trim_matches('-').to_string()
 }
@@ -800,24 +678,14 @@ pub fn credentials(mut msg: Value, url: &str, runtime: &str, login: Option<&str>
     if let Some(t) = token_of(url) {
         msg["token"] = json!(t);
     }
-    if let Some(l) =
-        login_param(url).or_else(|| login.filter(|l| !l.is_empty()).map(str::to_string))
-    {
+    if let Some(l) = login_param(url).or_else(|| login.filter(|l| !l.is_empty()).map(str::to_string)) {
         msg["login"] = json!(l);
     }
     msg
 }
 
 /// A `hello` for a room, for the relay at `url` (see `credentials`).
-pub fn hello_message(
-    room: &str,
-    game: &str,
-    players: usize,
-    delay: u64,
-    url: &str,
-    runtime: &str,
-    login: Option<&str>,
-) -> Value {
+pub fn hello_message(room: &str, game: &str, players: usize, delay: u64, url: &str, runtime: &str, login: Option<&str>) -> Value {
     let msg = json!({"type": "hello", "room": room, "players": players, "delay": delay, "game": game, "version": VERSION});
     credentials(msg, url, runtime, login)
 }
@@ -839,14 +707,7 @@ pub fn starts_rollback(start: &Value) -> bool {
 /// The `hello` that takes our seat back over a new connection, after the
 /// old one dropped mid-game. `from` is the first tick we still need inputs
 /// for.
-pub fn rejoin_message(
-    url: &str,
-    game: &str,
-    secret: &str,
-    from: u64,
-    runtime: &str,
-    login: Option<&str>,
-) -> Value {
+pub fn rejoin_message(url: &str, game: &str, secret: &str, from: u64, runtime: &str, login: Option<&str>) -> Value {
     let mut h = hello_message(&room_of(url), game, 0, 0, url, runtime, login);
     h["rejoin"] = json!(secret);
     h["from"] = json!(from);
@@ -855,12 +716,7 @@ pub fn rejoin_message(
 
 /// The lobby's `list`: which rooms of `game` are open.
 pub fn list_message(game: &str, url: &str, runtime: &str, login: Option<&str>) -> Value {
-    credentials(
-        json!({"type": "list", "game": game, "version": VERSION}),
-        url,
-        runtime,
-        login,
-    )
+    credentials(json!({"type": "list", "game": game, "version": VERSION}), url, runtime, login)
 }
 
 //------------------------------------------------------------------- rejoin
@@ -880,12 +736,7 @@ pub struct Seats(serde_json::Map<String, Value>);
 impl Seats {
     /// The seats in stored text (none when it is empty or unreadable).
     pub fn read(text: &str) -> Seats {
-        Seats(
-            crate::load::load::<crate::load::Json>(text.as_bytes())
-                .ok()
-                .and_then(|v| v.0.as_object().cloned())
-                .unwrap_or_default(),
-        )
+        Seats(crate::load::load::<crate::load::Json>(text.as_bytes()).ok().and_then(|v| v.0.as_object().cloned()).unwrap_or_default())
     }
 
     /// The text to store, or None when no seat is left (remove it then).
@@ -895,11 +746,7 @@ impl Seats {
 
     /// Every secret kept.
     pub fn all(&self) -> Vec<String> {
-        self.0
-            .values()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect()
+        self.0.values().filter_map(Value::as_str).map(str::to_string).collect()
     }
 
     /// Keep our seat's secret.
@@ -932,23 +779,18 @@ pub fn pack(entries: &[(u64, Value)], player: Option<usize>, max: usize) -> Opti
     let mut list: Vec<Value> = vec![];
     for (i, (tick, input)) in entries.iter().take(REPEAT).enumerate() {
         let newer = i.checked_sub(1).map(|j| &entries[j].1);
-        list.push(
-            match (input.as_object(), newer.and_then(Value::as_object)) {
-                (Some(old), Some(new)) if old.keys().eq(new.keys()) => {
-                    let changed: serde_json::Map<String, Value> = old
-                        .iter()
-                        .filter(|(k, v)| new.get(*k) != Some(v))
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect();
-                    if changed.is_empty() {
-                        json!({"tick": tick})
-                    } else {
-                        json!({"tick": tick, "changed": changed})
-                    }
+        list.push(match (input.as_object(), newer.and_then(Value::as_object)) {
+            (Some(old), Some(new)) if old.keys().eq(new.keys()) => {
+                let changed: serde_json::Map<String, Value> =
+                    old.iter().filter(|(k, v)| new.get(*k) != Some(v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+                if changed.is_empty() {
+                    json!({"tick": tick})
+                } else {
+                    json!({"tick": tick, "changed": changed})
                 }
-                _ => json!({"tick": tick, "input": input}),
-            },
-        );
+            }
+            _ => json!({"tick": tick, "input": input}),
+        });
     }
     while !list.is_empty() {
         let mut msg = json!({"type": "inputs", "inputs": list});
@@ -967,22 +809,15 @@ pub fn pack(entries: &[(u64, Value)], player: Option<usize>, max: usize) -> Opti
 /// The entries of an `inputs` datagram, each input whole again: (tick,
 /// input), newest first. Stops at an entry it cannot read.
 pub fn entries(msg: &Value) -> Vec<(u64, Value)> {
-    let Some(list) = msg.get("inputs").and_then(Value::as_array) else {
-        return vec![];
-    };
+    let Some(list) = msg.get("inputs").and_then(Value::as_array) else { return vec![] };
     let mut out: Vec<(u64, Value)> = vec![];
     for e in list {
-        let Some(tick) = e.get("tick").and_then(Value::as_u64) else {
-            break;
-        };
+        let Some(tick) = e.get("tick").and_then(Value::as_u64) else { break };
         let input = match (e.get("input"), out.last()) {
             (Some(i), _) => i.clone(),
             (None, Some((_, newer))) => {
                 let mut i = newer.clone();
-                if let (Some(i), Some(changed)) = (
-                    i.as_object_mut(),
-                    e.get("changed").and_then(Value::as_object),
-                ) {
+                if let (Some(i), Some(changed)) = (i.as_object_mut(), e.get("changed").and_then(Value::as_object)) {
                     for (k, v) in changed {
                         i.insert(k.clone(), v.clone());
                     }
@@ -999,9 +834,7 @@ pub fn entries(msg: &Value) -> Vec<(u64, Value)> {
 /// An `inputs` datagram from the relay as the `input` messages a WebSocket
 /// would have brought, so the game loop handles both the same way.
 pub fn unpack(msg: &Value) -> Vec<Value> {
-    let Some(player) = msg.get("player").and_then(Value::as_u64) else {
-        return vec![];
-    };
+    let Some(player) = msg.get("player").and_then(Value::as_u64) else { return vec![] };
     if msg.get("type").and_then(Value::as_str) != Some("inputs") {
         return vec![];
     }
@@ -1018,11 +851,7 @@ mod tests {
 
     #[test]
     fn desync_check_compares_hashes_as_they_meet() {
-        assert!(
-            !DesyncCheck::due(0)
-                && DesyncCheck::due(HASH_EVERY)
-                && !DesyncCheck::due(HASH_EVERY + 1)
-        );
+        assert!(!DesyncCheck::due(0) && DesyncCheck::due(HASH_EVERY) && !DesyncCheck::due(HASH_EVERY + 1));
         let mut c = DesyncCheck::default();
         // Theirs before ours, then ours: equal, nothing to say.
         assert_eq!(c.theirs(1, 60, 7), None);
@@ -1031,21 +860,9 @@ mod tests {
         // Ours first, then a different one of theirs: found, once.
         assert_eq!(c.mine(120, 8), None);
         let d = c.theirs(1, 120, 9).unwrap();
-        assert_eq!(
-            d,
-            Desync {
-                tick: 120,
-                player: 1,
-                mine: 8,
-                theirs: 9
-            }
-        );
+        assert_eq!(d, Desync { tick: 120, player: 1, mine: 8, theirs: 9 });
         assert!(d.to_string().contains("player 2 since tick 120"));
-        assert_eq!(
-            c.theirs(2, 120, 10),
-            None,
-            "only the first mismatch is reported"
-        );
+        assert_eq!(c.theirs(2, 120, 10), None, "only the first mismatch is reported");
         // A mismatch found when ours arrives last.
         let mut c = DesyncCheck::default();
         c.theirs(0, 60, 1);
@@ -1072,12 +889,7 @@ mod tests {
         assert_eq!(c.theirs(1, 50, 999), None, "tick 50 forgotten at tick 650");
         assert_eq!(
             c.theirs(1, 51, 999),
-            Some(Desync {
-                tick: 51,
-                player: 1,
-                mine: 510,
-                theirs: 999
-            }),
+            Some(Desync { tick: 51, player: 1, mine: 510, theirs: 999 }),
             "tick 51 still retained within 600-tick window"
         );
     }
@@ -1093,57 +905,29 @@ mod tests {
         }
         assert_eq!(sent.len(), 2, "25 ticks are two full batches so far");
         assert_eq!(sent[0]["tick"], json!(10));
-        assert_eq!(
-            sent[0]["hash"],
-            json!(30),
-            "the newest is a plain hash, for older clients"
-        );
+        assert_eq!(sent[0]["hash"], json!(30), "the newest is a plain hash, for older clients");
         assert_eq!(sent[0]["earlier"].as_array().unwrap().len(), HASH_BATCH - 1);
         let got: Vec<(u64, i64)> = sent.iter().flat_map(hashes_in).collect();
         assert_eq!(got, (1..=20).map(|t| (t, t as i64 * 3)).collect::<Vec<_>>());
         // A gap sends what was waiting first, so ticks never shift.
         let gap = b.push(30, 90, 1, HASH_BATCH);
         assert_eq!(gap.len(), 1);
-        assert_eq!(
-            hashes_in(&gap[0]),
-            (21..=25).map(|t| (t, t as i64 * 3)).collect::<Vec<_>>()
-        );
+        assert_eq!(hashes_in(&gap[0]), (21..=25).map(|t| (t, t as i64 * 3)).collect::<Vec<_>>());
         let last = b.flush().unwrap();
-        assert_eq!(
-            last,
-            json!({"type": "hash", "tick": 30, "hash": 90}),
-            "a lone hash is the old message"
-        );
+        assert_eq!(last, json!({"type": "hash", "tick": 30, "hash": 90}), "a lone hash is the old message");
         assert_eq!(b.flush(), None);
         // libys: every 60 ticks, one at a time, as before.
-        assert_eq!(
-            b.push(60, 1, HASH_EVERY, 1),
-            vec![json!({"type": "hash", "tick": 60, "hash": 1})]
-        );
+        assert_eq!(b.push(60, 1, HASH_EVERY, 1), vec![json!({"type": "hash", "tick": 60, "hash": 1})]);
         // Batches from players compare like single hashes.
         let mut c = DesyncCheck::default();
         for t in 1..=10 {
             c.mine(t, t as i64);
         }
         let theirs = json!({"type": "hash", "tick": 10, "hash": 10, "every": 1, "earlier": [1, 2, 3, 4, 5, 6, 77, 8, 9]});
-        let found: Vec<Desync> = hashes_in(&theirs)
-            .into_iter()
-            .filter_map(|(t, h)| c.theirs(1, t, h))
-            .collect();
-        assert_eq!(
-            found,
-            vec![Desync {
-                tick: 7,
-                player: 1,
-                mine: 7,
-                theirs: 77
-            }]
-        );
+        let found: Vec<Desync> = hashes_in(&theirs).into_iter().filter_map(|(t, h)| c.theirs(1, t, h)).collect();
+        assert_eq!(found, vec![Desync { tick: 7, player: 1, mine: 7, theirs: 77 }]);
         // Nonsense batches fall back to the newest hash alone.
-        assert_eq!(
-            hashes_in(&json!({"tick": 2, "hash": 5, "every": 1, "earlier": [1, 2, 3]})),
-            vec![(2, 5)]
-        );
+        assert_eq!(hashes_in(&json!({"tick": 2, "hash": 5, "every": 1, "earlier": [1, 2, 3]})), vec![(2, 5)]);
         assert_eq!(hashes_in(&json!({"tick": 2})), vec![]);
     }
 
@@ -1153,11 +937,7 @@ mod tests {
         let b = json!({"ball": {"x": 1.5000000000000002, "y": 2}, "score": [1, 3], "extra": true, "mode": "play"});
         assert_eq!(
             state_diff(&a, &b, 10),
-            vec![
-                "ball.x: 1.5 vs 1.5000000000000002",
-                "extra: (missing) vs true",
-                "score.1: 2 vs 3"
-            ]
+            vec!["ball.x: 1.5 vs 1.5000000000000002", "extra: (missing) vs true", "score.1: 2 vs 3"]
         );
         assert_eq!(state_diff(&a, &b, 1).len(), 1);
         assert!(state_diff(&a, &a, 10).is_empty());
@@ -1170,16 +950,9 @@ mod tests {
         let text = encode(&m);
         assert!(text.contains("type: input"), "not block YAML: {text}");
         let back = decode(&text).unwrap();
-        assert_eq!(
-            back["input"]["mouse"]["x"],
-            json!(12),
-            "whole floats become integers"
-        );
+        assert_eq!(back["input"]["mouse"]["x"], json!(12), "whole floats become integers");
         assert_eq!(back["input"]["mouse"]["y"], json!(0.5));
-        assert_eq!(
-            decode(r#"{"type": "leave", "player": 1}"#).unwrap()["player"],
-            json!(1)
-        );
+        assert_eq!(decode(r#"{"type": "leave", "player": 1}"#).unwrap()["player"], json!(1));
         assert!(decode("- not a map").is_err());
     }
 
@@ -1224,35 +997,20 @@ mod tests {
         let v = decode(include_str!("../tests/net/rollback-vectors.yaml")).unwrap();
         let cases = v["without-edges"].as_array().unwrap();
         for c in cases {
-            assert_eq!(
-                without_edges(&c["in"]),
-                c["out"],
-                "without_edges({})",
-                c["in"]
-            );
+            assert_eq!(without_edges(&c["in"]), c["out"], "without_edges({})", c["in"]);
         }
         let mut checked = cases.len();
         for case in v["cases"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
             let n = |k: &str| case[k].as_u64().unwrap();
-            let mut r = Rollback::new(
-                n("me") as usize,
-                n("players") as usize,
-                n("delay"),
-                n("window"),
-                &case["neutral"],
-            );
+            let mut r = Rollback::new(n("me") as usize, n("players") as usize, n("delay"), n("window"), &case["neutral"]);
             for (i, step) in case["steps"].as_array().unwrap().iter().enumerate() {
                 let at = format!("{name}, step {i}: {step}");
                 let tick = |v: &Value| v.as_u64().unwrap();
                 if let Some(input) = step.get("local") {
                     assert_eq!(json!(r.local(input.clone())), step["tick"], "{at}");
                 } else if let Some(m) = step.get("receive") {
-                    r.receive(
-                        m["player"].as_u64().unwrap() as usize,
-                        tick(&m["tick"]),
-                        m["input"].clone(),
-                    );
+                    r.receive(m["player"].as_u64().unwrap() as usize, tick(&m["tick"]), m["input"].clone());
                 } else if let Some(t) = step.get("run") {
                     let s = r.run(tick(t));
                     assert_eq!(s.tick, tick(t), "{at}");
@@ -1267,16 +1025,10 @@ mod tests {
                         r.run(r.next);
                     }
                 } else if let Some(m) = step.get("predicted") {
-                    assert_eq!(
-                        r.predicted(m["player"].as_u64().unwrap() as usize, tick(&m["tick"])),
-                        step["input"],
-                        "{at}"
-                    );
+                    assert_eq!(r.predicted(m["player"].as_u64().unwrap() as usize, tick(&m["tick"])), step["input"], "{at}");
                 } else if let Some(m) = step.get("skip") {
                     let rtt = m["rtt"].as_f64().unwrap();
-                    let said: Vec<u64> = (0..tick(&m["times"]))
-                        .filter(|_| r.should_skip(rtt))
-                        .collect();
+                    let said: Vec<u64> = (0..tick(&m["times"])).filter(|_| r.should_skip(rtt)).collect();
                     assert_eq!(json!(said), step["skipped"], "{at}");
                 } else if let Some(want) = step.get("expect").and_then(Value::as_object) {
                     let got = json!({
@@ -1309,12 +1061,7 @@ mod tests {
                 r.receive(1, t, n.clone());
             }
             r.run(r.next);
-            assert!(
-                r.inputs.len() <= 4 && r.ran.len() <= 1,
-                "tick {t}: {} inputs, {} ran",
-                r.inputs.len(),
-                r.ran.len()
-            );
+            assert!(r.inputs.len() <= 4 && r.ran.len() <= 1, "tick {t}: {} inputs, {} ran", r.inputs.len(), r.ran.len());
         }
         assert_eq!(r.settled(), 1000);
     }
@@ -1331,71 +1078,37 @@ mod tests {
         assert!(has_edge(&json!({"pressed": {"space": true}})));
         assert!(has_edge(&json!({"text": "a"})));
         assert!(has_edge(&json!({"pads": [{"pressed": {"a": true}}]})));
-        assert!(!has_edge(
-            &json!({"touches": [{"id": 0, "pressed": false, "released": false}]})
-        ));
-        assert!(has_edge(
-            &json!({"touches": [{"id": 0, "pressed": false, "released": true}]})
-        ));
+        assert!(!has_edge(&json!({"touches": [{"id": 0, "pressed": false, "released": false}]})));
+        assert!(has_edge(&json!({"touches": [{"id": 0, "pressed": false, "released": true}]})));
     }
 
     #[test]
     fn relay_urls() {
-        assert_eq!(
-            token_of("ws://h:1/room?token=abc&x=1").as_deref(),
-            Some("abc")
-        );
+        assert_eq!(token_of("ws://h:1/room?token=abc&x=1").as_deref(), Some("abc"));
         assert_eq!(token_of("ws://h:1/room"), None);
-        assert_eq!(
-            login_param("ws://h:1/room?token=t&login=abc.def.ghi").as_deref(),
-            Some("abc.def.ghi")
-        );
+        assert_eq!(login_param("ws://h:1/room?token=t&login=abc.def.ghi").as_deref(), Some("abc.def.ghi"));
         assert_eq!(login_param("ws://h:1/room?login=#x"), None);
         assert_eq!(room_url("ws://h:7878", "pong-1"), "ws://h:7878/pong-1");
         assert_eq!(room_url("wss://h/old/?token=t", "r"), "wss://h/r?token=t");
         assert_eq!(clean_room("  My room #2! "), "My-room--2");
-        assert_eq!(
-            without_query("wss://h/r?token=t&login=a.b.c#x"),
-            "wss://h/r"
-        );
+        assert_eq!(without_query("wss://h/r?token=t&login=a.b.c#x"), "wss://h/r");
     }
 
     #[test]
     fn hellos_carry_the_runtime_token_and_login() {
-        let h = hello_message(
-            "r",
-            "G",
-            2,
-            4,
-            "ws://h/r?token=t",
-            "ysc 1",
-            Some("from-env"),
-        );
+        let h = hello_message("r", "G", 2, 4, "ws://h/r?token=t", "ysc 1", Some("from-env"));
         assert_eq!(
             h,
             json!({"type": "hello", "room": "r", "game": "G", "players": 2, "delay": 4, "version": VERSION,
                 "runtime": "ysc 1", "token": "t", "login": "from-env"})
         );
         // The URL's login wins; no login, no key.
-        assert_eq!(
-            hello_message("r", "G", 2, 4, "ws://h/r?login=url", "ysc", Some("env"))["login"],
-            json!("url")
-        );
-        assert!(
-            hello_message("r", "G", 2, 4, "ws://h/r", "ysc", Some(""))
-                .get("login")
-                .is_none()
-        );
+        assert_eq!(hello_message("r", "G", 2, 4, "ws://h/r?login=url", "ysc", Some("env"))["login"], json!("url"));
+        assert!(hello_message("r", "G", 2, 4, "ws://h/r", "ysc", Some("")).get("login").is_none());
         let r = rejoin_message("ws://h/room-1?token=t", "G", "s3cret", 120, "libys", None);
-        assert_eq!(
-            (&r["room"], &r["rejoin"], &r["from"], &r["players"]),
-            (&json!("room-1"), &json!("s3cret"), &json!(120), &json!(0))
-        );
+        assert_eq!((&r["room"], &r["rejoin"], &r["from"], &r["players"]), (&json!("room-1"), &json!("s3cret"), &json!(120), &json!(0)));
         let l = list_message("G", "ws://h?token=t", "ysc", None);
-        assert_eq!(
-            l,
-            json!({"type": "list", "game": "G", "version": VERSION, "runtime": "ysc", "token": "t"})
-        );
+        assert_eq!(l, json!({"type": "list", "game": "G", "version": VERSION, "runtime": "ysc", "token": "t"}));
     }
 
     #[test]

@@ -29,9 +29,7 @@ impl Fuzzable for Font {
     const KINDS: &'static [InputKind] = &[InputKind::Font];
     type Input<'a> = Vec<u8>;
     fn parse(bytes: Vec<u8>) -> Result<Font, LoadError> {
-        ab_glyph::FontArc::try_from_vec(bytes)
-            .map(Font)
-            .map_err(|e| LoadError(e.to_string()))
+        ab_glyph::FontArc::try_from_vec(bytes).map(Font).map_err(|e| LoadError(e.to_string()))
     }
 }
 
@@ -44,19 +42,13 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Soun
     const KINDS: &'static [InputKind] = &[InputKind::Sound];
     type Input<'a> = R;
     fn parse(r: R) -> Result<Sound<R>, LoadError> {
-        crate::load::catching("sound", || {
-            rodio::Decoder::new(r)
-                .map(Sound)
-                .map_err(|e| LoadError(e.to_string()))
-        })
+        crate::load::catching("sound", || rodio::Decoder::new(r).map(Sound).map_err(|e| LoadError(e.to_string())))
     }
 }
 
 /// A sound that starts over at its end (music).
 #[cfg(feature = "audio")]
-pub struct LoopedSound<R: std::io::Read + std::io::Seek + Send + Sync + 'static>(
-    pub rodio::decoder::LoopedDecoder<R>,
-);
+pub struct LoopedSound<R: std::io::Read + std::io::Seek + Send + Sync + 'static>(pub rodio::decoder::LoopedDecoder<R>);
 
 #[cfg(feature = "audio")]
 impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for LoopedSound<R> {
@@ -64,9 +56,7 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Loop
     type Input<'a> = R;
     fn parse(r: R) -> Result<LoopedSound<R>, LoadError> {
         crate::load::catching("sound", || {
-            rodio::Decoder::new_looped(r)
-                .map(LoopedSound)
-                .map_err(|e| LoadError(e.to_string()))
+            rodio::Decoder::new_looped(r).map(LoopedSound).map_err(|e| LoadError(e.to_string()))
         })
     }
 }

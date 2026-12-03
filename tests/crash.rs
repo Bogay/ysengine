@@ -23,11 +23,7 @@ fn bundled_game_without_a_display_logs_why() {
         .arg(&out)
         .output()
         .unwrap();
-    assert!(
-        made.status.success(),
-        "{}",
-        String::from_utf8_lossy(&made.stderr)
-    );
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     // The bundle starts its game with no arguments; there is no display.
     let run = Command::new(out.join("gay-engine"))
         .env_remove("DISPLAY")
@@ -41,12 +37,8 @@ fn bundled_game_without_a_display_logs_why() {
     assert!(!run.status.success(), "{err}");
     assert!(err.contains("could not open a window"), "{err}");
     assert!(err.contains("crash log: "), "{err}");
-    let log = std::fs::read_to_string(data.join("hello/crash.log"))
-        .expect("crash.log in the data folder");
-    assert!(
-        !out.join("crash.log").exists(),
-        "nothing is written into the bundle"
-    );
+    let log = std::fs::read_to_string(data.join("hello/crash.log")).expect("crash.log in the data folder");
+    assert!(!out.join("crash.log").exists(), "nothing is written into the bundle");
     assert!(log.starts_with("GAY Engine crash log"), "{log}");
     assert!(log.contains("game:    Hello"), "{log}");
     assert!(log.contains("could not open a window"), "{log}");

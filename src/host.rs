@@ -29,16 +29,16 @@
 //! is loading, slow or stuck never stalls its host's window.
 
 use crate::draw::{self, HostedView, Placement};
-use crate::game::Game;
 use crate::host_input::{gather, has_edge, routed, without_edges};
+use crate::game::Game;
 use crate::save::Saves;
-use anyhow::{Context, Result, bail};
-use serde_json::{Map, Value, json};
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, mpsc};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 /// Kept states of a hosted game live in YS under ids from here up, apart
@@ -150,11 +150,7 @@ struct Child_ {
 
 impl Child_ {
     fn new(dir: PathBuf, seed: u64, mute: bool) -> Child_ {
-        let audio = if mute {
-            crate::audio::Audio::silent()
-        } else {
-            crate::audio::Audio::open(dir.join("assets"))
-        };
+        let audio = if mute { crate::audio::Audio::silent() } else { crate::audio::Audio::open(dir.join("assets")) };
         Child_ {
             dir,
             seed,
@@ -175,13 +171,7 @@ impl Child_ {
         match op {
             "open" => {
                 let overrides = overrides(req, &Value::Null);
-                match Game::open_with(
-                    &self.dir,
-                    self.seed,
-                    Saves::default(),
-                    Value::Null,
-                    overrides,
-                ) {
+                match Game::open_with(&self.dir, self.seed, Saves::default(), Value::Null, overrides) {
                     Ok(mut g) => {
                         g.history = crate::devtools::HISTORY;
                         g.history_bytes = crate::devtools::HISTORY_BYTES;
@@ -201,9 +191,7 @@ impl Child_ {
                 // A restart runs the code as it is now (an editor saved it),
                 // and a load error stays until the code is fixed.
                 let now = std::time::Instant::now();
-                self.last_reload_check = now
-                    .checked_sub(std::time::Duration::from_secs(1))
-                    .unwrap_or(now);
+                self.last_reload_check = now.checked_sub(std::time::Duration::from_secs(1)).unwrap_or(now);
                 self.poll_reload(&mut extra);
                 let g = self.game.as_mut().unwrap();
                 g.scene_overrides = overrides(req, &g.scene_overrides);
@@ -220,11 +208,7 @@ impl Child_ {
             }
             "update" => {
                 self.poll_reload(&mut extra);
-                let inputs = req
-                    .get("inputs")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
+                let inputs = req.get("inputs").and_then(Value::as_array).cloned().unwrap_or_default();
                 let g = self.game.as_mut().unwrap();
                 if let Some(kept_id) = self.scrubbed_kept.take() {
                     g.forget_after(kept_id);
@@ -237,15 +221,10 @@ impl Child_ {
                         break;
                     }
                     // A tick-rate effect may change the rate between updates.
-                    let dt = if g.config.tick_rate == 0 {
-                        0.0
-                    } else {
-                        1.0 / g.config.tick_rate as f64
-                    };
+                    let dt = if g.config.tick_rate == 0 { 0.0 } else { 1.0 / g.config.tick_rate as f64 };
                     crate::fill_input(&mut input, dt, g.tick);
                     let fx = g.update(&input);
-                    let fx: Vec<Value> =
-                        fx.into_iter().filter(|e| e.get("game").is_none()).collect();
+                    let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts);
                     crate::apply_effects(&fx, None, &mut self.audio, None, None, None);
@@ -267,8 +246,10 @@ impl Child_ {
             "scrub" => {
                 let target = req.get("tick").and_then(Value::as_u64).unwrap_or(0);
                 let g = self.game.as_mut().unwrap();
-                if let Some(&(snap_tick, kept_id)) =
-                    self.timeline.iter().min_by_key(|(t, _)| t.abs_diff(target))
+                if let Some(&(snap_tick, kept_id)) = self
+                    .timeline
+                    .iter()
+                    .min_by_key(|(t, _)| t.abs_diff(target))
                 {
                     g.restore(kept_id, snap_tick);
                     self.scrubbed_kept = Some(kept_id);
@@ -307,10 +288,7 @@ impl Child_ {
                         }
                     }
                     None => {
-                        extra.insert(
-                            "problem".into(),
-                            json!(format!("recall: nothing kept as {name:?}")),
-                        );
+                        extra.insert("problem".into(), json!(format!("recall: nothing kept as {name:?}")));
                     }
                 }
             }
@@ -351,39 +329,26 @@ impl Child_ {
                 if let Some(v) = req.get("value") {
                     let name = v.get("name").and_then(Value::as_str).unwrap_or("");
                     let path = v.get("path").cloned().unwrap_or(json!([]));
-                    extra.insert(
-                        "debug-value".into(),
-                        json!({
-                            "name": name, "path": path,
-                            "value": g.debug_value(name, &path),
-                        }),
-                    );
+                    extra.insert("debug-value".into(), json!({
+                        "name": name, "path": path,
+                        "value": g.debug_value(name, &path),
+                    }));
                 }
             }
             "profile" => {
                 let g = self.game.as_mut().unwrap();
                 if req.get("take").and_then(Value::as_bool) == Some(true) {
-                    let rows: Vec<Value> = g
-                        .profile_take()
-                        .iter()
-                        .map(crate::profiler::Row::to_json)
-                        .collect();
+                    let rows: Vec<Value> = g.profile_take().iter().map(crate::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
                 }
                 if let Some(on) = req.get("on").and_then(Value::as_bool)
                     && !g.profile(on)
                 {
-                    extra.insert(
-                        "problem".into(),
-                        json!("the profiler needs the ysc runtime"),
-                    );
+                    extra.insert("problem".into(), json!("the profiler needs the ysc runtime"));
                 }
             }
             other => {
-                extra.insert(
-                    "problem".into(),
-                    json!(format!("unknown request {other:?}")),
-                );
+                extra.insert("problem".into(), json!(format!("unknown request {other:?}")));
             }
         }
         self.reply(extra)
@@ -406,10 +371,7 @@ impl Child_ {
 
     fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
         let Some(g) = &mut self.game else {
-            extra.insert(
-                "error".into(),
-                json!(self.failed.clone().unwrap_or_else(|| "not open".into())),
-            );
+            extra.insert("error".into(), json!(self.failed.clone().unwrap_or_else(|| "not open".into())));
             extra.insert("tick".into(), json!(0));
             return Value::Object(extra);
         };
@@ -421,8 +383,7 @@ impl Child_ {
         extra.insert("shaders".into(), g.shaders.clone());
         extra.insert("particles".into(), g.particles.clone());
         extra.insert("picks".into(), Value::Array(g.picks.clone()));
-        if let (Some(&(first, _)), Some(&(last, _))) = (self.timeline.front(), self.timeline.back())
-        {
+        if let (Some(&(first, _)), Some(&(last, _))) = (self.timeline.front(), self.timeline.back()) {
             extra.insert("history".into(), json!([first, last]));
         }
         if let Some(e) = &g.error {
@@ -579,10 +540,7 @@ impl Proc {
         let (tx, requests) = mpsc::channel::<String>();
         std::thread::spawn(move || {
             for line in requests {
-                if writeln!(stdin, "{line}")
-                    .and_then(|_| stdin.flush())
-                    .is_err()
-                {
+                if writeln!(stdin, "{line}").and_then(|_| stdin.flush()).is_err() {
                     break;
                 }
             }
@@ -605,11 +563,7 @@ impl Proc {
                 }
             }
         });
-        Ok(Proc {
-            child: Some(child),
-            tx: Some(tx),
-            rx,
-        })
+        Ok(Proc { child: Some(child), tx: Some(tx), rx })
     }
 }
 
@@ -675,12 +629,7 @@ impl Host {
     }
 
     fn rate(&self) -> u64 {
-        self.rate.unwrap_or_else(|| {
-            self.config
-                .get("tick-rate")
-                .and_then(Value::as_u64)
-                .unwrap_or(60)
-        })
+        self.rate.unwrap_or_else(|| self.config.get("tick-rate").and_then(Value::as_u64).unwrap_or(60))
     }
 
     /// Waiting for an answer.
@@ -690,9 +639,7 @@ impl Host {
 
     /// How long the oldest unanswered request has waited.
     fn waited(&self) -> Duration {
-        self.sent
-            .front()
-            .map_or(Duration::ZERO, |(_, t)| t.elapsed())
+        self.sent.front().map_or(Duration::ZERO, |(_, t)| t.elapsed())
     }
 
     /// How long before its viewport says it is not answering: opening a
@@ -707,11 +654,7 @@ impl Host {
     /// Send a request; its answer is taken by `receive` (at once when
     /// waiting).
     fn send(&mut self, req: Value) {
-        let op = req
-            .get("op")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let op = req.get("op").and_then(Value::as_str).unwrap_or("").to_string();
         self.send_as(op, req);
     }
 
@@ -719,11 +662,7 @@ impl Host {
     /// updates `advance` makes; a `step` is labelled "step").
     fn send_as(&mut self, op: String, req: Value) {
         let Some(p) = &self.proc else { return };
-        if !p
-            .tx
-            .as_ref()
-            .is_some_and(|tx| tx.send(req.to_string()).is_ok())
-        {
+        if !p.tx.as_ref().is_some_and(|tx| tx.send(req.to_string()).is_ok()) {
             self.died();
             return;
         }
@@ -740,10 +679,7 @@ impl Host {
         while self.busy() {
             let Some(p) = &self.proc else { break };
             let answer = if block {
-                p.rx.recv()
-                    .ok()
-                    .flatten()
-                    .map_or(Answer::Dead, Answer::Line)
+                p.rx.recv().ok().flatten().map_or(Answer::Dead, Answer::Line)
             } else {
                 match p.rx.try_recv() {
                     Ok(Some(l)) => Answer::Line(l),
@@ -835,28 +771,14 @@ impl Host {
             self.particles = p.clone();
         }
         self.slow = 0;
-        self.picks = r
-            .get("picks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
         if let Some(Value::Array(view)) = r.get("view") {
-            let num =
-                |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
-            let background = self
-                .config
-                .get("background")
-                .cloned()
-                .unwrap_or(json!([0.2478, 0.2478, 0.3133, 1]));
+            let num = |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
+            let background = self.config.get("background").cloned().unwrap_or(json!([0.2478, 0.2478, 0.3133, 1]));
             self.view = Arc::new(HostedView {
                 view: view.clone(),
                 size: (num("width", 800), num("height", 600)),
-                scale: self
-                    .config
-                    .get("scale")
-                    .and_then(Value::as_str)
-                    .unwrap_or("fit")
-                    .to_string(),
+                scale: self.config.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
                 background,
                 error: self.error.clone(),
                 linear: self.config.get("filter").and_then(Value::as_str) == Some("linear"),
@@ -871,13 +793,8 @@ impl Host {
     /// when it has not answered for a while. Whether its view changed.
     fn poll(&mut self) -> bool {
         let mut changed = self.receive(false);
-        let Some(p) = &mut self.proc else {
-            return changed;
-        };
-        let ended = p
-            .child
-            .as_mut()
-            .map_or(true, |c| matches!(c.try_wait(), Ok(Some(_)) | Err(_)));
+        let Some(p) = &mut self.proc else { return changed };
+        let ended = p.child.as_mut().map_or(true, |c| matches!(c.try_wait(), Ok(Some(_)) | Err(_)));
         if ended {
             // Its last answers may still be in the pipe.
             self.receive(false);
@@ -986,12 +903,7 @@ impl Hosts {
             h.news = false;
         }
         let gpu_ms = self.gpu_ms;
-        Value::Object(
-            self.games
-                .iter_mut()
-                .map(|(id, h)| (id.clone(), h.status(gpu_ms)))
-                .collect(),
-        )
+        Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status(gpu_ms))).collect())
     }
 
     /// Carry out one `game` effect.
@@ -1047,19 +959,14 @@ impl Hosts {
                 h.held = None;
             }
             "step" => {
-                let n = e
-                    .get("ticks")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1)
-                    .min(10_000) as usize;
+                let n = e.get("ticks").and_then(Value::as_u64).unwrap_or(1).min(10_000) as usize;
                 let dt = match h.rate() {
                     0 => 0.0,
                     r => 1.0 / r as f64,
                 };
                 let mut inputs = vec![json!({"dt": dt}); n];
                 if let Some(first) = inputs.first_mut()
-                    && let Some(edit) = h.scene_edit.take()
-                {
+                    && let Some(edit) = h.scene_edit.take() {
                     first["scene-edit"] = edit;
                 }
                 if n > 0 {
@@ -1123,16 +1030,9 @@ impl Hosts {
         let rel = e.get("dir").and_then(Value::as_str).unwrap_or("");
         let mut h = Host::new(self.root.join(rel), self.wait, e.clone());
         if id == "pack" {
-            h.error = Some(
-                "game open: the id \"pack\" is kept for pack:// addresses; pick another".into(),
-            );
-        } else if rel.is_empty()
-            || Path::new(rel).is_absolute()
-            || Path::new(rel).components().any(|c| c.as_os_str() == "..")
-        {
-            h.error = Some(format!(
-                "game open: dir must be a relative path inside the root, not {rel:?}"
-            ));
+            h.error = Some("game open: the id \"pack\" is kept for pack:// addresses; pick another".into());
+        } else if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
+            h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
         } else {
             let seed = e.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
             match spawn(&h.dir, seed, self.mute) {
@@ -1162,13 +1062,7 @@ impl Hosts {
     /// own picks: (id, picks) -> input.picks. A game still busy with its
     /// last request keeps the input (`gather`) and time (up to MAX_STEPS
     /// updates' worth) for when it answers.
-    pub fn advance(
-        &mut self,
-        input: &Value,
-        dt: f64,
-        places: &[Placement],
-        pick: &mut dyn FnMut(&str, &[Value]) -> Value,
-    ) {
+    pub fn advance(&mut self, input: &Value, dt: f64, places: &[Placement], pick: &mut dyn FnMut(&str, &[Value]) -> Value) {
         self.poll();
         for (id, h) in self.games.iter_mut() {
             if !h.playing || h.proc.is_none() || h.error.is_some() {
@@ -1199,11 +1093,7 @@ impl Hosts {
                 h.acc += dt;
                 while h.acc + 1e-9 >= hdt && inputs.len() < MAX_STEPS {
                     h.acc -= hdt;
-                    let mut i = if inputs.is_empty() {
-                        first.clone()
-                    } else {
-                        without_edges(&first)
-                    };
+                    let mut i = if inputs.is_empty() { first.clone() } else { without_edges(&first) };
                     i["dt"] = json!(hdt);
                     inputs.push(i);
                 }
@@ -1232,11 +1122,7 @@ impl Hosts {
     /// Hand the renderer the hosted games' views and asset folders.
     pub fn sync(&mut self, gpu: &mut crate::gpu::Gpu) {
         self.poll();
-        self.gpu_ms = if gpu.gpu_timing() {
-            gpu.gpu_ms().map(Some)
-        } else {
-            Some(None)
-        };
+        self.gpu_ms = if gpu.gpu_timing() { gpu.gpu_ms().map(Some) } else { Some(None) };
         for h in self.games.values_mut() {
             self.reload_assets |= std::mem::take(&mut h.reloaded);
         }
@@ -1255,11 +1141,7 @@ impl Hosts {
     /// The hosted games' views, by id.
     pub fn views(&mut self) -> &draw::Hosted {
         if std::mem::take(&mut self.dirty) {
-            self.views = self
-                .games
-                .iter()
-                .map(|(id, h)| (id.clone(), h.view.clone()))
-                .collect();
+            self.views = self.games.iter().map(|(id, h)| (id.clone(), h.view.clone())).collect();
         }
         &self.views
     }
@@ -1279,9 +1161,7 @@ impl Hosts {
         }
         let theirs = Value::Object(theirs);
         if let Some((o, t)) = &self.merged
-            && o == own
-            && *t == theirs
-        {
+            && o == own && *t == theirs {
             return self.merged_value(own, &theirs);
         }
         self.merged = Some((own.clone(), theirs.clone()));
@@ -1324,12 +1204,7 @@ fn spawn(dir: &Path, seed: u64, mute: bool) -> Result<Proc> {
     if mute {
         cmd.arg("--mute");
     }
-    Proc::new(
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()?,
-    )
+    Proc::new(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?)
 }
 
 #[cfg(test)]
@@ -1339,18 +1214,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_process_that_ends_while_paused_is_reaped() {
-        let child = Command::new("true")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let child = Command::new("true").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut hosts = Hosts::new(1);
         let mut h = Host::new(PathBuf::from("."), false, json!({}));
         h.proc = Some(Proc::new(child).unwrap());
         for _ in 0..200 {
             if let Some(Some(c)) = h.proc.as_mut().map(|p| p.child.as_mut())
-                && c.try_wait().ok().flatten().is_some()
-            {
+                && c.try_wait().ok().flatten().is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -1366,12 +1236,7 @@ mod tests {
     #[test]
     fn a_stuck_game_never_blocks_and_says_so() {
         // `sleep` reads nothing and answers nothing: a game stuck in a loop.
-        let child = Command::new("sleep")
-            .arg("30")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let child = Command::new("sleep").arg("30").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut hosts = Hosts::new(1);
         let mut h = Host::new(PathBuf::from("."), false, json!({}));
         h.proc = Some(Proc::new(child).unwrap());
@@ -1379,12 +1244,7 @@ mod tests {
         hosts.games.insert("g".into(), h);
         let t = Instant::now();
         hosts.effect(&json!({"game": "step", "id": "g", "ticks": 3}));
-        hosts.advance(
-            &json!({"pressed": {"a": true}}),
-            1.0 / 60.0,
-            &[],
-            &mut |_, _| json!([]),
-        );
+        hosts.advance(&json!({"pressed": {"a": true}}), 1.0 / 60.0, &[], &mut |_, _| json!([]));
         assert!(t.elapsed() < Duration::from_millis(500));
         assert_eq!(hosts.status()["g"]["busy"], true);
         // Its update waits, holding the input, until the step is answered.
@@ -1432,19 +1292,10 @@ mod tests {
     #[test]
     fn scene_overrides() {
         let old = json!({"scenes": {"a": 1}, "prefabs": {"p": 2}});
-        assert_eq!(
-            overrides(&json!({"scenes": {"b": 3}}), &old),
-            json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}})
-        );
-        assert_eq!(
-            overrides(&json!({}), &Value::Null),
-            json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}})
-        );
+        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
+        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
         let with_input = overrides(&json!({"input": {"actions": {"jump": ["k"]}}}), &old);
         assert_eq!(with_input["input"]["actions"]["jump"], json!(["k"]));
-        assert_eq!(
-            overrides(&json!({"scenes": {}}), &with_input)["input"],
-            with_input["input"]
-        );
+        assert_eq!(overrides(&json!({"scenes": {}}), &with_input)["input"], with_input["input"]);
     }
 }

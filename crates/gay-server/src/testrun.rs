@@ -19,11 +19,11 @@
 //! run ended with, as a handler's would be (nil: 204).
 
 use crate::asks::local;
-use crate::config::{TestCase, check_tests, partial, same};
-use crate::isolate::{App, Isolate, Reply, Step, scheduled_event};
-use crate::load::{Yaml, load};
-use crate::request::{Incoming, build};
-use crate::storage::{Slot, migrations};
+use crate::config::{check_tests, partial, same, TestCase};
+use crate::storage::{migrations, Slot};
+use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
+use crate::load::{load, Yaml};
+use crate::request::{build, Incoming};
 use serde_json::Value;
 use std::path::Path;
 
@@ -53,19 +53,10 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
     files.sort();
     let mut out = Outcome::default();
     for f in files {
-        let shown = format!(
-            "test/{}",
-            f.file_name().unwrap_or_default().to_string_lossy()
-        );
+        let shown = format!("test/{}", f.file_name().unwrap_or_default().to_string_lossy());
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("{shown}: {e}"))?;
-        let db_file = db.then(|| {
-            std::env::temp_dir().join(format!(
-                "gay-server-test-{}-{}.sqlite",
-                std::process::id(),
-                out.passed + out.failed.len()
-            ))
-        });
+        let db_file = db.then(|| std::env::temp_dir().join(format!("gay-server-test-{}-{}.sqlite", std::process::id(), out.passed + out.failed.len())));
         let remove = |p: &Path| {
             for ext in ["", "-wal", "-shm"] {
                 let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
@@ -134,9 +125,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                 step = iso.part(k, &Value::Null);
             }
             Step::Chunk { text, k } => {
-                let Some((_, body)) = streamed.as_mut() else {
-                    return Err("a chunk without a streamed reply".into());
-                };
+                let Some((_, body)) = streamed.as_mut() else { return Err("a chunk without a streamed reply".into()) };
                 body.push_str(&text);
                 step = match k {
                     Some(k) => iso.part(k, &Value::Null),
@@ -144,9 +133,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                 };
             }
             Step::End => {
-                let Some((mut r, body)) = streamed.take() else {
-                    return Err("the end of a stream that never started".into());
-                };
+                let Some((mut r, body)) = streamed.take() else { return Err("the end of a stream that never started".into()) };
                 // Checked as a text reply with the whole body.
                 if let Value::Object(m) = &mut r.data {
                     m.insert("text".into(), Value::String(body.clone()));
@@ -157,23 +144,12 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
             Step::Ask { effect, k, all } => {
                 if let Some(db) = db {
                     let real = if all {
-                        effect
-                            .as_array()
-                            .and_then(|l| {
-                                l.iter()
-                                    .map(|e| local(e, db, case.now))
-                                    .collect::<Option<Vec<_>>>()
-                            })
-                            .map(serde_json::Value::Array)
+                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, db, case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
                     } else {
                         local(&effect, db, case.now)
                     };
                     if let Some(a) = real {
-                        step = if streamed.is_some() {
-                            iso.part(k, &a)
-                        } else {
-                            iso.resume(k, &a)
-                        };
+                        step = if streamed.is_some() { iso.part(k, &a) } else { iso.resume(k, &a) };
                         continue;
                     }
                 }
@@ -186,19 +162,13 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                 {
                     return Err(format!("ask {n} is {effect}\n  the test wants {w}"));
                 }
-                step = if streamed.is_some() {
-                    iso.part(k, answer)
-                } else {
-                    iso.resume(k, answer)
-                };
+                step = if streamed.is_some() { iso.part(k, answer) } else { iso.resume(k, answer) };
             }
         }
     };
     let left = answers.count();
     if left > 0 {
-        return Err(format!(
-            "{left} answer(s) left over: the app made {n} ask(s)"
-        ));
+        return Err(format!("{left} answer(s) left over: the app made {n} ask(s)"));
     }
     check_reply(&case.reply, &reply)
 }
@@ -211,9 +181,7 @@ fn check_reply(want: &serde_json::Map<String, Value>, got: &Reply) -> Result<(),
             "headers" => w.as_object().is_some_and(|h| {
                 h.iter().all(|(name, v)| {
                     let name = name.to_ascii_lowercase();
-                    got.headers
-                        .iter()
-                        .any(|(n, x)| *n == name && v.as_str().is_some_and(|v| v == x))
+                    got.headers.iter().any(|(n, x)| *n == name && v.as_str().is_some_and(|v| v == x))
                 })
             }),
             _ => got.data.get(k).is_some_and(|g| same(w, g)),
@@ -221,20 +189,11 @@ fn check_reply(want: &serde_json::Map<String, Value>, got: &Reply) -> Result<(),
         if !ok {
             let g = match k.as_str() {
                 "status" => Value::from(got.status),
-                "headers" => Value::Object(
-                    got.headers
-                        .iter()
-                        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-                        .collect(),
-                ),
+                "headers" => Value::Object(got.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect()),
                 _ => got.data.get(k).cloned().unwrap_or(Value::Null),
             };
             why.push(format!("{k}: want {w}\n  got {g}"));
         }
     }
-    if why.is_empty() {
-        Ok(())
-    } else {
-        Err(why.join("\n"))
-    }
+    if why.is_empty() { Ok(()) } else { Err(why.join("\n")) }
 }

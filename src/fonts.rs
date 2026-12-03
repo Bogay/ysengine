@@ -5,8 +5,8 @@
 //! The same per-em metrics drive both the renderer and the prelude's
 //! `text-width`, so measured text lines up with drawn text.
 
-use ab_glyph::{Font, FontArc, GlyphId, PxScale, point};
-use serde_json::{Map, Value, json};
+use ab_glyph::{point, Font, FontArc, GlyphId, PxScale};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 /// Fonts with this many characters or fewer list every advance in `adv`.
@@ -16,35 +16,22 @@ use std::path::{Path, PathBuf};
 const MAX_METRIC_CHARS: usize = 1024;
 
 /// The font at `path`, read by `read`.
-pub fn load_with(
-    path: &Path,
-    read: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
-) -> Result<FontArc, String> {
+pub fn load_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<FontArc, String> {
     let bytes = read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    crate::load::load::<crate::load_media::Font>(bytes)
-        .map(|f| f.0)
-        .map_err(|e| format!("{}: {e}", path.display()))
+    crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Every font in `assets/` by name (file stem), sorted.
 #[cfg(test)]
 pub fn find(assets: &Path) -> Vec<(String, PathBuf)> {
-    font_files(
-        std::fs::read_dir(assets)
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.ok().map(|e| e.path())),
-    )
+    font_files(std::fs::read_dir(assets).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())))
 }
 
 /// The fonts among `paths` (the entries of `assets/`) by name, sorted.
 pub fn font_files(paths: impl IntoIterator<Item = PathBuf>) -> Vec<(String, PathBuf)> {
     let mut out: Vec<(String, PathBuf)> = paths
         .into_iter()
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("ttf") || x.eq_ignore_ascii_case("otf"))
-        })
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ttf") || x.eq_ignore_ascii_case("otf")))
         .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
         .collect();
     out.sort();
@@ -70,11 +57,7 @@ pub fn advance(font: &FontArc, c: char) -> f32 {
 /// (ascent, line height) for a 1px em. Line height is ascent - descent + gap.
 pub fn vmetrics(font: &FontArc) -> (f32, f32) {
     let u = upem(font);
-    let (a, d, g) = (
-        font.ascent_unscaled(),
-        font.descent_unscaled(),
-        font.line_gap_unscaled(),
-    );
+    let (a, d, g) = (font.ascent_unscaled(), font.descent_unscaled(), font.line_gap_unscaled());
     (a / u, (a - d + g) / u)
 }
 
@@ -87,20 +70,12 @@ pub fn vmetrics(font: &FontArc) -> (f32, f32) {
 /// `missing`, as ab_glyph draws it.
 pub fn metrics(font: &FontArc) -> Value {
     let u = upem(font);
-    let mut chars: Vec<char> = font
-        .codepoint_ids()
-        .map(|(_, c)| c)
-        .filter(|c| !c.is_control())
-        .collect();
+    let mut chars: Vec<char> = font.codepoint_ids().map(|(_, c)| c).filter(|c| !c.is_control()).collect();
     chars.sort();
     chars.dedup();
     let big = chars.len() > MAX_METRIC_CHARS;
-    let (listed, rest): (Vec<char>, Vec<char>) =
-        chars.into_iter().partition(|&c| !big || (c as u32) < 256);
-    let adv: Map<String, Value> = listed
-        .iter()
-        .map(|&c| (c.to_string(), json!(round(advance(font, c)))))
-        .collect();
+    let (listed, rest): (Vec<char>, Vec<char>) = chars.into_iter().partition(|&c| !big || (c as u32) < 256);
+    let adv: Map<String, Value> = listed.iter().map(|&c| (c.to_string(), json!(round(advance(font, c))))).collect();
     let (ascent, line) = vmetrics(font);
     let mut out = json!({
         "ascent": round(ascent),
@@ -123,9 +98,7 @@ pub fn metrics(font: &FontArc) -> Value {
 /// search a run or two instead of all of them (`text-impl-run-adv`).
 fn blocks(runs: &[(u32, u32, f64)]) -> Vec<usize> {
     let n = runs.last().map_or(0, |r| r.1 / 256 + 1);
-    (0..n)
-        .map(|k| runs.partition_point(|r| r.1 < k * 256))
-        .collect()
+    (0..n).map(|k| runs.partition_point(|r| r.1 < k * 256)).collect()
 }
 
 /// Sorted (code point, advance) pairs as [first last advance] ranges of
@@ -143,10 +116,7 @@ fn runs(chars: impl Iterator<Item = (u32, f64)>) -> Vec<(u32, u32, f64)> {
 
 /// Metrics for each of `fonts` (from [`font_files`]), keyed by name, each
 /// read by `read`. Fonts that fail to load are reported and left out.
-pub fn metrics_of(
-    fonts: Vec<(String, PathBuf)>,
-    read: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
-) -> (Value, Vec<String>) {
+pub fn metrics_of(fonts: Vec<(String, PathBuf)>, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> (Value, Vec<String>) {
     let (mut out, mut problems) = (Map::new(), Vec::new());
     for (name, path) in fonts {
         match load_with(&path, &read) {
@@ -175,9 +145,7 @@ pub struct Raster {
 
 /// Rasterize `c` at an em size of `em_px` pixels. None for blank glyphs (space).
 pub fn rasterize(font: &FontArc, c: char, em_px: f32) -> Option<Raster> {
-    let glyph = font
-        .glyph_id(c)
-        .with_scale_and_position(px_scale(font, em_px), point(0.0, 0.0));
+    let glyph = font.glyph_id(c).with_scale_and_position(px_scale(font, em_px), point(0.0, 0.0));
     let outlined = font.outline_glyph(glyph)?;
     let b = outlined.px_bounds();
     let (w, h) = (b.width() as u32, b.height() as u32);
@@ -193,12 +161,7 @@ pub fn rasterize(font: &FontArc, c: char, em_px: f32) -> Option<Raster> {
             rgba[((y * w + x) * 4 + 3) as usize] = (cov.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
     });
-    Some(Raster {
-        w,
-        h,
-        offset: [b.min.x, b.min.y],
-        rgba,
-    })
+    Some(Raster { w, h, offset: [b.min.x, b.min.y], rgba })
 }
 
 /// The largest outline `dilate` draws, in pixels.
@@ -211,12 +174,7 @@ pub const MAX_OUTLINE_PX: f32 = 32.0;
 pub fn dilate(r: &Raster, radius: f32) -> Raster {
     let radius = radius.clamp(0.0, MAX_OUTLINE_PX);
     if radius <= 0.0 {
-        return Raster {
-            w: r.w,
-            h: r.h,
-            offset: r.offset,
-            rgba: r.rgba.clone(),
-        };
+        return Raster { w: r.w, h: r.h, offset: r.offset, rgba: r.rgba.clone() };
     }
     let pad = radius.ceil() as i32 + 1;
     let (w, h) = (r.w as i32 + 2 * pad, r.h as i32 + 2 * pad);
@@ -246,12 +204,7 @@ pub fn dilate(r: &Raster, radius: f32) -> Raster {
     for (px, c) in rgba.chunks_mut(4).zip(&cov) {
         px[3] = (c * 255.0).round() as u8;
     }
-    Raster {
-        w: w as u32,
-        h: h as u32,
-        offset: [r.offset[0] - pad as f32, r.offset[1] - pad as f32],
-        rgba,
-    }
+    Raster { w: w as u32, h: h as u32, offset: [r.offset[0] - pad as f32, r.offset[1] - pad as f32], rgba }
 }
 
 #[cfg(test)]
@@ -259,11 +212,7 @@ mod tests {
     use super::*;
 
     fn outfit() -> FontArc {
-        load_with(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset/assets/outfit.ttf"),
-            |p| std::fs::read(p),
-        )
-        .unwrap()
+        load_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset/assets/outfit.ttf"), |p| std::fs::read(p)).unwrap()
     }
 
     #[test]
@@ -306,11 +255,7 @@ mod tests {
     /// tests/fonts/cjk-test.ttf has 1203 characters (see make-cjk-test.py).
     #[test]
     fn big_fonts_measure_every_character() {
-        let f = load_with(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/cjk-test.ttf"),
-            |p| std::fs::read(p),
-        )
-        .unwrap();
+        let f = load_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/cjk-test.ttf"), |p| std::fs::read(p)).unwrap();
         let m = metrics(&f);
         let adv = m["adv"].as_object().unwrap();
         assert_eq!(adv.len(), 3, "only characters below U+0100 in adv: {adv:?}");
@@ -331,19 +276,13 @@ mod tests {
             let (a, b) = (r[0].as_u64().unwrap() as u32, r[1].as_u64().unwrap() as u32);
             for c in [a, b] {
                 let c = char::from_u32(c).unwrap();
-                assert!(
-                    (advance(&f, c) as f64 - r[2].as_f64().unwrap()).abs() < 1e-6,
-                    "{c}"
-                );
+                assert!((advance(&f, c) as f64 - r[2].as_f64().unwrap()).abs() < 1e-6, "{c}");
             }
         }
         // U+3001 is in block 48, U+4E00 in 78; the last block is U+5400..
         let blocks = m["blocks"].as_array().unwrap();
         assert_eq!(blocks.len(), 0x54 + 1);
-        let at: Vec<u64> = [0, 48, 49, 78, 79, 84]
-            .iter()
-            .map(|&k| blocks[k].as_u64().unwrap())
-            .collect();
+        let at: Vec<u64> = [0, 48, 49, 78, 79, 84].iter().map(|&k| blocks[k].as_u64().unwrap()).collect();
         assert_eq!(at, [0, 0, 2, 2, 4, 4]);
         // Small fonts list everything in adv and have no runs.
         assert!(metrics(&outfit()).get("runs").is_none());

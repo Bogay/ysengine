@@ -14,7 +14,7 @@
 //! you see. Save slots are not rewound.
 
 use crate::App;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{Seek, SeekFrom};
 use std::time::{Duration, Instant};
@@ -155,10 +155,7 @@ impl Devtools {
     pub fn wants_state(&self, tick: u64) -> bool {
         self.overlay
             && self.lines_key != Some((tick, self.restores))
-            && (self.paused
-                || self
-                    .lines_at
-                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(250)))
+            && (self.paused || self.lines_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)))
     }
 
     /// Draw commands for the overlay and pause bar, in logical pixels.
@@ -169,10 +166,7 @@ impl Devtools {
         state: Option<&Value>,
         tick: u64,
         view: impl IntoIterator<Item = N>,
-        logical: (u32, u32),
-        scale: f32,
-        ui: f32,
-    ) -> Vec<Value> {
+        logical: (u32, u32), scale: f32, ui: f32) -> Vec<Value> {
         let mut out = Vec::new();
         if !self.overlay && !self.paused {
             return out;
@@ -183,56 +177,26 @@ impl Devtools {
         let text = |out: &mut Vec<Value>, s: &str, x: f32, y: f32, color: &str| {
             out.push(json!({"text": s, "x": x, "y": y, "size": px, "color": color}));
         };
-        let bar_h = if self.paused {
-            3.0 * line_h + 8.0 * px
-        } else {
-            0.0
-        };
+        let bar_h = if self.paused { 3.0 * line_h + 8.0 * px } else { 0.0 };
         if self.overlay {
-            let fps = if self.frame_time > 0.0 {
-                1.0 / self.frame_time
-            } else {
-                0.0
-            };
+            let fps = if self.frame_time > 0.0 { 1.0 / self.frame_time } else { 0.0 };
             let mut stats = vec![
                 format!("FPS {fps:5.1}   frame {:6.2} ms", self.frame_time * 1000.0),
-                format!(
-                    "tick {:6.2} ms  ys {:6.2} ms",
-                    self.tick_time * 1000.0,
-                    self.ys_time * 1000.0
-                ),
+                format!("tick {:6.2} ms  ys {:6.2} ms", self.tick_time * 1000.0, self.ys_time * 1000.0),
                 match self.gpu_time {
                     Some(Some(t)) => format!("gpu  {:6.2} ms", t * 1000.0),
                     Some(None) => "gpu  not timed (no timestamps)".into(),
                     None => "gpu  ...".into(),
                 },
-                format!(
-                    "updates/s {:3}   tick #{tick}",
-                    if self.paused { 0 } else { self.ups }
-                ),
-                format!(
-                    "draw {} cmds   history {}",
-                    count_commands(view),
-                    self.history.len()
-                ),
+                format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
+                format!("draw {} cmds   history {}", count_commands(view), self.history.len()),
             ];
             stats.extend(self.net.clone());
-            let widest = stats
-                .iter()
-                .map(|l| l.chars().count())
-                .max()
-                .unwrap_or(0)
-                .max(34);
+            let widest = stats.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(34);
             let w = widest as f32 * 8.0 * px;
             out.push(json!({"rect": [0, 0, w + 8.0 * px, stats.len() as f32 * line_h + 8.0 * px], "color": "#000000c0"}));
             for (i, l) in stats.iter().enumerate() {
-                text(
-                    &mut out,
-                    l,
-                    4.0 * px,
-                    4.0 * px + i as f32 * line_h,
-                    "#9effa0",
-                );
+                text(&mut out, l, 4.0 * px, 4.0 * px + i as f32 * line_h, "#9effa0");
             }
 
             // State view on the right half.
@@ -242,13 +206,7 @@ impl Devtools {
                 self.lines_at = Some(Instant::now());
             }
             // As wide as the longest line, up to 60 columns or half the canvas.
-            let widest = self
-                .lines
-                .iter()
-                .map(|l| l.chars().count())
-                .max()
-                .unwrap_or(0)
-                .max(28);
+            let widest = self.lines.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(28);
             let x0 = (lw * 0.5).max(lw - (widest.min(60) + 1) as f32 * 8.0 * px);
             let cols = (((lw - x0) / (8.0 * px)) as usize).saturating_sub(1).max(4);
             let rows = (((lh - bar_h) / line_h) as usize).saturating_sub(2).max(1);
@@ -256,30 +214,13 @@ impl Devtools {
             let shown = self.lines.len().min(rows) + 1;
             out.push(json!({"rect": [x0, 0, lw - x0, shown as f32 * line_h + 8.0 * px], "color": "#000000b0"}));
             let more = if self.lines.len() > rows {
-                format!(
-                    " {}-{}/{} PgUp/PgDn",
-                    self.scroll + 1,
-                    (self.scroll + rows).min(self.lines.len()),
-                    self.lines.len()
-                )
+                format!(" {}-{}/{} PgUp/PgDn", self.scroll + 1, (self.scroll + rows).min(self.lines.len()), self.lines.len())
             } else {
                 String::new()
             };
-            text(
-                &mut out,
-                &clip(&format!("state{more}"), cols),
-                x0 + 4.0 * px,
-                4.0 * px,
-                "#ffd479",
-            );
+            text(&mut out, &clip(&format!("state{more}"), cols), x0 + 4.0 * px, 4.0 * px, "#ffd479");
             for (i, l) in self.lines.iter().skip(self.scroll).take(rows).enumerate() {
-                text(
-                    &mut out,
-                    &clip(l, cols),
-                    x0 + 4.0 * px,
-                    4.0 * px + (i + 1) as f32 * line_h,
-                    "#e8e8f0",
-                );
+                text(&mut out, &clip(l, cols), x0 + 4.0 * px, 4.0 * px + (i + 1) as f32 * line_h, "#e8e8f0");
             }
         }
         if self.paused {
@@ -288,31 +229,12 @@ impl Devtools {
             let n = self.history.len();
             let back = n.saturating_sub(1).saturating_sub(self.cursor);
             let cols = ((lw / (8.0 * px)) as usize).saturating_sub(1);
-            let head = format!(
-                "PAUSED  tick #{tick}  ({} of {n}, {back} back)",
-                self.cursor + 1
-            );
-            text(
-                &mut out,
-                &clip(&head, cols),
-                4.0 * px,
-                y + 4.0 * px,
-                "#ffd479",
-            );
+            let head = format!("PAUSED  tick #{tick}  ({} of {n}, {back} back)", self.cursor + 1);
+            text(&mut out, &clip(&head, cols), 4.0 * px, y + 4.0 * px, "#ffd479");
             let help = "<-/-> step  shift x10  Home/End  F2 resume  F1 overlay";
-            text(
-                &mut out,
-                &clip(help, cols),
-                4.0 * px,
-                y + 4.0 * px + line_h,
-                "#c0c0d0",
-            );
+            text(&mut out, &clip(help, cols), 4.0 * px, y + 4.0 * px + line_h, "#c0c0d0");
             // Timeline: the history as a bar, the cursor as a tick mark.
-            let (tx, tw, ty) = (
-                4.0 * px,
-                lw - 8.0 * px,
-                y + 4.0 * px + 2.0 * line_h + 2.0 * px,
-            );
+            let (tx, tw, ty) = (4.0 * px, lw - 8.0 * px, y + 4.0 * px + 2.0 * line_h + 2.0 * px);
             out.push(json!({"rect": [tx, ty, tw, 3.0 * px], "color": "#40465a"}));
             if n > 1 {
                 let f = self.cursor as f32 / (n - 1) as f32;
@@ -364,13 +286,7 @@ fn inline(v: &Value) -> String {
     match v {
         Value::String(s) => serde_json::to_string(s).unwrap_or_default(),
         Value::Array(a) => format!("[{}]", a.iter().map(inline).collect::<Vec<_>>().join(" ")),
-        Value::Object(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, v)| format!("{k}: {}", inline(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+        Value::Object(m) => format!("{{{}}}", m.iter().map(|(k, v)| format!("{k}: {}", inline(v))).collect::<Vec<_>>().join(", ")),
         Value::Number(n) => match n.as_f64() {
             Some(f) if n.is_f64() => {
                 let s = format!("{f:.3}");
@@ -385,9 +301,7 @@ fn inline(v: &Value) -> String {
 /// Inline form when it is short, None when the value needs its own lines.
 fn short(v: &Value) -> Option<String> {
     match v {
-        Value::Object(m) if !m.is_empty() => {
-            Some(inline(v)).filter(|s| s.len() <= INLINE_MAX && m.len() <= 4)
-        }
+        Value::Object(m) if !m.is_empty() => Some(inline(v)).filter(|s| s.len() <= INLINE_MAX && m.len() <= 4),
         Value::Array(a) if !a.is_empty() => Some(inline(v)).filter(|s| s.len() <= INLINE_MAX),
         _ => Some(inline(v)),
     }
@@ -454,12 +368,7 @@ impl App {
     fn dev_snapshot_kept(&mut self, kept: Option<u64>, input: Option<Value>) {
         let rec_len = self.record.as_mut().and_then(|f| f.stream_position().ok());
         let Some(kept) = kept else { return };
-        self.dev.push(Snapshot {
-            kept,
-            tick: self.game.tick,
-            input,
-            rec_len,
-        });
+        self.dev.push(Snapshot { kept, tick: self.game.tick, input, rec_len });
         if let Some(oldest) = self.game.oldest_kept() {
             while self.dev.history.front().is_some_and(|s| s.kept < oldest) {
                 self.dev.history.pop_front();
@@ -565,12 +474,7 @@ mod tests {
     use super::*;
 
     fn snap(tick: u64) -> Snapshot {
-        Snapshot {
-            kept: tick,
-            tick,
-            input: Some(json!({"tick": tick})),
-            rec_len: Some(tick * 10),
-        }
+        Snapshot { kept: tick, tick, input: Some(json!({"tick": tick})), rec_len: Some(tick * 10) }
     }
 
     #[test]
@@ -597,10 +501,7 @@ mod tests {
         assert_eq!(d.scrub(4).unwrap().tick, 4);
         let r = d.resume();
         assert!(!d.paused);
-        assert_eq!(
-            r.dropped.iter().map(|s| s.tick).collect::<Vec<_>>(),
-            vec![5, 6, 7, 8, 9]
-        );
+        assert_eq!(r.dropped.iter().map(|s| s.tick).collect::<Vec<_>>(), vec![5, 6, 7, 8, 9]);
         assert_eq!(r.rec_len, Some(40));
         assert_eq!(d.history.back().unwrap().tick, 4);
         // Resuming at the newest state drops nothing.
@@ -626,22 +527,13 @@ mod tests {
             ]
         );
         assert_eq!(pretty(&json!(3), 10), vec!["3"]);
-        let long = json!(
-            (0..100)
-                .collect::<Vec<_>>()
-                .iter()
-                .map(|i| json!({"i": i, "s": "x".repeat(50)}))
-                .collect::<Vec<_>>()
-        );
+        let long = json!((0..100).collect::<Vec<_>>().iter().map(|i| json!({"i": i, "s": "x".repeat(50)})).collect::<Vec<_>>());
         assert_eq!(pretty(&long, 20).len(), 21);
     }
 
     #[test]
     fn counts_grouped_commands() {
-        let v = vec![
-            json!({"rect": [0, 0, 1, 1]}),
-            json!({"group": [{"text": "a"}, {"group": [{"rect": [0, 0, 1, 1]}]}]}),
-        ];
+        let v = vec![json!({"rect": [0, 0, 1, 1]}), json!({"group": [{"text": "a"}, {"group": [{"rect": [0, 0, 1, 1]}]}]})];
         assert_eq!(count_commands(&v), 5);
     }
 }

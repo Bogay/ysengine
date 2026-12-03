@@ -86,26 +86,11 @@ pub fn line(filled: &str, locale: &str) -> Line {
             let name = markup(&cs[..colon], locale).plain.trim().to_string();
             let rest = markup(&cs[body..], locale);
             if name.is_empty() {
-                return Line {
-                    full: full.plain.clone(),
-                    text: full.plain,
-                    speaker: String::new(),
-                    rich: full.rich,
-                };
+                return Line { full: full.plain.clone(), text: full.plain, speaker: String::new(), rich: full.rich };
             }
-            Line {
-                full: full.plain,
-                text: rest.plain,
-                speaker: name,
-                rich: rest.rich,
-            }
+            Line { full: full.plain, text: rest.plain, speaker: name, rich: rest.rich }
         }
-        None => Line {
-            full: full.plain.clone(),
-            text: full.plain,
-            speaker: String::new(),
-            rich: full.rich,
-        },
+        None => Line { full: full.plain.clone(), text: full.plain, speaker: String::new(), rich: full.rich },
     }
 }
 
@@ -155,11 +140,7 @@ fn parse_tag(inner: &[char]) -> Option<Tag> {
             name.clone()
         } else {
             let ks = i;
-            while i < inner.len()
-                && !inner[i].is_whitespace()
-                && inner[i] != '='
-                && !(inner[i] == '/' && i + 1 == inner.len())
-            {
+            while i < inner.len() && !inner[i].is_whitespace() && inner[i] != '=' && !(inner[i] == '/' && i + 1 == inner.len()) {
                 i += 1;
             }
             inner[ks..i].iter().collect()
@@ -179,10 +160,7 @@ fn parse_tag(inner: &[char]) -> Option<Tag> {
                 }
                 i += 1;
             } else {
-                while i < inner.len()
-                    && !inner[i].is_whitespace()
-                    && !(inner[i] == '/' && i + 1 == inner.len())
-                {
+                while i < inner.len() && !inner[i].is_whitespace() && !(inner[i] == '/' && i + 1 == inner.len()) {
                     val.push(inner[i]);
                     i += 1;
                 }
@@ -194,12 +172,7 @@ fn parse_tag(inner: &[char]) -> Option<Tag> {
         }
         attrs.push((key, val));
     }
-    Some(Tag {
-        name,
-        attrs,
-        closing,
-        self_closing,
-    })
+    Some(Tag { name, attrs, closing, self_closing })
 }
 
 fn rich_escape(s: &str, out: &mut String) {
@@ -247,10 +220,7 @@ fn markup(cs: &[char], locale: &str) -> Marked {
                     i = after;
                     continue;
                 }
-                Some(t)
-                    if t.self_closing
-                        && matches!(t.name.as_str(), "select" | "plural" | "ordinal") =>
-                {
+                Some(t) if t.self_closing && matches!(t.name.as_str(), "select" | "plural" | "ordinal") => {
                     let r = replace(&t, locale);
                     plain.push_str(&r);
                     rich_escape(&r, &mut rich);
@@ -261,10 +231,7 @@ fn markup(cs: &[char], locale: &str) -> Marked {
                     rich.push_str(&raw);
                     i = after;
                     // A self-closing tag between spaces takes one with it.
-                    if t.self_closing
-                        && (i - len - 2 == 0 || plain.ends_with(' '))
-                        && cs.get(i) == Some(&' ')
-                    {
+                    if t.self_closing && (i - len - 2 == 0 || plain.ends_with(' ')) && cs.get(i) == Some(&' ') {
                         i += 1;
                     }
                     continue;
@@ -287,22 +254,12 @@ fn markup(cs: &[char], locale: &str) -> Marked {
 /// `[select value=v a=".." other=".."/]` and the plural forms: the text
 /// picked, with `%` as the value.
 fn replace(t: &Tag, locale: &str) -> String {
-    let get = |k: &str| {
-        t.attrs
-            .iter()
-            .find(|(n, _)| n == k)
-            .map(|(_, v)| v.as_str())
-    };
+    let get = |k: &str| t.attrs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     let value = get("value").unwrap_or("");
     let key = match t.name.as_str() {
         "select" => value.to_string(),
         kind => match value.trim().parse::<f64>() {
-            Ok(n) => (if kind == "plural" {
-                cardinal(locale, n)
-            } else {
-                ordinal(locale, n)
-            })
-            .to_string(),
+            Ok(n) => (if kind == "plural" { cardinal(locale, n) } else { ordinal(locale, n) }).to_string(),
             Err(_) => "other".to_string(),
         },
     };
@@ -311,11 +268,7 @@ fn replace(t: &Tag, locale: &str) -> String {
 }
 
 fn lang(locale: &str) -> String {
-    locale
-        .split(['-', '_'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase()
+    locale.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase()
 }
 
 /// The CLDR cardinal plural category of `n` in this language (the common
@@ -472,15 +425,7 @@ mod tests {
     #[test]
     fn lines() {
         let l = line(&fill("Mae: Hi {0}, [b]friend[/b]!", &["Ana".into()]), "en");
-        assert_eq!(
-            l,
-            Line {
-                full: "Mae: Hi Ana, friend!".into(),
-                text: "Hi Ana, friend!".into(),
-                speaker: "Mae".into(),
-                rich: "Hi Ana, [b]friend[/b]!".into()
-            }
-        );
+        assert_eq!(l, Line { full: "Mae: Hi Ana, friend!".into(), text: "Hi Ana, friend!".into(), speaker: "Mae".into(), rich: "Hi Ana, [b]friend[/b]!".into() });
         let l = line(r"Character\: no name \{0\} \[a\]", "en");
         assert_eq!(l.full, "Character: no name {0} [a]");
         assert_eq!(l.speaker, "");
@@ -493,38 +438,12 @@ mod tests {
         let s = |t: &str| line(t, "en").full;
         assert_eq!(s("[select value=male male=\"he\" other=\"they\"/]"), "he");
         assert_eq!(s("[select value=x male=\"he\" other=\"they\"/]"), "they");
-        assert_eq!(
-            s("[plural value=1 one=\"% apple\" other=\"% apples\"/]"),
-            "1 apple"
-        );
-        assert_eq!(
-            s("[plural value=3 one=\"% apple\" other=\"% apples\"/]"),
-            "3 apples"
-        );
-        assert_eq!(
-            s("I came [ordinal value=3 one=\"%st\" two=\"%nd\" few=\"%rd\" other=\"%th\"/]!"),
-            "I came 3rd!"
-        );
-        assert_eq!(
-            s(r#"[select value=other other="other\: %"/]"#),
-            "other: other"
-        );
-        assert_eq!(
-            line(
-                "[plural value=2 one=\"a\" few=\"b\" many=\"c\" other=\"d\"/]",
-                "ru"
-            )
-            .full,
-            "b"
-        );
-        assert_eq!(
-            line(
-                "[plural value=5 one=\"a\" few=\"b\" many=\"c\" other=\"d\"/]",
-                "ru"
-            )
-            .full,
-            "c"
-        );
+        assert_eq!(s("[plural value=1 one=\"% apple\" other=\"% apples\"/]"), "1 apple");
+        assert_eq!(s("[plural value=3 one=\"% apple\" other=\"% apples\"/]"), "3 apples");
+        assert_eq!(s("I came [ordinal value=3 one=\"%st\" two=\"%nd\" few=\"%rd\" other=\"%th\"/]!"), "I came 3rd!");
+        assert_eq!(s(r#"[select value=other other="other\: %"/]"#), "other: other");
+        assert_eq!(line("[plural value=2 one=\"a\" few=\"b\" many=\"c\" other=\"d\"/]", "ru").full, "b");
+        assert_eq!(line("[plural value=5 one=\"a\" few=\"b\" many=\"c\" other=\"d\"/]", "ru").full, "c");
         assert_eq!(s("A [pause/] B"), "A B");
         assert_eq!(s("[nomarkup][b][/nomarkup]"), "[b]");
     }
@@ -534,10 +453,7 @@ mod tests {
         assert_eq!(num(1.0), "1");
         assert_eq!(num(45.1), "45.1");
         assert_eq!(num(-0.5), "-0.5");
-        assert_eq!(
-            words(r#"say "hello there" 2 \"x"#),
-            ["say", "hello there", "2", "\"x"]
-        );
+        assert_eq!(words(r#"say "hello there" 2 \"x"#), ["say", "hello there", "2", "\"x"]);
         assert_eq!(fill(r"\{0\} {0}", &["a".into()]), r"\{0\} a");
     }
 }

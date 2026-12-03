@@ -22,15 +22,14 @@
 //! The prelude modules (and their guides in `docs/prelude/`) are built into
 //! the binary; games are read from their folders (`main.ys`, `src/*.ys`).
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::game::PRELUDE_DOCS;
 
-const USAGE: &str =
-    "usage: gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
+const USAGE: &str = "usage: gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
   Writes an HTML reference for the prelude and the given games (default: out/doc).
   --private      include internal definitions (-impl- names, defn-)
   --no-prelude   only the given games
@@ -81,8 +80,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     for (path, text) in &files {
         let p = out.join(path);
         if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
+            std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
         std::fs::write(&p, text).with_context(|| format!("writing {}", p.display()))?;
     }
@@ -165,16 +163,12 @@ fn prelude_package() -> Package {
             m
         })
         .collect();
-    Package {
-        name: "prelude".into(),
-        modules,
-    }
+    Package { name: "prelude".into(), modules }
 }
 
 fn game_package(dir: &Path) -> Result<Package> {
     let main = dir.join("main.ys");
-    let text =
-        std::fs::read_to_string(&main).with_context(|| format!("reading {}", main.display()))?;
+    let text = std::fs::read_to_string(&main).with_context(|| format!("reading {}", main.display()))?;
     let name = dir
         .canonicalize()
         .ok()
@@ -185,18 +179,10 @@ fn game_package(dir: &Path) -> Result<Package> {
     // src/*.ys and the plugins' files, in load order; a plugin's module is
     // named after the plugin too, so it can't clash with a src file's.
     let plugins = dir.join("plugins");
-    for f in crate::game::sources(&crate::platform::Native, dir)
-        .into_iter()
-        .filter(|f| *f != main)
-    {
-        let text =
-            std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?;
+    for f in crate::game::sources(&crate::platform::Native, dir).into_iter().filter(|f| *f != main) {
+        let text = std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?;
         let stem = f.file_stem().unwrap().to_string_lossy().into_owned();
-        let key = match f
-            .strip_prefix(&plugins)
-            .ok()
-            .and_then(|r| r.components().next())
-        {
+        let key = match f.strip_prefix(&plugins).ok().and_then(|r| r.components().next()) {
             Some(p) => format!("{}-{stem}", p.as_os_str().to_string_lossy()),
             None if stem == "main" => "src-main".to_string(),
             None => stem,
@@ -271,27 +257,11 @@ fn short_value(v: &str) -> Option<&str> {
 /// Parse a top-level line that defines something. The bool is true for a
 /// multi-arity `defn name:` whose signatures are on the following lines.
 fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
-    let item = |name: &str, kind, sigs: Vec<String>, private| Item {
-        name: name.to_string(),
-        kind,
-        sigs,
-        line: lineno,
-        private,
-    };
-    for (kw, kind) in [
-        ("defn- ", "fn"),
-        ("defn ", "fn"),
-        ("defmacro ", "macro"),
-        ("defshader ", "shader"),
-        ("def ", "value"),
-    ] {
-        let Some(rest) = line.strip_prefix(kw) else {
-            continue;
-        };
+    let item = |name: &str, kind, sigs: Vec<String>, private| Item { name: name.to_string(), kind, sigs, line: lineno, private };
+    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("def ", "value")] {
+        let Some(rest) = line.strip_prefix(kw) else { continue };
         let rest = rest.trim_start();
-        let end = rest
-            .find(|c: char| !is_symbol_char(c) || c == ':')
-            .unwrap_or(rest.len());
+        let end = rest.find(|c: char| !is_symbol_char(c) || c == ':').unwrap_or(rest.len());
         let name = &rest[..end];
         if name.is_empty() {
             return None;
@@ -301,15 +271,7 @@ fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
         let shown_kw = kw.trim_end();
         if let Some(args) = balanced(after) {
             let sep = if args.starts_with('[') { " " } else { "" };
-            return Some((
-                item(
-                    name,
-                    kind,
-                    vec![format!("{shown_kw} {name}{sep}{args}")],
-                    private,
-                ),
-                false,
-            ));
+            return Some((item(name, kind, vec![format!("{shown_kw} {name}{sep}{args}")], private), false));
         }
         if kind == "value" {
             let v = after.trim_start_matches(':');
@@ -321,19 +283,7 @@ fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
         }
         // `defn name:` with the arities on the next lines.
         let multi = after.trim_end().trim_end_matches(':').is_empty();
-        return Some((
-            item(
-                name,
-                kind,
-                if multi {
-                    vec![]
-                } else {
-                    vec![format!("{shown_kw} {name}")]
-                },
-                private,
-            ),
-            multi,
-        ));
+        return Some((item(name, kind, if multi { vec![] } else { vec![format!("{shown_kw} {name}")] }, private), multi));
     }
     // NAME =: value / NAME =:: block
     let (name, rest) = line.split_once(" =:")?;
@@ -344,19 +294,11 @@ fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
         Some(v) => format!("{name} =: {v}"),
         None => name.to_string(),
     };
-    Some((
-        item(name, "value", vec![sig], name.contains("-impl-")),
-        false,
-    ))
+    Some((item(name, "value", vec![sig], name.contains("-impl-")), false))
 }
 
 pub fn parse_module(key: &str, file: &str, src: &str) -> Module {
-    let mut m = Module {
-        key: key.into(),
-        file: file.into(),
-        source: src.into(),
-        ..Default::default()
-    };
+    let mut m = Module { key: key.into(), file: file.into(), source: src.into(), ..Default::default() };
     m.sections.push(Section::default());
     let lines: Vec<&str> = src.lines().collect();
     let mut block: Vec<String> = vec![];
@@ -384,11 +326,8 @@ pub fn parse_module(key: &str, file: &str, src: &str) -> Module {
         if line.starts_with(char::is_whitespace) {
             // A body line. Collect `(args):` arities of a multi-arity defn.
             let t = line.trim_start();
-            if multi
-                && line.len() - t.len() == 2
-                && t.starts_with('(')
-                && let Some(args) = balanced(t)
-            {
+            if multi && line.len() - t.len() == 2 && t.starts_with('(')
+                && let Some(args) = balanced(t) {
                 let g = m.sections.last_mut().unwrap().groups.last_mut().unwrap();
                 let it = g.items.last_mut().unwrap();
                 it.sigs.push(format!("defn {}{args}", it.name));
@@ -420,10 +359,7 @@ pub fn parse_module(key: &str, file: &str, src: &str) -> Module {
         if join {
             sec.groups.last_mut().unwrap().items.push(item);
         } else {
-            sec.groups.push(Group {
-                doc: std::mem::take(&mut block),
-                items: vec![item],
-            });
+            sec.groups.push(Group { doc: std::mem::take(&mut block), items: vec![item] });
         }
         block.clear();
         multi = is_multi;
@@ -432,8 +368,7 @@ pub fn parse_module(key: &str, file: &str, src: &str) -> Module {
     if !block.is_empty() {
         standalone_block(&mut m, block, !seen_def && !seen_block);
     }
-    m.sections
-        .retain(|s| s.title.is_some() || !s.groups.is_empty());
+    m.sections.retain(|s| s.title.is_some() || !s.groups.is_empty());
     if m.summary.is_empty() {
         m.summary = first_sentence(&m.doc);
     }
@@ -449,16 +384,13 @@ fn standalone_block(m: &mut Module, mut block: Vec<String>, first: bool) {
     while block.last().is_some_and(|l| l.is_empty()) {
         block.pop();
     }
-    let Some(head) = block.first().cloned() else {
-        return;
-    };
+    let Some(head) = block.first().cloned() else { return };
     if first {
         if let Some((title, rest)) = section_header(&head) {
             // The guide is linked from the page, so drop "(see docs/prelude/x.md)".
             let mut sum = rest.unwrap_or(title);
             if let Some(i) = sum.find(" (see docs/").or_else(|| sum.find(" (docs/"))
-                && sum.ends_with(')')
-            {
+                && sum.ends_with(')') {
                 sum.truncate(i);
             }
             m.summary = sum;
@@ -473,11 +405,7 @@ fn standalone_block(m: &mut Module, mut block: Vec<String>, first: bool) {
     if let Some((title, rest)) = section_header(&head) {
         let mut doc: Vec<String> = rest.into_iter().collect();
         doc.extend(block.into_iter().skip(1));
-        m.sections.push(Section {
-            title: Some(title),
-            doc,
-            groups: vec![],
-        });
+        m.sections.push(Section { title: Some(title), doc, groups: vec![] });
     }
 }
 
@@ -495,11 +423,7 @@ fn first_sentence(doc: &[String]) -> String {
     }
     let bytes = s.as_bytes();
     for (i, c) in s.char_indices() {
-        if c == '.'
-            && (i + 1 == s.len() || bytes[i + 1] == b' ')
-            && !s[..i].ends_with("e.g")
-            && !s[..i].ends_with("i.e")
-        {
+        if c == '.' && (i + 1 == s.len() || bytes[i + 1] == b' ') && !s[..i].ends_with("e.g") && !s[..i].ends_with("i.e") {
             return s[..=i].to_string();
         }
     }
@@ -516,10 +440,7 @@ pub struct Site {
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 /// An HTML id for a name: `hit?` -> `hit_3F`.
@@ -563,11 +484,7 @@ impl Site {
             }
             names.push(h);
         }
-        Site {
-            pkgs,
-            private,
-            names,
-        }
+        Site { pkgs, private, names }
     }
 
     fn shown(&self, it: &Item) -> bool {
@@ -585,12 +502,7 @@ impl Site {
                         for it in g.items.iter().filter(|it| self.shown(it)) {
                             n += 1;
                             if g.doc.is_empty() {
-                                undoc.push((
-                                    p.name.clone(),
-                                    m.file.clone(),
-                                    it.line,
-                                    it.name.clone(),
-                                ));
+                                undoc.push((p.name.clone(), m.file.clone(), it.line, it.name.clone()));
                             }
                         }
                     }
@@ -601,10 +513,7 @@ impl Site {
     }
 
     fn url(&self, pi: usize, mi: usize) -> String {
-        format!(
-            "{}/{}.html",
-            self.pkgs[pi].name, self.pkgs[pi].modules[mi].key
-        )
+        format!("{}/{}.html", self.pkgs[pi].name, self.pkgs[pi].modules[mi].key)
     }
 
     /// Link target (relative to the site root) for a name used in package pi.
@@ -631,11 +540,7 @@ impl Site {
             while j < chars.len() && is_symbol_char(chars[j].1) {
                 j += 1;
             }
-            let end = if j < chars.len() {
-                chars[j].0
-            } else {
-                text.len()
-            };
+            let end = if j < chars.len() { chars[j].0 } else { text.len() };
             let mut word = &text[start..end];
             // Trailing punctuation is not part of the name.
             let trimmed = word.trim_end_matches(['.', ',', ';', '\'']);
@@ -644,10 +549,7 @@ impl Site {
             let called = text[end..].starts_with('(') && tail.is_empty();
             let looks = (code && word == text.trim()) || called || word.contains(['-', '?', '!']);
             let prev_dot = start > 0 && text[..start].ends_with('.');
-            match self
-                .resolve(pi, word)
-                .filter(|_| looks && !prev_dot && !word.is_empty())
-            {
+            match self.resolve(pi, word).filter(|_| looks && !prev_dot && !word.is_empty()) {
                 Some(url) => {
                     let _ = write!(out, "<a class=\"n\" href=\"{root}{url}\">{}</a>", esc(word));
                 }
@@ -664,15 +566,9 @@ impl Site {
         let mut out = String::new();
         let mut rest = text;
         while let Some(a) = rest.find('`') {
-            let Some(b) = rest[a + 1..].find('`') else {
-                break;
-            };
+            let Some(b) = rest[a + 1..].find('`') else { break };
             out.push_str(&self.linkify(pi, root, &rest[..a], false));
-            let _ = write!(
-                out,
-                "<code>{}</code>",
-                self.linkify(pi, root, &rest[a + 1..a + 1 + b], true)
-            );
+            let _ = write!(out, "<code>{}</code>", self.linkify(pi, root, &rest[a + 1..a + 1 + b], true));
             rest = &rest[a + 2 + b..];
         }
         out.push_str(&self.linkify(pi, root, rest, false));
@@ -693,20 +589,9 @@ impl Site {
         };
         let flush_code = |out: &mut String, code: &mut Vec<&str>| {
             if !code.is_empty() {
-                let indent = code
-                    .iter()
-                    .map(|l| l.len() - l.trim_start().len())
-                    .min()
-                    .unwrap_or(0);
-                let body: Vec<String> = code
-                    .iter()
-                    .map(|l| self.linkify(pi, root, &l[indent..], true))
-                    .collect();
-                let _ = write!(
-                    out,
-                    "<pre class=\"ex\"><code>{}</code></pre>",
-                    body.join("\n")
-                );
+                let indent = code.iter().map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
+                let body: Vec<String> = code.iter().map(|l| self.linkify(pi, root, &l[indent..], true)).collect();
+                let _ = write!(out, "<pre class=\"ex\"><code>{}</code></pre>", body.join("\n"));
                 code.clear();
             }
         };
@@ -747,23 +632,10 @@ impl Site {
 
     fn package_sidebar(&self, pi: usize, root: &str, current: Option<usize>) -> String {
         let p = &self.pkgs[pi];
-        let mut s = format!(
-            "<h3><a href=\"{root}{}/index.html\">{}</a></h3><ul>",
-            p.name,
-            esc(&p.name)
-        );
+        let mut s = format!("<h3><a href=\"{root}{}/index.html\">{}</a></h3><ul>", p.name, esc(&p.name));
         for (mi, m) in p.modules.iter().enumerate() {
-            let cls = if current == Some(mi) {
-                " class=\"cur\""
-            } else {
-                ""
-            };
-            let _ = write!(
-                s,
-                "<li{cls}><a href=\"{root}{}\">{}</a></li>",
-                self.url(pi, mi),
-                esc(&m.key)
-            );
+            let cls = if current == Some(mi) { " class=\"cur\"" } else { "" };
+            let _ = write!(s, "<li{cls}><a href=\"{root}{}\">{}</a></li>", self.url(pi, mi), esc(&m.key));
         }
         s.push_str("</ul>");
         s
@@ -786,11 +658,7 @@ impl Site {
         }
         b.push_str("</div>");
         if !m.summary.is_empty() && m.summary != first_sentence(&m.doc) {
-            let _ = write!(
-                b,
-                "<p class=\"summary\">{}</p>",
-                self.inline(pi, root, &m.summary)
-            );
+            let _ = write!(b, "<p class=\"summary\">{}</p>", self.inline(pi, root, &m.summary));
         }
         b.push_str(&self.doc_html(pi, root, &m.doc));
 
@@ -803,10 +671,7 @@ impl Site {
                 .iter()
                 .flat_map(|g| {
                     let sum = first_sentence(&g.doc);
-                    g.items
-                        .iter()
-                        .filter(|it| self.shown(it))
-                        .map(move |it| (it, sum.clone()))
+                    g.items.iter().filter(|it| self.shown(it)).map(move |it| (it, sum.clone()))
                 })
                 .map(|(it, sum)| {
                     format!(
@@ -822,28 +687,17 @@ impl Site {
                 continue;
             }
             if let Some(t) = &s.title {
-                let _ = write!(
-                    table,
-                    "<tr class=\"sec\"><th colspan=\"2\">{}</th></tr>",
-                    esc(t)
-                );
+                let _ = write!(table, "<tr class=\"sec\"><th colspan=\"2\">{}</th></tr>", esc(t));
             }
             table.push_str(&rows.concat());
         }
         if !table.is_empty() {
-            let _ = write!(
-                b,
-                "<h2 id=\"contents\">Contents</h2><table class=\"items\">{table}</table>"
-            );
+            let _ = write!(b, "<h2 id=\"contents\">Contents</h2><table class=\"items\">{table}</table>");
         }
 
         // Details.
         for (si, s) in m.sections.iter().enumerate() {
-            let groups: Vec<&Group> = s
-                .groups
-                .iter()
-                .filter(|g| g.items.iter().any(|it| self.shown(it)))
-                .collect();
+            let groups: Vec<&Group> = s.groups.iter().filter(|g| g.items.iter().any(|it| self.shown(it))).collect();
             if groups.is_empty() {
                 continue;
             }
@@ -858,32 +712,19 @@ impl Site {
             for g in groups {
                 b.push_str("<div class=\"item\">");
                 for it in g.items.iter().filter(|it| self.shown(it)) {
-                    let _ = write!(
-                        side,
-                        "<li><a href=\"#{}\">{}</a></li>",
-                        anchor(&it.name),
-                        esc(&it.name)
-                    );
+                    let _ = write!(side, "<li><a href=\"#{}\">{}</a></li>", anchor(&it.name), esc(&it.name));
                     let mut sigs = it.sigs.clone();
                     if sigs.is_empty() {
                         sigs.push(format!("defn {}", it.name));
                     }
                     for (k, sig) in sigs.iter().enumerate() {
-                        let id = if k == 0 {
-                            format!(" id=\"{}\"", anchor(&it.name))
-                        } else {
-                            String::new()
-                        };
+                        let id = if k == 0 { format!(" id=\"{}\"", anchor(&it.name)) } else { String::new() };
                         let src_link = if k == 0 {
                             format!("<a class=\"src\" href=\"{src}#L{}\">source</a>", it.line)
                         } else {
                             String::new()
                         };
-                        let priv_tag = if it.private {
-                            "<span class=\"tag\">internal</span>"
-                        } else {
-                            ""
-                        };
+                        let priv_tag = if it.private { "<span class=\"tag\">internal</span>" } else { "" };
                         let _ = write!(
                             b,
                             "<div class=\"sig\"{id}>{src_link}<code>{}</code>{priv_tag}</div>",
@@ -894,21 +735,13 @@ impl Site {
                 if g.doc.is_empty() {
                     b.push_str("<div class=\"doc none\">No doc comment.</div>");
                 } else {
-                    let _ = write!(
-                        b,
-                        "<div class=\"doc\">{}</div>",
-                        self.doc_html(pi, root, &g.doc)
-                    );
+                    let _ = write!(b, "<div class=\"doc\">{}</div>", self.doc_html(pi, root, &g.doc));
                 }
                 b.push_str("</div>");
             }
             side.push_str("</ul>");
         }
-        let sidebar = format!(
-            "{}<h3>In {}</h3>{side}",
-            self.package_sidebar(pi, root, Some(mi)),
-            esc(&m.key)
-        );
+        let sidebar = format!("{}<h3>In {}</h3>{side}", self.package_sidebar(pi, root, Some(mi)), esc(&m.key));
         self.page(root, &format!("{} - {}", m.key, p.name), &sidebar, &b)
     }
 
@@ -924,12 +757,7 @@ impl Site {
         }
         match rest.strip_prefix(name) {
             Some(tail) => {
-                let _ = write!(
-                    s,
-                    "<span class=\"{kind}\">{}</span>{}",
-                    esc(name),
-                    esc(tail)
-                );
+                let _ = write!(s, "<span class=\"{kind}\">{}</span>{}", esc(name), esc(tail));
             }
             None => s.push_str(&esc(rest)),
         }
@@ -948,16 +776,8 @@ impl Site {
         );
         for (i, l) in m.source.lines().enumerate() {
             let n = i + 1;
-            let cls = if l.trim_start().starts_with('#') {
-                " class=\"c\""
-            } else {
-                ""
-            };
-            let _ = write!(
-                b,
-                "<span id=\"L{n}\"{cls}><a class=\"ln\" href=\"#L{n}\">{n}</a>{}</span>",
-                esc(l)
-            );
+            let cls = if l.trim_start().starts_with('#') { " class=\"c\"" } else { "" };
+            let _ = write!(b, "<span id=\"L{n}\"{cls}><a class=\"ln\" href=\"#L{n}\">{n}</a>{}</span>", esc(l));
         }
         b.push_str("</pre>");
         self.page(root, &m.file, &self.package_sidebar(pi, root, Some(mi)), &b)
@@ -972,12 +792,7 @@ impl Site {
             p = esc(&self.pkgs[pi].name),
             k = m.key
         );
-        self.page(
-            root,
-            &format!("{} guide", m.key),
-            &self.package_sidebar(pi, root, Some(mi)),
-            &body,
-        )
+        self.page(root, &format!("{} guide", m.key), &self.package_sidebar(pi, root, Some(mi)), &body)
     }
 
     /// Enough Markdown for docs/prelude/*.md: headings, fenced code, lists,
@@ -1000,14 +815,8 @@ impl Site {
                     i += 1;
                 }
                 i += 1;
-                let _ = write!(
-                    out,
-                    "<pre class=\"ex\"><code>{}</code></pre>",
-                    code.join("\n")
-                );
-            } else if let Some(h) =
-                (1..=6).find(|&n| t.starts_with(&"#".repeat(n)) && t[n..].starts_with(' '))
-            {
+                let _ = write!(out, "<pre class=\"ex\"><code>{}</code></pre>", code.join("\n"));
+            } else if let Some(h) = (1..=6).find(|&n| t.starts_with(&"#".repeat(n)) && t[n..].starts_with(' ')) {
                 let text = t[h..].trim();
                 let id = heading_slug(text);
                 let _ = write!(out, "<h{h} id=\"{id}\">{}</h{h}>", span(text));
@@ -1035,15 +844,10 @@ impl Site {
                 let tag = if ordered { "ol" } else { "ul" };
                 let _ = write!(out, "<{tag}>");
                 while i < lines.len() {
-                    let Some(n) = list_marker(lines[i].trim()) else {
-                        break;
-                    };
+                    let Some(n) = list_marker(lines[i].trim()) else { break };
                     let mut item = lines[i].trim()[n..].to_string();
                     i += 1;
-                    while i < lines.len()
-                        && lines[i].starts_with("  ")
-                        && list_marker(lines[i].trim()).is_none()
-                    {
+                    while i < lines.len() && lines[i].starts_with("  ") && list_marker(lines[i].trim()).is_none() {
                         item.push(' ');
                         item.push_str(lines[i].trim());
                         i += 1;
@@ -1055,27 +859,14 @@ impl Site {
                 let mut para = vec![];
                 while i < lines.len() {
                     let t = lines[i].trim();
-                    if t.is_empty()
-                        || t.starts_with("```")
-                        || t.starts_with('#')
-                        || t.starts_with('|')
-                        || list_marker(t).is_some()
-                    {
+                    if t.is_empty() || t.starts_with("```") || t.starts_with('#') || t.starts_with('|') || list_marker(t).is_some() {
                         break;
                     }
                     para.push(t);
                     i += 1;
                 }
-                let tag = if para[0].starts_with("> ") {
-                    "blockquote"
-                } else {
-                    "p"
-                };
-                let text = para
-                    .iter()
-                    .map(|p| p.trim_start_matches("> "))
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                let tag = if para[0].starts_with("> ") { "blockquote" } else { "p" };
+                let text = para.iter().map(|p| p.trim_start_matches("> ")).collect::<Vec<_>>().join(" ");
                 let _ = write!(out, "<{tag}>{}</{tag}>", span(&text));
             }
         }
@@ -1094,28 +885,19 @@ impl Site {
             if c == b'`' {
                 if let Some(b) = rest[a + 1..].find('`') {
                     out.push_str(&self.inline(pi, root, &rest[..a]));
-                    let _ = write!(
-                        out,
-                        "<code>{}</code>",
-                        self.linkify(pi, root, &rest[a + 1..a + 1 + b], true)
-                    );
+                    let _ = write!(out, "<code>{}</code>", self.linkify(pi, root, &rest[a + 1..a + 1 + b], true));
                     rest = &rest[a + 2 + b..];
                     continue;
                 }
             } else if c == b'*' && rest[a..].starts_with("**") {
                 if let Some(b) = rest[a + 2..].find("**") {
                     out.push_str(&self.inline(pi, root, &rest[..a]));
-                    let _ = write!(
-                        out,
-                        "<strong>{}</strong>",
-                        self.md_inline(pi, root, &rest[a + 2..a + 2 + b])
-                    );
+                    let _ = write!(out, "<strong>{}</strong>", self.md_inline(pi, root, &rest[a + 2..a + 2 + b]));
                     rest = &rest[a + 4 + b..];
                     continue;
                 }
             } else if c == b'['
-                && let Some(close) = rest[a..].find("](")
-            {
+                && let Some(close) = rest[a..].find("](") {
                 let label = &rest[a + 1..a + close];
                 if let Some(end) = rest[a + close..].find(')') {
                     let target = &rest[a + close + 2..a + close + end];
@@ -1144,18 +926,11 @@ impl Site {
 
     /// `ui.md#ids` -> "prelude/ui-guide.html#ids", for guides of prelude modules.
     fn guide_link(&self, target: &str) -> Option<String> {
-        let (file, frag) = target
-            .split_once('#')
-            .map_or((target, None), |(f, h)| (f, Some(h)));
+        let (file, frag) = target.split_once('#').map_or((target, None), |(f, h)| (f, Some(h)));
         let key = file.strip_suffix(".md").filter(|k| !k.contains('/'))?;
         let pkg = self.pkgs.iter().find(|p| p.name == "prelude")?;
-        pkg.modules
-            .iter()
-            .find(|m| m.key == key && m.guide.is_some())?;
-        Some(format!(
-            "prelude/{key}-guide.html{}",
-            frag.map(|f| format!("#{}", anchor(f))).unwrap_or_default()
-        ))
+        pkg.modules.iter().find(|m| m.key == key && m.guide.is_some())?;
+        Some(format!("prelude/{key}-guide.html{}", frag.map(|f| format!("#{}", anchor(f))).unwrap_or_default()))
     }
 
     fn render_package(&self, pi: usize) -> String {
@@ -1187,18 +962,8 @@ impl Site {
         let mut b = String::from("<h1>GAY Engine docs</h1>");
         let mut side = String::from("<h3>Packages</h3><ul>");
         for (pi, p) in self.pkgs.iter().enumerate() {
-            let _ = write!(
-                side,
-                "<li><a href=\"{}/index.html\">{}</a></li>",
-                p.name,
-                esc(&p.name)
-            );
-            let _ = write!(
-                b,
-                "<h2><a href=\"{}/index.html\">{}</a></h2><table class=\"items\">",
-                p.name,
-                esc(&p.name)
-            );
+            let _ = write!(side, "<li><a href=\"{}/index.html\">{}</a></li>", p.name, esc(&p.name));
+            let _ = write!(b, "<h2><a href=\"{}/index.html\">{}</a></h2><table class=\"items\">", p.name, esc(&p.name));
             for (mi, m) in p.modules.iter().enumerate() {
                 let _ = write!(
                     b,
@@ -1239,10 +1004,7 @@ impl Site {
                 }
             }
         }
-        let b = format!(
-            "<h1>All items</h1><ul class=\"all\">{}</ul>",
-            all.into_values().collect::<String>()
-        );
+        let b = format!("<h1>All items</h1><ul class=\"all\">{}</ul>", all.into_values().collect::<String>());
         self.page(root, "All items", "", &b)
     }
 
@@ -1250,31 +1012,19 @@ impl Site {
         let mut rows = vec![];
         for (pi, p) in self.pkgs.iter().enumerate() {
             for (mi, m) in p.modules.iter().enumerate() {
-                rows.push(serde_json::json!([
-                    m.key,
-                    "mod",
-                    p.name,
-                    "",
-                    self.url(pi, mi),
-                    m.summary
-                ]));
+                rows.push(serde_json::json!([m.key, "mod", p.name, "", self.url(pi, mi), m.summary]));
                 for s in &m.sections {
                     for g in &s.groups {
                         let sum = first_sentence(&g.doc);
                         for it in g.items.iter().filter(|it| self.shown(it)) {
                             let url = format!("{}#{}", self.url(pi, mi), anchor(&it.name));
-                            rows.push(serde_json::json!([
-                                it.name, it.kind, p.name, m.key, url, sum
-                            ]));
+                            rows.push(serde_json::json!([it.name, it.kind, p.name, m.key, url, sum]));
                         }
                     }
                 }
             }
         }
-        format!(
-            "window.SEARCH_INDEX = {};\n",
-            serde_json::Value::Array(rows)
-        )
+        format!("window.SEARCH_INDEX = {};\n", serde_json::Value::Array(rows))
     }
 
     /// Every file of the site: (path relative to the output folder, contents).
@@ -1290,15 +1040,9 @@ impl Site {
             files.push((format!("{}/index.html", p.name), self.render_package(pi)));
             for (mi, m) in p.modules.iter().enumerate() {
                 files.push((self.url(pi, mi), self.render_module(pi, mi)));
-                files.push((
-                    format!("{}/src/{}.html", p.name, m.key),
-                    self.render_source(pi, mi),
-                ));
+                files.push((format!("{}/src/{}.html", p.name, m.key), self.render_source(pi, mi)));
                 if let Some(g) = &m.guide {
-                    files.push((
-                        format!("{}/{}-guide.html", p.name, m.key),
-                        self.render_guide(pi, mi, g),
-                    ));
+                    files.push((format!("{}/{}-guide.html", p.name, m.key), self.render_guide(pi, mi, g)));
                 }
             }
         }
@@ -1528,42 +1272,25 @@ def demo-d: vector(1 2)
         assert!(x.private && x.name == "demo-impl-x" && s1.groups[1].doc.is_empty());
         assert_eq!(s1.groups[2].items[0].sigs, ["LIMIT =: 10"]);
         assert_eq!(s1.groups[3].items[0].sigs, ["def demo-d: vector(1 2)"]);
-        assert!(
-            s1.groups[3].doc.is_empty(),
-            "a note with a blank line after it is not a doc"
-        );
+        assert!(s1.groups[3].doc.is_empty(), "a note with a blank line after it is not a doc");
     }
 
     #[test]
     fn links_names_and_hides_internals() {
-        let pkg = Package {
-            name: "prelude".into(),
-            modules: vec![parse_module("demo", "demo.ys", SRC)],
-        };
+        let pkg = Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)] };
         let site = Site::new(vec![pkg], false);
         let html = site.render_module(0, 0);
         assert!(html.contains("id=\"demo-a\""));
         assert!(!html.contains("demo-impl-x"), "internal names are hidden");
-        assert!(html.contains(
-            "<code><a class=\"n\" href=\"../prelude/demo.html#demo-a\">demo-a</a></code>"
-        ));
+        assert!(html.contains("<code><a class=\"n\" href=\"../prelude/demo.html#demo-a\">demo-a</a></code>"));
         assert!(html.contains("<a class=\"n\" href=\"../prelude/demo.html#demo-c\">demo-c</a>(1)"));
         // A word that merely matches a short name is not linked in prose.
         assert_eq!(site.linkify(0, "", "LIMIT is ten", false), "LIMIT is ten");
         assert_eq!(anchor("hit?"), "hit_3F");
         let (n, undoc) = site.counts();
         assert_eq!(n, 5);
-        assert_eq!(
-            undoc.iter().map(|u| u.3.as_str()).collect::<Vec<_>>(),
-            ["demo-d"]
-        );
-        let private = Site::new(
-            vec![Package {
-                name: "prelude".into(),
-                modules: vec![parse_module("demo", "demo.ys", SRC)],
-            }],
-            true,
-        );
+        assert_eq!(undoc.iter().map(|u| u.3.as_str()).collect::<Vec<_>>(), ["demo-d"]);
+        let private = Site::new(vec![Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)] }], true);
         assert!(private.render_module(0, 0).contains("demo-impl-x"));
     }
 
@@ -1571,11 +1298,7 @@ def demo-d: vector(1 2)
     fn whole_prelude_renders() {
         let site = Site::new(vec![prelude_package()], false);
         let files = site.render();
-        let sprite = &files
-            .iter()
-            .find(|(p, _)| p == "prelude/sprite.html")
-            .unwrap()
-            .1;
+        let sprite = &files.iter().find(|(p, _)| p == "prelude/sprite.html").unwrap().1;
         assert!(sprite.contains("id=\"anim-frame\""));
         assert!(sprite.contains("Name of the frame (atlas region) showing at time t."));
         assert!(files.iter().any(|(p, _)| p == "prelude/sprite-guide.html"));
@@ -1591,14 +1314,9 @@ def demo-d: vector(1 2)
         let html = site.markdown(0, "../", "# t\n\nSee [ui](ui.md) and `hit?(a b)`.\n\n| a | b |\n|---|---|\n| `x\\|y` | 2 |\n\n- one\n  two\n- three\n");
         assert!(html.contains("<h1 id=\"t\">t</h1>"));
         assert!(html.contains("<a href=\"../prelude/ui-guide.html\">ui</a>"));
-        assert!(html.contains(
-            "<code><a class=\"n\" href=\"../prelude/core.html#hit_3F\">hit?</a>(a b)</code>"
-        ));
+        assert!(html.contains("<code><a class=\"n\" href=\"../prelude/core.html#hit_3F\">hit?</a>(a b)</code>"));
         assert!(html.contains("<li>one two</li>"));
-        assert_eq!(
-            heading_slug("Popups, effects and the `cursor`"),
-            "popups-effects-and-the-cursor"
-        );
+        assert_eq!(heading_slug("Popups, effects and the `cursor`"), "popups-effects-and-the-cursor");
         assert!(html.contains("<th>a</th>"));
     }
 }

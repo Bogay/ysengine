@@ -129,11 +129,7 @@ fn comment_only(s: &str) -> bool {
 pub fn file(name: &str, text: &str) -> Result<File, Error> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let lines: Vec<&str> = text.lines().collect();
-    let mut f = File {
-        name: name.to_string(),
-        tags: vec![],
-        nodes: vec![],
-    };
+    let mut f = File { name: name.to_string(), tags: vec![], nodes: vec![] };
     let mut i = 0;
     while i < lines.len() {
         let l = lines[i].trim();
@@ -142,11 +138,7 @@ pub fn file(name: &str, text: &str) -> Result<File, Error> {
             continue;
         }
         if l.starts_with('#') && f.nodes.is_empty() {
-            f.tags.extend(
-                l.split_whitespace()
-                    .take_while(|t| !t.starts_with("//"))
-                    .map(|t| t.trim_start_matches('#').to_string()),
-            );
+            f.tags.extend(l.split_whitespace().take_while(|t| !t.starts_with("//")).map(|t| t.trim_start_matches('#').to_string()));
             i += 1;
             continue;
         }
@@ -159,24 +151,12 @@ pub fn file(name: &str, text: &str) -> Result<File, Error> {
 
 /// A node starting at line `i`: its headers, `---`, body and `===`.
 fn node(lines: &[&str], start: usize) -> Result<(Node, usize), Error> {
-    let mut n = Node {
-        title: String::new(),
-        subtitle: None,
-        headers: vec![],
-        tags: vec![],
-        when: vec![],
-        track: true,
-        line: start + 1,
-        body: vec![],
-    };
+    let mut n = Node { title: String::new(), subtitle: None, headers: vec![], tags: vec![], when: vec![], track: true, line: start + 1, body: vec![] };
     let mut i = start;
     let mut title_seen = false;
     loop {
         let Some(raw) = lines.get(i) else {
-            return Err(Error::at(
-                start + 1,
-                "a node's headers with no --- after them",
-            ));
+            return Err(Error::at(start + 1, "a node's headers with no --- after them"));
         };
         let l = raw.trim();
         i += 1;
@@ -187,16 +167,10 @@ fn node(lines: &[&str], start: usize) -> Result<(Node, usize), Error> {
             continue;
         }
         if l.starts_with("===") {
-            return Err(Error::at(
-                i,
-                "a node with no body: put --- after its headers",
-            ));
+            return Err(Error::at(i, "a node with no body: put --- after its headers"));
         }
         let Some((k, v)) = l.split_once(':') else {
-            return Err(Error::at(
-                i,
-                format!("{l:?} is not a header (key: value) and there is no --- before it"),
-            ));
+            return Err(Error::at(i, format!("{l:?} is not a header (key: value) and there is no --- before it")));
         };
         let (k, v) = (k.trim(), v.trim());
         match k {
@@ -204,16 +178,8 @@ fn node(lines: &[&str], start: usize) -> Result<(Node, usize), Error> {
                 if title_seen {
                     return Err(Error::at(i, "a node with two titles"));
                 }
-                if v.is_empty()
-                    || !v
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-                    || v.starts_with(|c: char| c.is_ascii_digit())
-                {
-                    return Err(Error::at(
-                        i,
-                        format!("{v:?} is not a node title: use letters, digits and _"),
-                    ));
+                if v.is_empty() || !v.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.') || v.starts_with(|c: char| c.is_ascii_digit()) {
+                    return Err(Error::at(i, format!("{v:?} is not a node title: use letters, digits and _")));
                 }
                 title_seen = true;
                 n.title = v.to_string();
@@ -221,31 +187,20 @@ fn node(lines: &[&str], start: usize) -> Result<(Node, usize), Error> {
             }
             "subtitle" => {
                 if v.is_empty() || !v.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                    return Err(Error::at(
-                        i,
-                        format!("{v:?} is not a subtitle: use letters, digits and _"),
-                    ));
+                    return Err(Error::at(i, format!("{v:?} is not a subtitle: use letters, digits and _")));
                 }
                 n.subtitle = Some(v.to_string());
             }
             "when" => n.when.push(when(v, i)?),
             "tags" => {
-                n.tags.extend(
-                    v.split_whitespace()
-                        .map(|t| t.trim_start_matches('#').to_string()),
-                );
+                n.tags.extend(v.split_whitespace().map(|t| t.trim_start_matches('#').to_string()));
                 n.headers.push((k.to_string(), v.to_string()));
             }
             "tracking" => {
                 n.track = match v {
                     "never" => false,
                     "always" => true,
-                    _ => {
-                        return Err(Error::at(
-                            i,
-                            format!("tracking: want always or never, got {v:?}"),
-                        ));
-                    }
+                    _ => return Err(Error::at(i, format!("tracking: want always or never, got {v:?}"))),
                 };
                 n.headers.push((k.to_string(), v.to_string()));
             }
@@ -259,30 +214,19 @@ fn node(lines: &[&str], start: usize) -> Result<(Node, usize), Error> {
     let mut raws = Vec::new();
     loop {
         let Some(raw) = lines.get(i) else {
-            return Err(Error::at(
-                n.line,
-                format!("node {} has no === at its end", n.title),
-            ));
+            return Err(Error::at(n.line, format!("node {} has no === at its end", n.title)));
         };
         i += 1;
         if raw.trim_end() == "===" || (raw.trim_start().starts_with("===") && raw.trim() == "===") {
             break;
         }
-        raws.push(Raw {
-            indent: indent_of(raw),
-            text: raw.trim().to_string(),
-            line: i,
-            blank: raw.trim().is_empty(),
-        });
+        raws.push(Raw { indent: indent_of(raw), text: raw.trim().to_string(), line: i, blank: raw.trim().is_empty() });
     }
     let _ = body_start;
     let mut p = Body { raws, i: 0 };
     let (body, term) = p.block(None)?;
     if let Some(t) = term {
-        return Err(Error::at(
-            t.line,
-            format!("<<{}>> with nothing it closes", t.kw),
-        ));
+        return Err(Error::at(t.line, format!("<<{}>> with nothing it closes", t.kw)));
     }
     n.body = body;
     Ok((n, i))
@@ -291,10 +235,7 @@ fn node(lines: &[&str], start: usize) -> Result<(Node, usize), Error> {
 fn when(v: &str, line: usize) -> Result<When, Error> {
     let v = v.trim();
     if v.is_empty() {
-        return Err(Error::at(
-            line,
-            "when: needs a condition, always, once or once if a condition",
-        ));
+        return Err(Error::at(line, "when: needs a condition, always, once or once if a condition"));
     }
     if v == "always" {
         return Ok(When::Always);
@@ -372,12 +313,7 @@ fn check_tail(tail: &str, line: usize) -> Result<Vec<String>, Error> {
         }
         match w.strip_prefix('#') {
             Some(t) => tags.push(t.to_string()),
-            None => {
-                return Err(Error::at(
-                    line,
-                    format!("unexpected {w:?} after a command's >>"),
-                ));
-            }
+            None => return Err(Error::at(line, format!("unexpected {w:?} after a command's >>"))),
         }
     }
     Ok(tags)
@@ -422,42 +358,17 @@ fn scan(cs: &[char], line: usize, line_mode: bool) -> Result<Scan, Error> {
                 i = end + 1;
                 continue;
             }
-            '}' => {
-                return Err(Error::at(
-                    line,
-                    "a } with no { before it (write \\} for the character)",
-                ));
-            }
+            '}' => return Err(Error::at(line, "a } with no { before it (write \\} for the character)")),
             '/' if line_mode && cs.get(i + 1) == Some(&'/') => {
-                return Ok(Scan {
-                    template: t,
-                    exprs,
-                    stop: Some(i),
-                });
+                return Ok(Scan { template: t, exprs, stop: Some(i) });
             }
-            '#' if line_mode => {
-                return Ok(Scan {
-                    template: t,
-                    exprs,
-                    stop: Some(i),
-                });
-            }
-            '<' if line_mode && cs.get(i + 1) == Some(&'<') => {
-                return Ok(Scan {
-                    template: t,
-                    exprs,
-                    stop: Some(i),
-                });
-            }
+            '#' if line_mode => return Ok(Scan { template: t, exprs, stop: Some(i) }),
+            '<' if line_mode && cs.get(i + 1) == Some(&'<') => return Ok(Scan { template: t, exprs, stop: Some(i) }),
             _ => t.push(c),
         }
         i += 1;
     }
-    Ok(Scan {
-        template: t,
-        exprs,
-        stop: None,
-    })
+    Ok(Scan { template: t, exprs, stop: None })
 }
 
 /// A line's text after `->`, `=>` or none: text, then optionally a
@@ -465,13 +376,7 @@ fn scan(cs: &[char], line: usize, line_mode: bool) -> Result<Scan, Error> {
 fn text(s: &str, line: usize) -> Result<Text, Error> {
     let cs: Vec<char> = s.chars().collect();
     let sc = scan(&cs, line, true)?;
-    let mut out = Text {
-        template: sc.template.trim().to_string(),
-        exprs: sc.exprs,
-        tags: vec![],
-        cond: None,
-        line,
-    };
+    let mut out = Text { template: sc.template.trim().to_string(), exprs: sc.exprs, tags: vec![], cond: None, line };
     let mut i = match sc.stop {
         None => return Ok(out),
         Some(i) => i,
@@ -488,10 +393,7 @@ fn text(s: &str, line: usize) -> Result<Text, Error> {
         }
         if cs[i] == '<' && cs.get(i + 1) == Some(&'<') {
             if out.cond.is_some() || !out.tags.is_empty() {
-                return Err(Error::at(
-                    line,
-                    "a line can have one <<if>> or <<once>>, before its #tags",
-                ));
+                return Err(Error::at(line, "a line can have one <<if>> or <<once>>, before its #tags"));
             }
             let Some(end) = close_of_command(&cs, i + 2) else {
                 return Err(Error::at(line, "a << with no >> on the same line"));
@@ -508,27 +410,14 @@ fn text(s: &str, line: usize) -> Result<Text, Error> {
             }
             let tag: String = cs[start..i].iter().collect();
             if tag.is_empty() {
-                return Err(Error::at(
-                    line,
-                    "a # with no tag after it (write \\# for the character)",
-                ));
+                return Err(Error::at(line, "a # with no tag after it (write \\# for the character)"));
             }
             out.tags.push(tag);
             continue;
         }
         let rest: String = cs[i..].iter().collect();
-        let hint = if out.tags.is_empty() {
-            ""
-        } else {
-            " (# starts a line's #tags: write \\# for the character, as in [color=\\#fc0])"
-        };
-        return Err(Error::at(
-            line,
-            format!(
-                "unexpected {:?} after a line's condition or tags{hint}",
-                rest.trim()
-            ),
-        ));
+        let hint = if out.tags.is_empty() { "" } else { " (# starts a line's #tags: write \\# for the character, as in [color=\\#fc0])" };
+        return Err(Error::at(line, format!("unexpected {:?} after a line's condition or tags{hint}", rest.trim())));
     }
     Ok(out)
 }
@@ -540,31 +429,19 @@ fn cond(inner: &str, line: usize) -> Result<Cond, Error> {
             if rest.is_empty() {
                 return Err(Error::at(line, "<<if>> needs a condition"));
             }
-            Ok(Cond {
-                once: false,
-                expr: Some(expr::parse(rest, line)?),
-            })
+            Ok(Cond { once: false, expr: Some(expr::parse(rest, line)?) })
         }
         "once" => {
             if rest.is_empty() {
-                return Ok(Cond {
-                    once: true,
-                    expr: None,
-                });
+                return Ok(Cond { once: true, expr: None });
             }
             let (kw2, rest2) = split_kw(rest);
             if kw2 != "if" || rest2.is_empty() {
                 return Err(Error::at(line, "want <<once>> or <<once if condition>>"));
             }
-            Ok(Cond {
-                once: true,
-                expr: Some(expr::parse(rest2, line)?),
-            })
+            Ok(Cond { once: true, expr: Some(expr::parse(rest2, line)?) })
         }
-        _ => Err(Error::at(
-            line,
-            format!("<<{inner}>> after a line: only <<if ...>> or <<once>> can go there"),
-        )),
+        _ => Err(Error::at(line, format!("<<{inner}>> after a line: only <<if ...>> or <<once>> can go there"))),
     }
 }
 
@@ -583,15 +460,8 @@ fn target(rest: &str, kw: &str, line: usize) -> Result<Target, Error> {
     if r.starts_with('{') && r.ends_with('}') {
         return Ok(Target::Expr(expr::parse(&r[1..r.len() - 1], line)?));
     }
-    if r.is_empty()
-        || !r
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-    {
-        return Err(Error::at(
-            line,
-            format!("<<{kw}>> wants a node name or {{an expression}}, got {r:?}"),
-        ));
+    if r.is_empty() || !r.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+        return Err(Error::at(line, format!("<<{kw}>> wants a node name or {{an expression}}, got {r:?}")));
     }
     Ok(Target::Node(r.to_string()))
 }
@@ -625,21 +495,14 @@ impl Body {
             if r.text.starts_with("->") || r.text.starts_with("=>") {
                 let group = r.text.starts_with("=>");
                 let items = self.items(group, r.indent)?;
-                out.push(if group {
-                    Stmt::Group(items)
-                } else {
-                    Stmt::Options(items)
-                });
+                out.push(if group { Stmt::Group(items) } else { Stmt::Options(items) });
                 resume = self.i;
                 continue;
             }
             if r.text.starts_with("<<") {
                 let cs: Vec<char> = r.text.chars().collect();
                 let Some(end) = close_of_command(&cs, 2) else {
-                    return Err(Error::at(
-                        r.line,
-                        "a << with no >> on the same line (commands can't span lines)",
-                    ));
+                    return Err(Error::at(r.line, "a << with no >> on the same line (commands can't span lines)"));
                 };
                 let inner: String = cs[2..end].iter().collect();
                 let tail: String = cs[end + 2..].iter().collect();
@@ -648,14 +511,7 @@ impl Body {
                 match kw {
                     "elseif" | "else" | "endif" | "endonce" | "endenum" | "case" => {
                         self.i += 1;
-                        return Ok((
-                            out,
-                            Some(Term {
-                                kw: kw.to_string(),
-                                rest: rest.to_string(),
-                                line: r.line,
-                            }),
-                        ));
+                        return Ok((out, Some(Term { kw: kw.to_string(), rest: rest.to_string(), line: r.line })));
                     }
                     _ => {}
                 }
@@ -715,14 +571,7 @@ impl Body {
         }
     }
 
-    fn command(
-        &mut self,
-        kw: &str,
-        rest: &str,
-        inner: &str,
-        line: usize,
-        min: Option<usize>,
-    ) -> Result<Stmt, Error> {
+    fn command(&mut self, kw: &str, rest: &str, inner: &str, line: usize, min: Option<usize>) -> Result<Stmt, Error> {
         Ok(match kw {
             "if" => {
                 if rest.is_empty() {
@@ -733,9 +582,7 @@ impl Body {
                 let mut otherwise = None;
                 loop {
                     let (body, term) = self.block(min)?;
-                    let Some(t) = term else {
-                        return Err(Error::at(line, "<<if>> with no <<endif>>"));
-                    };
+                    let Some(t) = term else { return Err(Error::at(line, "<<if>> with no <<endif>>")) };
                     match t.kw.as_str() {
                         "elseif" => {
                             branches.push((cond, body));
@@ -749,12 +596,7 @@ impl Body {
                             let (body, term) = self.block(min)?;
                             match term {
                                 Some(t) if t.kw == "endif" => {}
-                                _ => {
-                                    return Err(Error::at(
-                                        line,
-                                        "<<if>> ... <<else>> with no <<endif>>",
-                                    ));
-                                }
+                                _ => return Err(Error::at(line, "<<if>> ... <<else>> with no <<endif>>")),
                             }
                             otherwise = Some(body);
                             break;
@@ -763,14 +605,7 @@ impl Body {
                             branches.push((cond, body));
                             break;
                         }
-                        other => {
-                            return Err(Error::at(
-                                t.line,
-                                format!(
-                                    "<<{other}>> inside <<if>>: want <<elseif>>, <<else>> or <<endif>>"
-                                ),
-                            ));
-                        }
+                        other => return Err(Error::at(t.line, format!("<<{other}>> inside <<if>>: want <<elseif>>, <<else>> or <<endif>>"))),
                     }
                 }
                 Stmt::If(branches, otherwise, line)
@@ -786,29 +621,17 @@ impl Body {
                     Some(expr::parse(r, line)?)
                 };
                 let (body, term) = self.block(min)?;
-                let Some(t) = term else {
-                    return Err(Error::at(line, "<<once>> with no <<endonce>>"));
-                };
+                let Some(t) = term else { return Err(Error::at(line, "<<once>> with no <<endonce>>")) };
                 match t.kw.as_str() {
                     "endonce" => Stmt::Once(c, body, None, line),
                     "else" => {
                         let (other, term) = self.block(min)?;
                         match term {
                             Some(t) if t.kw == "endonce" => Stmt::Once(c, body, Some(other), line),
-                            _ => {
-                                return Err(Error::at(
-                                    line,
-                                    "<<once>> ... <<else>> with no <<endonce>>",
-                                ));
-                            }
+                            _ => return Err(Error::at(line, "<<once>> ... <<else>> with no <<endonce>>")),
                         }
                     }
-                    other => {
-                        return Err(Error::at(
-                            t.line,
-                            format!("<<{other}>> inside <<once>>: want <<else>> or <<endonce>>"),
-                        ));
-                    }
+                    other => return Err(Error::at(t.line, format!("<<{other}>> inside <<once>>: want <<else>> or <<endonce>>"))),
                 }
             }
             "set" => {
@@ -820,12 +643,7 @@ impl Body {
                     Some(Tok::Op("=")) => None,
                     Some(Tok::Ident(w)) if w == "to" => None,
                     Some(Tok::Op(o @ ("+=" | "-=" | "*=" | "/=" | "%="))) => Some(&o[..1]),
-                    _ => {
-                        return Err(Error::at(
-                            line,
-                            format!("<<set {v}>> wants = or to and a value"),
-                        ));
-                    }
+                    _ => return Err(Error::at(line, format!("<<set {v}>> wants = or to and a value"))),
                 };
                 if toks.len() < 3 {
                     return Err(Error::at(line, format!("<<set {v}>> has no value")));
@@ -849,12 +667,7 @@ impl Body {
                 match toks.get(1) {
                     Some(Tok::Op("=")) => {}
                     Some(Tok::Ident(w)) if w == "to" => {}
-                    _ => {
-                        return Err(Error::at(
-                            line,
-                            format!("<<declare {v}>> needs a value: <<declare {v} = 0>>"),
-                        ));
-                    }
+                    _ => return Err(Error::at(line, format!("<<declare {v}>> needs a value: <<declare {v} = 0>>"))),
                 }
                 let mut end = toks.len();
                 let mut ty = None;
@@ -866,10 +679,7 @@ impl Body {
                     end -= 2;
                 }
                 if end < 3 {
-                    return Err(Error::at(
-                        line,
-                        format!("<<declare {v}>> needs a value: <<declare {v} = 0>>"),
-                    ));
+                    return Err(Error::at(line, format!("<<declare {v}>> needs a value: <<declare {v} = 0>>")));
                 }
                 let mut p = expr::Parser::new(&toks[2..end], line);
                 let e = p.expr()?;
@@ -888,36 +698,22 @@ impl Body {
                     let (stmts, term) = self.block(min)?;
                     if let Some(s) = stmts.first() {
                         let _ = s;
-                        return Err(Error::at(
-                            line,
-                            format!("enum {name} may hold only <<case>>s"),
-                        ));
+                        return Err(Error::at(line, format!("enum {name} may hold only <<case>>s")));
                     }
-                    let Some(t) = term else {
-                        return Err(Error::at(
-                            line,
-                            format!("<<enum {name}>> with no <<endenum>>"),
-                        ));
-                    };
+                    let Some(t) = term else { return Err(Error::at(line, format!("<<enum {name}>> with no <<endenum>>"))) };
                     match t.kw.as_str() {
                         "case" => {
                             let (c, raw) = match t.rest.split_once('=') {
-                                Some((c, raw)) => {
-                                    (c.trim().to_string(), Some(expr::parse(raw, t.line)?))
-                                }
+                                Some((c, raw)) => (c.trim().to_string(), Some(expr::parse(raw, t.line)?)),
                                 None => (t.rest.trim().to_string(), None),
                             };
-                            if c.is_empty()
-                                || !c.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
-                            {
+                            if c.is_empty() || !c.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
                                 return Err(Error::at(t.line, format!("{c:?} is not a case name")));
                             }
                             cases.push((c, raw, t.line));
                         }
                         "endenum" => break,
-                        other => {
-                            return Err(Error::at(t.line, format!("<<{other}>> inside <<enum>>")));
-                        }
+                        other => return Err(Error::at(t.line, format!("<<{other}>> inside <<enum>>"))),
                     }
                 }
                 Stmt::Enum(name.to_string(), cases, line)
@@ -928,24 +724,13 @@ impl Body {
                 if !rest.is_empty() {
                     return Err(Error::at(line, format!("<<{kw}>> takes nothing after it")));
                 }
-                if kw == "return" {
-                    Stmt::Return(line)
-                } else {
-                    Stmt::Stop(line)
-                }
+                if kw == "return" { Stmt::Return(line) } else { Stmt::Stop(line) }
             }
             "call" => match expr::parse(rest, line)? {
                 e @ Expr::Call(..) => Stmt::Call(e, line),
-                _ => {
-                    return Err(Error::at(
-                        line,
-                        "<<call>> wants a function call: <<call shake(2)>>",
-                    ));
-                }
+                _ => return Err(Error::at(line, "<<call>> wants a function call: <<call shake(2)>>")),
             },
-            "declare_function" | "local" => {
-                return Err(Error::at(line, format!("<<{kw}>> isn't supported")));
-            }
+            "declare_function" | "local" => return Err(Error::at(line, format!("<<{kw}>> isn't supported"))),
             _ => {
                 let cs: Vec<char> = inner.trim().chars().collect();
                 if cs.is_empty() {
@@ -998,8 +783,7 @@ mod tests {
 
     #[test]
     fn options_and_bodies() {
-        let b =
-            body("-> A\n    in A\n    -> A1\n    -> A2\n    after\n-> B <<if false>>\n\n-> C\nend");
+        let b = body("-> A\n    in A\n    -> A1\n    -> A2\n    after\n-> B <<if false>>\n\n-> C\nend");
         assert_eq!(b.len(), 3, "{b:?}");
         let Stmt::Options(o) = &b[0] else { panic!() };
         assert_eq!(o.len(), 2);
@@ -1010,9 +794,7 @@ mod tests {
     #[test]
     fn ifs_ignore_indentation() {
         let b = body("  <<if true>>\nx\n<<elseif false>>\n    y\n  <<else>>\nz\n<<endif>>");
-        let Stmt::If(br, Some(e), _) = &b[0] else {
-            panic!("{b:?}")
-        };
+        let Stmt::If(br, Some(e), _) = &b[0] else { panic!("{b:?}") };
         assert_eq!(br.len(), 2);
         assert_eq!(e.len(), 1);
     }

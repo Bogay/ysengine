@@ -46,10 +46,7 @@ fn plan(text: &str) -> Vec<Run> {
             continue;
         }
         if l == "---" {
-            runs.push(Run {
-                saliency: saliency.clone(),
-                ..Run::default()
-            });
+            runs.push(Run { saliency: saliency.clone(), ..Run::default() });
             continue;
         }
         let r = runs.last_mut().unwrap();
@@ -170,12 +167,7 @@ const KNOWN: &[(&str, &str)] = &[];
 #[test]
 fn yarn_spinner_test_plans() {
     let dir = root().join("crates/gay-yarn/tests/yarn-spinner");
-    let mut names: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .unwrap()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "testplan"))
-        .collect();
+    let mut names: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "testplan")).collect();
     names.sort();
     let mut cases = Vec::new();
     let mut plans = Vec::new();
@@ -210,28 +202,14 @@ fn yarn_spinner_test_plans() {
         .arg(game.join("state.json"))
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(game.join("state.json")).unwrap()).unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(game.join("state.json")).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&game);
     let mut bad = Vec::new();
     let mut passed = 0;
     for (name, runs) in &plans {
         let got: Vec<Vec<String>> = match &state["out"][name] {
-            Value::Array(a) => a
-                .iter()
-                .map(|r| {
-                    r.as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|x| x.as_str().unwrap().to_string())
-                        .collect()
-                })
-                .collect(),
+            Value::Array(a) => a.iter().map(|r| r.as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()).collect(),
             other => panic!("{name}: no output ({other})"),
         };
         let want: Vec<Vec<String>> = runs.iter().map(|r| r.expect.clone()).collect();
@@ -242,22 +220,12 @@ fn yarn_spinner_test_plans() {
             (false, true) => {}
             (false, false) => {
                 let mut msg = format!("{name}:");
-                for (k, (g, w)) in got
-                    .iter()
-                    .zip(want.iter().chain(std::iter::repeat(&vec![])))
-                    .enumerate()
-                {
+                for (k, (g, w)) in got.iter().zip(want.iter().chain(std::iter::repeat(&vec![]))).enumerate() {
                     if g != w {
                         msg += &format!("\n  run {}:", k + 1);
                         for i in 0..g.len().max(w.len()) {
-                            let (a, b) = (
-                                g.get(i).map(String::as_str).unwrap_or("-"),
-                                w.get(i).map(String::as_str).unwrap_or("-"),
-                            );
-                            msg += &format!(
-                                "\n    {} got {a}\n      want {b}",
-                                if a == b { " " } else { "!" }
-                            );
+                            let (a, b) = (g.get(i).map(String::as_str).unwrap_or("-"), w.get(i).map(String::as_str).unwrap_or("-"));
+                            msg += &format!("\n    {} got {a}\n      want {b}", if a == b { " " } else { "!" });
                         }
                     }
                 }
@@ -265,10 +233,5 @@ fn yarn_spinner_test_plans() {
             }
         }
     }
-    assert!(
-        bad.is_empty(),
-        "{passed} plans pass, {} don't:\n{}",
-        bad.len(),
-        bad.join("\n")
-    );
+    assert!(bad.is_empty(), "{passed} plans pass, {} don't:\n{}", bad.len(), bad.join("\n"));
 }

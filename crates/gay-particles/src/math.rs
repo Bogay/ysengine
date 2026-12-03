@@ -173,14 +173,8 @@ pub fn color(v: &serde_json::Value) -> Option<[f64; 4]> {
         let digit = |c: u8| (c as char).to_digit(16).map(|d| d as f64);
         let b = h.as_bytes();
         let c: Vec<f64> = match b.len() {
-            3 | 4 => b
-                .iter()
-                .map(|&c| digit(c).map(|d| d * 17.0 / 255.0))
-                .collect::<Option<_>>()?,
-            6 | 8 => b
-                .chunks(2)
-                .map(|p| Some((digit(p[0])? * 16.0 + digit(p[1])?) / 255.0))
-                .collect::<Option<_>>()?,
+            3 | 4 => b.iter().map(|&c| digit(c).map(|d| d * 17.0 / 255.0)).collect::<Option<_>>()?,
+            6 | 8 => b.chunks(2).map(|p| Some((digit(p[0])? * 16.0 + digit(p[1])?) / 255.0)).collect::<Option<_>>()?,
             _ => return None,
         };
         return Some([c[0], c[1], c[2], *c.get(3).unwrap_or(&1.0)]);
@@ -189,10 +183,7 @@ pub fn color(v: &serde_json::Value) -> Option<[f64; 4]> {
     if a.len() < 3 || a.len() > 4 {
         return None;
     }
-    let n: Vec<f64> = a
-        .iter()
-        .map(serde_json::Value::as_f64)
-        .collect::<Option<_>>()?;
+    let n: Vec<f64> = a.iter().map(serde_json::Value::as_f64).collect::<Option<_>>()?;
     Some([n[0], n[1], n[2], *n.get(3).unwrap_or(&1.0)])
 }
 
@@ -215,21 +206,7 @@ mod tests {
 
     #[test]
     fn eases_end_at_0_and_1() {
-        for e in [
-            "linear",
-            "in-sine",
-            "out-sine",
-            "in-out-sine",
-            "in-quad",
-            "out-quad",
-            "in-out-quad",
-            "in-circ",
-            "out-circ",
-            "in-out-circ",
-            "in-expo",
-            "out-expo",
-            "in-out-expo",
-        ] {
+        for e in ["linear", "in-sine", "out-sine", "in-out-sine", "in-quad", "out-quad", "in-out-quad", "in-circ", "out-circ", "in-out-circ", "in-expo", "out-expo", "in-out-expo"] {
             let e = Ease::named(e).unwrap();
             assert!(e.at(0.0).abs() < 1e-9, "{e:?}");
             assert!((e.at(1.0) - 1.0).abs() < 1e-9, "{e:?}");
@@ -252,10 +229,7 @@ mod tests {
     #[test]
     fn colours() {
         assert_eq!(color(&json!("#fff")), Some([1.0, 1.0, 1.0, 1.0]));
-        assert_eq!(
-            color(&json!("#ff000080")).map(|c| (c[0], (c[3] * 255.0).round())),
-            Some((1.0, 128.0))
-        );
+        assert_eq!(color(&json!("#ff000080")).map(|c| (c[0], (c[3] * 255.0).round())), Some((1.0, 128.0)));
         assert_eq!(color(&json!("red")), Some([0.9, 0.2, 0.2, 1.0]));
         assert_eq!(color(&json!([0.5, 0.5, 0.5])), Some([0.5, 0.5, 0.5, 1.0]));
         assert_eq!(color(&json!("#ggg")), None);

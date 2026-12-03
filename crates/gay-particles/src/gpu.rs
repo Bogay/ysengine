@@ -12,7 +12,7 @@
 //! The CPU evaluator stays the reference: it draws what the GPU can't
 //! (`plan` says why), and the cross-check test in the engine compares the two.
 
-use crate::eval::{Instance, MAX_WINDOW, Run, runs};
+use crate::eval::{runs, Instance, Run, MAX_WINDOW};
 use crate::system::{AttrInit, By, Col, Curve, Init, Look, OutNum, Pos, Sys, Target, Update, V};
 
 /// The shader library (see the top of the file for what it needs).
@@ -57,28 +57,18 @@ pub fn plan(sys: &Sys, inst: &Instance) -> Result<Vec<Run>, String> {
         return Err(format!("capacity {cap} may cut {total} particles"));
     }
     if rs.len() > MAX_RUNS {
-        return Err(format!(
-            "{} runs of particles (GPU draws take {MAX_RUNS})",
-            rs.len()
-        ));
+        return Err(format!("{} runs of particles (GPU draws take {MAX_RUNS})", rs.len()));
     }
     if total > MAX_WINDOW * MAX_RUNS as u64 || total > u32::MAX as u64 {
         return Err(format!("{total} particles"));
     }
     if sys.slots > MAX_SLOTS {
-        return Err(format!(
-            "{} attribute numbers (GPU draws take {MAX_SLOTS})",
-            sys.slots
-        ));
+        return Err(format!("{} attribute numbers (GPU draws take {MAX_SLOTS})", sys.slots));
     }
     if inst.path.len() > MAX_PATH {
         return Err(format!("a path of {} points", inst.path.len()));
     }
-    let radial = sys
-        .init
-        .iter()
-        .filter(|(_, b)| matches!(b, Init::Radial(_)))
-        .count();
+    let radial = sys.init.iter().filter(|(_, b)| matches!(b, Init::Radial(_))).count();
     if radial > MAX_RADIAL {
         return Err(format!("{radial} radial blocks"));
     }
@@ -181,15 +171,7 @@ impl W {
 /// `quality`, through the group transform `xf` ([a b c d e f]: x' = a x +
 /// c y + e). `runs` come from `plan`. `uvs` are the sprite's texture rects
 /// (u0 v0 u1 v1): one per frame of its clip, else one; ignored for shapes.
-pub fn program(
-    sys: &Sys,
-    runs: &[Run],
-    inst: &Instance,
-    quality: f64,
-    xf: [f32; 6],
-    output: usize,
-    uvs: &[[f32; 4]],
-) -> Result<Program, String> {
+pub fn program(sys: &Sys, runs: &[Run], inst: &Instance, quality: f64, xf: [f32; 6], output: usize, uvs: &[[f32; 4]]) -> Result<Program, String> {
     let o = sys.outputs.get(output).ok_or("no such output")?;
     let mut w = W(vec![0; HEADER]);
     let mut count: u64 = 0;
@@ -247,18 +229,12 @@ pub fn program(
                     w.f(*x);
                 }
             }
-            Init::Velocity {
-                angle,
-                spread,
-                speed,
-            } => {
+            Init::Velocity { angle, spread, speed } => {
                 w.v(*angle);
                 w.v(*spread);
                 w.v(*speed);
             }
-            Init::Radial(v) | Init::Life(v) | Init::Size(v) | Init::Rotation(v) | Init::Spin(v) => {
-                w.v(*v)
-            }
+            Init::Radial(v) | Init::Life(v) | Init::Size(v) | Init::Rotation(v) | Init::Spin(v) => w.v(*v),
             Init::Color(c) => w.col(*c),
             Init::Set(sets) => {
                 w.u(sets.len() as u32);
@@ -339,13 +315,7 @@ pub fn program(
                     w.f(r[1]);
                 }
             }
-            Update::Over {
-                target,
-                by,
-                lo,
-                hi,
-                curve,
-            } => {
+            Update::Over { target, by, lo, hi, curve } => {
                 w.u(4);
                 w.k(*tag);
                 let (t, slot, width) = match target {
@@ -392,16 +362,7 @@ pub fn program(
     // The instance.
     w.set(14, sys.local as u32);
     w.set(15, sys.spawn.len() as u32);
-    for (h, x) in [
-        (16, inst.t),
-        (17, inst.x),
-        (18, inst.y),
-        (19, inst.rot),
-        (20, inst.scale),
-        (21, quality.clamp(0.0, 1.0)),
-        (22, sys.gravity[0]),
-        (23, sys.gravity[1]),
-    ] {
+    for (h, x) in [(16, inst.t), (17, inst.x), (18, inst.y), (19, inst.rot), (20, inst.scale), (21, quality.clamp(0.0, 1.0)), (22, sys.gravity[0]), (23, sys.gravity[1])] {
         w.set(h, (x as f32).to_bits());
     }
     for (i, m) in xf.iter().enumerate() {
@@ -416,13 +377,7 @@ pub fn program(
     let (look, facing, stretch, width, clip) = match &o.look {
         Look::Circle => (0, false, 0.0, None, None),
         Look::Rect => (1, false, 0.0, None, None),
-        Look::Sprite { facing, clip, .. } => (
-            2,
-            *facing,
-            0.0,
-            None,
-            clip.as_ref().filter(|c| !c.frames.is_empty()),
-        ),
+        Look::Sprite { facing, clip, .. } => (2, *facing, 0.0, None, clip.as_ref().filter(|c| !c.frames.is_empty())),
         Look::Line { width, stretch } => (3, false, *stretch, width.as_ref(), None),
         // `plan` sends trails to the CPU.
         Look::Trail { .. } => (1, false, 0.0, None, None),
@@ -464,13 +419,7 @@ pub fn program(
         w.0.extend([0; 4]);
     }
     if w.0.len() > MAX_WORDS {
-        return Err(format!(
-            "the system needs {} words (GPU draws take {MAX_WORDS})",
-            w.0.len()
-        ));
+        return Err(format!("the system needs {} words (GPU draws take {MAX_WORDS})", w.0.len()));
     }
-    Ok(Program {
-        words: w.0,
-        count: count as u32,
-    })
+    Ok(Program { words: w.0, count: count as u32 })
 }

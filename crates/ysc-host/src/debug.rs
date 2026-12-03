@@ -59,11 +59,7 @@ impl Session {
         if self.places.is_empty() {
             return (file.to_string(), line);
         }
-        match self
-            .places
-            .iter()
-            .find(|p| p.runtime == file && line >= p.start && line < p.start + p.len)
-        {
+        match self.places.iter().find(|p| p.runtime == file && line >= p.start && line < p.start + p.len) {
             Some(p) => (p.name.clone(), line - p.start + 1 + p.header),
             // The prelude, when its modules are not given (the browser).
             None if file == "prelude" => (file.to_string(), line),
@@ -78,11 +74,7 @@ impl Session {
     /// there to the end of the file can stop.
     fn stops_at(&self, rt: &ysc::Runtime, file: &str, line: u32) -> Option<(String, u32)> {
         // A line of the file's header (`!ys-0`) goes to its first line.
-        let first = self
-            .places
-            .iter()
-            .find(|p| p.name == file && line <= p.header)
-            .map(|p| p.header + 1);
+        let first = self.places.iter().find(|p| p.name == file && line <= p.header).map(|p| p.header + 1);
         let (rf, rl) = self.to_runtime(file, first.unwrap_or(line))?;
         let lines = rt.call_lines(&rf);
         // Nothing known about the file (not loaded yet): as it is.
@@ -99,11 +91,7 @@ impl Session {
 
     fn watch(&self, rt: &ysc::Runtime, break_next: bool) -> Watch {
         Watch {
-            breakpoints: self
-                .breakpoints
-                .iter()
-                .filter_map(|(f, l)| self.stops_at(rt, f, *l))
-                .collect(),
+            breakpoints: self.breakpoints.iter().filter_map(|(f, l)| self.stops_at(rt, f, *l)).collect(),
             break_next,
             user: self
                 .places
@@ -163,12 +151,7 @@ impl crate::Instance {
         if let Some(bs) = cfg.get("breakpoints").and_then(Json::as_array) {
             s.breakpoints = bs
                 .iter()
-                .filter_map(|b| {
-                    Some((
-                        b.get("file")?.as_str()?.to_string(),
-                        b.get("line")?.as_u64()? as u32,
-                    ))
-                })
+                .filter_map(|b| Some((b.get("file")?.as_str()?.to_string(), b.get("line")?.as_u64()? as u32)))
                 .collect();
             s.breakpoints.sort();
             s.breakpoints.dedup();
@@ -239,10 +222,7 @@ impl crate::Instance {
             "into" => (s.cursor + 1..n).find(|&i| ok(i)),
             "over" => (s.cursor + 1..n).find(|&i| ok(i) && rec.stops[i].depth <= cur.depth),
             "out" => (s.cursor + 1..n).find(|&i| ok(i) && rec.stops[i].depth < cur.depth),
-            "back" => (0..s.cursor)
-                .rev()
-                .find(|&i| ok(i) && rec.stops[i].depth <= cur.depth)
-                .or(Some(s.cursor)),
+            "back" => (0..s.cursor).rev().find(|&i| ok(i) && rec.stops[i].depth <= cur.depth).or(Some(s.cursor)),
             "first" => (0..n).find(|&i| ok(i)),
             "continue" => (s.cursor + 1..n).find(|&i| rec.stops[i].hit),
             _ => Some(s.cursor),
@@ -274,9 +254,7 @@ impl crate::Instance {
             .breakpoints
             .iter()
             .map(|(f, l)| {
-                let at = s
-                    .stops_at(&self.rt, f, *l)
-                    .map(|(rf, rl)| s.to_game(&rf, rl).1);
+                let at = s.stops_at(&self.rt, f, *l).map(|(rf, rl)| s.to_game(&rf, rl).1);
                 json!({"file": f, "line": l, "at": at})
             })
             .collect();
@@ -297,11 +275,8 @@ impl crate::Instance {
             where_ = s.to_game(&call.file, call.line);
             frame = fi.parent;
         }
-        let locals: Vec<Json> = stop
-            .locals
-            .iter()
-            .map(|(n, v)| json!({"name": &**n, "value": preview(v)}))
-            .collect();
+        let locals: Vec<Json> =
+            stop.locals.iter().map(|(n, v)| json!({"name": &**n, "value": preview(v)})).collect();
         let mut st = json!({
             "index": s.cursor, "depth": stop.depth, "count": rec.stops.len(), "truncated": rec.truncated,
             "file": file, "line": line, "col": at.col, "func": at.func,

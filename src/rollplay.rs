@@ -107,14 +107,7 @@ impl RollPlay {
 
     /// Another player's `hash` message said it had every input up to `ack`.
     pub fn acked(&mut self, ack: u64) {
-        let Some(at) = self
-            .sent_at
-            .iter()
-            .find(|(t, _)| *t == ack)
-            .map(|(_, at)| *at)
-        else {
-            return;
-        };
+        let Some(at) = self.sent_at.iter().find(|(t, _)| *t == ack).map(|(_, at)| *at) else { return };
         self.rtts.push_back(at.elapsed());
         if self.rtts.len() > RTT_SAMPLES {
             self.rtts.pop_front();
@@ -131,18 +124,14 @@ impl RollPlay {
     pub fn rtt_ticks(&self, rate: u32) -> f64 {
         let mut v: Vec<Duration> = self.rtts.iter().copied().collect();
         v.sort();
-        v.get(v.len() / 2)
-            .map_or(0.0, |d| d.as_secs_f64() * rate as f64)
+        v.get(v.len() / 2).map_or(0.0, |d| d.as_secs_f64() * rate as f64)
     }
 
     /// Time sync, once a frame: whether to skip a tick, which also
     /// measures the advantage the overlay shows.
     pub fn should_skip(&mut self, rate: u32) -> bool {
         let rtt = self.rtt_ticks(rate);
-        let theirs = (0..self.r.players)
-            .filter(|&p| p != self.r.me)
-            .map(|p| self.heard[p])
-            .collect::<Option<Vec<u64>>>();
+        let theirs = (0..self.r.players).filter(|&p| p != self.r.me).map(|p| self.heard[p]).collect::<Option<Vec<u64>>>();
         if let Some(min) = theirs.and_then(|h| h.into_iter().min()) {
             self.advantage = self.r.next as f64 - (min as f64 - self.r.delay as f64 + rtt / 2.0);
         }
@@ -182,14 +171,7 @@ impl RollPlay {
     /// Note what tick `tick` ran on, and sort its effects: returns the ones
     /// to carry out now and keeps the ones that wait for it to settle.
     /// `first`: the tick runs for the first time; `quiet`: catching up.
-    pub fn ran(
-        &mut self,
-        tick: u64,
-        input: Value,
-        fx: Vec<Value>,
-        first: bool,
-        quiet: bool,
-    ) -> Vec<Value> {
+    pub fn ran(&mut self, tick: u64, input: Value, fx: Vec<Value>, first: bool, quiet: bool) -> Vec<Value> {
         self.inputs.insert(tick, input);
         let (now, later) = sort_effects(fx, first && !quiet);
         self.commits.insert(tick, later);
@@ -199,10 +181,7 @@ impl RollPlay {
     /// What tick `tick` left for when it settles: its merged input and its
     /// waiting effects.
     pub fn settle(&mut self, tick: u64) -> (Option<Value>, Vec<Value>) {
-        (
-            self.inputs.remove(&tick),
-            self.commits.remove(&tick).unwrap_or_default(),
-        )
+        (self.inputs.remove(&tick), self.commits.remove(&tick).unwrap_or_default())
     }
 }
 
@@ -240,26 +219,11 @@ mod tests {
         ];
         let (now, later) = sort_effects(fx.clone(), true);
         assert!(now.contains(&json!({"sound": "hit"})), "{now:?}");
-        assert!(
-            now.iter().any(|e| e.get("id").is_some()),
-            "a voice plays: {now:?}"
-        );
-        assert_eq!(
-            later,
-            vec![
-                json!({"save": {"slot": "a", "data": 1}}),
-                json!({"lobby": "leave"})
-            ]
-        );
+        assert!(now.iter().any(|e| e.get("id").is_some()), "a voice plays: {now:?}");
+        assert_eq!(later, vec![json!({"save": {"slot": "a", "data": 1}}), json!({"lobby": "leave"})]);
         let (again, _) = sort_effects(fx, false);
-        assert!(
-            !again.contains(&json!({"sound": "hit"})),
-            "a re-run plays no one-shot: {again:?}"
-        );
-        assert!(
-            again.iter().any(|e| e.get("id").is_some()),
-            "but voices follow it: {again:?}"
-        );
+        assert!(!again.contains(&json!({"sound": "hit"})), "a re-run plays no one-shot: {again:?}");
+        assert!(again.iter().any(|e| e.get("id").is_some()), "but voices follow it: {again:?}");
     }
 
     #[test]
@@ -280,19 +244,10 @@ mod tests {
     fn a_tick_keeps_its_last_run() {
         let n = json!({});
         let mut rp = RollPlay::new(net::Rollback::new(0, 2, 2, 8, &n));
-        let now = rp.ran(
-            3,
-            json!({"n": 1}),
-            vec![json!({"save": 1}), json!({"sound": "a"})],
-            true,
-            false,
-        );
+        let now = rp.ran(3, json!({"n": 1}), vec![json!({"save": 1}), json!({"sound": "a"})], true, false);
         assert_eq!(now, vec![json!({"sound": "a"})]);
         rp.ran(3, json!({"n": 2}), vec![json!({"save": 2})], false, false);
-        assert_eq!(
-            rp.settle(3),
-            (Some(json!({"n": 2})), vec![json!({"save": 2})])
-        );
+        assert_eq!(rp.settle(3), (Some(json!({"n": 2})), vec![json!({"save": 2})]));
         assert_eq!(rp.settle(3), (None, vec![]));
     }
 }

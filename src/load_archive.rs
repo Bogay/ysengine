@@ -40,26 +40,16 @@ fn bad(e: impl std::fmt::Display) -> LoadError {
 }
 
 /// Count a file against the caps, then keep it.
-fn keep(
-    out: &mut Vec<(String, Vec<u8>)>,
-    total: &mut u64,
-    path: String,
-    bytes: Vec<u8>,
-) -> Result<(), LoadError> {
+fn keep(out: &mut Vec<(String, Vec<u8>)>, total: &mut u64, path: String, bytes: Vec<u8>) -> Result<(), LoadError> {
     if !safe_path(&path) {
-        return Err(bad(format!(
-            "the path {path:?} would land outside the package"
-        )));
+        return Err(bad(format!("the path {path:?} would land outside the package")));
     }
     if out.len() >= MAX_FILES {
         return Err(bad(format!("more than {MAX_FILES} files")));
     }
     *total += bytes.len() as u64;
     if *total > MAX_TOTAL {
-        return Err(bad(format!(
-            "it unpacks to more than {} MB",
-            MAX_TOTAL >> 20
-        )));
+        return Err(bad(format!("it unpacks to more than {} MB", MAX_TOTAL >> 20)));
     }
     if out.iter().any(|(p, _)| *p == path) {
         return Err(bad(format!("{path} is in it twice")));
@@ -74,10 +64,7 @@ fn read_capped(r: impl Read, total: u64) -> Result<Vec<u8>, LoadError> {
     let mut buf = Vec::new();
     r.take(room + 1).read_to_end(&mut buf).map_err(bad)?;
     if buf.len() as u64 > room {
-        return Err(bad(format!(
-            "it unpacks to more than {} MB",
-            MAX_TOTAL >> 20
-        )));
+        return Err(bad(format!("it unpacks to more than {} MB", MAX_TOTAL >> 20)));
     }
     Ok(buf)
 }
@@ -121,10 +108,7 @@ impl<R: Read> Read for Capped<R> {
             let mut one = [0u8];
             return match self.inner.read(&mut one)? {
                 0 => Ok(0),
-                _ => Err(std::io::Error::other(format!(
-                    "it unpacks to more than {} MB",
-                    MAX_TAR_STREAM >> 20
-                ))),
+                _ => Err(std::io::Error::other(format!("it unpacks to more than {} MB", MAX_TAR_STREAM >> 20))),
             };
         }
         let n = buf.len().min(self.left.min(usize::MAX as u64) as usize);
@@ -135,23 +119,15 @@ impl<R: Read> Read for Capped<R> {
 }
 
 fn tgz_files(bytes: &[u8]) -> Result<Files, LoadError> {
-    let gz = Capped {
-        inner: flate2::read::GzDecoder::new(bytes),
-        left: MAX_TAR_STREAM,
-    };
+    let gz = Capped { inner: flate2::read::GzDecoder::new(bytes), left: MAX_TAR_STREAM };
     let mut a = tar::Archive::new(gz);
     let mut out = Vec::new();
     let mut total = 0;
     for e in a.entries().map_err(bad)? {
         let e = e.map_err(bad)?;
         let kind = e.header().entry_type();
-        let path = String::from_utf8(e.path_bytes().into_owned())
-            .map_err(|_| bad("a path is not UTF-8"))?;
-        if kind.is_dir()
-            || kind.is_pax_global_extensions()
-            || kind.is_pax_local_extensions()
-            || kind.is_gnu_longname()
-        {
+        let path = String::from_utf8(e.path_bytes().into_owned()).map_err(|_| bad("a path is not UTF-8"))?;
+        if kind.is_dir() || kind.is_pax_global_extensions() || kind.is_pax_local_extensions() || kind.is_gnu_longname() {
             continue;
         }
         if !kind.is_file() && kind != tar::EntryType::Continuous {
@@ -184,9 +160,7 @@ impl Fuzzable for Files {
         match bytes {
             [b'P', b'K', ..] => zip_files(bytes),
             [0x1f, 0x8b, ..] => tgz_files(bytes),
-            _ => Err(LoadError(
-                "not a package archive: want a .gay, .zip or .tgz (.tar.gz)".into(),
-            )),
+            _ => Err(LoadError("not a package archive: want a .gay, .zip or .tgz (.tar.gz)".into())),
         }
     }
 }
@@ -200,8 +174,7 @@ mod tests {
     fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (p, b) in files {
-            w.start_file(*p, zip::write::SimpleFileOptions::default())
-                .unwrap();
+            w.start_file(*p, zip::write::SimpleFileOptions::default()).unwrap();
             w.write_all(b).unwrap();
         }
         w.finish().unwrap().into_inner()
@@ -222,10 +195,7 @@ mod tests {
 
     #[test]
     fn zips_and_tarballs_give_their_files() {
-        let want = Files(vec![
-            ("pkg/a.ys".into(), b"x".to_vec()),
-            ("pkg/plugin.yaml".into(), b"name: a".to_vec()),
-        ]);
+        let want = Files(vec![("pkg/a.ys".into(), b"x".to_vec()), ("pkg/plugin.yaml".into(), b"name: a".to_vec())]);
         let files: &[(&str, &[u8])] = &[("pkg/a.ys", b"x"), ("pkg/plugin.yaml", b"name: a")];
         assert_eq!(load::<Files>(&zip_of(files)).unwrap(), want);
         assert_eq!(load::<Files>(&tgz_of(files)).unwrap(), want);
@@ -234,15 +204,7 @@ mod tests {
 
     #[test]
     fn paths_out_of_the_package_are_refused() {
-        for p in [
-            "../x.ys",
-            "/etc/x",
-            "a/../../x",
-            "a\\b",
-            "C:/x",
-            "a//b",
-            "./a",
-        ] {
+        for p in ["../x.ys", "/etc/x", "a/../../x", "a\\b", "C:/x", "a//b", "./a"] {
             assert!(!safe_path(p), "{p}");
         }
         assert!(safe_path("a/b.ys"));

@@ -1,7 +1,7 @@
 //! gay-server over real HTTP: a server on a free port, an app written to a
 //! temporary folder, requests with ureq.
 
-use gay_server::server::{Options, Running, start};
+use gay_server::server::{start, Options, Running};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -21,64 +21,33 @@ fn app(name: &str, main: &str, yaml: &str) -> PathBuf {
 }
 
 fn serve(dir: &std::path::Path, isolates: usize) -> Running {
-    start(
-        dir,
-        Options {
-            port: Some(0),
-            isolates: Some(isolates),
-            quiet: true,
-            ..Options::default()
-        },
-    )
-    .unwrap()
+    start(dir, Options { port: Some(0), isolates: Some(isolates), quiet: true, ..Options::default() }).unwrap()
 }
 
 /// (status, body) of a GET.
 fn get(s: &Running, path: &str) -> (u16, String) {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut r = agent
-        .get(format!("http://{}{path}", s.addr))
-        .call()
-        .unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let mut r = agent.get(format!("http://{}{path}", s.addr)).call().unwrap();
     (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
 }
 
 #[test]
 fn asks_dont_block_an_isolate() {
-    let dir = app(
-        "slow",
-        "routes =::\n- [GET, /slow, slow]\ndefn slow(req): ask(sleep(200) \\(text('ok')))\n",
-        "",
-    );
+    let dir = app("slow", "routes =::\n- [GET, /slow, slow]\ndefn slow(req): ask(sleep(200) \\(text('ok')))\n", "");
     let s = serve(&dir, 1);
     let t = Instant::now();
-    let threads: Vec<_> = (0..20)
-        .map(|_| {
-            let addr = s.addr;
-            std::thread::spawn(move || {
-                let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
-                agent
-                    .get(format!("http://{addr}/slow"))
-                    .call()
-                    .unwrap()
-                    .body_mut()
-                    .read_to_string()
-                    .unwrap()
-            })
+    let threads: Vec<_> = (0..20).map(|_| {
+        let addr = s.addr;
+        std::thread::spawn(move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+            agent.get(format!("http://{addr}/slow")).call().unwrap().body_mut().read_to_string().unwrap()
         })
-        .collect();
+    }).collect();
     for t in threads {
         assert_eq!(t.join().unwrap(), "ok");
     }
     // 20 requests of 200 ms each on one isolate: together, not one by one.
-    assert!(
-        t.elapsed() < Duration::from_millis(1500),
-        "{:?}",
-        t.elapsed()
-    );
+    assert!(t.elapsed() < Duration::from_millis(1500), "{:?}", t.elapsed());
 }
 
 #[test]
@@ -91,11 +60,7 @@ fn fetch_reaches_allowed_hosts_only() {
             let mut buf = [0u8; 4096];
             let _ = c.read(&mut buf);
             let body = r#"{"sky":"rain"}"#;
-            let _ = write!(
-                c,
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
+            let _ = write!(c, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
         }
     });
     let main = format!(
@@ -118,11 +83,7 @@ fn limits() {
                 defn late(req): ask(sleep(5000) \\(text('late')))\n\
                 defn in(req): text(count(req.text))\n\
                 defn ok(req): text('ok')\n";
-    let dir = app(
-        "limits",
-        main,
-        "limits: {cpu-ms: 50, deadline-ms: 300, body-kb: 1}\n",
-    );
+    let dir = app("limits", main, "limits: {cpu-ms: 50, deadline-ms: 300, body-kb: 1}\n");
     let s = serve(&dir, 1);
     let t = Instant::now();
     let (status, body) = get(&s, "/spin");
@@ -132,20 +93,11 @@ fn limits() {
     // The isolate still answers.
     assert_eq!(get(&s, "/ok"), (200, "ok".into()));
     assert_eq!(get(&s, "/late").0, 504);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
     let big = "x".repeat(2000);
-    let r = agent
-        .post(format!("http://{}/in", s.addr))
-        .send(&big)
-        .unwrap();
+    let r = agent.post(format!("http://{}/in", s.addr)).send(&big).unwrap();
     assert_eq!(r.status().as_u16(), 413);
-    let mut r = agent
-        .post(format!("http://{}/in", s.addr))
-        .send("hey")
-        .unwrap();
+    let mut r = agent.post(format!("http://{}/in", s.addr)).send("hey").unwrap();
     assert_eq!(r.body_mut().read_to_string().unwrap(), "3");
 }
 
@@ -155,17 +107,7 @@ fn memory_limit() {
                 defn grow(req): reduce(\\(conj(_1 vector(_2 _2 _2))) vector() take(50000000 range()))\n\
                 defn ok(req): text(count(range(100000)))\n";
     let dir = app("memory", main, "limits: {cpu-ms: 20000, memory-mb: 16}\n");
-    let s = start(
-        &dir,
-        Options {
-            port: Some(0),
-            isolates: Some(1),
-            quiet: true,
-            dev: true,
-            ..Options::default()
-        },
-    )
-    .unwrap();
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, dev: true, ..Options::default() }).unwrap();
     let t = Instant::now();
     let (status, body) = get(&s, "/grow");
     assert_eq!(status, 500, "{body}");
@@ -177,11 +119,7 @@ fn memory_limit() {
     for _ in 0..3 {
         assert_eq!(get(&s, "/grow").0, 500);
     }
-    assert!(
-        ysc::mem::live() < before + (8 << 20),
-        "{} MB more",
-        (ysc::mem::live() - before) >> 20
-    );
+    assert!(ysc::mem::live() < before + (8 << 20), "{} MB more", (ysc::mem::live() - before) >> 20);
 }
 
 #[test]
@@ -193,26 +131,16 @@ fn drains_on_shutdown() {
     let s = serve(&dir, 1);
     let addr = s.addr;
     let slow = std::thread::spawn(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build()
-            .into();
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
         let mut r = agent.get(format!("http://{addr}/slow")).call().unwrap();
         (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
     });
     std::thread::sleep(Duration::from_millis(150));
     let t = Instant::now();
     assert!(s.shutdown(), "every request finished");
-    assert!(
-        t.elapsed() >= Duration::from_millis(300),
-        "it waited for /slow: {:?}",
-        t.elapsed()
-    );
+    assert!(t.elapsed() >= Duration::from_millis(300), "it waited for /slow: {:?}", t.elapsed());
     assert_eq!(slow.join().unwrap(), (200, "done".into()));
-    assert!(
-        std::net::TcpStream::connect(addr).is_err(),
-        "no new connections"
-    );
+    assert!(std::net::TcpStream::connect(addr).is_err(), "no new connections");
 }
 
 #[test]
@@ -227,133 +155,46 @@ fn metrics() {
     get(&s, "/nope");
     let m = s.metrics_addr.expect("metrics are on");
     let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
-    let text = agent
-        .get(format!("http://{m}/metrics"))
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_to_string()
-        .unwrap();
-    for line in [
-        "gay_server_requests_total{class=\"2xx\"} 2",
-        "gay_server_requests_total{class=\"4xx\"} 1",
-        "gay_server_asks_total{kind=\"sleep\"} 1",
-        "gay_server_request_seconds_count 3",
-    ] {
+    let text = agent.get(format!("http://{m}/metrics")).call().unwrap().body_mut().read_to_string().unwrap();
+    for line in ["gay_server_requests_total{class=\"2xx\"} 2", "gay_server_requests_total{class=\"4xx\"} 1", "gay_server_asks_total{kind=\"sleep\"} 1", "gay_server_request_seconds_count 3"] {
         assert!(text.lines().any(|l| l == line), "{line} in:\n{text}");
     }
 }
 
 #[test]
 fn https() {
-    use gay_server::load::{Pem, load};
+    use gay_server::load::{load, Pem};
     let tls = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/tls");
-    let dir = app(
-        "tls",
-        "routes =::\n- [GET, /, home]\ndefn home(req): text('secure')\n",
-        "",
-    );
-    let s = start(
-        &dir,
-        Options {
-            port: Some(0),
-            quiet: true,
-            tls: Some((tls.join("cert.pem"), tls.join("key.pem"))),
-            ..Options::default()
-        },
-    )
-    .unwrap();
+    let dir = app("tls", "routes =::\n- [GET, /, home]\ndefn home(req): text('secure')\n", "");
+    let s = start(&dir, Options { port: Some(0), quiet: true, tls: Some((tls.join("cert.pem"), tls.join("key.pem"))), ..Options::default() }).unwrap();
     assert!(s.https);
     let pem = std::fs::read(tls.join("ca.pem")).unwrap();
     let der = load::<Pem>(&pem[..]).unwrap().0.remove(0).1;
-    let roots = ureq::tls::RootCerts::Specific(std::sync::Arc::new(vec![
-        ureq::tls::Certificate::from_der(&der).to_owned(),
-    ]));
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build())
-        .build()
-        .into();
+    let roots = ureq::tls::RootCerts::Specific(std::sync::Arc::new(vec![ureq::tls::Certificate::from_der(&der).to_owned()]));
+    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build()).build().into();
     let url = format!("https://localhost:{}/", s.addr.port());
-    assert_eq!(
-        agent
-            .get(&url)
-            .call()
-            .unwrap()
-            .body_mut()
-            .read_to_string()
-            .unwrap(),
-        "secure"
-    );
+    assert_eq!(agent.get(&url).call().unwrap().body_mut().read_to_string().unwrap(), "secure");
     // Plain HTTP to the TLS port gets nowhere.
-    let plain: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(5)))
-        .build()
-        .into();
+    let plain: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
     assert!(plain.get(format!("http://{}/", s.addr)).call().is_err());
     // A key that isn't one says so.
-    let e = start(
-        &dir,
-        Options {
-            port: Some(0),
-            tls: Some((tls.join("cert.pem"), tls.join("cert.pem"))),
-            ..Options::default()
-        },
-    )
-    .err()
-    .unwrap();
+    let e = start(&dir, Options { port: Some(0), tls: Some((tls.join("cert.pem"), tls.join("cert.pem"))), ..Options::default() }).err().unwrap();
     assert!(e.contains("no PRIVATE KEY"), "{e}");
 }
 
 #[test]
 fn bad_apps_say_why() {
     let dir = app("bad", "defn x(): 1\n", "");
-    let e = start(
-        &dir,
-        Options {
-            port: Some(0),
-            ..Options::default()
-        },
-    )
-    .err()
-    .unwrap();
+    let e = start(&dir, Options { port: Some(0), ..Options::default() }).err().unwrap();
     assert!(e.contains("defines no routes"), "{e}");
     let dir = app("bad2", "routes =::\n- [GET, /, nope]\n", "");
-    let e = start(
-        &dir,
-        Options {
-            port: Some(0),
-            ..Options::default()
-        },
-    )
-    .err()
-    .unwrap();
+    let e = start(&dir, Options { port: Some(0), ..Options::default() }).err().unwrap();
     assert!(e.contains("\"nope\" is not a function"), "{e}");
-    let dir = app(
-        "bad3",
-        "routes =::\n- [GET, /, h]\ndefn h(req): 1\n",
-        "prot: 1\n",
-    );
-    let e = start(
-        &dir,
-        Options {
-            port: Some(0),
-            ..Options::default()
-        },
-    )
-    .err()
-    .unwrap();
+    let dir = app("bad3", "routes =::\n- [GET, /, h]\ndefn h(req): 1\n", "prot: 1\n");
+    let e = start(&dir, Options { port: Some(0), ..Options::default() }).err().unwrap();
     assert!(e.contains("unknown key \"prot\""), "{e}");
     // In dev, the server starts anyway and says why in every reply.
-    let s = start(
-        &dir,
-        Options {
-            port: Some(0),
-            dev: true,
-            quiet: true,
-            ..Options::default()
-        },
-    )
-    .unwrap();
+    let s = start(&dir, Options { port: Some(0), dev: true, quiet: true, ..Options::default() }).unwrap();
     let (status, body) = get(&s, "/");
     assert_eq!(status, 500);
     assert!(body.contains("prot"), "{body}");
@@ -388,19 +229,11 @@ fn framing_stays_the_servers() {
     let two = raw(&s, b"GET /cl HTTP/1.1\r\nhost: x\r\n\r\nGET /cl HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n", Duration::from_secs(3));
     assert_eq!(two.matches("content-length: 2\r\n").count(), 2, "{two}");
     // HEAD has the GET's length.
-    let head = raw(
-        &s,
-        b"HEAD /cl HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n",
-        Duration::from_secs(3),
-    );
+    let head = raw(&s, b"HEAD /cl HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n", Duration::from_secs(3));
     assert!(head.contains("content-length: 2\r\n"), "{head}");
     // A body that never finishes arriving runs into the deadline.
     let t = Instant::now();
-    let slow = raw(
-        &s,
-        b"POST /in HTTP/1.1\r\nhost: x\r\ncontent-length: 10\r\n\r\nab",
-        Duration::from_secs(5),
-    );
+    let slow = raw(&s, b"POST /in HTTP/1.1\r\nhost: x\r\ncontent-length: 10\r\n\r\nab", Duration::from_secs(5));
     assert!(slow.starts_with("HTTP/1.1 408"), "{slow}");
     assert!(t.elapsed() < Duration::from_secs(2));
 }
@@ -410,40 +243,14 @@ fn scheduled_runs() {
     let main = "routes =::\n- [GET, /last, last]\n\
                 defn scheduled(event):\n  ask kv-put('last' hash-map('cron' event.cron 'time' number?(event.time))): \\(nil)\n\
                 defn last(req): ask(kv-get('last') \\(json(_.value)))\n";
-    let dir = app(
-        "cron",
-        main,
-        "cron: ['*/5 * * * *', '0 3 * * mon']\ndb: .data/cron.sqlite\n",
-    );
-    let s = start(
-        &dir,
-        Options {
-            port: Some(0),
-            isolates: Some(1),
-            quiet: true,
-            test_scheduled: true,
-            ..Options::default()
-        },
-    )
-    .unwrap();
+    let dir = app("cron", main, "cron: ['*/5 * * * *', '0 3 * * mon']\ndb: .data/cron.sqlite\n");
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, test_scheduled: true, ..Options::default() }).unwrap();
     // The first of app.yaml's, then a given one.
     let (status, body) = get(&s, "/__scheduled");
-    assert_eq!(
-        (status, body.as_str()),
-        (
-            200,
-            r#"{"cron":"*/5 * * * *","ran":{"status":204,"headers":{}}}"#
-        )
-    );
-    assert_eq!(
-        get(&s, "/last"),
-        (200, r#"{"cron":"*/5 * * * *","time":true}"#.to_string())
-    );
+    assert_eq!((status, body.as_str()), (200, r#"{"cron":"*/5 * * * *","ran":{"status":204,"headers":{}}}"#));
+    assert_eq!(get(&s, "/last"), (200, r#"{"cron":"*/5 * * * *","time":true}"#.to_string()));
     assert_eq!(get(&s, "/__scheduled?cron=0+3+*+*+mon").0, 200);
-    assert_eq!(
-        get(&s, "/last"),
-        (200, r#"{"cron":"0 3 * * mon","time":true}"#.to_string())
-    );
+    assert_eq!(get(&s, "/last"), (200, r#"{"cron":"0 3 * * mon","time":true}"#.to_string()));
     assert_eq!(get(&s, "/__scheduled?cron=nope").0, 400);
     drop(s);
 
@@ -453,35 +260,13 @@ fn scheduled_runs() {
     drop(s);
 
     // A run that fails is a 500 here and in the log.
-    let dir = app(
-        "cron-boom",
-        "routes =:: []\ndefn scheduled(event): die('boom')\n",
-        "",
-    );
-    let s = start(
-        &dir,
-        Options {
-            port: Some(0),
-            isolates: Some(1),
-            quiet: true,
-            test_scheduled: true,
-            ..Options::default()
-        },
-    )
-    .unwrap();
+    let dir = app("cron-boom", "routes =:: []\ndefn scheduled(event): die('boom')\n", "");
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, test_scheduled: true, ..Options::default() }).unwrap();
     assert_eq!(get(&s, "/__scheduled").0, 500);
     drop(s);
 
     // cron without scheduled(event) doesn't load.
     let dir = app("cron-none", "routes =:: []\n", "cron: '* * * * *'\n");
-    let e = start(
-        &dir,
-        Options {
-            port: Some(0),
-            ..Options::default()
-        },
-    )
-    .err()
-    .expect("refused");
+    let e = start(&dir, Options { port: Some(0), ..Options::default() }).err().expect("refused");
     assert!(e.contains("no scheduled(event)"), "{e}");
 }

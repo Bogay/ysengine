@@ -4,7 +4,7 @@
 //! symbols are strings, vectors, lists and sets are lists, map keys are
 //! strings (others printed), and what has no JSON is null.
 
-use ysc::value::{Value, print};
+use ysc::value::{print, Value};
 
 const NULL: u8 = 0;
 const FALSE: u8 = 1;

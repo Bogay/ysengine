@@ -17,8 +17,8 @@
 //! threads, `gay-server test --db` directly.
 
 use rusqlite::types::{Value as Sql, ValueRef};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params_from_iter};
-use serde_json::{Map, Value, json};
+use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -45,10 +45,7 @@ impl Store {
         {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        let store = Store {
-            path: path.to_path_buf(),
-            idle: Mutex::new(Vec::new()),
-        };
+        let store = Store { path: path.to_path_buf(), idle: Mutex::new(Vec::new()) };
         let mut c = store.connect()?;
         c.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL);
@@ -58,27 +55,17 @@ impl Store {
         for (name, sql) in migrations {
             // Checked inside the write lock, so two servers on one file
             // (or a dev reload beside the old pool) never both run it.
-            let tx = c
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(|e| e.to_string())?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
             let done: bool = tx
-                .query_row(
-                    "SELECT count(*) FROM _migrations WHERE name = ?1",
-                    [name],
-                    |r| r.get::<_, i64>(0),
-                )
+                .query_row("SELECT count(*) FROM _migrations WHERE name = ?1", [name], |r| r.get::<_, i64>(0))
                 .map(|n| n > 0)
                 .map_err(|e| e.to_string())?;
             if done {
                 continue;
             }
-            tx.execute_batch(sql)
-                .map_err(|e| format!("migrations/{name}: {e}"))?;
-            tx.execute(
-                "INSERT INTO _migrations (name, at) VALUES (?1, strftime('%s','now'))",
-                [name],
-            )
-            .map_err(|e| e.to_string())?;
+            tx.execute_batch(sql).map_err(|e| format!("migrations/{name}: {e}"))?;
+            tx.execute("INSERT INTO _migrations (name, at) VALUES (?1, strftime('%s','now'))", [name])
+                .map_err(|e| e.to_string())?;
             tx.commit().map_err(|e| format!("migrations/{name}: {e}"))?;
             eprintln!("[gay-server] ran migrations/{name}");
         }
@@ -87,17 +74,11 @@ impl Store {
     }
 
     fn connect(&self) -> Result<Connection, String> {
-        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let c = Connection::open_with_flags(&self.path, flags)
-            .map_err(|e| format!("{}: {e}", self.path.display()))?;
-        c.busy_timeout(Duration::from_secs(5))
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let c = Connection::open_with_flags(&self.path, flags).map_err(|e| format!("{}: {e}", self.path.display()))?;
+        c.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")
             .map_err(|e| e.to_string())?;
-        c.execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
-        )
-        .map_err(|e| e.to_string())?;
         Ok(c)
     }
 
@@ -134,10 +115,7 @@ fn statement(v: &Value) -> Result<(String, Vec<Sql>), String> {
     match v {
         Value::String(q) => Ok((q.clone(), Vec::new())),
         Value::Object(m) => {
-            let q = m
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or("sql wants {\"query\" text \"args\" [..]}")?;
+            let q = m.get("query").and_then(Value::as_str).ok_or("sql wants {\"query\" text \"args\" [..]}")?;
             let args = match m.get("args") {
                 None | Some(Value::Null) => Vec::new(),
                 Some(Value::Array(a)) => a.iter().map(to_sql).collect(),
@@ -145,9 +123,7 @@ fn statement(v: &Value) -> Result<(String, Vec<Sql>), String> {
             };
             Ok((q.to_string(), args))
         }
-        other => Err(format!(
-            "sql wants {{\"query\" text \"args\" [..]}}, not {other}"
-        )),
+        other => Err(format!("sql wants {{\"query\" text \"args\" [..]}}, not {other}")),
     }
 }
 
@@ -184,9 +160,7 @@ fn run(c: &Connection, q: &str, args: Vec<Sql>) -> Result<Value, String> {
     // SAFETY: the handle is this open connection's, and nothing else uses
     // it while this call has it (the pool hands a connection to one call).
     unsafe { rusqlite::ffi::sqlite3_set_last_insert_rowid(c.handle(), 0) };
-    let mut rows = st
-        .query(params_from_iter(args))
-        .map_err(|e| e.to_string())?;
+    let mut rows = st.query(params_from_iter(args)).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
         if out.len() >= MAX_ROWS {
@@ -194,19 +168,12 @@ fn run(c: &Connection, q: &str, args: Vec<Sql>) -> Result<Value, String> {
         }
         let mut m = Map::new();
         for (i, n) in names.iter().enumerate() {
-            m.insert(
-                n.clone(),
-                from_sql(r.get_ref(i).map_err(|e| e.to_string())?),
-            );
+            m.insert(n.clone(), from_sql(r.get_ref(i).map_err(|e| e.to_string())?));
         }
         out.push(Value::Object(m));
     }
     drop(rows);
-    let changes = if st.readonly() || c.total_changes() == total {
-        0
-    } else {
-        c.changes()
-    };
+    let changes = if st.readonly() || c.total_changes() == total { 0 } else { c.changes() };
     // (A row inserted with the id 0 itself reads as none.)
     let last_id = Some(c.last_insert_rowid()).filter(|id| *id != 0);
     Ok(json!({"ok": true, "rows": out, "changes": changes, "last-id": last_id}))
@@ -218,9 +185,7 @@ fn one(c: &mut Connection, body: &Value) -> Result<Value, String> {
 }
 
 fn batch(c: &mut Connection, body: &Value) -> Value {
-    let Value::Array(list) = body else {
-        return failed("sql-batch wants a list of statements");
-    };
+    let Value::Array(list) = body else { return failed("sql-batch wants a list of statements") };
     let tx = match c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
         Ok(t) => t,
         Err(e) => return failed(e),
@@ -240,25 +205,14 @@ fn batch(c: &mut Connection, body: &Value) -> Value {
 }
 
 fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
-    let m = body.as_object().ok_or(
-        "kv wants {\"get\" key}, {\"put\" key \"value\" v}, {\"delete\" key} or {\"list\" prefix}",
-    )?;
+    let m = body.as_object().ok_or("kv wants {\"get\" key}, {\"put\" key \"value\" v}, {\"delete\" key} or {\"list\" prefix}")?;
     let now = (now_ms / 1000) as i64;
     let live = "(expires IS NULL OR expires > ?2)";
     if let Some(k) = m.get("get") {
         let k = k.as_str().ok_or("kv get wants a text key")?;
-        let mut st = c
-            .prepare(&format!("SELECT value FROM _kv WHERE key = ?1 AND {live}"))
-            .map_err(|e| e.to_string())?;
-        let v: Option<String> = st
-            .query_row(rusqlite::params![k, now], |r| r.get(0))
-            .optional()
-            .map_err(|e| e.to_string())?;
-        let value = v.map(|t| {
-            crate::load::load::<crate::load::Json>(t.as_bytes())
-                .map(|j| j.0)
-                .unwrap_or(Value::Null)
-        });
+        let mut st = c.prepare(&format!("SELECT value FROM _kv WHERE key = ?1 AND {live}")).map_err(|e| e.to_string())?;
+        let v: Option<String> = st.query_row(rusqlite::params![k, now], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+        let value = v.map(|t| crate::load::load::<crate::load::Json>(t.as_bytes()).map(|j| j.0).unwrap_or(Value::Null));
         return Ok(json!({"ok": true, "value": value}));
     }
     if let Some(k) = m.get("put") {
@@ -266,35 +220,20 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
         let value = m.get("value").cloned().unwrap_or(Value::Null).to_string();
         let expires = match m.get("ttl") {
             None | Some(Value::Null) => None,
-            Some(t) => Some(
-                now + t
-                    .as_f64()
-                    .filter(|s| *s > 0.0)
-                    .ok_or("kv ttl wants seconds")?
-                    .ceil() as i64,
-            ),
+            Some(t) => Some(now + t.as_f64().filter(|s| *s > 0.0).ok_or("kv ttl wants seconds")?.ceil() as i64),
         };
-        c.execute(
-            "INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)",
-            rusqlite::params![k, value, expires],
-        )
-        .map_err(|e| e.to_string())?;
+        c.execute("INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)", rusqlite::params![k, value, expires])
+            .map_err(|e| e.to_string())?;
         return Ok(json!({"ok": true}));
     }
     if let Some(k) = m.get("delete") {
         let k = k.as_str().ok_or("kv delete wants a text key")?;
-        let n = c
-            .execute("DELETE FROM _kv WHERE key = ?1", [k])
-            .map_err(|e| e.to_string())?;
+        let n = c.execute("DELETE FROM _kv WHERE key = ?1", [k]).map_err(|e| e.to_string())?;
         return Ok(json!({"ok": true, "deleted": n > 0}));
     }
     if let Some(p) = m.get("list") {
         let p = p.as_str().unwrap_or("");
-        let limit = m
-            .get("limit")
-            .and_then(Value::as_u64)
-            .unwrap_or(1000)
-            .min(MAX_ROWS as u64) as i64;
+        let limit = m.get("limit").and_then(Value::as_u64).unwrap_or(1000).min(MAX_ROWS as u64) as i64;
         // Keys from prefix up to (not including) the next prefix.
         let mut st = c
             .prepare(&format!("SELECT key FROM _kv WHERE substr(key, 1, length(?1)) = ?1 AND {live} ORDER BY key LIMIT ?3"))
@@ -313,9 +252,7 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
 /// The migrations in `dir/migrations/*.sql`, by name.
 pub fn migrations(dir: &Path) -> Result<Vec<(String, String)>, String> {
     let mdir = dir.join("migrations");
-    let Ok(rd) = std::fs::read_dir(&mdir) else {
-        return Ok(Vec::new());
-    };
+    let Ok(rd) = std::fs::read_dir(&mdir) else { return Ok(Vec::new()) };
     let mut out: Vec<(String, String)> = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
@@ -339,11 +276,7 @@ pub struct Slot {
 
 impl Slot {
     pub fn new(path: PathBuf, migrations: Vec<(String, String)>) -> Result<Slot, String> {
-        let slot = Slot {
-            path,
-            migrations,
-            store: std::sync::OnceLock::new(),
-        };
+        let slot = Slot { path, migrations, store: std::sync::OnceLock::new() };
         if !slot.migrations.is_empty() {
             slot.get()?;
         }
@@ -360,10 +293,7 @@ impl Slot {
     }
 
     pub fn get(&self) -> Result<&Store, String> {
-        self.store
-            .get_or_init(|| Store::open(&self.path, &self.migrations))
-            .as_ref()
-            .map_err(Clone::clone)
+        self.store.get_or_init(|| Store::open(&self.path, &self.migrations)).as_ref().map_err(Clone::clone)
     }
 
     /// Do a storage ask, None for another kind.
@@ -384,32 +314,19 @@ mod tests {
     use super::*;
 
     fn store(name: &str, migs: &[(&str, &str)]) -> Store {
-        let p =
-            std::env::temp_dir().join(format!("gay-store-{name}-{}.sqlite", std::process::id()));
+        let p = std::env::temp_dir().join(format!("gay-store-{name}-{}.sqlite", std::process::id()));
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
         }
-        let migs: Vec<_> = migs
-            .iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect();
+        let migs: Vec<_> = migs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         Store::open(&p, &migs).unwrap()
     }
 
     #[test]
     fn sql_and_batches() {
-        let s = store(
-            "sql",
-            &[(
-                "001.sql",
-                "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n REAL);",
-            )],
-        );
+        let s = store("sql", &[("001.sql", "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n REAL);")]);
         let r = s.perform(&json!({"sql": {"query": "INSERT INTO t (name, n) VALUES (?, ?)", "args": ["a", 1.5]}}), 0).unwrap();
-        assert_eq!(
-            (r["changes"].clone(), r["last-id"].clone()),
-            (json!(1), json!(1))
-        );
+        assert_eq!((r["changes"].clone(), r["last-id"].clone()), (json!(1), json!(1)));
         let r = s.perform(&json!({"sql": "SELECT * FROM t"}), 0).unwrap();
         assert_eq!(r["rows"], json!([{"id": 1, "name": "a", "n": 1.5}]));
         // A failing statement rolls the whole batch back.
@@ -417,37 +334,16 @@ mod tests {
             .perform(&json!({"sql-batch": [{"query": "INSERT INTO t (name) VALUES ('b')"}, {"query": "INSERT INTO nope VALUES (1)"}]}), 0)
             .unwrap();
         assert_eq!((r["ok"].clone(), r["at"].clone()), (json!(false), json!(1)));
-        assert_eq!(
-            s.perform(&json!({"sql": "SELECT count(*) AS n FROM t"}), 0)
-                .unwrap()["rows"][0]["n"],
-            json!(1)
-        );
+        assert_eq!(s.perform(&json!({"sql": "SELECT count(*) AS n FROM t"}), 0).unwrap()["rows"][0]["n"], json!(1));
         // A read reports no changes and no id, whatever the connection did before.
         let r = s.perform(&json!({"sql": "SELECT name FROM t"}), 0).unwrap();
-        assert_eq!(
-            (r["changes"].clone(), r["last-id"].clone()),
-            (json!(0), Value::Null)
-        );
-        let r = s
-            .perform(
-                &json!({"sql": {"query": "UPDATE t SET n = 2 WHERE name = ?", "args": ["a"]}}),
-                0,
-            )
-            .unwrap();
-        assert_eq!(
-            (r["changes"].clone(), r["last-id"].clone()),
-            (json!(1), Value::Null)
-        );
+        assert_eq!((r["changes"].clone(), r["last-id"].clone()), (json!(0), Value::Null));
+        let r = s.perform(&json!({"sql": {"query": "UPDATE t SET n = 2 WHERE name = ?", "args": ["a"]}}), 0).unwrap();
+        assert_eq!((r["changes"].clone(), r["last-id"].clone()), (json!(1), Value::Null));
         // One statement per sql: a second one (an injected `; DROP ..`) is refused.
-        let r = s
-            .perform(&json!({"sql": "SELECT 1; DROP TABLE t"}), 0)
-            .unwrap();
+        let r = s.perform(&json!({"sql": "SELECT 1; DROP TABLE t"}), 0).unwrap();
         assert_eq!(r["ok"], json!(false));
-        assert_eq!(
-            s.perform(&json!({"sql": "SELECT count(*) AS n FROM t"}), 0)
-                .unwrap()["rows"][0]["n"],
-            json!(1)
-        );
+        assert_eq!(s.perform(&json!({"sql": "SELECT count(*) AS n FROM t"}), 0).unwrap()["rows"][0]["n"], json!(1));
         let r = s.perform(&json!({"sql": "SELEC"}), 0).unwrap();
         assert_eq!(r["ok"], json!(false));
         assert!(s.perform(&json!({"fetch": {}}), 0).is_none());
@@ -467,36 +363,14 @@ mod tests {
     #[test]
     fn key_values() {
         let s = store("kv", &[]);
-        s.perform(
-            &json!({"kv": {"put": "user:1", "value": {"name": "ann"}}}),
-            0,
-        )
-        .unwrap();
-        s.perform(&json!({"kv": {"put": "user:2", "value": 2, "ttl": 10}}), 0)
-            .unwrap();
-        s.perform(&json!({"kv": {"put": "other", "value": 3}}), 0)
-            .unwrap();
-        assert_eq!(
-            s.perform(&json!({"kv": {"get": "user:1"}}), 0).unwrap()["value"],
-            json!({"name": "ann"})
-        );
-        assert_eq!(
-            s.perform(&json!({"kv": {"list": "user:"}}), 0).unwrap()["keys"],
-            json!(["user:1", "user:2"])
-        );
+        s.perform(&json!({"kv": {"put": "user:1", "value": {"name": "ann"}}}), 0).unwrap();
+        s.perform(&json!({"kv": {"put": "user:2", "value": 2, "ttl": 10}}), 0).unwrap();
+        s.perform(&json!({"kv": {"put": "other", "value": 3}}), 0).unwrap();
+        assert_eq!(s.perform(&json!({"kv": {"get": "user:1"}}), 0).unwrap()["value"], json!({"name": "ann"}));
+        assert_eq!(s.perform(&json!({"kv": {"list": "user:"}}), 0).unwrap()["keys"], json!(["user:1", "user:2"]));
         // Ten seconds later user:2 is gone.
-        assert_eq!(
-            s.perform(&json!({"kv": {"get": "user:2"}}), 11_000)
-                .unwrap()["value"],
-            Value::Null
-        );
-        assert_eq!(
-            s.perform(&json!({"kv": {"delete": "user:1"}}), 0).unwrap()["deleted"],
-            json!(true)
-        );
-        assert_eq!(
-            s.perform(&json!({"kv": {"list": ""}}), 20_000).unwrap()["keys"],
-            json!(["other"])
-        );
+        assert_eq!(s.perform(&json!({"kv": {"get": "user:2"}}), 11_000).unwrap()["value"], Value::Null);
+        assert_eq!(s.perform(&json!({"kv": {"delete": "user:1"}}), 0).unwrap()["deleted"], json!(true));
+        assert_eq!(s.perform(&json!({"kv": {"list": ""}}), 20_000).unwrap()["keys"], json!(["other"]));
     }
 }

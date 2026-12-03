@@ -114,19 +114,19 @@
 
 use crate::auth::{self, Account};
 use crate::relay::{self, Gate, Hello};
-use crate::wt::{WtClient, WtRelay};
-use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
+use crate::wt::{WtClient, WtRelay};
 
-pub use crate::relay::{DEFAULT_DELAY, encode};
+pub use crate::relay::{encode, DEFAULT_DELAY};
 // The client's bookkeeping (Lockstep, Rollback, the desync check, message
 // helpers) is src/netcode.rs, which the browser shares; this file adds the
 // sockets, the lobby and the relay.
@@ -153,10 +153,7 @@ fn env_login() -> Option<String> {
 
 /// Seconds since 1970, for checking login tokens.
 pub fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 //------------------------------------------------------------------ rollback
@@ -188,16 +185,9 @@ pub enum FxClass {
 /// Sort an effect for rollback.
 #[allow(dead_code)] // the rollback wiring (plan R3) uses it
 pub fn fx_class(e: &Value) -> FxClass {
-    if crate::physics::Physics::is_effect(e)
-        || crate::game::tick_rate_effect(e).is_some()
-        || crate::game::is_locale_effect(e)
-    {
+    if crate::physics::Physics::is_effect(e) || crate::game::tick_rate_effect(e).is_some() || crate::game::is_locale_effect(e) {
         FxClass::State
-    } else if crate::files::is_effect(e)
-        || crate::http::is_effect(e)
-        || crate::host::Hosts::is_effect(e)
-        || crate::draw::is_pick(e)
-    {
+    } else if crate::files::is_effect(e) || crate::http::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) {
         FxClass::Offline
     } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
         FxClass::OneShot
@@ -245,10 +235,7 @@ pub struct Transports {
 impl Default for Transports {
     fn default() -> Transports {
         let off = std::env::var("GAY_NO_WEBTRANSPORT").is_ok_and(|v| !v.is_empty() && v != "0");
-        Transports {
-            webtransport: !off,
-            ws_inputs: true,
-        }
+        Transports { webtransport: !off, ws_inputs: true }
     }
 }
 
@@ -304,9 +291,7 @@ impl Client {
 
     /// Wait for the next message (for the handshake, before the game runs).
     pub fn wait(&self) -> Event {
-        self.rx
-            .recv()
-            .unwrap_or_else(|_| Event::Closed("connection closed".into()))
+        self.rx.recv().unwrap_or_else(|_| Event::Closed("connection closed".into()))
     }
 
     /// Inputs also travel as WebTransport datagrams.
@@ -353,42 +338,28 @@ struct Link {
 
 impl Link {
     fn new(url: &str, socket: &ClientSocket, how: Transports, up: Arc<AtomicBool>) -> Link {
-        let relay_ip = tcp_of(socket)
-            .and_then(|s| s.peer_addr().ok())
-            .map(|a| a.ip());
+        let relay_ip = tcp_of(socket).and_then(|s| s.peer_addr().ok()).map(|a| a.ip());
         let rest = url.split_once("://").map_or(url, |(_, r)| r);
         let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
         let host = match authority.strip_prefix('[') {
             Some(v6) => format!("[{}]", v6.split(']').next().unwrap_or("")),
             None => authority.split(':').next().unwrap_or("").to_string(),
         };
-        Link {
-            how,
-            relay_ip,
-            host,
-            up,
-        }
+        Link { how, relay_ip, host, up }
     }
 }
 
 /// The client socket thread: write what the game sends, read what the relay
 /// sends, until either side goes away.
-fn pump<S: std::io::Read + std::io::Write>(
-    mut ws: WebSocket<S>,
-    out: Receiver<Value>,
-    inbox: Sender<Event>,
-    link: Link,
-) {
+fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<Value>, inbox: Sender<Event>, link: Link) {
     let mut wt: Option<WtClient> = None;
     loop {
         loop {
             match out.try_recv() {
                 Ok(m) => {
                     if m["type"] == "input" {
-                        if let (Some(w), Some(tick), Some(input)) =
-                            (&wt, m["tick"].as_u64(), m.get("input"))
-                            && !w.send(tick, input.clone())
-                        {
+                        if let (Some(w), Some(tick), Some(input)) = (&wt, m["tick"].as_u64(), m.get("input"))
+                            && !w.send(tick, input.clone()) {
                             wt = None;
                             link.up.store(false, Ordering::Relaxed);
                         }
@@ -414,14 +385,7 @@ fn pump<S: std::io::Read + std::io::Write>(
                 Ok(v) => {
                     // The relay offers WebTransport: open it alongside.
                     if v["type"] == "welcome" && link.how.webtransport {
-                        wt = WtClient::open(
-                            &v,
-                            link.relay_ip,
-                            &link.host,
-                            inbox.clone(),
-                            link.up.clone(),
-                        )
-                        .or(wt);
+                        wt = WtClient::open(&v, link.relay_ip, &link.host, inbox.clone(), link.up.clone()).or(wt);
                     }
                     if inbox.send(Event::Message(v)).is_err() {
                         return;
@@ -457,19 +421,13 @@ pub struct Joined {
 impl Joined {
     /// The secret that takes our seat back after a disconnect.
     pub fn secret(&self) -> Option<String> {
-        self.welcome
-            .get("rejoin")
-            .and_then(Value::as_str)
-            .map(str::to_string)
+        self.welcome.get("rejoin").and_then(Value::as_str).map(str::to_string)
     }
 
     /// When we took our seat back: the first tick the relay needs our
     /// input for. Ticks before it replay from the relay's log.
     pub fn resume(&self) -> Option<u64> {
-        self.welcome
-            .get("resume")
-            .and_then(Value::as_u64)
-            .filter(|_| self.welcome["rejoined"] == true)
+        self.welcome.get("resume").and_then(Value::as_u64).filter(|_| self.welcome["rejoined"] == true)
     }
 }
 
@@ -482,14 +440,7 @@ pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<Joined>
 /// `join`, offering rejoin secrets: if one of them holds a seat in the
 /// room's game, we take it back and the game replays from the relay's log.
 /// `rollback`: the game's `config()` says `netcode: rollback`.
-pub fn join_with(
-    url: &str,
-    game: &str,
-    players: usize,
-    delay: u64,
-    rollback: bool,
-    rejoin: &[String],
-) -> Result<Joined> {
+pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bool, rejoin: &[String]) -> Result<Joined> {
     let client = Client::connect(url)?;
     let room = room_of(url);
     let mut h = with_netcode(hello(&room, game, players, delay, url), rollback);
@@ -503,43 +454,23 @@ pub fn join_with(
             Event::Closed(why) => bail!("relay: {why}"),
             Event::Message(m) => match m.get("type").and_then(Value::as_str) {
                 Some("welcome") => {
-                    let p = m
-                        .get("player")
-                        .and_then(Value::as_u64)
-                        .context("welcome without a player")?;
-                    let n = m
-                        .get("players")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(players as u64);
-                    let who = m
-                        .get("account")
-                        .and_then(Account::from_json)
-                        .map(|a| format!(" ({})", a.name));
+                    let p = m.get("player").and_then(Value::as_u64).context("welcome without a player")?;
+                    let n = m.get("players").and_then(Value::as_u64).unwrap_or(players as u64);
+                    let who = m.get("account").and_then(Account::from_json).map(|a| format!(" ({})", a.name));
                     let who = who.unwrap_or_default();
                     if m["rejoined"] == true {
                         println!("[net] back in room {room} as player {} of {n}{who}", p + 1);
                     } else {
-                        println!(
-                            "[net] joined room {room} as player {} of {n}{who}; waiting for the others",
-                            p + 1
-                        );
+                        println!("[net] joined room {room} as player {} of {n}{who}; waiting for the others", p + 1);
                     }
                     welcome = Some(m);
                 }
                 Some("start") => {
                     let welcome = welcome.context("start before welcome")?;
                     let me = welcome["player"].as_u64().unwrap_or(0) as usize;
-                    return Ok(Joined {
-                        client,
-                        start: m,
-                        me,
-                        welcome,
-                    });
+                    return Ok(Joined { client, start: m, me, welcome });
                 }
-                Some("error") => bail!(
-                    "relay: {}",
-                    m.get("message").and_then(Value::as_str).unwrap_or("error")
-                ),
+                Some("error") => bail!("relay: {}", m.get("message").and_then(Value::as_str).unwrap_or("error")),
                 _ => {}
             },
         }
@@ -550,17 +481,7 @@ pub fn join_with(
 /// old one dropped mid-game. `from` is the first tick we still need inputs
 /// for.
 pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: u64, rollback: bool) -> Value {
-    with_netcode(
-        rejoin_message(
-            url,
-            game,
-            secret,
-            from,
-            &crate::ys::runtime_id(),
-            env_login().as_deref(),
-        ),
-        rollback,
-    )
+    with_netcode(rejoin_message(url, game, secret, from, &crate::ys::runtime_id(), env_login().as_deref()), rollback)
 }
 
 //------------------------------------------------------------------- rejoin
@@ -576,14 +497,8 @@ pub struct Secrets {
 impl Secrets {
     pub fn for_room(url: &str, game: &str) -> Secrets {
         // FNV-1a: stable across runs, unlike std's hasher.
-        let hash = secrets_key(url, game)
-            .bytes()
-            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-                (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
-            });
-        Secrets {
-            path: std::env::temp_dir().join(format!("gay-engine-rejoin-{hash:016x}.json")),
-        }
+        let hash = secrets_key(url, game).bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        Secrets { path: std::env::temp_dir().join(format!("gay-engine-rejoin-{hash:016x}.json")) }
     }
 
     fn read(&self) -> Seats {
@@ -672,28 +587,12 @@ struct Joining {
 
 impl Lobby {
     pub fn new(relay: &str, game: &str) -> Lobby {
-        Lobby {
-            relay: relay.into(),
-            game: game.into(),
-            lister: None,
-            rooms: Value::Null,
-            account: None,
-            joining: None,
-            error: None,
-            notice: None,
-            made: 0,
-            rollback: false,
-        }
+        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, account: None, joining: None, error: None, notice: None, made: 0, rollback: false }
     }
 
     /// The relay URL without its token, for the game to show.
     pub fn shown_relay(&self) -> String {
-        self.relay
-            .split(['?', '#'])
-            .next()
-            .unwrap_or("")
-            .trim_end_matches('/')
-            .to_string()
+        self.relay.split(['?', '#']).next().unwrap_or("").trim_end_matches('/').to_string()
     }
 
     /// Do a `lobby` effect.
@@ -704,27 +603,10 @@ impl Lobby {
             "join" => {
                 let n = |k: &str, d: u64| e.get(k).and_then(Value::as_u64).unwrap_or(d);
                 let room = clean_room(&s("room"));
-                let room = if room.is_empty() {
-                    self.made_up_name()
-                } else {
-                    room
-                };
+                let room = if room.is_empty() { self.made_up_name() } else { room };
                 let private = e.get("private").and_then(Value::as_bool).unwrap_or(false);
-                let delay = n(
-                    "delay",
-                    if self.rollback {
-                        ROLLBACK_DELAY
-                    } else {
-                        DEFAULT_DELAY
-                    },
-                );
-                self.join(
-                    &room,
-                    n("players", 2) as usize,
-                    delay,
-                    private,
-                    &s("password"),
-                );
+                let delay = n("delay", if self.rollback { ROLLBACK_DELAY } else { DEFAULT_DELAY });
+                self.join(&room, n("players", 2) as usize, delay, private, &s("password"));
             }
             "leave" => self.joining = None,
             other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join or leave)"),
@@ -740,25 +622,15 @@ impl Lobby {
 
     /// Ask the relay for its open rooms (over one socket, kept open).
     pub fn list(&mut self) {
-        let lister = self
-            .lister
-            .get_or_insert_with(|| Client::open(&room_url(&self.relay, relay::LOBBY_PATH)));
-        let msg = list_message(
-            &self.game,
-            &self.relay,
-            &crate::ys::runtime_id(),
-            env_login().as_deref(),
-        );
+        let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, relay::LOBBY_PATH)));
+        let msg = list_message(&self.game, &self.relay, &crate::ys::runtime_id(), env_login().as_deref());
         lister.send(msg);
     }
 
     /// Sit in a room (leaving any other one).
     pub fn join(&mut self, room: &str, players: usize, delay: u64, private: bool, password: &str) {
         let client = Client::open(&room_url(&self.relay, room));
-        let mut h = with_netcode(
-            hello(room, &self.game, players, delay, &self.relay),
-            self.rollback,
-        );
+        let mut h = with_netcode(hello(room, &self.game, players, delay, &self.relay), self.rollback);
         if private {
             h["private"] = json!(true);
         }
@@ -768,14 +640,7 @@ impl Lobby {
         client.send(h);
         self.error = None;
         self.notice = None;
-        self.joining = Some(Joining {
-            client,
-            room: room.into(),
-            players,
-            delay,
-            me: None,
-            welcome: Value::Null,
-        });
+        self.joining = Some(Joining { client, room: room.into(), players, delay, me: None, welcome: Value::Null });
     }
 
     /// Read what the relay said. Returns the room once it starts, with its
@@ -791,9 +656,7 @@ impl Lobby {
                             self.error = None;
                         }
                     }
-                    Event::Message(m) if m["type"] == "error" => {
-                        self.error = m["message"].as_str().map(str::to_string)
-                    }
+                    Event::Message(m) if m["type"] == "error" => self.error = m["message"].as_str().map(str::to_string),
                     Event::Message(_) => {}
                     Event::Closed(why) => {
                         // A relay that hangs up on an idle lobby is fine; a
@@ -824,23 +687,10 @@ impl Lobby {
                             self.error = Some("relay: start before welcome".into());
                             return None;
                         };
-                        return Some((
-                            Joined {
-                                client: j.client,
-                                start: m,
-                                me,
-                                welcome: j.welcome,
-                            },
-                            j.room,
-                        ));
+                        return Some((Joined { client: j.client, start: m, me, welcome: j.welcome }, j.room));
                     }
                     Some("error") => {
-                        self.error = Some(
-                            m.get("message")
-                                .and_then(Value::as_str)
-                                .unwrap_or("error")
-                                .to_string(),
-                        );
+                        self.error = Some(m.get("message").and_then(Value::as_str).unwrap_or("error").to_string());
                         self.joining = None;
                         return None;
                     }
@@ -905,15 +755,7 @@ impl Lobby {
 
 /// A `hello` for a room, with the token and login token for the relay at `url`.
 fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value {
-    hello_message(
-        room,
-        game,
-        players,
-        delay,
-        url,
-        &crate::ys::runtime_id(),
-        env_login().as_deref(),
-    )
+    hello_message(room, game, players, delay, url, &crate::ys::runtime_id(), env_login().as_deref())
 }
 
 //--------------------------------------------------------------------- relay
@@ -956,10 +798,7 @@ impl Room {
         let before = self.log.bytes();
         if LOGS_BYTES.load(Relaxed) + text.len() > MAX_LOGS_BYTES {
             if !self.log.full {
-                eprintln!(
-                    "[relay] input logs are over {} MiB: a room stops keeping one",
-                    MAX_LOGS_BYTES >> 20
-                );
+                eprintln!("[relay] input logs are over {} MiB: a room stops keeping one", MAX_LOGS_BYTES >> 20);
             }
             self.log.give_up();
         } else {
@@ -981,12 +820,7 @@ impl Room {
     /// ticks, and a rejoining player resumes after it.
     fn heard(&mut self, me: usize, conn: u64, tick: u64, text: String, datagram: bool) {
         // A stale connection (replaced by a newer one) is not heard.
-        if !self
-            .members
-            .get(me)
-            .and_then(Option::as_ref)
-            .is_some_and(|m| m.conn == conn)
-        {
+        if !self.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
             return;
         }
         if self.ws_tick.len() <= me {
@@ -1040,11 +874,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits {
-            rooms: relay::MAX_ROOMS,
-            connections: relay::MAX_CONNECTIONS,
-            per_ip: relay::MAX_PER_IP,
-        }
+        Limits { rooms: relay::MAX_ROOMS, connections: relay::MAX_CONNECTIONS, per_ip: relay::MAX_PER_IP }
     }
 }
 
@@ -1107,25 +937,15 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut host = "0.0.0.0".to_string();
     let env = |k: &str| std::env::var(k).ok().filter(|t| !t.is_empty());
     let mut token = env("GAY_RELAY_TOKEN");
-    let (mut keys, mut issuer, mut audience) = (
-        env("GAY_JWT_KEY"),
-        env("GAY_JWT_ISSUER"),
-        env("GAY_JWT_AUDIENCE"),
-    );
+    let (mut keys, mut issuer, mut audience) = (env("GAY_JWT_KEY"), env("GAY_JWT_ISSUER"), env("GAY_JWT_AUDIENCE"));
     let (mut wt_port, mut cert, mut key, mut no_wt) = (None, None, None, false);
     let mut grace = relay::DEFAULT_REJOIN_TIMEOUT;
     let mut stats = None;
     let mut limits = Limits::default();
-    let mut lag = relay::Lag {
-        seed: seed(),
-        ..Default::default()
-    };
+    let mut lag = relay::Lag { seed: seed(), ..Default::default() };
     let mut it = args;
     while let Some(a) = it.next() {
-        let mut val = || {
-            it.next()
-                .with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"))
-        };
+        let mut val = || it.next().with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"));
         match a.as_str() {
             "--port" => port = val()?.parse()?,
             "--host" => host = val()?,
@@ -1149,16 +969,11 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
     if lag.ms > relay::MAX_LAG_MS || lag.jitter > relay::MAX_LAG_MS {
-        bail!(
-            "--lag and --jitter are each at most {} ms (a test option)\n{SERVE_USAGE}",
-            relay::MAX_LAG_MS
-        );
+        bail!("--lag and --jitter are each at most {} ms (a test option)\n{SERVE_USAGE}", relay::MAX_LAG_MS);
     }
     let accounts = match keys {
         Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience)?),
-        None if issuer.is_some() || audience.is_some() => {
-            bail!("--jwt-issuer and --jwt-audience need --jwt-key")
-        }
+        None if issuer.is_some() || audience.is_some() => bail!("--jwt-issuer and --jwt-audience need --jwt-key"),
         None => None,
     };
     let cert = match (cert, key) {
@@ -1166,8 +981,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         (None, None) => crate::wt::Cert::SelfSigned,
         _ => bail!("--cert and --key go together\n{SERVE_USAGE}"),
     };
-    let listener = TcpListener::bind((host.as_str(), port))
-        .with_context(|| format!("listening on {host}:{port}"))?;
+    let listener = TcpListener::bind((host.as_str(), port)).with_context(|| format!("listening on {host}:{port}"))?;
     let mut query = vec![];
     if token.is_some() {
         query.push("token=<token>");
@@ -1175,19 +989,11 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     if accounts.is_some() {
         query.push("login=<login token>");
     }
-    let query = if query.is_empty() {
-        String::new()
-    } else {
-        format!("?{}", query.join("&"))
-    };
+    let query = if query.is_empty() { String::new() } else { format!("?{}", query.join("&")) };
     println!("GAY Engine relay on ws://{host}:{port}/<room>{query}");
     if let Some(v) = &accounts {
         let kinds: Vec<&str> = v.keys.iter().map(auth::Key::alg).collect();
-        println!(
-            "[relay] accounts: login tokens signed with {} key(s) ({})",
-            kinds.len(),
-            kinds.join(", ")
-        );
+        println!("[relay] accounts: login tokens signed with {} key(s) ({})", kinds.len(), kinds.join(", "));
     }
     if let Some(w) = open_relay_warning(&host, token.is_some() || accounts.is_some()) {
         eprintln!("{w}");
@@ -1199,11 +1005,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         let self_signed = matches!(cert, crate::wt::Cert::SelfSigned);
         match WtRelay::start(&host, wt_port.unwrap_or(port), cert) {
             Ok(w) => {
-                let how = if self_signed {
-                    "a self-signed certificate, trusted by its hash"
-                } else {
-                    "your certificate"
-                };
+                let how = if self_signed { "a self-signed certificate, trusted by its hash" } else { "your certificate" };
                 println!("WebTransport on UDP port {} ({how})", w.port());
                 Some(w)
             }
@@ -1214,20 +1016,9 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         }
     };
     if !lag.is_off() {
-        println!(
-            "[relay] test lag: {} ms ± {} ms on everything sent to players (--lag-seed {})",
-            lag.ms, lag.jitter, lag.seed
-        );
+        println!("[relay] test lag: {} ms ± {} ms on everything sent to players (--lag-seed {})", lag.ms, lag.jitter, lag.seed);
     }
-    serve_lagged(
-        listener,
-        Gate { token, accounts },
-        Duration::from_secs(grace),
-        wt,
-        stats,
-        limits,
-        lag,
-    )
+    serve_lagged(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits, lag)
 }
 
 /// The warning `serve` prints when it listens beyond this machine and
@@ -1240,11 +1031,7 @@ fn open_relay_warning(host: &str, gated: bool) -> Option<String> {
     if gated || local {
         return None;
     }
-    let reach = if ip.is_some_and(|ip| ip.is_unspecified()) {
-        "every network interface"
-    } else {
-        host
-    };
+    let reach = if ip.is_some_and(|ip| ip.is_unspecified()) { "every network interface" } else { host };
     Some(format!(
         "[relay] warning: listening on {reach} with no --token or --jwt-key, so anyone who can reach this port \
          can join any room. Fine on a trusted LAN; otherwise add --token T (or GAY_RELAY_TOKEN), \
@@ -1271,9 +1058,7 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
         match a.as_str() {
             "--hs256" => hs256 = true,
             "--key" | "--id" | "--name" | "--hours" | "--issuer" | "--audience" => {
-                let v = it
-                    .next()
-                    .with_context(|| format!("{a} needs a value\n{TOKEN_USAGE}"))?;
+                let v = it.next().with_context(|| format!("{a} needs a value\n{TOKEN_USAGE}"))?;
                 opt.insert(a[2..].to_string(), v);
             }
             other if !other.starts_with("--") => positional.push(other.to_string()),
@@ -1281,10 +1066,7 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
     let key = || -> Result<String> {
-        let k = opt
-            .get("key")
-            .cloned()
-            .or_else(|| std::env::var("GAY_JWT_KEY").ok().filter(|k| !k.is_empty()));
+        let k = opt.get("key").cloned().or_else(|| std::env::var("GAY_JWT_KEY").ok().filter(|k| !k.is_empty()));
         read_keys(&k.context("give the signing key with --key KEY|FILE or GAY_JWT_KEY (gay-engine token keygen makes one)")?)
     };
     match cmd.as_str() {
@@ -1293,38 +1075,23 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
             getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
             use base64::Engine;
             let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-            let secret = if hs256 {
-                format!("hs256:{b64}")
-            } else {
-                format!("ed25519-secret:{b64}")
-            };
+            let secret = if hs256 { format!("hs256:{b64}") } else { format!("ed25519-secret:{b64}") };
             let public = auth::Key::parse(&secret)?.public_text();
-            println!(
-                "# Signs login tokens (gay-engine token new --key, or a login service). Keep it secret."
-            );
+            println!("# Signs login tokens (gay-engine token new --key, or a login service). Keep it secret.");
             println!("{secret}");
             if hs256 {
-                println!(
-                    "# An hs256 secret also checks tokens: the relay needs this same text as --jwt-key."
-                );
+                println!("# An hs256 secret also checks tokens: the relay needs this same text as --jwt-key.");
             } else {
-                println!(
-                    "# Checks login tokens: give this to the relay (serve --jwt-key, or the Worker's JWT_KEY)."
-                );
+                println!("# Checks login tokens: give this to the relay (serve --jwt-key, or the Worker's JWT_KEY).");
                 println!("{public}");
             }
         }
         "new" => {
             let keys = auth::parse_keys(&key()?)?;
-            let id = opt
-                .get("id")
-                .context("give the account id with --id (unique per player, such as test:ann)")?;
+            let id = opt.get("id").context("give the account id with --id (unique per player, such as test:ann)")?;
             let name = opt.get("name").cloned().unwrap_or_else(|| id.clone());
             let hours: f64 = opt.get("hours").map_or(Ok(24.0), |h| h.parse())?;
-            let account = Account {
-                id: id.clone(),
-                name: auth::clean_name(&name),
-            };
+            let account = Account { id: id.clone(), name: auth::clean_name(&name) };
             let claims = auth::claims(
                 &account,
                 now_secs(),
@@ -1336,11 +1103,7 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
         }
         "check" => {
             let token = positional.first().context(TOKEN_USAGE)?;
-            let v = auth::Verifier::new(
-                &key()?,
-                opt.get("issuer").cloned(),
-                opt.get("audience").cloned(),
-            )?;
+            let v = auth::Verifier::new(&key()?, opt.get("issuer").cloned(), opt.get("audience").cloned())?;
             let a = v.verify(token, now_secs())?;
             println!("ok: account {:?}, name {:?}", a.id, a.name);
         }
@@ -1352,24 +1115,12 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
 /// Accept connections forever (tests start this on a thread).
 #[allow(dead_code)]
 pub fn serve_on(listener: TcpListener, gate: Gate) -> Result<()> {
-    serve_with(
-        listener,
-        gate,
-        Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT),
-        None,
-        None,
-    )
+    serve_with(listener, gate, Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), None, None)
 }
 
 /// `serve_on` with a rejoin timeout, offering WebTransport too, and
 /// printing a `stats` line every `stats` (see `stats_line`).
-pub fn serve_with(
-    listener: TcpListener,
-    gate: Gate,
-    grace: Duration,
-    wt: Option<WtRelay>,
-    stats: Option<Duration>,
-) -> Result<()> {
+pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option<WtRelay>, stats: Option<Duration>) -> Result<()> {
     serve_limited(listener, gate, grace, wt, stats, Limits::default())
 }
 
@@ -1382,15 +1133,7 @@ pub fn serve_limited(
     stats: Option<Duration>,
     limits: Limits,
 ) -> Result<()> {
-    serve_lagged(
-        listener,
-        gate,
-        grace,
-        wt,
-        stats,
-        limits,
-        relay::Lag::default(),
-    )
+    serve_lagged(listener, gate, grace, wt, stats, limits, relay::Lag::default())
 }
 
 /// `serve_limited` with test `lag` on what each player is sent: WebSocket
@@ -1407,23 +1150,12 @@ pub fn serve_lagged(
     if let Some(wt) = &wt {
         wt.set_lag(lag);
     }
-    let relay = Relay {
-        rooms: Arc::default(),
-        gate: Arc::new(gate),
-        grace,
-        conns: Arc::default(),
-        wt,
-        limits,
-        open: Arc::default(),
-        lag,
-    };
+    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt, limits, open: Arc::default(), lag };
     if let Some(every) = stats {
         let relay = relay.clone();
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(every);
-                println!("{}", stats_line(&relay));
-            }
+        std::thread::spawn(move || loop {
+            std::thread::sleep(every);
+            println!("{}", stats_line(&relay));
         });
     }
     if let Some(wt) = &relay.wt {
@@ -1434,9 +1166,7 @@ pub fn serve_lagged(
             let mut rooms = rooms.lock().unwrap();
             if let Some(r) = rooms.get_mut(room) {
                 for (tick, input) in inputs.iter().rev() {
-                    let text = encode(
-                        &json!({"type": "input", "player": me, "tick": tick, "input": input}),
-                    );
+                    let text = encode(&json!({"type": "input", "player": me, "tick": tick, "input": input}));
                     r.heard(me, conn, *tick, text, true);
                 }
             }
@@ -1444,17 +1174,10 @@ pub fn serve_lagged(
     }
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
-        let Ok(peer) = stream.peer_addr() else {
-            continue;
-        };
+        let Ok(peer) = stream.peer_addr() else { continue };
         // Over a limit: answer with a plain HTTP error on this thread (it
         // fits the socket's buffer) and hang up, before any thread starts.
-        let slot = match Slot::take(
-            &relay.open,
-            peer.ip(),
-            relay.limits.connections,
-            relay.limits.per_ip,
-        ) {
+        let slot = match Slot::take(&relay.open, peer.ip(), relay.limits.connections, relay.limits.per_ip) {
             Ok(s) => s,
             Err(why) => {
                 use std::io::Write;
@@ -1480,14 +1203,8 @@ pub fn serve_lagged(
 /// seated connection since the start). scripts/soak.py reads it.
 fn stats_line(relay: &Relay) -> String {
     let rooms = relay.rooms.lock().unwrap();
-    let seats: usize = rooms
-        .values()
-        .map(|r| r.state.seats.iter().filter(|s| s.taken()).count())
-        .sum();
-    let connected: usize = rooms
-        .values()
-        .map(|r| r.members.iter().flatten().count())
-        .sum();
+    let seats: usize = rooms.values().map(|r| r.state.seats.iter().filter(|s| s.taken()).count()).sum();
+    let connected: usize = rooms.values().map(|r| r.members.iter().flatten().count()).sum();
     format!(
         "[relay] stats: rooms {} seats {seats} connected {connected} logs {} connections {}",
         rooms.len(),
@@ -1503,10 +1220,7 @@ fn send_text(ws: &mut WebSocket<TcpStream>, v: &Value) -> Result<()> {
 
 /// The relay's clock for held seats, in milliseconds.
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 /// A rejoin secret: 128 random bits, as hex. `RandomState` is seeded from
@@ -1526,10 +1240,7 @@ fn secret() -> String {
 fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     let rooms = relay.rooms.clone();
     stream.set_nodelay(true)?;
-    let peer = stream
-        .peer_addr()
-        .map(|a| a.to_string())
-        .unwrap_or_default();
+    let peer = stream.peer_addr().map(|a| a.to_string()).unwrap_or_default();
     stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
     stream.set_write_timeout(Some(SEND_TIMEOUT))?;
     let config = tungstenite::protocol::WebSocketConfig::default()
@@ -1539,10 +1250,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         Ok(ws) => ws,
         // A port scan, or a client that never finished: nothing to report.
         Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Io(e)))
-            if matches!(
-                e.kind(),
-                ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::UnexpectedEof
-            ) =>
+            if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::UnexpectedEof) =>
         {
             return Ok(());
         }
@@ -1551,8 +1259,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     let mut rate = relay::Rate::default();
     // The hello comes first, so a blocking read is fine here. A lobby
     // (a `list` instead) may ask again and again, then goes quiet or away.
-    ws.get_mut()
-        .set_read_timeout(Some(Duration::from_secs(30)))?;
+    ws.get_mut().set_read_timeout(Some(Duration::from_secs(30)))?;
     let hello = loop {
         let msg = match ws.read() {
             Ok(Message::Text(t)) => {
@@ -1564,15 +1271,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
             Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => continue,
             Err(e) if would_block(&e) || gone(&e) => return Ok(()),
-            Err(e) if too_big(&e) => {
-                return send_text(
-                    &mut ws,
-                    &relay::error(format!(
-                        "message too big (the relay takes at most {} bytes)",
-                        relay::MAX_MESSAGE_BYTES
-                    )),
-                );
-            }
+            Err(e) if too_big(&e) => return send_text(&mut ws, &relay::error(format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES))),
             Err(e) => return Err(e.into()),
         };
         if msg.get("type").and_then(Value::as_str) != Some("list") {
@@ -1581,10 +1280,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         let answer = match relay::check_list(&msg, &relay.gate, now_secs()) {
             Ok(list) => {
                 let rooms = rooms.lock().unwrap();
-                relay::rooms_message(
-                    rooms.iter().filter_map(|(name, r)| r.state.listing(name)),
-                    &list,
-                )
+                relay::rooms_message(rooms.iter().filter_map(|(name, r)| r.state.listing(name)), &list)
             }
             Err(refusal) => return send_text(&mut ws, &refusal),
         };
@@ -1596,33 +1292,21 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     };
     let room_name = hello.room.clone();
     let (tx, outbox) = channel::<String>();
-    let conn = relay
-        .conns
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let conn = relay.conns.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
     // Take a seat, or explain why not. Everything a player who comes back
     // must get (welcome, start, the log) goes into their outbox while the
     // room is locked, so no live input can slip in between.
     let (me, rejoined) = {
         let mut rooms = rooms.lock().unwrap();
-        if relay.limits.rooms > 0
-            && rooms.len() >= relay.limits.rooms
-            && !rooms.contains_key(&room_name)
-        {
+        if relay.limits.rooms > 0 && rooms.len() >= relay.limits.rooms && !rooms.contains_key(&room_name) {
             drop(rooms);
-            eprintln!(
-                "[relay] {peer}: refused room {room_name}: already {} rooms",
-                relay.limits.rooms
-            );
+            eprintln!("[relay] {peer}: refused room {room_name}: already {} rooms", relay.limits.rooms);
             return send_text(&mut ws, &relay::too_many_rooms(relay.limits.rooms));
         }
-        let room = rooms.entry(room_name.clone()).or_insert_with(|| Room {
-            state: relay::Room::new(&hello),
-            members: Vec::new(),
-            log: relay::Log::default(),
-            ws_tick: vec![],
-            ahead: vec![],
-        });
+        let room = rooms
+            .entry(room_name.clone())
+            .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default(), ws_tick: vec![], ahead: vec![] });
         let seated = match room.state.seat(&room_name, &hello, seed, secret) {
             Ok(s) => s,
             Err(refusal) => {
@@ -1650,10 +1334,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         let _ = tx.send(encode(&welcome));
         if let Some(start) = seated.start {
             room.tell_others(None, &encode(&start));
-            println!(
-                "[relay] room {room_name} started ({} players)",
-                room.state.players
-            );
+            println!("[relay] room {room_name} started ({} players)", room.state.players);
         }
         if let Some(r) = &seated.rejoined {
             let _ = tx.send(encode(&r.start));
@@ -1667,51 +1348,28 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         (me, seated.rejoined.is_some())
     };
     let verb = if rejoined { "is back as" } else { "is" };
-    let who = hello
-        .account
-        .as_ref()
-        .map(|a| format!(" ({} {:?})", a.id, a.name))
-        .unwrap_or_default();
-    println!(
-        "[relay] {peer}{who} {verb} player {} in room {room_name}",
-        me + 1
-    );
+    let who = hello.account.as_ref().map(|a| format!(" ({} {:?})", a.id, a.name)).unwrap_or_default();
+    println!("[relay] {peer}{who} {verb} player {} in room {room_name}", me + 1);
 
-    ws.get_mut()
-        .set_read_timeout(Some(Duration::from_millis(2)))?;
+    ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
     let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
-    let result = relay_loop(
-        &mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate, lag,
-    );
+    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate, lag);
 
     // Gone: hold the seat (`away`) or free it (`leave`), tell the others,
     // and drop the room once nobody is left or coming back. A connection
     // replaced by a newer one for the same seat leaves it alone.
     let mut rooms = rooms.lock().unwrap();
     if let Some(room) = rooms.get_mut(&room_name)
-        && room
-            .members
-            .get(me)
-            .and_then(Option::as_ref)
-            .is_some_and(|m| m.conn == conn)
-    {
+        && room.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
         room.members[me] = None;
         if let Some(wt) = &relay.wt {
             wt.unseat(&room_name, me);
         }
-        let grace = if room.log.full {
-            0
-        } else {
-            relay.grace.as_millis() as u64
-        };
+        let grace = if room.log.full { 0 } else { relay.grace.as_millis() as u64 };
         if let Some(msg) = room.state.disconnect(me, now_ms(), grace) {
             room.tell_others(Some(me), &encode(&msg));
             if msg["type"] == "away" {
-                println!(
-                    "[relay] room {room_name}: holding player {}'s seat for {} s",
-                    me + 1,
-                    relay.grace.as_secs()
-                );
+                println!("[relay] room {room_name}: holding player {}'s seat for {} s", me + 1, relay.grace.as_secs());
                 let (rooms, name) = (relay.rooms.clone(), room_name.clone());
                 std::thread::spawn(move || {
                     std::thread::sleep(relay.grace + Duration::from_millis(20));
@@ -1730,9 +1388,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
 /// Give up on the players of a room who did not come back in time.
 fn expire(rooms: &Rooms, name: &str) {
     let mut rooms = rooms.lock().unwrap();
-    let Some(room) = rooms.get_mut(name) else {
-        return;
-    };
+    let Some(room) = rooms.get_mut(name) else { return };
     for leave in room.state.expire(now_ms()) {
         room.tell_others(None, &encode(&leave));
     }
@@ -1789,26 +1445,15 @@ fn relay_loop(
             Ok(Message::Text(t)) => {
                 last_heard = Instant::now();
                 if let Err(refusal) = relay::check_message(rate, now_ms(), t.len()) {
-                    eprintln!(
-                        "[relay] room {room}: player {}: {}",
-                        me + 1,
-                        refusal["message"].as_str().unwrap_or("")
-                    );
+                    eprintln!("[relay] room {room}: player {}: {}", me + 1, refusal["message"].as_str().unwrap_or(""));
                     let _ = send_text(ws, &refusal);
                     return Ok(());
                 }
-                let Some(fwd) = relay::forward(&t, me) else {
-                    continue;
-                };
+                let Some(fwd) = relay::forward(&t, me) else { continue };
                 let mut rooms = rooms.lock().unwrap();
                 if let Some(r) = rooms.get_mut(room) {
                     // A stale connection (replaced by a newer one) is not heard.
-                    if !r
-                        .members
-                        .get(me)
-                        .and_then(Option::as_ref)
-                        .is_some_and(|m| m.conn == conn)
-                    {
+                    if !r.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
                         continue;
                     }
                     match fwd.input_tick {
@@ -1828,10 +1473,7 @@ fn relay_loop(
             }
             Err(e) if gone(&e) => return Ok(()),
             Err(e) if too_big(&e) => {
-                let why = format!(
-                    "message too big (the relay takes at most {} bytes)",
-                    relay::MAX_MESSAGE_BYTES
-                );
+                let why = format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES);
                 eprintln!("[relay] room {room}: player {}: {why}", me + 1);
                 let _ = send_text(ws, &relay::error(why));
                 return Ok(());
@@ -1854,10 +1496,7 @@ fn gone(e: &tungstenite::Error) -> bool {
         tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => true,
         tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake) => true,
         tungstenite::Error::Io(io) => {
-            matches!(
-                io.kind(),
-                ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
-            )
+            matches!(io.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe)
         }
         _ => false,
     }
@@ -1865,10 +1504,7 @@ fn gone(e: &tungstenite::Error) -> bool {
 
 /// A seed for a new room: the relay picks it so every player starts the same.
 fn seed() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(1)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)
 }
 
 #[cfg(test)]
@@ -1919,24 +1555,10 @@ mod tests {
     #[test]
     fn open_relay_warns_only_when_reachable_and_ungated() {
         let w = open_relay_warning("0.0.0.0", false).expect("0.0.0.0 with no token warns");
-        assert!(
-            w.contains("every network interface")
-                && w.contains("--token")
-                && w.contains("--host 127.0.0.1"),
-            "{w}"
-        );
-        assert!(
-            open_relay_warning("192.168.1.5", false)
-                .unwrap()
-                .contains("192.168.1.5")
-        );
+        assert!(w.contains("every network interface") && w.contains("--token") && w.contains("--host 127.0.0.1"), "{w}");
+        assert!(open_relay_warning("192.168.1.5", false).unwrap().contains("192.168.1.5"));
         for any in ["::", "[::]", "0:0:0:0:0:0:0:0"] {
-            assert!(
-                open_relay_warning(any, false)
-                    .unwrap()
-                    .contains("every network interface"),
-                "{any}"
-            );
+            assert!(open_relay_warning(any, false).unwrap().contains("every network interface"), "{any}");
         }
         for local in ["127.0.0.1", "::1", "[::1]", "localhost", "127.0.0.2"] {
             assert_eq!(open_relay_warning(local, false), None, "{local}");
@@ -1951,12 +1573,7 @@ mod tests {
         std::thread::spawn(move || serve_on(listener, Gate::token(Some("sesame"))));
         let refused = join(&format!("ws://{addr}/r"), "Test", 1, 2);
         assert!(refused.is_err_and(|e| e.to_string().contains("token")));
-        let Joined {
-            client: _c,
-            start,
-            me,
-            ..
-        } = join(&format!("ws://{addr}/r?token=sesame"), "Test", 1, 2).unwrap();
+        let Joined { client: _c, start, me, .. } = join(&format!("ws://{addr}/r?token=sesame"), "Test", 1, 2).unwrap();
         assert_eq!((me, start["players"].as_u64()), (0, Some(1)));
     }
 
@@ -1984,18 +1601,8 @@ mod tests {
         let u = url("pair");
         let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
         std::thread::sleep(Duration::from_millis(200));
-        let Joined {
-            client: a,
-            start: start_a,
-            me: me_a,
-            ..
-        } = join(&url("pair"), "Test", 2, 3).unwrap();
-        let Joined {
-            client: b,
-            start: start_b,
-            me: me_b,
-            ..
-        } = second.join().unwrap();
+        let Joined { client: a, start: start_a, me: me_a, .. } = join(&url("pair"), "Test", 2, 3).unwrap();
+        let Joined { client: b, start: start_b, me: me_b, .. } = second.join().unwrap();
         assert_eq!(start_a["seed"], start_b["seed"]);
         assert_eq!(start_a["delay"], json!(3));
         let mut seats = [me_a, me_b];
@@ -2038,18 +1645,8 @@ mod tests {
         let u = url("early");
         let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
         std::thread::sleep(Duration::from_millis(200));
-        let Joined {
-            client: _c,
-            start: start_c,
-            me: me_c,
-            ..
-        } = join(&url("early"), "Test", 2, 3).unwrap();
-        let Joined {
-            client: _d,
-            start: start_d,
-            me: me_d,
-            ..
-        } = second.join().unwrap();
+        let Joined { client: _c, start: start_c, me: me_c, .. } = join(&url("early"), "Test", 2, 3).unwrap();
+        let Joined { client: _d, start: start_d, me: me_d, .. } = second.join().unwrap();
         assert_eq!(start_c["seed"], start_d["seed"]);
         let mut seats = [me_c, me_d];
         seats.sort();
@@ -2057,12 +1654,7 @@ mod tests {
 
         // The game-mismatch room's first player gets a seat, then the room
         // is filled by a matching player.
-        let Joined {
-            client: _e,
-            start: _,
-            me: _,
-            ..
-        } = join(&url("game"), "Test", 2, 3).unwrap();
+        let Joined { client: _e, start: _, me: _, .. } = join(&url("game"), "Test", 2, 3).unwrap();
         other.join().unwrap().unwrap();
 
         lobby_conformance(base, token, tag);
@@ -2089,22 +1681,14 @@ mod tests {
         fn new(j: Joined) -> Player {
             let players = j.start["players"].as_u64().unwrap() as usize;
             let delay = j.start["delay"].as_u64().unwrap();
-            Player {
-                lock: Lockstep::new(j.me, players, delay, &json!("neutral")),
-                client: j.client,
-                ran: vec![],
-                heard: vec![],
-            }
+            Player { lock: Lockstep::new(j.me, players, delay, &json!("neutral")), client: j.client, ran: vec![], heard: vec![] }
         }
 
         /// Read what arrived and run every tick that is ready, up to `until`.
         fn step(&mut self, until: usize) {
             while let Some(Event::Message(m)) = self.client.poll() {
                 if m["type"] == "input" {
-                    let (p, t) = (
-                        m["player"].as_u64().unwrap() as usize,
-                        m["tick"].as_u64().unwrap(),
-                    );
+                    let (p, t) = (m["player"].as_u64().unwrap() as usize, m["tick"].as_u64().unwrap());
                     self.lock.receive(p, t, m["input"].clone());
                 } else {
                     self.heard.push(m);
@@ -2113,8 +1697,7 @@ mod tests {
             while self.ran.len() < until && self.lock.ready() {
                 let input = json!({"p": self.lock.me, "t": self.lock.next + self.lock.delay});
                 if let Some(tick) = self.lock.local(input.clone()) {
-                    self.client
-                        .send(json!({"type": "input", "tick": tick, "input": input}));
+                    self.client.send(json!({"type": "input", "tick": tick, "input": input}));
                 }
                 self.ran.push(self.lock.take());
             }
@@ -2132,10 +1715,7 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        panic!(
-            "the game stalled: {:?}",
-            players.iter().map(|p| p.ran.len()).collect::<Vec<_>>()
-        );
+        panic!("the game stalled: {:?}", players.iter().map(|p| p.ran.len()).collect::<Vec<_>>());
     }
 
     /// Run a player until it hears a message of type `ty` (and take it).
@@ -2178,23 +1758,13 @@ mod tests {
         // With it, A is back in its seat, with the room's seed, and the log
         // brings a fresh machine back to where B is.
         let back = join_with(url, "Test", 2, 3, false, &[secret.clone()]).unwrap();
-        assert_eq!(
-            (back.me, back.secret(), &back.start["seed"]),
-            (me_a, Some(secret.clone()), &start["seed"])
-        );
+        assert_eq!((back.me, back.secret(), &back.start["seed"]), (me_a, Some(secret.clone()), &start["seed"]));
         let resume = back.resume().expect("welcome says where to resume");
-        assert!(
-            resume as usize >= stuck,
-            "resume {resume} is behind B at {stuck}"
-        );
+        assert!(resume as usize >= stuck, "resume {resume} is behind B at {stuck}");
         assert_eq!(hear(&mut b, "back")["player"], json!(me_a));
         let mut a = Player::new(back);
         play(&mut [&mut a, &mut b], stuck + 40);
-        assert_eq!(
-            a.ran[..stuck + 40],
-            b.ran[..stuck + 40],
-            "the rejoined machine ran different inputs"
-        );
+        assert_eq!(a.ran[..stuck + 40], b.ran[..stuck + 40], "the rejoined machine ran different inputs");
         // A's own inputs from before the drop came back from the log, not
         // from sampling again.
         assert_eq!(a.ran[10][me_a], json!({"p": me_a, "t": 10}));
@@ -2206,22 +1776,13 @@ mod tests {
         let client = Client::connect(url).unwrap();
         client.send(rejoin_hello(url, "Test", &secret, from, false));
         let w = expect(&client, "welcome");
-        assert_eq!(
-            (w["player"].clone(), w["rejoined"].clone()),
-            (json!(me_a), json!(true))
-        );
+        assert_eq!((w["player"].clone(), w["rejoined"].clone()), (json!(me_a), json!(true)));
         expect(&client, "start");
         let replayed = expect(&client, "input");
-        assert!(
-            replayed["tick"].as_u64().unwrap() >= from,
-            "replayed from before {from}: {replayed}"
-        );
+        assert!(replayed["tick"].as_u64().unwrap() >= from, "replayed from before {from}: {replayed}");
         drop(client);
         assert_eq!(hear(&mut b, "away")["player"], json!(me_a));
-        assert!(
-            !b.heard.iter().any(|m| m["type"] == "back"),
-            "a takeover is not news to the others"
-        );
+        assert!(!b.heard.iter().any(|m| m["type"] == "back"), "a takeover is not news to the others");
         drop(b);
     }
 
@@ -2241,17 +1802,9 @@ mod tests {
     /// The lobby: open public rooms are listed, private and started ones are
     /// not, and a password keeps others out.
     fn lobby_conformance(base: &str, token: Option<&str>, tag: &str) {
-        let relay = format!(
-            "{}{}",
-            base.trim_end_matches('/'),
-            token.map(|t| format!("?token={t}")).unwrap_or_default()
-        );
+        let relay = format!("{}{}", base.trim_end_matches('/'), token.map(|t| format!("?token={t}")).unwrap_or_default());
         let game = format!("Lobby {tag}");
-        let (open, secret, locked) = (
-            format!("open-{tag}"),
-            format!("secret-{tag}"),
-            format!("locked-{tag}"),
-        );
+        let (open, secret, locked) = (format!("open-{tag}"), format!("secret-{tag}"), format!("locked-{tag}"));
         let mut host = Lobby::new(&relay, &game);
         host.join(&open, 2, 3, false, "");
         let mut hidden = Lobby::new(&relay, &game);
@@ -2266,13 +1819,10 @@ mod tests {
         let mut browser = Lobby::new(&relay, &game);
         browser.list();
         settle(&mut browser, "a list", |s| s["rooms"].is_array());
-        assert_eq!(
-            browser.snapshot()["rooms"],
-            json!([
-                {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true, "runtime": crate::ys::runtime_id()},
-                {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": crate::ys::runtime_id()},
-            ])
-        );
+        assert_eq!(browser.snapshot()["rooms"], json!([
+            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true, "runtime": crate::ys::runtime_id()},
+            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": crate::ys::runtime_id()},
+        ]));
         let mut other_game = Lobby::new(&relay, &format!("Other {tag}"));
         other_game.list();
         settle(&mut other_game, "a list", |s| s["rooms"].is_array());
@@ -2282,64 +1832,27 @@ mod tests {
         let mut guest = Lobby::new(&relay, &game);
         guest.join(&locked, 2, 3, false, "");
         settle(&mut guest, "a refusal", |s| s["error"].is_string());
-        assert!(
-            guest.snapshot()["error"]
-                .as_str()
-                .unwrap()
-                .contains("password"),
-            "{}",
-            guest.snapshot()
-        );
+        assert!(guest.snapshot()["error"].as_str().unwrap().contains("password"), "{}", guest.snapshot());
         assert_eq!(guest.snapshot()["status"], "idle");
         guest.join(&secret, 2, 3, false, "");
-        let (
-            Joined {
-                client: _g,
-                start: start_g,
-                me: me_g,
-                ..
-            },
-            room_g,
-        ) = settle(&mut guest, "the start", |_| false).unwrap();
-        let (
-            Joined {
-                client: _h,
-                start: start_h,
-                me: me_h,
-                ..
-            },
-            _,
-        ) = settle(&mut hidden, "the start", |_| false).unwrap();
+        let (Joined { client: _g, start: start_g, me: me_g, .. }, room_g) = settle(&mut guest, "the start", |_| false).unwrap();
+        let (Joined { client: _h, start: start_h, me: me_h, .. }, _) = settle(&mut hidden, "the start", |_| false).unwrap();
         assert_eq!((room_g.as_str(), me_g, me_h), (secret.as_str(), 1, 0));
         assert_eq!(start_g["seed"], start_h["seed"]);
 
         // Leaving before the start takes the room off the list.
         host.join(&format!("moved-{tag}"), 2, 3, false, "");
-        settle(&mut host, "waiting", |s| {
-            s["status"] == "waiting" && s["room"] == json!(format!("moved-{tag}"))
-        });
+        settle(&mut host, "waiting", |s| s["status"] == "waiting" && s["room"] == json!(format!("moved-{tag}")));
         std::thread::sleep(Duration::from_millis(300));
         browser.list();
-        settle(&mut browser, "the new list", |s| {
-            s["rooms"]
-                .as_array()
-                .is_some_and(|r| r.iter().any(|r| r["room"] == json!(format!("moved-{tag}"))))
-        });
-        let names: Vec<Value> = browser.snapshot()["rooms"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| r["room"].clone())
-            .collect();
+        settle(&mut browser, "the new list", |s| s["rooms"].as_array().is_some_and(|r| r.iter().any(|r| r["room"] == json!(format!("moved-{tag}")))));
+        let names: Vec<Value> = browser.snapshot()["rooms"].as_array().unwrap().iter().map(|r| r["room"].clone()).collect();
         assert_eq!(names, vec![json!(locked), json!(format!("moved-{tag}"))]);
     }
 
     /// A raw WebSocket to a relay, for sending what a well-behaved client
     /// never would. Returns the first `error` message's text, or "closed".
-    fn raw_until_error(
-        url: &str,
-        send: impl FnOnce(&mut WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>),
-    ) -> String {
+    fn raw_until_error(url: &str, send: impl FnOnce(&mut WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>)) -> String {
         let (mut ws, _) = tungstenite::connect(url).unwrap();
         send(&mut ws);
         let _ = ws.flush();
@@ -2363,21 +1876,8 @@ mod tests {
     fn the_relay_has_limits() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
-        let limits = Limits {
-            rooms: 2,
-            connections: 0,
-            per_ip: 4,
-        };
-        std::thread::spawn(move || {
-            serve_limited(
-                listener,
-                Gate::default(),
-                Duration::from_secs(5),
-                None,
-                None,
-                limits,
-            )
-        });
+        let limits = Limits { rooms: 2, connections: 0, per_ip: 4 };
+        std::thread::spawn(move || serve_limited(listener, Gate::default(), Duration::from_secs(5), None, None, limits));
         std::thread::sleep(Duration::from_millis(100));
         let url = |room: &str| format!("{base}/{room}");
         let sit = |room: &str| {
@@ -2392,12 +1892,7 @@ mod tests {
         let b = sit("two");
         let c = Client::connect(&url("three")).unwrap();
         c.send(hello("three", "Test", 2, 3, &url("three")));
-        assert!(
-            expect(&c, "error")["message"]
-                .as_str()
-                .unwrap()
-                .contains("2 rooms")
-        );
+        assert!(expect(&c, "error")["message"].as_str().unwrap().contains("2 rooms"));
         drop(c);
         let a2 = sit("one");
         expect(&a2, "start");
@@ -2406,9 +1901,7 @@ mod tests {
         // fifth is turned away before its handshake.
         let d = Client::connect(&url("two")).unwrap();
         std::thread::sleep(Duration::from_millis(100));
-        let refused = Client::connect(&url("two"))
-            .err()
-            .expect("a fifth connection from one address is refused");
+        let refused = Client::connect(&url("two")).err().expect("a fifth connection from one address is refused");
         assert!(format!("{refused:#}").contains("429"), "{refused:#}");
         drop((d, b));
         std::thread::sleep(Duration::from_millis(200));
@@ -2420,21 +1913,9 @@ mod tests {
         });
         assert!(big.contains("too big"), "{big}");
         let flood = raw_until_error(&url("flood"), |ws| {
-            ws.send(Message::text(encode(&hello(
-                "flood",
-                "Test",
-                2,
-                3,
-                &url("flood"),
-            ))))
-            .unwrap();
+            ws.send(Message::text(encode(&hello("flood", "Test", 2, 3, &url("flood"))))).unwrap();
             for t in 0..(relay::MESSAGE_BURST as u64 + 1000) {
-                if ws
-                    .send(Message::text(format!(
-                        "{{type: input, tick: {t}, input: {{}}}}"
-                    )))
-                    .is_err()
-                {
+                if ws.send(Message::text(format!("{{type: input, tick: {t}, input: {{}}}}"))).is_err() {
                     break;
                 }
             }
@@ -2447,15 +1928,7 @@ mod tests {
     fn a_held_seat_runs_out() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("ws://{}/short", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            serve_with(
-                listener,
-                Gate::default(),
-                Duration::from_millis(300),
-                None,
-                None,
-            )
-        });
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_millis(300), None, None));
         let u = url.clone();
         let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
         std::thread::sleep(Duration::from_millis(200));
@@ -2468,20 +1941,13 @@ mod tests {
         assert_eq!(expect(&b.client, "leave")["player"], json!(1 - b.me));
         assert!(started.elapsed() < Duration::from_secs(2));
         // Too late: the seat is gone.
-        assert!(
-            join_with(&url, "Test", 2, 3, false, &[secret])
-                .is_err_and(|e| e.to_string().contains("full"))
-        );
+        assert!(join_with(&url, "Test", 2, 3, false, &[secret]).is_err_and(|e| e.to_string().contains("full")));
     }
 
     #[test]
     fn secrets_are_kept_per_room() {
         let s = Secrets::for_room("ws://h:1/secrets-test?token=x", "G");
-        assert_eq!(
-            s.path,
-            Secrets::for_room("ws://h:1/secrets-test", "G").path,
-            "the token is not part of the key"
-        );
+        assert_eq!(s.path, Secrets::for_room("ws://h:1/secrets-test", "G").path, "the token is not part of the key");
         assert_ne!(s.path, Secrets::for_room("ws://h:1/secrets-test", "H").path);
         s.keep(0, "a");
         s.keep(1, "b");
@@ -2517,15 +1983,7 @@ mod tests {
         let base = format!("ws://{}", listener.local_addr().unwrap());
         let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
         let w = wt.clone();
-        std::thread::spawn(move || {
-            serve_with(
-                listener,
-                Gate::default(),
-                Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT),
-                Some(w),
-                None,
-            )
-        });
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(w), None));
         (base, wt)
     }
 
@@ -2544,15 +2002,8 @@ mod tests {
             expect(c, "start");
         }
         let t = Instant::now();
-        while clients
-            .iter()
-            .zip(hows)
-            .any(|((c, _), h)| h.webtransport && !c.datagrams())
-        {
-            assert!(
-                t.elapsed() < Duration::from_secs(5),
-                "WebTransport did not come up"
-            );
+        while clients.iter().zip(hows).any(|((c, _), h)| h.webtransport && !c.datagrams()) {
+            assert!(t.elapsed() < Duration::from_secs(5), "WebTransport did not come up");
             std::thread::sleep(Duration::from_millis(20));
         }
         clients
@@ -2565,10 +2016,7 @@ mod tests {
         let mut seen = 0;
         let t = Instant::now();
         while !want.is_empty() {
-            assert!(
-                t.elapsed() < Duration::from_secs(5),
-                "inputs for ticks {want:?} never came"
-            );
+            assert!(t.elapsed() < Duration::from_secs(5), "inputs for ticks {want:?} never came");
             match c.poll() {
                 Some(Event::Message(m)) if m["type"] == "input" => {
                     assert_eq!(m["player"], json!(player));
@@ -2590,30 +2038,19 @@ mod tests {
         let (base, wt) = wt_relay(0);
         // Everything else works as before with WebTransport on.
         relay_conformance(&base, None, "wt");
-        let dg = Transports {
-            webtransport: true,
-            ws_inputs: false,
-        };
-        let ws = Transports {
-            webtransport: false,
-            ws_inputs: true,
-        };
+        let dg = Transports { webtransport: true, ws_inputs: false };
+        let ws = Transports { webtransport: false, ws_inputs: true };
 
         // Inputs sent as datagrams alone get through, repeated.
         let url = format!("{base}/datagrams");
         let pair = seat_all(&url, &[dg, dg]);
         assert_eq!(wt.attached("datagrams"), 2);
         for t in 2..40 {
-            pair[0]
-                .0
-                .send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
             std::thread::sleep(Duration::from_millis(1));
         }
         let seen = inputs_from(&pair[1].0, 0, 2..40);
-        assert!(
-            seen > 38,
-            "each datagram repeats the last inputs ({seen} messages)"
-        );
+        assert!(seen > 38, "each datagram repeats the last inputs ({seen} messages)");
         // Leaving closes the session too.
         drop(pair);
         let t = Instant::now();
@@ -2625,24 +2062,11 @@ mod tests {
         // A room can mix a WebTransport client with a WebSocket-only one
         // (an old engine, or a browser without WebTransport).
         let url = format!("{base}/mixed");
-        let mixed = seat_all(
-            &url,
-            &[
-                Transports {
-                    webtransport: true,
-                    ws_inputs: true,
-                },
-                ws,
-            ],
-        );
+        let mixed = seat_all(&url, &[Transports { webtransport: true, ws_inputs: true }, ws]);
         assert!(mixed[0].0.datagrams() && !mixed[1].0.datagrams());
         for t in 2..20 {
-            mixed[0]
-                .0
-                .send(json!({"type": "input", "tick": t, "input": {"n": t}}));
-            mixed[1]
-                .0
-                .send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            mixed[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            mixed[1].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
         }
         inputs_from(&mixed[1].0, 0, 2..20);
         inputs_from(&mixed[0].0, 1, 2..20);
@@ -2653,16 +2077,10 @@ mod tests {
         let url = format!("{base}/dg-only");
         let pair = seat_all(&url, &[dg, ws]);
         for t in 2..30 {
-            pair[0]
-                .0
-                .send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(
-            inputs_from(&pair[1].0, 0, 2..30),
-            28,
-            "each input over the WebSocket exactly once"
-        );
+        assert_eq!(inputs_from(&pair[1].0, 0, 2..30), 28, "each input over the WebSocket exactly once");
     }
 
     #[test]
@@ -2672,46 +2090,22 @@ mod tests {
         let base = format!("ws://127.0.0.1:{port}");
         let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
         let w = wt.clone();
-        let lag = relay::Lag {
-            ms: 80,
-            jitter: 40,
-            seed: 3,
-        };
-        std::thread::spawn(move || {
-            serve_lagged(
-                listener,
-                Gate::default(),
-                Duration::from_secs(5),
-                Some(w),
-                None,
-                Limits::default(),
-                lag,
-            )
-        });
+        let lag = relay::Lag { ms: 80, jitter: 40, seed: 3 };
+        std::thread::spawn(move || serve_lagged(listener, Gate::default(), Duration::from_secs(5), Some(w), None, Limits::default(), lag));
         // Everything else works as before, only later.
         relay_conformance(&base, None, "lagged");
 
         // Over the WebSocket: no input before the lag's least, all in order.
-        let ws = Transports {
-            webtransport: false,
-            ws_inputs: true,
-        };
+        let ws = Transports { webtransport: false, ws_inputs: true };
         let pair = seat_all(&format!("{base}/lagged-ws"), &[ws, ws]);
         let sent = Instant::now();
         for t in 2..30 {
-            pair[0]
-                .0
-                .send(json!({"type": "input", "tick": t, "input": {"n": t}}));
-            pair[0]
-                .0
-                .send(json!({"type": "hash", "tick": t, "hash": "h"}));
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            pair[0].0.send(json!({"type": "hash", "tick": t, "hash": "h"}));
         }
         let (mut ticks, mut first) = (vec![], None);
         while ticks.len() < 28 {
-            assert!(
-                sent.elapsed() < Duration::from_secs(5),
-                "inputs never came: {ticks:?}"
-            );
+            assert!(sent.elapsed() < Duration::from_secs(5), "inputs never came: {ticks:?}");
             match pair[1].0.poll() {
                 Some(Event::Message(m)) if m["type"] == "input" => {
                     first.get_or_insert(sent.elapsed());
@@ -2722,23 +2116,14 @@ mod tests {
                 None => std::thread::sleep(Duration::from_millis(1)),
             }
         }
-        assert!(
-            first.unwrap() >= Duration::from_millis(40),
-            "came after {:?}",
-            first.unwrap()
-        );
+        assert!(first.unwrap() >= Duration::from_millis(40), "came after {:?}", first.unwrap());
         assert_eq!(ticks, (2..30).collect::<Vec<_>>(), "in the order sent");
 
         // As datagrams (which may come in any order): all of them get there.
-        let dg = Transports {
-            webtransport: true,
-            ws_inputs: false,
-        };
+        let dg = Transports { webtransport: true, ws_inputs: false };
         let pair = seat_all(&format!("{base}/lagged-dg"), &[dg, dg]);
         for t in 2..40 {
-            pair[0]
-                .0
-                .send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
             std::thread::sleep(Duration::from_millis(1));
         }
         inputs_from(&pair[1].0, 0, 2..40);
@@ -2771,30 +2156,12 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
         let blocked = wt.offering(silent.port());
-        std::thread::spawn(move || {
-            serve_with(
-                listener,
-                Gate::default(),
-                Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT),
-                Some(blocked),
-                None,
-            )
-        });
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(blocked), None));
         let url = format!("{base}/fallback");
-        let a = Client::connect_with(
-            &url,
-            Transports {
-                webtransport: true,
-                ws_inputs: false,
-            },
-        )
-        .unwrap();
+        let a = Client::connect_with(&url, Transports { webtransport: true, ws_inputs: false }).unwrap();
         let b = Client::connect(&url).unwrap();
         a.send(hello("fallback", "Test", 2, 2, &url));
-        assert!(
-            expect(&a, "welcome").get("webtransport").is_some(),
-            "the relay offers WebTransport"
-        );
+        assert!(expect(&a, "welcome").get("webtransport").is_some(), "the relay offers WebTransport");
         b.send(hello("fallback", "Test", 2, 2, &url));
         expect(&a, "start");
         expect(&b, "start");
@@ -2835,24 +2202,12 @@ mod tests {
     #[test]
     #[ignore = "a measurement; see its comment"]
     fn stalls_under_loss() {
-        let secs: u64 = std::env::var("GAY_LOSS_SECS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(20);
-        let port: u16 = std::env::var("GAY_LOSS_PORT")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(7979);
-        let delay: u64 = std::env::var("GAY_LOSS_DELAY")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(DEFAULT_DELAY);
+        let secs: u64 = std::env::var("GAY_LOSS_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
+        let port: u16 = std::env::var("GAY_LOSS_PORT").ok().and_then(|s| s.parse().ok()).unwrap_or(7979);
+        let delay: u64 = std::env::var("GAY_LOSS_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_DELAY);
         let (base, _wt) = wt_relay(port);
         for (name, webtransport) in [("WebSocket", false), ("WebTransport", true)] {
-            let how = Transports {
-                webtransport,
-                ws_inputs: true,
-            };
+            let how = Transports { webtransport, ws_inputs: true };
             let url = format!("{base}/loss-{name}");
             let players: Vec<_> = (0..2)
                 .map(|_| {
@@ -2865,9 +2220,7 @@ mod tests {
             for c in players {
                 let me = expect(&c, "welcome")["player"].as_u64().unwrap() as usize;
                 expect(&c, "start");
-                runs.push(std::thread::spawn(move || {
-                    play_timed(c, me, delay, Duration::from_secs(secs))
-                }));
+                runs.push(std::thread::spawn(move || play_timed(c, me, delay, Duration::from_secs(secs))));
             }
             std::thread::sleep(Duration::from_millis(100));
             for (p, r) in runs.into_iter().enumerate() {
@@ -2876,15 +2229,8 @@ mod tests {
                 let total: Duration = s.stalls.iter().sum();
                 println!(
                     "{name:12} player {}: {} ticks, {} stalls ({} over 50 ms, {} over 100 ms, {} over 250 ms), {} ms stalled, longest {} ms, datagrams {}",
-                    p + 1,
-                    s.ticks,
-                    s.stalls.len(),
-                    over(50),
-                    over(100),
-                    over(250),
-                    total.as_millis(),
-                    s.stalls.iter().max().unwrap_or(&Duration::ZERO).as_millis(),
-                    s.datagrams,
+                    p + 1, s.ticks, s.stalls.len(), over(50), over(100), over(250), total.as_millis(),
+                    s.stalls.iter().max().unwrap_or(&Duration::ZERO).as_millis(), s.datagrams,
                 );
             }
         }
@@ -2903,11 +2249,7 @@ mod tests {
         let mut lock = Lockstep::new(me, 2, delay, &json!({}));
         let (start, mut last, mut acc) = (Instant::now(), Instant::now(), Duration::ZERO);
         let mut stalled: Option<Instant> = None;
-        let mut out = Played {
-            ticks: 0,
-            stalls: vec![],
-            datagrams: false,
-        };
+        let mut out = Played { ticks: 0, stalls: vec![], datagrams: false };
         while start.elapsed() < length {
             while let Some(ev) = c.poll() {
                 match ev {
@@ -2957,50 +2299,25 @@ mod tests {
     #[test]
     #[ignore = "a measurement; see its comment"]
     fn rollback_under_loss() {
-        let env = |k: &str, d: u64| {
-            std::env::var(k)
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(d)
-        };
+        let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
         let secs = env("GAY_LOSS_SECS", 20);
         let port = env("GAY_LOSS_PORT", 7980) as u16;
-        let lag = relay::Lag {
-            ms: env("GAY_LOSS_LAG", 30),
-            jitter: env("GAY_LOSS_JITTER", 10),
-            seed: 1,
-        };
+        let lag = relay::Lag { ms: env("GAY_LOSS_LAG", 30), jitter: env("GAY_LOSS_JITTER", 10), seed: 1 };
         let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
         let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
         let w = wt.clone();
-        std::thread::spawn(move || {
-            serve_lagged(
-                listener,
-                Gate::default(),
-                Duration::from_secs(5),
-                Some(w),
-                None,
-                Limits::default(),
-                lag,
-            )
-        });
+        std::thread::spawn(move || serve_lagged(listener, Gate::default(), Duration::from_secs(5), Some(w), None, Limits::default(), lag));
         // Both ways through the relay's lag, in ticks.
         let rtt = (2 * lag.ms) as f64 * 60.0 / 1000.0;
         let delay = crate::netcode::ROLLBACK_DELAY;
         for (name, webtransport) in [("WebSocket", false), ("WebTransport", true)] {
-            let how = Transports {
-                webtransport,
-                ws_inputs: true,
-            };
+            let how = Transports { webtransport, ws_inputs: true };
             let url = format!("{base}/rb-loss-{name}");
             let players: Vec<_> = (0..2)
                 .map(|_| {
                     let c = Client::connect_with(&url, how).unwrap();
-                    c.send(crate::netcode::with_netcode(
-                        hello(&room_of(&url), "Test", 2, delay, &url),
-                        true,
-                    ));
+                    c.send(crate::netcode::with_netcode(hello(&room_of(&url), "Test", 2, delay, &url), true));
                     c
                 })
                 .collect();
@@ -3008,9 +2325,7 @@ mod tests {
             for c in players {
                 let me = expect(&c, "welcome")["player"].as_u64().unwrap() as usize;
                 expect(&c, "start");
-                runs.push(std::thread::spawn(move || {
-                    play_rollback(c, me, delay, rtt, Duration::from_secs(secs))
-                }));
+                runs.push(std::thread::spawn(move || play_rollback(c, me, delay, rtt, Duration::from_secs(secs))));
             }
             for (p, r) in runs.into_iter().enumerate() {
                 let s = r.join().unwrap();
@@ -3018,17 +2333,8 @@ mod tests {
                 let total: Duration = s.stalls.iter().sum();
                 println!(
                     "{name:12} player {}: {} ticks, {} rollbacks ({} ticks re-run, deepest {}), {} skips, {} stalls ({} over 100 ms), {} ms stalled, longest {} ms, datagrams {}",
-                    p + 1,
-                    s.ticks,
-                    s.rollbacks,
-                    s.reran,
-                    s.deepest,
-                    s.skips,
-                    s.stalls.len(),
-                    over(100),
-                    total.as_millis(),
-                    s.stalls.iter().max().unwrap_or(&Duration::ZERO).as_millis(),
-                    s.datagrams,
+                    p + 1, s.ticks, s.rollbacks, s.reran, s.deepest, s.skips, s.stalls.len(), over(100),
+                    total.as_millis(), s.stalls.iter().max().unwrap_or(&Duration::ZERO).as_millis(), s.datagrams,
                 );
             }
         }
@@ -3090,8 +2396,7 @@ mod tests {
                 if let Some(s) = stalled.take() {
                     out.stalls.push(s.elapsed());
                 }
-                let input =
-                    json!({"keys": {"up": (sampled / 15).is_multiple_of(2)}, "pressed": {}});
+                let input = json!({"keys": {"up": (sampled / 15).is_multiple_of(2)}, "pressed": {}});
                 sampled += 1;
                 if let Some(tick) = r.local(input.clone()) {
                     c.send(json!({"type": "input", "tick": tick, "input": input}));
@@ -3111,28 +2416,17 @@ mod tests {
     fn accounts_conformance(base: &str, key: &auth::Key, tag: &str) {
         let now = now_secs();
         let login = |id: &str, name: &str, ttl: u64| {
-            let who = Account {
-                id: format!("{id}-{tag}"),
-                name: name.into(),
-            };
+            let who = Account { id: format!("{id}-{tag}"), name: name.into() };
             auth::issue(key, &auth::claims(&who, now, ttl, None, None)).unwrap()
         };
         let room = format!("{base}/acc-{tag}");
         // No login, an expired one, or one signed by another key: refused.
-        assert!(
-            join(&room, "Test", 2, 2).is_err_and(|e| e.to_string().contains("needs an account"))
-        );
+        assert!(join(&room, "Test", 2, 2).is_err_and(|e| e.to_string().contains("needs an account")));
         let old = auth::issue(key, &json!({"sub": "old", "exp": now - 3600})).unwrap();
-        assert!(
-            join(&format!("{room}?login={old}"), "Test", 2, 2)
-                .is_err_and(|e| e.to_string().contains("expired"))
-        );
+        assert!(join(&format!("{room}?login={old}"), "Test", 2, 2).is_err_and(|e| e.to_string().contains("expired")));
         let other = auth::Key::parse(&format!("ed25519-secret:{}", "A".repeat(43))).unwrap();
         let forged = auth::issue(&other, &json!({"sub": "x", "exp": now + 60})).unwrap();
-        assert!(
-            join(&format!("{room}?login={forged}"), "Test", 2, 2)
-                .is_err_and(|e| e.to_string().contains("signature"))
-        );
+        assert!(join(&format!("{room}?login={forged}"), "Test", 2, 2).is_err_and(|e| e.to_string().contains("signature")));
 
         // The lobby says who we are and who waits in a room.
         let ann = login("ann", "Ann", 600);
@@ -3142,11 +2436,7 @@ mod tests {
         settle(&mut lobby, "the account", |s| s["account"]["name"] == "Bob");
         let (a, b) = std::thread::scope(|s| {
             let a = s.spawn(|| join(&format!("{room}?login={ann}"), "Test", 2, 2).unwrap());
-            let waiting = |s: &Value| {
-                s["rooms"]
-                    .as_array()
-                    .is_some_and(|r| r.iter().any(|r| r["names"] == json!(["Ann"])))
-            };
+            let waiting = |s: &Value| s["rooms"].as_array().is_some_and(|r| r.iter().any(|r| r["names"] == json!(["Ann"])));
             for _ in 0..100 {
                 lobby.list();
                 std::thread::sleep(Duration::from_millis(50));
@@ -3155,11 +2445,7 @@ mod tests {
                     break;
                 }
             }
-            assert!(
-                waiting(&lobby.snapshot()),
-                "Ann never showed in the lobby: {}",
-                lobby.snapshot()
-            );
+            assert!(waiting(&lobby.snapshot()), "Ann never showed in the lobby: {}", lobby.snapshot());
             let b = join(&format!("{room}?login={bob}"), "Test", 2, 2).unwrap();
             (a.join().unwrap(), b)
         });
@@ -3167,10 +2453,7 @@ mod tests {
         assert_eq!((a.me, b.me), (0, 1));
         assert_eq!(a.start["accounts"], want);
         assert_eq!(b.start["accounts"], want);
-        assert_eq!(
-            net_env(b.me, 2, &b.start),
-            json!({"me": 1, "players": 2, "accounts": want})
-        );
+        assert_eq!(net_env(b.me, 2, &b.start), json!({"me": 1, "players": 2, "accounts": want}));
 
         // Ann drops out; her account takes her seat back without the secret
         // (from another machine, say), and nobody else's does.
@@ -3179,34 +2462,18 @@ mod tests {
         let carl = login("carl", "Carl", 600);
         assert!(join(&format!("{room}?login={carl}"), "Test", 2, 2).is_err());
         let back = join(&format!("{room}?login={ann}"), "Test", 2, 2).unwrap();
-        assert_eq!(
-            (
-                back.me,
-                back.welcome["rejoined"].clone(),
-                back.start["accounts"].clone()
-            ),
-            (0, json!(true), want)
-        );
+        assert_eq!((back.me, back.welcome["rejoined"].clone(), back.start["accounts"].clone()), (0, json!(true), want));
         assert_eq!(expect(&b.client, "back")["player"], json!(0));
     }
 
     #[test]
     fn logins_come_from_the_url_and_reach_every_player() {
-        assert_eq!(
-            login_param("ws://h:1/room?token=t&login=abc.def.ghi").as_deref(),
-            Some("abc.def.ghi")
-        );
-        assert_eq!(
-            net_env(0, 2, &json!({"type": "start"})),
-            json!({"me": 0, "players": 2})
-        );
+        assert_eq!(login_param("ws://h:1/room?token=t&login=abc.def.ghi").as_deref(), Some("abc.def.ghi"));
+        assert_eq!(net_env(0, 2, &json!({"type": "start"})), json!({"me": 0, "players": 2}));
         let key = auth::Key::parse("hs256:a-test-secret-that-is-long-enough!").unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
-        let gate = Gate {
-            token: None,
-            accounts: Some(auth::Verifier::new(&key.public_text(), None, None).unwrap()),
-        };
+        let gate = Gate { token: None, accounts: Some(auth::Verifier::new(&key.public_text(), None, None).unwrap()) };
         std::thread::spawn(move || serve_on(listener, gate));
         accounts_conformance(&base, &key, "native");
     }
@@ -3217,15 +2484,8 @@ mod tests {
     #[ignore = "needs a running relay with accounts in GAY_RELAY_URL and its signing key in GAY_JWT_KEY"]
     fn external_relay_accounts() {
         let base = std::env::var("GAY_RELAY_URL").expect("set GAY_RELAY_URL to ws://host:port");
-        let key =
-            auth::Key::parse(&std::env::var("GAY_JWT_KEY").expect("set GAY_JWT_KEY")).unwrap();
-        let tag = format!(
-            "{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis()
-        );
+        let key = auth::Key::parse(&std::env::var("GAY_JWT_KEY").expect("set GAY_JWT_KEY")).unwrap();
+        let tag = format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
         accounts_conformance(base.trim_end_matches('/'), &key, &tag);
     }
 
@@ -3236,16 +2496,8 @@ mod tests {
     #[ignore = "needs a running relay in GAY_RELAY_URL"]
     fn external_relay_follows_the_protocol() {
         let base = std::env::var("GAY_RELAY_URL").expect("set GAY_RELAY_URL to ws://host:port");
-        let token = std::env::var("GAY_RELAY_TOKEN")
-            .ok()
-            .filter(|t| !t.is_empty());
-        let tag = format!(
-            "{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis()
-        );
+        let token = std::env::var("GAY_RELAY_TOKEN").ok().filter(|t| !t.is_empty());
+        let tag = format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
         relay_conformance(&base, token.as_deref(), &tag);
     }
 }

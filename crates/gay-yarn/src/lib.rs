@@ -41,11 +41,7 @@ pub struct Error {
 
 impl Error {
     pub fn at(line: usize, msg: impl Into<String>) -> Error {
-        Error {
-            file: String::new(),
-            line,
-            msg: msg.into(),
-        }
+        Error { file: String::new(), line, msg: msg.into() }
     }
 
     pub fn in_file(mut self, file: &str) -> Error {
@@ -92,11 +88,7 @@ pub fn compile(files: &[(String, String)]) -> Result<serde_json::Value, Vec<Erro
 
 /// Errors as one message.
 pub fn report(errors: &[Error]) -> String {
-    let mut s: Vec<String> = errors
-        .iter()
-        .take(MAX_ERRORS)
-        .map(Error::to_string)
-        .collect();
+    let mut s: Vec<String> = errors.iter().take(MAX_ERRORS).map(Error::to_string).collect();
     if errors.len() > MAX_ERRORS {
         s.push(format!("... and {} more", errors.len() - MAX_ERRORS));
     }
@@ -167,26 +159,13 @@ fn yarn_compile(a: &[Value]) -> R<Value> {
             for (k, v) in m.iter() {
                 let name = match k {
                     Value::Str(s) | Value::Kw(s) => s.to_string(),
-                    other => {
-                        return err(format!(
-                            "{F}: want file names as keys, got {}",
-                            other.type_name()
-                        ));
-                    }
+                    other => return err(format!("{F}: want file names as keys, got {}", other.type_name())),
                 };
-                files.push((
-                    name.clone(),
-                    text_of(&format!("{F}: {}", file_label(&name)), v)?,
-                ));
+                files.push((name.clone(), text_of(&format!("{F}: {}", file_label(&name)), v)?));
             }
         }
         Value::Nil => {}
-        other => {
-            return err(format!(
-                "{F}: want a map of file names to text, got {}",
-                other.type_name()
-            ));
-        }
+        other => return err(format!("{F}: want a map of file names to text, got {}", other.type_name())),
     }
     files.sort();
     match compile(&files) {
@@ -213,10 +192,7 @@ fn values(f: &str, v: &Value) -> R<Vec<String>> {
         Value::Nil => Ok(vec![]),
         Value::Vec(x) => Ok(x.iter().map(display).collect()),
         Value::List(l) => Ok(l.as_slice().iter().map(display).collect()),
-        other => err(format!(
-            "{f}: want a vector of values, got {}",
-            other.type_name()
-        )),
+        other => err(format!("{f}: want a vector of values, got {}", other.type_name())),
     }
 }
 
@@ -283,54 +259,33 @@ mod tests {
 
     #[test]
     fn a_program() {
-        let p = prog(
-            "title: Start\n---\n<<declare $gold = 5>>\nMae: Hi! #line:a1\n-> Buy <<if $gold > 2>>\n    <<set $gold -= 3>>\n-> Leave\n<<jump End>>\n===\ntitle: End\n---\nBye.\n===\n",
-        );
+        let p = prog("title: Start\n---\n<<declare $gold = 5>>\nMae: Hi! #line:a1\n-> Buy <<if $gold > 2>>\n    <<set $gold -= 3>>\n-> Leave\n<<jump End>>\n===\ntitle: End\n---\nBye.\n===\n");
         assert_eq!(p["vars"]["$gold"], 5.0);
         assert_eq!(p["types"]["$gold"], "number");
         let code = &p["nodes"]["Start"]["code"];
         assert_eq!(code[0]["op"], "line");
         assert_eq!(code[0]["key"], "dialogue.t.a1");
         assert_eq!(code[1]["op"], "options");
-        assert_eq!(
-            code[1]["items"][0]["cond"],
-            serde_json::json!([">", ["var", "$gold"], 2.0])
-        );
+        assert_eq!(code[1]["items"][0]["cond"], serde_json::json!([">", ["var", "$gold"], 2.0]));
         assert_eq!(p["lines"]["line:a1"]["text"], "Mae: Hi!");
     }
 
     #[test]
     fn inference_and_errors() {
-        let p = prog(
-            "title: Start\n---\n<<set $n = 1>>\n<<if $flag>>\n<<endif>>\n{$s + \"x\"}\n<<set $s = \"a\">>\n===\n",
-        );
+        let p = prog("title: Start\n---\n<<set $n = 1>>\n<<if $flag>>\n<<endif>>\n{$s + \"x\"}\n<<set $s = \"a\">>\n===\n");
         assert_eq!(p["types"]["$n"], "number");
         assert_eq!(p["types"]["$flag"], "bool");
         assert_eq!(p["vars"]["$s"], "");
-        assert!(
-            fails("title: Start\n---\n<<set $n = 1>>\n<<set $n = \"a\">>\n===\n")
-                .contains("dialogue/t.yarn:4")
-        );
-        assert!(
-            fails("title: Start\n---\n{$what}\n===\n").contains("can't tell what type $what is")
-        );
-        assert!(
-            fails("title: Start\n---\n<<jump Nowhere>>\n===\n").contains("no node called Nowhere")
-        );
-        assert!(
-            fails("title: A\n---\nx\n===\ntitle: A\n---\ny\n===\n").contains("two nodes called A")
-        );
-        assert!(
-            fails("title: Start\n---\n<<declare $a = $b>>\n<<declare $b = $a>>\n===\n")
-                .contains("loop")
-        );
+        assert!(fails("title: Start\n---\n<<set $n = 1>>\n<<set $n = \"a\">>\n===\n").contains("dialogue/t.yarn:4"));
+        assert!(fails("title: Start\n---\n{$what}\n===\n").contains("can't tell what type $what is"));
+        assert!(fails("title: Start\n---\n<<jump Nowhere>>\n===\n").contains("no node called Nowhere"));
+        assert!(fails("title: A\n---\nx\n===\ntitle: A\n---\ny\n===\n").contains("two nodes called A"));
+        assert!(fails("title: Start\n---\n<<declare $a = $b>>\n<<declare $b = $a>>\n===\n").contains("loop"));
     }
 
     #[test]
     fn enums() {
-        let p = prog(
-            "title: Start\n---\n<<enum Food>>\n<<case Apple>>\n<<case Pear>>\n<<endenum>>\n<<declare $f = .Pear>>\n<<if $f == Food.Apple>>\n<<endif>>\n===\n",
-        );
+        let p = prog("title: Start\n---\n<<enum Food>>\n<<case Apple>>\n<<case Pear>>\n<<endenum>>\n<<declare $f = .Pear>>\n<<if $f == Food.Apple>>\n<<endif>>\n===\n");
         assert_eq!(p["vars"]["$f"], "Pear");
         assert_eq!(p["types"]["$f"], "Food");
         assert!(fails("title: Start\n---\n<<enum A>>\n<<case X>>\n<<endenum>>\n<<enum B>>\n<<case X>>\n<<endenum>>\n<<set $a = .X>>\n===\n").contains("could be"));

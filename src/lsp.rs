@@ -12,8 +12,8 @@
 //! Positions: the analysis counts lines and columns from 1 in characters;
 //! LSP counts from 0 in UTF-16 units. `to_lsp` and `from_lsp` convert.
 
-use anyhow::{Result, bail};
-use serde_json::{Value, json};
+use anyhow::{bail, Result};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -49,10 +49,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             None => return Ok(()),
             Some(Ok(m)) => m,
             Some(Err(e)) => {
-                write_message(
-                    &mut out,
-                    &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e}}),
-                )?;
+                write_message(&mut out, &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e}}))?;
                 continue;
             }
         };
@@ -74,9 +71,7 @@ fn prelude_copy() -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     crate::game::PRELUDE.hash(&mut h);
-    let base = crate::codecache::dir()
-        .filter(|_| !crate::codecache::disabled())
-        .unwrap_or_else(std::env::temp_dir);
+    let base = crate::codecache::dir().filter(|_| !crate::codecache::disabled()).unwrap_or_else(std::env::temp_dir);
     let dir = base.join(format!("prelude-{:016x}", h.finish()));
     let file = dir.join(code::PRELUDE_FILE);
     if std::fs::read_to_string(&file).ok().as_deref() != Some(crate::game::PRELUDE) {
@@ -132,11 +127,7 @@ pub struct Server {
 
 impl Server {
     pub fn new(prelude: Option<PathBuf>) -> Server {
-        Server {
-            docs: HashMap::new(),
-            prelude,
-            shut_down: false,
-        }
+        Server { docs: HashMap::new(), prelude, shut_down: false }
     }
 
     /// Handle one message from the client, pushing what to send back to out.
@@ -156,9 +147,7 @@ impl Server {
         };
         out.push(match reply {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-            Err((code, message)) => {
-                json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
-            }
+            Err((code, message)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
         });
         None
     }
@@ -194,29 +183,16 @@ impl Server {
         match method {
             "exit" => return Some(if self.shut_down { 0 } else { 1 }),
             "textDocument/didOpen" => {
-                let (Some(uri), Some(text)) =
-                    (uri, p.pointer("/textDocument/text").and_then(Value::as_str))
-                else {
+                let (Some(uri), Some(text)) = (uri, p.pointer("/textDocument/text").and_then(Value::as_str)) else {
                     return None;
                 };
-                self.docs.insert(
-                    uri_to_path(uri),
-                    Doc {
-                        uri: uri.to_string(),
-                        text: text.to_string(),
-                    },
-                );
+                self.docs.insert(uri_to_path(uri), Doc { uri: uri.to_string(), text: text.to_string() });
                 self.publish(uri, out);
             }
             "textDocument/didChange" => {
                 let uri = uri?;
                 // Full sync: the last change holds the whole text.
-                if let Some(text) = p
-                    .get("contentChanges")
-                    .and_then(Value::as_array)
-                    .and_then(|c| c.last())
-                    .and_then(|c| c.get("text"))
-                    .and_then(Value::as_str)
+                if let Some(text) = p.get("contentChanges").and_then(Value::as_array).and_then(|c| c.last()).and_then(|c| c.get("text")).and_then(Value::as_str)
                     && let Some(d) = self.docs.get_mut(&uri_to_path(uri))
                 {
                     d.text = text.to_string();
@@ -239,12 +215,7 @@ impl Server {
                 self.docs.remove(&path);
                 out.push(diagnostics(uri, Vec::new()));
                 // The other open files of its game see its saved text again.
-                if let Some(other) = self
-                    .docs
-                    .iter()
-                    .find(|(p, _)| self.place(p).root == place.root && place.root.is_some())
-                    .map(|(_, d)| d.uri.clone())
-                {
+                if let Some(other) = self.docs.iter().find(|(p, _)| self.place(p).root == place.root && place.root.is_some()).map(|(_, d)| d.uri.clone()) {
                     self.publish(&other, out);
                 }
             }
@@ -257,32 +228,19 @@ impl Server {
 
     fn place(&self, path: &Path) -> Place {
         if self.prelude.as_deref() == Some(path) {
-            return Place {
-                root: None,
-                rel: code::PRELUDE_FILE.to_string(),
-            };
+            return Place { root: None, rel: code::PRELUDE_FILE.to_string() };
         }
         for dir in path.ancestors().skip(1) {
             if dir.join("main.ys").is_file()
                 && let Ok(rel) = path.strip_prefix(dir)
             {
-                let rel = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
+                let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
                 if code::load_order(std::slice::from_ref(&rel)).len() == 1 {
-                    return Place {
-                        root: Some(dir.to_path_buf()),
-                        rel,
-                    };
+                    return Place { root: Some(dir.to_path_buf()), rel };
                 }
             }
         }
-        Place {
-            root: None,
-            rel: "main.ys".to_string(),
-        }
+        Place { root: None, rel: "main.ys".to_string() }
     }
 
     /// The file a place's `rel` names, seen from the file at path.
@@ -324,21 +282,14 @@ impl Server {
                 crate::game::add_builtin_texts(&mut disk);
                 for (p, d) in &self.docs {
                     if let Ok(rel) = p.strip_prefix(root) {
-                        let rel = rel
-                            .components()
-                            .map(|c| c.as_os_str().to_string_lossy())
-                            .collect::<Vec<_>>()
-                            .join("/");
+                        let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
                         files.insert(rel, json!(d.text));
                     }
                 }
             }
             None if place.rel == code::PRELUDE_FILE => {}
             None => {
-                files.insert(
-                    place.rel.clone(),
-                    json!(self.text_of(path).unwrap_or_default()),
-                );
+                files.insert(place.rel.clone(), json!(self.text_of(path).unwrap_or_default()));
             }
         }
         req["files"] = Value::Object(files);
@@ -357,33 +308,19 @@ impl Server {
         }
         // The open files of this game (just this one when it is in none).
         let open: Vec<(&PathBuf, &Doc, String)> = match &place.root {
-            Some(root) => self
-                .docs
-                .iter()
-                .filter_map(|(p, d)| {
-                    let pl = self.place(p);
-                    (pl.root.as_ref() == Some(root)).then_some((p, d, pl.rel))
-                })
-                .collect(),
-            None => self
-                .docs
-                .get_key_value(&path)
-                .map(|(p, d)| (p, d, place.rel.clone()))
-                .into_iter()
-                .collect(),
+            Some(root) => self.docs.iter().filter_map(|(p, d)| {
+                let pl = self.place(p);
+                (pl.root.as_ref() == Some(root)).then_some((p, d, pl.rel))
+            }).collect(),
+            None => self.docs.get_key_value(&path).map(|(p, d)| (p, d, place.rel.clone())).into_iter().collect(),
         };
         let only: Vec<&str> = open.iter().map(|(_, _, r)| r.as_str()).collect();
-        let problems = self
-            .ask(&path, json!({"op": "lint", "only": only}))
+        let problems = self.ask(&path, json!({"op": "lint", "only": only}))
             .ok()
             .and_then(|a| a.get("problems").and_then(Value::as_array).cloned())
             .unwrap_or_default();
         for (_, d, rel) in &open {
-            let ds = problems
-                .iter()
-                .filter(|p| p.get("file").and_then(Value::as_str) == Some(rel))
-                .map(|p| diagnostic(&d.text, p))
-                .collect();
+            let ds = problems.iter().filter(|p| p.get("file").and_then(Value::as_str) == Some(rel)).map(|p| diagnostic(&d.text, p)).collect();
             out.push(diagnostics(&d.uri, ds));
         }
     }
@@ -409,28 +346,22 @@ impl Server {
         let place = self.place(&path);
         let a = self.ask(&path, json!({"op": "complete", "prefix": prefix, "file": place.rel, "line": line + 1, "limit": COMPLETIONS})).ok()?;
         let range = json!({"start": {"line": line, "character": to_lsp(l, start)}, "end": {"line": line, "character": to_lsp(l, col)}});
-        let items: Vec<Value> = a
-            .get("items")?
-            .as_array()?
-            .iter()
-            .enumerate()
-            .map(|(i, it)| {
-                let s = |k: &str| it.get(k).and_then(Value::as_str).unwrap_or("");
-                let name = s("name");
-                let mut item = json!({
-                    "label": name,
-                    "kind": completion_kind(s("kind")),
-                    "detail": s("sig"),
-                    "sortText": format!("{i:04}"),
-                    "filterText": name,
-                    "textEdit": {"range": range, "newText": name},
-                });
-                if !s("doc").is_empty() {
-                    item["documentation"] = json!({"kind": "markdown", "value": s("doc")});
-                }
-                item
-            })
-            .collect();
+        let items: Vec<Value> = a.get("items")?.as_array()?.iter().enumerate().map(|(i, it)| {
+            let s = |k: &str| it.get(k).and_then(Value::as_str).unwrap_or("");
+            let name = s("name");
+            let mut item = json!({
+                "label": name,
+                "kind": completion_kind(s("kind")),
+                "detail": s("sig"),
+                "sortText": format!("{i:04}"),
+                "filterText": name,
+                "textEdit": {"range": range, "newText": name},
+            });
+            if !s("doc").is_empty() {
+                item["documentation"] = json!({"kind": "markdown", "value": s("doc")});
+            }
+            item
+        }).collect();
         Some(json!({"isIncomplete": true, "items": items}))
     }
 
@@ -442,12 +373,7 @@ impl Server {
         let (s, e) = word_around(&chars, col)?;
         let name: String = chars[s..e].iter().collect();
         let place = self.place(&path);
-        let d = self
-            .ask(
-                &path,
-                json!({"op": "def-of", "name": name, "file": place.rel, "line": line + 1}),
-            )
-            .ok()?;
+        let d = self.ask(&path, json!({"op": "def-of", "name": name, "file": place.rel, "line": line + 1})).ok()?;
         Some((path, line, (s, e), d))
     }
 
@@ -457,15 +383,8 @@ impl Server {
         let target = self.path_of(&path, &self.place(&path), file)?;
         let text = self.text_of(&target)?;
         let line = d.get("line")?.as_u64()?.saturating_sub(1) as usize;
-        let col = d
-            .get("col")
-            .and_then(Value::as_u64)
-            .unwrap_or(1)
-            .saturating_sub(1) as usize;
-        let name_len = d
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or(0, |n| n.chars().count());
+        let col = d.get("col").and_then(Value::as_u64).unwrap_or(1).saturating_sub(1) as usize;
+        let name_len = d.get("name").and_then(Value::as_str).map_or(0, |n| n.chars().count());
         let l = line_of(&text, line);
         Some(json!({
             "uri": path_to_uri(&target),
@@ -479,10 +398,7 @@ impl Server {
         let (s, e) = word_around(&chars, col)?;
         let name: String = chars[s..e].iter().collect();
         let place = self.place(&path);
-        let decl = p
-            .pointer("/context/includeDeclaration")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
+        let decl = p.pointer("/context/includeDeclaration").and_then(Value::as_bool).unwrap_or(true);
         let a = self.ask(&path, json!({"op": "refs", "name": name, "file": place.rel, "line": line + 1, "col": s + 1, "decl": decl})).ok()?;
         let mut texts: HashMap<PathBuf, String> = HashMap::new();
         let locs: Vec<Value> = a.get("refs")?.as_array()?.iter().filter_map(|r| {
@@ -530,39 +446,25 @@ impl Server {
         let chars: Vec<char> = line_of(&text, line).chars().collect();
         let (name, active) = call_at(&chars[..col])?;
         let place = self.place(&path);
-        let d = self
-            .ask(
-                &path,
-                json!({"op": "def-of", "name": name, "file": place.rel, "line": line + 1}),
-            )
-            .ok()?;
+        let d = self.ask(&path, json!({"op": "def-of", "name": name, "file": place.rel, "line": line + 1})).ok()?;
         let sig = d.get("sig")?.as_str()?;
         if !sig.contains('(') {
             return None;
         }
         let doc = d.get("doc").and_then(Value::as_str).unwrap_or("");
-        let sigs: Vec<(Value, usize, Option<usize>)> = sig
-            .split(" | ")
-            .map(|label| {
-                let params = params_of(label);
-                // Where `&` is: arguments from there on fill the rest parameter after it.
-                let amp = params.iter().position(|(_, _, n)| n == "&");
-                let shown: Vec<Value> = params
-                    .iter()
-                    .map(|(s, e, _)| json!({"label": [s, e]}))
-                    .collect();
-                let mut si = json!({"label": label, "parameters": shown});
-                if !doc.is_empty() {
-                    si["documentation"] = json!({"kind": "markdown", "value": doc});
-                }
-                (si, params.len(), amp)
-            })
-            .collect();
+        let sigs: Vec<(Value, usize, Option<usize>)> = sig.split(" | ").map(|label| {
+            let params = params_of(label);
+            // Where `&` is: arguments from there on fill the rest parameter after it.
+            let amp = params.iter().position(|(_, _, n)| n == "&");
+            let shown: Vec<Value> = params.iter().map(|(s, e, _)| json!({"label": [s, e]})).collect();
+            let mut si = json!({"label": label, "parameters": shown});
+            if !doc.is_empty() {
+                si["documentation"] = json!({"kind": "markdown", "value": doc});
+            }
+            (si, params.len(), amp)
+        }).collect();
         // The first one that takes this many arguments.
-        let pick = sigs
-            .iter()
-            .position(|(_, n, amp)| active < *n || amp.is_some())
-            .unwrap_or(sigs.len() - 1);
+        let pick = sigs.iter().position(|(_, n, amp)| active < *n || amp.is_some()).unwrap_or(sigs.len() - 1);
         let param = match sigs[pick].2 {
             Some(amp) if active >= amp => (amp + 1).min(sigs[pick].1 - 1), // the rest parameter
             _ => active,
@@ -614,9 +516,7 @@ fn completion_kind(kind: &str) -> u32 {
 
 /// Line n (0-based) of text, without its line break.
 fn line_of(text: &str, n: usize) -> &str {
-    text.split('\n')
-        .nth(n)
-        .map_or("", |l| l.strip_suffix('\r').unwrap_or(l))
+    text.split('\n').nth(n).map_or("", |l| l.strip_suffix('\r').unwrap_or(l))
 }
 
 /// The UTF-16 offset of char index col in line.
@@ -669,12 +569,7 @@ fn call_at(before: &[char]) -> Option<(String, usize)> {
     let mut esc = false;
     for (i, &c) in before.iter().enumerate() {
         if in_str {
-            code.push(if c == '"' && !esc {
-                in_str = false;
-                '"'
-            } else {
-                'x'
-            });
+            code.push(if c == '"' && !esc { in_str = false; '"' } else { 'x' });
             esc = c == '\\' && !esc;
         } else if c == '"' {
             in_str = true;
@@ -726,9 +621,7 @@ fn call_at(before: &[char]) -> Option<(String, usize)> {
 /// The parameters in a signature label like `clamp(x lo hi)`: their UTF-16
 /// start and end in the label, and their text.
 fn params_of(label: &str) -> Vec<(usize, usize, String)> {
-    let Some(open) = label.find('(') else {
-        return Vec::new();
-    };
+    let Some(open) = label.find('(') else { return Vec::new() };
     let mut out = Vec::new();
     let mut cur: Option<(usize, String)> = None;
     let mut u = label[..open + 1].encode_utf16().count();
@@ -753,11 +646,7 @@ fn params_of(label: &str) -> Vec<(usize, usize, String)> {
 pub fn uri_to_path(uri: &str) -> PathBuf {
     let rest = uri.strip_prefix("file://").unwrap_or(uri);
     // file://host/path: only the local host is ours.
-    let rest = if rest.starts_with('/') {
-        rest
-    } else {
-        rest.find('/').map_or(rest, |i| &rest[i..])
-    };
+    let rest = if rest.starts_with('/') { rest } else { rest.find('/').map_or(rest, |i| &rest[i..]) };
     let bytes = rest.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -775,21 +664,13 @@ pub fn uri_to_path(uri: &str) -> PathBuf {
     }
     let s = String::from_utf8_lossy(&out).into_owned();
     // file:///C:/x on Windows.
-    let s = if cfg!(windows) && s.len() > 2 && s.as_bytes()[2] == b':' {
-        s[1..].to_string()
-    } else {
-        s
-    };
+    let s = if cfg!(windows) && s.len() > 2 && s.as_bytes()[2] == b':' { s[1..].to_string() } else { s };
     PathBuf::from(s)
 }
 
 pub fn path_to_uri(path: &Path) -> String {
     let s = path.to_string_lossy().replace('\\', "/");
-    let s = if s.starts_with('/') {
-        s
-    } else {
-        format!("/{s}")
-    };
+    let s = if s.starts_with('/') { s } else { format!("/{s}") };
     let mut out = String::from("file://");
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) || (b == b':' && cfg!(windows)) {
@@ -830,10 +711,7 @@ mod tests {
     }
 
     fn result(out: &[Value], id: u32) -> Value {
-        out.iter()
-            .find(|m| m["id"] == id)
-            .map(|m| m["result"].clone())
-            .unwrap_or(Value::Null)
+        out.iter().find(|m| m["id"] == id).map(|m| m["result"].clone()).unwrap_or(Value::Null)
     }
 
     #[test]
@@ -842,14 +720,10 @@ mod tests {
         write_message(&mut buf, &json!({"a": "é"})).unwrap();
         write_message(&mut buf, &json!([1])).unwrap();
         let mut r = std::io::BufReader::new(&buf[..]);
-        assert_eq!(
-            read_message(&mut r).unwrap().unwrap().unwrap(),
-            json!({"a": "é"})
-        );
+        assert_eq!(read_message(&mut r).unwrap().unwrap().unwrap(), json!({"a": "é"}));
         assert_eq!(read_message(&mut r).unwrap().unwrap().unwrap(), json!([1]));
         assert!(read_message(&mut r).unwrap().is_none());
-        let mut bad =
-            std::io::BufReader::new(&b"Content-Length: 3\r\nContent-Type: x\r\n\r\n{x}"[..]);
+        let mut bad = std::io::BufReader::new(&b"Content-Length: 3\r\nContent-Type: x\r\n\r\n{x}"[..]);
         assert!(read_message(&mut bad).unwrap().unwrap().is_err());
     }
 
@@ -872,126 +746,68 @@ mod tests {
         assert_eq!(c("  n =: clamp(\"(\" "), Some(("clamp".into(), 1)));
         assert_eq!(c("  n =: 3"), None);
         assert_eq!(c("  # clamp("), None);
-        assert_eq!(
-            params_of("clamp(x lo hi)"),
-            vec![
-                (6, 7, "x".into()),
-                (8, 10, "lo".into()),
-                (11, 13, "hi".into())
-            ]
-        );
+        assert_eq!(params_of("clamp(x lo hi)"), vec![(6, 7, "x".into()), (8, 10, "lo".into()), (11, 13, "hi".into())]);
     }
 
     #[test]
     fn answers_an_editor_about_a_game() {
         let d = tmp("game");
         std::fs::write(d.join("main.ys"), "!ys-0\ndefn init(env): helper(1)\n").unwrap();
-        std::fs::write(
-            d.join("src/10-a.ys"),
-            "!ys-0\n# Doubles x.\ndefn helper(x): x * 2\n",
-        )
-        .unwrap();
+        std::fs::write(d.join("src/10-a.ys"), "!ys-0\n# Doubles x.\ndefn helper(x): x * 2\n").unwrap();
         let prelude = d.join("cache/prelude.ys");
         std::fs::create_dir_all(prelude.parent().unwrap()).unwrap();
         std::fs::write(&prelude, crate::game::PRELUDE).unwrap();
         let mut s = Server::new(Some(prelude.clone()));
         let main = path_to_uri(&d.join("main.ys"));
         let edited = "!ys-0\ndefn init(env):\n  x =: helper(1 2)\n  =>: clamp(x 2 3)\n";
-        let out = send(
-            &mut s,
-            &[
-                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
-                open(&main, edited),
-                at(2, "textDocument/completion", &main, 2, 10),
-                at(3, "textDocument/definition", &main, 2, 9),
-                at(4, "textDocument/hover", &main, 2, 9),
-                at(5, "textDocument/signatureHelp", &main, 3, 14),
-                at(6, "textDocument/definition", &main, 3, 9),
-                at(7, "textDocument/definition", &main, 2, 1),
-                json!({"jsonrpc": "2.0", "id": 8, "method": "nope"}),
-            ],
-        );
+        let out = send(&mut s, &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            open(&main, edited),
+            at(2, "textDocument/completion", &main, 2, 10),
+            at(3, "textDocument/definition", &main, 2, 9),
+            at(4, "textDocument/hover", &main, 2, 9),
+            at(5, "textDocument/signatureHelp", &main, 3, 14),
+            at(6, "textDocument/definition", &main, 3, 9),
+            at(7, "textDocument/definition", &main, 2, 1),
+            json!({"jsonrpc": "2.0", "id": 8, "method": "nope"}),
+        ]);
         assert_eq!(result(&out, 1)["capabilities"]["definitionProvider"], true);
-        let diags = out
-            .iter()
-            .find(|m| m["method"] == "textDocument/publishDiagnostics")
-            .unwrap();
+        let diags = out.iter().find(|m| m["method"] == "textDocument/publishDiagnostics").unwrap();
         assert_eq!(diags["params"]["uri"], main);
-        let arity = diags["params"]["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|d| d["code"] == "arity")
-            .unwrap_or_else(|| panic!("{diags}"));
-        assert_eq!(
-            arity["range"]["start"],
-            json!({"line": 2, "character": 7}),
-            "{arity}"
-        );
+        let arity = diags["params"]["diagnostics"].as_array().unwrap().iter().find(|d| d["code"] == "arity").unwrap_or_else(|| panic!("{diags}"));
+        assert_eq!(arity["range"]["start"], json!({"line": 2, "character": 7}), "{arity}");
         let items = result(&out, 2)["items"].as_array().unwrap().clone();
         assert_eq!(items[0]["label"], "helper", "{items:?}");
         assert_eq!(items[0]["textEdit"]["range"]["start"]["character"], 7);
         let def = result(&out, 3);
         assert_eq!(def["uri"], path_to_uri(&d.join("src/10-a.ys")));
         assert_eq!(def["range"]["start"], json!({"line": 2, "character": 5}));
-        let hover = result(&out, 4)["contents"]["value"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        assert!(
-            hover.contains("helper(x)") && hover.contains("Doubles x."),
-            "{hover}"
-        );
+        let hover = result(&out, 4)["contents"]["value"].as_str().unwrap().to_string();
+        assert!(hover.contains("helper(x)") && hover.contains("Doubles x."), "{hover}");
         let sig = result(&out, 5);
         assert_eq!(sig["signatures"][0]["label"], "clamp(x lo hi)", "{sig}");
         assert_eq!(sig["activeParameter"], 1);
         let pre = result(&out, 6);
         assert_eq!(pre["uri"], path_to_uri(&prelude), "{pre}");
         assert_eq!(result(&out, 7), Value::Null, "nothing under the cursor");
-        assert_eq!(
-            out.iter().find(|m| m["id"] == 8).unwrap()["error"]["code"],
-            -32601
-        );
+        assert_eq!(out.iter().find(|m| m["id"] == 8).unwrap()["error"]["code"], -32601);
 
         // Going into the prelude and asking there works too, with no problems.
         let pre_uri = path_to_uri(&prelude);
         let line = pre["range"]["start"]["line"].as_u64().unwrap() as u32;
-        let out = send(
-            &mut s,
-            &[
-                open(&pre_uri, crate::game::PRELUDE),
-                at(
-                    9,
-                    "textDocument/hover",
-                    &pre_uri,
-                    line,
-                    pre["range"]["start"]["character"].as_u64().unwrap() as u32,
-                ),
-            ],
-        );
+        let out = send(&mut s, &[
+            open(&pre_uri, crate::game::PRELUDE),
+            at(9, "textDocument/hover", &pre_uri, line, pre["range"]["start"]["character"].as_u64().unwrap() as u32),
+        ]);
         assert_eq!(out[0]["params"]["diagnostics"], json!([]));
-        assert!(
-            result(&out, 9)["contents"]["value"]
-                .as_str()
-                .unwrap()
-                .contains("clamp(")
-        );
+        assert!(result(&out, 9)["contents"]["value"].as_str().unwrap().contains("clamp("));
 
         // Closing the file clears its problems; shutdown, then exit.
         let mut out = Vec::new();
         s.handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didClose", "params": {"textDocument": {"uri": main}}}), &mut out);
         assert_eq!(out[0]["params"]["diagnostics"], json!([]));
-        assert_eq!(
-            s.handle(
-                &json!({"jsonrpc": "2.0", "id": 10, "method": "shutdown"}),
-                &mut out
-            ),
-            None
-        );
-        assert_eq!(
-            s.handle(&json!({"jsonrpc": "2.0", "method": "exit"}), &mut out),
-            Some(0)
-        );
+        assert_eq!(s.handle(&json!({"jsonrpc": "2.0", "id": 10, "method": "shutdown"}), &mut out), None);
+        assert_eq!(s.handle(&json!({"jsonrpc": "2.0", "method": "exit"}), &mut out), Some(0));
     }
 
     #[test]
@@ -1001,19 +817,14 @@ mod tests {
         let text = "!ys-0\ndefn f(a & more): a\n=>: f(1 2 3)\n";
         let mut s = Server::new(None);
         // After `f(`, `f(1 `, `f(1 2 `: a, then `more` (not the `&`) twice.
-        let out = send(
-            &mut s,
-            &[
-                open(&uri, text),
-                at(1, "textDocument/signatureHelp", &uri, 2, 6),
-                at(2, "textDocument/signatureHelp", &uri, 2, 8),
-                at(3, "textDocument/signatureHelp", &uri, 2, 10),
-            ],
-        );
+        let out = send(&mut s, &[
+            open(&uri, text),
+            at(1, "textDocument/signatureHelp", &uri, 2, 6),
+            at(2, "textDocument/signatureHelp", &uri, 2, 8),
+            at(3, "textDocument/signatureHelp", &uri, 2, 10),
+        ]);
         assert_eq!(result(&out, 1)["signatures"][0]["label"], "f(a & more)");
-        let active: Vec<Value> = (1..=3)
-            .map(|i| result(&out, i)["activeParameter"].clone())
-            .collect();
+        let active: Vec<Value> = (1..=3).map(|i| result(&out, i)["activeParameter"].clone()).collect();
         assert_eq!(active, vec![json!(0), json!(2), json!(2)]);
     }
 
@@ -1021,55 +832,23 @@ mod tests {
     fn finds_references_across_files() {
         let d = tmp("refs");
         std::fs::write(d.join("main.ys"), "!ys-0\ndefn init(env): helper(1)\n").unwrap();
-        std::fs::write(
-            d.join("src/10-a.ys"),
-            "!ys-0\ndefn helper(x): x * 2\ndefn twice(x): helper(helper(x))\n",
-        )
-        .unwrap();
+        std::fs::write(d.join("src/10-a.ys"), "!ys-0\ndefn helper(x): x * 2\ndefn twice(x): helper(helper(x))\n").unwrap();
         let mut s = Server::new(None);
         let main = path_to_uri(&d.join("main.ys"));
         let other = path_to_uri(&d.join("src/10-a.ys"));
         // Unsaved text counts: the open main.ys calls helper on another line,
         // after an emoji (2 UTF-16 units).
-        let refs = |id: u32, decl: bool| {
-            json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/references",
-            "params": {"textDocument": {"uri": main}, "position": {"line": 3, "character": 20}, "context": {"includeDeclaration": decl}}})
-        };
-        let out = send(
-            &mut s,
-            &[
-                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
-                open(
-                    &main,
-                    "!ys-0\ndefn init(env):\n  x =: 1\n  =>: vector(\"😀\" helper(x))\n",
-                ),
-                refs(2, true),
-                refs(3, false),
-            ],
-        );
+        let refs = |id: u32, decl: bool| json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/references",
+            "params": {"textDocument": {"uri": main}, "position": {"line": 3, "character": 20}, "context": {"includeDeclaration": decl}}});
+        let out = send(&mut s, &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            open(&main, "!ys-0\ndefn init(env):\n  x =: 1\n  =>: vector(\"😀\" helper(x))\n"),
+            refs(2, true),
+            refs(3, false),
+        ]);
         assert_eq!(result(&out, 1)["capabilities"]["referencesProvider"], true);
-        let at = |v: &Value| {
-            v.as_array()
-                .unwrap()
-                .iter()
-                .map(|l| {
-                    (
-                        l["uri"].as_str().unwrap().to_string(),
-                        l["range"]["start"]["line"].as_u64().unwrap(),
-                        l["range"]["start"]["character"].as_u64().unwrap(),
-                    )
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            at(&result(&out, 2)),
-            vec![
-                (other.clone(), 1, 5),
-                (other.clone(), 2, 15),
-                (other.clone(), 2, 22),
-                (main.clone(), 3, 18)
-            ]
-        );
+        let at = |v: &Value| v.as_array().unwrap().iter().map(|l| (l["uri"].as_str().unwrap().to_string(), l["range"]["start"]["line"].as_u64().unwrap(), l["range"]["start"]["character"].as_u64().unwrap())).collect::<Vec<_>>();
+        assert_eq!(at(&result(&out, 2)), vec![(other.clone(), 1, 5), (other.clone(), 2, 15), (other.clone(), 2, 22), (main.clone(), 3, 18)]);
         assert_eq!(at(&result(&out, 3)).len(), 3, "without the definition");
     }
 
@@ -1079,13 +858,7 @@ mod tests {
         let f = d.join("scratch.ys");
         let mut s = Server::new(None);
         let uri = path_to_uri(&f);
-        let out = send(
-            &mut s,
-            &[
-                open(&uri, "!ys-0\ndefn f(x): x\n=>: f(1 2)\n"),
-                at(1, "textDocument/definition", &uri, 2, 5),
-            ],
-        );
+        let out = send(&mut s, &[open(&uri, "!ys-0\ndefn f(x): x\n=>: f(1 2)\n"), at(1, "textDocument/definition", &uri, 2, 5)]);
         let ds = out[0]["params"]["diagnostics"].as_array().unwrap();
         assert!(ds.iter().any(|d| d["code"] == "arity"), "{ds:?}");
         assert_eq!(result(&out, 1)["uri"], uri);

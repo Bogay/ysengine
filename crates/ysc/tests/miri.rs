@@ -20,9 +20,7 @@ fn the_counting_allocator_hands_out_and_takes_back() {
     assert_eq!(v[0] + v[202], 200);
     let z = vec![0u8; 5000];
     assert!(z.iter().all(|b| *b == 0));
-    let s: String = (0..300)
-        .map(|i| char::from(b'a' + (i % 26) as u8))
-        .collect();
+    let s: String = (0..300).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
     assert_eq!(s.len(), 300);
     let b = Box::new([7u128; 4]);
     assert_eq!(b[3], 7);

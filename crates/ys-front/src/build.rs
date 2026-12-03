@@ -66,8 +66,7 @@ pub fn build(node: &Node) -> R<V> {
                     } else {
                         v.clone()
                     };
-                    let xmap =
-                        Node::new(Kind::XMap(vec![Node::new(Kind::Expr(key[1..].into()), k.span), val]), node.span);
+                    let xmap = Node::new(Kind::XMap(vec![Node::new(Kind::Expr(key[1..].into()), k.span), val]), node.span);
                     let mut map = vec![Node::new(Kind::Expr("=>".into()), k.span), xmap];
                     map.extend(items[2..].iter().cloned());
                     let mut top = Node::new(Kind::Map(map), node.span);

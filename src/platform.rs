@@ -41,12 +41,7 @@ pub trait Disk {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
-        String::from_utf8(self.read(path)?).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "stream did not contain valid UTF-8",
-            )
-        })
+        String::from_utf8(self.read(path)?).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
     }
 
     /// The entries of `dir` (full paths), in no particular order.
@@ -75,12 +70,7 @@ pub trait Platform: Disk {
     /// the compiled-code cache (src/codecache.rs); anywhere else it is a
     /// plain eval (the prelude under its own name, so its errors name it).
     fn eval_load(&self, ys: &Ys, label: &str, src: &str) -> Result<(), YsError> {
-        if label == "prelude" {
-            ys.eval_named(label, src)
-        } else {
-            ys.eval(src)
-        }
-        .map(drop)
+        if label == "prelude" { ys.eval_named(label, src) } else { ys.eval(src) }.map(drop)
     }
 
     /// How `http` requests go out (src/http.rs). None: requests that would
@@ -117,19 +107,13 @@ impl Disk for Native {
     }
 
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>> {
-        Ok(std::fs::read_dir(dir)?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .collect())
+        Ok(std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect())
     }
 
     fn meta(&self, path: &Path) -> Option<Meta> {
         // Follows links, as Path::is_file and fs::metadata do.
         let m = std::fs::metadata(path).ok()?;
-        Some(Meta {
-            dir: m.is_dir(),
-            modified: m.modified().ok(),
-            len: m.len(),
-        })
+        Some(Meta { dir: m.is_dir(), modified: m.modified().ok(), len: m.len() })
     }
 }
 

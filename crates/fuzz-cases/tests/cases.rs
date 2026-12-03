@@ -2,7 +2,7 @@
 //! on the seeds and on every crash saved in fuzz/regressions/<target>/.
 //! These run on stable with `cargo test -p gay-fuzz-cases`.
 
-use gay_fuzz_cases::{InputKind, run, seed_inputs, seeds};
+use gay_fuzz_cases::{run, seed_inputs, seeds, InputKind};
 use std::path::Path;
 
 fn root() -> &'static Path {
@@ -11,12 +11,7 @@ fn root() -> &'static Path {
 
 /// The cases run ysc, which wants a big native stack (as the engine gives it).
 fn on_big_thread(f: impl FnOnce() + Send + 'static) {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(f)
-        .unwrap()
-        .join()
-        .unwrap();
+    std::thread::Builder::new().stack_size(64 << 20).spawn(f).unwrap().join().unwrap();
 }
 
 #[test]
@@ -26,46 +21,26 @@ fn every_kind_has_a_fuzz_target() {
     for k in InputKind::ALL {
         let name = k.name();
         let bin = format!("name = \"{name}\"\npath = \"fuzz_targets/{name}.rs\"");
-        if !manifest.contains(&bin)
-            || !root()
-                .join(format!("fuzz/fuzz_targets/{name}.rs"))
-                .is_file()
-        {
+        if !manifest.contains(&bin) || !root().join(format!("fuzz/fuzz_targets/{name}.rs")).is_file() {
             missing.push(name);
         }
     }
-    assert!(
-        missing.is_empty(),
-        "no target in fuzz/Cargo.toml and fuzz/fuzz_targets/ for {missing:?}"
-    );
+    assert!(missing.is_empty(), "no target in fuzz/Cargo.toml and fuzz/fuzz_targets/ for {missing:?}");
 }
 
 #[test]
 fn every_target_runs_its_own_kind() {
     for k in InputKind::ALL {
         let path = root().join(format!("fuzz/fuzz_targets/{}.rs", k.name()));
-        let Ok(src) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        assert!(
-            src.contains(&format!("InputKind::{k:?}")),
-            "{} doesn't run InputKind::{k:?}",
-            path.display()
-        );
+        let Ok(src) = std::fs::read_to_string(&path) else { continue };
+        assert!(src.contains(&format!("InputKind::{k:?}")), "{} doesn't run InputKind::{k:?}", path.display());
     }
 }
 
 #[test]
 fn every_kind_has_seeds() {
-    let empty: Vec<_> = InputKind::ALL
-        .iter()
-        .filter(|k| seeds(**k).is_empty())
-        .map(|k| k.name())
-        .collect();
-    assert!(
-        empty.is_empty(),
-        "no seeds for {empty:?} (add some to fuzz/seeds/<target>/)"
-    );
+    let empty: Vec<_> = InputKind::ALL.iter().filter(|k| seeds(**k).is_empty()).map(|k| k.name()).collect();
+    assert!(empty.is_empty(), "no seeds for {empty:?} (add some to fuzz/seeds/<target>/)");
 }
 
 #[test]
@@ -82,11 +57,7 @@ fn the_seeds_pass() {
                 }
             }
         }
-        assert!(
-            failed.is_empty(),
-            "seeds that fail their case:\n{}",
-            failed.join("\n")
-        );
+        assert!(failed.is_empty(), "seeds that fail their case:\n{}", failed.join("\n"));
     });
 }
 
@@ -98,9 +69,7 @@ fn the_saved_crashes_stay_fixed() {
         let mut failed = Vec::new();
         for k in InputKind::ALL {
             let dir = root().join("fuzz/regressions").join(k.name());
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
             for e in entries.filter_map(|e| e.ok()) {
                 let bytes = std::fs::read(e.path()).unwrap();
                 match std::panic::catch_unwind(|| run(*k, &bytes)) {
@@ -110,10 +79,6 @@ fn the_saved_crashes_stay_fixed() {
                 }
             }
         }
-        assert!(
-            failed.is_empty(),
-            "saved crashes that fail again:\n{}",
-            failed.join("\n")
-        );
+        assert!(failed.is_empty(), "saved crashes that fail again:\n{}", failed.join("\n"));
     });
 }

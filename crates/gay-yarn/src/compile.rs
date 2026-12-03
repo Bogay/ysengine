@@ -110,11 +110,7 @@ impl<'a> Checker<'a> {
         if let Some(g) = got
             && !g.fits(want)
         {
-            self.err(format!(
-                "{what} should be a {}, but it is a {}",
-                want.name(),
-                g.name()
-            ));
+            self.err(format!("{what} should be a {}, but it is a {}", want.name(), g.name()));
         }
     }
 
@@ -125,9 +121,7 @@ impl<'a> Checker<'a> {
             Expr::Str(_) => Some(Ty::Str),
             Expr::Bool(_) => Some(Ty::Bool),
             Expr::Var(v) => {
-                self.used
-                    .entry(v.clone())
-                    .or_insert((self.file.clone(), self.line));
+                self.used.entry(v.clone()).or_insert((self.file.clone(), self.line));
                 if let Some(t) = self.vars.get(v) {
                     return Some(t.clone());
                 }
@@ -153,20 +147,8 @@ impl<'a> Checker<'a> {
                         vec![en.clone()]
                     }
                     None => match want {
-                        Some(Ty::Enum(w))
-                            if self
-                                .enums
-                                .get(w)
-                                .is_some_and(|d| d.cases.iter().any(|(n, _)| n == c)) =>
-                        {
-                            vec![w.clone()]
-                        }
-                        _ => self
-                            .enums
-                            .iter()
-                            .filter(|(_, d)| d.cases.iter().any(|(n, _)| n == c))
-                            .map(|(n, _)| n.clone())
-                            .collect(),
+                        Some(Ty::Enum(w)) if self.enums.get(w).is_some_and(|d| d.cases.iter().any(|(n, _)| n == c)) => vec![w.clone()],
+                        _ => self.enums.iter().filter(|(_, d)| d.cases.iter().any(|(n, _)| n == c)).map(|(n, _)| n.clone()).collect(),
                     },
                 };
                 match found.len() {
@@ -179,11 +161,7 @@ impl<'a> Checker<'a> {
                         None
                     }
                     _ => {
-                        self.err(format!(
-                            ".{c} could be {}: write which, like {}.{c}",
-                            found.join(" or "),
-                            found[0]
-                        ));
+                        self.err(format!(".{c} could be {}: write which, like {}.{c}", found.join(" or "), found[0]));
                         None
                     }
                 }
@@ -191,15 +169,7 @@ impl<'a> Checker<'a> {
             Expr::Unary(op, a) => {
                 let t = if *op == "neg" { Ty::Num } else { Ty::Bool };
                 let got = self.infer(a, Some(&t));
-                self.want(
-                    got,
-                    &t,
-                    if *op == "neg" {
-                        "what - negates"
-                    } else {
-                        "what not applies to"
-                    },
-                );
+                self.want(got, &t, if *op == "neg" { "what - negates" } else { "what not applies to" });
                 Some(t)
             }
             Expr::Binary(op, a, b) => match *op {
@@ -214,11 +184,7 @@ impl<'a> Checker<'a> {
                         (Some(Ty::Any), Some(t)) | (Some(t), Some(Ty::Any)) => Some(t.clone()),
                         (Some(x), Some(y)) if x == y => Some(x.clone()),
                         (Some(x), Some(y)) => {
-                            self.err(format!(
-                                "+ adds two numbers or joins two strings, not a {} and a {}",
-                                x.name(),
-                                y.name()
-                            ));
+                            self.err(format!("+ adds two numbers or joins two strings, not a {} and a {}", x.name(), y.name()));
                             None
                         }
                         (t, None) | (None, t) => t.clone(),
@@ -226,10 +192,7 @@ impl<'a> Checker<'a> {
                     if let Some(t) = &t
                         && !matches!(t, Ty::Num | Ty::Str | Ty::Any)
                     {
-                        self.err(format!(
-                            "+ adds numbers or joins strings, not {}s",
-                            t.name()
-                        ));
+                        self.err(format!("+ adds numbers or joins strings, not {}s", t.name()));
                     }
                     t
                 }
@@ -256,11 +219,7 @@ impl<'a> Checker<'a> {
                     if let (Some(x), Some(y)) = (&ta, &tb)
                         && !x.fits(y)
                     {
-                        self.err(format!(
-                            "{op} compares a {} with a {}: they can never be equal",
-                            x.name(),
-                            y.name()
-                        ));
+                        self.err(format!("{op} compares a {} with a {}: they can never be equal", x.name(), y.name()));
                     }
                     Some(Ty::Bool)
                 }
@@ -275,20 +234,13 @@ impl<'a> Checker<'a> {
             Expr::Call(name, args) => match builtin(name) {
                 Some((params, ret)) => {
                     if params.len() != args.len() {
-                        self.err(format!(
-                            "{name} takes {} argument{}, not {}",
-                            params.len(),
-                            if params.len() == 1 { "" } else { "s" },
-                            args.len()
-                        ));
+                        self.err(format!("{name} takes {} argument{}, not {}", params.len(), if params.len() == 1 { "" } else { "s" }, args.len()));
                     }
                     for (x, p) in args.iter().zip(params) {
                         let got = self.infer(x, Some(p));
                         // A string-valued enum passes where a string goes.
                         let got = match got {
-                            Some(Ty::Enum(en)) if *p == Ty::Str && self.string_enum(&en) => {
-                                Some(Ty::Str)
-                            }
+                            Some(Ty::Enum(en)) if *p == Ty::Str && self.string_enum(&en) => Some(Ty::Str),
                             g => g,
                         };
                         self.want(got, p, &format!("{name}'s argument"));
@@ -298,10 +250,7 @@ impl<'a> Checker<'a> {
                 None => {
                     // A game's function: its calls must agree on its
                     // arguments and what it gives.
-                    let mut sig = self.funcs.remove(name).unwrap_or(FnSig {
-                        params: vec![None; args.len()],
-                        ret: None,
-                    });
+                    let mut sig = self.funcs.remove(name).unwrap_or(FnSig { params: vec![None; args.len()], ret: None });
                     // Any number of arguments: a YS function can take
                     // several (`& more`), and nothing declares how many.
                     if sig.params.len() < args.len() {
@@ -320,12 +269,7 @@ impl<'a> Checker<'a> {
                                 self.changed = true;
                             }
                             (Some(p), Some(g)) if !g.fits(&p) => {
-                                self.err(format!(
-                                    "{name}'s argument {} is a {} elsewhere, not a {}",
-                                    k + 1,
-                                    p.name(),
-                                    g.name()
-                                ));
+                                self.err(format!("{name}'s argument {} is a {} elsewhere, not a {}", k + 1, p.name(), g.name()));
                             }
                             _ => {}
                         }
@@ -333,11 +277,7 @@ impl<'a> Checker<'a> {
                     let ret = match (&sig.ret, want) {
                         (Some(r), Some(w)) => {
                             if !r.fits(w) {
-                                self.err(format!(
-                                    "{name} gives a {} elsewhere, so it can't be a {} here",
-                                    r.name(),
-                                    w.name()
-                                ));
+                                self.err(format!("{name} gives a {} elsewhere, so it can't be a {} here", r.name(), w.name()));
                             }
                             Some(r.clone())
                         }
@@ -357,9 +297,7 @@ impl<'a> Checker<'a> {
     }
 
     fn string_enum(&self, en: &str) -> bool {
-        self.enums
-            .get(en)
-            .is_some_and(|d| d.raw && d.cases.iter().all(|(_, v)| v.is_string()))
+        self.enums.get(en).is_some_and(|d| d.raw && d.cases.iter().all(|(_, v)| v.is_string()))
     }
 
     fn cond(&mut self, e: &'a Expr, what: &str) {
@@ -415,23 +353,15 @@ impl<'a> Checker<'a> {
             Stmt::Set(v, e, line) => {
                 self.line = *line;
                 if self.smart.contains_key(v) {
-                    self.err(format!(
-                        "{v} is a smart variable (declared with an expression): it can't be set"
-                    ));
+                    self.err(format!("{v} is a smart variable (declared with an expression): it can't be set"));
                 }
-                self.used
-                    .entry(v.clone())
-                    .or_insert((self.file.clone(), *line));
+                self.used.entry(v.clone()).or_insert((self.file.clone(), *line));
                 let have = self.vars.get(v).cloned();
                 let got = self.infer(e, have.as_ref());
                 match (have, got) {
                     (Some(h), Some(g)) => {
                         if !g.fits(&h) {
-                            self.err(format!(
-                                "{v} is a {}, so it can't be set to a {}",
-                                h.name(),
-                                g.name()
-                            ));
+                            self.err(format!("{v} is a {}, so it can't be set to a {}", h.name(), g.name()));
                         }
                     }
                     (None, Some(g)) if g != Ty::Any => {
@@ -455,9 +385,7 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            Stmt::Call(e, line)
-            | Stmt::Jump(Target::Expr(e), line)
-            | Stmt::Detour(Target::Expr(e), line) => {
+            Stmt::Call(e, line) | Stmt::Jump(Target::Expr(e), line) | Stmt::Detour(Target::Expr(e), line) => {
                 self.line = *line;
                 let jump = !matches!(s, Stmt::Call(..));
                 let got = self.infer(e, jump.then_some(&Ty::Str));
@@ -471,11 +399,7 @@ impl<'a> Checker<'a> {
                     self.infer(e, None);
                 }
             }
-            Stmt::Enum(..)
-            | Stmt::Jump(..)
-            | Stmt::Detour(..)
-            | Stmt::Return(_)
-            | Stmt::Stop(_) => {}
+            Stmt::Enum(..) | Stmt::Jump(..) | Stmt::Detour(..) | Stmt::Return(_) | Stmt::Stop(_) => {}
         }
     }
 }
@@ -504,26 +428,14 @@ fn walk<'a>(body: &'a [Stmt], f: &mut impl FnMut(&'a Stmt)) {
 }
 
 /// The value of a constant expression (for declare and enum raw values).
-fn const_value(
-    e: &Expr,
-    cases: &HashMap<usize, String>,
-    enums: &BTreeMap<String, EnumDef>,
-) -> Option<J> {
+fn const_value(e: &Expr, cases: &HashMap<usize, String>, enums: &BTreeMap<String, EnumDef>) -> Option<J> {
     Some(match e {
         Expr::Num(n) => json!(*n),
         Expr::Str(s) => json!(s),
         Expr::Bool(b) => json!(*b),
         Expr::Case(en, c) => {
-            let en = en
-                .clone()
-                .or_else(|| cases.get(&(e as *const Expr as usize)).cloned())?;
-            enums
-                .get(&en)?
-                .cases
-                .iter()
-                .find(|(n, _)| n == c)?
-                .1
-                .clone()
+            let en = en.clone().or_else(|| cases.get(&(e as *const Expr as usize)).cloned())?;
+            enums.get(&en)?.cases.iter().find(|(n, _)| n == c)?.1.clone()
         }
         Expr::Unary("neg", a) => json!(-const_value(a, cases, enums)?.as_f64()?),
         Expr::Unary(_, a) => json!(!const_value(a, cases, enums)?.as_bool()?),
@@ -564,9 +476,7 @@ fn expr_json(e: &Expr, cases: &HashMap<usize, String>, enums: &BTreeMap<String, 
             J::Array(v)
         }
         Expr::Unary(op, a) => json!([op, expr_json(a, cases, enums)]),
-        Expr::Binary(op, a, b) => {
-            json!([op, expr_json(a, cases, enums), expr_json(b, cases, enums)])
-        }
+        Expr::Binary(op, a, b) => json!([op, expr_json(a, cases, enums), expr_json(b, cases, enums)]),
     }
 }
 
@@ -604,14 +514,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
                         return;
                     }
                     let mut out: Vec<(String, J)> = Vec::new();
-                    let raws: Vec<Option<J>> = cases
-                        .iter()
-                        .map(|(_, r, _)| {
-                            r.as_ref().map(|r| {
-                                const_value(r, &HashMap::new(), &BTreeMap::new()).unwrap_or(J::Null)
-                            })
-                        })
-                        .collect();
+                    let raws: Vec<Option<J>> = cases.iter().map(|(_, r, _)| r.as_ref().map(|r| const_value(r, &HashMap::new(), &BTreeMap::new()).unwrap_or(J::Null))).collect();
                     let any_raw = raws.iter().any(Option::is_some);
                     let strings = raws.iter().flatten().any(J::is_string);
                     let mut next = 0.0;
@@ -623,27 +526,17 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
                         }
                         let v = match raw {
                             Some(J::Null) => {
-                                let what = if matches!(raw_expr, Some(Expr::Case(..))) {
-                                    "an enum case"
-                                } else {
-                                    "not a constant"
-                                };
-                                errors.push(err(format!(
-                                    "{name}.{case}'s value is {what}: use a number or a string"
-                                )));
+                                let what = if matches!(raw_expr, Some(Expr::Case(..))) { "an enum case" } else { "not a constant" };
+                                errors.push(err(format!("{name}.{case}'s value is {what}: use a number or a string")));
                                 continue;
                             }
                             Some(J::Bool(_)) => {
-                                errors.push(err(format!(
-                                    "{name}.{case}'s value is a bool: use a number or a string"
-                                )));
+                                errors.push(err(format!("{name}.{case}'s value is a bool: use a number or a string")));
                                 continue;
                             }
                             Some(v) => {
                                 if v.is_string() != strings {
-                                    errors.push(err(format!(
-                                        "enum {name} mixes numbers and strings"
-                                    )));
+                                    errors.push(err(format!("enum {name} mixes numbers and strings")));
                                     continue;
                                 }
                                 if let Some(n) = v.as_f64() {
@@ -662,19 +555,12 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
                             None => json!(case),
                         };
                         if out.iter().any(|(_, x)| *x == v) {
-                            errors
-                                .push(err(format!("enum {name} has two cases with the value {v}")));
+                            errors.push(err(format!("enum {name} has two cases with the value {v}")));
                             continue;
                         }
                         out.push((case.clone(), v));
                     }
-                    c.enums.insert(
-                        name.clone(),
-                        EnumDef {
-                            cases: out,
-                            raw: any_raw,
-                        },
-                    );
+                    c.enums.insert(name.clone(), EnumDef { cases: out, raw: any_raw });
                 }
             });
         }
@@ -692,16 +578,11 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
         }
     }
     for (f, s) in &decls {
-        let Stmt::Declare(v, e, ty, line) = s else {
-            continue;
-        };
+        let Stmt::Declare(v, e, ty, line) = s else { continue };
         c.file = f.name.clone();
         c.line = *line;
         if let Some((pf, pl)) = c.declared.get(v) {
-            errors.push(
-                Error::at(*line, format!("{v} is declared twice (also at {pf}:{pl})"))
-                    .in_file(&f.name),
-            );
+            errors.push(Error::at(*line, format!("{v} is declared twice (also at {pf}:{pl})")).in_file(&f.name));
             continue;
         }
         c.declared.insert(v.clone(), (f.name.clone(), *line));
@@ -712,15 +593,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
             Some("bool") => Some(Ty::Bool),
             Some(e) if c.enums.contains_key(e) => Some(Ty::Enum(e.to_string())),
             Some(other) => {
-                errors.push(
-                    Error::at(
-                        *line,
-                        format!(
-                            "{other} is not a type: use number, string, bool or an enum's name"
-                        ),
-                    )
-                    .in_file(&f.name),
-                );
+                errors.push(Error::at(*line, format!("{other} is not a type: use number, string, bool or an enum's name")).in_file(&f.name));
                 continue;
             }
         };
@@ -728,17 +601,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
             let got = c.infer(e, as_ty.as_ref());
             match (&as_ty, &got) {
                 (Some(a), Some(g)) if a != g => {
-                    errors.push(
-                        Error::at(
-                            *line,
-                            format!(
-                                "{v} is declared as a {} but its value is a {}",
-                                a.name(),
-                                g.name()
-                            ),
-                        )
-                        .in_file(&f.name),
-                    );
+                    errors.push(Error::at(*line, format!("{v} is declared as a {} but its value is a {}", a.name(), g.name())).in_file(&f.name));
                 }
                 _ => {}
             }
@@ -750,9 +613,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
                 Some(d) => {
                     c.defaults.insert(v.clone(), d);
                 }
-                None => errors.push(
-                    Error::at(*line, format!("{v}'s value can't be worked out")).in_file(&f.name),
-                ),
+                None => errors.push(Error::at(*line, format!("{v}'s value can't be worked out")).in_file(&f.name)),
             }
         } else {
             c.smart.insert(v.clone(), e);
@@ -801,13 +662,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
     errors.append(&mut c.errors);
     for (v, (f, line)) in &c.used {
         if !c.vars.contains_key(v) {
-            errors.push(
-                Error::at(
-                    *line,
-                    format!("can't tell what type {v} is: declare it, like <<declare {v} = 0>>"),
-                )
-                .in_file(f),
-            );
+            errors.push(Error::at(*line, format!("can't tell what type {v} is: declare it, like <<declare {v} = 0>>")).in_file(f));
         }
     }
 
@@ -816,16 +671,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
         let mut path = vec![v.clone()];
         if smart_loop(v, &c.smart, &mut path) {
             let (f, line) = c.declared[v].clone();
-            errors.push(
-                Error::at(
-                    line,
-                    format!(
-                        "smart variables use each other in a loop: {}",
-                        path.join(" -> ")
-                    ),
-                )
-                .in_file(&f),
-            );
+            errors.push(Error::at(line, format!("smart variables use each other in a loop: {}", path.join(" -> "))).in_file(&f));
         }
     }
 
@@ -844,14 +690,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
         if !grouped {
             if ns.len() > 1 {
                 let (f2, n2) = ns[1];
-                errors.push(name_err(
-                    f2,
-                    n2,
-                    format!(
-                        "two nodes called {title} (the other is {}:{})",
-                        ns[0].0.name, ns[0].1.line
-                    ),
-                ));
+                errors.push(name_err(f2, n2, format!("two nodes called {title} (the other is {}:{})", ns[0].0.name, ns[0].1.line)));
             }
             names.insert(title.to_string(), ns[0]);
             continue;
@@ -859,11 +698,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
         let mut members = Vec::new();
         for (k, (f, n)) in ns.iter().enumerate() {
             if n.when.is_empty() {
-                errors.push(name_err(
-                    f,
-                    n,
-                    format!("{title} is a node group, so each of its nodes needs a when: header"),
-                ));
+                errors.push(name_err(f, n, format!("{title} is a node group, so each of its nodes needs a when: header")));
                 continue;
             }
             let name = match &n.subtitle {
@@ -881,13 +716,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
     }
     for g in groups.keys() {
         if let Some((f, n)) = names.get(g) {
-            errors.push(
-                Error::at(
-                    n.line,
-                    format!("{g} is the name of a node group and of a node"),
-                )
-                .in_file(&f.name),
-            );
+            errors.push(Error::at(n.line, format!("{g} is the name of a node group and of a node")).in_file(&f.name));
         }
     }
 
@@ -900,16 +729,7 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
                     if let Some(id) = t.tag("line:") {
                         let id = format!("line:{id}");
                         if let Some((pf, pt)) = lines.get(&id) {
-                            errors.push(
-                                Error::at(
-                                    t.line,
-                                    format!(
-                                        "two lines with #{id} (the other is {}:{})",
-                                        pf.name, pt.line
-                                    ),
-                                )
-                                .in_file(&f.name),
-                            );
+                            errors.push(Error::at(t.line, format!("two lines with #{id} (the other is {}:{})", pf.name, pt.line)).in_file(&f.name));
                         } else {
                             lines.insert(id, (f, t));
                         }
@@ -917,31 +737,17 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
                 };
                 match s {
                     Stmt::Line(t) => add(t),
-                    Stmt::Options(items) | Stmt::Group(items) => {
-                        items.iter().for_each(|(t, _)| add(t))
-                    }
+                    Stmt::Options(items) | Stmt::Group(items) => items.iter().for_each(|(t, _)| add(t)),
                     _ => {}
                 }
             });
         }
     }
 
-    let known: HashSet<String> = names
-        .keys()
-        .cloned()
-        .chain(groups.keys().cloned())
-        .collect();
+    let known: HashSet<String> = names.keys().cloned().chain(groups.keys().cloned()).collect();
     let mut nodes = Map::new();
     for (name, (f, n)) in &names {
-        let mut cx = Compile {
-            code: vec![],
-            file: f,
-            node: name,
-            errors: &mut errors,
-            c: &c,
-            lines: &lines,
-            known: &known,
-        };
+        let mut cx = Compile { code: vec![], file: f, node: name, errors: &mut errors, c: &c, lines: &lines, known: &known };
         cx.block(&n.body);
         cx.code.push(json!({"op": "return"}));
         let code = std::mem::take(&mut cx.code);
@@ -1001,51 +807,24 @@ pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
             Ty::Num | Ty::Any => json!(0.0),
             Ty::Str => json!(""),
             Ty::Bool => json!(false),
-            Ty::Enum(e) => c
-                .enums
-                .get(e)
-                .and_then(|d| d.cases.first())
-                .map(|(_, v)| v.clone())
-                .unwrap_or(J::Null),
+            Ty::Enum(e) => c.enums.get(e).and_then(|d| d.cases.first()).map(|(_, v)| v.clone()).unwrap_or(J::Null),
         });
         vars.insert(v.clone(), d);
     }
     for (v, t) in &c.vars {
         types.insert(v.clone(), json!(t.name()));
     }
-    let smart: Map<String, J> = c
-        .smart
-        .iter()
-        .map(|(v, e)| (v.clone(), expr_json(e, &c.cases, &c.enums)))
-        .collect();
+    let smart: Map<String, J> = c.smart.iter().map(|(v, e)| (v.clone(), expr_json(e, &c.cases, &c.enums))).collect();
     let enums: Map<String, J> = c
         .enums
         .iter()
-        .map(|(n, d)| {
-            (
-                n.clone(),
-                J::Object(
-                    d.cases
-                        .iter()
-                        .map(|(c, v)| (c.clone(), v.clone()))
-                        .collect(),
-                ),
-            )
-        })
+        .map(|(n, d)| (n.clone(), J::Object(d.cases.iter().map(|(c, v)| (c.clone(), v.clone())).collect())))
         .collect();
     let table: Map<String, J> = lines
         .iter()
-        .map(|(id, (f, t))| {
-            (
-                id.clone(),
-                json!({"text": t.template, "file": f.name, "line": t.line}),
-            )
-        })
+        .map(|(id, (f, t))| (id.clone(), json!({"text": t.template, "file": f.name, "line": t.line})))
         .collect();
-    let file_tags: Map<String, J> = files
-        .iter()
-        .map(|f| (f.name.clone(), json!(f.tags)))
-        .collect();
+    let file_tags: Map<String, J> = files.iter().map(|f| (f.name.clone(), json!(f.tags))).collect();
     Ok(json!({
         "nodes": nodes,
         "groups": groups,
@@ -1108,8 +887,7 @@ impl<'a, 'b> Compile<'a, 'b> {
     }
 
     fn err(&mut self, line: usize, m: String) {
-        self.errors
-            .push(Error::at(line, m).in_file(&self.file.name));
+        self.errors.push(Error::at(line, m).in_file(&self.file.name));
     }
 
     fn pc(&self) -> usize {
@@ -1124,24 +902,12 @@ impl<'a, 'b> Compile<'a, 'b> {
         let mut id = t.tag("line:").map(|i| format!("line:{i}"));
         if let Some(src) = t.tag("shadow:") {
             match self.lines.get(&format!("line:{src}")) {
-                None => self.err(
-                    t.line,
-                    format!("#shadow:{src} names no line with #line:{src}"),
-                ),
+                None => self.err(t.line, format!("#shadow:{src} names no line with #line:{src}")),
                 Some((_, s)) => {
                     if !t.exprs.is_empty() || !s.exprs.is_empty() {
-                        self.err(
-                            t.line,
-                            "a shadow line and its source can't have {expressions}".into(),
-                        );
+                        self.err(t.line, "a shadow line and its source can't have {expressions}".into());
                     } else if s.template != t.template {
-                        self.err(
-                            t.line,
-                            format!(
-                                "a shadow line's text must be its source's: {:?}",
-                                s.template
-                            ),
-                        );
+                        self.err(t.line, format!("a shadow line's text must be its source's: {:?}", s.template));
                     }
                     text = s.template.clone();
                     exprs = vec![];
@@ -1198,11 +964,7 @@ impl<'a, 'b> Compile<'a, 'b> {
             Stmt::Line(t) => {
                 let skip = t.cond.as_ref().map(|c| {
                     let mut gate = json!({"op": "when", "line": t.line});
-                    self.cond_json(
-                        &Some(c.clone()),
-                        format!("once:{}:{}", self.node, t.line),
-                        &mut gate,
-                    );
+                    self.cond_json(&Some(c.clone()), format!("once:{}:{}", self.node, t.line), &mut gate);
                     self.code.push(gate);
                     self.pc() - 1
                 });
@@ -1226,13 +988,7 @@ impl<'a, 'b> Compile<'a, 'b> {
                     o["to"] = json!(self.pc());
                     if group {
                         o["seen"] = json!(format!("{}:{}", self.node, t.line));
-                        let c = t
-                            .cond
-                            .as_ref()
-                            .map(|c| {
-                                usize::from(c.once) + c.expr.as_ref().map_or(0, expr::complexity)
-                            })
-                            .unwrap_or(0);
+                        let c = t.cond.as_ref().map(|c| usize::from(c.once) + c.expr.as_ref().map_or(0, expr::complexity)).unwrap_or(0);
                         o["complexity"] = json!(c);
                         let mut line = self.text_json(t);
                         line["op"] = json!("line");
@@ -1254,8 +1010,7 @@ impl<'a, 'b> Compile<'a, 'b> {
                 for (c, body) in branches {
                     let at = self.pc();
                     let cond = self.e(c);
-                    self.code
-                        .push(json!({"op": "if", "cond": cond, "line": line}));
+                    self.code.push(json!({"op": "if", "cond": cond, "line": line}));
                     self.block(body);
                     ends.push(self.pc());
                     self.code.push(json!({"op": "goto"}));
@@ -1290,18 +1045,15 @@ impl<'a, 'b> Compile<'a, 'b> {
             }
             Stmt::Set(v, e, line) => {
                 let x = self.e(e);
-                self.code
-                    .push(json!({"op": "set", "var": v, "expr": x, "line": line}));
+                self.code.push(json!({"op": "set", "var": v, "expr": x, "line": line}));
             }
             Stmt::Call(e, line) => {
                 let x = self.e(e);
-                self.code
-                    .push(json!({"op": "call", "expr": x, "line": line}));
+                self.code.push(json!({"op": "call", "expr": x, "line": line}));
             }
             Stmt::Command(t, exprs, line) => {
                 let xs: Vec<J> = exprs.iter().map(|e| self.e(e)).collect();
-                self.code
-                    .push(json!({"op": "command", "text": t, "exprs": xs, "line": line}));
+                self.code.push(json!({"op": "command", "text": t, "exprs": xs, "line": line}));
             }
             Stmt::Jump(t, line) => self.target("jump", t, *line),
             Stmt::Detour(t, line) => self.target("detour", t, *line),

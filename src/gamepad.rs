@@ -52,14 +52,7 @@ impl Rumble {
                     .ok_or_else(|| format!("rumble {k} wants a number: {e}")),
             }
         };
-        Some((|| {
-            Ok(Rumble {
-                pad,
-                strong: num("strong", 0.0, 1.0)?,
-                weak: num("weak", 0.0, 1.0)?,
-                secs: num("secs", 0.2, RUMBLE_MAX_SECS)?,
-            })
-        })())
+        Some((|| Ok(Rumble { pad, strong: num("strong", 0.0, 1.0)?, weak: num("weak", 0.0, 1.0)?, secs: num("secs", 0.2, RUMBLE_MAX_SECS)? }))())
     }
 
     /// Whether it shakes at all (otherwise it stops what is shaking).
@@ -70,10 +63,7 @@ impl Rumble {
     /// The line headless runs print instead.
     pub fn log_line(&self) -> String {
         let pad = self.pad.map_or("all".to_string(), |p| p.to_string());
-        format!(
-            "[rumble] pad {pad} strong {} weak {} secs {}",
-            self.strong, self.weak, self.secs
-        )
+        format!("[rumble] pad {pad} strong {} weak {} secs {}", self.strong, self.weak, self.secs)
     }
 }
 
@@ -99,21 +89,14 @@ impl Gamepads {
                 None
             }
         };
-        Gamepads {
-            gilrs,
-            listed: false,
-            rumbles: BTreeMap::new(),
-            rumble_failed: false,
-        }
+        Gamepads { gilrs, listed: false, rumbles: BTreeMap::new(), rumble_failed: false }
     }
 
     /// Start (or stop) a rumble. False when there is no gamepad support at
     /// all, so the caller logs it, as sound does without an audio device.
     pub fn rumble(&mut self, r: &Rumble) -> bool {
         use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Repeat, Replay, Ticks};
-        let Some(g) = &mut self.gilrs else {
-            return false;
-        };
+        let Some(g) = &mut self.gilrs else { return false };
         let ids: Vec<gilrs::GamepadId> = g
             .gamepads()
             .filter(|(id, gp)| r.pad.is_none_or(|p| usize::from(*id) == p) && gp.is_ff_supported())
@@ -126,34 +109,18 @@ impl Gamepads {
                 continue;
             }
             let ms = (r.secs as f64 * 1000.0).ceil() as u32;
-            let scheduling = Replay {
-                play_for: Ticks::from_ms(ms),
-                ..Default::default()
-            };
+            let scheduling = Replay { play_for: Ticks::from_ms(ms), ..Default::default() };
             let motor = |m: f32| (m.clamp(0.0, 1.0) * u16::MAX as f32) as u16;
             let made = EffectBuilder::new()
-                .add_effect(BaseEffect {
-                    kind: BaseEffectType::Strong {
-                        magnitude: motor(r.strong),
-                    },
-                    scheduling,
-                    ..Default::default()
-                })
-                .add_effect(BaseEffect {
-                    kind: BaseEffectType::Weak {
-                        magnitude: motor(r.weak),
-                    },
-                    scheduling,
-                    ..Default::default()
-                })
+                .add_effect(BaseEffect { kind: BaseEffectType::Strong { magnitude: motor(r.strong) }, scheduling, ..Default::default() })
+                .add_effect(BaseEffect { kind: BaseEffectType::Weak { magnitude: motor(r.weak) }, scheduling, ..Default::default() })
                 .gamepads(&[id])
                 .repeat(Repeat::For(Ticks::from_ms(ms)))
                 .finish(g)
                 .and_then(|e| e.play().map(|()| e));
             match made {
                 Ok(e) => {
-                    let until =
-                        std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
+                    let until = std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
                     self.rumbles.insert(id.into(), (e, until));
                 }
                 Err(e) if !self.rumble_failed => {
@@ -175,10 +142,7 @@ impl Gamepads {
         if !self.listed {
             self.listed = true;
             for (id, gp) in g.gamepads() {
-                pads.entry(id.into()).or_insert_with(|| Pad {
-                    name: gp.name().to_string(),
-                    ..Pad::default()
-                });
+                pads.entry(id.into()).or_insert_with(|| Pad { name: gp.name().to_string(), ..Pad::default() });
             }
         }
         while let Some(ev) = g.next_event() {
@@ -192,10 +156,7 @@ impl Gamepads {
             let pad = pads.entry(id).or_insert_with(|| {
                 let name = g.gamepad(ev.id).name().to_string();
                 println!("[gamepad] {id}: {name}");
-                Pad {
-                    name,
-                    ..Pad::default()
-                }
+                Pad { name, ..Pad::default() }
             });
             match ev.event {
                 ButtonPressed(b, _) => {
@@ -274,52 +235,18 @@ mod tests {
     #[test]
     fn rumble_effects() {
         assert_eq!(Rumble::parse(&json!({"sound": "hit"})), None);
-        let r = Rumble::parse(&json!({"rumble": 0, "strong": 0.8, "weak": 0.3, "secs": 0.2}))
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            r,
-            Rumble {
-                pad: Some(0),
-                strong: 0.8,
-                weak: 0.3,
-                secs: 0.2
-            }
-        );
+        let r = Rumble::parse(&json!({"rumble": 0, "strong": 0.8, "weak": 0.3, "secs": 0.2})).unwrap().unwrap();
+        assert_eq!(r, Rumble { pad: Some(0), strong: 0.8, weak: 0.3, secs: 0.2 });
         assert!(r.is_on());
         assert_eq!(r.log_line(), "[rumble] pad 0 strong 0.8 weak 0.3 secs 0.2");
         // Defaults, "all", and clamping.
-        let r = Rumble::parse(&json!({"rumble": "all", "strong": 2, "secs": 60}))
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            r,
-            Rumble {
-                pad: None,
-                strong: 1.0,
-                weak: 0.0,
-                secs: 5.0
-            }
-        );
+        let r = Rumble::parse(&json!({"rumble": "all", "strong": 2, "secs": 60})).unwrap().unwrap();
+        assert_eq!(r, Rumble { pad: None, strong: 1.0, weak: 0.0, secs: 5.0 });
         // Nothing to shake: it stops the pad.
-        assert!(
-            !Rumble::parse(&json!({"rumble": 1}))
-                .unwrap()
-                .unwrap()
-                .is_on()
-        );
-        assert!(
-            !Rumble::parse(&json!({"rumble": 1, "strong": 1, "secs": 0}))
-                .unwrap()
-                .unwrap()
-                .is_on()
-        );
+        assert!(!Rumble::parse(&json!({"rumble": 1})).unwrap().unwrap().is_on());
+        assert!(!Rumble::parse(&json!({"rumble": 1, "strong": 1, "secs": 0})).unwrap().unwrap().is_on());
         assert!(Rumble::parse(&json!({"rumble": "left"})).unwrap().is_err());
         assert!(Rumble::parse(&json!({"rumble": -1})).unwrap().is_err());
-        assert!(
-            Rumble::parse(&json!({"rumble": 0, "weak": "x"}))
-                .unwrap()
-                .is_err()
-        );
+        assert!(Rumble::parse(&json!({"rumble": 0, "weak": "x"})).unwrap().is_err());
     }
 }

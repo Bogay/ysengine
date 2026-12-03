@@ -45,43 +45,15 @@ const ENTRY_POINTS: &[&str] = &["update"];
 
 /// The special forms ysc's compiler knows (eval.rs `compile_list`).
 const SPECIALS: &[&str] = &[
-    "quote", "if", "do", "let*", "loop*", "fn*", "recur", "def", "defonce", "throw", "try",
-    "catch", "finally", "var", "defmacro", "set!", "&",
+    "quote", "if", "do", "let*", "loop*", "fn*", "recur", "def", "defonce", "throw", "try", "catch",
+    "finally", "var", "defmacro", "set!", "&",
 ];
 
 /// The macros ysc expands itself (macros.rs `expand`).
 const MACROS: &[&str] = &[
-    "defn",
-    "defn-",
-    "fn",
-    "let",
-    "loop",
-    "when",
-    "when-not",
-    "if-not",
-    "cond",
-    "condf",
-    "condp",
-    "case",
-    "and",
-    "or",
-    "if-let",
-    "when-let",
-    "if-some",
-    "when-some",
-    "->",
-    "->>",
-    "for",
-    "doseq",
-    "dotimes",
-    "declare",
-    "comment",
-    "+++",
-    "ns",
-    "require",
-    "in-ns",
-    "refer-clojure",
-    "letfn",
+    "defn", "defn-", "fn", "let", "loop", "when", "when-not", "if-not", "cond", "condf", "condp",
+    "case", "and", "or", "if-let", "when-let", "if-some", "when-some", "->", "->>", "for", "doseq",
+    "dotimes", "declare", "comment", "+++", "ns", "require", "in-ns", "refer-clojure", "letfn",
 ];
 
 #[derive(Clone, Debug)]
@@ -250,8 +222,7 @@ impl Walker<'_> {
     /// Where name is written, at or after the current position (else the
     /// current position): line and first and last column, 1-based.
     fn find(&self, name: &str) -> (u32, u32, u32) {
-        self.find_from(name, self.pos, false)
-            .unwrap_or((self.pos.0, self.pos.1, self.pos.1))
+        self.find_from(name, self.pos, false).unwrap_or((self.pos.0, self.pos.1, self.pos.1))
     }
 
     /// Where name is first written at or after (line, col); with bound,
@@ -260,22 +231,12 @@ impl Walker<'_> {
         let word: Vec<char> = name.chars().collect();
         let n = word.len();
         for li in l0..(l0 + 40).min(self.lines.len() as u32 + 1) {
-            let Some(line) = self.lines.get(li as usize - 1) else {
-                break;
-            };
+            let Some(line) = self.lines.get(li as usize - 1) else { break };
             // Not past the top-level form the search started in.
-            if li > l0
-                && line
-                    .first()
-                    .is_some_and(|c| !c.is_whitespace() && *c != '#')
-            {
+            if li > l0 && line.first().is_some_and(|c| !c.is_whitespace() && *c != '#') {
                 break;
             }
-            let from = if li == l0 {
-                (c0 as usize).saturating_sub(1)
-            } else {
-                0
-            };
+            let from = if li == l0 { (c0 as usize).saturating_sub(1) } else { 0 };
             let line = &line[..code_end(line)];
             if line.len() < n || from > line.len() - n {
                 continue;
@@ -297,36 +258,16 @@ impl Walker<'_> {
         line.saturating_sub(self.shift).max(1)
     }
 
-    fn problem(
-        &mut self,
-        line: u32,
-        col: u32,
-        end: u32,
-        severity: &'static str,
-        kind: &'static str,
-        msg: String,
-    ) {
+    fn problem(&mut self, line: u32, col: u32, end: u32, severity: &'static str, kind: &'static str, msg: String) {
         let line = self.here(line);
-        self.info.problems.push(Problem {
-            file: self.file.to_string(),
-            line,
-            col,
-            end,
-            severity,
-            kind,
-            msg,
-        });
+        self.info.problems.push(Problem { file: self.file.to_string(), line, col, end, severity, kind, msg });
     }
 
     fn local(&mut self, name: &str, is_let: bool) {
         if name == "&" {
             return;
         }
-        let found = if is_let {
-            self.find_from(name, self.cursor, true)
-        } else {
-            None
-        };
+        let found = if is_let { self.find_from(name, self.cursor, true) } else { None };
         // Only a let the YS writes (`x =:`) is checked for use: names in a
         // destructuring pattern ([a ks]) or a macro's own lets are not.
         let is_let = found.is_some();
@@ -338,15 +279,7 @@ impl Walker<'_> {
         }
         let line = self.here(line);
         self.scope.push(self.info.locals.len());
-        self.info.locals.push(Local {
-            name: name.to_string(),
-            line,
-            col,
-            from: line,
-            to: line,
-            used: false,
-            is_let,
-        });
+        self.info.locals.push(Local { name: name.to_string(), line, col, from: line, to: line, used: false, is_let });
     }
 
     fn lookup(&mut self, name: &str) -> bool {
@@ -375,13 +308,7 @@ impl Walker<'_> {
         }
         let (line, col, _) = self.find(name);
         let line = self.here(line);
-        self.info.refs.push(Ref {
-            name: name.to_string(),
-            line,
-            col,
-            argc,
-            within: self.within.clone(),
-        });
+        self.info.refs.push(Ref { name: name.to_string(), line, col, argc, within: self.within.clone() });
     }
 
     fn walk_all(&mut self, xs: &[Value]) {
@@ -529,33 +456,14 @@ impl Walker<'_> {
     }
 
     /// Note a top-level definition; its place (unshifted line, column).
-    fn add_def(
-        &mut self,
-        name: &str,
-        kind: &'static str,
-        arities: Vec<(usize, bool)>,
-        params: Vec<Vec<String>>,
-    ) -> (u32, u32) {
+    fn add_def(&mut self, name: &str, kind: &'static str, arities: Vec<(usize, bool)>, params: Vec<Vec<String>>) -> (u32, u32) {
         let (line, col) = self.find_def(name);
         let at = (line, col);
-        let text: String = self
-            .lines
-            .get(line as usize - 1)
-            .map(|l| l.iter().collect())
-            .unwrap_or_default();
+        let text: String = self.lines.get(line as usize - 1).map(|l| l.iter().collect()).unwrap_or_default();
         let sig = signature(name, &text, kind, &params);
         let doc = doc_above(&self.lines, line as usize - 1);
         let line = self.here(line);
-        self.info.defs.push(Def {
-            name: name.to_string(),
-            file: self.file.to_string(),
-            line,
-            col,
-            kind,
-            arities,
-            sig,
-            doc,
-        });
+        self.info.defs.push(Def { name: name.to_string(), file: self.file.to_string(), line, col, kind, arities, sig, doc });
         at
     }
 
@@ -601,15 +509,7 @@ impl Walker<'_> {
         let clauses: Vec<Vec<Value>> = if matches!(rest.first(), Some(Value::Vec(_))) {
             vec![rest.to_vec()]
         } else {
-            rest.iter()
-                .filter_map(|c| {
-                    if let Value::List(l) = c {
-                        Some(l.as_slice().to_vec())
-                    } else {
-                        None
-                    }
-                })
-                .collect()
+            rest.iter().filter_map(|c| if let Value::List(l) = c { Some(l.as_slice().to_vec()) } else { None }).collect()
         };
         for c in clauses {
             let m = self.scope.len();
@@ -687,25 +587,14 @@ fn fn_clauses(x: &Value) -> Option<Vec<(Vec<String>, Vec<Value>)>> {
     let clauses: Vec<Vec<Value>> = if matches!(rest.first(), Some(Value::Vec(_))) {
         vec![rest.to_vec()]
     } else {
-        rest.iter()
-            .filter_map(|c| {
-                if let Value::List(l) = c {
-                    Some(l.as_slice().to_vec())
-                } else {
-                    None
-                }
-            })
-            .collect()
+        rest.iter().filter_map(|c| if let Value::List(l) = c { Some(l.as_slice().to_vec()) } else { None }).collect()
     };
     Some(
         clauses
             .into_iter()
             .map(|c| {
                 let ps = match c.first() {
-                    Some(Value::Vec(ps)) => ps
-                        .iter()
-                        .map(|p| p.as_sym().unwrap_or("_").to_string())
-                        .collect(),
+                    Some(Value::Vec(ps)) => ps.iter().map(|p| p.as_sym().unwrap_or("_").to_string()).collect(),
                     _ => Vec::new(),
                 };
                 (ps, c[1..].to_vec())
@@ -751,22 +640,9 @@ fn signature(name: &str, line: &str, kind: &str, params: &[Vec<String>]) -> Stri
         return name.to_string();
     }
     let shown = |ps: &Vec<String>| {
-        ps.iter()
-            .map(|p| {
-                if p.contains("__") {
-                    "_".to_string()
-                } else {
-                    p.clone()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
+        ps.iter().map(|p| if p.contains("__") { "_".to_string() } else { p.clone() }).collect::<Vec<_>>().join(" ")
     };
-    params
-        .iter()
-        .map(|ps| format!("{name}({})", shown(ps)))
-        .collect::<Vec<_>>()
-        .join(" | ")
+    params.iter().map(|ps| format!("{name}({})", shown(ps))).collect::<Vec<_>>().join(" | ")
 }
 
 /// The comment lines right above line i (0-based), without their `#`.
@@ -778,9 +654,7 @@ fn doc_above(lines: &[Vec<char>], i: usize) -> String {
         let t: String = lines[j].iter().collect();
         let t = t.trim();
         match t.strip_prefix('#') {
-            Some(r) if !r.starts_with(" ----") => {
-                out.push(r.strip_prefix(' ').unwrap_or(r).to_string())
-            }
+            Some(r) if !r.starts_with(" ----") => out.push(r.strip_prefix(' ').unwrap_or(r).to_string()),
             _ => break,
         }
     }
@@ -790,24 +664,14 @@ fn doc_above(lines: &[Vec<char>], i: usize) -> String {
 
 fn analyze_file(path: &str, text: &str) -> FileInfo {
     let headed = text.trim_start_matches('\u{feff}').starts_with("!ys");
-    let src: std::borrow::Cow<str> = if headed {
-        text.into()
-    } else {
-        format!("!ys-0\n{text}").into()
-    };
+    let src: std::borrow::Cow<str> = if headed { text.into() } else { format!("!ys-0\n{text}").into() };
     let shift = if headed { 0 } else { 1 };
     let mut info = FileInfo::default();
-    let lines: Vec<Vec<char>> = src
-        .split('\n')
-        .map(|l| l.trim_end_matches('\r').chars().collect())
-        .collect();
+    let lines: Vec<Vec<char>> = src.split('\n').map(|l| l.trim_end_matches('\r').chars().collect()).collect();
     let blocks = match ys_front::compile_blocks_mapped(&src) {
         Ok(b) => b,
         Err(e) => {
-            let (line, col) = e
-                .mark
-                .map(|m| (m.line + 1, m.column + 1))
-                .unwrap_or((1 + shift, 1));
+            let (line, col) = e.mark.map(|m| (m.line + 1, m.column + 1)).unwrap_or((1 + shift, 1));
             info.problems.push(Problem {
                 file: path.to_string(),
                 line: line.saturating_sub(shift).max(1),
@@ -825,9 +689,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
     for b in &blocks {
         let base = clj.len();
         for &(off, sp) in &b.spans {
-            spans
-                .entry(base + off as usize)
-                .or_insert((sp.start.line + 1, sp.start.column + 1));
+            spans.entry(base + off as usize).or_insert((sp.start.line + 1, sp.start.column + 1));
         }
         clj.push_str(&b.code);
         clj.push('\n');
@@ -847,10 +709,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
             return info;
         }
     };
-    let at: HashMap<usize, (u32, u32)> = lists
-        .into_iter()
-        .filter_map(|(p, off)| spans.get(&off).map(|&lc| (p, lc)))
-        .collect();
+    let at: HashMap<usize, (u32, u32)> = lists.into_iter().filter_map(|(p, off)| spans.get(&off).map(|&lc| (p, lc))).collect();
     let mut w = Walker {
         file: path,
         lines,
@@ -870,10 +729,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
     let mut tops: Vec<(usize, u32)> = Vec::new();
     for f in &forms {
         let start = match f {
-            Value::List(l) => {
-                w.at.get(&(Rc::as_ptr(&l.items) as usize))
-                    .map(|p| w.here(p.0))
-            }
+            Value::List(l) => w.at.get(&(Rc::as_ptr(&l.items) as usize)).map(|p| w.here(p.0)),
             _ => None,
         };
         let mark = w.info.locals.len();
@@ -887,10 +743,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
     let last = w.here(w.lines.len() as u32);
     let mut info = w.info;
     for (k, &(from, _)) in tops.iter().enumerate() {
-        let (upto, end) = tops
-            .get(k + 1)
-            .map(|&(i, line)| (i, line.saturating_sub(1)))
-            .unwrap_or((info.locals.len(), last));
+        let (upto, end) = tops.get(k + 1).map(|&(i, line)| (i, line.saturating_sub(1))).unwrap_or((info.locals.len(), last));
         for l in &mut info.locals[from..upto] {
             l.to = l.to.max(end);
         }
@@ -953,22 +806,14 @@ fn occurrences(text: &str, name: &str) -> Vec<(u32, u32, u32)> {
                 continue;
             }
             let before = (i > 0).then(|| line[i - 1]);
-            if c == '"'
-                || (c == '\''
-                    && before.is_none_or(|b| !name_char(b))
-                    && line[i + 1..end].contains(&'\''))
-            {
+            if c == '"' || (c == '\'' && before.is_none_or(|b| !name_char(b)) && line[i + 1..end].contains(&'\'')) {
                 quote = Some(c);
                 i += 1;
                 continue;
             }
             if i + n <= end
                 && line[i..i + n] == word[..]
-                && before.is_none_or(|b| {
-                    !name_char(b)
-                        && !matches!(b, ':' | '/')
-                        && (b != '.' || line.get(i + n) == Some(&'('))
-                })
+                && before.is_none_or(|b| !name_char(b) && !matches!(b, ':' | '/') && (b != '.' || line.get(i + n) == Some(&'(')))
                 && line.get(i + n).is_none_or(|c| !name_char(*c) && *c != '/')
             {
                 out.push((li as u32 + 1, i as u32 + 1, (i + n) as u32));
@@ -995,10 +840,7 @@ struct Project {
 impl Project {
     fn new(sources: &[(String, String)], prelude: &str) -> Project {
         let prelude = file_info(PRELUDE_FILE, prelude);
-        let files: Vec<(String, Rc<FileInfo>)> = sources
-            .iter()
-            .map(|(p, t)| (p.clone(), file_info(p, t)))
-            .collect();
+        let files: Vec<(String, Rc<FileInfo>)> = sources.iter().map(|(p, t)| (p.clone(), file_info(p, t))).collect();
         let mut globals: HashMap<String, Def> = HashMap::new();
         for d in &prelude.defs {
             globals.entry(d.name.clone()).or_insert_with(|| d.clone());
@@ -1010,17 +852,8 @@ impl Project {
             }
         }
         globals.extend(game);
-        let macros = globals
-            .values()
-            .filter(|d| d.kind == "macro")
-            .map(|d| d.name.clone())
-            .collect();
-        Project {
-            files,
-            prelude,
-            globals,
-            macros,
-        }
+        let macros = globals.values().filter(|d| d.kind == "macro").map(|d| d.name.clone()).collect();
+        Project { files, prelude, globals, macros }
     }
 
     fn known(&self, name: &str) -> bool {
@@ -1064,10 +897,7 @@ impl Project {
             }
             if let (Some(n), Some(d)) = (r.argc, self.globals.get(&r.name))
                 && !d.arities.is_empty()
-                && !d
-                    .arities
-                    .iter()
-                    .any(|&(k, more)| n == k || (more && n >= k))
+                && !d.arities.iter().any(|&(k, more)| n == k || (more && n >= k))
             {
                 out.push(Problem {
                     file: path.to_string(),
@@ -1076,60 +906,24 @@ impl Project {
                     end,
                     severity: "error",
                     kind: "arity",
-                    msg: format!(
-                        "{} takes {}, not {n} ({})",
-                        r.name,
-                        takes(&d.arities),
-                        d.sig
-                    ),
+                    msg: format!("{} takes {}, not {n} ({})", r.name, takes(&d.arities), d.sig),
                 });
             }
         }
         if !is_prelude {
             for d in &info.defs {
                 let end = d.col + d.name.chars().count() as u32 - 1;
-                let p = |kind, msg| Problem {
-                    file: path.to_string(),
-                    line: d.line,
-                    col: d.col,
-                    end,
-                    severity: "warning",
-                    kind,
-                    msg,
-                };
-                if is_core(&d.name)
-                    && !MACROS.contains(&d.name.as_str())
-                    && !ENTRY_POINTS.contains(&d.name.as_str())
-                {
-                    out.push(p(
-                        "shadow",
-                        format!(
-                            "{} replaces clojure.core's {} for all code, the prelude's too",
-                            d.name, d.name
-                        ),
-                    ));
-                } else if self
-                    .prelude
-                    .defs
-                    .iter()
-                    .any(|x| x.name == d.name && !x.doc.contains("define its own"))
-                {
-                    out.push(p(
-                        "shadow",
-                        format!("{} replaces the prelude's {}", d.name, d.name),
-                    ));
+                let p = |kind, msg| Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: "warning", kind, msg };
+                if is_core(&d.name) && !MACROS.contains(&d.name.as_str()) && !ENTRY_POINTS.contains(&d.name.as_str()) {
+                    out.push(p("shadow", format!("{} replaces clojure.core's {} for all code, the prelude's too", d.name, d.name)));
+                } else if self.prelude.defs.iter().any(|x| x.name == d.name && !x.doc.contains("define its own")) {
+                    out.push(p("shadow", format!("{} replaces the prelude's {}", d.name, d.name)));
                 }
                 if let Some(last) = self.globals.get(&d.name)
                     && last.file != path
                     && last.file != PRELUDE_FILE
                 {
-                    out.push(p(
-                        "duplicate",
-                        format!(
-                            "{} is defined again in {} (line {}), which loads later and wins",
-                            d.name, last.file, last.line
-                        ),
-                    ));
+                    out.push(p("duplicate", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
                 }
             }
         }
@@ -1180,16 +974,7 @@ impl Project {
 fn takes(ar: &[(usize, bool)]) -> String {
     let mut ar = ar.to_vec();
     ar.sort();
-    let mut ns: Vec<String> = ar
-        .iter()
-        .map(|&(k, more)| {
-            if more {
-                format!("{k} or more")
-            } else {
-                k.to_string()
-            }
-        })
-        .collect();
+    let mut ns: Vec<String> = ar.iter().map(|&(k, more)| if more { format!("{k} or more") } else { k.to_string() }).collect();
     ns.dedup();
     let one = ar.len() == 1 && ar[0] == (1, false);
     let list = match ns.len() {
@@ -1207,9 +992,7 @@ fn def_json(d: &Def) -> Json {
 /// function (`crate::plugins`) has its own signature and doc.
 fn core_json(name: &str, doc: &str) -> Json {
     match crate::plugins::function(name) {
-        Some(f) => {
-            json!({"name": name, "kind": "core", "sig": crate::plugins::signature(f), "doc": f.doc})
-        }
+        Some(f) => json!({"name": name, "kind": "core", "sig": crate::plugins::signature(f), "doc": f.doc}),
         None => json!({"name": name, "kind": "core", "sig": name, "doc": doc}),
     }
 }
@@ -1257,10 +1040,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
         "prelude" => Ok(json!({ "text": prelude })),
         "lint" => {
             let p = Project::new(sources, prelude);
-            let only: Option<Vec<&str>> = req
-                .get("only")
-                .and_then(Json::as_array)
-                .map(|a| a.iter().filter_map(Json::as_str).collect());
+            let only: Option<Vec<&str>> = req.get("only").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).collect());
             let mut problems = Vec::new();
             let mut defs = Vec::new();
             for (path, info) in &p.files {
@@ -1273,11 +1053,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 }
             }
             if only.as_ref().is_some_and(|o| o.contains(&PRELUDE_FILE)) {
-                problems.extend(
-                    p.problems(PRELUDE_FILE, &p.prelude, true)
-                        .iter()
-                        .map(Problem::json),
-                );
+                problems.extend(p.problems(PRELUDE_FILE, &p.prelude, true).iter().map(Problem::json));
             }
             let mut out = json!({ "problems": problems });
             if !defs.is_empty() {
@@ -1299,20 +1075,10 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             if let (Some(file), Some(line)) = (s("file"), req.get("line").and_then(Json::as_u64))
                 && let Some(info) = p.info(file)
             {
-                let mut ls: Vec<&Local> = info
-                    .locals
-                    .iter()
-                    .filter(|l| {
-                        l.from <= line as u32 && line as u32 <= l.to && !l.name.contains("__")
-                    })
-                    .collect();
+                let mut ls: Vec<&Local> = info.locals.iter().filter(|l| l.from <= line as u32 && line as u32 <= l.to && !l.name.contains("__")).collect();
                 ls.sort_by_key(|l| std::cmp::Reverse(l.from));
                 for l in ls {
-                    push(
-                        &l.name,
-                        json!({"name": l.name, "kind": "local", "sig": l.name, "doc": "", "file": file, "line": l.line}),
-                        &mut items,
-                    );
+                    push(&l.name, json!({"name": l.name, "kind": "local", "sig": l.name, "doc": "", "file": file, "line": l.line}), &mut items);
                 }
             }
             let mut game: Vec<&Def> = p.files.iter().flat_map(|(_, i)| i.defs.iter()).collect();
@@ -1321,12 +1087,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 push(&d.name, def_json(d), &mut items);
             }
             let wants_impl = prefix.contains("-impl");
-            let mut pre: Vec<&Def> = p
-                .prelude
-                .defs
-                .iter()
-                .filter(|d| wants_impl || !internal(&d.name))
-                .collect();
+            let mut pre: Vec<&Def> = p.prelude.defs.iter().filter(|d| wants_impl || !internal(&d.name)).collect();
             pre.sort_by(|a, b| a.name.cmp(&b.name));
             for d in pre {
                 push(&d.name, def_json(d), &mut items);
@@ -1345,9 +1106,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             if let (Some(file), Some(line)) = (s("file"), req.get("line").and_then(Json::as_u64))
                 && let Some(l) = p.local_at(file, line as u32, name)
             {
-                return Ok(
-                    json!({"name": name, "kind": "local", "file": file, "line": l.line, "col": l.col, "sig": name, "doc": ""}),
-                );
+                return Ok(json!({"name": name, "kind": "local", "file": file, "line": l.line, "col": l.col, "sig": name, "doc": ""}));
             }
             if let Some(d) = p.globals.get(name) {
                 return Ok(def_json(d));
@@ -1368,25 +1127,12 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 return Err(CodeError::NoDefinition(name.to_string()));
             }
             let decl = req.get("decl").and_then(Json::as_bool) != Some(false);
-            let text_of = |f: &str| {
-                if f == PRELUDE_FILE {
-                    Some(prelude)
-                } else {
-                    sources
-                        .iter()
-                        .find(|(p, _)| p == f)
-                        .map(|(_, t)| t.as_str())
-                }
-            };
+            let text_of = |f: &str| if f == PRELUDE_FILE { Some(prelude) } else { sources.iter().find(|(p, _)| p == f).map(|(_, t)| t.as_str()) };
             // A local is used only in its file; the prelude is searched for
             // the prelude's own definitions.
             let files: Vec<&str> = match &target {
                 Meaning::Local(f, ..) => vec![f.as_str()],
-                Meaning::Def(f, ..) if f == PRELUDE_FILE => sources
-                    .iter()
-                    .map(|(p, _)| p.as_str())
-                    .chain([PRELUDE_FILE])
-                    .collect(),
+                Meaning::Def(f, ..) if f == PRELUDE_FILE => sources.iter().map(|(p, _)| p.as_str()).chain([PRELUDE_FILE]).collect(),
                 _ => sources.iter().map(|(p, _)| p.as_str()).collect(),
             };
             let mut refs = Vec::new();
@@ -1397,15 +1143,11 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                         continue;
                     }
                     let at_decl = match &target {
-                        Meaning::Local(df, dl, dc) | Meaning::Def(df, dl, dc) => {
-                            df == f && *dl == l && *dc == c
-                        }
+                        Meaning::Local(df, dl, dc) | Meaning::Def(df, dl, dc) => df == f && *dl == l && *dc == c,
                         _ => false,
                     };
                     if decl || !at_decl {
-                        refs.push(
-                            json!({"file": f, "line": l, "col": c, "end": e, "decl": at_decl}),
-                        );
+                        refs.push(json!({"file": f, "line": l, "col": c, "end": e, "decl": at_decl}));
                     }
                 }
             }
@@ -1429,13 +1171,10 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
         }
     }
     let paths: Vec<String> = texts.keys().cloned().collect();
-    let sources: Vec<(String, String)> = load_order(&paths)
-        .into_iter()
-        .map(|p| {
-            let t = texts.remove(&p).unwrap_or_default();
-            (p, t)
-        })
-        .collect();
+    let sources: Vec<(String, String)> = load_order(&paths).into_iter().map(|p| {
+        let t = texts.remove(&p).unwrap_or_default();
+        (p, t)
+    }).collect();
     request(req, &sources, prelude)
 }
 
@@ -1454,9 +1193,7 @@ pub fn load_order(paths: &[String]) -> Vec<String> {
         let parts: Vec<&str> = p.split('/').collect();
         match parts.as_slice() {
             ["src", f] if f.ends_with(".ys") => rest.push((f.to_string(), 0, p.clone())),
-            ["plugins" | "packages", _, f] if f.ends_with(".ys") => {
-                rest.push((f.to_string(), 1, p.clone()))
-            }
+            ["plugins" | "packages", _, f] if f.ends_with(".ys") => rest.push((f.to_string(), 1, p.clone())),
             _ => {}
         }
     }
@@ -1469,142 +1206,58 @@ mod tests {
     use super::*;
 
     fn lint(files: &[(&str, &str)], prelude: &str) -> Vec<Json> {
-        let src: Vec<(String, String)> = files
-            .iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect();
+        let src: Vec<(String, String)> = files.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let r = request(&json!({"op": "lint"}), &src, prelude).unwrap();
         r["problems"].as_array().unwrap().clone()
     }
 
     fn kinds(ps: &[Json]) -> Vec<(String, u64, String)> {
-        ps.iter()
-            .map(|p| {
-                (
-                    p["kind"].as_str().unwrap().to_string(),
-                    p["line"].as_u64().unwrap(),
-                    p["msg"].as_str().unwrap().to_string(),
-                )
-            })
-            .collect()
+        ps.iter().map(|p| (p["kind"].as_str().unwrap().to_string(), p["line"].as_u64().unwrap(), p["msg"].as_str().unwrap().to_string())).collect()
     }
 
     const PRE: &str = "# Keep x between lo and hi.\ndefn clamp(x lo hi): max(lo min(hi x))\ndefn pick(xs i=0): nth(xs i)\n";
 
     fn refs(files: &[(&str, &str)], req: Json) -> Vec<(String, u64, u64, bool)> {
-        let src: Vec<(String, String)> = files
-            .iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect();
+        let src: Vec<(String, String)> = files.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let mut req = req;
         req["op"] = json!("refs");
         let r = request(&req, &src, PRE).unwrap();
-        r["refs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|x| {
-                (
-                    x["file"].as_str().unwrap().to_string(),
-                    x["line"].as_u64().unwrap(),
-                    x["col"].as_u64().unwrap(),
-                    x["decl"].as_bool().unwrap(),
-                )
-            })
-            .collect()
+        r["refs"].as_array().unwrap().iter().map(|x| (x["file"].as_str().unwrap().to_string(), x["line"].as_u64().unwrap(), x["col"].as_u64().unwrap(), x["decl"].as_bool().unwrap())).collect()
     }
 
     #[test]
     fn references_mean_the_same_name() {
         let main = "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in):\n  n =: helper(s.n) # helper\n  =>: assoc(s \"helper\" n)\ndefn view(s):\n  n =: 1\n  =>: vector(helper(n) s.helper)\n";
-        let other =
-            "!ys-0\n# Doubles x.\ndefn helper(x): x * 2\ndefn twice(x): helper(helper(x))\n";
+        let other = "!ys-0\n# Doubles x.\ndefn helper(x): x * 2\ndefn twice(x): helper(helper(x))\n";
         let files = [("main.ys", main), ("src/10-a.ys", other)];
         // A game definition: its uses in every file, not strings, comments or keys.
-        let all = refs(
-            &files,
-            json!({"name": "helper", "file": "main.ys", "line": 4}),
-        );
-        assert_eq!(
-            all,
-            vec![
-                ("main.ys".into(), 4, 8, false),
-                ("main.ys".into(), 8, 14, false),
-                ("src/10-a.ys".into(), 3, 6, true),
-                ("src/10-a.ys".into(), 4, 16, false),
-                ("src/10-a.ys".into(), 4, 23, false),
-            ]
-        );
-        let uses = refs(
-            &files,
-            json!({"name": "helper", "file": "main.ys", "line": 4, "decl": false}),
-        );
+        let all = refs(&files, json!({"name": "helper", "file": "main.ys", "line": 4}));
+        assert_eq!(all, vec![
+            ("main.ys".into(), 4, 8, false),
+            ("main.ys".into(), 8, 14, false),
+            ("src/10-a.ys".into(), 3, 6, true),
+            ("src/10-a.ys".into(), 4, 16, false),
+            ("src/10-a.ys".into(), 4, 23, false),
+        ]);
+        let uses = refs(&files, json!({"name": "helper", "file": "main.ys", "line": 4, "decl": false}));
         assert_eq!(uses.len(), 4);
         // A local: only in its own scope (update's n, not view's).
         let n = refs(&files, json!({"name": "n", "file": "main.ys", "line": 5}));
-        assert_eq!(
-            n,
-            vec![
-                ("main.ys".into(), 4, 3, true),
-                ("main.ys".into(), 5, 24, false)
-            ]
-        );
+        assert_eq!(n, vec![("main.ys".into(), 4, 3, true), ("main.ys".into(), 5, 24, false)]);
         // A prelude definition: in the game and in the prelude itself.
-        let clamp = refs(
-            &[("main.ys", "!ys-0\ndefn a(x): clamp(x 0 1)\n")],
-            json!({"name": "clamp", "file": "main.ys", "line": 2}),
-        );
-        assert_eq!(
-            clamp,
-            vec![
-                ("main.ys".into(), 2, 12, false),
-                (PRELUDE_FILE.into(), 2, 6, true)
-            ]
-        );
+        let clamp = refs(&[("main.ys", "!ys-0\ndefn a(x): clamp(x 0 1)\n")], json!({"name": "clamp", "file": "main.ys", "line": 2}));
+        assert_eq!(clamp, vec![("main.ys".into(), 2, 12, false), (PRELUDE_FILE.into(), 2, 6, true)]);
         // A `.name(` call is a use; on a let's own line, the right side
         // reads the outer name (given the column).
         let m = "!ys-0\ndefn twice(x): x * 2\ndefn a(x):\n  x =: x.twice()\n  =>: x\n";
-        let at = |line, col| {
-            refs(
-                &[("main.ys", m)],
-                json!({"name": "x", "file": "main.ys", "line": line, "col": col}),
-            )
-        };
-        assert_eq!(
-            at(3, 8),
-            vec![
-                ("main.ys".into(), 3, 8, true),
-                ("main.ys".into(), 4, 8, false)
-            ]
-        );
+        let at = |line, col| refs(&[("main.ys", m)], json!({"name": "x", "file": "main.ys", "line": line, "col": col}));
+        assert_eq!(at(3, 8), vec![("main.ys".into(), 3, 8, true), ("main.ys".into(), 4, 8, false)]);
         assert_eq!(at(4, 8), at(3, 8));
-        assert_eq!(
-            at(4, 3),
-            vec![
-                ("main.ys".into(), 4, 3, true),
-                ("main.ys".into(), 5, 7, false)
-            ]
-        );
-        let twice = refs(
-            &[("main.ys", m)],
-            json!({"name": "twice", "file": "main.ys", "line": 4}),
-        );
-        assert_eq!(
-            twice,
-            vec![
-                ("main.ys".into(), 2, 6, true),
-                ("main.ys".into(), 4, 10, false)
-            ]
-        );
+        assert_eq!(at(4, 3), vec![("main.ys".into(), 4, 3, true), ("main.ys".into(), 5, 7, false)]);
+        let twice = refs(&[("main.ys", m)], json!({"name": "twice", "file": "main.ys", "line": 4}));
+        assert_eq!(twice, vec![("main.ys".into(), 2, 6, true), ("main.ys".into(), 4, 10, false)]);
         let src: Vec<(String, String)> = vec![("main.ys".into(), main.into())];
-        assert_eq!(
-            request(
-                &json!({"op": "refs", "name": "nope", "file": "main.ys", "line": 2}),
-                &src,
-                PRE
-            ),
-            Err(CodeError::NoDefinition("nope".into()))
-        );
+        assert_eq!(request(&json!({"op": "refs", "name": "nope", "file": "main.ys", "line": 2}), &src, PRE), Err(CodeError::NoDefinition("nope".into())));
     }
 
     #[test]
@@ -1618,26 +1271,12 @@ mod tests {
         let main = "!ys-0\ndefn update(s in):\n  dead =: 3\n  n =: clamp(s.n 0)\n  =>: assoc(s \"n\" (n + nope))\n";
         let ps = lint(&[("main.ys", main)], PRE);
         let k = kinds(&ps);
-        assert!(
-            k.contains(&("unused".into(), 3, "dead is never used".into())),
-            "{k:?}"
-        );
-        assert!(
-            k.iter().any(|(kind, line, msg)| kind == "arity"
-                && *line == 4
-                && msg.contains("takes 3 arguments, not 2")),
-            "{k:?}"
-        );
-        assert!(
-            k.contains(&("unknown".into(), 5, "unknown name nope".into())),
-            "{k:?}"
-        );
+        assert!(k.contains(&("unused".into(), 3, "dead is never used".into())), "{k:?}");
+        assert!(k.iter().any(|(kind, line, msg)| kind == "arity" && *line == 4 && msg.contains("takes 3 arguments, not 2")), "{k:?}");
+        assert!(k.contains(&("unknown".into(), 5, "unknown name nope".into())), "{k:?}");
         let unknown = ps.iter().find(|p| p["kind"] == "unknown").unwrap();
         // `  =>: assoc(s "n" (n + nope))`: nope is at column 24.
-        assert_eq!(
-            (unknown["col"].as_u64(), unknown["end"].as_u64()),
-            (Some(24), Some(27))
-        );
+        assert_eq!((unknown["col"].as_u64(), unknown["end"].as_u64()), (Some(24), Some(27)));
     }
 
     #[test]
@@ -1653,22 +1292,10 @@ mod tests {
         let main = "!ys-0\ndefn init(env): helper(1)\n";
         let other = "!ys-0\ndefn helper(x): x\ndefn list(x): x\ndefn clamp(x): x\n";
         let k = kinds(&lint(&[("main.ys", main), ("src/10-a.ys", other)], PRE));
-        assert!(
-            k.iter()
-                .any(|(kind, line, _)| kind == "shadow" && *line == 3),
-            "{k:?}"
-        );
-        assert!(
-            k.iter()
-                .any(|(kind, line, msg)| kind == "shadow" && *line == 4 && msg.contains("prelude")),
-            "{k:?}"
-        );
+        assert!(k.iter().any(|(kind, line, _)| kind == "shadow" && *line == 3), "{k:?}");
+        assert!(k.iter().any(|(kind, line, msg)| kind == "shadow" && *line == 4 && msg.contains("prelude")), "{k:?}");
         // clamp is the game's now: one argument is right.
-        assert!(
-            !k.iter()
-                .any(|(kind, ..)| kind == "unknown" || kind == "arity"),
-            "{k:?}"
-        );
+        assert!(!k.iter().any(|(kind, ..)| kind == "unknown" || kind == "arity"), "{k:?}");
     }
 
     #[test]
@@ -1682,23 +1309,9 @@ mod tests {
     fn completes_locals_game_prelude_and_core_names() {
         let main = "!ys-0\ndefn update(s in):\n  claw =: 1\n  =>: s\ndefn clay(): 2\n";
         let src = vec![("main.ys".to_string(), main.to_string())];
-        let r = request(
-            &json!({"op": "complete", "prefix": "cla", "file": "main.ys", "line": 4}),
-            &src,
-            PRE,
-        )
-        .unwrap();
-        let names: Vec<&str> = r["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| i["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            names[..3.min(names.len())],
-            ["claw", "clay", "clamp"],
-            "{names:?}"
-        );
+        let r = request(&json!({"op": "complete", "prefix": "cla", "file": "main.ys", "line": 4}), &src, PRE).unwrap();
+        let names: Vec<&str> = r["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap()).collect();
+        assert_eq!(names[..3.min(names.len())], ["claw", "clay", "clamp"], "{names:?}");
         let r = request(&json!({"op": "complete", "prefix": "assoc-"}), &src, PRE).unwrap();
         assert_eq!(r["items"][0]["name"], "assoc-in");
         assert_eq!(r["items"][0]["kind"], "core");
@@ -1711,20 +1324,10 @@ mod tests {
         let main = "!ys-0\ndefn update(s in):\n  =>: grid-pairs(spatial-grid(s.ents 16))\n";
         let src = vec![("main.ys".to_string(), main.to_string())];
         let r = request(&json!({"op": "complete", "prefix": "grid-p"}), &src, PRE).unwrap();
-        assert_eq!(
-            (
-                r["items"][0]["name"].as_str(),
-                r["items"][0]["kind"].as_str()
-            ),
-            (Some("grid-pairs"), Some("core")),
-            "{r}"
-        );
+        assert_eq!((r["items"][0]["name"].as_str(), r["items"][0]["kind"].as_str()), (Some("grid-pairs"), Some("core")), "{r}");
         assert_eq!(r["items"][0]["sig"], "grid-pairs(g r?)", "{r}");
         let r = request(&json!({"op": "def-of", "name": "grid-near"}), &src, PRE).unwrap();
-        assert!(
-            r["doc"].as_str().unwrap().contains("within r of [x y]"),
-            "{r}"
-        );
+        assert!(r["doc"].as_str().unwrap().contains("within r of [x y]"), "{r}");
         let r = request(&json!({"op": "lint"}), &src, PRE).unwrap();
         assert_eq!(r["problems"], json!([]), "{r}");
     }
@@ -1733,76 +1336,34 @@ mod tests {
     fn def_of_finds_locals_game_and_prelude_definitions() {
         let main = "!ys-0\ndefn update(s in):\n  claw =: 1\n  =>: clamp(claw 0 1)\n";
         let src = vec![("main.ys".to_string(), main.to_string())];
-        let r = request(
-            &json!({"op": "def-of", "name": "claw", "file": "main.ys", "line": 4}),
-            &src,
-            PRE,
-        )
-        .unwrap();
-        assert_eq!(
-            (r["kind"].as_str(), r["line"].as_u64(), r["col"].as_u64()),
-            (Some("local"), Some(3), Some(3))
-        );
+        let r = request(&json!({"op": "def-of", "name": "claw", "file": "main.ys", "line": 4}), &src, PRE).unwrap();
+        assert_eq!((r["kind"].as_str(), r["line"].as_u64(), r["col"].as_u64()), (Some("local"), Some(3), Some(3)));
         let r = request(&json!({"op": "def-of", "name": "clamp"}), &src, PRE).unwrap();
-        assert_eq!(
-            (r["file"].as_str(), r["line"].as_u64()),
-            (Some(PRELUDE_FILE), Some(2))
-        );
+        assert_eq!((r["file"].as_str(), r["line"].as_u64()), (Some(PRELUDE_FILE), Some(2)));
         assert_eq!(r["sig"], "clamp(x lo hi)");
         assert_eq!(r["doc"], "Keep x between lo and hi.");
-        assert_eq!(
-            request(&json!({"op": "def-of", "name": "nothing"}), &src, PRE).unwrap_err(),
-            CodeError::NoDefinition("nothing".into())
-        );
+        assert_eq!(request(&json!({"op": "def-of", "name": "nothing"}), &src, PRE).unwrap_err(), CodeError::NoDefinition("nothing".into()));
     }
 
     #[test]
     fn load_order_puts_files_by_name_then_main() {
-        let ps: Vec<String> = [
-            "src/20-b.ys",
-            "plugins/p/10-a.ys",
-            "main.ys",
-            "src/10-a.ys",
-            "src/notes.txt",
-            "packages/hex/05-hex.ys",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        assert_eq!(
-            load_order(&ps),
-            [
-                "packages/hex/05-hex.ys",
-                "src/10-a.ys",
-                "plugins/p/10-a.ys",
-                "src/20-b.ys",
-                "main.ys"
-            ]
-        );
+        let ps: Vec<String> = ["src/20-b.ys", "plugins/p/10-a.ys", "main.ys", "src/10-a.ys", "src/notes.txt", "packages/hex/05-hex.ys"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(load_order(&ps), ["packages/hex/05-hex.ys", "src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys", "main.ys"]);
     }
 
     /// A name defined twice resolves to the file that loads last (it
     /// replaces the other at run time), and the earlier one is flagged.
     #[test]
     fn a_later_file_wins_a_duplicate() {
-        let src: Vec<(String, String)> = [
-            (
-                "src/10-a.ys",
-                "!ys-0
+        let src: Vec<(String, String)> = [("src/10-a.ys", "!ys-0
 defn f(x): x
-",
-            ),
-            (
-                "main.ys",
-                "!ys-0
+"), ("main.ys", "!ys-0
 defn f(x y): x
 defn init(env): f(1 2)
-",
-            ),
-        ]
-        .iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .collect();
+")]
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
         let sources = load_order(&src.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>())
             .into_iter()
             .map(|p| src.iter().find(|(q, _)| *q == p).unwrap().clone())
@@ -1816,3 +1377,4 @@ defn init(env): f(1 2)
         assert!(k[0].2.contains("main.ys"), "{k:?}");
     }
 }
+

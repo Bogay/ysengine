@@ -39,11 +39,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// goes in `log_dir`. Installs the panic hook (once).
 pub fn install(game: &Path, log_dir: &Path) {
     let first = lock(&CTX).is_none();
-    *lock(&CTX) = Some(Ctx {
-        dir: log_dir.to_path_buf(),
-        title: String::new(),
-        game: game.to_path_buf(),
-    });
+    *lock(&CTX) = Some(Ctx { dir: log_dir.to_path_buf(), title: String::new(), game: game.to_path_buf() });
     if !first {
         return;
     }
@@ -54,14 +50,8 @@ pub fn install(game: &Path, log_dir: &Path) {
         }
         default(info);
         let msg = payload_text(info.payload());
-        let place = info
-            .location()
-            .map(|l| format!("{}:{}", l.file(), l.line()))
-            .unwrap_or_default();
-        let thread = std::thread::current()
-            .name()
-            .unwrap_or("unnamed")
-            .to_string();
+        let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
         let bt = std::backtrace::Backtrace::force_capture();
         let body = format!("panic in thread {thread} at {place}:\n{msg}\n\nbacktrace:\n{bt}");
         if let Some(p) = write("the engine crashed (a panic)", &body) {
@@ -93,11 +83,7 @@ pub fn write(what: &str, details: &str) -> Option<PathBuf> {
     };
     let text = log_text(what, details, &title, &game);
     for dir in [dir, std::env::temp_dir()] {
-        let name = if dir == std::env::temp_dir() {
-            "gay-engine-crash.log"
-        } else {
-            "crash.log"
-        };
+        let name = if dir == std::env::temp_dir() { "gay-engine-crash.log" } else { "crash.log" };
         let p = dir.join(name);
         // A bundle's data folder may not exist before its first save.
         let _ = std::fs::create_dir_all(&dir);
@@ -120,13 +106,8 @@ pub fn log_error(e: &anyhow::Error) -> Option<PathBuf> {
 }
 
 fn log_text(what: &str, details: &str, title: &str, game: &Path) -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let when = time::OffsetDateTime::from_unix_timestamp(secs as i64)
-        .map(|t| t.to_string())
-        .unwrap_or_default();
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let when = time::OffsetDateTime::from_unix_timestamp(secs as i64).map(|t| t.to_string()).unwrap_or_default();
     let args: Vec<String> = std::env::args().collect();
     format!(
         "GAY Engine crash log\n\n{what}\n\n\
@@ -157,19 +138,12 @@ pub fn payload_text(p: &(dyn std::any::Any + Send)) -> String {
 
 /// The tick `GAY_ENGINE_CRASH_TEST` asks for a panic at.
 pub fn test_panic_tick() -> Option<u64> {
-    std::env::var("GAY_ENGINE_CRASH_TEST")
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
+    std::env::var("GAY_ENGINE_CRASH_TEST").ok()?.trim().parse().ok()
 }
 
 /// The crash screen's text (the window survives a panic; see main.rs).
 pub fn screen_text(msg: &str, log: Option<&Path>) -> String {
-    let mut t = format!(
-        "[crash] Something went wrong inside the engine, so the game stopped.\n\n{}\n\n",
-        first_lines(msg, 6)
-    );
+    let mut t = format!("[crash] Something went wrong inside the engine, so the game stopped.\n\n{}\n\n", first_lines(msg, 6));
     match log {
         Some(p) => t += &format!("The details are in {}\n\n", p.display()),
         None => t += "No crash log could be written.\n\n",
@@ -182,15 +156,9 @@ pub fn screen_text(msg: &str, log: Option<&Path>) -> String {
 pub fn player_error_text(err: &str, log: Option<&Path>) -> String {
     // libys's stack of calls is for the log, not the screen.
     let err = err.split("GLJ Stack:").next().unwrap_or(err);
-    let mut t = format!(
-        "[stopped] The game hit an error and can't go on.\n\n{}\n\n",
-        first_lines(err, 6)
-    );
+    let mut t = format!("[stopped] The game hit an error and can't go on.\n\n{}\n\n", first_lines(err, 6));
     if let Some(p) = log {
-        t += &format!(
-            "The details are in {}\nSending that file to the game's maker helps them fix it.\n\n",
-            p.display()
-        );
+        t += &format!("The details are in {}\nSending that file to the game's maker helps them fix it.\n\n", p.display());
     }
     t + "Press Esc or close the window to quit."
 }
@@ -210,37 +178,20 @@ mod tests {
 
     #[test]
     fn log_and_screens() {
-        let t = log_text(
-            "the engine crashed (a panic)",
-            "panic in thread main at x.rs:1:\nboom",
-            "Pong",
-            Path::new("games/pong"),
-        );
-        assert!(
-            t.starts_with("GAY Engine crash log\n\nthe engine crashed (a panic)\n"),
-            "{t}"
-        );
+        let t = log_text("the engine crashed (a panic)", "panic in thread main at x.rs:1:\nboom", "Pong", Path::new("games/pong"));
+        assert!(t.starts_with("GAY Engine crash log\n\nthe engine crashed (a panic)\n"), "{t}");
         assert!(t.contains("game:    Pong (games/pong)"), "{t}");
-        assert!(
-            t.contains(&format!("gay-engine {}", env!("CARGO_PKG_VERSION"))),
-            "{t}"
-        );
+        assert!(t.contains(&format!("gay-engine {}", env!("CARGO_PKG_VERSION"))), "{t}");
         assert!(t.ends_with("boom\n"), "{t}");
 
-        let long = (1..=9)
-            .map(|i| format!("line {i}"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let long = (1..=9).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
         let s = screen_text(&long, Some(Path::new("/tmp/crash.log")));
         assert!(s.starts_with("[crash] "), "{s}");
         assert!(s.contains("line 6\n...\n") && !s.contains("line 7"), "{s}");
         assert!(s.contains("/tmp/crash.log"), "{s}");
         let p = player_error_text("update(): boom\n\n\nGLJ Stack:\n(die \"boom\")", None);
         assert!(!p.contains("GLJ") && p.contains("boom\n\nPress Esc"), "{p}");
-        assert!(
-            p.starts_with("[stopped] ") && p.contains("update(): boom") && p.ends_with("to quit."),
-            "{p}"
-        );
+        assert!(p.starts_with("[stopped] ") && p.contains("update(): boom") && p.ends_with("to quit."), "{p}");
         assert_eq!(payload_text(&"x"), "x");
         assert_eq!(payload_text(&String::from("y")), "y");
     }

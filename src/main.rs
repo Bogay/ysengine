@@ -27,6 +27,11 @@ mod auth;
 mod bench;
 mod bundle;
 mod capabilities;
+mod licenses;
+mod load;
+mod load_media;
+mod load_archive;
+mod lsp;
 mod clipboard;
 mod codecache;
 mod config_keys;
@@ -36,8 +41,8 @@ mod doc;
 mod draw;
 mod editcmd;
 mod files;
-mod fonts;
 mod fs_check;
+mod fonts;
 mod game;
 mod gamepad;
 mod gpu;
@@ -46,44 +51,39 @@ mod host_input;
 mod http;
 mod input;
 mod keys;
-mod licenses;
-mod load;
-mod load_archive;
-mod load_media;
-mod lsp;
 mod mesh;
 mod movie;
 mod net;
-mod netcode;
 mod node;
-mod pack_exports;
-mod pack_override;
-mod package;
 #[cfg(test)]
 mod packed;
+mod pack_exports;
+mod pack_override;
 mod packs;
-mod particles_gpu;
-mod physics;
+mod package;
 mod pkg;
+mod netcode;
+mod particles_gpu;
+mod relay;
+mod rollplay;
+mod wire;
+mod wt;
+mod physics;
 mod platform;
 mod plugin_manifest;
 mod profiler;
-mod relay;
-mod rollplay;
-#[cfg(test)]
-mod sandbox_tests;
 mod save;
 mod save_slot;
-mod scenes;
 mod slots;
 mod sources;
+#[cfg(test)]
+mod sandbox_tests;
+mod scenes;
 mod testrun;
 mod version;
 mod vfxstrip;
 mod view;
 mod windowfx;
-mod wire;
-mod wt;
 mod yaml_out;
 mod ys;
 mod ysc_backend;
@@ -91,16 +91,15 @@ mod ysc_backend;
 /// Counts the heap in use, for the memory limit of game code (`ysc::mem`,
 /// `game::set_memory_limit`).
 #[global_allocator]
-static GLOBAL: ysc_host::ysc::mem::Counting<mimalloc::MiMalloc> =
-    ysc_host::ysc::mem::Counting(mimalloc::MiMalloc);
+static GLOBAL: ysc_host::ysc::mem::Counting<mimalloc::MiMalloc> = ysc_host::ysc::mem::Counting(mimalloc::MiMalloc);
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use audio::Audio;
 use game::Game;
 pub(crate) use host_input::fill_input;
 use input::Input;
 use save::Saves;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
@@ -115,12 +114,7 @@ use winit::window::{Window, WindowId};
 /// The logical size an input was made for: its `screen`, when it has one.
 fn input_screen(input: &Value) -> Option<(u32, u32)> {
     let s = input.get("screen")?;
-    let dim = |k: &str| {
-        s.get(k)
-            .and_then(Value::as_u64)
-            .filter(|&n| n > 0)
-            .map(|n| n as u32)
-    };
+    let dim = |k: &str| s.get(k).and_then(Value::as_u64).filter(|&n| n > 0).map(|n| n as u32);
     Some((dim("width")?, dim("height")?))
 }
 
@@ -131,9 +125,7 @@ fn input_screen(input: &Value) -> Option<(u32, u32)> {
 pub fn content_scale(v: &Value) -> Result<f64, String> {
     match v.as_f64() {
         Some(k) if (0.5..=4.0).contains(&k) => Ok(k),
-        _ => Err(format!(
-            "content-scale wants a number from 0.5 to 4, not {v}"
-        )),
+        _ => Err(format!("content-scale wants a number from 0.5 to 4, not {v}")),
     }
 }
 
@@ -161,12 +153,7 @@ fn apply_effects(
         } else if audio::is_volume_effect(e) {
             audio.volume(e);
         } else if let Some(m) = e.get("log") {
-            println!(
-                "[log] {}",
-                m.as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| m.to_string())
-            );
+            println!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
         } else if let Some(t) = e.get("title").and_then(Value::as_str) {
             if let Some(w) = window {
                 w.set_title(t);
@@ -181,12 +168,7 @@ fn apply_effects(
             }
         } else if let Some(t) = e.get("copy") {
             if let Some(c) = clip.as_deref_mut() {
-                c.copy(
-                    t.as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| t.to_string())
-                        .as_str(),
-                );
+                c.copy(t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string()).as_str());
             }
         } else if let Some(c) = e.get("cursor") {
             match windowfx::parse_cursor(c) {
@@ -229,18 +211,8 @@ fn apply_effects(
 /// already has picks (a replay) keeps them. Online games (and their
 /// replays) get no picks: each machine's view and mouse differ, so an answer
 /// in the shared input would desync the players.
-fn answer_picks(
-    game: &Game,
-    gpu: Option<&mut gpu::Gpu>,
-    logical: (u32, u32),
-    input: &mut Value,
-    hosts: &mut host::Hosts,
-) {
-    if game.picks.is_empty()
-        || !game.net.is_null()
-        || input.get("picks").is_some()
-        || !input.is_object()
-    {
+fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), input: &mut Value, hosts: &mut host::Hosts) {
+    if game.picks.is_empty() || !game.net.is_null() || input.get("picks").is_some() || !input.is_object() {
         return;
     }
     input["picks"] = match gpu {
@@ -256,35 +228,16 @@ fn answer_picks(
         None if game.picks.iter().any(draw::is_particle_ask) => {
             let mut lib = gay_particles::Library::new();
             lib.set(&hosts.particles(&game.particles));
-            draw::pick_view_with(
-                &mut draw::ParticlesOnly(lib),
-                game.view.nodes(),
-                1.0,
-                logical,
-                &game.picks,
-                hosts.views(),
-            )
+            draw::pick_view_with(&mut draw::ParticlesOnly(lib), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
         }
-        None => draw::pick_view_with(
-            &mut draw::NoTextures,
-            game.view.nodes(),
-            1.0,
-            logical,
-            &game.picks,
-            hosts.views(),
-        ),
+        None => draw::pick_view_with(&mut draw::NoTextures, game.view.nodes(), 1.0, logical, &game.picks, hosts.views()),
     };
 }
 
 /// Before an update of a game that hosts games (src/host.rs): give the
 /// renderer their views, put input.games in the input (a replayed input
 /// keeps its own), and return where the view on screen shows each game.
-fn host_before(
-    hosts: &mut host::Hosts,
-    game: &mut Game,
-    gpu: Option<&mut gpu::Gpu>,
-    input: &mut Value,
-) -> Vec<draw::Placement> {
+fn host_before(hosts: &mut host::Hosts, game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &mut Value) -> Vec<draw::Placement> {
     // init's game effects (init has no input to answer them in before now).
     if !game.init_games.is_empty() && game.net.is_null() {
         for e in std::mem::take(&mut game.init_games) {
@@ -306,14 +259,7 @@ fn host_before(
 
 /// After it: carry out its `game` effects, then advance the playing games
 /// by its dt, with their share of its input.
-fn host_after(
-    hosts: &mut host::Hosts,
-    game: &Game,
-    gpu: Option<&mut gpu::Gpu>,
-    input: &Value,
-    fx: &[Value],
-    places: &[draw::Placement],
-) {
+fn host_after(hosts: &mut host::Hosts, game: &Game, gpu: Option<&mut gpu::Gpu>, input: &Value, fx: &[Value], places: &[draw::Placement]) {
     let mut fx = fx.iter().filter(|e| host::Hosts::is_effect(e)).peekable();
     if fx.peek().is_some() && !game.net.is_null() {
         // Each machine would start its own processes; not in lockstep.
@@ -493,9 +439,7 @@ fn rollback_mode(game: &Game, start: &Value) -> Option<u64> {
             None
         }
         (None, true) => {
-            eprintln!(
-                "[net] the room plays by rollback, which this game can't here: playing lockstep (expect a desync)"
-            );
+            eprintln!("[net] the room plays by rollback, which this game can't here: playing lockstep (expect a desync)");
             None
         }
         (None, false) => None,
@@ -510,20 +454,9 @@ const RECONNECT_FOR: Duration = Duration::from_secs(60);
 impl NetPlay {
     /// `rollback`: the window of a game that plays by rollback, when the
     /// room's `start` agrees (`rollback_mode`); None for lockstep.
-    fn new(
-        j: net::Joined,
-        url: String,
-        title: String,
-        room: Option<String>,
-        secrets: Option<net::Secrets>,
-        rollback: Option<u64>,
-    ) -> NetPlay {
+    fn new(j: net::Joined, url: String, title: String, room: Option<String>, secrets: Option<net::Secrets>, rollback: Option<u64>) -> NetPlay {
         let players = j.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
-        let delay = j
-            .start
-            .get("delay")
-            .and_then(Value::as_u64)
-            .unwrap_or(net::DEFAULT_DELAY);
+        let delay = j.start.get("delay").and_then(Value::as_u64).unwrap_or(net::DEFAULT_DELAY);
         let neutral = net::player_input(Input::default().to_json(0.0, 0));
         let secret = j.secret();
         if let (Some(s), Some(store)) = (&secret, &secrets) {
@@ -531,9 +464,7 @@ impl NetPlay {
         }
         NetPlay {
             sync: match rollback {
-                Some(window) => Sync::Roll(Box::new(rollplay::RollPlay::new(net::Rollback::new(
-                    j.me, players, delay, window, &neutral,
-                )))),
+                Some(window) => Sync::Roll(Box::new(rollplay::RollPlay::new(net::Rollback::new(j.me, players, delay, window, &neutral)))),
                 None => Sync::Lock(net::Lockstep::new(j.me, players, delay, &neutral)),
             },
             gone: None,
@@ -587,13 +518,7 @@ impl NetPlay {
         }
         self.reconnect = Some((since, now + Duration::from_secs(1)));
         self.client = net::Client::open(&self.url);
-        self.client.send(net::rejoin_hello(
-            &self.url,
-            &self.title,
-            secret,
-            self.sync.rejoin_from(),
-            self.sync.rollback(),
-        ));
+        self.client.send(net::rejoin_hello(&self.url, &self.title, secret, self.sync.rejoin_from(), self.sync.rollback()));
     }
 
     /// Back in our seat over the new connection: send again the inputs the
@@ -601,22 +526,17 @@ impl NetPlay {
     fn reconnected(&mut self, welcome: &Value) {
         let resume = welcome.get("resume").and_then(Value::as_u64).unwrap_or(0);
         if let Some((since, _)) = self.reconnect.take() {
-            println!(
-                "[net] back in the room after {:.1} s",
-                since.elapsed().as_secs_f64()
-            );
+            println!("[net] back in the room after {:.1} s", since.elapsed().as_secs_f64());
         }
         for (tick, input) in self.sent.iter().filter(|(t, _)| *t >= resume) {
-            self.client
-                .send(json!({"type": "input", "tick": tick, "input": input}));
+            self.client.send(json!({"type": "input", "tick": tick, "input": input}));
         }
     }
 
     /// Send our input for a tick (kept, in case the connection drops).
     fn send_input(&mut self, tick: u64, input: Value) {
         if self.reconnect.is_none() {
-            self.client
-                .send(json!({"type": "input", "tick": tick, "input": input}));
+            self.client.send(json!({"type": "input", "tick": tick, "input": input}));
         }
         self.sent.push_back((tick, input));
         if self.sent.len() > SENT_KEPT {
@@ -633,28 +553,15 @@ impl NetPlay {
             return Some(format!("[net] {d}"));
         }
         if let Some((since, _)) = self.reconnect {
-            return Some(format!(
-                "[net] lost the relay; reconnecting ({:.0} s)",
-                since.elapsed().as_secs_f64()
-            ));
+            return Some(format!("[net] lost the relay; reconnecting ({:.0} s)", since.elapsed().as_secs_f64()));
         }
         if self.catching_up() {
-            return Some(format!(
-                "[net] catching up: tick {} of {}",
-                self.sync.next(),
-                self.catch_up
-            ));
+            return Some(format!("[net] catching up: tick {} of {}", self.sync.next(), self.catch_up));
         }
-        let waiting = self
-            .stalled
-            .filter(|t| t.elapsed() > Duration::from_millis(500))?;
+        let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500))?;
         let who = self.sync.waiting_for();
         if let Some(t) = who.iter().filter_map(|p| self.away.get(p)).min() {
-            let names: Vec<String> = who
-                .iter()
-                .filter(|p| self.away.contains_key(p))
-                .map(|p| (p + 1).to_string())
-                .collect();
+            let names: Vec<String> = who.iter().filter(|p| self.away.contains_key(p)).map(|p| (p + 1).to_string()).collect();
             return Some(format!(
                 "[net] waiting for player {} to come back ({:.0} s)",
                 names.join(", "),
@@ -662,11 +569,7 @@ impl NetPlay {
             ));
         }
         let who: Vec<String> = who.iter().map(|p| (p + 1).to_string()).collect();
-        Some(format!(
-            "[net] waiting for player {} ({:.0} s)",
-            who.join(", "),
-            waiting.elapsed().as_secs_f64()
-        ))
+        Some(format!("[net] waiting for player {} ({:.0} s)", who.join(", "), waiting.elapsed().as_secs_f64()))
     }
 }
 
@@ -682,23 +585,16 @@ fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
     let me = np.sync.me();
     let state = game.hashed_state(d.tick);
     let file = desync_file(d.tick, me);
-    let saved = std::fs::write(
-        &file,
-        serde_json::to_string_pretty(&state).unwrap_or_default(),
-    );
+    let saved = std::fs::write(&file, serde_json::to_string_pretty(&state).unwrap_or_default());
     eprintln!("[net] {d}: hash {} here, {} there", d.mine, d.theirs);
     match saved {
         Ok(()) => eprintln!("[net] this machine's state at tick {} is in {file}", d.tick),
         Err(e) => eprintln!("[net] could not save {file}: {e}"),
     }
-    np.desync = Some(format!(
-        "{d}; states saved as desync-tick{}-player*.json",
-        d.tick
-    ));
+    np.desync = Some(format!("{d}; states saved as desync-tick{}-player*.json", d.tick));
     // Our hashes still waiting go first, so the others find it too.
     if let Some(msg) = np.hashes.flush()
-        && np.reconnect.is_none()
-    {
+        && np.reconnect.is_none() {
         np.client.send(msg);
     }
     let msg = json!({"type": "state", "tick": d.tick, "state": state});
@@ -713,26 +609,18 @@ fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
 /// ours and print where they differ.
 fn their_state(game: &Game, player: usize, tick: u64, theirs: &Value) {
     let file = desync_file(tick, player);
-    if let Err(e) = std::fs::write(
-        &file,
-        serde_json::to_string_pretty(theirs).unwrap_or_default(),
-    ) {
+    if let Err(e) = std::fs::write(&file, serde_json::to_string_pretty(theirs).unwrap_or_default()) {
         eprintln!("[net] could not save {file}: {e}");
         return;
     }
-    eprintln!(
-        "[net] player {}'s state at tick {tick} is in {file}",
-        player + 1
-    );
+    eprintln!("[net] player {}'s state at tick {tick} is in {file}", player + 1);
     let mine = game.hashed_state(tick);
     if mine.is_null() {
         return;
     }
     let diff = net::state_diff(&mine, theirs, 10);
     if diff.is_empty() {
-        eprintln!(
-            "[net] the states look the same in JSON: they differ in number types (2 here, 2.0 there) or in something JSON cannot show"
-        );
+        eprintln!("[net] the states look the same in JSON: they differ in number types (2 here, 2.0 there) or in something JSON cannot show");
     }
     for line in diff {
         eprintln!("[net]   {line} (here vs player {})", player + 1);
@@ -833,10 +721,7 @@ impl App {
         let logical = self.logical();
         let size = (w.surface_config.width, w.surface_config.height);
         let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
-        Some((
-            (p.x as f32 - vx) / vw * logical.0 as f32,
-            (p.y as f32 - vy) / vh * logical.1 as f32,
-        ))
+        Some(((p.x as f32 - vx) / vw * logical.0 as f32, (p.y as f32 - vy) / vh * logical.1 as f32))
     }
 
     /// Recompute the window's logical size (resizable games), so the next
@@ -846,12 +731,7 @@ impl App {
         let cfg = &self.game.config;
         let screen = cfg.resizable.then(|| {
             let size = (w.surface_config.width, w.surface_config.height);
-            gpu::resized_logical(
-                size,
-                (cfg.width, cfg.height),
-                cfg.scale,
-                w.window.scale_factor() * self.content_scale,
-            )
+            gpu::resized_logical(size, (cfg.width, cfg.height), cfg.scale, w.window.scale_factor() * self.content_scale)
         });
         if screen != self.input.screen {
             self.input.screen = screen;
@@ -861,24 +741,12 @@ impl App {
 
     fn tick_once(&mut self, mut input: Value) {
         let logical = self.logical();
-        let places = host_before(
-            &mut self.hosts,
-            &mut self.game,
-            self.win.as_mut().map(|w| &mut w.gpu),
-            &mut input,
-        );
-        answer_picks(
-            &self.game,
-            self.win.as_mut().map(|w| &mut w.gpu),
-            logical,
-            &mut input,
-            &mut self.hosts,
-        );
+        let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
+        answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
         self.game.answer_http(&mut input);
         if std::mem::take(&mut self.game.assets_written)
-            && let Some(w) = self.win.as_mut()
-        {
+            && let Some(w) = self.win.as_mut() {
             w.gpu.reload_assets();
         }
         if let Some(f) = &mut self.record {
@@ -890,14 +758,7 @@ impl App {
         let started = Instant::now();
         let tick = self.game.tick;
         let fx = self.game.update(&input);
-        host_after(
-            &mut self.hosts,
-            &self.game,
-            self.win.as_mut().map(|w| &mut w.gpu),
-            &input,
-            &fx,
-            &places,
-        );
+        host_after(&mut self.hosts, &self.game, self.win.as_mut().map(|w| &mut w.gpu), &input, &fx, &places);
         self.dev.timed_tick(started.elapsed(), self.game.ys_time);
         if self.game.tick != tick {
             self.dev_snapshot(Some(input));
@@ -919,45 +780,21 @@ impl App {
         let window = self.win.as_ref().map(|w| w.window.as_ref());
         // A game catching up after rejoining plays no one-shot sounds (or
         // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
-        let fx: Vec<Value> = if self.quiet {
-            fx.into_iter()
-                .filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none())
-                .collect()
-        } else {
-            fx
-        };
+        let fx: Vec<Value> =
+            if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
         self.audio.game_started(self.game.starts);
         // A replay leaves the clipboard alone.
-        let clip = if self.replay.is_none() {
-            Some(&mut self.clipboard)
-        } else {
-            None
-        };
+        let clip = if self.replay.is_none() { Some(&mut self.clipboard) } else { None };
         if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
         // A replay doesn't hold the viewer's mouse: its input comes from the file.
         let fx: Vec<Value> = if self.replay.is_some() {
-            fx.into_iter()
-                .map(|e| {
-                    if e.get("cursor").and_then(Value::as_str) == Some("lock") {
-                        json!({"cursor": "none"})
-                    } else {
-                        e
-                    }
-                })
-                .collect()
+            fx.into_iter().map(|e| if e.get("cursor").and_then(Value::as_str) == Some("lock") { json!({"cursor": "none"}) } else { e }).collect()
         } else {
             fx
         };
-        if !apply_effects(
-            &fx,
-            window,
-            &mut self.audio,
-            clip,
-            Some(&mut self.gamepads),
-            Some(&mut self.cursors),
-        ) {
+        if !apply_effects(&fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
             std::process::exit(0);
         }
         self.input.set_locked(self.cursors.locked());
@@ -987,10 +824,7 @@ impl App {
 
     fn tick_local(&mut self, dt: f64) {
         if self.can_fast_tick() {
-            if let Some((w, h)) = self.input.screen
-                && w > 0
-                && h > 0
-            {
+            if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
                 self.screen = Some((w, h));
             }
             let started = Instant::now();
@@ -999,14 +833,7 @@ impl App {
             if fx.iter().any(|e| e.get("game").is_some()) {
                 let inp = self.local_input(dt);
                 self.input.clear_edges();
-                host_after(
-                    &mut self.hosts,
-                    &self.game,
-                    self.win.as_mut().map(|w| &mut w.gpu),
-                    &inp,
-                    &fx,
-                    &[],
-                );
+                host_after(&mut self.hosts, &self.game, self.win.as_mut().map(|w| &mut w.gpu), &inp, &fx, &[]);
             } else {
                 self.input.clear_edges();
             }
@@ -1025,9 +852,7 @@ impl App {
 
     fn lobby_effect(&mut self, e: &Value) {
         let Some(lobby) = &mut self.lobby else {
-            eprintln!(
-                "[lobby] this game has no relay: start it with --relay ws://HOST:PORT (or set relay in config)"
-            );
+            eprintln!("[lobby] this game has no relay: start it with --relay ws://HOST:PORT (or set relay in config)");
             return;
         };
         let leave = e.get("lobby").and_then(Value::as_str) == Some("leave");
@@ -1086,23 +911,11 @@ impl App {
             l.close();
             self.game.lobby = l.env(Some(&room));
         }
-        self.offline_saves
-            .get_or_insert_with(|| std::mem::take(&mut self.game.saves));
-        let players = joined
-            .start
-            .get("players")
-            .and_then(Value::as_u64)
-            .unwrap_or(2) as usize;
+        self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
         let net_env = net::net_env(joined.me, players, &joined.start);
         let rollback = rollback_mode(&self.game, &joined.start);
-        let np = NetPlay::new(
-            joined,
-            url,
-            self.game.config.title.clone(),
-            Some(room.clone()),
-            None,
-            rollback,
-        );
+        let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None, rollback);
         self.game.seed = seed;
         self.game.net = net_env;
         self.game.start();
@@ -1149,10 +962,7 @@ impl App {
             if !self.game.net.is_null() {
                 head["net"] = self.game.net.clone();
             }
-            let _ = f
-                .set_len(0)
-                .and_then(|_| f.rewind())
-                .and_then(|_| writeln!(f, "{head}"));
+            let _ = f.set_len(0).and_then(|_| f.rewind()).and_then(|_| writeln!(f, "{head}"));
         }
         self.input.clear_edges();
         self.acc = 0.0;
@@ -1178,13 +988,7 @@ impl App {
                 if let Some(w) = &mut self.win {
                     w.gpu.reload_assets();
                     w.window.set_title(&self.game.config.title);
-                    w.window.set_window_icon(
-                        self.game
-                            .config
-                            .icon
-                            .as_ref()
-                            .and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)),
-                    );
+                    w.window.set_window_icon(self.game.config.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
                     if self.game.config.fullscreen != self.cfg_fullscreen {
                         set_fullscreen(&w.window, self.game.config.fullscreen);
                     }
@@ -1211,10 +1015,7 @@ impl App {
         self.reported_error = None;
         self.player_error = None;
         if self.crash_test.is_some_and(|t| self.game.tick >= t) {
-            panic!(
-                "GAY_ENGINE_CRASH_TEST: a test panic at tick {}",
-                self.game.tick
-            );
+            panic!("GAY_ENGINE_CRASH_TEST: a test panic at tick {}", self.game.tick);
         }
         self.gamepads.poll(&mut self.input.pads);
         if self.dev.paused {
@@ -1222,8 +1023,7 @@ impl App {
         }
 
         if self.net.is_none()
-            && let Some((joined, room)) = self.lobby.as_mut().and_then(net::Lobby::poll)
-        {
+            && let Some((joined, room)) = self.lobby.as_mut().and_then(net::Lobby::poll) {
             self.go_online(joined, room);
         }
         if self.net.is_some() {
@@ -1238,9 +1038,7 @@ impl App {
             let per = if rate == 0 { 0.25 } else { 1.0 / rate as f64 };
             while self.acc >= per {
                 self.acc -= per;
-                let Some(inp) = self.replay.as_mut().and_then(|q| q.pop_front()) else {
-                    break;
-                };
+                let Some(inp) = self.replay.as_mut().and_then(|q| q.pop_front()) else { break };
                 self.tick_once(inp);
             }
             return;
@@ -1248,10 +1046,7 @@ impl App {
         if rate == 0 {
             // Turn-based: one update per input event, and one to answer picks
             // and fs requests.
-            let lobby_moved = self
-                .lobby
-                .as_ref()
-                .is_some_and(|l| l.snapshot() != self.last_lobby);
+            let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
             let asked = !self.game.picks.is_empty()
                 || self.game.has_fs_requests()
                 || self.game.http_waiting()
@@ -1293,15 +1088,12 @@ impl App {
                             }
                         }
                         Some("hash") => {
-                            if let (Sync::Roll(rp), Some(ack)) =
-                                (&mut np.sync, m.get("ack").and_then(Value::as_u64))
-                            {
+                            if let (Sync::Roll(rp), Some(ack)) = (&mut np.sync, m.get("ack").and_then(Value::as_u64)) {
                                 rp.acked(ack);
                             }
                             for (t, h) in net::hashes_in(&m) {
                                 if let Some(p) = player
-                                    && let Some(d) = np.check.theirs(p, t, h)
-                                {
+                                    && let Some(d) = np.check.theirs(p, t, h) {
                                     desync_found(np, &self.game, d);
                                 }
                             }
@@ -1314,10 +1106,7 @@ impl App {
                         Some("away") => {
                             let p = player.unwrap_or(0);
                             let secs = m.get("seconds").and_then(Value::as_u64).unwrap_or(0);
-                            println!(
-                                "[net] player {} dropped out; the relay holds their seat for {secs} s",
-                                p + 1
-                            );
+                            println!("[net] player {} dropped out; the relay holds their seat for {secs} s", p + 1);
                             np.away.insert(p, Instant::now());
                         }
                         Some("back") => {
@@ -1330,9 +1119,7 @@ impl App {
                         // A plain welcome while reconnecting: the relay no
                         // longer has our game (it restarted), so it seated us
                         // in a new room of the same name.
-                        Some("welcome") if np.reconnect.is_some() => {
-                            np.end("the relay lost the room".into())
-                        }
+                        Some("welcome") if np.reconnect.is_some() => np.end("the relay lost the room".into()),
                         Some("leave") => {
                             np.end(format!("player {} left the game", player.unwrap_or(0) + 1));
                         }
@@ -1365,32 +1152,19 @@ impl App {
         // run, so every machine sees the same last ticks (one of them may
         // be everybody going back to the lobby).
         if let Some(logged) = &mut np.sync_log
-            && np.check.matched > *logged
-        {
+            && np.check.matched > *logged {
             *logged = np.check.matched;
             println!("[net] in sync at tick {}", np.check.matched.unwrap_or(0));
         }
-        if np.catch_up > 0
-            && !np.confirmed
-            && np
-                .check
-                .matched
-                .is_some_and(|t| t + np.sync.delay() >= np.catch_up)
-        {
+        if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.sync.delay() >= np.catch_up) {
             np.confirmed = true;
-            println!(
-                "[net] caught up: the state hash matches the others' at tick {}",
-                np.check.matched.unwrap_or(0)
-            );
+            println!("[net] caught up: the state hash matches the others' at tick {}", np.check.matched.unwrap_or(0));
         }
         if np.gone.is_some() && !np.sync.ready() {
             // A game from the lobby goes back there after a moment.
             let since = *np.gone_at.get_or_insert_with(Instant::now);
             if np.room.is_some() && since.elapsed() > Duration::from_secs(3) {
-                let why = np
-                    .gone
-                    .clone()
-                    .map(|g| g.trim_start_matches("[net] ").to_string());
+                let why = np.gone.clone().map(|g| g.trim_start_matches("[net] ").to_string());
                 self.back_to_lobby(why);
             }
             return;
@@ -1419,9 +1193,7 @@ impl App {
             } else if self.acc < dt || steps >= 5 {
                 break;
             }
-            let Sync::Lock(lock) = &mut np.sync else {
-                return;
-            };
+            let Sync::Lock(lock) = &mut np.sync else { return };
             if !lock.ready() {
                 if np.gone.is_none() {
                     np.stalled.get_or_insert_with(Instant::now);
@@ -1439,9 +1211,7 @@ impl App {
                 self.input.clear_edges();
                 np.send_input(tick, mine);
             }
-            let Sync::Lock(lock) = &mut np.sync else {
-                return;
-            };
+            let Sync::Lock(lock) = &mut np.sync else { return };
             let players = lock.take();
             if !catching {
                 self.acc -= dt;
@@ -1460,16 +1230,9 @@ impl App {
             let Some(np) = self.net.as_mut() else { return };
             let t = np.sync.next();
             let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
-            let every = if self.game.runtime() == ys::Runtime::Ysc {
-                1
-            } else {
-                net::HASH_EVERY
-            };
-            if net::DesyncCheck::due_every(t, every)
-                && np.desync.is_none()
-                && recent
-                && let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t))
-            {
+            let every = if self.game.runtime() == ys::Runtime::Ysc { 1 } else { net::HASH_EVERY };
+            if net::DesyncCheck::due_every(t, every) && np.desync.is_none() && recent
+                && let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
                 // On ysc every tick is hashed, sent HASH_BATCH at a time.
                 let batch = if every == 1 { net::HASH_BATCH } else { 1 };
                 for msg in np.hashes.push(t, h, every, batch) {
@@ -1526,11 +1289,7 @@ impl App {
             let Sync::Roll(rp) = &mut np.sync else { return };
             // While the log replays after a rejoin, and once a player left,
             // nothing runs on a guess.
-            let can = if catching || np.gone.is_some() {
-                np.sync.ready()
-            } else {
-                rp.r.can_advance()
-            };
+            let can = if catching || np.gone.is_some() { np.sync.ready() } else { rp.r.can_advance() };
             if !can {
                 if np.gone.is_none() {
                     np.stalled.get_or_insert_with(Instant::now);
@@ -1594,16 +1353,10 @@ impl App {
     /// ran on it and run every tick since again, quietly and without view.
     /// Returns whether it did.
     fn roll_back(&mut self) -> bool {
-        let Some(np) = self.net.as_mut() else {
-            return false;
-        };
+        let Some(np) = self.net.as_mut() else { return false };
         let catching = np.catching_up();
-        let Sync::Roll(rp) = &mut np.sync else {
-            return false;
-        };
-        let Some(from) = rp.r.rollback_to() else {
-            return false;
-        };
+        let Sync::Roll(rp) = &mut np.sync else { return false };
+        let Some(from) = rp.r.rollback_to() else { return false };
         let to = rp.r.next;
         rp.rolled_back(to - from);
         if let Err(e) = self.game.load(from) {
@@ -1641,11 +1394,7 @@ impl App {
             let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
             if np.desync.is_none() && recent {
                 let forget = net::DesyncCheck::forget(t);
-                let h = if t == next {
-                    self.game.state_hash(t, forget)
-                } else {
-                    self.game.frame_hash(t, t, forget)
-                };
+                let h = if t == next { self.game.state_hash(t, forget) } else { self.game.frame_hash(t, t, forget) };
                 if let Some(h) = h {
                     for mut msg in np.hashes.push(t, h, 1, net::HASH_BATCH) {
                         if let Some(a) = ack {
@@ -1677,8 +1426,7 @@ impl App {
         w.gpu.scaling = self.game.config.scale;
         w.gpu.linear = self.game.config.linear;
         let frame = match w.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
                 w.surface.configure(&w.gpu.device, &w.surface_config);
                 return;
@@ -1692,29 +1440,15 @@ impl App {
         for p in w.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
             eprintln!("{p}");
         }
-        w.gpu
-            .set_particles(&self.hosts.particles(&self.game.particles));
-        w.gpu.vfx_quality = self
-            .vfx_quality
-            .or(self.game.config.vfx_quality)
-            .unwrap_or(1.0);
+        w.gpu.set_particles(&self.hosts.particles(&self.game.particles));
+        w.gpu.vfx_quality = self.vfx_quality.or(self.game.config.vfx_quality).unwrap_or(1.0);
         w.gpu.time = self.game.time();
         self.dev.frame();
         self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());
         let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
-        let state = self
-            .dev
-            .wants_state(self.game.tick)
-            .then(|| self.game.state().clone());
-        w.gpu.hud = self.dev.hud(
-            state.as_ref(),
-            self.game.tick,
-            self.game.view.nodes(),
-            logical,
-            scale,
-            ui,
-        );
+        let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
+        w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, self.game.view.nodes(), logical, scale, ui);
         let net_problem = self.net.as_ref().and_then(NetPlay::problem);
         let problems = w.gpu.render(
             &view,
@@ -1722,10 +1456,7 @@ impl App {
             logical,
             self.game.config.background,
             self.game.view.nodes(),
-            self.player_error
-                .as_deref()
-                .or(self.game.error.as_deref())
-                .or(net_problem.as_deref()),
+            self.player_error.as_deref().or(self.game.error.as_deref()).or(net_problem.as_deref()),
         );
         for p in problems.into_iter().take(3) {
             if self.reported_draw.insert(p.clone()) {
@@ -1749,32 +1480,15 @@ impl App {
         let cfg = &self.game.config;
         let attrs = Window::default_attributes()
             .with_title(&cfg.title)
-            .with_inner_size(winit::dpi::LogicalSize::new(
-                cfg.width as f64 * cfg.zoom,
-                cfg.height as f64 * cfg.zoom,
-            ))
-            .with_fullscreen(
-                cfg.fullscreen
-                    .then_some(winit::window::Fullscreen::Borderless(None)),
-            )
-            .with_window_icon(
-                cfg.icon
-                    .as_ref()
-                    .and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)),
-            );
+            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * cfg.zoom, cfg.height as f64 * cfg.zoom))
+            .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
+            .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
         self.cfg_fullscreen = cfg.fullscreen;
         let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
-        let surface = self
-            .instance
-            .create_surface(window.clone())
-            .context(NO_GPU)?;
-        let (gpu, adapter) = pollster::block_on(gpu::Gpu::new(
-            &self.instance,
-            Some(&surface),
-            None,
-            packs::GameAssets::of(&self.game.dir),
-        ))
-        .context(NO_GPU)?;
+        let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
+        let (gpu, adapter) =
+            pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
+                .context(NO_GPU)?;
         let size = window.inner_size();
         let mut surface_config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
@@ -1782,12 +1496,7 @@ impl App {
         surface_config.format = gpu.format;
         surface.configure(&gpu.device, &surface_config);
         self.last = Instant::now();
-        self.win = Some(Win {
-            window,
-            surface,
-            surface_config,
-            gpu,
-        });
+        self.win = Some(Win { window, surface, surface_config, gpu });
         self.update_screen();
         Ok(())
     }
@@ -1813,8 +1522,7 @@ impl App {
         match event {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::KeyboardInput { event, .. }
-                if event.physical_key == PhysicalKey::Code(KeyCode::Escape)
-                    && event.state == ElementState::Pressed =>
+                if event.physical_key == PhysicalKey::Code(KeyCode::Escape) && event.state == ElementState::Pressed =>
             {
                 el.exit()
             }
@@ -1836,12 +1544,9 @@ impl App {
 
     fn draw_crash_screen(&mut self) {
         let logical = self.logical();
-        let (Some(w), Some(text)) = (&mut self.win, &self.crashed) else {
-            return;
-        };
+        let (Some(w), Some(text)) = (&mut self.win, &self.crashed) else { return };
         let frame = match w.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
                 w.surface.configure(&w.gpu.device, &w.surface_config);
                 return;
@@ -1850,14 +1555,7 @@ impl App {
         let view = frame.texture.create_view(&Default::default());
         let size = (w.surface_config.width, w.surface_config.height);
         w.gpu.hud.clear();
-        w.gpu.render(
-            &view,
-            size,
-            logical,
-            [0.03, 0.03, 0.05, 1.0],
-            &[] as &[Value],
-            Some(text),
-        );
+        w.gpu.render(&view, size, logical, [0.03, 0.03, 0.05, 1.0], &[] as &[Value], Some(text));
         w.gpu.queue.present(frame);
     }
 
@@ -1903,9 +1601,7 @@ impl App {
                     // F11 or Alt+Enter toggles fullscreen; the game never sees it.
                     let alt_enter = code == KeyCode::Enter && self.input.held.contains("alt");
                     if code == KeyCode::F11 || alt_enter {
-                        if let (Some(w), ElementState::Pressed, false) =
-                            (&self.win, event.state, event.repeat)
-                        {
+                        if let (Some(w), ElementState::Pressed, false) = (&self.win, event.state, event.repeat) {
                             set_fullscreen(&w.window, w.window.fullscreen().is_none());
                         }
                         return;
@@ -1924,10 +1620,7 @@ impl App {
                         self.input.type_text(t);
                     }
                     let paste_key = event.physical_key == PhysicalKey::Code(KeyCode::KeyV);
-                    if paste_key
-                        && !event.repeat
-                        && (self.mods.control_key() || self.mods.super_key())
-                    {
+                    if paste_key && !event.repeat && (self.mods.control_key() || self.mods.super_key()) {
                         self.input.paste += &self.clipboard.paste();
                     }
                 }
@@ -1937,8 +1630,7 @@ impl App {
                 } {
                     match event.state {
                         ElementState::Pressed => {
-                            self.input
-                                .key_press(k, event.repeat, self.game.config.tick_rate == 0)
+                            self.input.key_press(k, event.repeat, self.game.config.tick_rate == 0)
                         }
                         ElementState::Released => self.input.key(k, false),
                     }
@@ -1962,11 +1654,7 @@ impl App {
             }
             WindowEvent::MouseInput { state, button, .. } if !self.dev.paused => {
                 if let Some(b) = keys::mouse_button_name(button) {
-                    self.input.mouse_button(
-                        b,
-                        state == ElementState::Pressed,
-                        platform::native_now(),
-                    );
+                    self.input.mouse_button(b, state == ElementState::Pressed, platform::native_now());
                 }
             }
             WindowEvent::MouseWheel { delta, .. } if !self.dev.paused => {
@@ -1984,6 +1672,7 @@ impl App {
             _ => {}
         }
     }
+
 }
 
 impl ApplicationHandler for App {
@@ -2003,51 +1692,33 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if self.crashed.is_some() {
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.crashed_event(el, event)
-            }))
-            .is_err()
-            {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.crashed_event(el, event))).is_err() {
                 el.exit();
             }
             return;
         }
         // A bundled game stopped by an error: Esc quits, as the screen says.
-        if let (true, Some(_), WindowEvent::KeyboardInput { event: k, .. }) =
-            (self.bundled, &self.player_error, &event)
-            && k.physical_key == PhysicalKey::Code(KeyCode::Escape)
-            && k.state == ElementState::Pressed
-        {
+        if let (true, Some(_), WindowEvent::KeyboardInput { event: k, .. }) = (self.bundled, &self.player_error, &event)
+            && k.physical_key == PhysicalKey::Code(KeyCode::Escape) && k.state == ElementState::Pressed {
             return el.exit();
         }
-        if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.on_window_event(el, event)
-        })) {
+        if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.on_window_event(el, event))) {
             self.crash(el, p);
         }
     }
 
-    fn device_event(
-        &mut self,
-        _el: &ActiveEventLoop,
-        _id: winit::event::DeviceId,
-        event: winit::event::DeviceEvent,
-    ) {
+    fn device_event(&mut self, _el: &ActiveEventLoop, _id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
         // A locked pointer's motion (raw, so it goes on at the window's edge),
         // in canvas pixels.
         if let winit::event::DeviceEvent::MouseMotion { delta } = event
             && self.input.locked
             && !self.dev.paused
-            && let Some(w) = &self.win
-        {
+            && let Some(w) = &self.win {
             let logical = self.logical();
             let size = (w.surface_config.width, w.surface_config.height);
             let [_, _, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
             if vw > 0.0 && vh > 0.0 {
-                self.input.move_locked(
-                    delta.0 as f32 * logical.0 as f32 / vw,
-                    delta.1 as f32 * logical.1 as f32 / vh,
-                );
+                self.input.move_locked(delta.0 as f32 * logical.0 as f32 / vw, delta.1 as f32 * logical.1 as f32 / vh);
             }
         }
     }
@@ -2060,8 +1731,7 @@ impl ApplicationHandler for App {
         // After its first few frames, the crash screen is drawn when the
         // window asks (resize, expose).
         if let Some(w) = &self.win
-            && (self.crashed.is_none() || self.crash_frames > 0)
-        {
+            && (self.crashed.is_none() || self.crash_frames > 0) {
             w.window.request_redraw();
         }
     }
@@ -2097,11 +1767,8 @@ impl Recording {
     /// the replay starts from today's files, so it may play out differently.
     pub fn check_scenes(&self, game: &Game) {
         if let Some(h) = &self.scenes
-            && *h != game.scenes.hash()
-        {
-            eprintln!(
-                "warning: the scene files changed since this was recorded, so the replay may differ"
-            );
+            && *h != game.scenes.hash() {
+            eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
         }
     }
 
@@ -2117,50 +1784,17 @@ impl Recording {
 }
 
 pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("opening {}", path.display()))?;
-    let load::Recording { head, inputs } = load::load::<load::Recording>(&text)
-        .with_context(|| format!("reading {}", path.display()))?;
-    version::check_format(
-        &path.display().to_string(),
-        &head,
-        version::RECORDING_FORMAT,
-    )?;
-    let seed = head
-        .get("seed")
-        .and_then(Value::as_u64)
-        .context("recording header needs a seed")?;
-    let saves = Saves::memory(
-        head.get("saves")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default(),
-    );
+    let text = std::fs::read_to_string(path).with_context(|| format!("opening {}", path.display()))?;
+    let load::Recording { head, inputs } = load::load::<load::Recording>(&text).with_context(|| format!("reading {}", path.display()))?;
+    version::check_format(&path.display().to_string(), &head, version::RECORDING_FORMAT)?;
+    let seed = head.get("seed").and_then(Value::as_u64).context("recording header needs a seed")?;
+    let saves = Saves::memory(head.get("saves").and_then(Value::as_object).cloned().unwrap_or_default());
     let inputs = VecDeque::from(inputs);
     let net = head.get("net").cloned().unwrap_or(Value::Null);
-    let scenes = head
-        .get("scenes")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let runtime = head
-        .get("runtime")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let locales = head.get("locales").and_then(Value::as_array).map(|a| {
-        a.iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect()
-    });
-    Ok(Recording {
-        seed,
-        saves,
-        net,
-        inputs,
-        scenes,
-        runtime,
-        locales,
-    })
+    let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
+    let runtime = head.get("runtime").and_then(Value::as_str).map(str::to_string);
+    let locales = head.get("locales").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales })
 }
 
 //--------------------------------------------------------------------- CLI
@@ -2219,32 +1853,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
     let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args {
-        cmd,
-        dir,
-        seed: None,
-        record: None,
-        input: None,
-        out: None,
-        ticks: None,
-        at: vec![],
-        state: None,
-        saves: None,
-        filter: None,
-        mute: false,
-        net: None,
-        players: 2,
-        delay: None,
-        netcode: None,
-        relay: None,
-        editor: None,
-        cmds: None,
-        profile: false,
-        locale: None,
-        movie: Default::default(),
-        vfx_quality: None,
-        strip: Default::default(),
-    };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -2258,15 +1867,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
         let mut val = || it.next().with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--seed" => a.seed = Some(val()?.parse()?),
-            "--locale" => {
-                a.locale = Some(
-                    val()?
-                        .split(',')
-                        .map(|l| l.trim().to_string())
-                        .filter(|l| !l.is_empty())
-                        .collect(),
-                )
-            }
+            "--locale" => a.locale = Some(val()?.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()),
             "--record" => a.record = Some(val()?.into()),
             "--replay" if a.cmd == "run" => {
                 anyhow::ensure!(!replay_flag, "--replay given more than once");
@@ -2288,41 +1889,23 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
             "--players" => a.players = val()?.parse()?,
             "--delay" => a.delay = Some(val()?.parse()?),
-            "--netcode" => {
-                a.netcode = Some(match val()?.as_str() {
-                    "rollback" => true,
-                    "lockstep" => false,
-                    n => bail!("--netcode {n}: use lockstep or rollback"),
-                })
-            }
+            "--netcode" => a.netcode = Some(match val()?.as_str() {
+                "rollback" => true,
+                "lockstep" => false,
+                n => bail!("--netcode {n}: use lockstep or rollback"),
+            }),
             "--from" if a.cmd == "movie" => a.movie.from = Some(val()?.parse()?),
             "--to" if a.cmd == "movie" => a.movie.to = Some(val()?.parse()?),
             "--fps" if a.cmd == "movie" => a.movie.fps = Some(val()?.parse()?),
             "--scale" if a.cmd == "movie" => a.movie.scale = Some(val()?.parse()?),
             "--vfx-quality" => {
-                let q: f64 = val()?
-                    .parse()
-                    .context("--vfx-quality needs a number from 0 to 1")?;
-                anyhow::ensure!(
-                    (0.0..=1.0).contains(&q),
-                    "--vfx-quality needs a number from 0 to 1, got {q}"
-                );
+                let q: f64 = val()?.parse().context("--vfx-quality needs a number from 0 to 1")?;
+                anyhow::ensure!((0.0..=1.0).contains(&q), "--vfx-quality needs a number from 0 to 1, got {q}");
                 a.vfx_quality = Some(q);
             }
-            "--at" => {
-                a.at = val()?
-                    .split(',')
-                    .map(|s| s.trim().parse())
-                    .collect::<Result<_, _>>()?
-            }
+            "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
             "--times" if a.cmd == "vfx-strip" => {
-                a.strip.times = Some(
-                    val()?
-                        .split(',')
-                        .map(|s| s.trim().parse::<f64>())
-                        .collect::<Result<_, _>>()
-                        .context("--times needs seconds, such as 0,0.5,1")?,
-                )
+                a.strip.times = Some(val()?.split(',').map(|s| s.trim().parse::<f64>()).collect::<Result<_, _>>().context("--times needs seconds, such as 0,0.5,1")?)
             }
             "--cell" if a.cmd == "vfx-strip" => a.strip.cell = Some(vfxstrip::parse_cell(&val()?)?),
             "--cols" if a.cmd == "vfx-strip" => a.strip.cols = Some(val()?.parse()?),
@@ -2333,14 +1916,8 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
                 a.strip.origin = Some((x.trim().parse()?, y.trim().parse()?));
             }
             "--with" if a.cmd == "vfx-strip" => {
-                let v = crate::load::load::<crate::load::Json>(val()?.as_bytes())
-                    .context("--with needs a JSON map of params")?
-                    .0;
-                a.strip.with = Some(
-                    v.as_object()
-                        .cloned()
-                        .context("--with needs a JSON map of params")?,
-                );
+                let v = crate::load::load::<crate::load::Json>(val()?.as_bytes()).context("--with needs a JSON map of params")?.0;
+                a.strip.with = Some(v.as_object().cloned().context("--with needs a JSON map of params")?);
             }
             other if a.cmd == "vfx-strip" && a.filter.is_none() => a.filter = Some(other.into()),
             other if a.cmd == "replay" && a.input.is_none() => a.input = Some(other.into()),
@@ -2367,18 +1944,9 @@ fn dump(args: Args) -> Result<()> {
         bail!("{e}");
     }
     let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
-    let pre = game::plugin_setup(
-        &platform::Native,
-        &args.dir,
-        texts.iter().map(|(n, _)| n.as_str()),
-        &packages,
-    )
-    .map_err(anyhow::Error::msg)?
-    .line;
+    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
-    let (fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| {
-        std::fs::read(p)
-    });
+    let (fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
     println!(
         "{}",
         json!({
@@ -2396,10 +1964,7 @@ fn dump(args: Args) -> Result<()> {
 }
 
 fn time_seed() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(1)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)
         % 2147483648
 }
 
@@ -2409,23 +1974,14 @@ fn time_seed() -> u64 {
 /// arguments the commands see, so every command takes it.
 fn take_runtime_flag() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    let Some(i) = args
-        .iter()
-        .position(|a| a == "--runtime" || a.starts_with("--runtime="))
-    else {
+    let Some(i) = args.iter().position(|a| a == "--runtime" || a.starts_with("--runtime=")) else {
         return Ok(());
     };
     let value = match args[i].strip_prefix("--runtime=") {
         Some(v) => v.to_string(),
-        None => args
-            .get(i + 1)
-            .cloned()
-            .context("--runtime needs a value: ysc or libys")?,
+        None => args.get(i + 1).cloned().context("--runtime needs a value: ysc or libys")?,
     };
-    anyhow::ensure!(
-        ys::Runtime::parse(&value).is_some(),
-        "--runtime: unknown runtime {value:?} (ysc or libys)"
-    );
+    anyhow::ensure!(ys::Runtime::parse(&value).is_some(), "--runtime: unknown runtime {value:?} (ysc or libys)");
     // Safety: nothing else runs yet (main has not started any thread).
     unsafe { std::env::set_var("GAY_ENGINE_RUNTIME", &value) };
     Ok(())
@@ -2457,16 +2013,8 @@ fn main() -> Result<()> {
         unsafe { std::env::set_var("GAY_ENGINE_RUNTIME", "libys") };
         ys::quiet_libys_deprecated();
     }
-    if matches!(
-        cli_args().nth(1).as_deref(),
-        Some("--version" | "-V" | "version")
-    ) {
-        println!(
-            "gay-engine {} (scene/prefab format {}, recording format {})",
-            version::VERSION,
-            version::FILE_FORMAT,
-            version::RECORDING_FORMAT
-        );
+    if matches!(cli_args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
+        println!("gay-engine {} (scene/prefab format {}, recording format {})", version::VERSION, version::FILE_FORMAT, version::RECORDING_FORMAT);
         return Ok(());
     }
     if cli_args().nth(1).as_deref() == Some("bundle") {
@@ -2501,34 +2049,8 @@ fn main() -> Result<()> {
     }
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
-        && let Some(dir) = bundle::bundled_game()
-    {
-        let a = Args {
-            cmd: "run".into(),
-            dir,
-            seed: None,
-            record: None,
-            input: None,
-            out: None,
-            ticks: None,
-            at: vec![],
-            state: None,
-            saves: None,
-            filter: None,
-            mute: false,
-            net: None,
-            players: 2,
-            delay: None,
-            netcode: None,
-            relay: None,
-            editor: None,
-            cmds: None,
-            profile: false,
-            locale: None,
-            movie: Default::default(),
-            vfx_quality: None,
-            strip: Default::default(),
-        };
+        && let Some(dir) = bundle::bundled_game() {
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -2542,9 +2064,7 @@ fn main() -> Result<()> {
     // default-locale unless told, so their output doesn't depend on the
     // machine.
     let recorded = match (&args.locale, args.cmd.as_str(), &args.input) {
-        (None, "replay" | "shot" | "movie", Some(p)) => {
-            read_recording(p).ok().and_then(|r| r.locales)
-        }
+        (None, "replay" | "shot" | "movie", Some(p)) => read_recording(p).ok().and_then(|r| r.locales),
         _ => None,
     };
     match (&args.locale, recorded, args.cmd.as_str()) {
@@ -2562,10 +2082,7 @@ fn main() -> Result<()> {
         "run" | "replay" | "edit" => run_window(args, false),
         "shot" => shot(args),
         "movie" => {
-            let out = args
-                .out
-                .clone()
-                .context("movie needs --out DIR|FILE.gif|FILE.mp4")?;
+            let out = args.out.clone().context("movie needs --out DIR|FILE.gif|FILE.mp4")?;
             let mut h = Headless::open(&args)?;
             movie::run(&mut h, &out, &args.movie, args.input.is_some())
         }
@@ -2573,14 +2090,7 @@ fn main() -> Result<()> {
         "vfx-strip" => {
             let name = args.filter.clone().context("vfx-strip needs a particle system name: gay-engine vfx-strip <game-dir> <name> --out FILE.png")?;
             let out = args.out.clone().context("vfx-strip needs --out FILE.png")?;
-            vfxstrip::run(
-                &args.dir,
-                &name,
-                &out,
-                &args.strip,
-                args.seed,
-                args.vfx_quality,
-            )
+            vfxstrip::run(&args.dir, &name, &out, &args.strip, args.seed, args.vfx_quality)
         }
         "test" => {
             if !testrun::run(&args.dir, args.filter.as_deref())? {
@@ -2606,11 +2116,7 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
             user_editor_plugins(&r.join("plugins"))
         })
         .unwrap_or_default();
-    let files: Vec<(String, &[u8])> = EDITOR_FILES
-        .iter()
-        .map(|(n, t)| (n.to_string(), *t))
-        .chain(user.iter().map(|(n, t)| (n.clone(), t.as_slice())))
-        .collect();
+    let files: Vec<(String, &[u8])> = EDITOR_FILES.iter().map(|(n, t)| (n.to_string(), *t)).chain(user.iter().map(|(n, t)| (n.clone(), t.as_slice()))).collect();
     let dir = std::env::temp_dir().join(format!("gay-engine-editor-{:016x}", {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -2620,8 +2126,7 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
     for (name, text) in &files {
         let p = dir.join(name);
         if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
+            std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
         // Editors started at once (tests run in parallel) share the folder: a
         // file another one is loading is never truncated, only replaced
@@ -2629,11 +2134,7 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
         if std::fs::read(&p).is_ok_and(|old| old == **text) {
             continue;
         }
-        let tmp = p.with_file_name(format!(
-            ".{}.{}.tmp",
-            p.file_name().unwrap_or_default().to_string_lossy(),
-            std::process::id()
-        ));
+        let tmp = p.with_file_name(format!(".{}.{}.tmp", p.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
         std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
         std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))?;
     }
@@ -2650,14 +2151,8 @@ fn warn_user_editor_plugins(root: &Path) {
             for p in ps {
                 let name = p["name"].as_str().unwrap_or_default();
                 match p["state"].as_str() {
-                    Some("changed") => eprintln!(
-                        "edit: editor plugin {} changed since it was installed (gay-engine pkg verify --editor)",
-                        plugins.join(name).display()
-                    ),
-                    Some("local") => eprintln!(
-                        "edit: editor plugin {} was not installed with gay-engine pkg; loading it",
-                        plugins.join(name).display()
-                    ),
+                    Some("changed") => eprintln!("edit: editor plugin {} changed since it was installed (gay-engine pkg verify --editor)", plugins.join(name).display()),
+                    Some("local") => eprintln!("edit: editor plugin {} was not installed with gay-engine pkg; loading it", plugins.join(name).display()),
                     _ => {}
                 }
             }
@@ -2690,14 +2185,8 @@ fn user_editor_plugins(dir: &Path) -> Vec<(String, Vec<u8>)> {
         }
     }
     let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    let mut names: Vec<String> = rd
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
+    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let mut names: Vec<String> = rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     for name in names {
         if !package::valid_name(&name) {
@@ -2705,10 +2194,7 @@ fn user_editor_plugins(dir: &Path) -> Vec<(String, Vec<u8>)> {
         }
         let prefix = format!("plugins/{name}/");
         if EDITOR_FILES.iter().any(|(n, _)| n.starts_with(&prefix)) {
-            eprintln!(
-                "edit: {} has the name of a plugin the editor ships with; left out",
-                dir.join(&name).display()
-            );
+            eprintln!("edit: {} has the name of a plugin the editor ships with; left out", dir.join(&name).display());
             continue;
         }
         walk(&dir.join(&name), &format!("plugins/{name}"), &mut out);
@@ -2725,8 +2211,7 @@ fn edit_root(args: &Args) -> Result<PathBuf> {
     anyhow::ensure!(args.net.is_none(), "edit: no --net (editing is local)");
     let root = args.dir.clone();
     if !root.exists() {
-        std::fs::create_dir_all(&root)
-            .with_context(|| format!("edit: making {}", root.display()))?;
+        std::fs::create_dir_all(&root).with_context(|| format!("edit: making {}", root.display()))?;
         eprintln!("edit: made the new folder {}", root.display());
     }
     anyhow::ensure!(root.is_dir(), "edit: {} is not a folder", root.display());
@@ -2743,10 +2228,7 @@ fn saves_dir(game: &Path, bundled: bool) -> PathBuf {
         return local;
     }
     let Some(dir) = bundle_data_dir().map(|d| d.join("saves")) else {
-        eprintln!(
-            "saves: no user data folder (HOME is not set); saving in {}",
-            local.display()
-        );
+        eprintln!("saves: no user data folder (HOME is not set); saving in {}", local.display());
         return local;
     };
     match save::adopt(&local, &dir) {
@@ -2761,9 +2243,7 @@ fn saves_dir(game: &Path, bundled: bool) -> PathBuf {
 /// This bundle's folder in the player's data folder (`<data>/<name>`, which
 /// holds `saves/` and `crash.log`), or None when there is no data folder.
 fn bundle_data_dir() -> Option<PathBuf> {
-    save::user_dir(&bundle::bundled_name()?)?
-        .parent()
-        .map(Path::to_path_buf)
+    save::user_dir(&bundle::bundled_name()?)?.parent().map(Path::to_path_buf)
 }
 
 /// The editor's save slots (its settings, such as zoom and high contrast)
@@ -2802,38 +2282,18 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     let (seed, saves, net_env, replay) = match (&args.cmd[..], &args.input) {
         ("replay", Some(p)) => {
             let r = read_recording(p)?;
-            let out = (
-                r.seed,
-                r.saves.clone(),
-                r.net.clone(),
-                Some(r.inputs.clone()),
-            );
+            let out = (r.seed, r.saves.clone(), r.net.clone(), Some(r.inputs.clone()));
             recording = Some(r);
             out
         }
         ("replay", None) => bail!("replay needs a recording file"),
         // Online games start from the slots of nobody's disk, so every
         // machine's init sees the same env.
-        _ if args.net.is_some() => (
-            args.seed.unwrap_or_else(time_seed),
-            Saves::default(),
-            Value::Null,
-            None,
-        ),
+        _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::default(), Value::Null, None),
         // The editor's own slots (its settings) are the user's, not the
         // folder's: they live in the user's data folder.
-        _ if edit_root.is_some() => (
-            args.seed.unwrap_or_else(time_seed),
-            editor_saves()?,
-            Value::Null,
-            None,
-        ),
-        _ => (
-            args.seed.unwrap_or_else(time_seed),
-            Saves::open(&saves_dir(&args.dir, bundled))?,
-            Value::Null,
-            None,
-        ),
+        _ if edit_root.is_some() => (args.seed.unwrap_or_else(time_seed), editor_saves()?, Value::Null, None),
+        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&saves_dir(&args.dir, bundled))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
     let mut game = match &edit_root {
@@ -2875,63 +2335,24 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // crashed, mid-game) is taken back.
         let secrets = net::Secrets::for_room(url, &game.config.title);
         let wants = wanted_rollback(&game, true);
-        let delay = args.delay.unwrap_or(if wants.is_some() {
-            net::ROLLBACK_DELAY
-        } else {
-            net::DEFAULT_DELAY
-        });
-        let joined = net::join_with(
-            url,
-            &game.config.title,
-            args.players,
-            delay,
-            wants.is_some(),
-            &secrets.all(),
-        )?;
+        let delay = args.delay.unwrap_or(if wants.is_some() { net::ROLLBACK_DELAY } else { net::DEFAULT_DELAY });
+        let joined = net::join_with(url, &game.config.title, args.players, delay, wants.is_some(), &secrets.all())?;
         let rollback = rollback_mode(&game, &joined.start);
-        game.seed = joined
-            .start
-            .get("seed")
-            .and_then(Value::as_u64)
-            .context("start without a seed")?;
-        let players = joined
-            .start
-            .get("players")
-            .and_then(Value::as_u64)
-            .unwrap_or(args.players as u64) as usize;
+        game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
         game.net = net::net_env(joined.me, players, &joined.start);
-        let np = NetPlay::new(
-            joined,
-            url.clone(),
-            game.config.title.clone(),
-            None,
-            Some(secrets),
-            rollback,
-        );
+        let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets), rollback);
         game.start();
         if np.catching_up() {
-            println!(
-                "[net] back as player {}: catching up to tick {}",
-                np.sync.me() + 1,
-                np.catch_up
-            );
+            println!("[net] back as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
         } else {
-            println!(
-                "[net] go: player {} of {}, {} ticks of input delay{}",
-                np.sync.me() + 1,
-                np.sync.players(),
-                np.sync.delay(),
-                if np.sync.rollback() { ", rollback" } else { "" }
-            );
+            println!("[net] go: player {} of {}, {} ticks of input delay{}", np.sync.me() + 1, np.sync.players(), np.sync.delay(),
+                if np.sync.rollback() { ", rollback" } else { "" });
         }
         net_play = Some(np);
     }
     // A relay without a room: the game starts in the relay's lobby.
-    let relay = args
-        .relay
-        .clone()
-        .or_else(|| game.config.relay.clone())
-        .filter(|_| args.net.is_none() && args.cmd == "run");
+    let relay = args.relay.clone().or_else(|| game.config.relay.clone()).filter(|_| args.net.is_none() && args.cmd == "run");
     let lobby = relay.map(|r| {
         let mut l = net::Lobby::new(&r, &game.config.title);
         l.rollback = wanted_rollback(&game, true).is_some();
@@ -2944,11 +2365,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     let seed = game.seed;
     crash::set_title(&game.config.title);
-    println!(
-        "GAY Engine: {} (seed {seed}, {})",
-        game.config.title,
-        game.runtime_name()
-    );
+    println!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_name());
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
@@ -2991,11 +2408,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         acc: 0.0,
         last_reload_check: Instant::now(),
         record,
-        audio: if args.cmd == "replay" || args.mute {
-            Audio::silent()
-        } else {
-            Audio::open(args.dir.join("assets"))
-        },
+        audio: if args.cmd == "replay" || args.mute { Audio::silent() } else { Audio::open(args.dir.join("assets")) },
         replay,
         reported_error: None,
         dev: Default::default(),
@@ -3045,6 +2458,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
 }
 
+
 /// A game running headless on recorded (or empty) input, for `shot` and
 /// `movie`: one update per `step`, pixels on demand from `render`.
 pub(crate) struct Headless {
@@ -3063,12 +2477,7 @@ impl Headless {
         let recording = args.input.as_deref().map(read_recording).transpose()?;
         let (seed, mut saves, net_env, inputs) = match &recording {
             Some(r) => (r.seed, r.saves.clone(), r.net.clone(), r.inputs.clone()),
-            None => (
-                args.seed.unwrap_or(1),
-                Saves::default(),
-                Value::Null,
-                VecDeque::new(),
-            ),
+            None => (args.seed.unwrap_or(1), Saves::default(), Value::Null, VecDeque::new()),
         };
         let seed = args.seed.unwrap_or(seed);
         if let Some(d) = &args.saves {
@@ -3082,56 +2491,19 @@ impl Headless {
             bail!("--profile needs the ysc runtime (not --runtime libys)");
         }
         let instance = gpu::instance();
-        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(
-            &instance,
-            None,
-            None,
-            packs::GameAssets::of(&args.dir),
-        ))?;
+        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&args.dir)))?;
         // Pictures to compare draw every particle, whatever the game's config.
         gpu.vfx_quality = args.vfx_quality.unwrap_or(1.0);
         let size = (game.config.width, game.config.height);
         let mut hosts = host::Hosts::new(game.seed);
         hosts.mute = true;
         hosts.wait = true;
-        Ok(Headless {
-            game,
-            gpu,
-            hosts,
-            audio: Audio::silent(),
-            size,
-            inputs,
-        })
+        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs })
     }
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
     pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
-        let a = Args {
-            cmd: "shot".into(),
-            dir: dir.to_path_buf(),
-            seed: None,
-            record: None,
-            input,
-            out: None,
-            ticks: None,
-            at: vec![],
-            state: None,
-            saves: None,
-            filter: None,
-            mute: true,
-            net: None,
-            players: 2,
-            delay: None,
-            netcode: None,
-            relay: None,
-            editor: None,
-            cmds: None,
-            profile: false,
-            locale: None,
-            movie: Default::default(),
-            vfx_quality: None,
-            strip: Default::default(),
-        };
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
         Headless::open(&a)
     }
 
@@ -3149,11 +2521,7 @@ impl Headless {
         }
         let mut input = self.inputs.pop_front().unwrap_or_else(|| json!({}));
         // The rate may change (a tick-rate effect); recorded inputs carry their dt.
-        let dt = if game.config.tick_rate == 0 {
-            0.0
-        } else {
-            1.0 / game.config.tick_rate as f64
-        };
+        let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
         fill_input(&mut input, dt, game.tick);
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
@@ -3173,23 +2541,14 @@ impl Headless {
         if self.hosts.used {
             self.hosts.sync(&mut self.gpu);
         }
-        for p in self
-            .gpu
-            .set_shaders(&self.hosts.shaders(&self.game.shaders))
-        {
+        for p in self.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
             eprintln!("{p}");
         }
-        self.gpu
-            .set_particles(&self.hosts.particles(&self.game.particles));
+        self.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         self.gpu.time = self.game.time();
         self.gpu.linear = self.game.config.linear;
         let game = &self.game;
-        self.gpu.render_to_image(
-            self.size,
-            game.config.background,
-            game.view.nodes(),
-            game.error.as_deref(),
-        )
+        self.gpu.render_to_image(self.size, game.config.background, game.view.nodes(), game.error.as_deref())
     }
 
     /// `--profile`'s table, after the run.
@@ -3231,12 +2590,7 @@ fn shot(args: Args) -> Result<()> {
     }
     let el = started.elapsed();
     if h.game.tick > 0 {
-        println!(
-            "{} updates in {:.2?} ({:.1} ms/update)",
-            h.game.tick,
-            el,
-            el.as_secs_f64() * 1000.0 / h.game.tick as f64
-        );
+        println!("{} updates in {:.2?} ({:.1} ms/update)", h.game.tick, el, el.as_secs_f64() * 1000.0 / h.game.tick as f64);
     }
     if let Some(p) = &args.state {
         std::fs::write(p, serde_json::to_string_pretty(h.game.state())?)?;
@@ -3248,10 +2602,7 @@ fn shot(args: Args) -> Result<()> {
     }
     // The picture shows the error; the exit code tells scripts it failed.
     if h.game.error.is_some() {
-        bail!(
-            "the game stopped with the error above (tick {})",
-            h.game.tick
-        );
+        bail!("the game stopped with the error above (tick {})", h.game.tick);
     }
     Ok(())
 }
@@ -3276,10 +2627,7 @@ mod cli_tests {
             r.run(t);
         }
         assert_eq!((r.next, r.confirmed()), (5, 2));
-        assert_eq!(
-            Sync::Roll(Box::new(rollplay::RollPlay::new(r))).rejoin_from(),
-            2
-        );
+        assert_eq!(Sync::Roll(Box::new(rollplay::RollPlay::new(r))).rejoin_from(), 2);
         let mut l = net::Lockstep::new(0, 2, 2, &n);
         l.take();
         assert_eq!(Sync::Lock(l).rejoin_from(), 1);
@@ -3321,10 +2669,7 @@ mod cli_tests {
         assert_eq!(rec.inputs.len(), 1);
         assert_eq!(rec.locales, None, "older recordings have no locales");
         std::fs::write(&p, "{\"seed\":1,\"locales\":[\"fr-CA\",\"en\"]}\n").unwrap();
-        assert_eq!(
-            read_recording(&p).unwrap().locales,
-            Some(vec!["fr-CA".to_string(), "en".to_string()])
-        );
+        assert_eq!(read_recording(&p).unwrap().locales, Some(vec!["fr-CA".to_string(), "en".to_string()]));
         let _ = std::fs::remove_file(&p);
     }
 }

@@ -40,24 +40,7 @@ pub struct Out {
 impl Out {
     /// Each visible item's index and area, for `tui-row`: a state's `rows`.
     pub fn rows(items: &[(usize, Rect)]) -> Value {
-        Value::vec(
-            items
-                .iter()
-                .map(|(i, r)| {
-                    Value::vec(
-                        [
-                            *i as i64,
-                            r.x as i64,
-                            r.y as i64,
-                            r.width as i64,
-                            r.height as i64,
-                        ]
-                        .map(Value::Int)
-                        .to_vec(),
-                    )
-                })
-                .collect(),
-        )
+        Value::vec(items.iter().map(|(i, r)| Value::vec([*i as i64, r.x as i64, r.y as i64, r.width as i64, r.height as i64].map(Value::Int).to_vec())).collect())
     }
 }
 
@@ -104,10 +87,7 @@ impl Walker {
             let (v, area, path) = self.later[i].clone();
             self.layer = i + 1;
             self.out.layers.push(area);
-            if self
-                .cursor
-                .is_some_and(|(x, y)| area.contains((x, y).into()))
-            {
+            if self.cursor.is_some_and(|(x, y)| area.contains((x, y).into())) {
                 self.cursor = None;
             }
             self.node(f, &v, area, &path, 0, true)?;
@@ -119,63 +99,29 @@ impl Walker {
         Ok(())
     }
 
-    fn node(
-        &mut self,
-        f: &mut Frame,
-        v: &Value,
-        slot: Rect,
-        path: &str,
-        depth: usize,
-        placed: bool,
-    ) -> R<()> {
+    fn node(&mut self, f: &mut Frame, v: &Value, slot: Rect, path: &str, depth: usize, placed: bool) -> R<()> {
         if depth > MAX_DEPTH {
             return err(format!("{path}: nodes nest more than {MAX_DEPTH} deep"));
         }
         let m = match v {
             Value::Nil => return Ok(()),
             Value::Map(m) => m,
-            other => {
-                return err(format!(
-                    "{path}: a node must be a map (such as {{paragraph: \"hi\"}}) or nil, got {}",
-                    show(other)
-                ));
-            }
+            other => return err(format!("{path}: a node must be a map (such as {{paragraph: \"hi\"}}) or nil, got {}", show(other))),
         };
-        let kinds: Vec<&str> = m
-            .iter()
-            .filter_map(|(k, v)| {
-                read::key_name(k).filter(|k| KINDS.contains(k) && !matches!(v, Value::Nil))
-            })
-            .collect();
+        let kinds: Vec<&str> = m.iter().filter_map(|(k, v)| read::key_name(k).filter(|k| KINDS.contains(k) && !matches!(v, Value::Nil))).collect();
         // `block` is a kind only when it is alone; otherwise it wraps the kind.
-        let kinds: Vec<&str> = if kinds.len() > 1 {
-            kinds.into_iter().filter(|k| *k != "block").collect()
-        } else {
-            kinds
-        };
+        let kinds: Vec<&str> = if kinds.len() > 1 { kinds.into_iter().filter(|k| *k != "block").collect() } else { kinds };
         let kind = match kinds.as_slice() {
             [k] => *k,
             [] => return err(format!("{path}: a node needs one of {}", KINDS.join(", "))),
-            many => {
-                return err(format!(
-                    "{path}: a node is one thing, but this one has {}",
-                    many.join(" and ")
-                ));
-            }
+            many => return err(format!("{path}: a node is one thing, but this one has {}", many.join(" and "))),
         };
         let known: Vec<&str> = COMMON
             .iter()
             .chain(match kind {
                 "rows" | "cols" => &["children", "margin", "spacing", "flex"][..],
                 "paragraph" => &["style", "wrap", "scroll", "align", "cursor"][..],
-                "list" => &[
-                    "style",
-                    "selected",
-                    "offset",
-                    "highlight",
-                    "symbol",
-                    "direction",
-                ][..],
+                "list" => &["style", "selected", "offset", "highlight", "symbol", "direction"][..],
                 other => crate::widgets::fields(other),
             })
             .chain(std::iter::once(&kind))
@@ -195,18 +141,12 @@ impl Walker {
         }
         if let Some(id) = fields.get("id") {
             if self.out.areas.iter().any(|(i, _, _)| i == id) {
-                return err(format!(
-                    "{path}.id: {} is the id of another node too",
-                    show(id)
-                ));
+                return err(format!("{path}.id: {} is the id of another node too", show(id)));
             }
             self.out.areas.push((id.clone(), slot, self.layer));
         }
         // A block wraps any kind; alone, it is the kind.
-        let block = fields
-            .get("block")
-            .map(|b| block(&fields.at("block"), b))
-            .transpose()?;
+        let block = fields.get("block").map(|b| block(&fields.at("block"), b)).transpose()?;
         let at = |k: &str| format!("{path}.{k}");
         match kind {
             "rows" | "cols" => {
@@ -252,30 +192,18 @@ impl Walker {
                 if fields.get("scroll").is_some() {
                     p = p.scroll(paragraph_scroll(&fields, path)?);
                 }
-                let align = fields
-                    .get("align")
-                    .map(|a| alignment(&at("align"), a))
-                    .transpose()?;
+                let align = fields.get("align").map(|a| alignment(&at("align"), a)).transpose()?;
                 if let Some(a) = align {
                     p = p.alignment(a);
                 }
                 if let Some(c) = fields.get("cursor") {
-                    if fields
-                        .get("wrap")
-                        .is_some_and(|w| !matches!(w, Value::Bool(false)))
-                    {
+                    if fields.get("wrap").is_some_and(|w| !matches!(w, Value::Bool(false))) {
                         return err(format!("{path}: cursor can't go with wrap"));
                     }
                     let inner = block_inner(&fields, slot)?;
                     let text = read::text(&at("paragraph"), fields.get("paragraph").unwrap())?;
                     let (line, col, width) = text_cursor(&text, count(&at("cursor"), c)?);
-                    let shift = match text
-                        .lines
-                        .get(line)
-                        .and_then(|l| l.alignment)
-                        .or(align)
-                        .unwrap_or(Alignment::Left)
-                    {
+                    let shift = match text.lines.get(line).and_then(|l| l.alignment).or(align).unwrap_or(Alignment::Left) {
                         Alignment::Left => 0,
                         Alignment::Center => (inner.width as usize).saturating_sub(width) / 2,
                         Alignment::Right => (inner.width as usize).saturating_sub(width),
@@ -302,9 +230,7 @@ impl Walker {
                     .collect::<R<Vec<_>>>()?;
                 let heights: Vec<usize> = items.iter().map(|i| i.height()).collect();
                 let n = items.len();
-                let mut l = List::new(items)
-                    .style(style_of(&fields, "style")?)
-                    .highlight_style(style_of(&fields, "highlight")?);
+                let mut l = List::new(items).style(style_of(&fields, "style")?).highlight_style(style_of(&fields, "highlight")?);
                 if let Some(b) = block {
                     l = l.block(b);
                 }
@@ -312,28 +238,16 @@ impl Walker {
                     l = l.highlight_symbol(read::line(&at("symbol"), s)?);
                 }
                 let up = match fields.get("direction") {
-                    Some(d) => {
-                        read::name(&at("direction"), d, &["top-to-bottom", "bottom-to-top"])?
-                            == "bottom-to-top"
-                    }
+                    Some(d) => read::name(&at("direction"), d, &["top-to-bottom", "bottom-to-top"])? == "bottom-to-top",
                     None => false,
                 };
                 if up {
                     l = l.direction(ListDirection::BottomToTop);
                 }
-                let selected = fields
-                    .get("selected")
-                    .map(|s| count(&at("selected"), s))
-                    .transpose()?;
-                let offset = fields
-                    .get("offset")
-                    .map(|o| count(&at("offset"), o))
-                    .transpose()?
-                    .unwrap_or(0);
+                let selected = fields.get("selected").map(|s| count(&at("selected"), s)).transpose()?;
+                let offset = fields.get("offset").map(|o| count(&at("offset"), o)).transpose()?.unwrap_or(0);
                 let inner = block_inner(&fields, slot)?;
-                let mut state = ListState::default()
-                    .with_offset(offset.min(n.saturating_sub(1)))
-                    .with_selected(selected);
+                let mut state = ListState::default().with_offset(offset.min(n.saturating_sub(1))).with_selected(selected);
                 f.render_stateful_widget(l, slot, &mut state);
                 if let Some(id) = fields.get("id") {
                     // Where each item went: only whole items are drawn,
@@ -345,25 +259,12 @@ impl Walker {
                         if used as usize + h as usize > inner.height as usize {
                             break;
                         }
-                        let y = if up {
-                            inner.bottom() - used - h
-                        } else {
-                            inner.y + used
-                        };
+                        let y = if up { inner.bottom() - used - h } else { inner.y + used };
                         rows.push((i, Rect::new(inner.x, y, inner.width, h)));
                         used += h;
                     }
-                    let sel = state
-                        .selected()
-                        .map_or(Value::Nil, |s| Value::Int(s as i64));
-                    self.out.states.push((
-                        id.clone(),
-                        vec![
-                            ("selected", sel),
-                            ("offset", Value::Int(state.offset() as i64)),
-                            ("rows", Out::rows(&rows)),
-                        ],
-                    ));
+                    let sel = state.selected().map_or(Value::Nil, |s| Value::Int(s as i64));
+                    self.out.states.push((id.clone(), vec![("selected", sel), ("offset", Value::Int(state.offset() as i64)), ("rows", Out::rows(&rows))]));
                 }
                 Ok(())
             }
@@ -371,27 +272,12 @@ impl Walker {
         }
     }
 
-    fn layout(
-        &mut self,
-        f: &mut Frame,
-        fields: &Fields,
-        kind: &str,
-        area: Rect,
-        depth: usize,
-    ) -> R<()> {
+    fn layout(&mut self, f: &mut Frame, fields: &Fields, kind: &str, area: Rect, depth: usize) -> R<()> {
         let path = &fields.path;
         let at = |k: &str| format!("{path}.{k}");
         let cs = read::seq(&at(kind), fields.get(kind).unwrap())?;
-        let constraints = cs
-            .iter()
-            .enumerate()
-            .map(|(i, c)| constraint(&format!("{path}.{kind}[{i}]"), c))
-            .collect::<R<Vec<_>>>()?;
-        let mut layout = if kind == "rows" {
-            Layout::vertical(constraints.clone())
-        } else {
-            Layout::horizontal(constraints.clone())
-        };
+        let constraints = cs.iter().enumerate().map(|(i, c)| constraint(&format!("{path}.{kind}[{i}]"), c)).collect::<R<Vec<_>>>()?;
+        let mut layout = if kind == "rows" { Layout::vertical(constraints.clone()) } else { Layout::horizontal(constraints.clone()) };
         if let Some(m) = fields.get("margin") {
             let (h, v) = pair(&at("margin"), m)?;
             layout = layout.horizontal_margin(h).vertical_margin(v);
@@ -400,15 +286,7 @@ impl Walker {
             layout = layout.spacing(cells(&at("spacing"), s)?);
         }
         if let Some(fx) = fields.get("flex") {
-            let names = [
-                "start",
-                "end",
-                "center",
-                "space-between",
-                "space-around",
-                "space-evenly",
-                "legacy",
-            ];
+            let names = ["start", "end", "center", "space-between", "space-around", "space-evenly", "legacy"];
             layout = layout.flex(match read::name(&at("flex"), fx, &names)? {
                 "start" => Flex::Start,
                 "end" => Flex::End,
@@ -427,16 +305,10 @@ impl Walker {
         // which takes none. A nil child past the sizes is nothing.
         let placed = |c: &Value| matches!(c, Value::Map(m) if m.iter().any(|(k, v)| read::key_name(k) == Some("area") && !matches!(v, Value::Nil)));
         let wanted = children.iter().filter(|c| !placed(c)).count();
-        let last = children
-            .iter()
-            .rposition(|c| !placed(c) && !matches!(c, Value::Nil))
-            .map_or(0, |i| i + 1);
+        let last = children.iter().rposition(|c| !placed(c) && !matches!(c, Value::Nil)).map_or(0, |i| i + 1);
         let used = children[..last].iter().filter(|c| !placed(c)).count();
         if used > constraints.len() {
-            return err(format!(
-                "{path}: {wanted} children to place but {} sizes in {kind}",
-                constraints.len()
-            ));
+            return err(format!("{path}: {wanted} children to place but {} sizes in {kind}", constraints.len()));
         }
         let areas = layout.split(area);
         let mut slot = 0;
@@ -450,14 +322,7 @@ impl Walker {
                     None => continue, // a nil past the sizes
                 }
             };
-            self.node(
-                f,
-                child,
-                at,
-                &format!("{path}.children[{i}]"),
-                depth + 1,
-                false,
-            )?;
+            self.node(f, child, at, &format!("{path}.children[{i}]"), depth + 1, false)?;
         }
         Ok(())
     }
@@ -508,11 +373,7 @@ pub(crate) fn block_inner(fields: &Fields, slot: Rect) -> R<Rect> {
 /// The node without its `area`, to draw where `area` put it.
 fn without_area(v: &Value) -> Value {
     let Value::Map(m) = v else { return v.clone() };
-    let pairs = m
-        .iter()
-        .filter(|(k, _)| read::key_name(k) != Some("area"))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let pairs = m.iter().filter(|(k, _)| read::key_name(k) != Some("area")).map(|(k, v)| (k.clone(), v.clone())).collect();
     Value::map(ysc::map::Map::from_distinct(pairs))
 }
 
@@ -520,10 +381,7 @@ fn without_area(v: &Value) -> Value {
 fn area(path: &str, v: &Value, grid: Rect) -> R<Rect> {
     let a = read::seq(path, v)?;
     if a.len() != 4 {
-        return err(format!(
-            "{path} must be [col row w h], got {} numbers",
-            a.len()
-        ));
+        return err(format!("{path} must be [col row w h], got {} numbers", a.len()));
     }
     let n = |i: usize| cells(&format!("{path}[{i}]"), &a[i]);
     Ok(Rect::new(n(0)?, n(1)?, n(2)?, n(3)?).intersection(grid))
@@ -535,10 +393,7 @@ fn pair(path: &str, v: &Value) -> R<(u16, u16)> {
         Value::Vec(_) | Value::List(_) => {
             let p = read::seq(path, v)?;
             match p.as_slice() {
-                [h, v] => Ok((
-                    cells(&format!("{path}[0]"), h)?,
-                    cells(&format!("{path}[1]"), v)?,
-                )),
+                [h, v] => Ok((cells(&format!("{path}[0]"), h)?, cells(&format!("{path}[1]"), v)?)),
                 _ => err(format!("{path} must be a number or [horizontal vertical]")),
             }
         }
@@ -552,12 +407,7 @@ fn pair(path: &str, v: &Value) -> R<(u16, u16)> {
 /// A size in a layout: `3` (cells), `'40%'`, `'1/3'`, `fill`, `'fill 2'`,
 /// `'min 5'` or `'max 10'`.
 pub(crate) fn constraint(path: &str, v: &Value) -> R<Constraint> {
-    let bad = || {
-        err(format!(
-            "{path} must be a size: a number of cells, '40%', '1/3', fill, 'fill 2', 'min 5' or 'max 10', got {}",
-            show(v)
-        ))
-    };
+    let bad = || err(format!("{path} must be a size: a number of cells, '40%', '1/3', fill, 'fill 2', 'min 5' or 'max 10', got {}", show(v)));
     let s = match v {
         Value::Int(_) | Value::Float(_) => return Ok(Constraint::Length(cells(path, v)?)),
         Value::Str(s) | Value::Kw(s) => s.trim(),
@@ -569,10 +419,7 @@ pub(crate) fn constraint(path: &str, v: &Value) -> R<Constraint> {
         return Ok(Constraint::Fill(1));
     }
     if let Some(p) = s.strip_suffix('%') {
-        return n16(p)
-            .filter(|p| *p <= 100)
-            .map(Constraint::Percentage)
-            .map_or_else(bad, Ok);
+        return n16(p).filter(|p| *p <= 100).map(Constraint::Percentage).map_or_else(bad, Ok);
     }
     if let Some((a, b)) = s.split_once('/') {
         return match (n(a), n(b)) {
@@ -596,17 +443,7 @@ pub(crate) fn alignment(path: &str, v: &Value) -> R<Alignment> {
     })
 }
 
-const BLOCK_KEYS: [&str; 9] = [
-    "borders",
-    "border-type",
-    "border-style",
-    "title",
-    "title-bottom",
-    "title-align",
-    "title-style",
-    "padding",
-    "style",
-];
+const BLOCK_KEYS: [&str; 9] = ["borders", "border-type", "border-style", "title", "title-bottom", "title-align", "title-style", "padding", "style"];
 
 const BORDER_TYPES: [(&str, BorderType); 12] = [
     ("plain", BorderType::Plain),
@@ -631,10 +468,7 @@ fn block(path: &str, v: &Value) -> R<Block<'static>> {
         return Ok(if *b { Block::bordered() } else { Block::new() });
     }
     let f = Fields::new(v, path, "a block", &BLOCK_KEYS)?;
-    let mut b = Block::new()
-        .style(style_of(&f, "style")?)
-        .border_style(style_of(&f, "border-style")?)
-        .title_style(style_of(&f, "title-style")?);
+    let mut b = Block::new().style(style_of(&f, "style")?).border_style(style_of(&f, "border-style")?).title_style(style_of(&f, "title-style")?);
     if let Some(bs) = f.get("borders") {
         b = b.borders(borders(&f.at("borders"), bs)?);
     }
@@ -676,12 +510,7 @@ fn borders(path: &str, v: &Value) -> R<Borders> {
         Value::Bool(false) => Ok(Borders::NONE),
         Value::Vec(_) | Value::List(_) => {
             let sides = read::seq(path, v)?;
-            sides
-                .iter()
-                .enumerate()
-                .try_fold(Borders::NONE, |acc, (i, s)| {
-                    Ok(acc | one(&format!("{path}[{i}]"), s)?)
-                })
+            sides.iter().enumerate().try_fold(Borders::NONE, |acc, (i, s)| Ok(acc | one(&format!("{path}[{i}]"), s)?))
         }
         _ => one(path, v),
     }
@@ -696,9 +525,7 @@ fn padding(path: &str, v: &Value) -> R<Padding> {
             match p.len() {
                 2 => Ok(Padding::symmetric(n(0)?, n(1)?)),
                 4 => Ok(Padding::new(n(0)?, n(1)?, n(2)?, n(3)?)),
-                _ => err(format!(
-                    "{path} must be a number, [horizontal vertical] or [left right top bottom]"
-                )),
+                _ => err(format!("{path} must be a number, [horizontal vertical] or [left right top bottom]")),
             }
         }
         _ => Ok(Padding::uniform(cells(path, v)?)),

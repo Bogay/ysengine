@@ -17,8 +17,8 @@
 use crate::game::Game;
 use crate::gpu;
 use crate::save::Saves;
-use anyhow::{Context, Result, bail};
-use serde_json::{Map, Value, json};
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Map, Value};
 use std::path::Path;
 
 #[derive(Clone, Debug, Default)]
@@ -35,14 +35,9 @@ pub const DEFAULT_TIMES: [f64; 8] = [0.0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0];
 
 /// Parse `WxH`.
 pub fn parse_cell(s: &str) -> Result<(u32, u32)> {
-    let (w, h) = s
-        .split_once(['x', 'X'])
-        .context("--cell needs WxH, such as 160x160")?;
+    let (w, h) = s.split_once(['x', 'X']).context("--cell needs WxH, such as 160x160")?;
     let (w, h): (u32, u32) = (w.trim().parse()?, h.trim().parse()?);
-    anyhow::ensure!(
-        (8..=2048).contains(&w) && (8..=2048).contains(&h),
-        "--cell: each side from 8 to 2048 pixels"
-    );
+    anyhow::ensure!((8..=2048).contains(&w) && (8..=2048).contains(&h), "--cell: each side from 8 to 2048 pixels");
     Ok((w, h))
 }
 
@@ -55,10 +50,7 @@ pub fn sheet(name: &str, counts: &[usize], o: &Opts, seed: u64) -> (Vec<Value>, 
     let (ox, oy) = o.origin.unwrap_or((w as f64 / 2.0, h as f64 / 2.0));
     let mut view = Vec::new();
     for (i, t) in times.iter().enumerate() {
-        let (x0, y0) = (
-            ((i as u32) % cols * w) as f64,
-            ((i as u32) / cols * h) as f64,
-        );
+        let (x0, y0) = (((i as u32) % cols * w) as f64, ((i as u32) / cols * h) as f64);
         let mut p = json!({"particles": name, "t": t, "seed": seed, "x": x0 + ox, "y": y0 + oy});
         if let Some(wth) = &o.with {
             p["with"] = Value::Object(wth.clone());
@@ -76,14 +68,7 @@ pub fn sheet(name: &str, counts: &[usize], o: &Opts, seed: u64) -> (Vec<Value>, 
     (view, (cols * w, rows * h))
 }
 
-pub fn run(
-    dir: &Path,
-    name: &str,
-    out: &Path,
-    o: &Opts,
-    seed: Option<u64>,
-    quality: Option<f64>,
-) -> Result<()> {
+pub fn run(dir: &Path, name: &str, out: &Path, o: &Opts, seed: Option<u64>, quality: Option<f64>) -> Result<()> {
     let game = Game::open(dir, 1, Saves::default())?;
     if let Some(e) = &game.error {
         bail!("{e}");
@@ -91,11 +76,7 @@ pub fn run(
     let mut lib = gay_particles::Library::new();
     lib.set(&game.particles);
     if !lib.has(name) {
-        bail!(
-            "no particle system {name:?} in {}/particles (it has {:?})",
-            dir.display(),
-            lib.names()
-        );
+        bail!("no particle system {name:?} in {}/particles (it has {:?})", dir.display(), lib.names());
     }
     let seed = seed.unwrap_or(1);
     // How many are alive in each cell, at full quality.
@@ -109,12 +90,7 @@ pub fn run(
     }
     let (view, _) = sheet(name, &counts, o, seed);
     let instance = gpu::instance();
-    let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(
-        &instance,
-        None,
-        None,
-        crate::packs::GameAssets::of(dir),
-    ))?;
+    let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, crate::packs::GameAssets::of(dir)))?;
     gpu.set_particles(&game.particles);
     gpu.vfx_quality = quality.unwrap_or(1.0);
     gpu.linear = game.config.linear;
@@ -123,13 +99,7 @@ pub fn run(
         std::fs::create_dir_all(d).with_context(|| format!("making {}", d.display()))?;
     }
     img.save(out)?;
-    println!(
-        "saved {} ({} ages of {name}, {}x{})",
-        out.display(),
-        counts.len(),
-        size.0,
-        size.1
-    );
+    println!("saved {} ({} ages of {name}, {}x{})", out.display(), counts.len(), size.0, size.1);
     Ok(())
 }
 
@@ -139,12 +109,7 @@ mod tests {
 
     #[test]
     fn a_sheet_has_a_cell_per_age() {
-        let o = Opts {
-            times: Some(vec![0.0, 0.5, 1.0, 2.0, 3.0]),
-            cell: Some((100, 80)),
-            cols: Some(2),
-            ..Default::default()
-        };
+        let o = Opts { times: Some(vec![0.0, 0.5, 1.0, 2.0, 3.0]), cell: Some((100, 80)), cols: Some(2), ..Default::default() };
         let (view, size) = sheet("fire", &[1, 2, 3, 4, 5], &o, 7);
         assert_eq!(view.len(), 5);
         assert_eq!(size, (200, 240));

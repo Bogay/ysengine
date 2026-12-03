@@ -4,8 +4,8 @@
 use rapier3d as rapier;
 
 mod dim {
-    use super::super::{Out, arr, num};
     use super::rapier::prelude::*;
+    use super::super::{arr, num, Out};
     use serde_json::{Map, Value};
 
     pub const DIM: u8 = 3;
@@ -13,11 +13,7 @@ mod dim {
     /// `[x y z]`
     pub fn vec(v: &Value) -> Option<Vector> {
         let a = arr(v)?;
-        Some(Vector::new(
-            num(a.first()?)?,
-            num(a.get(1)?)?,
-            num(a.get(2)?)?,
-        ))
+        Some(Vector::new(num(a.first()?)?, num(a.get(1)?)?, num(a.get(2)?)?))
     }
 
     pub fn default_up() -> Vector {
@@ -33,11 +29,7 @@ mod dim {
         let a = arr(v)?;
         let f: Option<Vec<f32>> = a.iter().map(num).collect();
         match f?.as_slice() {
-            [x, y, z] => Some(
-                Rotation::from_rotation_y(*y)
-                    * Rotation::from_rotation_x(*x)
-                    * Rotation::from_rotation_z(*z),
-            ),
+            [x, y, z] => Some(Rotation::from_rotation_y(*y) * Rotation::from_rotation_x(*x) * Rotation::from_rotation_z(*z)),
             [x, y, z, w] => Some(Rotation::from_xyzw(*x, *y, *z, *w).normalize()),
             _ => None,
         }
@@ -54,9 +46,7 @@ mod dim {
         let q = rb.rotation();
         let v = rb.linvel();
         let s = rb.angvel();
-        o.nums(&[
-            t.x, t.y, t.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, s.x, s.y, s.z,
-        ]);
+        o.nums(&[t.x, t.y, t.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, s.x, s.y, s.z]);
     }
 
     pub fn write_vec(o: &mut Out, v: Vector) {
@@ -65,9 +55,7 @@ mod dim {
 
     fn points(v: Option<&Value>) -> Result<Vec<Vector>, String> {
         let a = v.and_then(arr).ok_or("needs points: [[x y z] ...]")?;
-        a.iter()
-            .map(|p| vec(p).ok_or_else(|| format!("bad point {p}")))
-            .collect()
+        a.iter().map(|p| vec(p).ok_or_else(|| format!("bad point {p}"))).collect()
     }
 
     /// A collision shape. Sizes are full widths, not half extents.
@@ -75,22 +63,13 @@ mod dim {
         let n = |k: &str| m.get(k).and_then(num);
         let kind = m.get("shape").and_then(Value::as_str).unwrap_or("box");
         let radius = |what: &str| n("radius").ok_or(format!("a {what} needs radius"));
-        let half = |what: &str| {
-            n("height")
-                .map(|h| h / 2.0)
-                .ok_or(format!("a {what} needs height"))
-        };
+        let half = |what: &str| n("height").map(|h| h / 2.0).ok_or(format!("a {what} needs height"));
         Ok(match kind {
             "ball" | "sphere" => SharedShape::ball(radius("ball")?),
             "box" | "cube" => {
-                let s = m
-                    .get("size")
-                    .and_then(vec)
-                    .ok_or("a box needs size: [w h d]")?;
+                let s = m.get("size").and_then(vec).ok_or("a box needs size: [w h d]")?;
                 match n("round") {
-                    Some(r) if r > 0.0 => {
-                        SharedShape::round_cuboid(s.x / 2.0 - r, s.y / 2.0 - r, s.z / 2.0 - r, r)
-                    }
+                    Some(r) if r > 0.0 => SharedShape::round_cuboid(s.x / 2.0 - r, s.y / 2.0 - r, s.z / 2.0 - r, r),
                     _ => SharedShape::cuboid(s.x / 2.0, s.y / 2.0, s.z / 2.0),
                 }
             }
@@ -100,22 +79,14 @@ mod dim {
             }
             "cylinder" => SharedShape::cylinder(half("cylinder")?, radius("cylinder")?),
             "cone" => SharedShape::cone(half("cone")?, radius("cone")?),
-            "hull" | "poly" => SharedShape::convex_hull(&points(m.get("points"))?)
-                .ok_or("hull: the points have no volume")?,
+            "hull" | "poly" => SharedShape::convex_hull(&points(m.get("points"))?).ok_or("hull: the points have no volume")?,
             "mesh" => {
-                let faces = m
-                    .get("faces")
-                    .and_then(arr)
-                    .ok_or("a mesh needs faces: [[i j k] ...]")?;
+                let faces = m.get("faces").and_then(arr).ok_or("a mesh needs faces: [[i j k] ...]")?;
                 let idx: Option<Vec<[u32; 3]>> = faces
                     .iter()
                     .map(|f| {
                         let a = arr(f)?;
-                        Some([
-                            a.first()?.as_u64()? as u32,
-                            a.get(1)?.as_u64()? as u32,
-                            a.get(2)?.as_u64()? as u32,
-                        ])
+                        Some([a.first()?.as_u64()? as u32, a.get(1)?.as_u64()? as u32, a.get(2)?.as_u64()? as u32])
                     })
                     .collect();
                 let p = points(m.get("points"))?;
@@ -125,21 +96,13 @@ mod dim {
                 }
                 SharedShape::trimesh(p, idx).map_err(|e| format!("mesh: {e}"))?
             }
-            other => {
-                return Err(format!(
-                    "unknown 3D shape {other:?} (ball, box, capsule, cylinder, cone, hull, mesh)"
-                ));
-            }
+            other => return Err(format!("unknown 3D shape {other:?} (ball, box, capsule, cylinder, cone, hull, mesh)")),
         })
     }
 
     /// A hinge turns around `axis` (default `[0 1 0]`) through the anchor.
     pub fn hinge(m: &Map<String, Value>) -> GenericJoint {
-        let axis = m
-            .get("axis")
-            .and_then(vec)
-            .and_then(|a| a.try_normalize())
-            .unwrap_or(Vector::Y);
+        let axis = m.get("axis").and_then(vec).and_then(|a| a.try_normalize()).unwrap_or(Vector::Y);
         RevoluteJointBuilder::new(axis).build().into()
     }
 

@@ -6,7 +6,7 @@
 use crate::node::Node;
 use serde_json::Value;
 use std::borrow::Cow;
-use ysc_host::ysc::value::{Value as YscValue, print, to_json as ysc_to_json};
+use ysc_host::ysc::value::{print, to_json as ysc_to_json, Value as YscValue};
 
 /// The commands of a view.
 #[derive(Clone, Debug)]
@@ -106,10 +106,8 @@ impl<T, A: Iterator<Item = T>, B: Iterator<Item = T>> Iterator for Either<A, B> 
 
 type JsonItems<'a> = std::iter::Map<std::slice::Iter<'a, Value>, fn(&'a Value) -> ViewNode<'a>>;
 type YscViewItems<'a> = std::iter::Map<YscItems<'a>, fn(YscNode<'a>) -> ViewNode<'a>>;
-type JsonEntries<'a> = std::iter::Map<
-    <&'a Value as Node<'a>>::Entries,
-    fn((Cow<'a, str>, &'a Value)) -> (Cow<'a, str>, ViewNode<'a>),
->;
+type JsonEntries<'a> =
+    std::iter::Map<<&'a Value as Node<'a>>::Entries, fn((Cow<'a, str>, &'a Value)) -> (Cow<'a, str>, ViewNode<'a>)>;
 type YscViewEntries<'a> =
     std::iter::Map<YscEntries<'a>, fn((Cow<'a, str>, YscNode<'a>)) -> (Cow<'a, str>, ViewNode<'a>)>;
 
@@ -155,12 +153,8 @@ impl<'a> Node<'a> for ViewNode<'a> {
     }
     fn items(self) -> Option<Self::Items> {
         match self {
-            ViewNode::Json(v) => {
-                Node::items(v).map(|it| Either::A(it.map(ViewNode::Json as fn(_) -> _)))
-            }
-            ViewNode::Ysc(v) => v
-                .items()
-                .map(|it| Either::B(it.map(ViewNode::Ysc as fn(_) -> _))),
+            ViewNode::Json(v) => Node::items(v).map(|it| Either::A(it.map(ViewNode::Json as fn(_) -> _))),
+            ViewNode::Ysc(v) => v.items().map(|it| Either::B(it.map(ViewNode::Ysc as fn(_) -> _))),
         }
     }
     fn len(self) -> Option<usize> {
@@ -171,11 +165,10 @@ impl<'a> Node<'a> for ViewNode<'a> {
     }
     fn entries(self) -> Option<Self::Entries> {
         match self {
-            ViewNode::Json(v) => Node::entries(v)
-                .map(|it| Either::A(it.map((|(k, v)| (k, ViewNode::Json(v))) as fn(_) -> _))),
-            ViewNode::Ysc(v) => v
-                .entries()
-                .map(|it| Either::B(it.map((|(k, v)| (k, ViewNode::Ysc(v))) as fn(_) -> _))),
+            ViewNode::Json(v) => {
+                Node::entries(v).map(|it| Either::A(it.map((|(k, v)| (k, ViewNode::Json(v))) as fn(_) -> _)))
+            }
+            ViewNode::Ysc(v) => v.entries().map(|it| Either::B(it.map((|(k, v)| (k, ViewNode::Ysc(v))) as fn(_) -> _))),
         }
     }
     fn to_json(self) -> Value {
@@ -243,19 +236,15 @@ impl<'a> Node<'a> for YscNode<'a> {
     type Entries = YscEntries<'a>;
 
     fn get(self, k: &str) -> Option<Self> {
-        let YscValue::Map(m) = self.0 else {
-            return None;
-        };
+        let YscValue::Map(m) = self.0 else { return None };
         // Commands are small maps: a scan by name beats building a key.
         let hit = m
             .iter()
             .find(|(key, _)| matches!(key, YscValue::Str(s) | YscValue::Kw(s) | YscValue::Sym(s) if &**s == k));
         // Other keys (numbers, say) are printed as JSON keys.
         hit.or_else(|| {
-            m.iter().find(|(key, _)| {
-                !matches!(key, YscValue::Str(_) | YscValue::Kw(_) | YscValue::Sym(_))
-                    && key_str(key) == k
-            })
+            m.iter()
+                .find(|(key, _)| !matches!(key, YscValue::Str(_) | YscValue::Kw(_) | YscValue::Sym(_)) && key_str(key) == k)
         })
         .map(|(_, v)| YscNode(v))
     }
@@ -318,10 +307,7 @@ impl<'a> Node<'a> for YscNode<'a> {
     }
     fn entries(self) -> Option<YscEntries<'a>> {
         match self.0 {
-            YscValue::Map(m) => Some(
-                m.iter()
-                    .map((|(k, v)| (key_str(k), YscNode(v))) as fn(_) -> _),
-            ),
+            YscValue::Map(m) => Some(m.iter().map((|(k, v)| (key_str(k), YscNode(v))) as fn(_) -> _)),
             _ => None,
         }
     }
@@ -392,13 +378,7 @@ mod tests {
         let view = View::Ysc(v.clone());
         assert_eq!(view.to_json(), j.as_array().unwrap().clone());
         assert_eq!(view.len(), 10);
-        for v in [
-            YscValue::Float(f64::NAN),
-            YscValue::Float(f64::INFINITY),
-            YscValue::Float(1.5),
-            YscValue::Nil,
-            YscValue::str("x"),
-        ] {
+        for v in [YscValue::Float(f64::NAN), YscValue::Float(f64::INFINITY), YscValue::Float(1.5), YscValue::Nil, YscValue::str("x")] {
             same(YscNode(&v), &ysc_to_json(&v));
             let mut bytes = Vec::new();
             ysc_host::pack::pack(&v, &mut bytes);
@@ -412,15 +392,10 @@ mod tests {
         if std::env::var_os("GAY_ENGINE_WRITE_TESTDATA").is_some() {
             std::fs::create_dir_all(dir).unwrap();
             std::fs::write(dir.join("view.bin"), &bytes).unwrap();
-            std::fs::write(
-                dir.join("view.json"),
-                serde_json::to_string_pretty(&j).unwrap() + "\n",
-            )
-            .unwrap();
+            std::fs::write(dir.join("view.json"), serde_json::to_string_pretty(&j).unwrap() + "\n").unwrap();
         }
         assert_eq!(std::fs::read(dir.join("view.bin")).unwrap(), bytes);
-        let want: Value =
-            serde_json::from_slice(&std::fs::read(dir.join("view.json")).unwrap()).unwrap();
+        let want: Value = serde_json::from_slice(&std::fs::read(dir.join("view.json")).unwrap()).unwrap();
         assert_eq!(want, j);
         // Cut short, it reads as null rather than panicking.
         let mut bytes = Vec::new();

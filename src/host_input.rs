@@ -26,10 +26,7 @@ pub fn gather(old: Value, new: Value) -> Value {
             out[k] = json!(format!("{a}{b}"));
         }
     }
-    if let (Some(om), Some(m)) = (
-        old.get("mouse").and_then(Value::as_object),
-        out.get_mut("mouse").and_then(Value::as_object_mut),
-    ) {
+    if let (Some(om), Some(m)) = (old.get("mouse").and_then(Value::as_object), out.get_mut("mouse").and_then(Value::as_object_mut)) {
         for k in ["pressed", "released"] {
             if om.get(k) == Some(&Value::Bool(true)) {
                 m.insert(k.into(), json!(true));
@@ -50,11 +47,7 @@ pub fn gather(old: Value, new: Value) -> Value {
     // Touches keep their presses and releases; one that ended in between
     // shows once, released.
     if let Some(Value::Array(was)) = old.get("touches") {
-        let mut now = out
-            .get("touches")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let mut now = out.get("touches").and_then(Value::as_array).cloned().unwrap_or_default();
         for t in was {
             let id = t.get("id");
             match now.iter_mut().find(|n| n.get("id") == id) {
@@ -84,9 +77,7 @@ pub fn gather(old: Value, new: Value) -> Value {
 pub fn routed(input: &Value, place: Option<&Placement>) -> Value {
     let Some(p) = place else { return json!({}) };
     let mut out = Map::new();
-    for k in [
-        "keys", "pressed", "released", "repeated", "text", "paste", "pads",
-    ] {
+    for k in ["keys", "pressed", "released", "repeated", "text", "paste", "pads"] {
         if let Some(v) = input.get(k) {
             out.insert(k.into(), v.clone());
         }
@@ -176,27 +167,17 @@ pub fn without_edges(input: &Value) -> Value {
 
 /// Something a turn-based game updates on.
 pub fn has_edge(input: &Value) -> bool {
-    let nonempty = |k: &str| {
-        input
-            .get(k)
-            .and_then(Value::as_object)
-            .is_some_and(|m| !m.is_empty())
-    };
+    let nonempty = |k: &str| input.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
     nonempty("pressed")
         || nonempty("repeated")
-        || input
-            .get("text")
-            .and_then(Value::as_str)
-            .is_some_and(|t| !t.is_empty())
+        || input.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
         || touch_edge(input)
 }
 
 /// A touch went down or came up, in an input map's `touches`.
 pub fn touch_edge(p: &Value) -> bool {
     let on = |t: &Value, k: &str| t.get(k) == Some(&Value::Bool(true));
-    p.get("touches")
-        .and_then(Value::as_array)
-        .is_some_and(|ts| ts.iter().any(|t| on(t, "pressed") || on(t, "released")))
+    p.get("touches").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(|t| on(t, "pressed") || on(t, "released")))
 }
 
 /// Fill in what a recorded or hand-written input leaves out (`dt`, the key
@@ -213,19 +194,10 @@ pub fn fill_input(input: &mut Value, dt: f64, tick: u64) {
         // files have the same shape as a live run.
         let mouse = m.entry("mouse").or_insert(json!({}));
         if let Value::Object(mm) = mouse {
-            for (k, v) in [
-                ("x", json!(0)),
-                ("y", json!(0)),
-                ("down", json!(false)),
-                ("pressed", json!(false)),
-                ("released", json!(false)),
-                ("wheel", json!(0)),
-                ("wheel-x", json!(0)),
-                ("clicks", json!(0)),
-                ("dx", json!(0)),
-                ("dy", json!(0)),
-                ("locked", json!(false)),
-            ] {
+            for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
+                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0)), ("clicks", json!(0)),
+                ("dx", json!(0)), ("dy", json!(0)), ("locked", json!(false))]
+            {
                 mm.entry(k).or_insert(v);
             }
         }
@@ -241,20 +213,8 @@ mod tests {
     use crate::draw;
 
     fn place() -> Placement {
-        let m = draw::viewport_transform::<&Value>(
-            [100.0, 50.0, 200.0, 100.0],
-            (400, 200),
-            "fit",
-            None,
-        );
-        Placement {
-            id: "g".into(),
-            rect: [100.0, 50.0, 200.0, 100.0],
-            outer: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
-            game: m,
-            input: true,
-            camera3d: None,
-        }
+        let m = draw::viewport_transform::<&Value>([100.0, 50.0, 200.0, 100.0], (400, 200), "fit", None);
+        Placement { id: "g".into(), rect: [100.0, 50.0, 200.0, 100.0], outer: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], game: m, input: true, camera3d: None }
     }
 
     #[test]
@@ -292,27 +252,14 @@ mod tests {
         // 200x100 shows the 400x200 canvas at half size, so motion doubles.
         let input = json!({"mouse": {"x": 150, "y": 75, "dx": 20, "dy": -5}});
         let r = routed(&input, Some(&place()));
-        assert_eq!(
-            (r["mouse"]["dx"].as_f64(), r["mouse"]["dy"].as_f64()),
-            (Some(40.0), Some(-10.0))
-        );
+        assert_eq!((r["mouse"]["dx"].as_f64(), r["mouse"]["dy"].as_f64()), (Some(40.0), Some(-10.0)));
         // Only once per step, and summed while the hosted game was busy.
         assert_eq!(without_edges(&r)["mouse"]["dx"], 0);
-        let g = gather(
-            json!({"mouse": {"dx": 3, "dy": 1}}),
-            json!({"mouse": {"dx": 4}}),
-        );
-        assert_eq!(
-            (g["mouse"]["dx"].as_f64(), g["mouse"]["dy"].as_f64()),
-            (Some(7.0), Some(1.0))
-        );
+        let g = gather(json!({"mouse": {"dx": 3, "dy": 1}}), json!({"mouse": {"dx": 4}}));
+        assert_eq!((g["mouse"]["dx"].as_f64(), g["mouse"]["dy"].as_f64()), (Some(7.0), Some(1.0)));
         // Outside its canvas it sees no motion.
         let outside = json!({"mouse": {"x": 20, "y": 75, "dx": 20, "dy": -5}});
-        assert!(
-            routed(&outside, Some(&place()))["mouse"]
-                .get("dx")
-                .is_none()
-        );
+        assert!(routed(&outside, Some(&place()))["mouse"].get("dx").is_none());
     }
 
     #[test]
@@ -321,28 +268,16 @@ mod tests {
         let input = json!({"touches": [t(0, 150.0, true, false), t(1, 20.0, true, false)]});
         let r = routed(&input, Some(&place()));
         // Only the finger on the hosted canvas, in its coordinates.
-        assert_eq!(
-            r["touches"],
-            json!([{"id": 0, "x": 100.0, "y": 50.0, "pressed": true, "released": false}])
-        );
+        assert_eq!(r["touches"], json!([{"id": 0, "x": 100.0, "y": 50.0, "pressed": true, "released": false}]));
         assert!(has_edge(&r));
         let later = without_edges(&r);
         assert_eq!(later["touches"][0]["pressed"], false);
         assert!(!has_edge(&later));
         // Gathered while busy: the press is kept, and a finger that went
         // away in between shows released.
-        let g = gather(
-            json!({"touches": [t(0, 1.0, true, false), t(2, 3.0, false, false)]}),
-            json!({"touches": [t(0, 2.0, false, false)]}),
-        );
-        assert_eq!(
-            g["touches"],
-            json!([t(0, 2.0, true, false), t(2, 3.0, false, true)])
-        );
-        assert_eq!(
-            without_edges(&g)["touches"],
-            json!([t(0, 2.0, false, false)])
-        );
+        let g = gather(json!({"touches": [t(0, 1.0, true, false), t(2, 3.0, false, false)]}), json!({"touches": [t(0, 2.0, false, false)]}));
+        assert_eq!(g["touches"], json!([t(0, 2.0, true, false), t(2, 3.0, false, true)]));
+        assert_eq!(without_edges(&g)["touches"], json!([t(0, 2.0, false, false)]));
     }
 
     #[test]
@@ -355,9 +290,6 @@ mod tests {
         assert_eq!(g["keys"], json!({"b": true}));
         assert_eq!(g["pressed"], json!({"a": true, "b": true}));
         assert_eq!(g["text"], "ab");
-        assert_eq!(
-            g["mouse"],
-            json!({"x": 5, "y": 6, "pressed": true, "wheel": 2.0, "clicks": 2})
-        );
+        assert_eq!(g["mouse"], json!({"x": 5, "y": 6, "pressed": true, "wheel": 2.0, "clicks": 2}));
     }
 }

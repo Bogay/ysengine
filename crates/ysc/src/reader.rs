@@ -157,9 +157,7 @@ impl<'a> Reader<'a> {
                     _ => 2,
                 };
                 let end = (start + width).min(self.s.len());
-                let Some(first) = std::str::from_utf8(&self.s[start..end])
-                    .ok()
-                    .and_then(|t| t.chars().next())
+                let Some(first) = std::str::from_utf8(&self.s[start..end]).ok().and_then(|t| t.chars().next())
                 else {
                     return self.fail("EOF while reading a character".to_string());
                 };

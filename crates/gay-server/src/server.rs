@@ -15,22 +15,22 @@
 //! workers (a *generation*); new requests go to it, and the old workers
 //! stop once their requests are done.
 
-use crate::asks::{Ctx, perform, perform_all};
-use crate::config::AppConfig;
-use crate::isolate::{App, Isolate, Reply, Step, scheduled_event};
+use crate::asks::{perform, perform_all, Ctx};
 use crate::metrics::Metrics;
-use crate::request::{Incoming, build};
 use crate::storage::Slot;
+use crate::config::AppConfig;
+use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
+use crate::request::{build, Incoming};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming as Incoming_;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use serde_json::{Map, Value as Json, json};
+use serde_json::{json, Map, Value as Json};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -64,33 +64,16 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Reply headers hyper sets from the body itself: an app that set them
 /// could send a length the body doesn't have and break the connection.
-const FRAMING: &[&str] = &[
-    "content-length",
-    "transfer-encoding",
-    "connection",
-    "keep-alive",
-    "upgrade",
-    "te",
-    "trailer",
-];
+const FRAMING: &[&str] = &["content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer"];
 
 /// A worker thread's stack: ysc recurses deeply (the engine gives it 32 MB).
 const STACK: usize = 64 << 20;
 
 enum Job {
-    Request {
-        req: Map<String, Json>,
-        reply: oneshot::Sender<Answer>,
-    },
+    Request { req: Map<String, Json>, reply: oneshot::Sender<Answer> },
     /// A scheduled run (app.yaml cron): main.ys's `scheduled(event)`.
-    Scheduled {
-        event: Map<String, Json>,
-        reply: oneshot::Sender<Answer>,
-    },
-    Answer {
-        id: u64,
-        answer: Json,
-    },
+    Scheduled { event: Map<String, Json>, reply: oneshot::Sender<Answer> },
+    Answer { id: u64, answer: Json },
     Stop,
 }
 
@@ -168,33 +151,15 @@ impl Drop for Pool {
 
 impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
-    pub fn start(
-        app: App,
-        n: usize,
-        rt: tokio::runtime::Handle,
-        dev: bool,
-        db: Option<&Path>,
-        metrics: Arc<Metrics>,
-    ) -> Result<Pool, String> {
-        let ctx = Arc::new(Ctx {
-            db: Slot::for_app(&app.dir, &app.config.db, db)?,
-            config: app.config.clone(),
-            metrics,
-        });
+    pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, metrics: Arc<Metrics>) -> Result<Pool, String> {
+        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics });
         let app = Arc::new(app);
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut workers = Vec::new();
         for i in 0..n.max(1) {
             let (tx, rx) = mpsc::channel();
             let load = Arc::new(AtomicUsize::new(0));
-            let (app2, tx2, load2, rt2, ready, ctx2) = (
-                app.clone(),
-                tx.clone(),
-                load.clone(),
-                rt.clone(),
-                ready_tx.clone(),
-                ctx.clone(),
-            );
+            let (app2, tx2, load2, rt2, ready, ctx2) = (app.clone(), tx.clone(), load.clone(), rt.clone(), ready_tx.clone(), ctx.clone());
             std::thread::Builder::new()
                 .name(format!("isolate-{i}"))
                 .stack_size(STACK)
@@ -226,18 +191,11 @@ impl Pool {
 
     fn send(&self, job: impl FnOnce(oneshot::Sender<Answer>) -> Job) -> oneshot::Receiver<Answer> {
         let (tx, rx) = oneshot::channel();
-        let w = self
-            .workers
-            .iter()
-            .min_by_key(|w| w.load.load(Ordering::Relaxed))
-            .expect("a pool has workers");
+        let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
         w.load.fetch_add(1, Ordering::Relaxed);
-        if let Err(mpsc::SendError(Job::Request { reply, .. } | Job::Scheduled { reply, .. })) =
-            w.tx.send(job(tx))
-        {
+        if let Err(mpsc::SendError(Job::Request { reply, .. } | Job::Scheduled { reply, .. })) = w.tx.send(job(tx)) {
             w.load.fetch_sub(1, Ordering::Relaxed);
-            let _ =
-                reply.send(Reply::error(503, json!({"error": "the server is restarting"})).into());
+            let _ = reply.send(Reply::error(503, json!({"error": "the server is restarting"})).into());
         }
         rx
     }
@@ -264,9 +222,7 @@ fn worker(
     ready: mpsc::Sender<Result<(), String>>,
     dev: bool,
 ) {
-    let mut iso = match catch_unwind(|| Isolate::load(&app))
-        .unwrap_or_else(|_| Err("loading the app panicked".into()))
-    {
+    let mut iso = match catch_unwind(|| Isolate::load(&app)).unwrap_or_else(|_| Err("loading the app panicked".into())) {
         Ok(i) => i,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -293,39 +249,17 @@ fn worker(
                 continue;
             }
             Job::Request { req, reply } => {
-                let id = req
-                    .get("id")
-                    .and_then(Json::as_str)
-                    .unwrap_or("")
-                    .to_string();
+                let id = req.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (
-                    catch_unwind(AssertUnwindSafe(|| iso.begin(req))),
-                    Out::Reply(reply),
-                    0,
-                    deadline,
-                    id,
-                )
+                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id)
             }
             Job::Scheduled { event, reply } => {
-                let id = event
-                    .get("id")
-                    .and_then(Json::as_str)
-                    .unwrap_or("")
-                    .to_string();
+                let id = event.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (
-                    catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))),
-                    Out::Reply(reply),
-                    0,
-                    deadline,
-                    id,
-                )
+                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id)
             }
             Job::Answer { id, answer } => {
-                let Some(p) = pending.remove(&id) else {
-                    continue;
-                };
+                let Some(p) = pending.remove(&id) else { continue };
                 if p.out.closed() {
                     done(&load);
                     continue;
@@ -344,16 +278,7 @@ fn worker(
         let mut wait = |k, out, asks, deadline, id| {
             let n = next;
             next += 1;
-            pending.insert(
-                n,
-                Pending {
-                    k,
-                    out,
-                    asks,
-                    deadline,
-                    id,
-                },
-            );
+            pending.insert(n, Pending { k, out, asks, deadline, id });
             n
         };
         match step {
@@ -362,34 +287,21 @@ fn worker(
                     Out::Reply(tx) => {
                         let _ = tx.send(r.into());
                     }
-                    out @ Out::Stream(_) => {
-                        out.fail(dev, &id, "a reply in the middle of a streamed one", &rt)
-                    }
+                    out @ Out::Stream(_) => out.fail(dev, &id, "a reply in the middle of a streamed one", &rt),
                 }
                 done(&load);
             }
             Ok(Ok(Step::Stream { reply, k })) => {
                 let Out::Reply(tx) = out else {
-                    out.fail(
-                        dev,
-                        &id,
-                        "a streamed reply in the middle of a streamed one",
-                        &rt,
-                    );
+                    out.fail(dev, &id, "a streamed reply in the middle of a streamed one", &rt);
                     done(&load);
                     continue;
                 };
                 let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
-                let _ = tx.send(Answer {
-                    reply,
-                    parts: Some(prx),
-                });
+                let _ = tx.send(Answer { reply, parts: Some(prx) });
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
                 let n = wait(k, Out::Stream(ptx), 0, deadline, id);
-                let _ = self_tx.send(Job::Answer {
-                    id: n,
-                    answer: Json::Null,
-                });
+                let _ = self_tx.send(Job::Answer { id: n, answer: Json::Null });
             }
             Ok(Ok(Step::Chunk { text, k })) => {
                 let Out::Stream(ptx) = out else {
@@ -400,13 +312,7 @@ fn worker(
                 // The next part is pulled once this one is on its way, so a
                 // slow client holds the stream back, not the isolate.
                 let n = match k {
-                    Some(k) => Some(wait(
-                        k,
-                        Out::Stream(ptx.clone()),
-                        0,
-                        Instant::now() + Duration::from_millis(config.deadline_ms),
-                        id,
-                    )),
+                    Some(k) => Some(wait(k, Out::Stream(ptx.clone()), 0, Instant::now() + Duration::from_millis(config.deadline_ms), id)),
                     None => {
                         done(&load);
                         None
@@ -416,10 +322,7 @@ fn worker(
                 rt.spawn(async move {
                     let _ = ptx.send(Ok(Bytes::from(text))).await;
                     if let Some(n) = n {
-                        let _ = me.send(Job::Answer {
-                            id: n,
-                            answer: Json::Null,
-                        });
+                        let _ = me.send(Job::Answer { id: n, answer: Json::Null });
                     }
                 });
             }
@@ -431,26 +334,14 @@ fn worker(
             Ok(Ok(Step::Ask { effect, all, k })) => {
                 ctx.metrics.asked(&effect, all);
                 if asks >= config.asks {
-                    out.fail(
-                        dev,
-                        &id,
-                        &format!(
-                            "more than {} asks in one request (app.yaml limits.asks)",
-                            config.asks
-                        ),
-                        &rt,
-                    );
+                    out.fail(dev, &id, &format!("more than {} asks in one request (app.yaml limits.asks)", config.asks), &rt);
                     done(&load);
                     continue;
                 }
                 let n = wait(k, out, asks + 1, deadline, id);
                 let (me, ctx) = (self_tx.clone(), ctx.clone());
                 rt.spawn(async move {
-                    let answer = if all {
-                        perform_all(effect, ctx, deadline).await
-                    } else {
-                        perform(effect, ctx, deadline).await
-                    };
+                    let answer = if all { perform_all(effect, ctx, deadline).await } else { perform(effect, ctx, deadline).await };
                     let _ = me.send(Job::Answer { id: n, answer });
                 });
             }
@@ -462,10 +353,7 @@ fn worker(
             Err(_) => {
                 // A panic inside ysc: its runtime may be in any state, so
                 // the requests waiting on it fail and a fresh one loads.
-                eprintln!(
-                    "[{}] request {id}: the runtime panicked; reloading this isolate",
-                    app.main_name
-                );
+                eprintln!("[{}] request {id}: the runtime panicked; reloading this isolate", app.main_name);
                 ctx.metrics.isolate_restarted();
                 out.fail(dev, &id, "the runtime panicked", &rt);
                 done(&load);
@@ -476,10 +364,7 @@ fn worker(
                 match catch_unwind(|| Isolate::load(&app)) {
                     Ok(Ok(i)) => iso = i,
                     _ => {
-                        eprintln!(
-                            "[{}] reloading the isolate failed; this worker stops",
-                            app.main_name
-                        );
+                        eprintln!("[{}] reloading the isolate failed; this worker stops", app.main_name);
                         return;
                     }
                 }
@@ -530,7 +415,7 @@ impl Running {
         rt.block_on(async {
             #[cfg(unix)]
             {
-                use tokio::signal::unix::{SignalKind, signal};
+                use tokio::signal::unix::{signal, SignalKind};
                 let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
                 tokio::select! {
                     _ = tokio::signal::ctrl_c() => {}
@@ -567,47 +452,23 @@ impl Drop for Running {
 }
 
 fn env_of(names: &[String]) -> Map<String, Json> {
-    names
-        .iter()
-        .map(|n| {
-            (
-                n.clone(),
-                std::env::var(n).map(Json::String).unwrap_or(Json::Null),
-            )
-        })
-        .collect()
+    names.iter().map(|n| (n.clone(), std::env::var(n).map(Json::String).unwrap_or(Json::Null))).collect()
 }
 
 fn isolates(config: &AppConfig, opts: &Options) -> usize {
     let n = opts.isolates.unwrap_or(config.isolates);
-    if n > 0 {
-        n
-    } else {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-    }
+    if n > 0 { n } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) }
 }
 
 /// Load the app in `dir` and serve it.
 pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
     let metrics = Arc::new(Metrics::default());
     let (pool, broken, config) = match App::read(dir) {
         Ok(app) => {
             let config = app.config.clone();
             let n = isolates(&config, &opts);
-            match Pool::start(
-                app,
-                n,
-                rt.handle().clone(),
-                opts.dev,
-                opts.db.as_deref(),
-                metrics.clone(),
-            ) {
+            match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref(), metrics.clone()) {
                 Ok(p) => (Some(Arc::new(p)), None, config),
                 Err(e) if opts.dev => (None, Some(e), config),
                 Err(e) => return Err(e),
@@ -621,10 +482,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     }
     let host = opts.host.clone().unwrap_or(config.host.clone());
     let port = opts.port.unwrap_or(config.port);
-    let tls_files = opts
-        .tls
-        .clone()
-        .or_else(|| config.tls.as_ref().map(|(c, k)| (dir.join(c), dir.join(k))));
+    let tls_files = opts.tls.clone().or_else(|| config.tls.as_ref().map(|(c, k)| (dir.join(c), dir.join(k))));
     let tls = match &tls_files {
         Some((cert, key)) => Some(crate::tls::acceptor(cert, key)?),
         None => None,
@@ -644,10 +502,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         config: RwLock::new(config),
         opts: opts.clone(),
         next_id: AtomicU64::new(0),
-        started: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
+        started: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         metrics,
     });
     let (stop, mut stopping) = watch::channel(false);
@@ -672,36 +527,22 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
             tokio::spawn(async move {
                 let svc = service_fn(move |req| handle(req, st.clone(), peer));
                 let mut b = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
-                b.http1()
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(HEADER_TIMEOUT);
-                b.http2()
-                    .timer(TokioTimer::new())
-                    .keep_alive_interval(Duration::from_secs(30));
+                b.http1().timer(TokioTimer::new()).header_read_timeout(HEADER_TIMEOUT);
+                b.http2().timer(TokioTimer::new()).keep_alive_interval(Duration::from_secs(30));
                 match tls {
                     None => {
-                        let _ = watcher
-                            .watch(b.serve_connection(TokioIo::new(stream), svc).into_owned())
-                            .await;
+                        let _ = watcher.watch(b.serve_connection(TokioIo::new(stream), svc).into_owned()).await;
                     }
                     Some(acceptor) => {
-                        let Ok(Ok(stream)) =
-                            tokio::time::timeout(HEADER_TIMEOUT, acceptor.accept(stream)).await
-                        else {
-                            return;
-                        };
-                        let _ = watcher
-                            .watch(b.serve_connection(TokioIo::new(stream), svc).into_owned())
-                            .await;
+                        let Ok(Ok(stream)) = tokio::time::timeout(HEADER_TIMEOUT, acceptor.accept(stream)).await else { return };
+                        let _ = watcher.watch(b.serve_connection(TokioIo::new(stream), svc).into_owned()).await;
                     }
                 }
             });
         }
         drop(listener);
         let drain = Duration::from_millis(st.config.read().unwrap().drain_ms);
-        let all = tokio::time::timeout(drain, graceful.shutdown())
-            .await
-            .is_ok();
+        let all = tokio::time::timeout(drain, graceful.shutdown()).await.is_ok();
         let _ = drained_tx.send(all);
     });
     {
@@ -717,10 +558,8 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         {
             let (st, dir) = (state.clone(), dir.to_path_buf());
             rt.spawn(async move {
-                use tokio::signal::unix::{SignalKind, signal};
-                let Ok(mut hup) = signal(SignalKind::hangup()) else {
-                    return;
-                };
+                use tokio::signal::unix::{signal, SignalKind};
+                let Ok(mut hup) = signal(SignalKind::hangup()) else { return };
                 while hup.recv().await.is_some() {
                     eprintln!("[gay-server] SIGHUP: reloading");
                     reload(&st, &dir, handle.clone()).await;
@@ -732,14 +571,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         eprintln!("[gay-server] metrics on http://{m}/metrics");
     }
     let https = tls_files.is_some();
-    Ok(Running {
-        addr,
-        metrics_addr,
-        https,
-        rt: Some(rt),
-        stop,
-        drained: Some(drained),
-    })
+    Ok(Running { addr, metrics_addr, https, rt: Some(rt), stop, drained: Some(drained) })
 }
 
 /// Run app.yaml's cron schedules: wake at each minute, and start a
@@ -751,9 +583,7 @@ async fn cron(st: Arc<State>, mut stopping: watch::Receiver<bool>) {
     // and pick it again.
     let mut last = 0;
     loop {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let minute = (now.as_secs() / 60 * 60 + 60).max(last + 60);
         last = minute;
         let wait = Duration::from_secs(minute).saturating_sub(now);
@@ -761,15 +591,7 @@ async fn cron(st: Arc<State>, mut stopping: watch::Receiver<bool>) {
             _ = tokio::time::sleep(wait) => {}
             _ = stopping.changed() => return,
         }
-        let due: Vec<String> = st
-            .config
-            .read()
-            .unwrap()
-            .cron
-            .iter()
-            .filter(|c| c.matches(minute))
-            .map(|c| c.expr.clone())
-            .collect();
+        let due: Vec<String> = st.config.read().unwrap().cron.iter().filter(|c| c.matches(minute)).map(|c| c.expr.clone()).collect();
         for expr in due {
             let st = st.clone();
             tokio::spawn(async move {
@@ -789,10 +611,7 @@ async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
     let reply = match pool {
         None => Reply::error(500, json!({"error": "the app doesn't load", "id": id})),
         Some(pool) => {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
             let env = st.env.read().unwrap().clone();
             let rx = pool.dispatch_scheduled(scheduled_event(cron, time, now, &env, &id));
             drop(pool);
@@ -800,20 +619,13 @@ async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
                 // A streamed reply's parts are never pulled: dropping them ends it.
                 Ok(Ok(a)) => a.reply,
                 Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})),
-                Err(_) => Reply::error(
-                    504,
-                    json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id}),
-                ),
+                Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})),
             }
         }
     };
     st.metrics.ran_scheduled(reply.status);
     if !st.opts.quiet || reply.status >= 500 {
-        eprintln!(
-            "cron {cron:?} {} {:.1} ms (id {id})",
-            reply.status,
-            t0.elapsed().as_secs_f64() * 1000.0
-        );
+        eprintln!("cron {cron:?} {} {:.1} ms (id {id})", reply.status, t0.elapsed().as_secs_f64() * 1000.0);
     }
     reply
 }
@@ -821,18 +633,8 @@ async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
 /// `GET /__scheduled?cron=..` (dev, or --test-scheduled): a scheduled run
 /// now, as wrangler dev's; `cron` defaults to app.yaml's first.
 async fn test_scheduled(st: &Arc<State>, req: &Map<String, Json>) -> Reply {
-    let given = req
-        .get("query")
-        .and_then(|q| q.get("cron"))
-        .and_then(Json::as_str)
-        .map(str::to_string);
-    let first = st
-        .config
-        .read()
-        .unwrap()
-        .cron
-        .first()
-        .map(|c| c.expr.clone());
+    let given = req.get("query").and_then(|q| q.get("cron")).and_then(Json::as_str).map(str::to_string);
+    let first = st.config.read().unwrap().cron.first().map(|c| c.expr.clone());
     let cron = match given.or(first) {
         Some(e) => match crate::config::Cron::parse(&e) {
             Ok(c) => c.expr,
@@ -840,27 +642,16 @@ async fn test_scheduled(st: &Arc<State>, req: &Map<String, Json>) -> Reply {
         },
         None => "* * * * *".into(),
     };
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let r = run_scheduled(st, &cron, now).await;
     // What the run ended with, as a reply's data (status, json/text, ..).
-    Reply::error(
-        if r.status >= 500 { r.status } else { 200 },
-        json!({"cron": cron, "ran": r.data}),
-    )
+    Reply::error(if r.status >= 500 { r.status } else { 200 }, json!({"cron": cron, "ran": r.data}))
 }
 
 /// Load the app again into a new generation of workers; on an error keep
 /// the old one.
 async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
-    let (dir2, opts, dev, metrics) = (
-        dir.to_path_buf(),
-        st.opts.clone(),
-        st.opts.dev,
-        st.metrics.clone(),
-    );
+    let (dir2, opts, dev, metrics) = (dir.to_path_buf(), st.opts.clone(), st.opts.dev, st.metrics.clone());
     let started = Instant::now();
     let r = tokio::task::spawn_blocking(move || {
         let app = App::read(&dir2)?;
@@ -877,10 +668,7 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
             *st.pool.write().unwrap() = Some(Arc::new(pool));
             *st.broken.write().unwrap() = None;
             st.metrics.reloaded(true);
-            eprintln!(
-                "[gay-server] reloaded in {} ms",
-                started.elapsed().as_millis()
-            );
+            eprintln!("[gay-server] reloaded in {} ms", started.elapsed().as_millis());
         }
         Err(e) => {
             eprintln!("[gay-server] reload failed, still serving the last version:\n{e}");
@@ -898,23 +686,12 @@ pub fn app_files(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else {
-            continue;
-        };
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
-            let db_file = [
-                ".sqlite",
-                ".sqlite-wal",
-                ".sqlite-shm",
-                ".sqlite-journal",
-                ".db",
-            ]
-            .iter()
-            .any(|x| name.ends_with(x));
-            if name.starts_with('.') || db_file || (d == dir && (name == "test" || name == "dist"))
-            {
+            let db_file = [".sqlite", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal", ".db"].iter().any(|x| name.ends_with(x));
+            if name.starts_with('.') || db_file || (d == dir && (name == "test" || name == "dist")) {
                 continue;
             }
             let Ok(md) = e.metadata() else { continue };
@@ -959,20 +736,14 @@ impl hyper::body::Body for Parts {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, std::io::Error>>> {
-        self.0
-            .poll_recv(cx)
-            .map(|p| p.map(|r| r.map(hyper::body::Frame::data)))
+        self.0.poll_recv(cx).map(|p| p.map(|r| r.map(hyper::body::Frame::data)))
     }
 }
 
 fn respond(a: Answer, head: bool) -> Response<Body> {
     let r = a.reply;
     let mut b = Response::builder().status(r.status);
-    for (k, v) in r
-        .headers
-        .iter()
-        .filter(|(k, _)| !FRAMING.contains(&k.as_str()))
-    {
+    for (k, v) in r.headers.iter().filter(|(k, _)| !FRAMING.contains(&k.as_str())) {
         b = b.header(k.as_str(), v.as_str());
     }
     let body = match a.parts {
@@ -986,23 +757,14 @@ fn respond(a: Answer, head: bool) -> Response<Body> {
         None => whole(Bytes::from(r.body)),
     };
     b.body(body).unwrap_or_else(|e| {
-        let r = Reply::error(
-            500,
-            json!({"error": format!("the reply can't be sent: {e}")}),
-        );
-        Response::builder()
-            .status(500)
-            .header("content-type", "application/json")
-            .body(whole(Bytes::from(r.body)))
-            .expect("plain reply")
+        let r = Reply::error(500, json!({"error": format!("the reply can't be sent: {e}")}));
+        Response::builder().status(500).header("content-type", "application/json").body(whole(Bytes::from(r.body))).expect("plain reply")
     })
 }
 
 /// Serve `/metrics` on `addr`; the address it got.
 async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, String> {
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("metrics on {addr}: {e}"))?;
+    let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| format!("metrics on {addr}: {e}"))?;
     let at = listener.local_addr().map_err(|e| e.to_string())?;
     tokio::spawn(async move {
         loop {
@@ -1017,53 +779,31 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, 
                     let m = m.clone();
                     async move {
                         let r = if req.uri().path() == "/metrics" {
-                            Response::builder()
-                                .header("content-type", "text/plain; version=0.0.4")
-                                .body(Full::new(Bytes::from(m.render())))
+                            Response::builder().header("content-type", "text/plain; version=0.0.4").body(Full::new(Bytes::from(m.render())))
                         } else {
-                            Response::builder()
-                                .status(404)
-                                .body(Full::new(Bytes::from_static(b"metrics are at /metrics\n")))
+                            Response::builder().status(404).body(Full::new(Bytes::from_static(b"metrics are at /metrics\n")))
                         };
                         Ok::<_, std::convert::Infallible>(r.expect("a plain response"))
                     }
                 });
-                let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
-                    .serve_connection(TokioIo::new(stream), svc)
-                    .await;
+                let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new()).serve_connection(TokioIo::new(stream), svc).await;
             });
         }
     });
     Ok(at)
 }
 
-async fn handle(
-    req: Request<Incoming_>,
-    st: Arc<State>,
-    peer: SocketAddr,
-) -> Result<Response<Body>, std::convert::Infallible> {
+async fn handle(req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Result<Response<Body>, std::convert::Infallible> {
     let t0 = Instant::now();
     let method = req.method().as_str().to_string();
-    let target = req
-        .uri()
-        .path_and_query()
-        .map(|p| p.as_str().to_string())
-        .unwrap_or_else(|| "/".into());
+    let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
     let in_flight = st.metrics.started();
     let a = answer(req, &st, peer).await;
     st.metrics.finished(a.reply.status, t0.elapsed());
     drop(in_flight);
     if !st.opts.quiet {
-        let streamed = if a.parts.is_some() {
-            " (streaming)"
-        } else {
-            ""
-        };
-        eprintln!(
-            "{method} {target} {}{streamed} {:.1} ms",
-            a.reply.status,
-            t0.elapsed().as_secs_f64() * 1000.0
-        );
+        let streamed = if a.parts.is_some() { " (streaming)" } else { "" };
+        eprintln!("{method} {target} {}{streamed} {:.1} ms", a.reply.status, t0.elapsed().as_secs_f64() * 1000.0);
     }
     Ok(respond(a, method == "HEAD"))
 }
@@ -1082,12 +822,7 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
     let headers: Vec<(String, String)> = parts
         .headers
         .iter()
-        .map(|(k, v)| {
-            (
-                k.as_str().to_ascii_lowercase(),
-                String::from_utf8_lossy(v.as_bytes()).into_owned(),
-            )
-        })
+        .map(|(k, v)| (k.as_str().to_ascii_lowercase(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect();
     // The deadline covers reading the body too, so a slow sender can't hold
     // a connection open for ever.
@@ -1108,33 +843,15 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
     };
     let n = st.next_id.fetch_add(1, Ordering::Relaxed);
     let id = format!("{:x}-{n:x}", st.started);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let target = parts
-        .uri
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
     let env = st.env.read().unwrap().clone();
-    let incoming = Incoming {
-        method: parts.method.as_str(),
-        target,
-        headers: &headers,
-        body: &body,
-        ip,
-        id: id.clone(),
-        now,
-        env: &env,
-    };
+    let incoming = Incoming { method: parts.method.as_str(), target, headers: &headers, body: &body, ip, id: id.clone(), now, env: &env };
     let req = match build(&incoming) {
         Ok(r) => r,
         Err(e) => return Reply::error(400, json!({"error": e})).into(),
     };
-    if (st.opts.dev || st.opts.test_scheduled)
-        && req.get("path").and_then(Json::as_str) == Some("/__scheduled")
-    {
+    if (st.opts.dev || st.opts.test_scheduled) && req.get("path").and_then(Json::as_str) == Some("/__scheduled") {
         drop(pool);
         return test_scheduled(st, &req).await.into();
     }

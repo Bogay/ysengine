@@ -14,10 +14,10 @@
 
 use crate::isolate::{App, Isolate};
 use crate::storage::migrations;
+use ys_server_core::sql::split_sql;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use ys_server_core::sql::split_sql;
 
 pub const WORKER_JS: &str = include_str!("../workers/worker.js");
 
@@ -53,21 +53,12 @@ database_id = \"00000000-0000-0000-0000-000000000000\"
         t.push_str(&db);
     } else {
         t.push_str("\n# For sql and kv asks, bind a D1 database as DB:\n");
-        for line in db
-            .lines()
-            .skip(1)
-            .filter(|l| l.starts_with('[') || l.contains(" = "))
-        {
+        for line in db.lines().skip(1).filter(|l| l.starts_with('[') || l.contains(" = ")) {
             t.push_str(&format!("# {line}\n"));
         }
     }
     if !app.config.cron.is_empty() {
-        let crons: Vec<String> = app
-            .config
-            .cron
-            .iter()
-            .map(|c| format!("\"{}\"", c.expr))
-            .collect();
+        let crons: Vec<String> = app.config.cron.iter().map(|c| format!("\"{}\"", c.expr)).collect();
         t.push_str(&format!(
             "\n# app.yaml cron: when Cloudflare calls main.ys's scheduled(event) (UTC). Keep\n# the two lists the same; `wrangler dev --test-scheduled` runs one at /__scheduled.\n[triggers]\ncrons = [{}]\n",
             crons.join(", ")
@@ -84,26 +75,10 @@ database_id = \"00000000-0000-0000-0000-000000000000\"
 
 /// A Worker's (or a one-file build's) name from the app folder's: lower case, letters, digits and dashes.
 pub fn worker_name(dir: &Path) -> String {
-    let base = std::fs::canonicalize(dir)
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    let mut n: String = base
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
+    let base = std::fs::canonicalize(dir).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+    let mut n: String = base.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     n = n.trim_matches('-').to_string();
-    if n.is_empty() {
-        "gay-server-app".into()
-    } else {
-        n
-    }
+    if n.is_empty() { "gay-server-app".into() } else { n }
 }
 
 fn build_wasm() -> Result<PathBuf, String> {
@@ -116,20 +91,12 @@ fn build_wasm() -> Result<PathBuf, String> {
     }
     eprintln!("[gay-server] building the wasm module (crates/gay-server/workers/wasm)");
     let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args([
-            "build",
-            "--release",
-            "--quiet",
-            "--target",
-            "wasm32-unknown-unknown",
-        ])
+        .args(["build", "--release", "--quiet", "--target", "wasm32-unknown-unknown"])
         .current_dir(&crate_dir)
         .status()
         .map_err(|e| format!("running cargo: {e}"))?;
     if !status.success() {
-        return Err(
-            "building the wasm module failed (rustup target add wasm32-unknown-unknown?)".into(),
-        );
+        return Err("building the wasm module failed (rustup target add wasm32-unknown-unknown?)".into());
     }
     Ok(crate_dir.join("target/wasm32-unknown-unknown/release/gay_server_worker.wasm"))
 }
@@ -139,10 +106,7 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     let app = App::read(dir)?;
     // Fail here, not on the first request: the app must load.
     Isolate::load(&app)?;
-    let migs: Vec<_> = migrations(dir)?
-        .into_iter()
-        .map(|(name, sql)| json!([name, split_sql(&sql)]))
-        .collect();
+    let migs: Vec<_> = migrations(dir)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
     let config_text = match std::fs::read_to_string(dir.join("app.yaml")) {
         Ok(t) => Some(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -153,10 +117,7 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
         Wasm::Build => build_wasm()?,
     };
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let write = |name: &str, bytes: &[u8]| {
-        std::fs::write(out.join(name), bytes)
-            .map_err(|e| format!("{}: {e}", out.join(name).display()))
-    };
+    let write = |name: &str, bytes: &[u8]| std::fs::write(out.join(name), bytes).map_err(|e| format!("{}: {e}", out.join(name).display()));
     let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs});
     write(
         "app.js",
@@ -166,30 +127,13 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     let module = std::fs::read(&wasm_path).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
     write("gay-server.wasm", &module)?;
     if !out.join("wrangler.toml").exists() {
-        write(
-            "wrangler.toml",
-            wrangler_toml(&worker_name(dir), &app, !migs.is_empty()).as_bytes(),
-        )?;
+        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, !migs.is_empty()).as_bytes())?;
     } else if !app.config.cron.is_empty() {
         let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
-        if let Some(c) = app
-            .config
-            .cron
-            .iter()
-            .find(|c| !t.contains(&format!("\"{}\"", c.expr)))
-        {
-            eprintln!(
-                "[gay-server] note: app.yaml cron {:?} isn't in {}'s [triggers] crons",
-                c.expr,
-                out.join("wrangler.toml").display()
-            );
+        if let Some(c) = app.config.cron.iter().find(|c| !t.contains(&format!("\"{}\"", c.expr))) {
+            eprintln!("[gay-server] note: app.yaml cron {:?} isn't in {}'s [triggers] crons", c.expr, out.join("wrangler.toml").display());
         }
     }
-    eprintln!(
-        "[gay-server] {} as a Worker in {} (gay-server.wasm {} KB)",
-        dir.display(),
-        out.display(),
-        module.len() >> 10
-    );
+    eprintln!("[gay-server] {} as a Worker in {} (gay-server.wasm {} KB)", dir.display(), out.display(), module.len() >> 10);
     Ok(())
 }

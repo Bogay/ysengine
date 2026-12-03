@@ -12,7 +12,7 @@
 //! Iteration is in insertion order. Re-inserting an existing key keeps its
 //! place; removing a key and adding it again moves it to the end.
 
-use crate::value::{BuildFx, Value, entry_hash};
+use crate::value::{entry_hash, BuildFx, Value};
 use imbl::shared_ptr::RcK;
 use imbl::{GenericHashMap, GenericOrdMap};
 use std::cell::Cell;
@@ -31,8 +31,7 @@ const ORD_NODE_SPAN: usize = ORD_CHUNK * std::mem::size_of::<(u64, (Value, Value
 const ORD_NODE_BYTES: usize = ORD_NODE_SPAN + (ORD_CHUNK + 1) * 16 + 64;
 /// Bytes a big map spends per entry in its two trees' nodes, which are
 /// about half full (`retained_bytes`).
-const BIG_ENTRY_BYTES: usize =
-    HAMT_NODE_BYTES / 2 + 2 * (8 + std::mem::size_of::<(Value, Value)>());
+const BIG_ENTRY_BYTES: usize = HAMT_NODE_BYTES / 2 + 2 * (8 + std::mem::size_of::<(Value, Value)>());
 
 /// Levels of a tree with `fanout` children per node holding `len` entries.
 fn tree_depth(len: usize, fanout: usize) -> usize {
@@ -183,8 +182,7 @@ impl Map {
         match &mut self.repr {
             Repr::Small(items) => {
                 if let Some(slot) = items.iter_mut().find(|(x, _)| *x == k) {
-                    self.hash
-                        .set(adjust(cached, Some((&k, &slot.1)), Some((&k, &v))));
+                    self.hash.set(adjust(cached, Some((&k, &slot.1)), Some((&k, &v))));
                     return Some(std::mem::replace(&mut slot.1, v));
                 }
                 if items.len() < SMALL {
@@ -208,8 +206,7 @@ impl Map {
             Repr::Big(b) => {
                 if let Some(n) = b.index.get(&k) {
                     let slot = b.order.get_mut(n).expect("map order index");
-                    self.hash
-                        .set(adjust(cached, Some((&k, &slot.1)), Some((&k, &v))));
+                    self.hash.set(adjust(cached, Some((&k, &slot.1)), Some((&k, &v))));
                     return Some(std::mem::replace(&mut slot.1, v));
                 }
                 self.hash.set(adjust(cached, None, Some((&k, &v))));
@@ -231,8 +228,7 @@ impl Map {
                 b.order.remove(&n).map(|(_, v)| v)?
             }
         };
-        self.hash
-            .set(adjust(self.hash.get(), Some((k, &old)), None));
+        self.hash.set(adjust(self.hash.get(), Some((k, &old)), None));
         Some(old)
     }
 
@@ -303,11 +299,7 @@ impl Map {
     /// its whole vector of pairs on change. A big map copies only the tree
     /// nodes on the paths to changed entries, which `OrdMap::diff` finds
     /// without visiting the nodes the two versions share.
-    pub fn retained_bytes_over(
-        &self,
-        old: &Map,
-        seen: &mut std::collections::HashSet<usize>,
-    ) -> usize {
+    pub fn retained_bytes_over(&self, old: &Map, seen: &mut std::collections::HashSet<usize>) -> usize {
         use imbl::ordmap::DiffItem;
         match (&self.repr, &old.repr) {
             (Repr::Big(a), Repr::Big(b)) => {
@@ -318,10 +310,7 @@ impl Map {
                 let (mut removed, mut hashed) = (false, 0usize);
                 for d in b.order.diff(&a.order) {
                     match d {
-                        DiffItem::Update {
-                            old: (_, (_, ov)),
-                            new: (_, pair),
-                        } => {
+                        DiffItem::Update { old: (_, (_, ov)), new: (_, pair) } => {
                             slots.push(pair as *const (Value, Value) as usize);
                             total += pair.1.retained_bytes_over(ov, seen);
                         }
@@ -337,10 +326,7 @@ impl Map {
                     }
                 }
                 slots.sort_unstable();
-                let mut nodes = slots
-                    .windows(2)
-                    .filter(|w| w[1] - w[0] >= ORD_NODE_SPAN)
-                    .count();
+                let mut nodes = slots.windows(2).filter(|w| w[1] - w[0] >= ORD_NODE_SPAN).count();
                 if !slots.is_empty() || removed {
                     nodes += 1;
                 }
@@ -426,11 +412,7 @@ impl Extend<(Value, Value)> for Map {
 /// it up to date eagerly made every `assoc` into a hashed state walk the
 /// vectors it replaced: `update-in` on every 10th of 5000 entities went
 /// from 2 ms to 45 ms once the desync check had hashed the state.
-fn adjust(
-    cached: Option<u64>,
-    old: Option<(&Value, &Value)>,
-    new: Option<(&Value, &Value)>,
-) -> Option<u64> {
+fn adjust(cached: Option<u64>, old: Option<(&Value, &Value)>, new: Option<(&Value, &Value)>) -> Option<u64> {
     let quick = |e: Option<(&Value, &Value)>| match e {
         None => Some(0),
         Some((k, v)) => (hashes_quickly(k) && hashes_quickly(v)).then(|| entry_hash(k, v)),
@@ -688,40 +670,23 @@ mod tests {
         let whole = old.retained_bytes(&mut HashSet::new());
 
         // Unchanged (shared) versions cost nothing.
-        assert_eq!(
-            old.clone().retained_bytes_over(&old, &mut HashSet::new()),
-            0
-        );
-        assert_eq!(
-            old_vec
-                .clone()
-                .retained_bytes_over(&old_vec, &mut HashSet::new()),
-            0
-        );
+        assert_eq!(old.clone().retained_bytes_over(&old, &mut HashSet::new()), 0);
+        assert_eq!(old_vec.clone().retained_bytes_over(&old_vec, &mut HashSet::new()), 0);
 
         // One changed entity costs a node or two, not the whole map.
         let mut big2 = big.clone();
         big2.insert(int(17), entity(-1));
         let one = Value::map(big2).retained_bytes_over(&old, &mut HashSet::new());
-        assert!(
-            one > 0 && one < whole / 50,
-            "one change {one} B of {whole} B"
-        );
+        assert!(one > 0 && one < whole / 50, "one change {one} B of {whole} B");
         let mut vec2 = vec.clone();
         vec2.set(17, entity(-1));
         let one_vec = Value::Vec(vec2).retained_bytes_over(&old_vec, &mut HashSet::new());
-        assert!(
-            one_vec > 0 && one_vec < whole / 50,
-            "one change {one_vec} B of {whole} B"
-        );
+        assert!(one_vec > 0 && one_vec < whole / 50, "one change {one_vec} B of {whole} B");
 
         // An added entity costs about as much as a changed one.
         let mut big3 = big.clone();
         big3.insert(int(9999), entity(9999));
         let added = Value::map(big3).retained_bytes_over(&old, &mut HashSet::new());
-        assert!(
-            added > 0 && added < whole / 20,
-            "one add {added} B of {whole} B"
-        );
+        assert!(added > 0 && added < whole / 20, "one add {added} B of {whole} B");
     }
 }

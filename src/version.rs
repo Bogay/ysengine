@@ -17,7 +17,7 @@
 //! rest. The scene prelude (`scene-format`) has its own copy of the format;
 //! a test below keeps them in step.
 
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use serde_json::Value;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -59,7 +59,11 @@ pub fn parse(v: &str) -> Option<(u64, u64, u64)> {
 /// The releases that keep a game working: same major, or for 0.x, same
 /// minor (Cargo's caret rule).
 fn line(v: (u64, u64, u64)) -> (u64, u64) {
-    if v.0 == 0 { (0, v.1) } else { (v.0, 0) }
+    if v.0 == 0 {
+        (0, v.1)
+    } else {
+        (v.0, 0)
+    }
 }
 
 /// Check config `engine:` (the version a game was made for) against this
@@ -80,31 +84,18 @@ fn check_engine_against(need: Option<&Value>, have: &str) -> Result<Option<Strin
     check_engine_named(need, have, "this game", "config engine")
 }
 
-fn check_engine_named(
-    need: Option<&Value>,
-    have: &str,
-    who: &str,
-    key: &str,
-) -> Result<Option<String>> {
+fn check_engine_named(need: Option<&Value>, have: &str, who: &str, key: &str) -> Result<Option<String>> {
     let need = match need {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::String(s)) => s.as_str(),
-        Some(other) => bail!(
-            "{key}: want a version string like \"{}\", got {other}",
-            short(have)
-        ),
+        Some(other) => bail!("{key}: want a version string like \"{}\", got {other}", short(have)),
     };
     let Some(n) = parse(need) else {
-        bail!(
-            "{key}: want a version like \"{}\", got {need:?}",
-            short(have)
-        );
+        bail!("{key}: want a version like \"{}\", got {need:?}", short(have));
     };
     let h = parse(have).expect("the crate version parses");
     if n > h {
-        bail!(
-            "{who} needs GAY Engine {need} or newer, but this is {have}: update the engine to play it"
-        );
+        bail!("{who} needs GAY Engine {need} or newer, but this is {have}: update the engine to play it");
     }
     if line(n) != line(h) {
         return Ok(Some(format!(
@@ -126,25 +117,12 @@ mod tests {
 
     #[test]
     fn formats_default_to_1_and_newer_ones_fail() {
-        assert_eq!(
-            check_format("scenes/a.yaml", &json!({"entities": []}), 1).unwrap(),
-            1
-        );
+        assert_eq!(check_format("scenes/a.yaml", &json!({"entities": []}), 1).unwrap(), 1);
         assert_eq!(check_format("scenes/a.yaml", &json!(null), 1).unwrap(), 1);
-        assert_eq!(
-            check_format("scenes/a.yaml", &json!({"format": 1}), 1).unwrap(),
-            1
-        );
-        let e = check_format("scenes/a.yaml", &json!({"format": 2}), 1)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            e.contains("scenes/a.yaml is format 2") && e.contains("up to format 1"),
-            "{e}"
-        );
-        let e = check_format("scenes/a.yaml", &json!({"format": "one"}), 1)
-            .unwrap_err()
-            .to_string();
+        assert_eq!(check_format("scenes/a.yaml", &json!({"format": 1}), 1).unwrap(), 1);
+        let e = check_format("scenes/a.yaml", &json!({"format": 2}), 1).unwrap_err().to_string();
+        assert!(e.contains("scenes/a.yaml is format 2") && e.contains("up to format 1"), "{e}");
+        let e = check_format("scenes/a.yaml", &json!({"format": "one"}), 1).unwrap_err().to_string();
         assert!(e.contains("whole number"), "{e}");
         assert!(check_format("x", &json!({"format": 0}), 1).is_err());
         assert!(check_format("x", &json!({"format": 1.5}), 1).is_err());
@@ -158,24 +136,11 @@ mod tests {
         assert_eq!(need("0.2.3").unwrap(), None);
         assert_eq!(need("v0.2.1").unwrap(), None);
         let e = need("0.2.4").unwrap_err().to_string();
-        assert!(
-            e.contains("needs GAY Engine 0.2.4 or newer") && e.contains("0.2.3"),
-            "{e}"
-        );
+        assert!(e.contains("needs GAY Engine 0.2.4 or newer") && e.contains("0.2.3"), "{e}");
         assert!(need("0.3").is_err());
         assert!(need("1.0").is_err());
-        assert!(
-            need("0.1")
-                .unwrap()
-                .unwrap()
-                .contains("made for GAY Engine 0.1")
-        );
-        assert!(
-            need("0.2.x")
-                .unwrap_err()
-                .to_string()
-                .contains("like \"0.2\"")
-        );
+        assert!(need("0.1").unwrap().unwrap().contains("made for GAY Engine 0.1"));
+        assert!(need("0.2.x").unwrap_err().to_string().contains("like \"0.2\""));
         assert!(need("2").is_err());
         assert!(need("vv0.2").is_err());
         assert!(check_engine_against(Some(&json!(0.2)), "0.2.3").is_err());
@@ -190,23 +155,9 @@ mod tests {
     /// crate's), and the scene prelude the same format.
     #[test]
     fn web_engine_matches() {
-        let toml = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/web/engine/Cargo.toml"
-        ))
-        .unwrap();
-        assert!(
-            toml.contains(&format!("\nversion = \"{VERSION}\"\n")),
-            "web/engine/Cargo.toml version"
-        );
-        let ys = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/src/prelude/45-scene.ys"
-        ))
-        .unwrap();
-        assert!(
-            ys.contains(&format!("\nscene-format =: {FILE_FORMAT}\n")),
-            "45-scene.ys scene-format"
-        );
+        let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/engine/Cargo.toml")).unwrap();
+        assert!(toml.contains(&format!("\nversion = \"{VERSION}\"\n")), "web/engine/Cargo.toml version");
+        let ys = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/prelude/45-scene.ys")).unwrap();
+        assert!(ys.contains(&format!("\nscene-format =: {FILE_FORMAT}\n")), "45-scene.ys scene-format");
     }
 }

@@ -82,11 +82,7 @@ fn float(x: f64) -> Option<String> {
         format!("0.{}{digits}", "0".repeat((-n) as usize))
     } else {
         let e = n - 1;
-        let es = if e < 0 {
-            format!("-{}", -e)
-        } else {
-            format!("+{e}")
-        };
+        let es = if e < 0 { format!("-{}", -e) } else { format!("+{e}") };
         if k == 1 {
             format!("{digits}e{es}")
         } else {
@@ -118,11 +114,7 @@ pub fn keys(m: &Map<String, Value>) -> Vec<&String> {
         _ => 2,
     };
     let mut ks: Vec<&String> = m.keys().collect();
-    ks.sort_by(|a, b| {
-        rank(a)
-            .cmp(&rank(b))
-            .then_with(|| a.as_bytes().cmp(b.as_bytes()))
-    });
+    ks.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.as_bytes().cmp(b.as_bytes())));
     ks
 }
 
@@ -135,10 +127,7 @@ fn inline(v: &Value) -> String {
             format!("[{}]", items.join(", "))
         }
         Value::Object(m) => {
-            let items: Vec<String> = keys(m)
-                .into_iter()
-                .map(|k| format!("{}: {}", string(k, true), scalar(&m[k], true)))
-                .collect();
+            let items: Vec<String> = keys(m).into_iter().map(|k| format!("{}: {}", string(k, true), scalar(&m[k], true))).collect();
             format!("{{{}}}", items.join(", "))
         }
         _ => scalar(v, false),
@@ -246,23 +235,16 @@ fn json(v: &Value, indent: usize, out: &mut String) {
 fn needs_escape(c: char) -> bool {
     (c as u32) < 0x20
         || ('\u{7f}'..='\u{9f}').contains(&c)
-        || matches!(
-            c,
-            '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
-        )
+        || matches!(c, '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}')
 }
 
 /// Words that YAML readers (1.1 and 1.2) take for something else than a
 /// string, compared in lower case.
-const RESERVED: [&str; 12] = [
-    "null", "true", "false", "y", "yes", "n", "no", "on", "off", "~", "<<", "=",
-];
+const RESERVED: [&str; 12] = ["null", "true", "false", "y", "yes", "n", "no", "on", "off", "~", "<<", "="];
 
 /// Can `s` be written without quotes and read back as the same string?
 fn plain(s: &str, flow: bool) -> bool {
-    let Some(first) = s.chars().next() else {
-        return false;
-    };
+    let Some(first) = s.chars().next() else { return false };
     let last = s.chars().last().unwrap_or(first);
     if matches!(first, ' ' | '\t') || matches!(last, ' ' | '\t' | ':') {
         return false;
@@ -318,9 +300,7 @@ mod tests {
         for e in std::fs::read_dir(&dir).unwrap() {
             let p = e.unwrap().path();
             let name = p.file_name().unwrap().to_str().unwrap().to_string();
-            let Some(stem) = name.strip_suffix(".in.json") else {
-                continue;
-            };
+            let Some(stem) = name.strip_suffix(".in.json") else { continue };
             let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
             // GAY_BLESS=1 cargo test yaml_out writes the expected files.
             if std::env::var_os("GAY_BLESS").is_some() {
@@ -330,11 +310,7 @@ mod tests {
             let want = std::fs::read_to_string(dir.join(format!("{stem}.yaml"))).unwrap();
             assert_eq!(to_yaml(&v), want, "{stem}.yaml");
             let back = crate::scenes::parse_yaml(&want).unwrap();
-            assert_eq!(
-                normalize(&back),
-                normalize(&v),
-                "{stem}.yaml reads back as the input"
-            );
+            assert_eq!(normalize(&back), normalize(&v), "{stem}.yaml reads back as the input");
             if let Ok(want) = std::fs::read_to_string(dir.join(format!("{stem}.out.json"))) {
                 assert_eq!(to_json(&v), want, "{stem}.out.json");
                 let back: Value = serde_json::from_str(&want).unwrap();
@@ -350,9 +326,7 @@ mod tests {
         match v {
             Value::Number(n) => json!(n.as_f64()),
             Value::Array(a) => Value::Array(a.iter().map(normalize).collect()),
-            Value::Object(m) => {
-                Value::Object(m.iter().map(|(k, v)| (k.clone(), normalize(v))).collect())
-            }
+            Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), normalize(v))).collect()),
             v => v.clone(),
         }
     }
