@@ -5,7 +5,7 @@
 //! (`src/test-assert.ys`) and game helpers (`src/test-game.ys`) are loaded
 //! first. A file ends with `=>: check(...)`, which returns its failures.
 
-use crate::game::{fix_lines, Game, TEST_ASSERT};
+use crate::game::{Game, TEST_ASSERT};
 use crate::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -52,32 +52,22 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     let rate = game.config.tick_rate;
     let dt = if rate == 0 { 0.0 } else { 1.0 / rate as f64 };
     let prefix = format!("!ys-0\nengine-test-dt =: {}\n{TEST_ASSERT}\n{TEST_GAME}\n", json!(dt));
-    let result = if game.is_ysc() {
-        // The helpers and the test file load as files of their own, so an
-        // error place names the file it is in: the game's functions keep
-        // their own places (mapped to src/ files below) and the test file's
-        // lines are its own.
-        match game.eval_named(HELPERS, &prefix) {
-            Ok(_) => {
-                // A file without a `!ys` header gets one, a line above its own.
-                let text = body.trim_start_matches('\u{feff}');
-                let headerless = crate::game::strip_header(text).len() == text.len();
-                let src = if headerless { format!("!ys-0\n{text}") } else { text.to_string() };
-                game.eval_named(&name, &src).map_err(|e| {
-                    let msg = place_ysc_error(&game, &e.0);
-                    if headerless { unshift_lines(&msg, &name) } else { msg }
-                })
-            }
-            Err(e) => Err(format!("test helpers: {e}")),
+    // The helpers and the test file load as files of their own, so an error
+    // place names the file it is in: the game's functions keep their own
+    // places (mapped to src/ files below) and the test file's lines are its
+    // own.
+    let result = match game.eval_named(HELPERS, &prefix) {
+        Ok(_) => {
+            // A file without a `!ys` header gets one, a line above its own.
+            let text = body.trim_start_matches('\u{feff}');
+            let headerless = crate::game::strip_header(text).len() == text.len();
+            let src = if headerless { format!("!ys-0\n{text}") } else { text.to_string() };
+            game.eval_named(&name, &src).map_err(|e| {
+                let msg = place_ysc_error(&game, &e.0);
+                if headerless { unshift_lines(&msg, &name) } else { msg }
+            })
         }
-    } else {
-        let offset = prefix.lines().count() as i64 + 1;
-        // A blank line stands in for a stripped `!ys` header, so the shifted
-        // line numbers in errors match the test file's lines.
-        let rest = crate::game::strip_header(&body);
-        let blank = if rest.len() < body.len() { "\n" } else { "" };
-        let src = format!("{prefix}{blank}{rest}\n");
-        game.eval(&src).map_err(|e| place_libys_error(&name, &body, offset, &e.0))
+        Err(e) => Err(format!("test helpers: {e}")),
     };
     Ok(FileResult {
         name: name.clone(),
@@ -185,21 +175,6 @@ fn unshift_lines(msg: &str, name: &str) -> String {
     out.join("\n")
 }
 
-/// libys's error from the joined helpers and test file: its line numbers
-/// are in the joined text; count them in the test file.
-fn place_libys_error(name: &str, body: &str, offset: i64, err: &str) -> String {
-    // Runtime errors carry a stack of generated-source positions
-    // that do not help here; keep the message itself.
-    let msg = err.split("\n\nGLJ Stack").next().unwrap_or(err).trim_end();
-    let normalized = msg.replace("ys-eval:", "ys:");
-    let test_map = crate::game::SourceMap(vec![(name.to_string(), offset, body.lines().count() as i64 + 1, 0)]);
-    if normalized.starts_with("ys:") || normalized.contains(" (ys:") {
-        test_map.fix(&normalized)
-    } else {
-        fix_lines(msg, offset).trim_start_matches("main.ys: ").to_string()
-    }
-}
-
 /// Run every test file and print a report. Returns true if all passed.
 pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
     let files = test_files(dir, filter)?;
@@ -230,68 +205,32 @@ pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
 mod tests {
     use super::*;
 
-    /// The sample games' own tests pass (skipped when libys is absent).
+    /// Every game's tests and the editor's pass (each test file gets its
+    /// own runtime instance).
     #[test]
-    fn sample_game_tests_pass() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
-            eprintln!("libys not found; skipping");
-            return;
-        }
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut failures = Vec::new();
-        for game in ["games/snake", "games/pong"] {
-            let dir = root.join(game);
-            for f in test_files(&dir, None).unwrap() {
-                let r = run_file(&dir, &f).unwrap();
-                failures.extend(r.failures.iter().map(|m| format!("{game}/{}: {m}", r.name)));
-            }
-        }
-        assert!(failures.is_empty(), "game test failures:\n{}", failures.join("\n"));
-    }
-
-    /// Every game's tests and the editor's pass on ysc, the engine's own
-    /// runtime (no libys needed, and each test file gets its own instance).
-    #[test]
-    fn all_game_tests_pass_on_ysc() {
+    fn all_game_tests_pass() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut dirs: Vec<_> = std::fs::read_dir(root.join("games")).unwrap().map(|e| e.unwrap().path()).collect();
         dirs.push(root.join("editor"));
         dirs.sort();
         let mut failures = Vec::new();
         let mut ran = 0;
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
-            for dir in dirs.iter().filter(|d| d.join("tests").is_dir()) {
-                for f in test_files(dir, None).unwrap() {
-                    let r = run_file(dir, &f).unwrap();
-                    ran += 1;
-                    failures.extend(r.failures.iter().map(|m| format!("{}/{}: {m}", dir.display(), r.name)));
-                }
+        for dir in dirs.iter().filter(|d| d.join("tests").is_dir()) {
+            for f in test_files(dir, None).unwrap() {
+                let r = run_file(dir, &f).unwrap();
+                ran += 1;
+                failures.extend(r.failures.iter().map(|m| format!("{}/{}: {m}", dir.display(), r.name)));
             }
-        });
+        }
         assert!(ran >= 14, "only {ran} test files ran");
-        assert!(failures.is_empty(), "game test failures on ysc:\n{}", failures.join("\n"));
+        assert!(failures.is_empty(), "game test failures:\n{}", failures.join("\n"));
     }
 
     /// A failing check and a YS error are both reported, with the error's
     /// line number counted in the test file.
     #[test]
     fn failures_and_errors_are_reported() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
-            eprintln!("libys not found; skipping");
-            return;
-        }
-        failures_and_errors("libys");
-    }
-
-    #[test]
-    fn failures_and_errors_are_reported_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || failures_and_errors("ysc"));
-    }
-
-    fn failures_and_errors(label: &str) {
-        let tmp = std::env::temp_dir().join(format!("gay-engine-test-{}-{label}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("gay-engine-test-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         // update calls into src/, so test-step reaches the game through the helpers.
         std::fs::write(
@@ -338,10 +277,8 @@ mod place_tests {
         // No `!ys` header (and a BOM): its lines still count from the file's first line.
         std::fs::write(tmp.join("tests/s.ys"), "\u{feff}s0 =: test-init(1)\ns1 =: test-step(s0 {})\n=>: check(expect(\"s\" 1 1))\n")
             .unwrap();
-        let (a, c, s) = crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
-            let run = |f: &str| run_file(&tmp, &tmp.join(f)).unwrap();
-            (run("tests/a.ys"), run("tests/c.ys"), run("tests/s.ys"))
-        });
+        let run = |f: &str| run_file(&tmp, &tmp.join(f)).unwrap();
+        let (a, c, s) = (run("tests/a.ys"), run("tests/c.ys"), run("tests/s.ys"));
         let _ = std::fs::remove_dir_all(&tmp);
         let a = &a.failures[0];
         assert!(a.starts_with("src/10-a.ys:5:3: "), "{a}");

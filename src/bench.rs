@@ -3,12 +3,12 @@
 //! It times every game in `games/` (load, then update ticks on the game's
 //! recorded input or on idle input) plus the boundary cases of
 //! `docs/performance.md`, and compares each against a committed baseline
-//! (`perf/baseline.json`). A case that got slower than the tolerance fails
+//! (`perf/baseline-ysc.json`). A case that got slower than the tolerance fails
 //! the run; `--update` writes the new numbers instead.
 //!
 //! Machines differ a lot in speed, so the check does not compare raw
-//! milliseconds. Almost all of a tick is spent inside libys, so each run also
-//! times the cheapest libys call there is (`=>: 1`, "the floor") and every
+//! milliseconds. Most of a tick is spent inside the YS runtime, so each run
+//! also times the cheapest call there is (`=>: 1`, "the floor") and every
 //! case is compared as a multiple of it. A 2x faster machine makes both
 //! halves 2x faster and leaves the ratio alone. Each case is a median (of the
 //! ticks in a run, then of the runs), the first ticks of a run are a warmup
@@ -50,11 +50,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
         games: "games".into(),
         input: None,
         only: vec![],
-        // Each runtime has its own baseline: their floors and costs differ.
-        baseline: match crate::ys::runtime() {
-            crate::ys::Runtime::Libys => "perf/baseline.json".into(),
-            crate::ys::Runtime::Ysc => "perf/baseline-ysc.json".into(),
-        },
+        baseline: "perf/baseline-ysc.json".into(),
         update: false,
         tolerance: 0.25,
         runs: 3,
@@ -117,7 +113,7 @@ fn ms_since(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
-/// Samples of the floor: one trivial libys call each.
+/// Samples of the floor: one trivial eval each.
 fn floor_samples(ys: &dyn Fn(&str) -> Result<Value, crate::ys::YsError>, n: usize, into: &mut Vec<f64>) -> Result<()> {
     for _ in 0..n {
         let t = Instant::now();
@@ -218,10 +214,7 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     let ysc_input = ysc_host::ysc::value::from_json(&input);
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();
-        match ys.as_ysc() {
-            Some(y) => drop(y.call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary: {e}"))?),
-            None => drop(ys.call("engine-tick", std::slice::from_ref(&input)).map_err(|e| anyhow::anyhow!("boundary: {e}"))?),
-        }
+        drop(ys.ysc().call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary: {e}"))?);
         if i >= o.warmup {
             ticks.push(ms_since(t));
         }
@@ -269,10 +262,7 @@ fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
     let mut ticks = Vec::new();
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();
-        match ys.as_ysc() {
-            Some(y) => drop(y.call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?),
-            None => drop(ys.call("engine-tick", std::slice::from_ref(&input)).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?),
-        }
+        drop(ys.ysc().call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?);
         if i >= o.warmup {
             ticks.push(ms_since(t));
         }
@@ -649,7 +639,6 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
                 "floor_ms": round(floor_ms, 3),
                 "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
                 "runtime": crate::ys::runtime_id(),
-                "libys": crate::ys::find_libys().and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())),
                 "runs": o.runs, "ticks": o.ticks, "warmup": o.warmup,
             }),
         );

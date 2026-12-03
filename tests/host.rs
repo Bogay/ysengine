@@ -1,8 +1,5 @@
 //! Hosted games end to end: `gay-engine shot games/studio` runs Studio,
 //! which hosts Tumble, Sprites and Picking in `gay-engine host` processes.
-//! Each runs on libys (skipped without it, see scripts/get-libys.sh) and on
-//! ysc, the engine's own runtime (`GAY_ENGINE_RUNTIME`, which the hosted
-//! processes inherit).
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -12,20 +9,9 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn have_libys() -> bool {
-    // scripts/check.sh skips libys outside --full (see find_libys in src/ys.rs).
-    if std::env::var_os("GAY_ENGINE_SKIP_LIBYS").is_some_and(|v| !v.is_empty()) {
-        return false;
-    }
-    std::env::var("YS_LIBYS").is_ok()
-        || std::fs::read_dir(root().join("lib"))
-            .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("libys")))
-            .unwrap_or(false)
-}
-
 /// Run Studio on these inputs (after a header) and return its last state.
-fn studio(rt: &str, name: &str, inputs: &[Value]) -> Value {
-    let dir = std::env::temp_dir().join(format!("gay-host-{}-{name}-{rt}", std::process::id()));
+fn studio(name: &str, inputs: &[Value]) -> Value {
+    let dir = std::env::temp_dir().join(format!("gay-host-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut rec = json!({"seed": 1}).to_string() + "\n";
     for i in inputs {
@@ -34,7 +20,6 @@ fn studio(rt: &str, name: &str, inputs: &[Value]) -> Value {
     std::fs::write(dir.join("in.jsonl"), rec).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
         .current_dir(root())
-        .env("GAY_ENGINE_RUNTIME", rt)
         .args(["shot", "games/studio", "--out"])
         .arg(dir.join("shot.png"))
         .arg("--input")
@@ -57,28 +42,15 @@ fn press(k: &str) -> Value {
 
 #[test]
 fn play_keep_recall_and_pick_through_a_viewport() {
-    if !have_libys() {
-        eprintln!("libys not found; skipping");
-        return;
-    }
-    play_keep_recall_and_pick("libys");
-}
-
-#[test]
-fn play_keep_recall_and_pick_through_a_viewport_on_ysc() {
-    play_keep_recall_and_pick("ysc");
-}
-
-fn play_keep_recall_and_pick(rt: &str) {
     // Keep at tick 0, play 30 updates, then stop: back to tick 0, paused.
     let mut inputs = vec![press("k"), press("p")];
     inputs.extend((0..30).map(|_| json!({})));
-    let played = studio(rt, "play", &inputs);
+    let played = studio("play", &inputs);
     assert_eq!(played["status"]["status"], "playing");
     assert_eq!(played["status"]["tick"], 30);
     assert_eq!(played["status"]["config"]["title"], "Tumble");
     inputs.extend([press("r"), json!({})]);
-    let stopped = studio(rt, "stop", &inputs);
+    let stopped = studio("stop", &inputs);
     assert_eq!(stopped["status"]["status"], "paused");
     assert_eq!(stopped["status"]["tick"], 0);
 
@@ -89,7 +61,7 @@ fn play_keep_recall_and_pick(rt: &str) {
     let at = json!({"x": 578, "y": 330});
     inputs.push(json!({"pressed": {"mouse-right": true}, "keys": {"mouse-right": true}, "mouse": at}));
     inputs.push(json!({"mouse": at}));
-    let picked = studio(rt, "pick", &inputs);
+    let picked = studio("pick", &inputs);
     assert_eq!(picked["picked"], json!(["crate1"]));
 }
 
@@ -97,20 +69,7 @@ fn play_keep_recall_and_pick(rt: &str) {
 /// editor's live inspector reads one entity this way).
 #[test]
 fn state_paths_answer_only_those_parts() {
-    if !have_libys() {
-        eprintln!("libys not found; skipping");
-        return;
-    }
-    state_paths("libys");
-}
-
-#[test]
-fn state_paths_answer_only_those_parts_on_ysc() {
-    state_paths("ysc");
-}
-
-fn state_paths(rt: &str) {
-    let dir = std::env::temp_dir().join(format!("gay-host-{}-paths-{rt}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gay-host-{}-paths", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let game = r#"!ys-0
 defn init(env):
@@ -125,7 +84,6 @@ defn view(s): vector()
     std::fs::write(dir.join("in.jsonl"), "{\"seed\": 1}\n{}\n{}\n{}\n").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
         .current_dir(root())
-        .env("GAY_ENGINE_RUNTIME", rt)
         .arg("shot")
         .arg(&dir)
         .arg("--out")
@@ -177,8 +135,9 @@ defn view(s): vector()
 
 /// The hosted game's debugger and profiler, through host-debug and
 /// host-profile (a game hosting a small counter).
-fn debug_and_profile(rt: &str) {
-    let dir = std::env::temp_dir().join(format!("gay-host-debug-{}-{rt}", std::process::id()));
+#[test]
+fn hosted_game_debugger_and_profiler() {
+    let dir = std::env::temp_dir().join(format!("gay-host-debug-{}", std::process::id()));
     for (path, text) in [("host/main.ys", DEBUG_HOST), ("child/main.ys", DEBUG_CHILD)] {
         std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
         std::fs::write(dir.join(path), text).unwrap();
@@ -193,7 +152,6 @@ fn debug_and_profile(rt: &str) {
     std::fs::write(dir.join("in.jsonl"), rec).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
         .current_dir(&dir)
-        .env("GAY_ENGINE_RUNTIME", rt)
         .args(["shot", "host", "--out", "shot.png", "--input", "in.jsonl", "--state", "state.json"])
         .output()
         .unwrap();
@@ -233,11 +191,6 @@ fn debug_and_profile(rt: &str) {
     assert!(frames["spikes"].is_array());
 }
 
-#[test]
-fn hosted_game_debugger_and_profiler_on_ysc() {
-    debug_and_profile("ysc");
-}
-
 /// A hosted game whose code fails to load: host-error has the real error and
 /// the host does not try to keep a state that was never made.
 #[test]
@@ -254,7 +207,6 @@ fn a_hosted_game_that_fails_to_load_is_quiet_and_reports_its_error() {
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
         .current_dir(&dir)
-        .env("GAY_ENGINE_RUNTIME", "ysc")
         .args(["shot", ".", "--ticks", "30", "--out"])
         .arg(dir.join("shot.png"))
         .arg("--state")
@@ -274,7 +226,6 @@ fn a_hosted_game_that_fails_to_load_is_quiet_and_reports_its_error() {
 fn shot_in(cwd: &Path, dir: &Path) -> (Value, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
         .current_dir(cwd)
-        .env("GAY_ENGINE_RUNTIME", "ysc")
         .arg("shot")
         .arg(dir)
         .args(["--ticks", "20", "--out"])

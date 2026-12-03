@@ -113,6 +113,15 @@ machine). A player who rejoins and replays the relay's log doesn't send it again
 Offline behaviour is as described above. The browser build still drops online
 `http` effects.
 
+## Certificates
+
+On the desktop, https answers are checked against the system's certificates,
+as curl and git do: `SSL_CERT_FILE` (a PEM file) and `SSL_CERT_DIR` replace the
+system store when set. So a network with a TLS-inspecting proxy, whose CA the
+system trusts, works, and `HTTPS_PROXY` is followed. With no system
+certificates at all, Mozilla's roots (bundled) are used. In the browser, the
+browser checks them.
+
 ## In the browser
 
 The page sends requests with `fetch`, so the server must allow the page's

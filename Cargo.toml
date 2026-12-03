@@ -24,7 +24,6 @@ font8x8 = "0.3"
 # Gamepads (the `gamepad` feature). On Linux it needs udev headers: libudev-dev.
 gilrs = { version = "0.11", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
-libloading = "0.9"
 pollster = "1"
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
@@ -42,8 +41,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # client): inputs as QUIC datagrams, so a lost packet stalls nobody.
 # Its default features use ring and can make self-signed certificates.
 wtransport = "0.7"
-# The roots for a relay's real certificate (see wt::roots); both are in the
-# tree already, through tungstenite's TLS.
+# The roots for a relay's real certificate (see wt::roots) and for `http`
+# effects (http::roots); both are in the tree already, through tungstenite's TLS.
 rustls-native-certs = "0.8"
 webpki-roots = "1"
 # For the self-signed certificate's dates.

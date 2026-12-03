@@ -74,7 +74,7 @@ defn events-impl-step(handlers acc _):
       h =: get(handlers get(ev "name")) || get(handlers "*")
       # A handler that returns nil (a `when` that didn't match) keeps s.
       out =: if(h (h(s ev) || s) s)
-      wrapped =: map?(out) && contains?(out "__state")
-      s2 =: if(wrapped get(out "__state") out)
-      fx2 =: if(wrapped vec(concat(effects get(out "__fx"))) effects)
+      parts =: fx-split(out)
+      s2 =: parts.0
+      fx2 =: if(empty?(parts.1) effects vec(concat(effects parts.1)))
       vector: assoc(s2 "events" vector()) into(subvec(todo 1) events-impl-queue(s2)) fx2

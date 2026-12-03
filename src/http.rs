@@ -18,7 +18,9 @@
 //! Requests go out through the platform's [`Transport`] (natively, a thread
 //! each), so a game keeps ticking while one is out; the answer comes with the
 //! first input after it finished (it also wakes a turn-based game). Redirects are not followed (a 3xx comes back as it is),
-//! so a request never leaves the allowed hosts.
+//! so a request never leaves the allowed hosts. HTTPS trusts the system's
+//! certificates, as curl and git do (`SSL_CERT_FILE` and `SSL_CERT_DIR` count),
+//! so a network with a TLS-inspecting proxy works; see [`roots`].
 //!
 //! Determinism: the answers are part of the input, so `--record` writes them
 //! and `replay`, `shot`, `movie` and `test` play them back without touching the
@@ -235,6 +237,32 @@ fn default_transport() -> Option<Box<dyn Transport>> {
     return None;
 }
 
+/// The certificates HTTPS answers may chain to: the system's, loaded once.
+/// `SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system store when set, as
+/// for curl, git and the relay's `wss://`. With no system certificates at
+/// all (a bare container), the Mozilla roots bundled with ureq.
+#[cfg(not(target_arch = "wasm32"))]
+fn roots() -> &'static ureq::tls::RootCerts {
+    static ROOTS: std::sync::OnceLock<ureq::tls::RootCerts> = std::sync::OnceLock::new();
+    ROOTS.get_or_init(|| {
+        // Unreadable files in the store are skipped, as the relay does.
+        let found = rustls_native_certs::load_native_certs();
+        system_roots(found.certs.iter().map(|c| c.as_ref()))
+    })
+}
+
+/// The roots from these system certificates (DER), or the Mozilla roots
+/// when there are none.
+#[cfg(not(target_arch = "wasm32"))]
+fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::tls::RootCerts {
+    let certs: Vec<_> = certs.map(|der| ureq::tls::Certificate::from_der(der).to_owned()).collect();
+    if certs.is_empty() {
+        ureq::tls::RootCerts::WebPki
+    } else {
+        ureq::tls::RootCerts::new_with_certs(&certs)
+    }
+}
+
 /// Send one request and wait for its answer (on a request's own thread).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn send(req: &Request) -> Value {
@@ -243,6 +271,7 @@ pub fn send(req: &Request) -> Value {
         .max_redirects(0)
         .timeout_global(Some(req.timeout))
         .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots().clone()).build())
         .build()
         .into();
     let result = if req.post {
@@ -266,7 +295,17 @@ pub fn send(req: &Request) -> Value {
                 Err(err) => failed(format!("reading the response: {err}")),
             }
         }
-        Err(err) => failed(err),
+        Err(err) => failed(explain(err.to_string())),
+    }
+}
+
+/// Say what to do when no trusted certificate vouches for the server.
+#[cfg(not(target_arch = "wasm32"))]
+fn explain(msg: String) -> String {
+    if msg.contains("invalid peer certificate") {
+        format!("{msg} (no trusted certificate vouches for this server; behind a TLS-inspecting proxy, trust its CA in the system store or set SSL_CERT_FILE to a PEM file with it)")
+    } else {
+        msg
     }
 }
 
@@ -598,6 +637,22 @@ mod tests {
         server.join().unwrap();
         assert_eq!(a["status"], 302, "{a}");
         assert_eq!(a["ok"], false, "{a}");
+    }
+
+    #[test]
+    fn https_trusts_the_system_certificates_or_falls_back_to_mozillas() {
+        assert!(matches!(system_roots(std::iter::empty()), ureq::tls::RootCerts::WebPki));
+        let der: &[u8] = &[0x30, 0x03, 0x02, 0x01, 0x01];
+        match system_roots([der, der].into_iter()) {
+            ureq::tls::RootCerts::Specific(certs) => assert_eq!(certs.len(), 2),
+            other => panic!("expected the system's certificates, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_untrusted_certificate_says_what_to_do() {
+        assert!(explain("io: invalid peer certificate: UnknownIssuer".into()).contains("SSL_CERT_FILE"));
+        assert_eq!(explain("io: Connection refused".into()), "io: Connection refused");
     }
 
     #[test]

@@ -19,7 +19,6 @@
 //! games. The core hands those out as effects, and the shell (main.rs,
 //! host.rs; in the browser, the page) carries them out.
 
-use crate::ys::{Ys, YsError};
 use serde_json::Value;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -64,14 +63,6 @@ pub trait Platform: Disk {
     /// A monotonic clock: time since some fixed moment (how long a runtime
     /// call took; the input model's double clicks).
     fn now(&self) -> Duration;
-
-    /// Evaluate a whole load (the prelude under `label` "prelude", the
-    /// game's code under the editor's label). Natively libys goes through
-    /// the compiled-code cache (src/codecache.rs); anywhere else it is a
-    /// plain eval (the prelude under its own name, so its errors name it).
-    fn eval_load(&self, ys: &Ys, label: &str, src: &str) -> Result<(), YsError> {
-        if label == "prelude" { ys.eval_named(label, src) } else { ys.eval(src) }.map(drop)
-    }
 
     /// How `http` requests go out (src/http.rs). None: requests that would
     /// go out fail with an answer that says so.
@@ -121,10 +112,6 @@ impl Disk for Native {
 impl Platform for Native {
     fn now(&self) -> Duration {
         native_now()
-    }
-
-    fn eval_load(&self, ys: &Ys, label: &str, src: &str) -> Result<(), YsError> {
-        crate::codecache::eval(ys, label, src, crate::codecache::dir().as_deref())
     }
 
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>> {
@@ -261,10 +248,6 @@ impl<P: Platform> Disk for Overlay<P> {
 impl<P: Platform> Platform for Overlay<P> {
     fn now(&self) -> Duration {
         self.inner.now()
-    }
-
-    fn eval_load(&self, ys: &Ys, label: &str, src: &str) -> Result<(), YsError> {
-        self.inner.eval_load(ys, label, src)
     }
 
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>> {

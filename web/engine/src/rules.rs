@@ -69,7 +69,7 @@ pub fn native_plugins() -> Vec<String> {
 /// Why a native plugin is missing on libys, as on the desktop.
 #[wasm_bindgen(js_name = nativeOnLibys)]
 pub fn native_on_libys() -> String {
-    capabilities::native_on_libys()
+    "native plugins run only on ysc, and this game runs on libys".to_string()
 }
 
 /// The slot a `save` or `_save` effect (as JSON) writes, `{"key", "slot"}`

@@ -6,7 +6,7 @@ use anyhow::{bail, Result};
 
 /// GAY Engine's own license (LICENSE at the repo root).
 pub const LICENSE: &str = include_str!("../LICENSE");
-/// Everything this binary is built from: Rust crates, libys, the editor fonts.
+/// Everything this binary is built from: Rust crates and the editor fonts.
 pub const NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.txt"));
 /// Everything a web export ships: the wasm crates, ys.wasm, js-yaml.
 pub const WEB_NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/notices-web.txt"));
