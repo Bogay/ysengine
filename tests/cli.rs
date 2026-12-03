@@ -77,6 +77,25 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
         .output()
         .unwrap();
     assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+    let small = image::image_dimensions(dir.join("hello.png")).unwrap();
+
+    // --scale draws the picture that many times as big.
+    let big = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        .current_dir(root())
+        .args(["shot", "games/hello", "--scale", "2", "--out"])
+        .arg(dir.join("hello-2x.png"))
+        .args(["--ticks", "3"])
+        .output()
+        .unwrap();
+    assert!(big.status.success(), "{}", String::from_utf8_lossy(&big.stderr));
+    assert_eq!(image::image_dimensions(dir.join("hello-2x.png")).unwrap(), (small.0 * 2, small.1 * 2));
+    let bad = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        .current_dir(root())
+        .args(["shot", "games/hello", "--scale", "0", "--out"])
+        .arg(dir.join("hello-0.png"))
+        .output()
+        .unwrap();
+    assert!(!bad.status.success() && String::from_utf8_lossy(&bad.stderr).contains("--scale must be above 0"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
