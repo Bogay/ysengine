@@ -41,6 +41,7 @@ mod doc;
 mod draw;
 mod editcmd;
 mod files;
+mod frames;
 mod fs_check;
 mod fonts;
 mod game;
@@ -767,7 +768,7 @@ impl App {
         let tick = self.game.tick;
         let fx = self.game.update(&input);
         host_after(&mut self.hosts, &self.game, self.win.as_mut().map(|w| &mut w.gpu), &input, &fx, &places);
-        self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time);
+        self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time, self.game.tick);
         if self.game.tick != tick {
             self.dev_snapshot(Some(input));
         }
@@ -852,7 +853,7 @@ impl App {
             } else {
                 self.input.clear_edges();
             }
-            self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time);
+            self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time, self.game.tick);
             // The update kept its state for time travel (game.history).
             if self.game.tick != tick {
                 self.dev_snapshot_updated();
@@ -1363,7 +1364,7 @@ impl App {
         let input = net::merged_input(dt, self.game.tick, step.inputs);
         let started = Instant::now();
         let fx = self.game.advance(&input);
-        self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time);
+        self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time, self.game.tick);
         let now = rp.ran(t, input, fx, first, quiet);
         self.finish_tick(now);
     }
@@ -1465,6 +1466,7 @@ impl App {
         w.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         w.gpu.vfx_quality = self.vfx_quality.or(self.game.config.vfx_quality).unwrap_or(1.0);
         w.gpu.time = self.game.time();
+        self.dev.frames.set_rate(self.game.config.tick_rate);
         self.dev.frame();
         self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());
         let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
@@ -2512,6 +2514,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         if let Some(w) = &mut app.win {
             eprintln!("{}", profiler::gpu_line(w.gpu.gpu_time_take(true)));
         }
+        eprintln!("{}", app.dev.frames.line());
     }
     match app.fatal.take() {
         // A panic was logged by the hook; an error (no window or GPU) is
@@ -2536,6 +2539,8 @@ pub(crate) struct Headless {
     audio: Audio,
     size: (u32, u32),
     inputs: VecDeque<Value>,
+    /// Each update's times (no frames: nothing is shown between them).
+    pub frames: frames::FrameHistory,
 }
 
 impl Headless {
@@ -2566,7 +2571,9 @@ impl Headless {
         let mut hosts = host::Hosts::new(game.seed);
         hosts.mute = true;
         hosts.wait = true;
-        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs })
+        let mut frames = frames::FrameHistory::default();
+        frames.set_rate(game.config.tick_rate);
+        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs, frames })
     }
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
@@ -2599,8 +2606,11 @@ impl Headless {
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             self.size = s; // a resizable game renders at the size its input saw
         }
+        let started = Instant::now();
         let fx = game.update(&input);
         host_after(hosts, game, Some(&mut self.gpu), &input, &fx, &places);
+        self.frames.set_rate(game.config.tick_rate);
+        self.frames.tick(game.tick, started.elapsed().as_secs_f64() * 1000.0, game.ys_time.as_secs_f64() * 1000.0);
         apply_effects(&fx, None, &mut self.audio, None, None, None);
         true
     }
@@ -2634,6 +2644,7 @@ impl Headless {
         eprint!("{}", profiler::table(&rows, self.game.tick, PROFILE_ROWS));
         eprintln!("{}", self.game.history_line());
         eprintln!("{}", profiler::gpu_line(self.gpu.gpu_time_take(true)));
+        eprintln!("{}", self.frames.line());
     }
 }
 
