@@ -145,6 +145,10 @@ struct FileInfo {
     /// The keys of a `defn config()` returning a literal map, each at its
     /// line and column (the engine's `unknown-config-key`).
     config: Vec<(String, u32, u32)>,
+    /// The Clojure the file compiles to and where its lists start in the
+    /// file (offset to line and column), for lint.yaml's custom rules.
+    clj: String,
+    places: HashMap<usize, (u32, u32)>,
 }
 
 // ---- reading one file
@@ -755,6 +759,8 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
             rule: "infix-run-in-args",
         });
     }
+    info.places = spans.iter().map(|(&off, &(line, col))| (off, (line.saturating_sub(shift).max(1), col))).collect();
+    info.clj = clj.clone();
     let at_line = |off: usize| {
         let (line, col) = spans.get(&off).copied().unwrap_or((1 + shift, 1));
         (line.saturating_sub(shift).max(1), col)
@@ -1291,7 +1297,22 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     if matches!(j["group"].as_str(), Some("style" | "complexity"))
                         && let Some(f) = crate::style::fix_for(text, q.rule(), q.line)
                     {
-                        j["fix"] = json!({"line": f.line, "col": f.col, "end": f.end, "text": f.text});
+                        j["fix"] = json!({"line": f.line, "col": f.col, "end": f.end, "text": f.text, "safe": true});
+                    }
+                    problems.push(j);
+                }
+                // lint.yaml's own rules (custom.rs).
+                for f in crate::custom::find(&info.clj, &config.custom) {
+                    let c = &config.custom[f.rule];
+                    let (line, col) = info.places.get(&f.off).copied().unwrap_or((1, 1));
+                    let level = config.level(path, &c.id);
+                    if level == crate::rules::Level::Off || allows.allows_id(line, &c.id, &c.group) {
+                        continue;
+                    }
+                    let mut j = json!({"file": path, "line": line, "col": col, "end": col, "severity": level.name(), "kind": "custom",
+                                       "rule": c.id, "group": c.group, "msg": f.msg});
+                    if let Some(fx) = crate::custom::fix_for(text, c, line) {
+                        j["fix"] = json!({"line": fx.line, "col": fx.col, "end": fx.end, "text": fx.text, "safe": false});
                     }
                     problems.push(j);
                 }

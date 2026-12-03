@@ -113,8 +113,41 @@ A rule's level is, first match wins: `-D`/`-W`/`-A` on the command line (a rule,
 the `paths` entry for the file, `rules`, `groups`, and the rule's default. `*` in a path pattern
 matches any characters, `/` too. Names lint.yaml gets wrong are reported as `lint-config` problems
 on `lint.yaml`, and the rest of the file still applies. A name with a `/` in it (`my-game/no-debug-draw`,
-`some-package/rule`) is taken as a custom rule's and not checked, so a game can already set levels for
-the rules it or its packages will define. Options (`max`) go under the top-level `rules` only.
+`some-package/rule`) is taken as a custom rule's (see below) and not checked, so a game can also set levels for
+rules its packages define. Options (`max`) go under the top-level `rules` only.
+
+## Custom rules
+
+A game, or a project built on the engine, can write its own rules in `lint.yaml`, in the shape
+of [ast-grep](https://ast-grep.github.io/) and Semgrep rules. They run wherever the lint runs:
+`gay-engine lint`, the LSP, the editor (desktop and browser), and at load for `correctness` ones.
+
+```yaml
+custom:
+  - id: my-game/no-raw-draw          # namespaced: game-or-package/rule
+    group: engine                    # sets its default level (suspicious when left out)
+    level: error                     # optional: its own default level
+    message: draw $IMG with sprite-at so it sorts by layer
+    pattern: draw-image($IMG $$$)
+    not-inside: defn sprite-at       # or inside:
+    fix: sprite-at($IMG $$$)
+```
+
+- **`pattern`** is YS. It is compiled like the game's code and matched against what each file
+  compiles to, so it matches however the call is written: `draw-image(a b)`, `a.draw-image(b)`
+  or `draw-image: a b`. `$X` (any name after `$`) matches one form, and the same form wherever it
+  appears again (`max($X $X)`); `$_` matches any one form; `$$$` matches any number of forms.
+- **`inside` / `not-inside`** limit where it matches: a pattern an enclosing form must match, or
+  `defn NAME` for the body of that function.
+- **`message`** may name the metavariables (`$IMG`); they show as the code they matched.
+- **`fix`** is a YS template with the same metavariables, filled from the source when the call is
+  written on one line as `name(...)`. The LSP offers it as a quick fix. `gay-engine lint --fix`
+  doesn't make custom fixes, since nothing proves they keep the meaning.
+
+A custom rule's level is set like any other's: `rules: {my-game/no-raw-draw: off}`, its group,
+`paths`, `-D my-game/no-raw-draw`, and `# lint: allow(my-game/no-raw-draw)`. A rule lint.yaml
+can't read (no id, an id without `/`, a pattern that doesn't compile, an unknown group) is
+reported as a `lint-config` problem and skipped; the others still run.
 
 ## Silencing one place
 

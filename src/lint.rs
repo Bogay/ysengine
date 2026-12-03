@@ -134,6 +134,10 @@ fn fix_game(dir: &std::path::Path, layout: bool, max_line: Option<u64>, override
         let mut by_file: std::collections::BTreeMap<String, Vec<ysc_host::style::Fix>> = Default::default();
         for p in &problems {
             let f = &p["fix"];
+            // Only fixes that keep the meaning (a custom rule's may not).
+            if f["safe"] != true {
+                continue;
+            }
             if let (Some(file), Some(line), Some(col), Some(end), Some(text)) = (p["file"].as_str(), f["line"].as_u64(), f["col"].as_u64(), f["end"].as_u64(), f["text"].as_str()) {
                 by_file.entry(file.to_string()).or_default().push(ysc_host::style::Fix { line: line as u32, col: col as u32, end: end as u32, text: text.to_string() });
             }
@@ -236,6 +240,26 @@ mod tests {
         assert_eq!(got, "defn init(env): 0\ndefn view(s):\n  xs =: mapv(inc s)\n  =>: vector(first(xs) \"a\" boolean(s))\n");
         assert_eq!(n, 3);
         assert!(check(&dir, true, None, &none).unwrap().iter().all(|p| p["group"] != "style" && p["group"] != "complexity"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_rules_from_lint_yaml() {
+        let dir = std::env::temp_dir().join(format!("gay-lint-custom-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.ys"), "defn init(env): 0\ndefn view(s):\n  =>: draw-image(\"hero\" 1 2)\ndefn sprite-at(i x y): draw-image(i x y)\ndefn draw-image(i x y): vector(i x y)\n").unwrap();
+        let yaml = "custom:\n  - id: my-game/no-raw-draw\n    group: engine\n    message: draw sprites with sprite-at\n    pattern: draw-image($IMG $$$)\n    not-inside: defn sprite-at\n    fix: sprite-at($IMG $$$)\n";
+        std::fs::write(dir.join("lint.yaml"), yaml).unwrap();
+        let none = serde_json::Map::new();
+        let ps = check(&dir, false, None, &none).unwrap();
+        let got: Vec<String> = ps.iter().map(|p| line(std::path::Path::new("g"), p)).collect();
+        assert_eq!(got, ["g/main.ys:3:7: warning my-game/no-raw-draw: draw sprites with sprite-at"], "{ps:?}");
+        assert_eq!(ps[0]["group"], "engine");
+        assert_eq!(ps[0]["fix"]["text"], "sprite-at(\"hero\" 1 2)");
+        // --fix leaves a custom fix to the author; -D makes it an error.
+        assert_eq!(fix_game(&dir, false, None, &none).unwrap(), 0);
+        let d: serde_json::Map<String, Value> = [("my-game/no-raw-draw".to_string(), json!("error"))].into_iter().collect();
+        assert_eq!(check(&dir, false, None, &d).unwrap()[0]["severity"], "error");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

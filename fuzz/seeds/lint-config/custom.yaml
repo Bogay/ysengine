@@ -1,0 +1,13 @@
+custom:
+  - id: my-game/no-raw-draw
+    group: engine
+    level: error
+    message: draw $IMG with sprite-at
+    pattern: draw-image($IMG $$$)
+    not-inside: defn sprite-at
+    fix: sprite-at($IMG $$$)
+  - id: my-game/rand-in-update
+    pattern: rand($_)
+    inside: defn update
+rules:
+  my-game/rand-in-update: off
