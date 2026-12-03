@@ -85,7 +85,7 @@ input_kinds! {
     /// yarn native plugin (crates/gay-yarn, `yarn-compile`), and their lines
     /// filled in by `yarn-line` and `yarn-command`.
     Yarn = "yarn",
-    /// `data/<name>.json`.
+    /// `data/<name>.json`, `.yaml` and `.yml`.
     GameData = "game-data",
     /// `assets/<sheet>.atlas.json`: sprite regions.
     Atlas = "atlas",
@@ -241,6 +241,7 @@ impl Fuzzable for Yaml {
         InputKind::Vfx,
         InputKind::InputMap,
         InputKind::Lang,
+        InputKind::GameData,
         InputKind::PluginManifest,
         InputKind::PackageLock,
         InputKind::Fs,

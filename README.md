@@ -63,7 +63,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | Command | What it does |
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
-| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
@@ -78,6 +78,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
+| `gay-engine bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](docs/performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
 | `gay-engine licenses [--self \| --web]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
@@ -171,7 +172,7 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
   module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
-  with `data/*.json` joined into one `data.json`. Any static host works, in current
+  with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current
   browsers. With `--runtime libys` (or `--wasm FILE`) it ships ys.wasm instead; then
   Chrome and Edge 137+ need nothing else, and other browsers need the COOP/COEP headers
   that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
@@ -450,7 +451,12 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 like `"0.1.0"`), plus:
 
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
-- `data`: every `data/<name>.json` in the game folder, `{name: data}`.
+- `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
+  `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
+  kept in the file, and map keys become strings, as in scene files. A bad file is an error the game
+  shows, and so is one name in two files (`cards.json` and `cards.yaml`). Other files in `data/` are
+  left alone. This is where game data that isn't a scene or a prefab belongs; the scene editor
+  keeps unknown top-level keys of a scene file when it saves, but not its comments.
 - `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
   `{name: data}` (see [Scene files](#scene-files)).
 - `edit`: only for the editor game under `gay-engine edit <dir>`: `{"dir" "<dir>"}`,
@@ -527,7 +533,12 @@ them for changes yet.
 ```
 
 Key names: `left right up down space enter escape tab backspace delete home end
-shift ctrl alt`, `a`–`z` and `0`–`9`.
+pageup pagedown insert shift ctrl alt`, `f1`–`f12`, `a`–`z`, `0`–`9` and the punctuation keys
+`, . / - = [ ] ; '`, the backtick and the backslash.
+The engine keeps F1 (overlay), F2 (pause) and F11 (fullscreen) on the
+desktop, so games do not see those there; PageUp/PageDown scroll the overlay while it is open.
+In the browser games see every F key, but F5, F11 and F12 also keep their browser meaning
+(reload, fullscreen, developer tools). Punctuation names the physical key, so Shift+`,` is still `,`.
 
 - **Mouse.** Coordinates are in logical canvas pixels. `down`/`pressed`/`released`
   are the left button. Every button is also a key name, `mouse-left`, `mouse-right`,
