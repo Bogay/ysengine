@@ -415,10 +415,15 @@ pub fn default_level(r: &Rule) -> Level {
 /// The rules and groups as data (the `rules` code request).
 pub fn rules_json() -> Json {
     let groups: Vec<Json> = GROUPS.iter().map(|g| json!({"id": g.id, "level": g.level.name(), "what": g.what})).collect();
-    let rules: Vec<Json> = RULES
+    let mut rules: Vec<Json> = RULES
         .iter()
         .map(|r| json!({"id": r.id, "group": r.group, "kind": r.kind, "level": default_level(r).name(), "summary": r.summary, "explain": r.explain}))
         .collect();
+    // The native plugins' rules (`yarn/bad-script`).
+    for (id, r) in crate::plugins::rules() {
+        let level = group(r.group).map_or(Level::Warning, |g| g.level);
+        rules.push(json!({"id": id, "group": r.group, "kind": "plugin", "level": level.name(), "summary": r.summary, "explain": r.explain}));
+    }
     json!({"groups": groups, "rules": rules})
 }
 
@@ -597,6 +602,20 @@ impl Config {
             }
         }
         self.problems.extend(probs.into_iter().map(|p| format!("package {name}: {p}")));
+    }
+
+    /// Add the native plugins' rules (gay-plugin `NativeRule`), as custom
+    /// rules `plugin/id`. A game's own rule of the same id wins.
+    pub fn add_plugins(&mut self) {
+        for p in crate::plugins::all() {
+            for r in p.rules() {
+                match crate::custom::native(p.name(), r) {
+                    Ok(c) if self.custom.iter().any(|g| g.id == c.id) => {}
+                    Ok(c) => self.custom.push(c),
+                    Err(e) => self.problems.push(format!("plugin rule {e}, so it is off")),
+                }
+            }
+        }
     }
 
     /// The custom rule called id.

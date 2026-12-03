@@ -11,11 +11,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 - **`bundle.ignore`, `env.platform`, `--help` and the git revision.** A `bundle.ignore` file in the
   game folder (`.gitignore` syntax, nothing ignored by default) leaves files out of `bundle` and
-  `bundle --web`, and the bundle summary says how many files each line removed; the sample games
-  with tests list `tests/` in one. `init` gets `env.platform`, `"desktop"` or `"web"` (tests and
-  replays: `"desktop"`). `gay-engine --help` prints the usage and exits 0, and `--version` adds the
+  `bundle --web` (sources, data and scenes included), and the bundle summary says how many files each line removed; the sample games
+  with tests list `tests/` in one. `init` gets `env.platform`, `"desktop"` or `"web"` (the engine
+  binary, tests and replays included, says `"desktop"`). `gay-engine --help` prints the usage and exits 0, and `--version` adds the
   git revision when built from a checkout (#359, #430). Not done: extra draws inside the lit pass.
-
+- **Lint rules that come with native plugins**: a native plugin crate can ship lint rules in Rust
+  (`NativePlugin::rules`, a `NativeRule` with a YS pattern and a check), named after the plugin and
+  set in lint.yaml like any rule. First ones: `tui/duplicate-id` (two nodes of one ui with the same
+  id), `table/unknown-option` (an options key a table function doesn't take) and `yarn/bad-script`
+  (a Yarn script in the code that doesn't compile). `lint --rules` and `--explain` list them.
 - **Lint rule functions, `lint-as` and package rules**: a custom rule can name a YS function
   (`function: lint-long-literal`, in the game's `lint/*.ys`) that decides each match, run with
   YS's core only, a time limit per call and per lint, and a memory budget; `lint-as: {defsystem: defn}` has the lint check a game's macro
