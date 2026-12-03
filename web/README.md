@@ -33,6 +33,8 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
   effect on the next frame, so `defn view(s):: ...` patches a running game.
   `:set EXPR` replaces the state, `:restart` and `:pause` do what they say.
   `:mute` toggles sound (or open the page with `?mute`).
+  `:profile` starts the profiler; `:profile stop` saves `profile.json`, `flame.folded`
+  (open it at speedscope.app) and `trace.json` (ui.perfetto.dev) (docs/performance.md).
 - **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`),
   by the desktop's rules (`src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds

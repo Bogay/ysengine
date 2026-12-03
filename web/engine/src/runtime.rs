@@ -224,6 +224,18 @@ impl YsInstance {
         self.inner.profile_take().to_string()
     }
 
+    /// The rows, the call tree and the timeline as JSON text (see
+    /// ysc_host::Instance::profile_take_all).
+    pub fn profile_take_all(&mut self) -> String {
+        self.inner.profile_take_all().to_string()
+    }
+
+    /// While the profiler is on, record each call on a timeline too (the
+    /// last `cap` calls; 0 stops). False when the profiler is off.
+    pub fn profile_trace(&mut self, cap: u32) -> bool {
+        self.inner.profile_trace(cap as usize)
+    }
+
     /// Turn the debugger on, change it or turn it off; answers its state as
     /// JSON text (ysc_host::Instance::debug).
     pub fn debug(&mut self, cfg: &str) -> String {

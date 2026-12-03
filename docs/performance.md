@@ -433,7 +433,13 @@ The editor's command line gives the same report: `gay-engine edit games/pong --c
 '{cmd: profile, ticks: 120, report: true}'` replies one JSON line with the rows
 (`profile`), `frames`, `memory`, and the report (`report`, with `gpu: null`: the editor's GPU time is the
 whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
-([host](prelude/host.md)). The browser doesn't make the report yet.
+([host](prelude/host.md)).
+
+In the browser, the REPL's `:profile` starts the profiler with a timeline and `:profile stop`
+saves `profile.json` (the report, with `runtime: "ysc (browser)"` and no `memory` yet),
+`flame.folded` and `trace.json`; `game.profileStart()` and `game.profileStop()` do the same from
+script ([web/profile.js](../web/profile.js)). Places in the prelude stay `prelude:LINE` there
+(the desktop names the module), and the timeline has no tick slices, only the calls.
 
 ## What takes the memory
 

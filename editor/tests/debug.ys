@@ -50,13 +50,22 @@ prof-answer =: first(replies(p3.1))
 st =: get-in(p3.0 ["tools" "code"])
 while-paused =: first(replies(test-effects(w3.0 {"cmd" {"cmd" "profile" "ticks" 60}})))
 summed =: ed-prof-add(ed-prof-add({} rows) rows)
-# report: true asks for the whole report too and replies it.
+# The take always asks for the report (the Flame view draws its call tree);
+# report: true also replies it, and view: flame shows that view.
 rep =:: {version: 1, ticks: 60, functions: [], stacks: []}
-profr =: test-update(s2 {"cmd" {"cmd" "profile" "ticks" 60 "report" true}})
+profr =: test-update(s2 {"cmd" {"cmd" "profile" "ticks" 60 "report" true "view" "flame"}})
 r1 =: test-update(profr.0 {"games" {"game" {"status" "ok" "tick" 60 "profile" rows "profile-report" rep}}})
 r2 =: test-update(r1.0 {"games" {"game" {"status" "ok" "tick" 60}}})
 r3 =: test-update(r2.0 {"games" {"game" {"status" "ok" "tick" 60}}})
 rep-answer =: first(replies(r3.1))
+p-plain =: test-update(prof.0 {"games" {"game" {"status" "ok" "tick" 60 "profile" rows "profile-report" rep}}})
+p-plain3 =: test-update(test-update(test-update(p-plain.0 {"games" {"game" {"status" "ok" "tick" 60}}}).0 {"games" {"game" {"status" "ok" "tick" 60}}}).0 {"games" {"game" {"status" "ok" "tick" 60}}})
+plain-answer =: first(replies(p-plain3.1))
+bad-view =: first(replies(test-effects(s2 {"cmd" {"cmd" "profile" "ticks" 60 "view" "pie"}})))
+# The call tree: a report's stacks add up by path across takes.
+stk =:: [{parent: null, name: tick, file: engine, line: 0, calls: 1, total-ms: 3.0, self-ms: 1.0}, {parent: 0, name: update, file: main.ys, line: 10, calls: 1, total-ms: 2.0, self-ms: 2.0}]
+tree =: ed-flame-add(ed-flame-add({} stk) stk)
+boxes =: ed-flame-boxes(tree [0 0 300 100])
 
 =>: check(
   expect("breakpoints are sorted" bps [{"file" "main.ys" "line" 12} {"file" "main.ys" "line" 30}])
@@ -77,9 +86,14 @@ rep-answer =: first(replies(r3.1))
   expect("and the game's memory" get-in(prof-answer ["memory" "state-bytes"]) 4096)
   expect("and each tick's times" get-in(prof-answer ["frames" "spikes" 0 "tick"]) 12)
   expect("the Profile tab shows them, most self time first" map(\(get(_ "name")) ed-prof-sorted(assoc(st "tab" 2))) ["move" "update"])
-  expect("a plain profile asks for no report" get(nth(of-game(prof.1) 2) "report") false)
-  expect("report true asks the game for it" get(nth(of-game(profr.1) 2) "report") true)
-  expect("and replies it" get(rep-answer "report") rep)
+  expect("the take asks the game for the report" get(nth(of-game(prof.1) 2) "report") true)
+  expect("report true replies it" get(rep-answer "report") rep)
+  expect("a plain profile does not" contains?(plain-answer "report") false)
+  expect("view flame shows the Flame view" get-in(r3.0 ["tools" "code" "prof-view"]) 1)
+  expect("and keeps the call tree" get-in(r3.0 ["tools" "code" "prof" "stacks"]) {})
+  expect("an unknown view is refused" get(bad-view "ok") false)
+  expect("paths add up across takes" map(\(get(_ "calls")) sort-by(\(get(_ "key")) vals(tree))) [2 2])
+  expect("the callee sits under its caller" map(\(get(_ "rect")) boxes) [[0 0 300.0 17] [0 18 200.0 17]])
   expect("beside the rows" count(get(rep-answer "profile")) 2)
   expect("no profile while paused" get(while-paused "ok") false)
   expect("rows taken twice add up" map(\(get(_ "calls")) ed-prof-sorted({"prof" {"rows" summed}})) [120 120])
