@@ -22,6 +22,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
   laptop, instead of a 480 x 270 window everywhere. A number still works as before.
 
+- **Fixes**: `net-online?` no longer takes a game state with its own `"players"` vector for an online
+  input (it needs `"tick"` and inputs with `"keys"`) ([#417](https://github.com/Bogay/ysengine/issues/417));
+  a hosted game whose code fails to load no longer prints "keeping state" every tick, and `host-error`
+  still has the real error ([#416](https://github.com/Bogay/ysengine/issues/416)).
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
