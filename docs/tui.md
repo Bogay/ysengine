@@ -223,5 +223,4 @@ cells.
 - Numbers ratatui can't take are cut to what fits (a gauge past 1, a bar wider than its
   area, a row taller than the grid), and a proptest of random uis checks no ui can crash it.
 - The same ui gives the same grid on every machine and in the browser.
-- On `--runtime libys` a game that asks for `tui` stops and says so. There is no YS
-  version: ratatui's layout solver and widgets are too big to copy into YS.
+- There is no YS version: ratatui's layout solver and widgets are too big to copy into YS.

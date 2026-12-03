@@ -189,9 +189,8 @@ packages:
 Rules worth knowing:
 
 - **Installing runs nothing from the package.** There are no install or build
-  scripts: a package is the files it holds. On the default runtime (ysc), a
-  plugin's code can only do what game code can, through effects; on
-  `--runtime libys` it is not sandboxed, so only add packages you trust there.
+  scripts: a package is the files it holds. A plugin's code
+  can only do what game code can, through effects (ysc has no host interop).
 - **Local edits are yours.** You can edit a package's folder; `list` and
   `verify` show it as changed, and `add` or `update` stop rather than
   overwrite it unless you give `--force`. A folder that `pkg` didn't install
@@ -492,13 +491,10 @@ A native plugin can come with a built-in package of the same name, its YS half:
 `requires: [yarn]` loads both, the Rust parser and `packages/yarn/`'s `dlg-*`
 functions that run what it parses.
 
-- They run on **ysc**, the default runtime, on the desktop and in the browser
-  alike. A game on `--runtime libys` (or `?runtime=libys`) that asks for one stops
-  with *this game needs spatial (native plugins run only on ysc, and this game
-  runs on libys)*. A plugin that has a YS reference (the spatial hash's is
-  `crates/gay-spatial/reference.ys`) can be copied into the game's `plugins/`
-  for libys instead.
-- Their functions are there in every game on ysc, but name the plugin in
+- They run on the desktop and in the browser alike. A plugin that has a YS
+  reference (the spatial hash's is `crates/gay-spatial/reference.ys`) can be
+  copied into the game's `plugins/` instead, to read or change it.
+- Their functions are there in every game, but name the plugin in
   `requires:` anyway: an engine without it then says so before the game starts,
   instead of failing in the middle of a tick.
 - They are the runtime's own functions, as `map` and `str` are: a game or plugin

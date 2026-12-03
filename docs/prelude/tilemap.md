@@ -228,7 +228,7 @@ be reached. Both take `solid` and `cost` from the layer's tileset.
 ### How fast is it?
 
 Searches run in the game's YAMLScript, so big maps cost real time. On the
-desktop (libys 0.3.7, cloud container) a 64 × 64 maze where the path winds
+desktop (measured on libys 0.3.7 before 0.3.0, cloud container) a 64 × 64 maze where the path winds
 through about 3000 open cells takes about 0.2 s for one A* path from corner
 to corner and about 0.15 s for a whole flow field; a path across a few cells
 takes a millisecond or two. So: search when something changes (the target

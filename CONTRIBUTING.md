@@ -9,7 +9,7 @@ with [docs/getting-started.md](docs/getting-started.md) instead.
 ```bash
 sudo apt-get install -y libasound2-dev libudev-dev   # Debian/Ubuntu; see docs/troubleshooting.md for others
 cargo build --release
-scripts/get-libys.sh            # optional: libys, for the libys tests and the parity checks
+scripts/get-libys.sh            # optional: libys, for the parity checks only
 scripts/build-web.sh            # optional: the browser's wasm packages (a few minutes the first time)
 ```
 
@@ -41,7 +41,7 @@ scripts/check.sh --full     # also every game and the editor, clippy, the browse
 
 `check.sh` prints one line per step and exits non-zero if any failed; logs go to
 `out/check/`. Steps that need something missing (libys, node, Playwright) say `skip`, and the libys
-steps run only with `--full` (libys is deprecated and leaves the engine in 0.3.0). The
+parity steps run only with `--full` (the engine itself no longer runs libys). The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
 Then look at the change working, not only the tests: `gay-engine shot` for pixels without a
@@ -51,17 +51,16 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 
 ## Tests
 
-- `cargo test` runs the Rust tests and every game's `tests/*.ys`. The `*_on_libys` tests
-  skip without `./lib/libys` (or with `GAY_ENGINE_SKIP_LIBYS=1`, as `scripts/check.sh` sets
-  outside `--full`).
+- `cargo test` runs the Rust tests and every game's `tests/*.ys`.
 - `gay-engine test games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
   `gay-engine test editor` runs the editor's.
 - Some tests compare with files in `src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
   rewrites them when a change is intended. Look at the diff before committing it.
 - `scripts/perf.sh` checks for slowdowns against `perf/baseline-ysc.json`; see
   [docs/performance.md](docs/performance.md#regression-check).
-- `scripts/parity.sh` runs the games on ysc and libys and compares them, while libys is
-  still here.
+- `scripts/parity.sh` runs the games on ysc and on libys (upstream YS, fetched by
+  `scripts/get-libys.sh`) and compares them. It is an optional dev tool, for porting a new
+  YS release; the engine itself runs only on ysc.
 
 ## Changelog, versions and formats
 

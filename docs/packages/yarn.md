@@ -37,8 +37,7 @@ defn view(s): dlg-view(s)                         # a box at the bottom of the s
 
 Scripts go in the game's `dialogue/` folder, one or more `.yarn` files. Nodes
 from every file share one namespace, as in Yarn Spinner. Native plugins run on
-ysc, the default runtime, on the desktop and in the browser; on `--runtime
-libys` a game that needs yarn stops and says so.
+the desktop and in the browser alike.
 
 The state needs a `"seed"` (dice, random and random saliency roll from it with
 `roll-on`, so a replay rolls the same). The program is in `s["yarn"]` and the

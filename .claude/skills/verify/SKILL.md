@@ -13,11 +13,11 @@ review threads and before a merge), or a game folder to look at, such as `games/
 
 ```bash
 dpkg -s libasound2-dev libudev-dev >/dev/null 2>&1 || apt-get install -y libasound2-dev libudev-dev
-ls lib/libys.* >/dev/null 2>&1 || scripts/get-libys.sh
 ```
 
-Without the two packages the build fails in `alsa-sys` or `libudev-sys`. Without libys
-the libys tests skip; `scripts/check.sh` runs them only with `--full` (libys is deprecated).
+Without the two packages the build fails in `alsa-sys` or `libudev-sys`. The engine runs only on
+ysc; libys (`scripts/get-libys.sh`) is needed only by the optional parity tools, which
+`scripts/check.sh` runs with `--full` when `./lib/libys` is there.
 
 ## 2. Run the checks
 
@@ -42,8 +42,8 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
 - The kani and miri steps are `skip` without Kani (`cargo install --locked kani-verifier &&
   cargo kani setup`) or nightly's miri component; `scripts/kani.sh` and `scripts/miri.sh`
   install them. A failed proof prints its failed checks; the full output is in `out/kani/`.
-- The browser e2e step needs `scripts/get-libys.sh --wasm` first; it is reported as `skip`
-  without it. Run that script when the change touches `web/`.
+- The browser e2e step needs `web/engine/pkg` (`scripts/build-web.sh engine`) and Playwright;
+  it is reported as `skip` without them. Build the package when the change touches `web/`.
 - When the change is on a hot path (`src/game.rs`, `src/driver.ys`, `src/draw.rs`,
   `src/prelude/`, `web/engine.js`), also run `scripts/perf.sh` and report any slowdown.
 
@@ -68,4 +68,4 @@ in `/mnt/project-files/<topic>/`, at device scale 2; scratch ones in `out/`.
 Give a short table of what ran, with `ok`, `FAIL` or `skip`, the time it took, and the
 reason for each skip. Then a line on what you saw in step 3, with the screenshots attached.
 Say a change is verified only when every step that applies passed. A skipped step that
-applies to the change, such as no ys.wasm for a `web/` change, means it's not verified yet.
+applies to the change, such as no `web/engine/pkg` for a `web/` change, means it's not verified yet.

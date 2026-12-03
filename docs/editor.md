@@ -561,9 +561,6 @@ prelude and clojure.core define:
 
 In the browser this works under `serve.py`. On a static host the saves stay
 in the tab, and the game keeps running the code it was served.
-The browser's YS runtime (ys.wasm) never gives memory back, so after about
-five reloads it runs out; the game then starts again from the scene in a
-new runtime (it loses its play state, and that reload takes longer).
 
 The same checks, completions and go to definition work in your own editor
 through `gay-engine lsp`; see [docs/lsp.md](lsp.md).
@@ -571,8 +568,7 @@ through `gay-engine lsp`; see [docs/lsp.md](lsp.md).
 ### Debug and profile
 
 The Code tool's right panel has three tabs: **Files**, **Debug** and
-**Profile**. Both work on ysc (the default runtime); on libys they say so and
-do nothing. Both are off until used, and cost nothing while off.
+**Profile**. Both are off until used, and cost nothing while off.
 
 **Debug.** Click in the line numbers to put a breakpoint on a line (a red
 dot); click again to take it off. A breakpoint on a line without code (a

@@ -9,19 +9,14 @@ Math that gives exactly the same result, to the last bit, on every machine:
 
 A game is deterministic as long as every machine computes the same numbers.
 `+`, `-`, `*`, `/` and `sqrt` do: each one rounds once, the IEEE way,
-everywhere. The `clojure::math/` functions come from Go's math library, and
-that is built differently for each machine:
-
-| | desktop, x86-64 | desktop, ARM (Apple Silicon) | browser (ys.wasm) |
-|---|---|---|---|
-| `exp`, `pow`, `sinh`, `cosh`, `tanh` | hand-written assembly | fused multiply-adds | plain Go |
-| `sin`, `cos`, `tan`, `atan`, `log`, ... | plain Go | fused multiply-adds | plain Go |
-
-So `clojure::math/exp` differs in the last bit between a Linux or Windows
-desktop and the browser for about one input in six, and on a Mac nearly every
-transcendental function can. That is invisible on screen, but in an
-[online game](../multiplayer.md) the error grows tick by tick, and a desktop
-player and a browser player end up in different games.
+everywhere. On ysc the `clojure::math/` functions come from the Rust `libm`
+crate on every target, so today they agree between machines too. They did not on
+libys (before 0.3.0), whose Go math library was built differently for each
+machine (hand-written assembly on x86-64, fused multiply-adds on ARM, plain Go in
+the browser), and they still may change in the last bit with a `libm` release.
+That is invisible on screen, but in an [online game](../multiplayer.md) the error
+grows tick by tick, and two players on different engine builds end up in
+different games.
 
 The `det-` versions are written in YS with only `+ - * /` (following fdlibm,
 the same algorithms Go and Java use), so they come out the same everywhere.

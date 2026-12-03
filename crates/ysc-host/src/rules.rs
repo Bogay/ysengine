@@ -171,7 +171,7 @@ pub const RULES: &[Rule] = &[
         kind: "trap",
         level: None,
         summary: "`Math/sin` and other `Math/` host calls, which ysc doesn't run",
-        explain: "`Math/sin(x)`, `Math/floor(x)` and even `Math/PI` are Java host interop. ysc, the default runtime on the desktop and in the browser, stops the game with \"host interop (Math/sin) is not supported\", and the deprecated libys runs them about 100 times slower than the native calls in the browser (docs/performance.md). Write `clojure::math/sin`, `clojure::math/PI` and so on, or the core function for `Math/max` and `Math/min`. `defshader` bodies are WGSL and are not checked.",
+        explain: "`Math/sin(x)`, `Math/floor(x)` and even `Math/PI` are Java host interop. ysc, the engine's runtime on the desktop and in the browser, stops the game with \"host interop (Math/sin) is not supported\". Write `clojure::math/sin`, `clojure::math/PI` and so on, or the core function for `Math/max` and `Math/min`. `defshader` bodies are WGSL and are not checked.",
     },
     Rule {
         id: "core-update",

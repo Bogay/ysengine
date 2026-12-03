@@ -149,8 +149,7 @@ ships) and `web/edit.html` (the [scene editor](docs/editor.md)).
 `scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc and the wgpu renderer
 in one, which every page needs) and the physics (name one, as in `scripts/build-web.sh
 engine`, to build only that), installing
-the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. With `--libys`
-it also fetches ys.wasm (`scripts/get-libys.sh --wasm`, 9 MB) for `?runtime=libys`. The
+the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. The
 first run takes a few minutes; later runs only rebuild what changed.
 
 Open the pages through `serve.py` or another web server, not as `file://`. See
@@ -186,14 +185,11 @@ assets/generated/**
   double-click plays it. Its saves go to the player's data folder (see
   [save](docs/prelude/save.md#where-saves-go)), not the bundle, and so do its
   [`user://` files](docs/prelude/fs.md#the-players-folder-user); its own `game/` folder is
-  read-only to `fs`. It is for the platform you bundle on. With `--runtime libys` (or
-  `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
+  read-only to `fs`. It is for the platform you bundle on.
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
   module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
   with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current
-  browsers. With `--runtime libys` (or `--wasm FILE`) it ships ys.wasm instead; then
-  Chrome and Edge 137+ need nothing else, and other browsers need the COOP/COEP headers
-  that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
+  browsers.
   Run `scripts/build-web.sh` first: it builds the engine's module (`web/engine/pkg`)
   and the physics (`web/physics/pkg`). Every web export needs the engine's module, which
   draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`) is
@@ -442,7 +438,7 @@ so the engine sees it before running the game. See
 It names the **native plugins** a game calls too, such as `requires: [spatial]`: functions
 written in Rust and built into the engine, which YS calls like any other and which answer in
 the same tick ([docs/plugins.md](docs/plugins.md#native-plugins)). They run on ysc, the
-default runtime; on `--runtime libys` the game stops with a message that says so.
+engine's YS runtime.
 
 How the canvas fills the window:
 
@@ -1254,26 +1250,16 @@ its `defn`. Where ysc differs from stock YAMLScript (maps keep insertion order a
 size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 5 s) is in
 [crates/ysc/README.md](crates/ysc/README.md).
 
-### libys (deprecated)
+### libys (removed in 0.3.0)
 
-libys, the stock YAMLScript shared library, is still there behind `--runtime libys`
-(or `GAY_ENGINE_RUNTIME=libys`; in the browser `?runtime=libys` with ys.wasm), for games
-that depend on something ysc does differently. **It is deprecated: 0.2.0 is the last release
-with it, and 0.3.0 removes it**, along with `bundle --libys`, `bundle --web --wasm` and
-`?runtime=libys`. The engine and the pages print a warning when a game runs on it (but not to
-the players of a libys bundle: `bundle` warns whoever makes it). What ysc
-does differently, and what to change, is in [crates/ysc/README.md](crates/ysc/README.md)
+Until 0.3.0 the engine could also run games on libys, the stock YAMLScript shared library
+(`--runtime libys`, `GAY_ENGINE_RUNTIME=libys`, `?runtime=libys` with ys.wasm in the browser,
+`bundle --libys` and `bundle --web --wasm`). 0.2.0 was the last release with it. Those flags now
+stop with a message that says so (`?runtime=libys` only logs a warning). What ysc does
+differently from libys, and what to change, is in [crates/ysc/README.md](crates/ysc/README.md)
 ("Semantics, and where they differ from libys"). The parity tools (`scripts/parity.sh`,
-`crates/ys-front/parity`) keep using libys as an optional reference for developers.
-
-```bash
-scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
-cargo run --release -- run games/pong --runtime libys
-```
-
-On libys each tick compiles and evaluates a small YS program through `load_ys_to_json`,
-about 5 ms of fixed cost, and every draw command crosses as JSON. Online rooms only seat
-players on the same runtime.
+`crates/ys-front/parity`) still use libys (`scripts/get-libys.sh`) as an optional reference
+for developers.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
@@ -1360,9 +1346,9 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 
 ## Roadmap
 
-Later: removing libys, macOS and Windows builds and bundles. Relay limits, volume groups,
-CJK text measuring, localization and rollback netcode ([#161](https://github.com/Bogay/ysengine/issues/161))
-are done.
+Later: macOS and Windows builds and bundles. Relay limits, volume groups,
+CJK text measuring, localization, rollback netcode ([#161](https://github.com/Bogay/ysengine/issues/161))
+and removing libys are done.
 Ideas and their status are tracked in the [issues](https://github.com/Bogay/ysengine/issues).
 
 ## License
@@ -1372,8 +1358,8 @@ GAY Engine is released under the [MIT License](LICENSE). The four Rust crates (`
 
 Third-party code keeps its own license:
 
-- `libys` and `ys.wasm` (YAMLScript) are MIT. They are downloaded by `scripts/get-libys.sh` and
-  `scripts/get-libys.sh --wasm`, not committed.
+- `libys` (YAMLScript), used only by the optional parity tools, is MIT. `scripts/get-libys.sh`
+  downloads it; it is not committed and not shipped.
 - `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
 - Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
   except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
@@ -1386,8 +1372,8 @@ Third-party code keeps its own license:
 The engine carries its own notices, in `notices.yaml` at the repo root: one entry per crate or
 asset with its name, version, SPDX license, repository and the license files the crate ships (each
 text once, in `texts`). Crates that ship no license file get the standard text from `licenses/`.
-The `native` list is the binary's crates, libys and the editor's fonts; the `web` list is a web
-export's: the `web/engine` and `web/physics` wasm crates, `ys.wasm` and js-yaml. The file is
+The `native` list is the binary's crates and the editor's fonts; the `web` list is a web
+export's: the `web/engine` and `web/physics` wasm crates and js-yaml. The file is
 generated at release time (`scripts/notices.sh`, run by `scripts/release.sh`; `--check` fails when it
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
 from it (`build/notices.rs`).

@@ -154,12 +154,6 @@ A game that uses shaders or physics isn't exported without the package it needs.
 `scripts/build-web.sh` first, or pass `--allow-missing` to export it anyway (shaders then
 don't draw, and physics games stop with an error).
 
-**`?runtime=libys` doesn't start**
-
-The libys runtime in the browser needs `web/ys.wasm.gz` (`scripts/build-web.sh --libys`)
-and either Chrome or Edge 137+, or a page served with the COOP/COEP headers that
-`serve.py` sends. The default runtime, ysc, needs neither.
-
 ## Online play
 
 **Players can't connect to `gay-engine serve`**
@@ -176,7 +170,7 @@ Every machine runs the same game on the same inputs, and the engines compare a h
 state. A desync means the game computed something differently on two machines, usually
 floats across platforms. Comparing the saved state files shows where they part. See
 [multiplayer.md](multiplayer.md) and the [det](prelude/det.md) helpers. Players on
-different runtimes (ysc and libys) can't share a room.
+different runtimes (ysc versions, or a 0.2 client on libys) can't share a room.
 
 ## Game errors
 
@@ -217,11 +211,9 @@ A key the code reads isn't in the map: a typo, a key `init` doesn't set, or a va
 isn't the map you expected. The F1 overlay shows the current state; `shot --state
 out/s.json` writes it to a file.
 
-**The game behaves differently on `--runtime libys`**
+**A game made on 0.2's libys behaves differently**
 
-libys is deprecated and goes in 0.3.0, so move the game to ysc rather than keep it on libys.
-
-ysc keeps maps in insertion order at every size, so code that relied on libys's order for
+0.3.0 removed libys (`--runtime libys` stops with a message). ysc keeps maps in insertion order at every size, so code that relied on libys's order for
 big maps (say, drawing many scene entities) can draw in another order. Sort explicitly
 where the order matters. The other differences are in
 [crates/ysc/README.md](../crates/ysc/README.md).

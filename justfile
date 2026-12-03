@@ -13,7 +13,7 @@ default:
 build:
     cargo build --release
 
-# Run the Rust tests (the *_on_libys ones skip without ./lib/libys)
+# Run the Rust tests
 test *args:
     cargo test {{args}}
 
@@ -115,7 +115,7 @@ server-workers app="backend/hello":
 server-test app="backend/hello":
     cargo run --release -p gay-server -- test {{app}}
 
-# --- libys (deprecated; the parity tools keep it) -----------------------------
+# --- libys (optional: only the parity tools use it) ---------------------------
 
 # Download libys into ./lib (for the parity tools), checked against pinned SHA-256s
 libys *args:

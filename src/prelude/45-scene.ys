@@ -1073,8 +1073,7 @@ defn scene-impl-scale3(k):
 
 defn scene-impl-quat(rot):
   cond:
-    # Not quat-identity: 68-3d.ys defines it after this file, which libys
-    # can't resolve.
+    # Not quat-identity: 68-3d.ys defines it after this file.
     (nil?(rot) || (number?(rot) && zero?(rot))): vector(0 0 0 1)
     number?(rot): quat-axis-angle([0 1 0] rot)
     (count(rot) == 4): quat-norm(rot)

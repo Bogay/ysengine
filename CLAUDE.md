@@ -5,11 +5,11 @@ See README.md for the game API.
 
 ## Setup
 
-- Games run on ysc, the engine's own YS runtime (crates/ysc), by default. libys is deprecated
-  (0.2.0 is the last release with `--runtime libys`; 0.3.0 removes it from the engine): `scripts/get-libys.sh`
-  downloads it into `./lib` and checks the wheel against a pinned SHA-256 (`LIBYS_SHA256=<hex>` for an
-  unpinned version). The libys tests, scripts/parity.sh and the ys-front parity check need it; they skip
-  without it, and scripts/check.sh runs them only with `--full`.
+- Games run on ysc, the engine's own YS runtime (crates/ysc), and nothing else (0.3.0 removed libys;
+  0.2.0 was the last release with `--runtime libys`). Only the optional parity tools (scripts/parity.sh and
+  the ys-front parity check) use libys, as upstream's reference: `scripts/get-libys.sh` downloads it into
+  `./lib` and checks the wheel against a pinned SHA-256 (`LIBYS_SHA256=<hex>` for an unpinned version).
+  They skip without it, and scripts/check.sh runs them only with `--full`.
 - In cloud sessions the environment setup script already does this, installs the packages below, and pre-builds.
 
 ## Build and test
@@ -20,7 +20,7 @@ work without just too.
 
 ```bash
 cargo build --release   # just build
-cargo test              # just test; the *_on_libys tests skip without ./lib/libys
+cargo test              # just test
 scripts/check.sh        # just check: everything before a push: build, Rust, web unit and game tests (--full for all)
 scripts/soak.py         # just soak: about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
 scripts/fuzz.sh         # just fuzz: cargo-fuzz (nightly) on every kind of outside input; a crash found becomes a test (fuzz/README.md)
@@ -67,8 +67,7 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 `wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that). Name packages
 to build only those: `engine` (`web/engine/pkg`: one wasm module with the pages' YS runtime and the
 wgpu renderer, the pages' only renderer, loaded by `web/wasm.js`) and `physics` (`web/physics/pkg`; games that
-use physics need it in the browser). `scripts/get-libys.sh --wasm` (or `build-web.sh --libys`) fetches `web/ys.wasm.gz`
-(gitignored) for `?runtime=libys`. Headless Chromium has WebGL2; for WebGPU launch it with
+use physics need it in the browser). Headless Chromium has WebGL2; for WebGPU launch it with
 `--enable-unsafe-webgpu` (its adapter is SwiftShader; adding the Vulkan flags sometimes leaves it
 with no adapter at all). It loses the WebGPU device on the first frame shown on a canvas, so a
 WebGPU page in the container shows nothing: open it with `?offscreen` and read pixels back with

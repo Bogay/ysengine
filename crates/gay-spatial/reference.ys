@@ -2,8 +2,8 @@
 
 # The spatial hash in YS: the reference the native plugin (src/lib.rs) must
 # match, value for value. crates/ysc-host/tests/spatial.rs runs both on the
-# same entities. A game on libys, which has no native plugins, can copy this
-# file into plugins/spatial/ and call the same functions.
+# same entities. A game can copy this file into plugins/spatial/ and call the
+# same functions, to read or change them.
 #
 # Entity i is in cell [floor(x / cell) floor(y / cell)], whose key is
 # cx * 2^32 + cy. A query of radius r looks ceil(r / cell) cells out and keeps

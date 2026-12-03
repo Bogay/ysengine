@@ -1,10 +1,9 @@
 # ---- det: math that gives the same bits on every machine ----
-# clojure::math/sin, exp, log, pow and friends come from Go's math library,
-# which is built differently for each machine: the desktop engine on x86-64
-# uses a hand-written exp, on ARM (Apple Silicon) the compiler fuses
-# multiply-adds inside sin, cos, atan, log and exp, and the browser's ys.wasm
-# does neither. So they can differ in the last bit, and an online game where a
-# desktop player meets a browser player drifts apart. +, -, *, / and sqrt are
+# On libys, clojure::math/sin, exp, log, pow and friends came from Go's math
+# library, which differed in the last bit between machines, so an online game
+# where a desktop player met a browser player drifted apart. ysc takes them
+# from the Rust libm crate on every target, but its bits can still change
+# with a libm release, and a recording or a room must not. +, -, *, / and sqrt are
 # exact everywhere (each YS operation rounds once), so these versions use only
 # those. They follow fdlibm and are within an ulp or so of the exact result.
 # See docs/prelude/det.md.

@@ -152,5 +152,5 @@ points) takes about 17 ms, so make levels when one starts, not every tick.
 ## Tests
 
 `scripts/test-packages.sh procgen` runs `packages/procgen/tests/` in a
-throwaway game (`RUNTIME=libys` for libys); `scripts/check.sh` runs it for
+throwaway game; `scripts/check.sh` runs it for
 every package.

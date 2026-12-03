@@ -121,8 +121,8 @@ defn engine-drop-frames(ids):
 # The desync check of online games: every second each machine hashes its
 # state and the players compare.
 # engine-hash(tick old) keeps the state as `tick`, forgets the one kept as
-# `old`, and returns the hash. Clojure's hash is deterministic and the same
-# in libys and ys.wasm (both Glojure), and it tells 2 from 2.0 and every last
+# `old`, and returns the hash. ysc's hash is deterministic and the same on
+# the desktop and in the browser (one runtime), and it tells 2 from 2.0 and every last
 # bit of a float. The hashed states are kept (a few, sharing structure) so a
 # mismatch found later can still show what the state was.
 defonce engine-hashed: atom({})

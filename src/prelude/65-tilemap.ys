@@ -265,8 +265,9 @@ defn tilemap-impl-trace(came c):
     (if-let [p (get came c)] (recur p (conj out p)) (vec out)))
 
 # A binary min-heap in a vector, ordered by compare (entries are vectors
-# such as [f h index], all distinct). Glojure's sorted-set takes time in
-# proportion to its size for `first`, so searches use this instead.
+# such as [f h index], all distinct). It began as a fix for libys, whose
+# sorted-set took time in proportion to its size for `first`; it stays as
+# the search's own heap.
 defn tilemap-impl-push(hp x):
   =>: (loop [hp (conj hp x) i (dec (count hp))]
     (if (zero? i)

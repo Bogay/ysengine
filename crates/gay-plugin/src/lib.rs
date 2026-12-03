@@ -14,9 +14,6 @@
 //! work as they do for YS code. Effects (an answer in the next tick's
 //! input) stay the engine's own, in `src/main.rs` and `web/engine.js`.
 //!
-//! Natives run only on ysc. A game on `--runtime libys` that asks for a
-//! native plugin in `requires:` stops with an error that says so.
-//!
 //! Compiled-in crates are the only kind today. [`NativePlugin::install`]
 //! is the one place a plugin meets the runtime, so a second loader (a
 //! WebAssembly component, `kind: component` in a plugin.yaml) can be

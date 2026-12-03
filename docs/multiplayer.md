@@ -117,7 +117,7 @@ before that tick and runs every tick since again, without sound and without
 4, and past `rollback-window` ticks ahead of the inputs it has, the game waits
 as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
 
-- **Only on ysc, real-time games.** A game on libys, or with `tick-rate: 0`, plays
+- **Only real-time games.** A game with `tick-rate: 0` plays
   lockstep and says so. `run --netcode rollback|lockstep` overrides `config()`,
   to try a game both ways (`&netcode=` in the browser).
 - **Keep `update` cheap.** Up to `rollback-window` ticks run again in one frame
@@ -206,11 +206,10 @@ everywhere. The prelude's own helpers already do.
 
 ### Desync check
 
-Each machine hashes its state and sends the hash to the others: on ysc (the
-default) after every network tick, sent ten at a time in one message (so the
-relay carries one hash message for every ten inputs, and a desync is found
-within a sixth of a second, pinned to the tick it happened on); on libys once
-a second (every 60 network ticks). If the hashes ever differ, the game has broken
+Each machine hashes its state and sends the hash to the others after every
+network tick, sent ten at a time in one message (so the relay carries one hash
+message for every ten inputs, and a desync is found within a sixth of a second,
+pinned to the tick it happened on). If the hashes ever differ, the game has broken
 one of the rules above, and every machine says so over the game: "out of sync
 with player 2 since tick 600 or earlier". The game keeps running, but the
 machines are no longer playing the same game.
@@ -228,10 +227,9 @@ that tick:
 The hash leaves out `net.me` (env.net, kept in the state as the net prelude
 module does), since that is meant to differ. Keep anything else that differs
 per machine out of the state. The hash is the runtime's `hash` of the state, which
-tells `2` from `2.0` and every last bit of a float. On libys it is Clojure's, the
-same in libys and the browser's ys.wasm. On ysc (the default) it
-is ysc's own, the same on the desktop and in the browser (`web/ysc.test.mjs` and a
-Rust test pin the same number). The two runtimes hash differently, so players on
+tells `2` from `2.0` and every last bit of a float: ysc's own, the same on the
+desktop and in the browser (`web/ysc.test.mjs` and a Rust test pin the same number).
+0.1 and 0.2 clients on libys hashed differently, so players on
 different runtimes can't share a room: the relay turns away a player whose runtime
 differs from the room's (see `runtime` in `hello` below), and the lobby lists only
 rooms on your runtime. Hashing every tick on ysc is cheap because each map
@@ -376,8 +374,8 @@ players: 2             # used by the first player in the room
 delay: 4
 game: YS Pong          # config().title; all players in a room must match
 version: 1             # protocol version
-runtime: ysc 0.1.0     # the YS runtime: "libys" (also ys.wasm) or "ysc <version>";
-                       # left out means libys. Everyone in a room must match.
+runtime: ysc 0.1.0     # the YS runtime: "ysc <version>" ("libys" from 0.1 and 0.2
+                       # clients; left out means libys). Everyone in a room must match.
 token: secret          # only for relays started with --token
 login: eyJhbGciOi...   # a login token, only for relays with accounts
 private: true          # optional, for the first player: leave the room out of the lobby
@@ -392,7 +390,7 @@ tick: 120
 input: {keys: {up: true}, pressed: {}, ...}
 ---
 type: hash             # the hash of my state after network tick 120,
-tick: 120              #   for the desync check (every 60 ticks on libys)
+tick: 120              #   for the desync check
 hash: 2113240371
 every: 1               # on ysc: every tick is hashed, ten go together, and
 earlier: [...]         #   these are ticks 111 to 119 (oldest first)

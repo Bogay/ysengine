@@ -190,9 +190,8 @@ defn hex-impl-astar(start goal ok? cost limit):
                     (hex-neighbors u))]
             (recur (r 0) (r 1) (r 2) (inc cnt)))))))
 
-# A binary heap of [f g hex] entries in a vector, smallest first (libys's
-# sorted-set takes time in proportion to its size for `first`, so the search
-# keeps its own).
+# A binary heap of [f g hex] entries in a vector, smallest first (the search
+# keeps its own, as tilemap's does).
 defn hex-impl-push(hp x):
   =>: (loop [hp (conj hp x) i (dec (count hp))]
     (if (zero? i)

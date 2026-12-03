@@ -23,9 +23,8 @@ Conventions:
   while `"#fff"` is fine because the `#` follows a quote. In `=::` data,
   write lists with commas (`[1, 2]`); `[1 2]` is the string "1 2".
   `(0.0 == 0)` is false, so test for zero with `zero?`.
-- **No `Math/...`.** Write `clojure::math/sin`, `clojure::math/PI` and so on. They
-  return the same values, and `Math/...` costs about 170 µs per use in the
-  browser's ys.wasm (see `docs/performance.md`). Only `defshader` bodies use `Math/`.
+- **No `Math/...`.** Write `clojure::math/sin`, `clojure::math/PI` and so on.
+  `Math/...` is host interop, which ysc refuses. Only `defshader` bodies use `Math/`.
 - **Same bits everywhere.** Code whose result lands in the state uses
   `det-sin`, `det-exp`, ... (12-det.ys), not `clojure::math/sin`, `exp`, `pow`:
   those differ in the last bit between the desktop and the browser.

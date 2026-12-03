@@ -53,13 +53,12 @@ read it:
 Entity `i` is in the cell `[floor(x / cell) floor(y / cell)]`. Entities further out than
 about 2 billion cells (2^31) are an error.
 
-## On libys
+## In YS
 
-Native plugins run only on ysc, the default runtime. On `--runtime libys` a game that asks
-for `spatial` stops and says so. The same functions in YS are in
+The same functions in YS are in
 [`crates/gay-spatial/reference.ys`](../crates/gay-spatial/reference.ys): copy it into the
-game's `plugins/spatial/` (and leave `spatial` out of `requires:`) to run there, more
-slowly. It is the reference the plugin is tested against: both build the same grid and
+game's `plugins/spatial/` (and leave `spatial` out of `requires:`) to read or change them;
+they run more slowly. It is the reference the plugin is tested against: both build the same grid and
 give the same lists (`crates/ysc-host/tests/spatial.rs`).
 
 ## Speed

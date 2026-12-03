@@ -233,8 +233,8 @@ defn ed-field-row(ctx ui i row):
   m =: get(ctx "m")
   pf =: get(ctx "prefabs")
   kind =: first(row)
-  # cond, not case: ys.wasm (Glojure) crashed compiling this case (a GC
-  # fault in its sort of the case keys).
+  # cond, not case (ys.wasm, the browser's runtime before 0.3.0, crashed
+  # compiling this case).
   cond:
     (kind == "id"):
       ui =: ed-field-label(ui "Id" x y)

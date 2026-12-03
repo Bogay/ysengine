@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run every game, the editor and every test file on libys (upstream YS, the
 # reference) and on ysc (crates/ysc, our runtime), and compare them tick by
-# tick. Exits 1 if any differ.
+# tick. Exits 1 if any differ. An optional dev tool: the engine itself runs
+# only ysc (0.3.0 removed libys); run it when porting a new YS release.
 #
 #   scripts/parity.sh                      # all games (300 ticks) and all tests
 #   scripts/parity.sh --games pong,maze    # some games (and their tests)
