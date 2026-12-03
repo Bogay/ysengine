@@ -73,6 +73,17 @@ defn rich-text:
 defn rich-layout:
   (text): rich-layout(text {})
   (text opts):
+    key =: vector(text select-keys(opts rich-impl-layout-opts) rich-tags)
+    hit =: get(deref(rich-impl-cache) key)
+    if hit:
+      then: hit
+      else:
+        l =: rich-impl-layout(text opts)
+        swap!: rich-impl-cache fn([c] assoc(if((count(c) >= rich-impl-cache-max) {} c) key l))
+        =>: l
+
+defn rich-impl-layout:
+  (text opts):
     spans =: if(sequential?(text) text rich-parse(text opts))
     base-m =: text-impl-font(opts)
     size =: text-impl-size(opts base-m)
@@ -86,6 +97,15 @@ defn rich-layout:
     box =: if(base-m ((base-m.ascent - base-m.descent) * size) (8 * size))
     w =: reduce(max 0 map(\(get(_1 "w")) lines.0))
     =>: hash-map("lines" lines.0 "length" lines.1 "w" w "h" h "lh" lh "em" em "size" size "base" top "box" box "ttf" boolean(base-m))
+
+# Layouts rich-layout already made, by text and the opts that change a
+# layout (and the game's rich-tags): rich-text lays out the same card or line
+# once, not every frame. A pure function's results, so replays and rollback
+# are unaffected; emptied when it holds rich-impl-cache-max layouts, and when
+# the engine loads font metrics (a font file changed).
+rich-impl-cache =: atom({})
+rich-impl-cache-max =:: 256
+rich-impl-layout-opts =:: ["font", "size", "w", "icon-size", "binds", "tags", "bold-font", "italic-font", "bold-italic-font"]
 
 # Draw a layout from rich-layout. opts as for rich-text; "x", "y", "align",
 # "t", "chars", "color", "outline", "shadow" and "id" may change between
