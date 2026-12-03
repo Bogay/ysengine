@@ -506,8 +506,8 @@ defn ui-menu:
     ui =: assoc-in(ui ["mem" id "sel"] sel)
     ui =: ui-impl-set(ui id sel)
     ui =: if((sel != old) ui-impl-emit(ui id "change" sel) ui)
-    picked =: (w.click && (hover == sel)) || (w.keys && ui-impl-hit?(ui "confirm") && not(nth(offs clamp(old 0 (max(n 1) - 1)))))
-    chose =: pos?(n) && not(nth(offs sel)) && picked
+    picked =: pos?(n) && ((w.click && (hover == sel)) || (w.keys && ui-impl-hit?(ui "confirm") && not(nth(offs clamp(old 0 (n - 1))))))
+    chose =: picked && not(nth(offs sel))
     ui =: if(chose ui-impl-emit(ui id "choose" sel) ui)
     ui =: ui-impl-focus-ring(ui r w)
     ui =: reduce(partial(ui-impl-menu-row r tops rows.1 items offs sel w opts) ui range(n))

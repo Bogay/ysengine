@@ -82,6 +82,7 @@ defn ui-t-rb(u): ui-button(u "b" ui-t-r "Give [color=red]blood[/color]" {"rich" 
 ui-t-rb0 =: ui-view(ui-t-frame(ui-new() {} ui-t-rb))
 defn ui-t-rmr(u): ui-menu(u "m" [0 0 100 100] ["Plain" {"label" "Rich [b]x[/b]" "rich" true}])
 ui-t-rmr0 =: ui-view(ui-t-frame(ui-new() {} ui-t-rmr))
+ui-t-rmnone =: ui-t-frame(ui-new({"focus" "m"}) ui-t-key("enter") fn([u] ui-menu(u "m" [0 0 100 100] [])))
 
 
 # Popups: "pop" blocks [0 0 100 40] (over the button "go") for the next frame.
@@ -206,6 +207,7 @@ ui-t-reth =: ui-set-theme(ui-t-big {"border" "red"})
   expect("item picture is drawn" get(first(filter(fn([c] (get(c "sprite") == "icons")) ui-t-rmview)) "fit") true)
   expect("rich button label reads as plain text" get(first(filter(fn([c] contains?(c "group")) ui-t-rb0)) "label") "Give blood")
   expect("rich menu item is a group, plain one text" [count(filter(fn([c] contains?(c "group")) ui-t-rmr0)) get(first(filter(fn([c] contains?(c "label")) ui-t-rmr0)) "label")] [1 "Rich x"])
+  expect("confirm on an empty menu chooses nothing" ui-chosen(ui-t-rmnone "m") nil)
   expect("menu selected opt" ui-value(ui-t-frame(ui-new() {} fn([u] ui-menu(u "m" [0 0 10 10] ["a" "b"] {"selected" 1}))) "m") 1)
   expect("label" ui-view(ui-label(ui-new() "Hi" 5 6 {"size" 1})) [{"text" "Hi" "x" 5 "y" 6 "size" 1 "color" "#e8eaf0" "align" "left"}])
   expect("font from theme" get(first(ui-view(ui-label(ui-new({"theme" {"font" "outfit"}}) "Hi" 0 0))) "font") "outfit")
