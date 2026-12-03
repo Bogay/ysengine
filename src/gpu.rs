@@ -834,18 +834,19 @@ impl Gpu {
 
     /// Forget only what these files (`assets/...`, as a game wrote them) could
     /// have loaded: a sprite, a sheet's atlas, a font (and every glyph drawn
-    /// with one), a mesh. A file of another kind (a mesh's .bin or .mtl)
-    /// drops every mesh. Everything else stays loaded.
+    /// with one), a mesh. Any other path (a mesh's .bin or .mtl, a renamed
+    /// folder) drops every mesh and whatever was loaded from inside it as a
+    /// folder. Everything else stays loaded.
     pub fn invalidate_assets(&mut self, paths: &[String]) {
         for p in paths {
             let Some(file) = p.strip_prefix("assets/") else { continue };
             let lower = file.to_ascii_lowercase();
             let stem = |ext: &str| file.get(..file.len() - ext.len()).map(str::to_string);
             if lower.ends_with(".png") {
-                if let Some(name) = stem(".png") {
-                    if let Some(Some(id)) = self.by_name.remove(&name) {
-                        self.stale_sprites.insert(name, id);
-                    }
+                if let Some(name) = stem(".png")
+                    && let Some(Some(id)) = self.by_name.remove(&name)
+                {
+                    self.stale_sprites.insert(name, id);
                 }
             } else if lower.ends_with(".atlas.json") {
                 if let Some(name) = stem(".atlas.json") {
@@ -874,6 +875,19 @@ impl Gpu {
                     }
                 }
             } else {
+                // A folder (renamed or deleted): what was loaded from inside it.
+                let inside = format!("{file}/");
+                let sprites: Vec<String> = self.by_name.keys().filter(|k| k.starts_with(&inside)).cloned().collect();
+                for name in sprites {
+                    if let Some(Some(id)) = self.by_name.remove(&name) {
+                        self.stale_sprites.insert(name, id);
+                    }
+                }
+                self.atlases.retain(|k, _| !k.starts_with(&inside));
+                if self.fonts.keys().any(|k| k.starts_with(&inside)) {
+                    self.fonts.retain(|k, _| !k.starts_with(&inside));
+                    self.glyphs.clear();
+                }
                 for (k, r) in self.mesh_names.drain() {
                     if let Ok(id) = r {
                         self.stale_meshes.insert(k, id);
@@ -2541,6 +2555,18 @@ mod tests {
         let b2 = gpu.mesh("b").unwrap();
         assert_eq!((b2, width(&mut gpu, b2)), (b, 2.0), "an untouched mesh is not reloaded");
         assert_eq!(gpu.meshes.len(), 2);
+        // A rewritten sprite keeps its slot; one in a renamed folder is read again.
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        image::RgbaImage::new(1, 1).save(dir.join("s.png")).unwrap();
+        image::RgbaImage::new(1, 1).save(dir.join("d/t.png")).unwrap();
+        let (s, t) = (gpu.sprite("s").unwrap().0, gpu.sprite("d/t").unwrap().0);
+        let count = gpu.textures.len();
+        image::RgbaImage::new(3, 2).save(dir.join("s.png")).unwrap();
+        image::RgbaImage::new(5, 4).save(dir.join("d/t.png")).unwrap();
+        gpu.invalidate_assets(&["assets/s.png".to_string(), "assets/d".to_string()]);
+        assert_eq!(gpu.sprite("s"), Some((s, 3.0, 2.0)));
+        assert_eq!(gpu.sprite("d/t"), Some((t, 5.0, 4.0)));
+        assert_eq!(gpu.textures.len(), count, "no texture slot grows");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
