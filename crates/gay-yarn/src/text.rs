@@ -56,7 +56,7 @@ pub struct Line {
     pub rich: String,
 }
 
-/// Where the character's name ends: the first unescaped `:` before any
+/// Where the character's name ends: the first unescaped `:` or fullwidth `：` before any
 /// markup, and the whitespace after it.
 fn speaker_end(cs: &[char]) -> Option<(usize, usize)> {
     let mut i = 0;
@@ -64,7 +64,7 @@ fn speaker_end(cs: &[char]) -> Option<(usize, usize)> {
         match cs[i] {
             '\\' => i += 2,
             '[' => return None,
-            ':' => {
+            ':' | '\u{ff1a}' => {
                 let mut j = i + 1;
                 while j < cs.len() && cs[j].is_whitespace() {
                     j += 1;
@@ -430,6 +430,8 @@ mod tests {
         assert_eq!(l.full, "Character: no name {0} [a]");
         assert_eq!(l.speaker, "");
         assert_eq!(l.rich, r"Character: no name {0} \[a\]");
+        let l = line("雀兒：早安！", "zh");
+        assert_eq!((l.speaker.as_str(), l.text.as_str()), ("雀兒", "早安！"));
         assert_eq!(line(r"Mae: ¯\\_(ツ)_/¯", "en").full, r"Mae: ¯\_(ツ)_/¯");
     }
 

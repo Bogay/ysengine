@@ -51,6 +51,7 @@ pub struct Devtools {
     frame_time: f64,
     tick_time: f64,
     ys_time: f64,
+    hist_time: f64,
     /// GPU ms per frame (timestamp queries): None before the first frame,
     /// Some(None) when the GPU can't time frames.
     gpu_time: Option<Option<f64>>,
@@ -89,7 +90,8 @@ impl Devtools {
         self.history.push_back(snap);
     }
 
-    pub fn timed_tick(&mut self, total: Duration, ys: Duration) {
+    pub fn timed_tick(&mut self, total: Duration, ys: Duration, hist: Duration) {
+        ema(&mut self.hist_time, hist.as_secs_f64());
         ema(&mut self.tick_time, total.as_secs_f64());
         ema(&mut self.ys_time, ys.as_secs_f64());
         self.ups_count += 1;
@@ -189,7 +191,7 @@ impl Devtools {
                     None => "gpu  ...".into(),
                 },
                 format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
-                format!("draw {} cmds   history {}", count_commands(view), self.history.len()),
+                format!("draw {} cmds   history {} ({:.2} ms)", count_commands(view), self.history.len(), self.hist_time * 1000.0),
             ];
             stats.extend(self.net.clone());
             let widest = stats.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(34);

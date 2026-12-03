@@ -16,6 +16,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
   [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
 
+- **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
+  `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
+  (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's
+  name with the fullwidth `：`. See [yarn](docs/packages/yarn.md).
+
+- **`run --history N`** and the `history` config key set how many states F2 time travel keeps (0 for
+  none). `run --profile` and the F1 overlay show the history's time per update, and the engine
+  now measures how much memory the history holds only every few updates when a measure is dear
+  (big states), counting the last measured growth in between.
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
