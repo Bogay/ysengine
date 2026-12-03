@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
+  `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
+  an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,
+  CRLF line ends, a missing final newline, blank lines at the end, and lines over `--max-line N`.
+  Each problem now names its `rule` (`unknown-name`, `unused-local`, ...), and the editor's
+  `{cmd: lint}` takes `layout: true` and `max-line` for the same. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-lint).
+
 - **Memory profiler.** `--profile` also prints how big the state is, the program's memory
   (now and its peak) and what time travel keeps, the state's 20 largest parts with their
   paths (`flow.dist`, `ents[0]  (biggest of 300)`), and a warning when the state keeps
