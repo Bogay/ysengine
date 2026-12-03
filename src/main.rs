@@ -89,6 +89,7 @@ mod testrun;
 mod version;
 mod vfxstrip;
 mod view;
+mod web_pkgs;
 mod windowfx;
 mod yaml_out;
 mod ys;
