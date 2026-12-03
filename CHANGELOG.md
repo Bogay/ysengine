@@ -14,6 +14,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   kit's form), and points as maps or `[x y]`. `roll-at(seed keys...)` gives a float in [0, 1)
   from a seed and any numbers or strings, and `roll-at?(seed p keys...)` gives a chance, with no
   state passed along. They're the same on every machine, for per-hit crits and drops (#392).
+- **3D: textures on meshes and camera-facing sprites.** `{"mesh" "wall" "texture" "bricks"}` draws
+  a PNG asset (named like a sprite; `region` and `filter` work too) over the mesh's uvs, now read
+  from glTF `TEXCOORD_0`, OBJ `vt`, `mesh-make`'s `uvs` (`mesh-heightfield` makes them) and the
+  built-in shapes; it is lit like a colour, or `unlit`. `{"billboard" "tree" "pos" [x y z] "w" 1.2}`
+  draws an image or atlas region at a 3D point that faces the camera (`lock: y` keeps it upright,
+  `pivot`, `color`, `unlit`, `flip-x`), with the depth test, after the meshes and farthest first;
+  clear texels are cut out and the rest blends. Desktop, WebGPU and WebGL2. `games/mesh-terrain`
+  shows both (#402).
+- **`http` effects trust the system's certificates** ([#491](https://github.com/Bogay/ysengine/issues/491)):
+  on the desktop, https requests used only Mozilla's bundled roots, so behind a TLS-inspecting
+  proxy (companies, schools, some cloud containers) every request failed with `invalid peer
+  certificate: UnknownIssuer`. They now use the system's store, and `SSL_CERT_FILE` and
+  `SSL_CERT_DIR` when set, as curl and git do. See [http](docs/prelude/http.md#certificates).
 - **Breaking: libys is gone from the engine** ([#157](https://github.com/Bogay/ysengine/issues/157)).
   Deprecated in 0.2.0, as promised: games run on ysc, the engine's own YS runtime, and nothing
   else. `--runtime libys` and `GAY_ENGINE_RUNTIME=libys` stop with an error that says so (`--runtime

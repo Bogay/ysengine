@@ -6,6 +6,9 @@
 # a file. Press space to raise a hill: the same name is made again, which
 # replaces the mesh.
 #   space   raise a hill at a random spot
+# The terrain is textured (assets/grass.png, from the uvs mesh-heightfield
+# makes) and the trees are billboards: images at 3D points that face the
+# camera, hidden behind hills by the depth buffer.
 # Uses mesh-heightfield (68-3d.ys).
 
 W =: 640
@@ -55,11 +58,20 @@ defn sky-view()::
   rect: [0, 0, 640, 360]
   color: '#1d2b4a'
 
+# Cells (i j) the trees stand in.
+TREES =: vector(vector(3 4) vector(8 15) vector(14 7) vector(18 18) vector(20 5))
+
+# A tree on the ground at its cell, whatever the hills do to the height.
+defn tree(s c):
+  i =: first(c)
+  j =: second(c)
+  =>: hash-map("billboard" "tree" "pos" vector((i * CELL) get(s.heights ((j * N) + i)) (j * CELL)) "w" 1.2 "pivot" vector(0.5 1) "lock" "y")
+
 defn world-view(s)::
 - light3d: [-0.5, -1, -0.3]
   ambient: '#4a5468'
 - mesh: terrain
-  color: '#6fbf73'
+  texture: grass
 - text:: str("hills " s.hills "   (space raises a hill)")
   x: 16
   y: 14
@@ -67,4 +79,4 @@ defn world-view(s)::
   color: '#ffffff'
 
 defn view(s):
-  vec: concat(vector(sky-view() camera(s)) world-view(s))
+  vec: concat(vector(sky-view() camera(s)) world-view(s) map(fn([c] tree(s c)) TREES))
