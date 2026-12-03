@@ -384,11 +384,21 @@ fn a_hosted_games_folder_is_relative_to_the_hosting_game() {
     assert!(state["err"].is_null() && state["tick"].as_u64().unwrap() >= 10, "{state} {err}");
     assert!(err.contains("warning: host-open \"legacy\"") && err.contains("goes away in 0.3"), "{err}");
 
-    // root:// is the cwd on purpose: no warning.
-    hosting_game(&game, "host-open(\"b\" \"root://legacy\")");
-    let (state, err) = shot_in(&cwd, &game);
+    // `..` reaches a game beside it, from a cwd above both: no warning.
+    let sib = work.join("sib");
+    std::fs::create_dir_all(&sib).unwrap();
+    std::fs::write(sib.join("main.ys"), PLAYER_MAIN.replace("bump(get(s \"n\"))", "(get(s \"n\") + 1)")).unwrap();
+    hosting_game(&game, "host-open(\"b\" \"../sib\")");
+    let (state, err) = shot_in(&work, &game);
     assert!(state["err"].is_null() && state["tick"].as_u64().unwrap() >= 10, "{state} {err}");
     assert!(!err.contains("warning: host-open"), "{err}");
+    // But not out of the root (the cwd) and the game's folder.
+    let (state, _) = shot_in(&cwd, &game);
+    assert!(state["err"].as_str().unwrap_or("").contains("leads out of the current directory"), "{state}");
+    // root:// is no special name.
+    hosting_game(&game, "host-open(\"b\" \"root://legacy\")");
+    let (state, _) = shot_in(&cwd, &game);
+    assert!(state["err"].as_str().unwrap_or("").contains("inside the root"), "{state}");
 
     // Neither: the error names the game's own folder.
     hosting_game(&game, "host-open(\"b\" \"nowhere\")");

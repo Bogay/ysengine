@@ -88,6 +88,56 @@ export function unscope(name) {
 
 // --- the hosted games ---
 
+/** How long a hosted game's update may run unless its open effect gives a
+ *  "time-limit" (ms), as on the desktop (src/host.rs TIME_LIMIT_MS). */
+const TIME_LIMIT_MS = 1000;
+
+/** The "time-limit" an effect gives, in ms (a positive number), or undefined. */
+const timeLimit = (e) => (typeof e['time-limit'] === 'number' && e['time-limit'] > 0 ? e['time-limit'] : undefined);
+
+/**
+ * Where an open effect's dir is (src/host.rs resolve): relative to the
+ * hosting game's folder, as its fs paths are, going up with .. but not out
+ * of the page's root and the game's folder; relative to the root with no ..
+ * for the editor (web/edit.js). {url, fallback} (fallback: the root's folder
+ * of that name, used with a warning until 0.3 when the game's has no
+ * main.ys), or null for a dir that isn't allowed.
+ */
+export function resolveDir(rel, parent) {
+  if (!rel || rel.startsWith('/') || rel.includes('\\') || /^[a-z][\w+.-]*:/i.test(rel)) return null;
+  const root = new URL(parent.rootUrl);
+  const parts = rel.split('/');
+  const dir = `${rel.replace(/\/*$/, '')}/`;
+  if (parent.edit || !parent.gameUrl) return parts.includes('..') ? null : { url: new URL(dir, root), fallback: null };
+  const own = new URL(parent.gameUrl);
+  if (!own.href.startsWith(root.href)) return null;
+  // Worked out by name, as src/host.rs lexical does: a URL would stop
+  // quietly at the server's root instead of refusing.
+  const at = own.href.slice(root.href.length).split('/').filter(Boolean);
+  for (const p of parts) {
+    if (p === '..') { if (!at.length) return null; at.pop(); } else if (p && p !== '.') at.push(p);
+  }
+  const url = new URL(at.map(encodeURIComponent).join('/') + '/', root);
+  const up = own.href.slice(root.href.length).split('/').filter(Boolean).length;
+  return { url, fallback: parts.includes('..') ? null : new URL(dir, root), fromGame: `${'../'.repeat(up)}${rel}` };
+}
+
+/** What is wrong with an effect's "files" (src/platform.rs parse_mem_files), or null. */
+export function filesProblem(files) {
+  if (files == null) return null;
+  if (typeof files !== 'object' || Array.isArray(files)) return 'files must be a map of relative path to text';
+  let total = 0;
+  for (const [name, text] of Object.entries(files)) {
+    if (!name || name.includes('\\') || name.split('/').some((p) => p === '..' || p === '.') || name.startsWith('/')) {
+      return `files: ${JSON.stringify(name)} must be a relative path inside the game's folder, with no ..`;
+    }
+    if (typeof text !== 'string') return `files: ${JSON.stringify(name)} must be text`;
+    total += text.length;
+    if (total > 16 << 20) return 'files: more than 16 MB of text';
+  }
+  return null;
+}
+
 class HostedGame {
   constructor(hosts, id, dir) {
     Object.assign(this, { hosts, id, dir });
@@ -147,7 +197,32 @@ class HostedGame {
   async open(effect) {
     const parent = this.hosts.parent;
     const { Game } = await import('./engine.js');
-    const gameUrl = new URL(`${this.dir.replace(/\/*$/, '')}/`, parent.rootUrl);
+    // Its files in memory (the effect's "files": path -> text) lie over the
+    // folder the page serves; the folder need not exist then.
+    const memFiles = effect.files && typeof effect.files === 'object' ? { ...effect.files } : null;
+    let gameUrl = this.url;
+    let text = memFiles?.['main.ys'];
+    if (typeof text !== 'string') {
+      try {
+        let r = await fetch(new URL('main.ys', gameUrl));
+        if (r.status === 404 && this.fallback) {
+          // Until 0.3: a folder the page's root has (src/host.rs resolve).
+          const old = await fetch(new URL('main.ys', this.fallback));
+          if (old.ok) {
+            parent.log(`[host] warning: host-open ${JSON.stringify(this.dir)}: no folder ${gameUrl.pathname} in the game's folder; ` +
+              `using ${this.fallback.pathname} from the page's root instead. That fallback goes away in 0.3: ` +
+              `name it from the game's folder: ${JSON.stringify(this.fromGame)}`);
+            [r, gameUrl] = [old, this.fallback];
+          }
+        }
+        if (!r.ok) throw new Error(`no game at ${this.dir} (main.ys: HTTP ${r.status})`);
+        text = await r.text();
+      } catch (e) {
+        this.error = e.message ?? String(e);
+        this.changed();
+        return;
+      }
+    }
     let ys;
     try {
       ys = openYs({ wasmUrl: parent.ys.wasmUrl, runtime: parent.ys.kind });
@@ -165,18 +240,12 @@ class HostedGame {
     this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
-    // Its files in memory (the effect's "files": path -> text) lie over the
-    // folder the page serves; the folder need not exist then.
-    this.game.memFiles = effect.files && typeof effect.files === 'object' ? { ...effect.files } : null;
+    this.game.memFiles = memFiles;
     this.setOverrides(effect, {});
     try {
+      // How long one of its updates may run (src/host.rs TIME_LIMIT_MS).
+      await ys.setCallLimit?.(timeLimit(effect) ?? TIME_LIMIT_MS);
       await this.game.init();
-      let text = this.game.memFiles?.['main.ys'];
-      if (typeof text !== 'string') {
-        const r = await fetch(new URL('main.ys', gameUrl));
-        if (!r.ok) throw new Error(`no game at ${this.dir} (main.ys: HTTP ${r.status})`);
-        text = await r.text();
-      }
       await this.game.loadNow(text, { keepState: false });
     } catch (e) {
       this.error = e.message ?? String(e);
@@ -344,10 +413,13 @@ export class Hosts {
         h.error = 'game open: the id "pack" is kept for pack:// addresses; pick another';
         return;
       }
-      if (!rel || rel.startsWith('/') || /^[a-z]+:/i.test(rel) || rel.split('/').includes('..')) {
-        h.error = `game open: dir must be a relative path inside the root, not ${JSON.stringify(rel)}`;
+      const where = resolveDir(rel, this.parent);
+      const files = filesProblem(e.files);
+      if (!where || files) {
+        h.error = files ?? `game open: dir must be a relative path inside the root, not ${JSON.stringify(rel)}`;
         return;
       }
+      Object.assign(h, where);
       const done = h.send('open', () => h.open(e));
       if (this.wait) await done;
       return;
@@ -365,7 +437,7 @@ export class Hosts {
       const old = h.game?.sceneOverrides ?? {};
       for (const k of [...SCENE_KINDS, 'input', 'edit']) again[k] = k in e ? e[k] : old[k] ?? again[k];
       if (e.files) again.files = e.files;
-      if (typeof e['time-limit'] === 'number') again['time-limit'] = e['time-limit'];
+      if (timeLimit(e)) again['time-limit'] = timeLimit(e);
       const playing = h.playing;
       await this.effect({ ...again, game: 'open', id });
       this.games.get(id).playing = playing;
@@ -400,6 +472,10 @@ export class Hosts {
         if (!g) break;
         h.setOverrides(e, g.sceneOverrides);
         h.acc = 0; h.sceneEdit = null; h.held = null;
+        if (timeLimit(e)) {
+          h.opened['time-limit'] = timeLimit(e);
+          await g.ys.setCallLimit?.(timeLimit(e));
+        }
         // A load error stays until the code is fixed (src/host.rs too).
         if (g.loadFailed) break;
         g.error = null;

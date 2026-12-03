@@ -17,11 +17,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   artifact can run the code a player wrote without writing a file. `"time-limit"` (ms, default
   1000) stops a hosted game's update that runs too long with an error `host-error` shows, instead
   of freezing the host; a restart with new files runs it afresh. A `host-open` folder now starts
-  from the hosting game's own folder, as its `fs` paths do; one not found there but found in the
-  current directory is still used, with a warning, until 0.3 (`root://games/x` names the current
-  directory on purpose). In the browser `web/serve.py` now serves `sources.json` (and data and
-  scenes) for games nested in a game's folder; the browser has no `"time-limit"` yet, and keeps
-  its 5 s limit. See [host](docs/prelude/host.md).
+  from the hosting game's own folder, as its `fs` paths do, on the desktop and in the browser
+  (`..` may go up, but not out of the current directory or page root: games/studio opens
+  `../tumble`); one not found there but found in the current directory is still used, with a
+  warning, until 0.3. In the browser `web/serve.py` now serves `sources.json` (and data and
+  scenes) for games nested in a game's folder, and `"files"` takes code files only. See
+  [host](docs/prelude/host.md).
 
 - **Small vectors are small** ([#429](https://github.com/Bogay/ysengine/issues/429)): on ysc a
   vector of up to 32 items is a plain shared slice, not a 64-item chunk, so `[x y z]` takes about

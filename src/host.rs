@@ -542,10 +542,6 @@ const SLOW_OPEN: Duration = Duration::from_secs(30);
 /// besides the scene kinds: its files in memory and its update time limit.
 const CARRIED: [&str; 2] = ["files", "time-limit"];
 
-/// A `dir` starting with this is relative to the root folder (the current
-/// directory under `run`) instead of the hosting game's own folder.
-const ROOT_PREFIX: &str = "root://";
-
 /// The games a game hosts, by the id its effects gave them.
 pub struct Hosts {
     games: BTreeMap<String, Host>,
@@ -1161,33 +1157,48 @@ impl Hosts {
     }
 
     /// Where an open effect's `dir` is: relative to the hosting game's own
-    /// folder (as its `fs` paths are), or with the `root://` prefix to the
-    /// root folder (the current directory under `run`). Until 0.3 a `dir`
+    /// folder (as its `fs` paths are; under `gay-engine edit`, the edited
+    /// folder's root). It may go up with `..` (games/studio opens
+    /// `../tumble`) but must stay inside the root folder (the current
+    /// directory under `run`) or the game's own folder. Until 0.3 a `dir`
     /// not found in the game's folder but found in the root folder (what
     /// `dir` was always relative to) is taken from there, with a warning.
     /// `check`: whether the folder has to exist for that fallback (not for
     /// a game whose files come in memory).
-    fn resolve(&self, rel: &str, check: bool) -> PathBuf {
-        if let Some(r) = rel.strip_prefix(ROOT_PREFIX) {
-            return self.root.join(r);
+    fn resolve(&self, rel: &str, check: bool) -> Result<PathBuf, String> {
+        let bad = || format!("game open: dir must be a relative path inside the root, not {rel:?}");
+        if rel.is_empty() || Path::new(rel).is_absolute() || rel.contains(':') {
+            return Err(bad());
         }
-        let Some(own) = &self.game_dir else { return self.root.join(rel) };
-        let here = own.join(rel);
-        let valid = !rel.is_empty() && !Path::new(rel).is_absolute() && !Path::new(rel).components().any(|c| c.as_os_str() == "..");
-        if !check || !valid || here.is_dir() {
-            return here;
+        let Some(own) = &self.game_dir else {
+            // The editor: relative to the root, with no way out of it.
+            return if Path::new(rel).components().any(|c| c.as_os_str() == "..") { Err(bad()) } else { Ok(self.root.join(rel)) };
+        };
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let (root, own_real) = (real(&self.root), real(own));
+        let here = lexical(&own_real.join(rel)).filter(|p| p.starts_with(&root) || p.starts_with(&own_real)).ok_or_else(|| {
+            format!(
+                "game open: {rel:?} leads out of the current directory ({}) and the game's folder; run from a folder that holds both",
+                root.display()
+            )
+        })?;
+        if !check || here.is_dir() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
+            return Ok(here);
         }
         let there = self.root.join(rel);
         if there.is_dir() {
+            // The same folder named from the game's: up to the root, then down.
+            let up = own_real.strip_prefix(&root).map_or(0, |p| p.components().count());
             eprintln!(
-                "warning: host-open {rel:?}: no folder {} next to the game; using {} from the current directory instead. \
-                 That fallback goes away in 0.3: move the game's folder under its own, or open \"{ROOT_PREFIX}{rel}\"",
+                "warning: host-open {rel:?}: no folder {} in the game's folder; using {} from the current directory instead. \
+                 That fallback goes away in 0.3: name it from the game's folder: {:?}",
                 here.display(),
-                there.display()
+                there.display(),
+                format!("{}{rel}", "../".repeat(up))
             );
-            return there;
+            return Ok(there);
         }
-        here
+        Ok(here)
     }
 
     fn open(&mut self, id: &str, e: &Value) {
@@ -1196,11 +1207,12 @@ impl Hosts {
         self.games.remove(id);
         let rel = e.get("dir").and_then(Value::as_str).unwrap_or("");
         let given = e.get("files").is_some_and(|f| !f.is_null());
-        let mut h = Host::new(self.resolve(rel, !given), self.wait, e.clone());
+        let dir = self.resolve(rel, !given);
+        let mut h = Host::new(dir.clone().unwrap_or_else(|_| self.root.join("-")), self.wait, e.clone());
         if id == "pack" {
             h.error = Some("game open: the id \"pack\" is kept for pack:// addresses; pick another".into());
-        } else if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
-            h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
+        } else if let Err(problem) = dir {
+            h.error = Some(problem);
         } else {
             let seed = e.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
             let in_memory = e.get("files").and_then(|f| f.get("main.ys")).is_some_and(Value::is_string);
@@ -1360,6 +1372,26 @@ impl Hosts {
         }
         Value::Object(m)
     }
+}
+
+/// `path` with its `.` and `..` parts worked out by name (it need not
+/// exist); None if a `..` would climb above its start.
+fn lexical(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    return None;
+                }
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    Some(out)
 }
 
 /// Start `gay-engine host <dir>` (this same executable).
