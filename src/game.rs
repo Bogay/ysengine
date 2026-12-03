@@ -953,7 +953,6 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.tick = 0;
         self.starts += 1;
         self.drop_all_frames();
-        let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
         self.particle_edits = json!({});
@@ -967,7 +966,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
-        Step { call: Call::Eval(src), kind: StepKind::Init }
+        Step { call: Call::Fn("engine-start-env", vec![self.env()]), kind: StepKind::Init }
     }
 
     /// init's answer: keep the effects it may have.
@@ -1325,8 +1324,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     }
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
+        self.run_call(&Call::Eval(src.to_string()), what)
+    }
+
+    fn run_call(&mut self, call: &Call, what: &str) -> Result<Vec<Value>, YsError> {
         let started = self.platform.now();
-        let r = self.ys.eval_step(src);
+        let r = self.run(call);
         self.ys_time = self.platform.now().saturating_sub(started);
         self.take_step(r, what)
     }
@@ -1587,8 +1590,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// first value without losing the rest of the state.
     fn redraw_after_reload(&mut self, merge_init: bool) {
         let r = if merge_init {
-            let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-merge-init(engine-env)\n", self.env());
-            self.run_step(&src, "init")
+            self.run_call(&Call::Fn("engine-merge-init-env", vec![self.env()]), "init")
         } else {
             self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
         };
@@ -4524,7 +4526,7 @@ defn view(s): vector()
         let mut stepped = Game::open(&dir, 7, Saves::memory(Map::new())).unwrap();
         // Start again through the steps (open already ran init once).
         let step = stepped.begin_start();
-        assert!(matches!(step.call, Call::Eval(_)), "{step:?}");
+        assert!(matches!(&step.call, Call::Fn("engine-start-env", args) if args.len() == 1), "{step:?}");
         let answer = stepped.run(&step.call);
         assert!(stepped.finish(step, answer).is_empty());
         plain.start();
