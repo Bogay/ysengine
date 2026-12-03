@@ -159,10 +159,10 @@ fn nav_cuts_matches_closing_the_cells_and_reading_the_flow() {
         let cell = |r: &mut dyn FnMut(u64) -> u64| json!([r(w + 2) as i64 - 1, r(h + 2) as i64 - 1]);
         let list = |r: &mut dyn FnMut(u64) -> u64, n: u64| Json::Array((0..n).map(|_| cell(r)).collect());
         for diagonal in [false, true] {
-            let cells = if r(2) == 0 { { let n = 1 + r(10); list(&mut r, n) } } else { cell(&mut r) };
-            let goals = { let n = 1 + r(3); list(&mut r, n) };
-            let starts = if r(2) == 0 { { let n = 1 + r(4); list(&mut r, n) } } else { cell(&mut r) };
-            let nb = r(4);
+            let (nc, ng, ns, nb) = (1 + r(10), 1 + r(3), 1 + r(4), r(4));
+            let cells = if r(2) == 0 { list(&mut r, nc) } else { cell(&mut r) };
+            let goals = list(&mut r, ng);
+            let starts = if r(2) == 0 { list(&mut r, ns) } else { cell(&mut r) };
             let opts = json!({"diagonal": diagonal, "blocked": list(&mut r, nb)});
             let args = [nav.clone(), v(cells.clone()), v(goals.clone()), v(starts.clone()), v(opts)];
             let a = call(&mut i, "nav-cuts?", &args);
@@ -172,6 +172,37 @@ fn nav_cuts_matches_closing_the_cells_and_reading_the_flow() {
         }
     }
     assert!(cut > 40 && kept > 40, "{cut} cut, {kept} kept: the cases are too one-sided");
+}
+
+#[test]
+fn nav_cuts_matches_closing_the_cells_on_hexes() {
+    let mut i = runtime();
+    let mut r = rng(13);
+    let (mut cut, mut kept) = (0, 0);
+    for case in 0..120 {
+        let kind = ["odd-r", "even-r", "odd-q", "even-q"][r(4) as usize];
+        let (w, h) = (1 + r(16), 1 + r(12));
+        let walls = r(35);
+        let g = grid(&mut r, w, h, walls);
+        let nav = call(&mut i, "nav-grid", &[v(g), v(json!([".", "~"])), v(json!({"hex": kind}))]);
+        // A hex on the map most of the time, now and then one just off it.
+        let hex = |r: &mut dyn FnMut(u64) -> u64| {
+            let (q, rr) = from_offset(r(w + 2) as i64 - 1, r(h + 2) as i64 - 1, kind);
+            json!([q, rr])
+        };
+        let list = |r: &mut dyn FnMut(u64) -> u64, n: u64| Json::Array((0..n).map(|_| hex(r)).collect());
+        let (nc, ng, ns, nb) = (1 + r(10), 1 + r(3), 1 + r(4), r(4));
+        let cells = if r(2) == 0 { list(&mut r, nc) } else { hex(&mut r) };
+        let goals = list(&mut r, ng);
+        let starts = if r(2) == 0 { list(&mut r, ns) } else { hex(&mut r) };
+        let opts = json!({"blocked": list(&mut r, nb)});
+        let args = [nav.clone(), v(cells.clone()), v(goals.clone()), v(starts.clone()), v(opts)];
+        let a = call(&mut i, "nav-cuts?", &args);
+        let b = call(&mut i, "ref-cuts", &args);
+        same(&format!("case {case} {kind} close {cells} goals {goals} starts {starts}"), &a, &b);
+        if a.truthy() { cut += 1 } else { kept += 1 }
+    }
+    assert!(cut > 20 && kept > 20, "{cut} cut, {kept} kept: the cases are too one-sided");
 }
 
 #[test]
@@ -273,3 +304,4 @@ fn a_game_s_own_definition_wins() {
     let v = i.eval("!ys-0\ndefn nav-path(n a b): :mine\n=>: nav-path(nil 0 0)\n").unwrap();
     assert_eq!(v, json!("mine"));
 }
+
