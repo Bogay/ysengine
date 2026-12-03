@@ -1263,7 +1263,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         for r in &reqs {
             match r.get("load").and_then(Value::as_str).filter(|s| crate::save_slot::valid_slot(s)) {
-                Some(slot) => self.load_requests.push(slot.to_string()),
+                // Once per slot: a hosted game's requests are never answered.
+                Some(slot) => if !self.load_requests.iter().any(|s| s == slot) { self.load_requests.push(slot.to_string()) },
                 None => eprintln!("load: wants a slot name (letters, digits, - and _), got {}", r["load"]),
             }
         }
