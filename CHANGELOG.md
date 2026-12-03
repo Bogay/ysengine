@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Crowds: `grid-separate` (spatial) and `nav-move` (nav).** `grid-separate(g r opts)` gives
+  every entity's push away from the ones within `r` in one call (`share`, `nudge`, and `every
+  [n k]` to move part of the crowd each tick). `nav-move(nav flow x y step opts)` takes one
+  step along a flow field toward the next cell's middle, or straight to a `goal` point when
+  near it, sliding along closed cells, with `slow` for costly cells. On Saltmarch's battles
+  they cut a tick by about a quarter: 400 units from 13.8 to 10.2 ms, 800 from 27.3 to 19.8 ms
+  (#419).
+
 - **Text input from the app examples.**
   - **Enter keeps its place** ([#522](https://github.com/Bogay/ysengine/issues/522)): `input.text`
     now holds Enter as `"\n"`, so Enter and a letter typed in the same update reach a
@@ -27,6 +35,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
     long lines at the box's width (at spaces and between CJK characters), with up / down and home
     / end by row and line numbers per source line. Both text widgets also get ctrl+left / right by
     word, and the area ctrl+home / end.
+
 - **`tilemap-colliders` turns solid tiles into physics bodies** ([#352](https://github.com/Bogay/ysengine/issues/352)).
   `tilemap-colliders(grid size solid opts)` gives `phys-add` effects for fixed boxes: runs of
   solid cells on a row join, and so do runs with the same columns on the rows below, so a wall

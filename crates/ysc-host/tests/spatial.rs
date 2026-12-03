@@ -88,6 +88,13 @@ fn native_and_reference_give_the_same_lists() {
             let a = call(&mut native, "grid-pairs", &args);
             same(&format!("grid-pairs n {n} r {rad}"), &a, &call(&mut reference, "grid-pairs", &args));
         }
+        for opts in [json!(null), json!({"share": 0.25, "nudge": 1, "every": [2, 1]}), json!({"every": [3, -1]})] {
+            for rad in [json!(9), json!(16.0), json!(-1)] {
+                let args = [g.clone(), from_json(&rad), from_json(&opts)];
+                let a = call(&mut native, "grid-separate", &args);
+                same(&format!("grid-separate n {n} r {rad} {opts}"), &a, &call(&mut reference, "grid-separate", &args));
+            }
+        }
     }
 }
 
