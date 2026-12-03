@@ -17,6 +17,13 @@ use std::path::{Component, Path};
 /// The prefix of paths in the player's own folder (`Files::user`).
 pub const USER: &str = "user://";
 
+/// The prefix of the engine's own files, which games can only read.
+pub const ENGINE: &str = "engine://";
+
+/// `engine://notices.yaml`: the third-party notices (notices.yaml at the
+/// repo root, build/notices.rs), embedded in the binary and the web module.
+pub const ENGINE_NOTICES: &str = include_str!("../notices.yaml");
+
 /// Is this effect an `fs` request?
 pub fn is_effect(e: &Value) -> bool {
     e.get("fs").is_some_and(Value::is_string)
@@ -123,6 +130,9 @@ pub enum Op {
     /// `as`: text (also when missing), yaml, json or image; checked when
     /// the bytes are there (`read_answer`).
     Read { as_: Option<String> },
+    /// A read of an engine file (`engine://notices.yaml`): the caller
+    /// answers it from `engine_answer`, with no folder.
+    Engine { as_: Option<String> },
     /// The text to write, header and all.
     Write { text: String },
     /// Fails with `clash` when `to` exists (the caller looks).
@@ -191,6 +201,16 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             target(p, rules)?;
         }
         return Ok(Request { op: Op::Watch { paths }, path: path.into(), at: root(), shown: ".".into() });
+    }
+    if path.starts_with(ENGINE) {
+        if op != "read" {
+            return Err(format!("{path:?}: engine:// files are read-only; only read works"));
+        }
+        if path != "engine://notices.yaml" {
+            return Err(format!("{path:?}: no such engine file (engine://notices.yaml is the one)"));
+        }
+        let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
+        return Ok(Request { op: Op::Engine { as_ }, path: path.into(), at: root(), shown: path.into() });
     }
     let at = target(path, rules)?;
     let shown = if path.is_empty() { ".".to_string() } else { path.to_string() };
@@ -272,6 +292,11 @@ pub fn list_answer(mut entries: Vec<(String, bool, u64)>) -> Value {
 /// (src/load.rs `FsRead`, the fuzzed parser).
 pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str) -> Result<Value, String> {
     crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown }).map(|d| d.0).map_err(|e| e.0)
+}
+
+/// The answer to a read of an engine file (`Op::Engine`).
+pub fn engine_answer(as_: Option<&str>, shown: &str) -> Result<Value, String> {
+    read_answer(ENGINE_NOTICES.as_bytes().to_vec(), as_, shown)
 }
 
 /// The paths a write, rename or delete request changes.
@@ -405,6 +430,17 @@ mod tests {
         for rules in [Rules { read_only: true, ..ALL }, Rules { root_read_only: true, ..ALL }] {
             assert!(check(&json!({"fs": "pkg"}), &rules).unwrap_err().contains("being edited"));
         }
+    }
+
+    #[test]
+    fn engine_files_are_read_only_and_fixed() {
+        let ok = check(&json!({"fs": "read", "path": "engine://notices.yaml", "as": "yaml"}), &Rules { read_only: true, ..ALL }).unwrap();
+        assert_eq!(ok.op, Op::Engine { as_: Some("yaml".into()) });
+        assert!(err(json!({"fs": "write", "path": "engine://notices.yaml", "text": "x"}), &ALL).contains("read-only"));
+        assert!(err(json!({"fs": "delete", "path": "engine://notices.yaml"}), &ALL).contains("read-only"));
+        assert!(err(json!({"fs": "read", "path": "engine://other.yaml"}), &ALL).contains("no such engine file"));
+        let d = engine_answer(Some("yaml"), "engine://notices.yaml").unwrap();
+        assert!(d["data"]["native"]["crates"].as_array().is_some_and(|c| c.len() > 10), "{}", &d.to_string()[..100]);
     }
 
     #[test]

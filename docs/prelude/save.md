@@ -3,7 +3,7 @@
 Save slots and read-only data files. The engine passes both to `init` in `env`:
 
 - `env.saves` is every save slot, `{slot: data}`. A slot is any JSON-able value.
-- `env.data` is every `data/<name>.json` in the game folder, `{name: data}`.
+- `env.data` is every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder, `{name: data}`.
 
 A game saves by returning the `save` effect from `update`. `env.saves` is what
 the slots held when the game started; to read a slot while the game runs (a
@@ -65,10 +65,10 @@ the state there.
 
 | | Saves | Data files |
 |---|---|---|
-| `gay-engine run` | `<game>/saves/<slot>.json` (gitignored under `games/`) | `<game>/data/*.json` |
-| desktop bundle | the player's data folder: `$XDG_DATA_HOME/<name>/saves/` (else `~/.local/share/<name>/saves/`) on Linux, `~/Library/Application Support/<name>/saves/` on macOS, `%APPDATA%\<name>\saves\` on Windows; printed when the game starts | `game/data/*.json` |
+| `gay-engine run` | `<game>/saves/<slot>.json` (gitignored under `games/`) | `<game>/data/*.json`, `*.yaml`, `*.yml` |
+| desktop bundle | the player's data folder: `$XDG_DATA_HOME/<name>/saves/` (else `~/.local/share/<name>/saves/`) on Linux, `~/Library/Application Support/<name>/saves/` on macOS, `%APPDATA%\<name>\saves\` on Windows; printed when the game starts | `game/data/*.json`, `*.yaml`, `*.yml` |
 | `replay`, `shot` | the slots in the recording's header, or `shot --saves DIR`; never written | same |
-| browser | `localStorage["gay-engine:<game>:<slot>"]` | `data.json`, which `web/serve.py` and `web/build-artifact.sh` join from `data/*.json` |
+| browser | `localStorage["gay-engine:<game>:<slot>"]` | `data.json`, which `web/serve.py` and `web/build-artifact.sh` join from `data/*.json` and `data/*.yaml` |
 
 `<name>` is the game folder's name when it was bundled (the bundle's `name` file).
 A bundle keeps saves out of its own folder, which may be read-only, shared by
