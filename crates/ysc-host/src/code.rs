@@ -142,6 +142,9 @@ struct FileInfo {
     refs: Vec<Ref>,
     locals: Vec<Local>,
     problems: Vec<Problem>,
+    /// The keys of a `defn config()` returning a literal map, each at its
+    /// line and column (the engine's `unknown-config-key`).
+    config: Vec<(String, u32, u32)>,
 }
 
 // ---- reading one file
@@ -752,6 +755,26 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
             rule: "infix-run-in-args",
         });
     }
+    let at_line = |off: usize| {
+        let (line, col) = spans.get(&off).copied().unwrap_or((1 + shift, 1));
+        (line.saturating_sub(shift).max(1), col)
+    };
+    for t in crate::perf::find(&clj) {
+        let (line, col) = at_line(t.off);
+        let severity = crate::rules::rule(t.rule).map_or("warning", |r| crate::rules::default_level(r).name());
+        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind: "perf", msg: t.msg, rule: t.rule });
+    }
+    for (k, off) in crate::perf::config_keys(&clj) {
+        let (line, col) = at_line(off);
+        // The key's own line, when it is written as `key:` below.
+        let found = lines.iter().enumerate().skip(line as usize - 1 + shift as usize).take(60).find_map(|(i, l)| {
+            let t: String = l.iter().collect();
+            let lead = t.len() - t.trim_start().len();
+            t.trim_start().starts_with(&format!("{k}:")).then_some((i as u32 + 1 - shift, lead as u32 + 1))
+        });
+        let (line, col) = found.unwrap_or((line, col));
+        info.config.push((k, line, col));
+    }
     for t in crate::traps::find(&clj) {
         let (mut line, mut col) = spans.get(&t.off).copied().unwrap_or((1 + shift, 1));
         if let Some((a, b)) = &t.ops
@@ -1243,6 +1266,25 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     level != crate::rules::Level::Off && !allows.allows(q.line, r)
                 });
                 problems.extend(ps.iter().map(Problem::json));
+                // The keys the engine reads, which the host passes in
+                // (src/config_keys.rs on the desktop).
+                if let Some(known) = req.get("config-keys").and_then(Json::as_array) {
+                    let known: Vec<String> = known.iter().filter_map(Json::as_str).map(str::to_string).collect();
+                    let level = config.level(path, "unknown-config-key");
+                    for (k, line, col) in info.config.iter().filter(|(k, ..)| !known.contains(k)) {
+                        let r = crate::rules::rule("unknown-config-key").expect("a rule");
+                        if level == crate::rules::Level::Off || allows.allows(*line, r) {
+                            continue;
+                        }
+                        let msg = match crate::perf::near(k, &known) {
+                            Some(n) => format!("config key {k:?} is not one the engine reads: did you mean {n:?}?"),
+                            None => format!("config key {k:?} is not one this engine reads, so it is ignored (a newer engine may know it)"),
+                        };
+                        let end = col + k.chars().count() as u32 - 1;
+                        let p = Problem { file: path.clone(), line: *line, col: *col, end, severity: level.name(), kind: "engine", msg, rule: "unknown-config-key" };
+                        problems.push(p.json());
+                    }
+                }
                 if req.get("defs").and_then(Json::as_bool) == Some(true) {
                     defs.extend(info.defs.iter().map(def_json));
                 }
@@ -1607,6 +1649,28 @@ mod tests {
         assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", 4), "{k:?}");
         assert!(k[0].2.contains("`+` follows a parenthesised group"), "{k:?}");
         assert_eq!(ps[0]["rule"], "infix-run-in-args", "{ps:?}");
+    }
+
+    #[test]
+    fn config_keys_the_host_knows_and_perf() {
+        let main = "!ys-0\ndefn config()::\n  title: Pong\n  widht: 640\ndefn view(s): Math/sin(s)\n";
+        let src = vec![("main.ys".to_string(), main.to_string())];
+        let ask = |extra: Json| {
+            let mut r = json!({"op": "lint", "only": ["main.ys"]});
+            for (k, v) in extra.as_object().unwrap() {
+                r[k] = v.clone();
+            }
+            request(&r, &src, PRE).unwrap()["problems"].as_array().unwrap().clone()
+        };
+        let got = |ps: &[Json]| ps.iter().map(|p| format!("{}:{} {} {}", p["line"], p["col"], p["rule"].as_str().unwrap(), p["severity"].as_str().unwrap())).collect::<Vec<_>>();
+        let ps = ask(json!({"config-keys": ["title", "width"]}));
+        assert_eq!(got(&ps), ["5:15 math-interop warning", "4:3 unknown-config-key warning"], "{ps:?}");
+        assert!(ps[1]["msg"].as_str().unwrap().contains("did you mean \"width\""), "{ps:?}");
+        assert_eq!(ps[1]["group"], "engine");
+        // Without the host's keys (the browser today) nothing is said.
+        assert_eq!(got(&ask(json!({}))), ["5:15 math-interop warning"]);
+        let off = ask(json!({"config-keys": ["title"], "config": {"groups": {"engine": "off", "perf": "error"}}}));
+        assert_eq!(got(&off), ["5:15 math-interop error"]);
     }
 
     #[test]

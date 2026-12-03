@@ -9,6 +9,7 @@ pub mod code;
 pub mod debug;
 pub mod format;
 pub mod pack;
+pub mod perf;
 pub mod plugins;
 pub mod rules;
 pub mod traps;

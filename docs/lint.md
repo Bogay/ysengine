@@ -55,6 +55,12 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
 | `duplicate-def` | suspicious | two of the game's files define the same name |
+| `math-interop` | perf | `Math/sin` and other `Math/` calls: 170-200 µs each in the browser against 2 µs for `clojure::math/sin` (not checked in `defshader`) |
+| `nth-on-seq` | perf | `nth(map(f xs) i)`: `nth` walks a lazy sequence from the start; index a vector instead |
+| `last-on-vector` | perf | `last(mapv(f xs))`: `peek` gives a vector's last item in one step |
+| `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
+| `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
+| `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
 | `trailing-whitespace` | layout | spaces or tabs at the end of a line |
 | `crlf` | layout | CRLF (`\r\n`) line ends |
 | `final-newline` | layout | no newline at the end of the file |

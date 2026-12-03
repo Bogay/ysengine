@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint rules for speed and config**: the `perf` group gets `math-interop` (`Math/sin` costs
+  170-200 µs a call in the browser against 2 µs for `clojure::math/sin`), `nth-on-seq`,
+  `last-on-vector`, `concat-in-reduce` and `json-in-update`; the `engine` group gets
+  `unknown-config-key`, a key in a literal `config()` map the engine doesn't read, with the
+  nearest one it does (`widht` → `width`). All are warnings. See [docs/lint.md](docs/lint.md).
+
 - **Lint rules for YS traps**: eight `correctness` rules catch code that compiles without a word
   but does something else: `mixed-operators` (`x =: 1 + 2 * 3` is a vector), `operator-in-body`
   (`fn([c] a && b)`), `nested-fn-literal`, `fn-literal-many-forms` (`\(if(a b c) d)`),
