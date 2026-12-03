@@ -34,9 +34,9 @@
 //! and `shot` play them back. Those never write: a request a recording does
 //! not answer is answered read-only (writes fail).
 
-pub use crate::fs_check::{is_effect, request_id, written_paths};
 use crate::fs_check::{self, Op, Rules, Target};
-use serde_json::{json, Map, Value};
+pub use crate::fs_check::{is_effect, request_id, written_paths};
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -73,7 +73,14 @@ type Stamp = fs_check::Stamp<(Option<SystemTime>, u64)>;
 
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editing: false, watches: Default::default() }
+        Files {
+            root: root.to_path_buf(),
+            access,
+            user: None,
+            root_read_only: false,
+            editing: false,
+            watches: Default::default(),
+        }
     }
 
     /// The same, with `user://` paths in `user`.
@@ -84,7 +91,11 @@ impl Files {
 
     /// What this place allows (src/fs_check.rs checks requests with it).
     fn rules(&self) -> Rules {
-        Rules { user: self.user.is_some(), read_only: self.access == Access::Read, root_read_only: self.root_read_only }
+        Rules {
+            user: self.user.is_some(),
+            read_only: self.access == Access::Read,
+            root_read_only: self.root_read_only,
+        }
     }
 
     /// Answer requests, as the value of input.fs: `{id: answer}`. A later
@@ -113,19 +124,27 @@ impl Files {
         let mut out = Stamp::new();
         for p in paths {
             let Ok(at) = self.resolve(p) else { continue };
-            let Ok(meta) = std::fs::metadata(&at) else { continue };
+            let Ok(meta) = std::fs::metadata(&at) else {
+                continue;
+            };
             if meta.is_file() {
                 out.insert(p.clone(), (meta.modified().ok(), meta.len()));
                 continue;
             }
-            let Ok(dir) = std::fs::read_dir(&at) else { continue };
+            let Ok(dir) = std::fs::read_dir(&at) else {
+                continue;
+            };
             for e in dir.flatten() {
-                let Some(name) = e.file_name().to_str().map(str::to_string) else { continue };
+                let Some(name) = e.file_name().to_str().map(str::to_string) else {
+                    continue;
+                };
                 // Our own temp files (write_atomic) come and go.
                 if name.starts_with('.') && name.ends_with(".tmp") {
                     continue;
                 }
-                let Ok(m) = std::fs::metadata(e.path()) else { continue };
+                let Ok(m) = std::fs::metadata(e.path()) else {
+                    continue;
+                };
                 if m.is_file() {
                     out.insert(fs_check::stamp_key(p, &name), (m.modified().ok(), m.len()));
                 }
@@ -136,7 +155,11 @@ impl Files {
 
     /// Every watch's files as they are now, in the watches' order.
     fn fresh_stamps(&self) -> Vec<Stamp> {
-        self.watches.paths().into_iter().map(|p| self.stamp(p)).collect()
+        self.watches
+            .paths()
+            .into_iter()
+            .map(|p| self.stamp(p))
+            .collect()
     }
 
     /// Look at the watched files again: `{id: {"changed" [path ...]}}` for
@@ -160,18 +183,25 @@ impl Files {
     /// folder through a symlink.
     fn place(&self, p: &str, at: &Target) -> Result<PathBuf, String> {
         let base: &Path = if at.user {
-            self.user.as_deref().ok_or_else(|| format!("{p:?}: there is no user:// folder here"))?
+            self.user
+                .as_deref()
+                .ok_or_else(|| format!("{p:?}: there is no user:// folder here"))?
         } else {
             &self.root
         };
-        let full = at.parts.iter().fold(base.to_path_buf(), |acc, s| acc.join(s));
+        let full = at
+            .parts
+            .iter()
+            .fold(base.to_path_buf(), |acc, s| acc.join(s));
         // The user folder appears with the first write; until then nothing
         // in it exists, so nothing can lead out of it.
         if at.user && !base.exists() {
             return Ok(full);
         }
         // The deepest part that exists must be inside the folder.
-        let root = base.canonicalize().map_err(|e| format!("the folder {}: {e}", base.display()))?;
+        let root = base
+            .canonicalize()
+            .map_err(|e| format!("the folder {}: {e}", base.display()))?;
         let mut probe = full.as_path();
         loop {
             if let Ok(real) = probe.canonicalize() {
@@ -201,7 +231,10 @@ impl Files {
             // pkg fetches with git and HTTP: the desktop's (the browser's
             // game core has neither).
             #[cfg(not(target_arch = "wasm32"))]
-            Op::Pkg if !self.editing => return Err("pkg: packages change only in the editor (gay-engine edit) or with gay-engine pkg".into()),
+            Op::Pkg if !self.editing => return Err(
+                "pkg: packages change only in the editor (gay-engine edit) or with gay-engine pkg"
+                    .into(),
+            ),
             #[cfg(not(target_arch = "wasm32"))]
             Op::Pkg => return crate::pkg::answer(&self.root, r),
             #[cfg(target_arch = "wasm32")]
@@ -216,7 +249,13 @@ impl Files {
             }
             _ => self.place(path, &req.at)?,
         };
-        let io = |what: &str, e: std::io::Error| req.io_error(what, e.kind() == std::io::ErrorKind::NotFound, &e.to_string());
+        let io = |what: &str, e: std::io::Error| {
+            req.io_error(
+                what,
+                e.kind() == std::io::ErrorKind::NotFound,
+                &e.to_string(),
+            )
+        };
         match &req.op {
             Op::List => {
                 if req.empty_if_missing() && !at.exists() {
@@ -225,7 +264,9 @@ impl Files {
                 let mut entries = Vec::new();
                 for e in std::fs::read_dir(&at).map_err(|e| io("list", e))? {
                     let e = e.map_err(|e| io("list", e))?;
-                    let Some(name) = e.file_name().to_str().map(str::to_string) else { continue };
+                    let Some(name) = e.file_name().to_str().map(str::to_string) else {
+                        continue;
+                    };
                     // Metadata follows symlinks, so a link to a folder lists as one.
                     let meta = std::fs::metadata(e.path()).ok();
                     let dir = meta.as_ref().is_some_and(|m| m.is_dir());
@@ -287,12 +328,16 @@ impl Files {
         let mut disk: Vec<(String, String)> = code_paths(&self.root)
             .into_iter()
             .filter_map(|p| {
-                let t = self.resolve(&p).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
+                let t = self
+                    .resolve(&p)
+                    .ok()
+                    .and_then(|at| std::fs::read_to_string(at).ok())?;
                 Some((p, t))
             })
             .collect();
         crate::game::add_builtin_texts(&mut disk);
-        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
+        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -306,14 +351,26 @@ pub fn code_paths(root: &Path) -> Vec<String> {
     }
     let names = |dir: &Path| -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(dir)
-            .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).collect())
+            .map(|d| {
+                d.flatten()
+                    .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default();
         v.sort();
         v
     };
-    paths.extend(names(&root.join("src")).into_iter().map(|n| format!("src/{n}")));
+    paths.extend(
+        names(&root.join("src"))
+            .into_iter()
+            .map(|n| format!("src/{n}")),
+    );
     for p in names(&root.join("plugins")) {
-        paths.extend(names(&root.join("plugins").join(&p)).into_iter().map(|n| format!("plugins/{p}/{n}")));
+        paths.extend(
+            names(&root.join("plugins").join(&p))
+                .into_iter()
+                .map(|n| format!("plugins/{p}/{n}")),
+        );
     }
     paths.retain(|p| p.ends_with(".ys"));
     paths
@@ -337,7 +394,9 @@ fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 fn escapes(p: &str) -> bool {
     use std::path::Component;
-    Path::new(p).components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    Path::new(p)
+        .components()
+        .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 #[cfg(test)]
@@ -346,7 +405,8 @@ mod tests {
     use crate::fs_check::parse_path;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("gay-engine-files-{name}-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("gay-engine-files-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -364,14 +424,20 @@ mod tests {
         std::fs::write(d.join("src/10-a.ys"), "!ys-0\ndefn helper(x): x\n").unwrap();
         std::fs::write(d.join("src/notes.txt"), "not code").unwrap();
         let mut f = Files::new(&d, Access::Read);
-        let a = ask(&mut f, json!([
-            {"fs": "code", "id": "clean", "op": "lint"},
-            {"fs": "code", "id": "edited", "op": "lint", "files": {"main.ys": "!ys-0\ndefn init(env): helper(1 2)\n"}},
-            {"fs": "code", "id": "def", "op": "def-of", "name": "helper"},
-        ]));
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "code", "id": "clean", "op": "lint"},
+                {"fs": "code", "id": "edited", "op": "lint", "files": {"main.ys": "!ys-0\ndefn init(env): helper(1 2)\n"}},
+                {"fs": "code", "id": "def", "op": "def-of", "name": "helper"},
+            ]),
+        );
         assert_eq!(a["clean"]["problems"], json!([]));
         assert_eq!(a["edited"]["problems"][0]["kind"], "arity", "{a}");
-        assert_eq!((a["def"]["file"].as_str(), a["def"]["line"].as_u64()), (Some("src/10-a.ys"), Some(2)));
+        assert_eq!(
+            (a["def"]["file"].as_str(), a["def"]["line"].as_u64()),
+            (Some("src/10-a.ys"), Some(2))
+        );
     }
 
     /// The analysis knows every name the prelude, the games and the editor
@@ -380,26 +446,62 @@ mod tests {
     #[test]
     fn code_finds_no_errors_in_the_prelude_games_or_editor() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let pre = ysc_host::code::request(&json!({"op": "lint", "only": ["prelude.ys"]}), &[], crate::game::PRELUDE).unwrap();
+        let pre = ysc_host::code::request(
+            &json!({"op": "lint", "only": ["prelude.ys"]}),
+            &[],
+            crate::game::PRELUDE,
+        )
+        .unwrap();
         let errors = |a: &Value| -> Vec<String> {
-            a["problems"].as_array().unwrap().iter().filter(|p| p["severity"] == "error").map(|p| p.to_string()).collect()
+            a["problems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["severity"] == "error")
+                .map(|p| p.to_string())
+                .collect()
         };
         assert_eq!(errors(&pre), Vec::<String>::new());
-        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("games")).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").is_file()).collect();
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("games"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("main.ys").is_file())
+            .collect();
         dirs.push(root.join("editor"));
         for d in dirs {
             let f = Files::new(&d, Access::Read);
-            let a = crate::ysc_backend::on_big_stack(|| f.code(&json!({"fs": "code", "op": "lint"}))).unwrap();
+            let a =
+                crate::ysc_backend::on_big_stack(|| f.code(&json!({"fs": "code", "op": "lint"})))
+                    .unwrap();
             assert_eq!(errors(&a), Vec::<String>::new(), "{}", d.display());
         }
     }
 
     #[test]
     fn paths_stay_inside_the_root() {
-        for bad in ["/etc/passwd", "../x", "a/../../x", "a//b", "./a", "a\\b", "C:/x", "a/./b"] {
+        for bad in [
+            "/etc/passwd",
+            "../x",
+            "a/../../x",
+            "a//b",
+            "./a",
+            "a\\b",
+            "C:/x",
+            "a/./b",
+        ] {
             assert!(parse_path(bad).is_err(), "{bad}");
         }
-        for good in ["", ".", "a", "a/b.yaml", "scenes/", "über/ß.txt", "..a", "a..b"] {
+        for good in [
+            "",
+            ".",
+            "a",
+            "a/b.yaml",
+            "scenes/",
+            "über/ß.txt",
+            "..a",
+            "a..b",
+        ] {
             assert!(parse_path(good).is_ok(), "{good}");
             assert!(!escapes(good), "{good}");
         }
@@ -409,12 +511,17 @@ mod tests {
     fn read_a_png_size() {
         let root = tmp("png");
         let mut f = Files::new(&root, Access::Read);
-        image::RgbaImage::new(48, 20).save(root.join("sheet.png")).unwrap();
+        image::RgbaImage::new(48, 20)
+            .save(root.join("sheet.png"))
+            .unwrap();
         std::fs::write(root.join("bad.png"), "not a png").unwrap();
-        let a = ask(&mut f, json!([
-            {"fs": "read", "id": "ok", "path": "sheet.png", "as": "image"},
-            {"fs": "read", "id": "bad", "path": "bad.png", "as": "image"},
-        ]));
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "read", "id": "ok", "path": "sheet.png", "as": "image"},
+                {"fs": "read", "id": "bad", "path": "bad.png", "as": "image"},
+            ]),
+        );
         assert_eq!(a["ok"], json!({"data": {"size": [48, 20]}}));
         assert_eq!(a["bad"], json!({"error": "read bad.png: not a PNG image"}));
     }
@@ -423,64 +530,103 @@ mod tests {
     fn a_yaml_write_can_start_with_comment_lines() {
         let root = tmp("header");
         let mut f = Files::new(&root, Access::Write);
-        let a = ask(&mut f, json!([
-            {"fs": "write", "id": "h", "path": "scenes/gen.yaml", "yaml": {"size": [8, 8]}, "header": "Generated by a tool\n\nedit the source\n"},
-            {"fs": "write", "id": "bad", "path": "x.yaml", "yaml": {}, "header": 3},
-        ]));
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "write", "id": "h", "path": "scenes/gen.yaml", "yaml": {"size": [8, 8]}, "header": "Generated by a tool\n\nedit the source\n"},
+                {"fs": "write", "id": "bad", "path": "x.yaml", "yaml": {}, "header": 3},
+            ]),
+        );
         assert_eq!(a["h"], json!({"ok": true}));
         assert_eq!(a["bad"], json!({"error": "write: header must be a string"}));
         let text = std::fs::read_to_string(root.join("scenes/gen.yaml")).unwrap();
-        assert_eq!(text, "# Generated by a tool\n#\n# edit the source\nsize: [8, 8]\n");
-        assert_eq!(crate::scenes::parse_yaml(&text).unwrap(), json!({"size": [8, 8]}));
+        assert_eq!(
+            text,
+            "# Generated by a tool\n#\n# edit the source\nsize: [8, 8]\n"
+        );
+        assert_eq!(
+            crate::scenes::parse_yaml(&text).unwrap(),
+            json!({"size": [8, 8]})
+        );
     }
 
     #[test]
     fn list_read_write_rename_delete() {
         let root = tmp("ops");
         let mut f = Files::new(&root, Access::Write);
-        let a = ask(&mut f, json!([
-            {"fs": "write", "id": "w", "path": "scenes/one.yaml", "yaml": {"id": "x", "pos": [1.0, 2.5]}},
-            {"fs": "write", "id": "t", "path": "notes.txt", "text": "hi"},
-            {"fs": "write", "id": "j", "path": "d.json", "json": {"b": 1, "a": [true]}},
-            {"fs": "mkdir", "id": "m", "path": "empty/inner"},
-        ]));
-        assert_eq!(a, json!({"w": {"ok": true}, "t": {"ok": true}, "j": {"ok": true}, "m": {"ok": true}}));
-        assert_eq!(std::fs::read_to_string(root.join("scenes/one.yaml")).unwrap(), "id: x\npos: [1, 2.5]\n");
-        assert_eq!(std::fs::read_to_string(root.join("d.json")).unwrap(), "{\n  \"a\": [\n    true\n  ],\n  \"b\": 1\n}\n");
-        let a = ask(&mut f, json!([
-            {"fs": "list", "id": "root"},
-            {"fs": "read", "id": "y", "path": "scenes/one.yaml", "as": "yaml"},
-            {"fs": "read", "id": "t", "path": "notes.txt"},
-            {"fs": "read", "id": "j", "path": "d.json", "as": "json"},
-            {"fs": "read", "id": "gone", "path": "nope.txt"},
-        ]));
-        assert_eq!(a["root"]["entries"], json!([
-            {"name": "d.json", "dir": false, "size": 36},
-            {"name": "empty", "dir": true, "size": 0},
-            {"name": "notes.txt", "dir": false, "size": 2},
-            {"name": "scenes", "dir": true, "size": 0},
-        ]));
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "write", "id": "w", "path": "scenes/one.yaml", "yaml": {"id": "x", "pos": [1.0, 2.5]}},
+                {"fs": "write", "id": "t", "path": "notes.txt", "text": "hi"},
+                {"fs": "write", "id": "j", "path": "d.json", "json": {"b": 1, "a": [true]}},
+                {"fs": "mkdir", "id": "m", "path": "empty/inner"},
+            ]),
+        );
+        assert_eq!(
+            a,
+            json!({"w": {"ok": true}, "t": {"ok": true}, "j": {"ok": true}, "m": {"ok": true}})
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("scenes/one.yaml")).unwrap(),
+            "id: x\npos: [1, 2.5]\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("d.json")).unwrap(),
+            "{\n  \"a\": [\n    true\n  ],\n  \"b\": 1\n}\n"
+        );
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "list", "id": "root"},
+                {"fs": "read", "id": "y", "path": "scenes/one.yaml", "as": "yaml"},
+                {"fs": "read", "id": "t", "path": "notes.txt"},
+                {"fs": "read", "id": "j", "path": "d.json", "as": "json"},
+                {"fs": "read", "id": "gone", "path": "nope.txt"},
+            ]),
+        );
+        assert_eq!(
+            a["root"]["entries"],
+            json!([
+                {"name": "d.json", "dir": false, "size": 36},
+                {"name": "empty", "dir": true, "size": 0},
+                {"name": "notes.txt", "dir": false, "size": 2},
+                {"name": "scenes", "dir": true, "size": 0},
+            ])
+        );
         assert_eq!(a["y"], json!({"data": {"id": "x", "pos": [1, 2.5]}}));
         assert_eq!(a["t"], json!({"text": "hi"}));
         assert_eq!(a["j"], json!({"data": {"a": [true], "b": 1}}));
         assert_eq!(a["gone"], json!({"error": "read nope.txt: not found"}));
-        let a = ask(&mut f, json!([
-            {"fs": "rename", "id": "r", "path": "notes.txt", "to": "old/notes.txt"},
-            {"fs": "rename", "id": "clash", "path": "d.json", "to": "scenes/one.yaml"},
-            {"fs": "delete", "id": "full", "path": "empty"},
-            {"fs": "delete", "id": "inner", "path": "empty/inner"},
-            {"fs": "delete", "id": "d", "path": "d.json"},
-            {"fs": "delete", "id": "root", "path": ""},
-        ]));
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "rename", "id": "r", "path": "notes.txt", "to": "old/notes.txt"},
+                {"fs": "rename", "id": "clash", "path": "d.json", "to": "scenes/one.yaml"},
+                {"fs": "delete", "id": "full", "path": "empty"},
+                {"fs": "delete", "id": "inner", "path": "empty/inner"},
+                {"fs": "delete", "id": "d", "path": "d.json"},
+                {"fs": "delete", "id": "root", "path": ""},
+            ]),
+        );
         assert_eq!(a["r"], json!({"ok": true}));
         assert!(root.join("old/notes.txt").exists() && !root.join("notes.txt").exists());
-        assert_eq!(a["clash"], json!({"error": "rename: scenes/one.yaml already exists"}));
-        assert_eq!(a["full"], json!({"error": "delete empty: the folder is not empty"}));
+        assert_eq!(
+            a["clash"],
+            json!({"error": "rename: scenes/one.yaml already exists"})
+        );
+        assert_eq!(
+            a["full"],
+            json!({"error": "delete empty: the folder is not empty"})
+        );
         assert_eq!(a["inner"], json!({"ok": true}));
         assert_eq!(a["d"], json!({"ok": true}));
         assert!(a["root"]["error"].is_string());
         // No temp files left behind.
-        let left: Vec<_> = std::fs::read_dir(root.join("scenes")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let left: Vec<_> = std::fs::read_dir(root.join("scenes"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(left, vec!["one.yaml"]);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -491,8 +637,17 @@ mod tests {
         std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
         // A game under `run` writes its folder, but can't fetch packages.
         let mut game = Files::new(&root, Access::Write);
-        let a = ask(&mut game, json!([{"fs": "pkg", "id": "p", "op": "add", "source": "path:/"}]));
-        assert!(a["p"]["error"].as_str().unwrap().contains("only in the editor"), "{a}");
+        let a = ask(
+            &mut game,
+            json!([{"fs": "pkg", "id": "p", "op": "add", "source": "path:/"}]),
+        );
+        assert!(
+            a["p"]["error"]
+                .as_str()
+                .unwrap()
+                .contains("only in the editor"),
+            "{a}"
+        );
         let mut ed = Files::new(&root, Access::Write);
         ed.editing = true;
         let a = ask(&mut ed, json!([{"fs": "pkg", "id": "p", "op": "list"}]));
@@ -505,14 +660,17 @@ mod tests {
         let root = tmp("bad");
         std::fs::write(root.join("bad.yaml"), "a: [1").unwrap();
         let mut f = Files::new(&root, Access::Read);
-        let a = ask(&mut f, json!([
-            {"fs": "write", "id": "w", "path": "x.txt", "text": "no"},
-            {"fs": "read", "id": "esc", "path": "../x"},
-            {"fs": "read", "id": "yaml", "path": "bad.yaml", "as": "yaml"},
-            {"fs": "read", "id": "as", "path": "bad.yaml", "as": "toml"},
-            {"fs": "frobnicate", "id": "op"},
-            {"fs": "list", "path": "bad.yaml"},
-        ]));
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "write", "id": "w", "path": "x.txt", "text": "no"},
+                {"fs": "read", "id": "esc", "path": "../x"},
+                {"fs": "read", "id": "yaml", "path": "bad.yaml", "as": "yaml"},
+                {"fs": "read", "id": "as", "path": "bad.yaml", "as": "toml"},
+                {"fs": "frobnicate", "id": "op"},
+                {"fs": "list", "path": "bad.yaml"},
+            ]),
+        );
         for id in ["w", "esc", "yaml", "as", "op", "fs"] {
             assert!(a[id]["error"].is_string(), "{id}: {a}");
         }
@@ -529,11 +687,20 @@ mod tests {
         std::fs::write(outside.join("secret.txt"), "x").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("out")).unwrap();
         let mut f = Files::new(&root, Access::Write);
-        let a = ask(&mut f, json!([
-            {"fs": "read", "id": "r", "path": "out/secret.txt"},
-            {"fs": "write", "id": "w", "path": "out/new.txt", "text": "x"},
-        ]));
-        assert!(a["r"]["error"].as_str().unwrap().contains("leaves the folder"), "{a}");
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "read", "id": "r", "path": "out/secret.txt"},
+                {"fs": "write", "id": "w", "path": "out/new.txt", "text": "x"},
+            ]),
+        );
+        assert!(
+            a["r"]["error"]
+                .as_str()
+                .unwrap()
+                .contains("leaves the folder"),
+            "{a}"
+        );
         assert!(a["w"]["error"].is_string());
         assert!(!outside.join("new.txt").exists());
         std::fs::remove_dir_all(&root).unwrap();
@@ -547,7 +714,10 @@ mod tests {
         std::fs::write(root.join("scenes/a.yaml"), "n: 1\n").unwrap();
         std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
         let mut f = Files::new(&root, Access::Write);
-        let a = ask(&mut f, json!([{"fs": "watch", "id": "disk", "paths": ["scenes", "main.ys", "prefabs"]}]));
+        let a = ask(
+            &mut f,
+            json!([{"fs": "watch", "id": "disk", "paths": ["scenes", "main.ys", "prefabs"]}]),
+        );
         assert_eq!(a, json!({"disk": {"ok": true}}));
         assert_eq!(f.poll_watches(), None, "nothing changed yet");
         // Someone else edits a scene, adds one, and writes a folder that
@@ -557,24 +727,36 @@ mod tests {
         std::fs::create_dir_all(root.join("prefabs")).unwrap();
         std::fs::write(root.join("prefabs/coin.yaml"), "id: coin\n").unwrap();
         let got = f.poll_watches().unwrap();
-        assert_eq!(Value::Object(got), json!({"disk": {"changed": ["prefabs/coin.yaml", "scenes/a.yaml", "scenes/b.yaml"]}}));
+        assert_eq!(
+            Value::Object(got),
+            json!({"disk": {"changed": ["prefabs/coin.yaml", "scenes/a.yaml", "scenes/b.yaml"]}})
+        );
         assert_eq!(f.poll_watches(), None, "reported once");
         // The game's own writes, renames and deletes are not reported.
-        ask(&mut f, json!([
-            {"fs": "write", "id": "w", "path": "scenes/a.yaml", "yaml": {"n": 333}},
-            {"fs": "rename", "id": "r", "path": "scenes/b.yaml", "to": "scenes/c.yaml"},
-            {"fs": "delete", "id": "d", "path": "prefabs/coin.yaml"},
-        ]));
+        ask(
+            &mut f,
+            json!([
+                {"fs": "write", "id": "w", "path": "scenes/a.yaml", "yaml": {"n": 333}},
+                {"fs": "rename", "id": "r", "path": "scenes/b.yaml", "to": "scenes/c.yaml"},
+                {"fs": "delete", "id": "d", "path": "prefabs/coin.yaml"},
+            ]),
+        );
         assert_eq!(f.poll_watches(), None, "own writes");
         std::fs::remove_file(root.join("main.ys")).unwrap();
-        assert_eq!(Value::Object(f.poll_watches().unwrap()), json!({"disk": {"changed": ["main.ys"]}}));
+        assert_eq!(
+            Value::Object(f.poll_watches().unwrap()),
+            json!({"disk": {"changed": ["main.ys"]}})
+        );
         // No paths: the watch stops.
         ask(&mut f, json!([{"fs": "watch", "id": "disk", "paths": []}]));
         std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
         assert_eq!(f.poll_watches(), None);
         // Read-only files (replays) never poll.
         let mut ro = Files::new(&root, Access::Read);
-        ask(&mut ro, json!([{"fs": "watch", "id": "disk", "paths": ["scenes"]}]));
+        ask(
+            &mut ro,
+            json!([{"fs": "watch", "id": "disk", "paths": ["scenes"]}]),
+        );
         std::fs::write(root.join("scenes/a.yaml"), "n: 4444\n").unwrap();
         assert_eq!(ro.poll_watches(), None);
         std::fs::remove_dir_all(&root).unwrap();
@@ -588,49 +770,96 @@ mod tests {
         let user = root.join("player");
         std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
         let mut f = Files::new(&root, Access::Write).with_user(user.clone());
-        let a = ask(&mut f, json!([
-            {"fs": "list", "id": "empty", "path": "user://"},
-            {"fs": "read", "id": "missing", "path": "user://a.json", "as": "json"},
-            {"fs": "write", "id": "w", "path": "user://levels/a.json", "json": {"n": 1}},
-            {"fs": "read", "id": "r", "path": "user://levels/a.json", "as": "json"},
-            {"fs": "list", "id": "list", "path": "user://"},
-            {"fs": "rename", "id": "across", "path": "user://levels/a.json", "to": "a.json"},
-            {"fs": "rename", "id": "mv", "path": "user://levels/a.json", "to": "user://b.json"},
-            {"fs": "write", "id": "up", "path": "user://../main.ys", "text": "x"},
-            {"fs": "write", "id": "root", "path": "user://", "text": "x"},
-            {"fs": "delete", "id": "rmroot", "path": "user://"},
-        ]));
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "list", "id": "empty", "path": "user://"},
+                {"fs": "read", "id": "missing", "path": "user://a.json", "as": "json"},
+                {"fs": "write", "id": "w", "path": "user://levels/a.json", "json": {"n": 1}},
+                {"fs": "read", "id": "r", "path": "user://levels/a.json", "as": "json"},
+                {"fs": "list", "id": "list", "path": "user://"},
+                {"fs": "rename", "id": "across", "path": "user://levels/a.json", "to": "a.json"},
+                {"fs": "rename", "id": "mv", "path": "user://levels/a.json", "to": "user://b.json"},
+                {"fs": "write", "id": "up", "path": "user://../main.ys", "text": "x"},
+                {"fs": "write", "id": "root", "path": "user://", "text": "x"},
+                {"fs": "delete", "id": "rmroot", "path": "user://"},
+            ]),
+        );
         assert_eq!(a["empty"], json!({"entries": []}));
-        assert_eq!(a["missing"], json!({"error": "read user://a.json: not found"}));
+        assert_eq!(
+            a["missing"],
+            json!({"error": "read user://a.json: not found"})
+        );
         assert_eq!(a["w"], json!({"ok": true}));
         assert_eq!(a["r"], json!({"data": {"n": 1}}));
-        assert_eq!(a["list"], json!({"entries": [{"name": "levels", "dir": true, "size": 0}]}));
-        assert!(a["across"]["error"].as_str().unwrap().contains("both paths"), "{a}");
+        assert_eq!(
+            a["list"],
+            json!({"entries": [{"name": "levels", "dir": true, "size": 0}]})
+        );
+        assert!(
+            a["across"]["error"]
+                .as_str()
+                .unwrap()
+                .contains("both paths"),
+            "{a}"
+        );
         assert_eq!(a["mv"], json!({"ok": true}));
         assert!(user.join("b.json").is_file() && !root.join("b.json").exists());
-        assert!(a["up"]["error"].is_string() && a["root"]["error"].is_string() && a["rmroot"]["error"].is_string(), "{a}");
-        assert_eq!(std::fs::read_to_string(root.join("main.ys")).unwrap(), "!ys-0\n");
+        assert!(
+            a["up"]["error"].is_string()
+                && a["root"]["error"].is_string()
+                && a["rmroot"]["error"].is_string(),
+            "{a}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("main.ys")).unwrap(),
+            "!ys-0\n"
+        );
 
         // A bundle: the game's folder is read-only, user:// is not.
         f.root_read_only = true;
-        let a = ask(&mut f, json!([
-            {"fs": "write", "id": "game", "path": "scenes/a.yaml", "yaml": {}},
-            {"fs": "read", "id": "main", "path": "main.ys"},
-            {"fs": "write", "id": "user", "path": "user://c.json", "json": 2},
-        ]));
-        assert!(a["game"]["error"].as_str().unwrap().contains("write under user://"), "{a}");
+        let a = ask(
+            &mut f,
+            json!([
+                {"fs": "write", "id": "game", "path": "scenes/a.yaml", "yaml": {}},
+                {"fs": "read", "id": "main", "path": "main.ys"},
+                {"fs": "write", "id": "user", "path": "user://c.json", "json": 2},
+            ]),
+        );
+        assert!(
+            a["game"]["error"]
+                .as_str()
+                .unwrap()
+                .contains("write under user://"),
+            "{a}"
+        );
         assert_eq!(a["main"], json!({"text": "!ys-0\n"}));
         assert_eq!(a["user"], json!({"ok": true}));
 
         // Watches see user:// files, under their user:// names.
-        ask(&mut f, json!([{"fs": "watch", "id": "u", "paths": ["user://"]}]));
+        ask(
+            &mut f,
+            json!([{"fs": "watch", "id": "u", "paths": ["user://"]}]),
+        );
         std::fs::write(user.join("d.json"), "3").unwrap();
-        assert_eq!(Value::Object(f.poll_watches().unwrap()), json!({"u": {"changed": ["user://d.json"]}}));
+        assert_eq!(
+            Value::Object(f.poll_watches().unwrap()),
+            json!({"u": {"changed": ["user://d.json"]}})
+        );
 
         // No user folder (the editor game): user:// paths fail.
         let mut ed = Files::new(&root, Access::Write);
-        let a = ask(&mut ed, json!([{"fs": "list", "id": "l", "path": "user://"}]));
-        assert!(a["l"]["error"].as_str().unwrap().contains("no user:// folder"), "{a}");
+        let a = ask(
+            &mut ed,
+            json!([{"fs": "list", "id": "l", "path": "user://"}]),
+        );
+        assert!(
+            a["l"]["error"]
+                .as_str()
+                .unwrap()
+                .contains("no user:// folder"),
+            "{a}"
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

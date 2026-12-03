@@ -47,7 +47,10 @@ fn runaway() {
         let t = std::time::Instant::now();
         let e = ysc::eval::with_time_limit(60_000.0, || rt.call(name, &[])).unwrap_err();
         assert_eq!(e.kind, ErrorKind::OutOfMemory, "{name}: {e}");
-        assert!(e.message.contains("memory went over its limit"), "{name}: {e}");
+        assert!(
+            e.message.contains("memory went over its limit"),
+            "{name}: {e}"
+        );
         assert!(t.elapsed().as_secs() < 20, "{name} took {:?}", t.elapsed());
         // What it built is freed on the way out.
         assert!(
@@ -58,7 +61,10 @@ fn runaway() {
     }
     // A step of 0 makes an empty range, as without a limit.
     let ok = ysc::eval::with_time_limit(60_000.0, || rt.call("zero-step", &[]));
-    assert_eq!(ok.unwrap(), ysc::eval::with_time_limit(60_000.0, || rt.load("[0 0]")).unwrap());
+    assert_eq!(
+        ok.unwrap(),
+        ysc::eval::with_time_limit(60_000.0, || rt.load("[0 0]")).unwrap()
+    );
     // The next call runs as before.
     let ok = ysc::eval::with_time_limit(60_000.0, || rt.call("small", &[]));
     assert_eq!(ok.unwrap(), Value::Int(1000));

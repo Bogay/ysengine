@@ -16,7 +16,9 @@ pub const SCHEME: &str = "pack://";
 /// here so the browser's game core needs no more of package.rs).
 fn valid_name(name: &str) -> bool {
     let mut c = name.chars();
-    c.next().is_some_and(|f| f.is_ascii_alphanumeric()) && c.all(|ch| ch.is_ascii_alphanumeric() || "-_.".contains(ch)) && name.len() <= 64
+    c.next().is_some_and(|f| f.is_ascii_alphanumeric())
+        && c.all(|ch| ch.is_ascii_alphanumeric() || "-_.".contains(ch))
+        && name.len() <= 64
 }
 
 /// Split an address into (pack, path), or None for a plain name. A pack
@@ -29,7 +31,11 @@ pub fn split(name: &str) -> Option<(&str, &str)> {
     let rest = name.strip_prefix(SCHEME)?;
     let (pack, path) = rest.split_once('/')?;
     let ok_pack = valid_name(pack);
-    let ok_path = !path.is_empty() && !path.contains(['\\', ':', '%', '?', '#']) && path.split('/').all(|s| !s.is_empty() && s != "." && s != "..");
+    let ok_path = !path.is_empty()
+        && !path.contains(['\\', ':', '%', '?', '#'])
+        && path
+            .split('/')
+            .all(|s| !s.is_empty() && s != "." && s != "..");
     (ok_pack && ok_path).then_some((pack, path))
 }
 
@@ -42,24 +48,37 @@ pub fn folder(disk: &dyn Disk, game_dir: &Path, pack: &str) -> Result<PathBuf, S
     }
     if crate::game::builtin_names().contains(&pack) {
         if !wanted(disk, game_dir).iter().any(|w| w == pack) {
-            return Err(format!("{SCHEME}{pack}/: {pack} is a built-in package; add it to config's requires: [{pack}] to use its files"));
+            return Err(format!(
+                "{SCHEME}{pack}/: {pack} is a built-in package; add it to config's requires: [{pack}] to use its files"
+            ));
         }
         return builtin_folder(game_dir, pack)
             .ok_or_else(|| format!("{SCHEME}{pack}/: the built-in package's files aren't next to the engine (no packages/{pack}/ folder)"));
     }
-    Err(format!("{SCHEME}{pack}/: the game has no package {pack:?} (add it with `gay-engine pkg add`, into plugins/{pack}/)"))
+    Err(format!(
+        "{SCHEME}{pack}/: the game has no package {pack:?} (add it with `gay-engine pkg add`, into plugins/{pack}/)"
+    ))
 }
 
 /// Where a built-in package's files (not its code, which is in the
 /// binary) are: copied beside the game by `bundle` (`<game>/packages/`),
 /// beside the binary, or in the engine's source tree.
 fn builtin_folder(game_dir: &Path, pack: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-    [Some(game_dir.join("packages")), exe.map(|e| e.join("packages")), Some(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/packages")))]
-        .into_iter()
-        .flatten()
-        .map(|d| d.join(pack))
-        .find(|d| d.is_dir())
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf));
+    [
+        Some(game_dir.join("packages")),
+        exe.map(|e| e.join("packages")),
+        Some(PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/packages"
+        ))),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|d| d.join(pack))
+    .find(|d| d.is_dir())
 }
 
 /// The built-in packages each game loads, by game folder, so a sound
@@ -68,7 +87,8 @@ static WANTED: std::sync::Mutex<Vec<(PathBuf, Vec<String>)>> = std::sync::Mutex:
 
 /// Each game's override map (config `assets: {override: ...}`,
 /// src/pack_override.rs), by game folder. Game::load sets it from config().
-static OVERRIDES: std::sync::Mutex<Vec<(PathBuf, crate::pack_override::Overrides)>> = std::sync::Mutex::new(Vec::new());
+static OVERRIDES: std::sync::Mutex<Vec<(PathBuf, crate::pack_override::Overrides)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// The override map of the game in `game_dir`, from its config.
 pub fn set_overrides(game_dir: &Path, o: crate::pack_override::Overrides) {
@@ -81,7 +101,13 @@ pub fn set_overrides(game_dir: &Path, o: crate::pack_override::Overrides) {
 
 /// The override map of the game in `game_dir` (empty before its config ran).
 pub fn overrides(game_dir: &Path) -> crate::pack_override::Overrides {
-    OVERRIDES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, _)| d == game_dir).map(|(_, o)| o.clone()).unwrap_or_default()
+    OVERRIDES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(d, _)| d == game_dir)
+        .map(|(_, o)| o.clone())
+        .unwrap_or_default()
 }
 
 /// Say once that a game uses an address its package renamed.
@@ -93,7 +119,9 @@ fn warn_renamed(old: &str, new_file: &str) {
     }
     seen.push(old.to_string());
     let pack = split(old).map(|(p, _)| p).unwrap_or("its package");
-    eprintln!("warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address");
+    eprintln!(
+        "warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address"
+    );
 }
 
 /// The built-in packages the game in `game_dir` loads (src/game.rs
@@ -107,10 +135,17 @@ pub fn set_wanted(game_dir: &Path, packages: &[String]) {
 /// The built-in packages the game loads: as its last load found them, or
 /// read from its sources now.
 fn wanted(disk: &dyn Disk, game_dir: &Path) -> Vec<String> {
-    if let Some((_, p)) = WANTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, _)| d == game_dir) {
+    if let Some((_, p)) = WANTED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(d, _)| d == game_dir)
+    {
         return p.clone();
     }
-    crate::game::game_texts(disk, game_dir).map(|(_, p)| p).unwrap_or_default()
+    crate::game::game_texts(disk, game_dir)
+        .map(|(_, p)| p)
+        .unwrap_or_default()
 }
 
 /// Every pack the game has, by name, with its folder: its plugins, then the
@@ -128,7 +163,8 @@ pub fn all(disk: &dyn Disk, game_dir: &Path) -> Vec<(String, PathBuf)> {
     out.sort();
     for w in wanted(disk, game_dir) {
         if !out.iter().any(|(n, _)| *n == w)
-            && let Some(d) = builtin_folder(game_dir, &w) {
+            && let Some(d) = builtin_folder(game_dir, &w)
+        {
             out.push((w, d));
         }
     }
@@ -148,15 +184,21 @@ pub fn asset_path(assets: &Path, file: &str) -> Result<PathBuf, String> {
     let file = o.redirect(file);
     let file = file.as_ref();
     match split(file) {
-        None if file.starts_with(SCHEME) => Err(format!("{file:?}: a pack address is pack://<package>/<path>")),
+        None if file.starts_with(SCHEME) => Err(format!(
+            "{file:?}: a pack address is pack://<package>/<path>"
+        )),
         None => Ok(assets.join(file)),
         Some((pack, path)) => {
             #[cfg(not(target_arch = "wasm32"))]
-            return Ok(folder(&crate::platform::Native, game, pack)?.join("assets").join(path));
+            return Ok(folder(&crate::platform::Native, game, pack)?
+                .join("assets")
+                .join(path));
             // The browser's game core has no folders: the page fetches a
             // package's files itself (web/engine.js assetUrl).
             #[cfg(target_arch = "wasm32")]
-            Err(format!("{file:?}: no package folders here ({game:?}, {pack}, {path})"))
+            Err(format!(
+                "{file:?}: no package folders here ({game:?}, {pack}, {path})"
+            ))
         }
     }
 }
@@ -177,7 +219,9 @@ impl GameAssets {
 impl crate::gpu::Assets for GameAssets {
     fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
         let path = asset_path(&self.0, file)?;
-        std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+        std::fs::read(&path)
+            .map(Some)
+            .map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 
@@ -188,9 +232,25 @@ mod tests {
 
     #[test]
     fn addresses_name_a_pack_and_a_path() {
-        assert_eq!(split("pack://kenney-ui/buttons/blue"), Some(("kenney-ui", "buttons/blue")));
+        assert_eq!(
+            split("pack://kenney-ui/buttons/blue"),
+            Some(("kenney-ui", "buttons/blue"))
+        );
         assert_eq!(split("blue"), None);
-        for bad in ["pack://", "pack://ui", "pack://ui/", "pack://ui/../x", "pack://ui//x", "pack://../x", "pack://UI x/y", "pack://ui/a\\b", "pack://ui/C:x", "pack://ui/%2e%2e/x", "pack://ui/a?b", "pack://ui/a#b"] {
+        for bad in [
+            "pack://",
+            "pack://ui",
+            "pack://ui/",
+            "pack://ui/../x",
+            "pack://ui//x",
+            "pack://../x",
+            "pack://UI x/y",
+            "pack://ui/a\\b",
+            "pack://ui/C:x",
+            "pack://ui/%2e%2e/x",
+            "pack://ui/a?b",
+            "pack://ui/a#b",
+        ] {
             assert_eq!(split(bad), None, "{bad}");
         }
     }
@@ -206,14 +266,27 @@ mod tests {
         std::fs::write(dir.join("plugins/ui/assets/buttons/blue.png"), b"pack").unwrap();
         let mut a = GameAssets::of(&dir);
         assert_eq!(a.read("a.png").unwrap(), Some(b"own".to_vec()));
-        assert_eq!(a.read("pack://ui/buttons/blue.png").unwrap(), Some(b"pack".to_vec()));
+        assert_eq!(
+            a.read("pack://ui/buttons/blue.png").unwrap(),
+            Some(b"pack".to_vec())
+        );
         let e = a.read("pack://nope/x.png").unwrap_err();
-        assert!(e.contains("no package \"nope\"") && e.contains("pkg add"), "{e}");
-        assert!(a.read("pack://ui/../x.png").unwrap_err().contains("pack://<package>/<path>"));
+        assert!(
+            e.contains("no package \"nope\"") && e.contains("pkg add"),
+            "{e}"
+        );
+        assert!(
+            a.read("pack://ui/../x.png")
+                .unwrap_err()
+                .contains("pack://<package>/<path>")
+        );
         // hex is built in: the game has to ask for it.
         let e = a.read("pack://hex/x.png").unwrap_err();
         assert!(e.contains("requires: [hex]"), "{e}");
-        assert_eq!(all(&crate::platform::Native, &dir), [("ui".to_string(), dir.join("plugins/ui"))]);
+        assert_eq!(
+            all(&crate::platform::Native, &dir),
+            [("ui".to_string(), dir.join("plugins/ui"))]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

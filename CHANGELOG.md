@@ -9,6 +9,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **More key names.** `f1`-`f12`, `pageup`, `pagedown`, `insert` and the punctuation keys (`, . / - = [ ] ; '`, backtick, backslash) reach games on the desktop and the web (the engine still keeps F1, F2 and F11 on the desktop). A `phys-set` of `pos` followed by `phys-move` in the same update now moves from the new position instead of losing the set.
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row

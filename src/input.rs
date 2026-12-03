@@ -10,7 +10,7 @@
 //! Touches are `input.touches` (see `Touch`); the first finger down also
 //! moves the mouse and holds `mouse-left`, so mouse UIs work on a touch screen.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 use ysc_host::ysc::{map::Map as YscMap, value::Value as YscValue};
@@ -162,7 +162,11 @@ pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
 
 pub fn from_json_object_interned(o: &Map<String, Value>, keys: &mut YscKeyCache) -> YscMap {
     // JSON object keys are distinct.
-    YscMap::from_distinct(o.iter().map(|(k, v)| (keys.intern(k), from_json_interned(v, keys))).collect())
+    YscMap::from_distinct(
+        o.iter()
+            .map(|(k, v)| (keys.intern(k), from_json_interned(v, keys)))
+            .collect(),
+    )
 }
 
 fn key_map<S: AsRef<str>>(set: &BTreeSet<S>, keys: &mut YscKeyCache) -> YscValue {
@@ -170,7 +174,9 @@ fn key_map<S: AsRef<str>>(set: &BTreeSet<S>, keys: &mut YscKeyCache) -> YscValue
         return keys.empty_map.clone();
     }
     YscValue::map(YscMap::from_distinct(
-        set.iter().map(|k| (keys.intern(k.as_ref()), YscValue::Bool(true))).collect(),
+        set.iter()
+            .map(|k| (keys.intern(k.as_ref()), YscValue::Bool(true)))
+            .collect(),
     ))
 }
 
@@ -197,7 +203,12 @@ impl Pad {
         ];
         (0..2).flat_map(move |s| {
             let (x, y) = (self.axes[2 * s], self.axes[2 * s + 1]);
-            let on = [x <= -STICK_KEY_AT, x >= STICK_KEY_AT, y <= -STICK_KEY_AT, y >= STICK_KEY_AT];
+            let on = [
+                x <= -STICK_KEY_AT,
+                x >= STICK_KEY_AT,
+                y <= -STICK_KEY_AT,
+                y >= STICK_KEY_AT,
+            ];
             (0..4).filter(move |&i| on[i]).map(move |i| NAMES[s][i])
         })
     }
@@ -225,12 +236,21 @@ impl Pad {
     }
 
     fn to_json(&self, id: usize) -> Value {
-        let set = |s: &BTreeSet<&str>| Value::Object(s.iter().map(|k| (k.to_string(), Value::Bool(true))).collect());
+        let set = |s: &BTreeSet<&str>| {
+            Value::Object(
+                s.iter()
+                    .map(|k| (k.to_string(), Value::Bool(true)))
+                    .collect(),
+            )
+        };
         let mut held = self.held.clone();
         held.extend(self.stick_keys());
         // Three decimals: enough for any game, and recordings stay small.
-        let axes: Map<String, Value> =
-            AXES.iter().zip(self.axes).map(|(k, v)| (k.to_string(), json!((v as f64 * 1000.0).round() / 1000.0))).collect();
+        let axes: Map<String, Value> = AXES
+            .iter()
+            .zip(self.axes)
+            .map(|(k, v)| (k.to_string(), json!((v as f64 * 1000.0).round() / 1000.0)))
+            .collect();
         json!({
             "id": id,
             "name": self.name,
@@ -246,7 +266,11 @@ impl Pad {
         for b in self.held.iter().copied().chain(self.stick_keys()) {
             buttons.insert(keys.intern(b), YscValue::Bool(true));
         }
-        let buttons = if buttons.is_empty() { keys.empty_map.clone() } else { YscValue::map(buttons) };
+        let buttons = if buttons.is_empty() {
+            keys.empty_map.clone()
+        } else {
+            YscValue::map(buttons)
+        };
         let pressed = key_map(&self.pressed, keys);
         let released = key_map(&self.released, keys);
         let axes = YscValue::map(YscMap::from_distinct_small(
@@ -259,8 +283,14 @@ impl Pad {
                 })
                 .collect(),
         ));
-        let id_val = i64::try_from(id).map(YscValue::Int).unwrap_or(YscValue::Float(id as f64));
-        let name_val = if self.name.is_empty() { keys.empty_str.clone() } else { YscValue::str(&self.name) };
+        let id_val = i64::try_from(id)
+            .map(YscValue::Int)
+            .unwrap_or(YscValue::Float(id as f64));
+        let name_val = if self.name.is_empty() {
+            keys.empty_str.clone()
+        } else {
+            YscValue::str(&self.name)
+        };
         YscValue::map(YscMap::from_distinct_small(vec![
             (keys.id.clone(), id_val),
             (keys.name.clone(), name_val),
@@ -335,11 +365,18 @@ impl Input {
         let mut pressed = self.pressed.clone();
         let mut released = self.released.clone();
         for p in self.pads.values() {
-            keys.extend(p.held.iter().chain(&p.stick_keys().collect::<Vec<_>>()).map(|b| format!("pad-{b}")));
+            keys.extend(
+                p.held
+                    .iter()
+                    .chain(&p.stick_keys().collect::<Vec<_>>())
+                    .map(|b| format!("pad-{b}")),
+            );
             pressed.extend(p.pressed.iter().map(|b| format!("pad-{b}")));
             released.extend(p.released.iter().map(|b| format!("pad-{b}")));
         }
-        let set = |s: &BTreeSet<String>| Value::Object(s.iter().map(|k| (k.clone(), Value::Bool(true))).collect());
+        let set = |s: &BTreeSet<String>| {
+            Value::Object(s.iter().map(|k| (k.clone(), Value::Bool(true))).collect())
+        };
         let mut v = json!({
             "dt": dt,
             "tick": tick,
@@ -388,7 +425,11 @@ impl Input {
                     m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
                 }
             }
-            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
+            if m.is_empty() {
+                keys.empty_map.clone()
+            } else {
+                YscValue::map(m)
+            }
         };
         let pressed_val = if self.pads.is_empty() {
             key_map(&self.pressed, keys)
@@ -402,7 +443,11 @@ impl Input {
                     m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
                 }
             }
-            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
+            if m.is_empty() {
+                keys.empty_map.clone()
+            } else {
+                YscValue::map(m)
+            }
         };
         let released_val = if self.pads.is_empty() {
             key_map(&self.released, keys)
@@ -416,18 +461,34 @@ impl Input {
                     m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
                 }
             }
-            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
+            if m.is_empty() {
+                keys.empty_map.clone()
+            } else {
+                YscValue::map(m)
+            }
         };
         let repeated_val = key_map(&self.repeated, keys);
         // 11 entries, past map::SMALL: from_distinct builds the big form.
         let mouse_val = YscValue::map(YscMap::from_distinct(vec![
             (keys.x.clone(), YscValue::Float(f64::from(self.mouse.0))),
             (keys.y.clone(), YscValue::Float(f64::from(self.mouse.1))),
-            (keys.down.clone(), YscValue::Bool(self.held.contains("mouse-left"))),
-            (keys.pressed.clone(), YscValue::Bool(self.pressed.contains("mouse-left"))),
-            (keys.released.clone(), YscValue::Bool(self.released.contains("mouse-left"))),
+            (
+                keys.down.clone(),
+                YscValue::Bool(self.held.contains("mouse-left")),
+            ),
+            (
+                keys.pressed.clone(),
+                YscValue::Bool(self.pressed.contains("mouse-left")),
+            ),
+            (
+                keys.released.clone(),
+                YscValue::Bool(self.released.contains("mouse-left")),
+            ),
             (keys.wheel.clone(), YscValue::Float(f64::from(self.wheel.1))),
-            (keys.wheel_x.clone(), YscValue::Float(f64::from(self.wheel.0))),
+            (
+                keys.wheel_x.clone(),
+                YscValue::Float(f64::from(self.wheel.0)),
+            ),
             (keys.clicks.clone(), YscValue::Int(i64::from(self.clicks))),
             (keys.dx.clone(), YscValue::Float(f64::from(self.delta.0))),
             (keys.dy.clone(), YscValue::Float(f64::from(self.delta.1))),
@@ -441,7 +502,12 @@ impl Input {
         let pads_val = if self.pads.is_empty() {
             keys.empty_vec.clone()
         } else {
-            YscValue::vec(self.pads.iter().map(|(id, p)| p.to_ysc(*id, keys)).collect())
+            YscValue::vec(
+                self.pads
+                    .iter()
+                    .map(|(id, p)| p.to_ysc(*id, keys))
+                    .collect(),
+            )
         };
         let touches_val = if self.touches.is_empty() {
             keys.empty_vec.clone()
@@ -461,7 +527,9 @@ impl Input {
                     .collect(),
             )
         };
-        let tick_val = i64::try_from(tick).map(YscValue::Int).unwrap_or(YscValue::Float(tick as f64));
+        let tick_val = i64::try_from(tick)
+            .map(YscValue::Int)
+            .unwrap_or(YscValue::Float(tick as f64));
         let mut m = YscMap::default();
         m.insert(keys.dt.clone(), YscValue::Float(dt));
         m.insert(keys.tick.clone(), tick_val);
@@ -500,7 +568,8 @@ impl Input {
     /// What a turn-based game updates on, with config `wake: [mouse-move]`
     /// (`mouse_move`) also the mouse moving or a mouse button let go.
     pub fn wakes(&self, mouse_move: bool) -> bool {
-        self.has_edge() || mouse_move && (self.moved || self.released.iter().any(|k| k.starts_with("mouse-")))
+        self.has_edge()
+            || mouse_move && (self.moved || self.released.iter().any(|k| k.starts_with("mouse-")))
     }
 
     /// The mouse moved to (x, y), in canvas coordinates. While the pointer
@@ -576,7 +645,15 @@ impl Input {
             ("start", None) => {
                 let id = (0..).find(|i| !self.touches.contains_key(i)).unwrap_or(0);
                 self.touch_ids.insert(os_id, id);
-                self.touches.insert(id, Touch { x, y, pressed: true, released: false });
+                self.touches.insert(
+                    id,
+                    Touch {
+                        x,
+                        y,
+                        pressed: true,
+                        released: false,
+                    },
+                );
                 if self.mouse_touch.is_none() && !self.held.contains("mouse-left") {
                     self.mouse_touch = Some(id);
                     self.move_mouse(x, y);
@@ -590,7 +667,9 @@ impl Input {
             // A move or end we never saw start (it began during a pause).
             (_, None) => return,
         };
-        let Some(t) = self.touches.get_mut(&id) else { return };
+        let Some(t) = self.touches.get_mut(&id) else {
+            return;
+        };
         if (t.x, t.y) != (x, y) {
             (t.x, t.y) = (x, y);
             self.moved = true;
@@ -686,7 +765,10 @@ impl Input {
     pub fn scroll(&mut self, x: f32, y: f32) {
         self.wheel.0 += x;
         self.wheel.1 += y;
-        for (v, neg, pos) in [(x, "wheel-left", "wheel-right"), (y, "wheel-up", "wheel-down")] {
+        for (v, neg, pos) in [
+            (x, "wheel-left", "wheel-right"),
+            (y, "wheel-up", "wheel-down"),
+        ] {
             if v < 0.0 {
                 self.pressed.insert(neg.into());
             } else if v > 0.0 {
@@ -705,9 +787,20 @@ impl Input {
             p.released.clear();
         }
         self.clear_touch_edges();
-        let (touches, touch_ids) = (std::mem::take(&mut self.touches), std::mem::take(&mut self.touch_ids));
+        let (touches, touch_ids) = (
+            std::mem::take(&mut self.touches),
+            std::mem::take(&mut self.touch_ids),
+        );
         // The mouse-driving finger lets go of mouse-left: held keys are forgotten too.
-        *self = Input { mouse: self.mouse, pads, screen: self.screen, resized: self.resized, touches, touch_ids, ..Input::default() };
+        *self = Input {
+            mouse: self.mouse,
+            pads,
+            screen: self.screen,
+            resized: self.resized,
+            touches,
+            touch_ids,
+            ..Input::default()
+        };
     }
 }
 
@@ -724,7 +817,10 @@ mod tests {
         i.move_mouse(103.0, 46.0);
         i.move_mouse(105.0, 46.0);
         let m = &i.to_json(0.0, 0)["mouse"];
-        assert_eq!((m["dx"].as_f64(), m["dy"].as_f64(), m["locked"].as_bool()), (Some(5.0), Some(-4.0), Some(false)));
+        assert_eq!(
+            (m["dx"].as_f64(), m["dy"].as_f64(), m["locked"].as_bool()),
+            (Some(5.0), Some(-4.0), Some(false))
+        );
         i.clear_edges();
         assert_eq!(i.to_json(0.0, 0)["mouse"]["dx"], 0.0);
         // Locked: the position stays and the raw motion counts.
@@ -732,7 +828,15 @@ mod tests {
         i.move_mouse(300.0, 300.0);
         i.move_locked(7.0, 2.0);
         let m = &i.to_json(0.0, 0)["mouse"];
-        assert_eq!((m["x"].as_f64(), m["dx"].as_f64(), m["dy"].as_f64(), m["locked"].as_bool()), (Some(105.0), Some(7.0), Some(2.0), Some(true)));
+        assert_eq!(
+            (
+                m["x"].as_f64(),
+                m["dx"].as_f64(),
+                m["dy"].as_f64(),
+                m["locked"].as_bool()
+            ),
+            (Some(105.0), Some(7.0), Some(2.0), Some(true))
+        );
         // Let go: the jump to wherever the pointer is now is not motion.
         i.clear_edges();
         i.set_locked(false);
@@ -882,11 +986,17 @@ mod tests {
         i.touch(42, "start", 30.0, 40.0, now);
         assert!(i.has_edge());
         let j = i.to_json(0.0, 0);
-        assert_eq!(j["touches"], json!([
-            {"id": 0, "x": 10.0, "y": 20.0, "pressed": true, "released": false},
-            {"id": 1, "x": 30.0, "y": 40.0, "pressed": true, "released": false},
-        ]));
-        assert_eq!((j["mouse"]["x"].clone(), j["mouse"]["y"].clone()), (json!(10.0), json!(20.0)));
+        assert_eq!(
+            j["touches"],
+            json!([
+                {"id": 0, "x": 10.0, "y": 20.0, "pressed": true, "released": false},
+                {"id": 1, "x": 30.0, "y": 40.0, "pressed": true, "released": false},
+            ])
+        );
+        assert_eq!(
+            (j["mouse"]["x"].clone(), j["mouse"]["y"].clone()),
+            (json!(10.0), json!(20.0))
+        );
         assert_eq!(j["mouse"]["pressed"], true);
         assert_eq!(j["mouse"]["clicks"], 1);
         // Moves: only the first finger moves the mouse. Moving is not an
@@ -896,7 +1006,10 @@ mod tests {
         i.touch(42, "move", 50.0, 60.0, now);
         assert!(!i.has_edge() && !i.wakes(false) && i.wakes(true));
         let j = i.to_json(0.0, 1);
-        assert_eq!(j["touches"][1], json!({"id": 1, "x": 50.0, "y": 60.0, "pressed": false, "released": false}));
+        assert_eq!(
+            j["touches"][1],
+            json!({"id": 1, "x": 50.0, "y": 60.0, "pressed": false, "released": false})
+        );
         assert_eq!(j["mouse"]["x"], 11.0);
         assert_eq!(j["mouse"]["down"], true);
         // The first finger lifts: released once (and the mouse button), then gone.
@@ -904,7 +1017,10 @@ mod tests {
         i.touch(9001, "end", 12.0, 22.0, now);
         assert!(i.has_edge());
         let j = i.to_json(0.0, 2);
-        assert_eq!(j["touches"][0], json!({"id": 0, "x": 12.0, "y": 22.0, "pressed": false, "released": true}));
+        assert_eq!(
+            j["touches"][0],
+            json!({"id": 0, "x": 12.0, "y": 22.0, "pressed": false, "released": true})
+        );
         assert_eq!(j["mouse"]["released"], true);
         i.clear_edges();
         let j = i.to_json(0.0, 3);
@@ -915,20 +1031,31 @@ mod tests {
         // since no other finger does.
         i.touch(7, "start", 1.0, 2.0, now);
         let j = i.to_json(0.0, 4);
-        assert_eq!(j["touches"][0], json!({"id": 0, "x": 1.0, "y": 2.0, "pressed": true, "released": false}));
+        assert_eq!(
+            j["touches"][0],
+            json!({"id": 0, "x": 1.0, "y": 2.0, "pressed": true, "released": false})
+        );
         assert_eq!(j["mouse"]["down"], true);
         // A tap within one update: pressed and released together.
         i.clear_edges();
         i.touch(8, "start", 5.0, 5.0, now);
         i.touch(8, "end", 5.0, 5.0, now);
         let j = i.to_json(0.0, 5);
-        assert_eq!(j["touches"][2], json!({"id": 2, "x": 5.0, "y": 5.0, "pressed": true, "released": true}));
+        assert_eq!(
+            j["touches"][2],
+            json!({"id": 2, "x": 5.0, "y": 5.0, "pressed": true, "released": true})
+        );
         // Unknown fingers (down before a pause) are ignored; a pause keeps
         // the fingers still down.
         i.touch(12345, "end", 0.0, 0.0, now);
         i.reset_after_pause();
         let j = i.to_json(0.0, 6);
-        let ids: Vec<_> = j["touches"].as_array().unwrap().iter().map(|t| t["id"].clone()).collect();
+        let ids: Vec<_> = j["touches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].clone())
+            .collect();
         assert_eq!(ids, [json!(0), json!(1)]);
         i.touch(42, "end", 50.0, 60.0, now);
         assert_eq!(i.to_json(0.0, 7)["touches"][1]["released"], true);
@@ -937,7 +1064,10 @@ mod tests {
     #[test]
     fn pads_become_keys() {
         let mut i = Input::default();
-        let mut p = Pad { name: "Test Pad".into(), ..Pad::default() };
+        let mut p = Pad {
+            name: "Test Pad".into(),
+            ..Pad::default()
+        };
         p.press("a");
         p.set_axis(0, -0.8);
         p.set_axis(1, 0.1234567);
@@ -991,7 +1121,10 @@ mod tests {
         inp.touch(1, "start", 10.0, 20.0, now);
         inp.touch(2, "start", 30.0, 40.0, now);
         inp.touch(2, "end", 30.0, 40.0, now);
-        let mut pad = Pad { name: "Pad One".into(), ..Pad::default() };
+        let mut pad = Pad {
+            name: "Pad One".into(),
+            ..Pad::default()
+        };
         pad.press("a");
         pad.set_axis(0, -0.8);
         pad.set_axis(1, 0.12345);

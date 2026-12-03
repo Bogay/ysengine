@@ -2,7 +2,7 @@
 //! the engine shows it, with places in the game's files and the prelude's
 //! modules, and the table `run --profile` and `shot --profile` print.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// One function's numbers (times in ms).
@@ -35,7 +35,8 @@ impl Row {
 pub fn rows(json: &Value, place: impl Fn(&str, u32) -> Option<(String, u32)>) -> Vec<Row> {
     merge(json.as_array().into_iter().flatten().map(|r| {
         let line = r["line"].as_u64().unwrap_or(0) as u32;
-        let (file, line) = place(r["file"].as_str().unwrap_or(""), line).unwrap_or_else(|| ("engine".into(), 0));
+        let (file, line) =
+            place(r["file"].as_str().unwrap_or(""), line).unwrap_or_else(|| ("engine".into(), 0));
         Row {
             name: r["name"].as_str().unwrap_or("?").to_string(),
             file,
@@ -64,7 +65,11 @@ pub fn merge(rows: impl IntoIterator<Item = Row>) -> Vec<Row> {
             }
         }
     }
-    out.sort_by(|a, b| b.self_ms.total_cmp(&a.self_ms).then_with(|| a.name.cmp(&b.name)));
+    out.sort_by(|a, b| {
+        b.self_ms
+            .total_cmp(&a.self_ms)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     out
 }
 
@@ -88,7 +93,10 @@ pub fn prelude_place(line: u32) -> Option<(String, u32)> {
 pub fn gpu_line(t: Option<(f64, u64)>) -> String {
     match t {
         Some((ms, frames)) if frames > 0 => {
-            format!("gpu: {:.3} ms per frame over {frames} frames drawn", ms / frames as f64)
+            format!(
+                "gpu: {:.3} ms per frame over {frames} frames drawn",
+                ms / frames as f64
+            )
         }
         Some(_) => "gpu: no frames timed yet".into(),
         None => "gpu: not timed (this GPU or driver has no timestamp queries)".into(),
@@ -111,10 +119,22 @@ pub fn table(rows: &[Row], ticks: u64, limit: usize) -> String {
         "self ms", "total ms", "self%", "calls", "function", "defined at"
     ));
     for r in rows.iter().take(limit) {
-        let place = if r.line > 0 { format!("{}:{}", r.file, r.line) } else { r.file.clone() };
-        let pct = if all_self > 0.0 { 100.0 * r.self_ms / all_self } else { 0.0 };
+        let place = if r.line > 0 {
+            format!("{}:{}", r.file, r.line)
+        } else {
+            r.file.clone()
+        };
+        let pct = if all_self > 0.0 {
+            100.0 * r.self_ms / all_self
+        } else {
+            0.0
+        };
         let calls = r.calls as f64 / per;
-        let calls = if calls.fract() == 0.0 { format!("{calls:.0}") } else { format!("{calls:.1}") };
+        let calls = if calls.fract() == 0.0 {
+            format!("{calls:.0}")
+        } else {
+            format!("{calls:.1}")
+        };
         out.push_str(&format!(
             "{:>9.4} {:>9.4} {:>5.1}% {:>9}  {:<28} {}\n",
             r.self_ms / per,
@@ -145,10 +165,18 @@ mod tests {
             {"name": "update", "file": "ys", "line": 12, "calls": 1, "total-ms": 1.0, "self-ms": 0.5},
             {"name": "engine-tick", "file": "ys-eval", "line": 3, "calls": 3, "total-ms": 5.0, "self-ms": 2.0},
         ]);
-        let rows = rows(&json, |f, l| (f == "ys").then(|| ("main.ys".to_string(), l - 10)));
+        let rows = rows(&json, |f, l| {
+            (f == "ys").then(|| ("main.ys".to_string(), l - 10))
+        });
         assert_eq!(rows.len(), 2);
-        assert_eq!((rows[0].name.as_str(), rows[0].file.as_str(), rows[0].line), ("engine-tick", "engine", 0));
-        assert_eq!((rows[1].file.as_str(), rows[1].line, rows[1].calls), ("main.ys", 2, 3));
+        assert_eq!(
+            (rows[0].name.as_str(), rows[0].file.as_str(), rows[0].line),
+            ("engine-tick", "engine", 0)
+        );
+        assert_eq!(
+            (rows[1].file.as_str(), rows[1].line, rows[1].calls),
+            ("main.ys", 2, 3)
+        );
         assert_eq!(rows[1].self_ms, 1.5);
         let t = table(&rows, 3, 1);
         assert!(t.contains("engine-tick"), "{t}");

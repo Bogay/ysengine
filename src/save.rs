@@ -41,7 +41,10 @@ impl Saves {
     /// that slot doesn't overwrite what might still be recovered by hand.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(dir: &Path) -> Result<Saves> {
-        Ok(Saves { dir: Some(dir.to_path_buf()), slots: read_slots(dir, true) })
+        Ok(Saves {
+            dir: Some(dir.to_path_buf()),
+            slots: read_slots(dir, true),
+        })
     }
 
     /// Apply one `save` effect: update the slot in memory, then on disk
@@ -58,7 +61,8 @@ impl Saves {
             }
         } else {
             if let (Some(dir), Some(p)) = (&self.dir, &path) {
-                std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+                std::fs::create_dir_all(dir)
+                    .with_context(|| format!("creating {}", dir.display()))?;
                 // Write then rename, so a crash never leaves half a save.
                 let tmp = p.with_extension("json.tmp");
                 std::fs::write(&tmp, serde_json::to_string_pretty(&data)?)
@@ -77,7 +81,11 @@ impl Saves {
 /// when that folder isn't known (no `HOME`); the caller then keeps slots in
 /// the game folder.
 pub fn user_dir(name: &str) -> Option<PathBuf> {
-    user_dir_from(name, |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from))
+    user_dir_from(name, |k| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    })
 }
 
 fn user_dir_from(name: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
@@ -97,7 +105,13 @@ fn user_dir_from(name: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<Pa
 fn folder_name(name: &str) -> String {
     let s: String = name
         .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let s = s.trim().trim_matches('.').trim().to_string();
     if s.is_empty() { "game".to_string() } else { s }
@@ -119,7 +133,8 @@ pub fn adopt(old: &Path, new: &Path) -> Result<usize> {
     std::fs::create_dir_all(new).with_context(|| format!("creating {}", new.display()))?;
     for (_, p) in &files {
         let to = new.join(p.file_name().unwrap_or_default());
-        std::fs::copy(p, &to).with_context(|| format!("copying {} to {}", p.display(), to.display()))?;
+        std::fs::copy(p, &to)
+            .with_context(|| format!("copying {} to {}", p.display(), to.display()))?;
     }
     Ok(files.len())
 }
@@ -131,7 +146,9 @@ pub fn read_data(disk: &dyn Disk, game_dir: &Path) -> Result<Map<String, Value>>
 
 /// The `.json` files in `dir`, sorted, with their stems. A missing dir is empty.
 fn json_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(mut files) = disk.list(dir) else { return Vec::new() };
+    let Ok(mut files) = disk.list(dir) else {
+        return Vec::new();
+    };
     files.sort();
     files
         .into_iter()
@@ -141,8 +158,12 @@ fn json_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
 }
 
 fn read_json(disk: &dyn Disk, p: &Path) -> Result<Value> {
-    let text = disk.read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
-    Ok(crate::load::load::<crate::load::Json>(text.as_bytes()).with_context(|| format!("parsing {}", p.display()))?.0)
+    let text = disk
+        .read_to_string(p)
+        .with_context(|| format!("reading {}", p.display()))?;
+    Ok(crate::load::load::<crate::load::Json>(text.as_bytes())
+        .with_context(|| format!("parsing {}", p.display()))?
+        .0)
 }
 
 /// Data files are part of the game, so a bad one is an error the game shows.
@@ -190,12 +211,26 @@ mod tests {
     #[test]
     fn underscore_slots_are_reserved() {
         let mut s = Saves::memory(Map::new());
-        assert!(s.apply(&json!({"save": 1, "slot": "_input"})).unwrap_err().to_string().contains("kept for the engine"));
-        assert!(s.apply(&json!({"_save": 1, "slot": "input"})).unwrap_err().to_string().contains("must start with _"));
+        assert!(
+            s.apply(&json!({"save": 1, "slot": "_input"}))
+                .unwrap_err()
+                .to_string()
+                .contains("kept for the engine")
+        );
+        assert!(
+            s.apply(&json!({"_save": 1, "slot": "input"}))
+                .unwrap_err()
+                .to_string()
+                .contains("must start with _")
+        );
         assert!(s.apply(&json!({"_save": 1})).is_err(), "no default slot");
-        s.apply(&json!({"_save": {"actions": {}}, "slot": "_input"})).unwrap();
+        s.apply(&json!({"_save": {"actions": {}}, "slot": "_input"}))
+            .unwrap();
         s.apply(&json!({"save": 2})).unwrap();
-        assert_eq!(Value::Object(s.slots.clone()), json!({"_input": {"actions": {}}, "main": 2}));
+        assert_eq!(
+            Value::Object(s.slots.clone()),
+            json!({"_input": {"actions": {}}, "main": 2})
+        );
         s.apply(&json!({"_save": null, "slot": "_input"})).unwrap();
         assert_eq!(Value::Object(s.slots.clone()), json!({"main": 2}));
     }
@@ -211,12 +246,21 @@ mod tests {
         let home_only = |k: &str| (k == "HOME").then(|| PathBuf::from("/home/p"));
         let want = |base: &str| Some(Path::new(base).join("pong").join("saves"));
         if cfg!(windows) {
-            assert_eq!(user_dir_from("pong", env), want("C:/Users/p/AppData/Roaming"));
+            assert_eq!(
+                user_dir_from("pong", env),
+                want("C:/Users/p/AppData/Roaming")
+            );
         } else if cfg!(target_os = "macos") {
-            assert_eq!(user_dir_from("pong", env), want("/home/p/Library/Application Support"));
+            assert_eq!(
+                user_dir_from("pong", env),
+                want("/home/p/Library/Application Support")
+            );
         } else {
             assert_eq!(user_dir_from("pong", env), want("/x/data"));
-            assert_eq!(user_dir_from("pong", home_only), want("/home/p/.local/share"));
+            assert_eq!(
+                user_dir_from("pong", home_only),
+                want("/home/p/.local/share")
+            );
         }
         assert_eq!(user_dir_from("pong", |_| None), None);
     }
@@ -282,7 +326,10 @@ mod tests {
         let s = Saves::open(&dir).unwrap();
         assert_eq!(s.slots.len(), 1);
         assert!(!dir.join("bad.json").exists());
-        assert_eq!(std::fs::read_to_string(dir.join("bad.json.bad")).unwrap(), "not json");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("bad.json.bad")).unwrap(),
+            "not json"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -19,14 +19,23 @@ pub struct Region {
 
 /// Parse an atlas file: `{"regions": {"name": [x y w h] | {"rect": [x y w h], "pivot": [px py], "slice": [l t r b]}}}`.
 pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
-    let regions = v.get("regions").and_then(Value::as_object).ok_or("needs a \"regions\" map")?;
+    let regions = v
+        .get("regions")
+        .and_then(Value::as_object)
+        .ok_or("needs a \"regions\" map")?;
     let mut out = HashMap::new();
     for (name, r) in regions {
         let (rect, pivot, slice) = match r {
-            Value::Object(m) => (m.get("rect"), m.get("pivot"), m.get("slice").filter(|v| !v.is_null())),
+            Value::Object(m) => (
+                m.get("rect"),
+                m.get("pivot"),
+                m.get("slice").filter(|v| !v.is_null()),
+            ),
             _ => (Some(r), None, None),
         };
-        let [x, y, w, h] = nums(rect)[..] else { return Err(format!("region {name:?} needs [x y w h]")) };
+        let [x, y, w, h] = nums(rect)[..] else {
+            return Err(format!("region {name:?} needs [x y w h]"));
+        };
         let pivot = match pivot {
             None => None,
             Some(p) => match nums(Some(p))[..] {
@@ -38,10 +47,21 @@ pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
             None => None,
             Some(v) => match nums(Some(v))[..] {
                 [l, t, r, b] => Some([l, t, r, b]),
-                _ => return Err(format!("region {name:?}: slice needs [left top right bottom]")),
+                _ => {
+                    return Err(format!(
+                        "region {name:?}: slice needs [left top right bottom]"
+                    ));
+                }
             },
         };
-        out.insert(name.clone(), Region { rect: [x, y, w, h], pivot, slice });
+        out.insert(
+            name.clone(),
+            Region {
+                rect: [x, y, w, h],
+                pivot,
+                slice,
+            },
+        );
     }
     Ok(out)
 }

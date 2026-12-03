@@ -153,7 +153,14 @@ impl Grid {
             cells.entry(*k).or_insert(slot);
         }
         let (keys, order) = by_key.into_iter().unzip();
-        Ok(Grid { cell, xs, ys, order, keys, cells })
+        Ok(Grid {
+            cell,
+            xs,
+            ys,
+            order,
+            keys,
+            cells,
+        })
     }
 
     /// The indexes within `r` of `(x, y)`, lowest first.
@@ -164,7 +171,9 @@ impl Grid {
                 out.push(i);
             }
         };
-        let Some(k) = reach(r, self.cell) else { return vec![] };
+        let Some(k) = reach(r, self.cell) else {
+            return vec![];
+        };
         if block_is_bigger(k, self.cells.len()) {
             // A radius many cells wide: every entity is a candidate anyway.
             (0..self.xs.len()).for_each(&mut keep);
@@ -173,7 +182,11 @@ impl Grid {
                 for j in cy - k..=cy + k {
                     let want = key(i, j);
                     if let Some(&s) = self.cells.get(&want) {
-                        self.keys[s..].iter().take_while(|&&k| k == want).zip(&self.order[s..]).for_each(|(_, &i)| keep(i));
+                        self.keys[s..]
+                            .iter()
+                            .take_while(|&&k| k == want)
+                            .zip(&self.order[s..])
+                            .for_each(|(_, &i)| keep(i));
                     }
                 }
             }
@@ -203,7 +216,14 @@ fn num(what: impl Fn() -> String, v: &Value) -> R<f64> {
     let f = match v {
         Value::Int(i) => *i as f64,
         Value::Float(f) => *f,
-        other => return err(format!("{}: want a number, got {} ({})", what(), other.type_name(), pr_str(other))),
+        other => {
+            return err(format!(
+                "{}: want a number, got {} ({})",
+                what(),
+                other.type_name(),
+                pr_str(other)
+            ));
+        }
     };
     if !f.is_finite() {
         return err(format!("{}: want a finite number, got {f}", what()));
@@ -220,7 +240,11 @@ struct Keys {
 
 impl Keys {
     fn new() -> Keys {
-        Keys { x: Value::str("x"), y: Value::str("y"), pos: Value::str("pos") }
+        Keys {
+            x: Value::str("x"),
+            y: Value::str("y"),
+            pos: Value::str("pos"),
+        }
     }
 }
 
@@ -238,20 +262,31 @@ fn position(fname: &str, keys: &Keys, i: usize, e: &Value) -> R<(f64, f64)> {
         };
         match (x, y) {
             (Some(x), Some(y)) => Ok((num(what("x"), x)?, num(what("y"), y)?)),
-            _ => err(format!("{fname}: entity {i} is a position with fewer than 2 numbers")),
+            _ => err(format!(
+                "{fname}: entity {i} is a position with fewer than 2 numbers"
+            )),
         }
     };
     match e {
         Value::Vec(_) | Value::List(_) => pair(e),
         Value::Map(m) => match m.get(&keys.pos) {
             Some(v @ (Value::Vec(_) | Value::List(_))) => pair(v),
-            Some(other) => err(format!("{fname}: entity {i}'s pos is a {}, not [x y]", other.type_name())),
+            Some(other) => err(format!(
+                "{fname}: entity {i}'s pos is a {}, not [x y]",
+                other.type_name()
+            )),
             None => match (m.get(&keys.x), m.get(&keys.y)) {
                 (Some(x), Some(y)) => Ok((num(what("x"), x)?, num(what("y"), y)?)),
-                _ => err(format!("{fname}: entity {i} has no x and y ({})", pr_str(e))),
+                _ => err(format!(
+                    "{fname}: entity {i} has no x and y ({})",
+                    pr_str(e)
+                )),
             },
         },
-        other => err(format!("{fname}: entity {i} is a {}, not a map with x and y or a vector [x y]", other.type_name())),
+        other => err(format!(
+            "{fname}: entity {i} is a {}, not a map with x and y or a vector [x y]",
+            other.type_name()
+        )),
     }
 }
 
@@ -277,11 +312,19 @@ fn spatial_grid(a: &[Value]) -> R<Value> {
         Value::Nil => vec![],
         Value::Vec(x) => x.iter().collect(),
         Value::List(l) => l.as_slice().iter().collect(),
-        other => return err(format!("{F}: want a vector of entities, got {}", other.type_name())),
+        other => {
+            return err(format!(
+                "{F}: want a vector of entities, got {}",
+                other.type_name()
+            ));
+        }
     };
     let cell = cell_size(F, &a[1])?;
     let keys = Keys::new();
-    let (mut xs, mut ys) = (Vec::with_capacity(ents.len()), Vec::with_capacity(ents.len()));
+    let (mut xs, mut ys) = (
+        Vec::with_capacity(ents.len()),
+        Vec::with_capacity(ents.len()),
+    );
     for (i, e) in ents.iter().enumerate() {
         let (x, y) = position(F, &keys, i, e)?;
         xs.push(x);
@@ -289,11 +332,18 @@ fn spatial_grid(a: &[Value]) -> R<Value> {
     }
     let g = match Grid::build(cell, xs, ys) {
         Ok(g) => g,
-        Err(i) => return err(format!("{F}: entity {i} is too far out for cells of {cell}")),
+        Err(i) => {
+            return err(format!(
+                "{F}: entity {i} is too far out for cells of {cell}"
+            ));
+        }
     };
     let mut cells: Vec<(i64, usize)> = g.cells.iter().map(|(k, s)| (*k, *s)).collect();
     cells.sort_unstable_by_key(|&(_, s)| s);
-    let cells = cells.into_iter().map(|(k, s)| (Value::Int(k), Value::Int(s as i64))).collect();
+    let cells = cells
+        .into_iter()
+        .map(|(k, s)| (Value::Int(k), Value::Int(s as i64)))
+        .collect();
     Ok(Value::map(Map::from_distinct(vec![
         (Value::str("cell"), Value::Float(cell)),
         (Value::str("xs"), floats(&g.xs)),
@@ -315,18 +365,43 @@ struct GridValue<'a> {
 }
 
 fn grid_value<'a>(fname: &str, g: &'a Value) -> R<GridValue<'a>> {
-    let bad = || err(format!("{fname}: want a grid from spatial-grid, got {}", g.type_name()));
+    let bad = || {
+        err(format!(
+            "{fname}: want a grid from spatial-grid, got {}",
+            g.type_name()
+        ))
+    };
     let Value::Map(m) = g else { return bad() };
     let get = |k: &str| m.get(&Value::str(k));
-    let (Some(cell), Some(Value::Vec(xs)), Some(Value::Vec(ys)), Some(Value::Vec(order)), Some(Value::Vec(keys)), Some(Value::Map(cells))) =
-        (get("cell"), get("xs"), get("ys"), get("order"), get("keys"), get("cells"))
+    let (
+        Some(cell),
+        Some(Value::Vec(xs)),
+        Some(Value::Vec(ys)),
+        Some(Value::Vec(order)),
+        Some(Value::Vec(keys)),
+        Some(Value::Map(cells)),
+    ) = (
+        get("cell"),
+        get("xs"),
+        get("ys"),
+        get("order"),
+        get("keys"),
+        get("cells"),
+    )
     else {
         return bad();
     };
     if xs.len() != ys.len() || order.len() != xs.len() || keys.len() != xs.len() {
         return bad();
     }
-    Ok(GridValue { cell: cell_size(fname, cell)?, xs, ys, order, keys, cells })
+    Ok(GridValue {
+        cell: cell_size(fname, cell)?,
+        xs,
+        ys,
+        order,
+        keys,
+        cells,
+    })
 }
 
 fn int(fname: &str, v: Option<&Value>) -> R<i64> {
@@ -339,23 +414,42 @@ fn int(fname: &str, v: Option<&Value>) -> R<i64> {
 impl GridValue<'_> {
     fn pos(&self, fname: &str, i: usize) -> R<(f64, f64)> {
         match (self.xs.get(i), self.ys.get(i)) {
-            (Some(x), Some(y)) => Ok((num(|| fname.to_string(), x)?, num(|| fname.to_string(), y)?)),
+            (Some(x), Some(y)) => {
+                Ok((num(|| fname.to_string(), x)?, num(|| fname.to_string(), y)?))
+            }
             _ => err(format!("{fname}: the grid has no entity {i}")),
         }
     }
 
     /// The whole grid in Rust, from the positions.
     fn grid(&self, fname: &str) -> R<Grid> {
-        let xs = self.xs.iter().map(|v| num(|| fname.to_string(), v)).collect::<R<Vec<_>>>()?;
-        let ys = self.ys.iter().map(|v| num(|| fname.to_string(), v)).collect::<R<Vec<_>>>()?;
-        Grid::build(self.cell, xs, ys).or_else(|i| err(format!("{fname}: entity {i} is too far out for cells of {}", self.cell)))
+        let xs = self
+            .xs
+            .iter()
+            .map(|v| num(|| fname.to_string(), v))
+            .collect::<R<Vec<_>>>()?;
+        let ys = self
+            .ys
+            .iter()
+            .map(|v| num(|| fname.to_string(), v))
+            .collect::<R<Vec<_>>>()?;
+        Grid::build(self.cell, xs, ys).or_else(|i| {
+            err(format!(
+                "{fname}: entity {i} is too far out for cells of {}",
+                self.cell
+            ))
+        })
     }
 }
 
 fn grid_near(a: &[Value]) -> R<Value> {
     const F: &str = "grid-near";
     let g = grid_value(F, &a[0])?;
-    let (x, y, r) = (num(|| format!("{F}: x"), &a[1])?, num(|| format!("{F}: y"), &a[2])?, num(|| format!("{F}: r"), &a[3])?);
+    let (x, y, r) = (
+        num(|| format!("{F}: x"), &a[1])?,
+        num(|| format!("{F}: y"), &a[2])?,
+        num(|| format!("{F}: r"), &a[3])?,
+    );
     let mut out = Vec::new();
     let mut keep = |i: usize| -> R<()> {
         let (px, py) = g.pos(F, i)?;
@@ -364,7 +458,9 @@ fn grid_near(a: &[Value]) -> R<Value> {
         }
         Ok(())
     };
-    let Some(k) = reach(r, g.cell) else { return Ok(Value::vec(vec![])) };
+    let Some(k) = reach(r, g.cell) else {
+        return Ok(Value::vec(vec![]));
+    };
     if block_is_bigger(k, g.cells.len()) {
         for i in 0..g.xs.len() {
             keep(i)?;
@@ -373,7 +469,9 @@ fn grid_near(a: &[Value]) -> R<Value> {
         for i in cx - k..=cx + k {
             for j in cy - k..=cy + k {
                 let want = key(i, j);
-                let Some(s) = g.cells.get(&Value::Int(want)) else { continue };
+                let Some(s) = g.cells.get(&Value::Int(want)) else {
+                    continue;
+                };
                 let mut s = int(F, Some(s))? as usize;
                 while s < g.keys.len() && int(F, g.keys.get(s))? == want {
                     keep(int(F, g.order.get(s))? as usize)?;
@@ -422,7 +520,9 @@ mod tests {
     fn scatter(n: usize, seed: u64, w: f64) -> (Vec<f64>, Vec<f64>) {
         let mut s = seed;
         let mut next = || {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((s >> 11) as f64 / (1u64 << 53) as f64) * w - w / 4.0
         };
         (0..n).map(|_| (next(), next())).unzip()
@@ -430,7 +530,13 @@ mod tests {
 
     #[test]
     fn pairs_match_checking_every_pair() {
-        for (n, cell, r) in [(300, 16.0, 16.0), (300, 32.0, 16.0), (200, 8.0, 30.0), (50, 16.0, 0.0), (100, 5.0, 1000.0)] {
+        for (n, cell, r) in [
+            (300, 16.0, 16.0),
+            (300, 32.0, 16.0),
+            (200, 8.0, 30.0),
+            (50, 16.0, 0.0),
+            (100, 5.0, 1000.0),
+        ] {
             let (xs, ys) = scatter(n, n as u64 + cell as u64, 400.0);
             let g = Grid::build(cell, xs.clone(), ys.clone()).unwrap();
             assert_eq!(g.pairs(r), brute(&xs, &ys, r), "n {n} cell {cell} r {r}");
@@ -442,7 +548,9 @@ mod tests {
         let (xs, ys) = scatter(500, 7, 300.0);
         let g = Grid::build(20.0, xs.clone(), ys.clone()).unwrap();
         for (x, y, r) in [(0.0, 0.0, 20.0), (150.0, -30.0, 45.0), (-75.0, 220.0, 5.0)] {
-            let want: Vec<usize> = (0..xs.len()).filter(|&i| within(xs[i], ys[i], x, y, r)).collect();
+            let want: Vec<usize> = (0..xs.len())
+                .filter(|&i| within(xs[i], ys[i], x, y, r))
+                .collect();
             assert_eq!(g.near(x, y, r), want);
         }
         assert!(g.near(xs[0], ys[0], -1.0).is_empty());

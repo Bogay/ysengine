@@ -14,20 +14,20 @@
 //! fetched when the engine asks for it. The engine owns time, input,
 //! randomness seeds, rendering and effects; the game is pure functions.
 
-pub use crate::sources::{join_sources, strip_header, SourceMap};
-use crate::input::{from_json_interned, from_json_object_interned, Input, YscKeyCache};
+use crate::input::{Input, YscKeyCache, from_json_interned, from_json_object_interned};
 use crate::physics::{self, Physics};
 use crate::platform::{Disk, Platform};
 use crate::save::{self, Saves};
 use crate::scenes::{self, Scenes};
+pub use crate::sources::{SourceMap, join_sources, strip_header};
 use crate::view::View;
 use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-use ysc_host::ysc::value::{to_json as ysc_to_json, Value as YscValue};
+use ysc_host::ysc::value::{Value as YscValue, to_json as ysc_to_json};
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
 pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
@@ -38,7 +38,8 @@ pub const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/
 pub const DRIVER: &str = include_str!("driver.ys");
 /// (file name, source, guide) for each prelude module, in file-name order
 /// (build/prelude.rs; `gay-engine doc` shows the guides).
-pub const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
+pub const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] =
+    include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
 /// expect/near/check, for `gay-engine test` and the prelude tests.
 pub const TEST_ASSERT: &str = include_str!("test-assert.ys");
 
@@ -109,7 +110,11 @@ impl Config {
     fn read(v: &Value, warn: &mut Vec<String>) -> Config {
         let num = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
         Config {
-            title: v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine").to_string(),
+            title: v
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("GAY Engine")
+                .to_string(),
             width: num("width", 800) as u32,
             height: num("height", 600) as u32,
             tick_rate: num("tick-rate", 60) as u32,
@@ -117,7 +122,10 @@ impl Config {
                 .get("background")
                 .and_then(crate::draw::parse_color)
                 .unwrap_or([0.05, 0.05, 0.08, 1.0]),
-            fullscreen: v.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
+            fullscreen: v
+                .get("fullscreen")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             scale: match v.get("scale").and_then(Value::as_str) {
                 None => crate::draw::Scaling::Fit,
                 Some(s) => crate::draw::Scaling::parse(s).unwrap_or_else(|| {
@@ -126,12 +134,28 @@ impl Config {
                 }),
             },
             resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
-            zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
-            relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
+            zoom: v
+                .get("zoom")
+                .and_then(Value::as_f64)
+                .filter(|z| *z > 0.0)
+                .unwrap_or(1.0),
+            relay: v
+                .get("relay")
+                .and_then(Value::as_str)
+                .filter(|r| !r.is_empty())
+                .map(str::to_string),
             wake_mouse: wake_list(v.get("wake"), warn).contains(&"mouse-move"),
-            icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
+            icon: v
+                .get("icon")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
-            vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
+            vfx_quality: v
+                .get("vfx-quality")
+                .and_then(Value::as_f64)
+                .filter(|q| q.is_finite())
+                .map(|q| q.clamp(0.0, 1.0)),
             rollback: match v.get("netcode").and_then(Value::as_str) {
                 None | Some("lockstep") => false,
                 Some("rollback") => true,
@@ -140,7 +164,10 @@ impl Config {
                     false
                 }
             },
-            rollback_window: v.get("rollback-window").and_then(Value::as_u64).map(|w| w.min(MAX_ROLLBACK_WINDOW)),
+            rollback_window: v
+                .get("rollback-window")
+                .and_then(Value::as_u64)
+                .map(|w| w.min(MAX_ROLLBACK_WINDOW)),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
@@ -180,7 +207,9 @@ fn apply_memory_limit(v: &Value, warn: &mut Vec<String>) {
             None => {
                 // A value of the wrong type is config_keys::check's warning.
                 if n.is_u64() {
-                    warn.push(format!("memory-limit wants a whole number of MB, more than 0: {n}"));
+                    warn.push(format!(
+                        "memory-limit wants a whole number of MB, more than 0: {n}"
+                    ));
                 }
                 None
             }
@@ -191,7 +220,12 @@ fn apply_memory_limit(v: &Value, warn: &mut Vec<String>) {
 
 /// The names in config `wake`, adding the unknown ones to `warn`.
 fn wake_list<'a>(v: Option<&'a Value>, warn: &mut Vec<String>) -> Vec<&'a str> {
-    let names: Vec<&str> = v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let names: Vec<&str> = v
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     for n in &names {
         if !matches!(*n, "mouse-move" | "resize") {
             warn.push(format!("unknown wake {n:?} (use mouse-move or resize)"));
@@ -202,7 +236,11 @@ fn wake_list<'a>(v: Option<&'a Value>, warn: &mut Vec<String>) -> Vec<&'a str> {
 
 /// `{"locale": code-or-null}`, from `set-locale` (76-lang.ys).
 pub fn is_locale_effect(e: &Value) -> bool {
-    e.as_object().is_some_and(|m| m.len() == 1 && m.get("locale").is_some_and(|v| v.is_string() || v.is_null()))
+    e.as_object().is_some_and(|m| {
+        m.len() == 1
+            && m.get("locale")
+                .is_some_and(|v| v.is_string() || v.is_null())
+    })
 }
 
 static PLAYER_LOCALES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -228,9 +266,16 @@ pub fn system_locales() -> Vec<String> {
     let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let mut out: Vec<String> = Vec::new();
     // LANGUAGE only counts when a locale is set at all (as gettext does).
-    let main = get("LC_ALL").or_else(|| get("LC_MESSAGES")).or_else(|| get("LANG"));
+    let main = get("LC_ALL")
+        .or_else(|| get("LC_MESSAGES"))
+        .or_else(|| get("LANG"));
     let list = main.is_some().then(|| get("LANGUAGE")).flatten();
-    for raw in list.iter().flat_map(|l| l.split(':')).map(str::to_string).chain(main) {
+    for raw in list
+        .iter()
+        .flat_map(|l| l.split(':'))
+        .map(str::to_string)
+        .chain(main)
+    {
         if let Some(code) = posix_to_bcp47(&raw)
             && !out.contains(&code)
         {
@@ -255,8 +300,16 @@ const PARTICLE_KINDS: [&str; 3] = ["particles", "animations", "vfx"];
 /// Print the warnings `vfx-check` found in effect files (`{name [messages]}`).
 fn print_vfx_warnings(warnings: &Value) {
     for (name, list) in warnings.as_object().into_iter().flatten() {
-        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
-            eprintln!("warning: vfx/{name}.yaml: {}", w.strip_prefix("warning: ").unwrap_or(w));
+        for w in list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            eprintln!(
+                "warning: vfx/{name}.yaml: {}",
+                w.strip_prefix("warning: ").unwrap_or(w)
+            );
         }
     }
 }
@@ -264,10 +317,19 @@ fn print_vfx_warnings(warnings: &Value) {
 /// Print the warnings `particle-registry` found in particle files (unknown
 /// keys, which the systems ignore) and take them out of the registry.
 fn print_particle_warnings(registry: &mut Value) {
-    let Some(m) = registry.as_object_mut() else { return };
+    let Some(m) = registry.as_object_mut() else {
+        return;
+    };
     for (name, sys) in m.iter_mut() {
-        let Some(list) = sys.as_object_mut().and_then(|o| o.remove("warnings")) else { continue };
-        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+        let Some(list) = sys.as_object_mut().and_then(|o| o.remove("warnings")) else {
+            continue;
+        };
+        for w in list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             let w = w.strip_prefix("warning: ").unwrap_or(w);
             eprintln!("warning: particles/{name}.yaml: {w}");
         }
@@ -277,7 +339,11 @@ fn print_particle_warnings(registry: &mut Value) {
 /// The rate a `{"tick-rate" n}` effect asks for, if it is one.
 pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
     let n = e.get("tick-rate")?;
-    Some(n.as_f64().filter(|n| *n >= 0.0 && n.fract() == 0.0 && *n <= 1000.0).map(|n| n as u32))
+    Some(
+        n.as_f64()
+            .filter(|n| *n >= 0.0 && n.fract() == 0.0 && *n <= 1000.0)
+            .map(|n| n as u32),
+    )
 }
 
 pub struct Game {
@@ -482,12 +548,32 @@ impl Game {
     /// "prefabs": {...}}`) in place of the files of the same names: a game
     /// hosted by an editor, started from its unsaved scene (src/host.rs).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open_with(dir: &Path, seed: u64, saves: Saves, net: Value, overrides: Value) -> Result<Game> {
-        Game::open_on(Box::new(crate::platform::Native), dir, seed, saves, net, overrides)
+    pub fn open_with(
+        dir: &Path,
+        seed: u64,
+        saves: Saves,
+        net: Value,
+        overrides: Value,
+    ) -> Result<Game> {
+        Game::open_on(
+            Box::new(crate::platform::Native),
+            dir,
+            seed,
+            saves,
+            net,
+            overrides,
+        )
     }
 
     /// `open_with` on another platform than the desktop's (the browser's).
-    pub fn open_on(platform: Box<dyn Platform>, dir: &Path, seed: u64, saves: Saves, net: Value, overrides: Value) -> Result<Game> {
+    pub fn open_on(
+        platform: Box<dyn Platform>,
+        dir: &Path,
+        seed: u64,
+        saves: Saves,
+        net: Value,
+        overrides: Value,
+    ) -> Result<Game> {
         let mut game = Game::new(platform, dir, seed, saves, net)?;
         game.scene_overrides = overrides;
         game.load_source().context("loading game")?;
@@ -501,7 +587,13 @@ impl Game {
     /// effects work in `root` (writable), and init sees env.edit.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_edit(dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
-        let mut game = Game::new(Box::new(crate::platform::Native), dir, seed, saves, Value::Null)?;
+        let mut game = Game::new(
+            Box::new(crate::platform::Native),
+            dir,
+            seed,
+            saves,
+            Value::Null,
+        )?;
         // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.files.editing = true;
@@ -514,7 +606,13 @@ impl Game {
         Ok(game)
     }
 
-    fn new(platform: Box<dyn Platform>, dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
+    fn new(
+        platform: Box<dyn Platform>,
+        dir: &Path,
+        seed: u64,
+        saves: Saves,
+        net: Value,
+    ) -> Result<Game> {
         let ys = Ys::open()?;
         let mut http = crate::http::Http::default();
         http.transport = platform.http_transport();
@@ -576,7 +674,8 @@ impl Game {
             starts: 0,
             locale_choice: None,
             lang_set: false,
-            files: crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user")),
+            files: crate::files::Files::new(dir, crate::files::Access::Read)
+                .with_user(dir.join("user")),
             fs_requests: Vec::new(),
             http,
             fs_events: Map::new(),
@@ -610,11 +709,19 @@ impl Game {
         // the plugins line, the game's files and the driver; errors report
         // each file's own line numbers.
         self.lang_set = false;
-        if let Err(e) = self.platform.eval_load(&self.ys, "prelude", &format!("!ys-0\n{PRELUDE}=>: nil\n")) {
+        if let Err(e) =
+            self.platform
+                .eval_load(&self.ys, "prelude", &format!("!ys-0\n{PRELUDE}=>: nil\n"))
+        {
             self.error = Some(format!("prelude: {e}"));
             return Ok(());
         }
-        let plugins = match plugin_setup(&*self.platform, &self.dir, texts.iter().map(|(n, _)| n.as_str()), &self.packages) {
+        let plugins = match plugin_setup(
+            &*self.platform,
+            &self.dir,
+            texts.iter().map(|(n, _)| n.as_str()),
+            &self.packages,
+        ) {
             Ok(p) => p,
             Err(e) => {
                 self.error = Some(e);
@@ -635,7 +742,10 @@ impl Game {
         let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
         let src = format!("!ys-0\n{pre}{body}{DRIVER}\n=>: nil\n");
         let loaded = match &self.cache_code {
-            Some(label) => self.platform.eval_load(&self.ys, label, &src).map(|_| Value::Null),
+            Some(label) => self
+                .platform
+                .eval_load(&self.ys, label, &src)
+                .map(|_| Value::Null),
             None => self.ys.eval(&src),
         };
         match loaded {
@@ -658,8 +768,14 @@ impl Game {
                             defs.insert(name.clone(), info);
                         }
                     }
-                    let has_plugins = defs.keys().any(|f| f.starts_with("plugins/") || f.starts_with("packages/"));
-                    for w in if has_plugins { plugin_clashes(prelude_defs(), &defs) } else { vec![] } {
+                    let has_plugins = defs
+                        .keys()
+                        .any(|f| f.starts_with("plugins/") || f.starts_with("packages/"));
+                    for w in if has_plugins {
+                        plugin_clashes(prelude_defs(), &defs)
+                    } else {
+                        vec![]
+                    } {
                         if self.config_warned.insert(w.clone()) {
                             eprintln!("warning: {w}");
                         }
@@ -675,7 +791,9 @@ impl Game {
     }
 
     fn refresh_config_and_shaders(&mut self) {
-        let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
+        let cfg = self
+            .ys
+            .eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
         match cfg {
             Ok(mut v) => {
                 let mut warn = crate::config_keys::check(&v);
@@ -698,11 +816,15 @@ impl Game {
                 for w in crate::plugin_manifest::config_warnings(&v, &self.plugins) {
                     eprintln!("warning: {w}");
                 }
-                let packs: Vec<String> = crate::packs::all(&*self.platform, &self.dir).into_iter().map(|(n, _)| n).collect();
+                let packs: Vec<String> = crate::packs::all(&*self.platform, &self.dir)
+                    .into_iter()
+                    .map(|(n, _)| n)
+                    .collect();
                 let (o, w) = crate::pack_override::Overrides::read(&v, &packs);
                 warn.extend(w);
                 // Files the packages moved (renamed: in their plugin.yaml).
-                let manifests = package_manifests(&*self.platform, &self.dir, &self.packages).unwrap_or_default();
+                let manifests = package_manifests(&*self.platform, &self.dir, &self.packages)
+                    .unwrap_or_default();
                 let o = o.with_renames(&crate::plugin_manifest::renames(&manifests));
                 crate::packs::set_overrides(&self.dir, o.clone());
                 self.pack_overrides = o;
@@ -746,7 +868,10 @@ impl Game {
     pub fn refresh_particles(&mut self) {
         let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations"), "vfx": self.env_scenes("vfx")});
         for kind in PARTICLE_KINDS {
-            if let (Some(edits), Some(files)) = (self.particle_edits.get(kind).and_then(Value::as_object), from[kind].as_object_mut()) {
+            if let (Some(edits), Some(files)) = (
+                self.particle_edits.get(kind).and_then(Value::as_object),
+                from[kind].as_object_mut(),
+            ) {
                 for (name, v) in edits {
                     if v.is_null() {
                         files.remove(name);
@@ -763,20 +888,29 @@ impl Game {
         self.particles = if empty("particles") && empty("vfx") {
             json!({})
         } else {
-            match self.ys.eval(&format!("!ys-0
+            match self.ys.eval(&format!(
+                "!ys-0
 engine-particles-in =:: {from}
 =>: engine-particle-files(engine-particles-in)
-")) {
+"
+            )) {
                 Ok(mut v) => {
                     print_vfx_warnings(&v["vfx-warnings"]);
                     let mut systems = v["systems"].take();
                     print_particle_warnings(&mut systems);
-                    if systems.is_object() { systems } else { json!({}) }
+                    if systems.is_object() {
+                        systems
+                    } else {
+                        json!({})
+                    }
                 }
                 Err(e) => {
                     // Every system draws as this error.
                     let why = json!({"error": format!("particle-registry: {}", e.0)});
-                    let names = from["particles"].as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+                    let names = from["particles"]
+                        .as_object()
+                        .map(|m| m.keys().cloned().collect::<Vec<_>>())
+                        .unwrap_or_default();
                     Value::Object(names.into_iter().map(|k| (k, why.clone())).collect())
                 }
             }
@@ -787,10 +921,16 @@ engine-particles-in =:: {from}
     /// Note particles/, animations/ and vfx/ files that an input.scene-edit
     /// changes, so the renderer draws the edited systems and new warnings print.
     fn note_particle_edit(&mut self, input: &Value) {
-        let Some(edit) = input.get("scene-edit") else { return };
+        let Some(edit) = input.get("scene-edit") else {
+            return;
+        };
         let mut changed = false;
         for kind in PARTICLE_KINDS {
-            if let Some(m) = edit.get(kind).and_then(Value::as_object).filter(|m| !m.is_empty()) {
+            if let Some(m) = edit
+                .get(kind)
+                .and_then(Value::as_object)
+                .filter(|m| !m.is_empty())
+            {
                 if !self.particle_edits[kind].is_object() {
                     self.particle_edits[kind] = json!({});
                 }
@@ -816,11 +956,13 @@ engine-particles-in =:: {from}
             return;
         }
         self.lang_set = true;
-        if let Err(e) = self.ys.eval(&format!("!ys-0
+        if let Err(e) = self.ys.eval(&format!(
+            "!ys-0
 engine-lang-in =:: {arg}
 engine-lang =: lang-impl-load(engine-lang-in)
 =>: nil
-")) {
+"
+        )) {
             self.error = Some(format!("lang: {e}"));
         }
     }
@@ -828,8 +970,17 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// What `lang-impl-load` gets: `{"files": {locale: table}, "want":
     /// [code ..], "fallback": default-locale}` (also `dump`'s "lang").
     pub fn lang_arg(&self) -> Value {
-        let want: Vec<String> = self.locale_choice.iter().cloned().chain(player_locales()).collect();
-        let fallback = self.raw_config.get("default-locale").cloned().unwrap_or(Value::Null);
+        let want: Vec<String> = self
+            .locale_choice
+            .iter()
+            .cloned()
+            .chain(player_locales())
+            .collect();
+        let fallback = self
+            .raw_config
+            .get("default-locale")
+            .cloned()
+            .unwrap_or(Value::Null);
         json!({"files": self.scenes.lang(), "want": want, "fallback": fallback})
     }
 
@@ -838,7 +989,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
     fn apply_locale(&mut self, fx: Vec<Value>) -> Vec<Value> {
         let (mine, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_locale_effect);
         if let Some(last) = mine.last() {
-            let choice = last["locale"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+            let choice = last["locale"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
             if choice != self.locale_choice {
                 self.locale_choice = choice;
                 self.apply_lang();
@@ -887,7 +1041,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
             eprintln!("{p}");
         }
         if metrics.as_object().is_some_and(|m| !m.is_empty())
-            && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\n=>: nil\n")) {
+            && let Err(e) = self
+                .ys
+                .eval(&format!("!ys-0\nengine-fonts =:: {metrics}\n=>: nil\n"))
+        {
             self.error = Some(format!("font metrics: {e}"));
         }
     }
@@ -948,7 +1105,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.tick = 0;
         self.starts += 1;
         self.drop_all_frames();
-        let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
+        let src = format!(
+            "!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n",
+            self.env()
+        );
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
         self.particle_edits = json!({});
@@ -962,7 +1122,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
-        Step { call: Call::Eval(src), kind: StepKind::Init }
+        Step {
+            call: Call::Eval(src),
+            kind: StepKind::Init,
+        }
     }
 
     /// init's answer: keep the effects it may have.
@@ -981,7 +1144,13 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some()).cloned().collect();
+                self.init_volume = fx
+                    .iter()
+                    .filter(|e| {
+                        crate::audio::is_volume_effect(e) || e.get("content-scale").is_some()
+                    })
+                    .cloned()
+                    .collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),
@@ -1011,13 +1180,17 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Warnings for the game's own code (`texts`, its source files) and data
     /// files naming a package's internal file (src/pack_exports.rs).
     fn export_warnings(&self, texts: &[(String, String)]) -> Vec<String> {
-        let manifests = package_manifests(&*self.platform, &self.dir, &self.packages).unwrap_or_default();
+        let manifests =
+            package_manifests(&*self.platform, &self.dir, &self.packages).unwrap_or_default();
         let exports = package_exports(&manifests);
         if exports.is_empty() {
             return vec![];
         }
-        let mut files: Vec<(String, String)> =
-            texts.iter().filter(|(n, _)| !n.starts_with("plugins/") && !n.starts_with("packages/")).cloned().collect();
+        let mut files: Vec<(String, String)> = texts
+            .iter()
+            .filter(|(n, _)| !n.starts_with("plugins/") && !n.starts_with("packages/"))
+            .cloned()
+            .collect();
         for kind in scenes::KINDS {
             for (name, v) in self.scenes.get(kind) {
                 if !name.starts_with(crate::packs::SCHEME) {
@@ -1103,15 +1276,26 @@ engine-lang =: lang-impl-load(engine-lang-in)
         // that only happens while the game shows an error.)
         let mut input = input.clone();
         if let Some(report) = self.physics.tick(dt)
-            && let Value::Object(m) = &mut input {
+            && let Value::Object(m) = &mut input
+        {
             // input.physics; the report is JSON text.
             let mut with = Map::new();
-            with.insert("physics".into(), crate::load::trusted_json(&report).unwrap_or(Value::Null));
+            with.insert(
+                "physics".into(),
+                crate::load::trusted_json(&report).unwrap_or(Value::Null),
+            );
             with.extend(std::mem::take(m));
             *m = with;
         }
         let (name, args) = match keep {
-            Some(id) => ("engine-tick-keep", vec![input, json!(id), self.forget_id().map_or(Value::Null, |k| json!(k))]),
+            Some(id) => (
+                "engine-tick-keep",
+                vec![
+                    input,
+                    json!(id),
+                    self.forget_id().map_or(Value::Null, |k| json!(k)),
+                ],
+            ),
             None => ("engine-tick", vec![input]),
         };
         // This input answered the last update's picks and fs requests (or,
@@ -1119,7 +1303,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.fs_requests.clear();
         self.http.settle();
-        Some(Step { call: Call::Fn(name, args), kind: StepKind::Update { keep, dt } })
+        Some(Step {
+            call: Call::Fn(name, args),
+            kind: StepKind::Update { keep, dt },
+        })
     }
 
     /// Run a step on this game's own runtime and take its answer.
@@ -1165,14 +1352,18 @@ engine-lang =: lang-impl-load(engine-lang-in)
             std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), phys_val);
         }
         let forget = self.forget_id().map_or(YscValue::Nil, |k| {
-            i64::try_from(k).map(YscValue::Int).unwrap_or(YscValue::Float(k as f64))
+            i64::try_from(k)
+                .map(YscValue::Int)
+                .unwrap_or(YscValue::Float(k as f64))
         });
         let (name, args) = match keep {
             Some(id) => (
                 "engine-tick-keep",
                 vec![
                     input,
-                    i64::try_from(id).map(YscValue::Int).unwrap_or(YscValue::Float(id as f64)),
+                    i64::try_from(id)
+                        .map(YscValue::Int)
+                        .unwrap_or(YscValue::Float(id as f64)),
                     forget,
                 ],
             ),
@@ -1192,11 +1383,17 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.finish_update(res, keep, dt)
     }
 
-    fn finish_update(&mut self, res: Result<Vec<Value>, YsError>, keep: Option<u64>, dt: f64) -> Vec<Value> {
+    fn finish_update(
+        &mut self,
+        res: Result<Vec<Value>, YsError>,
+        keep: Option<u64>,
+        dt: f64,
+    ) -> Vec<Value> {
         match res {
             Ok(fx) => {
                 self.tick += 1;
-                let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
+                let (picks, fx): (Vec<Value>, Vec<Value>) =
+                    fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx);
@@ -1207,11 +1404,15 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = if self.init_volume.is_empty() {
                     fx
                 } else {
-                    std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
+                    std::mem::take(&mut self.init_volume)
+                        .into_iter()
+                        .chain(fx)
+                        .collect()
                 };
                 if let Some(id) = keep {
                     self.kept_now(id);
-                    self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
+                    self.physics_history
+                        .keep(id, &self.physics, Some((dt, pfx)));
                     self.trim_history_to_bytes();
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
@@ -1228,9 +1429,13 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Keep the `fs` effects among fx for the next input; returns the rest.
     fn take_fs(&mut self, fx: Vec<Value>) -> Vec<Value> {
-        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::files::is_effect);
+        let (reqs, rest): (Vec<Value>, Vec<Value>) =
+            fx.into_iter().partition(crate::files::is_effect);
         if !reqs.is_empty() && !self.net.is_null() {
-            eprintln!("[fs] files are off in online games: {} request(s) dropped", reqs.len());
+            eprintln!(
+                "[fs] files are off in online games: {} request(s) dropped",
+                reqs.len()
+            );
             return rest;
         }
         self.fs_requests = reqs;
@@ -1287,8 +1492,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 _ => Map::new(),
             };
             self.assets_written |= reqs.iter().any(|r| {
-                let ok = fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none());
-                ok && crate::files::written_paths(r).iter().any(|p| p.starts_with("assets/"))
+                let ok = fs
+                    .get(&crate::files::request_id(r))
+                    .is_some_and(|a| a.get("error").is_none());
+                ok && crate::files::written_paths(r)
+                    .iter()
+                    .any(|p| p.starts_with("assets/"))
             });
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
@@ -1299,7 +1508,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Save effects are handled here, so restarts see the new slots. Returns
     /// the other effects.
     fn apply_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
-        let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some() || e.get("_save").is_some());
+        let (saves, rest): (Vec<Value>, Vec<Value>) = fx
+            .into_iter()
+            .partition(|e| e.get("save").is_some() || e.get("_save").is_some());
         for e in &saves {
             match self.saves.apply(e) {
                 Ok(slot) => self.platform.saved(&slot, self.saves.slots.get(&slot)),
@@ -1311,7 +1522,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Apply the physics effects among fx to the world, and return them.
     fn apply_physics(&mut self, fx: &[Value]) -> Vec<Value> {
-        let pfx: Vec<Value> = fx.iter().filter(|e| Physics::is_effect(e)).cloned().collect();
+        let pfx: Vec<Value> = fx
+            .iter()
+            .filter(|e| Physics::is_effect(e))
+            .cloned()
+            .collect();
         for p in self.physics.apply(&pfx) {
             eprintln!("{p}");
         }
@@ -1331,7 +1546,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
             // as a line of the loaded source: name the game file and its own
             // line. (libys's errors here have no such places.)
             let ysc = self.ys.runtime() == crate::ys::Runtime::Ysc;
-            let e = if ysc { self.source_map.fix_sites(&e.0) } else { e.0 };
+            let e = if ysc {
+                self.source_map.fix_sites(&e.0)
+            } else {
+                e.0
+            };
             YsError(format!("{what}(): {e}"))
         })?;
         self.state_cache = None;
@@ -1347,7 +1566,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
         })
     }
 
-    fn take_step_ysc(&mut self, r: Result<YscValue, YsError>, what: &str) -> Result<Vec<Value>, YsError> {
+    fn take_step_ysc(
+        &mut self,
+        r: Result<YscValue, YsError>,
+        what: &str,
+    ) -> Result<Vec<Value>, YsError> {
         let r = r.map_err(|e| YsError(format!("{what}(): {}", self.source_map.fix_sites(&e.0))))?;
         self.state_cache = None;
         self.has_state = true;
@@ -1467,7 +1690,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
         for (i, p) in new_files.iter().enumerate() {
             if new_stamp[i] != self.stamp[i] {
                 // A plugin manifest changes what the whole game sees.
-                if p.file_name().is_some_and(|n| n == crate::plugin_manifest::FILE) {
+                if p.file_name()
+                    .is_some_and(|n| n == crate::plugin_manifest::FILE)
+                {
                     return Incremental::Reload;
                 }
                 let name = p
@@ -1541,12 +1766,16 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 })
                 .unwrap_or_default();
 
-            let Some(ysc) = self.ys.as_ysc() else { return Incremental::Reload };
+            let Some(ysc) = self.ys.as_ysc() else {
+                return Incremental::Reload;
+            };
             if !removed.is_empty() {
                 let removed_refs: Vec<&str> = removed.iter().map(String::as_str).collect();
                 let refs = ysc.find_var_references(&removed_refs);
                 if let Some((caller, target)) = refs.first() {
-                    eprintln!("[reload] full reload: removed {target} still referenced by {caller}");
+                    eprintln!(
+                        "[reload] full reload: removed {target} still referenced by {caller}"
+                    );
                     return Incremental::Reload;
                 }
             }
@@ -1581,7 +1810,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// first value without losing the rest of the state.
     fn redraw_after_reload(&mut self, merge_init: bool) {
         let r = if merge_init {
-            let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-merge-init(engine-env)\n", self.env());
+            let src = format!(
+                "!ys-0\nengine-env =:: {}\n=>: engine-merge-init(engine-env)\n",
+                self.env()
+            );
             self.run_step(&src, "init")
         } else {
             self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
@@ -1699,10 +1931,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if !self.has_state {
             return Value::Null;
         }
-        self.ys.call("engine-get-paths", std::slice::from_ref(paths)).unwrap_or_else(|e| {
-            eprintln!("reading state paths: {e}");
-            Value::Null
-        })
+        self.ys
+            .call("engine-get-paths", std::slice::from_ref(paths))
+            .unwrap_or_else(|e| {
+                eprintln!("reading state paths: {e}");
+                Value::Null
+            })
     }
 
     /// Replace the state (and redraw it with view()), e.g. to resume from a
@@ -1721,7 +1955,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if !self.has_state || self.error.is_some() {
             return None;
         }
-        match self.ys.call("engine-hash", &[json!(tick), old.map_or(Value::Null, |t| json!(t))]) {
+        match self.ys.call(
+            "engine-hash",
+            &[json!(tick), old.map_or(Value::Null, |t| json!(t))],
+        ) {
             Ok(v) => v.as_i64(),
             Err(e) => {
                 eprintln!("hashing the state: {e}");
@@ -1736,7 +1973,14 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if !self.has_state || self.error.is_some() || !self.frames.contains_key(&id) {
             return None;
         }
-        match self.ys.call("engine-hash-frame", &[json!(id), json!(tick), old.map_or(Value::Null, |t| json!(t))]) {
+        match self.ys.call(
+            "engine-hash-frame",
+            &[
+                json!(id),
+                json!(tick),
+                old.map_or(Value::Null, |t| json!(t)),
+            ],
+        ) {
             Ok(v) => v.as_i64(),
             Err(e) => {
                 eprintln!("hashing a rollback frame: {e}");
@@ -1747,7 +1991,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// A state hashed by `state_hash` (null once forgotten).
     pub fn hashed_state(&self, tick: u64) -> Value {
-        self.ys.eval(&format!("!ys-0\n=>: engine-hashed-state({tick})\n")).unwrap_or(Value::Null)
+        self.ys
+            .eval(&format!("!ys-0\n=>: engine-hashed-state({tick})\n"))
+            .unwrap_or(Value::Null)
     }
 
     /// Keep the current state inside YS for time travel, and return its id.
@@ -1796,7 +2042,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Forget the kept states after `id` (time travel resumed from it).
     pub fn forget_after(&mut self, id: u64) {
-        let Some(pos) = self.kept.iter().position(|&k| k == id) else { return };
+        let Some(pos) = self.kept.iter().position(|&k| k == id) else {
+            return;
+        };
         let gone: Vec<String> = self.kept.drain(pos + 1..).map(|k| k.to_string()).collect();
         self.kept_growth.truncate(pos + 1);
         self.physics_history.forget_after(id);
@@ -1843,7 +2091,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// history (a hosted game's Play/Stop); `recall` goes back to it. The
     /// caller keeps the physics world and tick that go with it.
     pub fn keep_as(&mut self, id: u64) -> Result<(), YsError> {
-        self.ys.eval(&format!("!ys-0\n=>: engine-keep({id} nil nil)\n")).map(|_| ())
+        self.ys
+            .eval(&format!("!ys-0\n=>: engine-keep({id} nil nil)\n"))
+            .map(|_| ())
     }
 
     /// Make the state kept with `keep_as(id)` current again, with the
@@ -1903,7 +2153,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Rollback: forget frames (ticks every machine has confirmed).
     pub fn drop_frames(&mut self, ids: &[u64]) {
-        let ids: Vec<u64> = ids.iter().copied().filter(|id| self.frames.remove(id).is_some()).collect();
+        let ids: Vec<u64> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.frames.remove(id).is_some())
+            .collect();
         if ids.is_empty() {
             return;
         }
@@ -1922,7 +2176,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
     fn call_id(&mut self, name: &str, id: u64) -> Result<(), YsError> {
         match self.ys.as_ysc() {
             Some(y) => {
-                let id = i64::try_from(id).map(YscValue::Int).unwrap_or(YscValue::Float(id as f64));
+                let id = i64::try_from(id)
+                    .map(YscValue::Int)
+                    .unwrap_or(YscValue::Float(id as f64));
                 y.call_values(name, &[id]).map(|_| ())
             }
             None => self.ys.call(name, &[json!(id)]).map(|_| ()),
@@ -1947,7 +2203,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let res: Result<Vec<Value>, YsError> = match self.ys.as_ysc() {
             Some(y) => {
                 let mut yin = match input {
-                    Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
+                    Value::Object(o) => {
+                        YscValue::map(from_json_object_interned(o, &mut self.ysc_keys))
+                    }
                     other => from_json_interned(other, &mut self.ysc_keys),
                 };
                 if let Some(report) = &report
@@ -1974,7 +2232,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     && let Value::Object(m) = &mut input
                 {
                     let mut with = Map::new();
-                    with.insert("physics".into(), crate::load::trusted_json(report).unwrap_or(Value::Null));
+                    with.insert(
+                        "physics".into(),
+                        crate::load::trusted_json(report).unwrap_or(Value::Null),
+                    );
                     with.extend(std::mem::take(m));
                     *m = with;
                 }
@@ -1992,7 +2253,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
             Ok(fx) => {
                 self.tick += 1;
                 self.state_cache = None;
-                let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
+                let (picks, fx): (Vec<Value>, Vec<Value>) =
+                    fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx);
@@ -2002,7 +2264,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = if self.init_volume.is_empty() {
                     fx
                 } else {
-                    std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
+                    std::mem::take(&mut self.init_volume)
+                        .into_iter()
+                        .chain(fx)
+                        .collect()
                 };
                 fx.into_iter().filter(|e| !Physics::is_effect(e)).collect()
             }
@@ -2092,7 +2357,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let mut total = self.kept_bytes();
         let mut gone = Vec::new();
         while self.kept.len() > 1 && total > self.history_bytes {
-            let Some(old) = self.kept.pop_front() else { break };
+            let Some(old) = self.kept.pop_front() else {
+                break;
+            };
             self.kept_growth.pop_front();
             // The new oldest state now stands as the whole one (kept_base).
             total -= self.kept_growth.front().copied().unwrap_or(0);
@@ -2145,8 +2412,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Where the game's files and the prelude's modules are in the
     /// runtime's programs, for the debugger.
     fn debug_places(&self) -> Value {
-        let mut out: Vec<Value> =
-            self.source_map.0.iter().map(|(name, start, len, header)| json!(["ys", name, start, len, header])).collect();
+        let mut out: Vec<Value> = self
+            .source_map
+            .0
+            .iter()
+            .map(|(name, start, len, header)| json!(["ys", name, start, len, header]))
+            .collect();
         let mut start = 2;
         for (file, src, _) in PRELUDE_DOCS {
             let len = src.lines().count();
@@ -2192,14 +2463,21 @@ engine-lang =: lang-impl-load(engine-lang-in)
         };
         let rows = y.profile_take();
         let rows = crate::profiler::rows(&rows, |file, line| match file {
-            "ys" => self.source_map.map_line(line as i64).map(|(f, l)| (f.to_string(), l as u32)),
+            "ys" => self
+                .source_map
+                .map_line(line as i64)
+                .map(|(f, l)| (f.to_string(), l as u32)),
             "prelude" => crate::profiler::prelude_place(line),
             _ => None,
         });
         if self.profile_kept.is_empty() {
             return rows;
         }
-        crate::profiler::merge(std::mem::take(&mut self.profile_kept).into_iter().chain(rows))
+        crate::profiler::merge(
+            std::mem::take(&mut self.profile_kept)
+                .into_iter()
+                .chain(rows),
+        )
     }
 
     /// "libys <path>" or "ysc <version>", for the start-up line.
@@ -2221,9 +2499,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
 /// The names the prelude defines (worked out once, when a game has plugins).
 fn prelude_defs() -> &'static std::collections::HashSet<String> {
-    static DEFS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    static DEFS: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
     DEFS.get_or_init(|| {
-        ysc_host::inspect_defs(&format!("!ys-0\n{PRELUDE}=>: nil\n")).map(|d| d.defs).unwrap_or_default()
+        ysc_host::inspect_defs(&format!("!ys-0\n{PRELUDE}=>: nil\n"))
+            .map(|d| d.defs)
+            .unwrap_or_default()
     })
 }
 
@@ -2236,11 +2517,20 @@ const HOOKS: &[&str] = &["init", "update", "view", "config", "scene-edited"];
 /// use: they share one namespace, so the later definition silently wins
 /// (docs/plugins.md, "Names"). A game's own files may replace prelude names
 /// on purpose, so only plugins are checked.
-pub fn plugin_clashes(prelude: &std::collections::HashSet<String>, defs: &HashMap<String, ysc_host::FileDefs>) -> Vec<String> {
+pub fn plugin_clashes(
+    prelude: &std::collections::HashSet<String>,
+    defs: &HashMap<String, ysc_host::FileDefs>,
+) -> Vec<String> {
     let plugin_of = |file: &str| {
-        file.strip_prefix("plugins/").or_else(|| file.strip_prefix("packages/")).and_then(|r| r.split_once('/')).map(|(p, _)| p.to_string())
+        file.strip_prefix("plugins/")
+            .or_else(|| file.strip_prefix("packages/"))
+            .and_then(|r| r.split_once('/'))
+            .map(|(p, _)| p.to_string())
     };
-    let mut files: Vec<(&String, String)> = defs.keys().filter_map(|f| plugin_of(f).map(|p| (f, p))).collect();
+    let mut files: Vec<(&String, String)> = defs
+        .keys()
+        .filter_map(|f| plugin_of(f).map(|p| (f, p)))
+        .collect();
     files.sort();
     let mut seen: HashMap<&str, (&str, &str)> = HashMap::new();
     let mut out = Vec::new();
@@ -2257,7 +2547,8 @@ pub fn plugin_clashes(prelude: &std::collections::HashSet<String>, defs: &HashMa
             {
                 out.push(format!("{file} and {other_file} both define {name}: plugins {other} and {plugin} share one namespace, so one replaces the other"));
             } else {
-                seen.entry(name.as_str()).or_insert((file.as_str(), plugin.as_str()));
+                seen.entry(name.as_str())
+                    .or_insert((file.as_str(), plugin.as_str()));
             }
         }
     }
@@ -2303,7 +2594,13 @@ pub fn sources(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
         files.extend(ys_in(p));
     }
     let plugin_dir = dir.join("plugins");
-    files.sort_by_key(|p| (p.file_name().map(|n| n.to_os_string()), p.starts_with(&plugin_dir), p.clone()));
+    files.sort_by_key(|p| {
+        (
+            p.file_name().map(|n| n.to_os_string()),
+            p.starts_with(&plugin_dir),
+            p.clone(),
+        )
+    });
     files.push(dir.join("main.ys"));
     files
 }
@@ -2313,7 +2610,11 @@ pub fn sources(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
 pub fn plugin_manifests(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = disk.list(&dir.join("plugins")).unwrap_or_default();
     out.retain(|p| disk.is_dir(p));
-    let mut out: Vec<PathBuf> = out.into_iter().map(|p| p.join(crate::plugin_manifest::FILE)).filter(|p| disk.is_file(p)).collect();
+    let mut out: Vec<PathBuf> = out
+        .into_iter()
+        .map(|p| p.join(crate::plugin_manifest::FILE))
+        .filter(|p| disk.is_file(p))
+        .collect();
     out.sort();
     out
 }
@@ -2324,8 +2625,15 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 /// by path relative to the game folder) ask for, as packages/<name>/<file>,
 /// for code analysis (the Code tool, `gay-engine lsp`).
 pub fn add_builtin_texts(files: &mut Vec<(String, String)>) {
-    let own: Vec<String> = files.iter().filter_map(|(n, _)| Some(n.strip_prefix("plugins/")?.split('/').next()?.to_string())).collect();
-    let wanted = crate::plugin_manifest::wanted_packages(files.iter().map(|(_, t)| t.as_str()), PACKAGES, &own);
+    let own: Vec<String> = files
+        .iter()
+        .filter_map(|(n, _)| Some(n.strip_prefix("plugins/")?.split('/').next()?.to_string()))
+        .collect();
+    let wanted = crate::plugin_manifest::wanted_packages(
+        files.iter().map(|(_, t)| t.as_str()),
+        PACKAGES,
+        &own,
+    );
     for (p, f, t) in PACKAGES {
         if f.ends_with(".ys") && wanted.iter().any(|w| w == p) {
             files.push((format!("packages/{p}/{f}"), t.to_string()));
@@ -2339,7 +2647,11 @@ pub fn game_fonts(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
     let mut fonts = crate::fonts::font_files(disk.list(&dir.join("assets")).unwrap_or_default());
     for (pack, d) in crate::packs::all(disk, dir) {
         let files = crate::fonts::font_files(disk.list(&d.join("assets")).unwrap_or_default());
-        fonts.extend(files.into_iter().map(|(n, p)| (format!("{}{pack}/{n}", crate::packs::SCHEME), p)));
+        fonts.extend(
+            files
+                .into_iter()
+                .map(|(n, p)| (format!("{}{pack}/{n}", crate::packs::SCHEME), p)),
+        );
     }
     // A package font the game's config replaces measures as the replacement.
     let o = crate::packs::overrides(dir);
@@ -2369,11 +2681,21 @@ pub fn game_texts(disk: &dyn Disk, dir: &Path) -> Result<(Vec<(String, String)>,
     game_texts_with(disk, dir, PACKAGES)
 }
 
-fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> Result<(Vec<(String, String)>, Vec<String>)> {
+fn game_texts_with(
+    disk: &dyn Disk,
+    dir: &Path,
+    all: &[(&str, &str, &str)],
+) -> Result<(Vec<(String, String)>, Vec<String>)> {
     let mut texts = Vec::new();
     for p in sources(disk, dir) {
-        let text = disk.read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
-        let name = p.strip_prefix(dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+        let text = disk
+            .read_to_string(&p)
+            .with_context(|| format!("reading {}", p.display()))?;
+        let name = p
+            .strip_prefix(dir)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .replace('\\', "/");
         texts.push((name, text));
     }
     let own: Vec<String> = disk
@@ -2383,7 +2705,8 @@ fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> R
         .filter(|p| disk.is_dir(p))
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
-    let packages = crate::plugin_manifest::wanted_packages(texts.iter().map(|(_, t)| t.as_str()), all, &own);
+    let packages =
+        crate::plugin_manifest::wanted_packages(texts.iter().map(|(_, t)| t.as_str()), all, &own);
     if packages.is_empty() {
         return Ok((texts, packages));
     }
@@ -2402,7 +2725,12 @@ fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> R
 /// Read and check the game's plugin manifests. `sources` are its source
 /// files relative to the game folder (`plugins/<name>/<file>.ys`); a plugin
 /// is a folder with .ys files or a manifest. A bad manifest is the error.
-pub fn plugin_setup<'a>(disk: &dyn Disk, dir: &Path, sources: impl IntoIterator<Item = &'a str>, packages: &[String]) -> Result<PluginSetup, String> {
+pub fn plugin_setup<'a>(
+    disk: &dyn Disk,
+    dir: &Path,
+    sources: impl IntoIterator<Item = &'a str>,
+    packages: &[String],
+) -> Result<PluginSetup, String> {
     let sources: Vec<String> = sources.into_iter().map(str::to_string).collect();
     crate::plugin_manifest::setup(&sources, &package_manifests(disk, dir, packages)?)
 }
@@ -2418,7 +2746,12 @@ pub fn package_exports(manifests: &[(String, String)]) -> Vec<(String, Vec<Strin
             let mut ex = crate::pack_exports::exports_of(n, v.get("exports")).ok()??;
             // An old address in `renamed:` already warns when it's read
             // (src/pack_override.rs), with the new address to use instead.
-            ex.extend(crate::plugin_manifest::renamed_of(n, v.get("renamed")).unwrap_or_default().into_iter().map(|(old, _)| old));
+            ex.extend(
+                crate::plugin_manifest::renamed_of(n, v.get("renamed"))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(old, _)| old),
+            );
             Some((n.clone(), ex))
         })
         .collect()
@@ -2426,15 +2759,30 @@ pub fn package_exports(manifests: &[(String, String)]) -> Vec<(String, Vec<Strin
 
 /// The manifests of the game's packages, (name, text): the built-in
 /// packages it loads (`packages`), then its plugins that have one.
-pub fn package_manifests(disk: &dyn Disk, dir: &Path, packages: &[String]) -> Result<Vec<(String, String)>, String> {
+pub fn package_manifests(
+    disk: &dyn Disk,
+    dir: &Path,
+    packages: &[String],
+) -> Result<Vec<(String, String)>, String> {
     let mut manifests: Vec<(String, String)> = PACKAGES
         .iter()
         .filter(|(p, f, _)| *f == crate::plugin_manifest::FILE && packages.iter().any(|w| w == p))
         .map(|(p, _, t)| (p.to_string(), t.to_string()))
         .collect();
     for p in plugin_manifests(disk, dir) {
-        let Some(name) = p.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()) else { continue };
-        let text = disk.read_to_string(&p).map_err(|e| format!("reading plugins/{name}/{}: {e}", crate::plugin_manifest::FILE))?;
+        let Some(name) = p
+            .parent()
+            .and_then(|d| d.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+        else {
+            continue;
+        };
+        let text = disk.read_to_string(&p).map_err(|e| {
+            format!(
+                "reading plugins/{name}/{}: {e}",
+                crate::plugin_manifest::FILE
+            )
+        })?;
         manifests.push((name, text));
     }
     Ok(manifests)
@@ -2449,7 +2797,10 @@ fn watched(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
 }
 
 fn stamp(disk: &dyn Disk, files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
-    files.iter().map(|p| (p.clone(), disk.meta(p).and_then(|m| m.modified))).collect()
+    files
+        .iter()
+        .map(|p| (p.clone(), disk.meta(p).and_then(|m| m.modified)))
+        .collect()
 }
 
 /// What an incremental hot reload on ysc did (see `try_incremental_reload`).
@@ -2472,7 +2823,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/grid")).unwrap();
-        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():\n  =>:: {requires: [physics, hex]}\n").unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn config():\n  =>:: {requires: [physics, hex]}\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("src/10-game.ys"), "!ys-0\n").unwrap();
         std::fs::write(dir.join("plugins/grid/05-grid.ys"), "!ys-0\n").unwrap();
         let all: &[(&str, &str, &str)] = &[
@@ -2487,27 +2842,59 @@ mod tests {
         // hex and the axial it requires; grid is the game's own plugin; noise isn't asked for.
         assert_eq!(packages, ["axial", "hex"]);
         // By file name, as src/ and plugins/ files already load.
-        assert_eq!(names, ["packages/axial/01-axial.ys", "plugins/grid/05-grid.ys", "packages/hex/05-hex.ys", "src/10-game.ys", "main.ys"]);
+        assert_eq!(
+            names,
+            [
+                "packages/axial/01-axial.ys",
+                "plugins/grid/05-grid.ys",
+                "packages/hex/05-hex.ys",
+                "src/10-game.ys",
+                "main.ys"
+            ]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn plugins_that_reuse_a_name_are_warned_about() {
-        let file = |names: &[&str]| ysc_host::FileDefs { defs: names.iter().map(|n| n.to_string()).collect(), ..Default::default() };
+        let file = |names: &[&str]| ysc_host::FileDefs {
+            defs: names.iter().map(|n| n.to_string()).collect(),
+            ..Default::default()
+        };
         let mut defs = HashMap::new();
         defs.insert("main.ys".to_string(), file(&["update", "clamp"]));
         defs.insert("src/10-a.ys".to_string(), file(&["trail-push"]));
-        defs.insert("plugins/trail/05-trail.ys".to_string(), file(&["trail-push", "clamp", "view"]));
-        defs.insert("plugins/zap/05-zap.ys".to_string(), file(&["trail-push", "zap-go"]));
+        defs.insert(
+            "plugins/trail/05-trail.ys".to_string(),
+            file(&["trail-push", "clamp", "view"]),
+        );
+        defs.insert(
+            "plugins/zap/05-zap.ys".to_string(),
+            file(&["trail-push", "zap-go"]),
+        );
         defs.insert("plugins/zap/06-more.ys".to_string(), file(&["zap-go"]));
         // A built-in package is checked as a plugin.
         defs.insert("packages/hex/05-hex.ys".to_string(), file(&["hex-a"]));
         let prelude: std::collections::HashSet<String> = ["clamp".to_string()].into();
         let w = plugin_clashes(&prelude, &defs);
         assert_eq!(w.len(), 3, "{w:#?}");
-        assert!(w[0].contains("plugins/trail/05-trail.ys defines clamp, which the prelude has too"), "{}", w[0]);
-        assert!(w[1].contains("defines view, the game's own hook"), "{}", w[1]);
-        assert!(w[2].contains("plugins/zap/05-zap.ys and plugins/trail/05-trail.ys both define trail-push"), "{}", w[2]);
+        assert!(
+            w[0].contains("plugins/trail/05-trail.ys defines clamp, which the prelude has too"),
+            "{}",
+            w[0]
+        );
+        assert!(
+            w[1].contains("defines view, the game's own hook"),
+            "{}",
+            w[1]
+        );
+        assert!(
+            w[2].contains(
+                "plugins/zap/05-zap.ys and plugins/trail/05-trail.ys both define trail-push"
+            ),
+            "{}",
+            w[2]
+        );
         // The real prelude reads.
         assert!(prelude_defs().contains("clamp"));
     }
@@ -2524,21 +2911,28 @@ mod tests {
         assert_eq!(strip_header("!ys-0\na: 1\n"), "a: 1\n");
         assert_eq!(strip_header("a: 1\n"), "a: 1\n");
         let off = 10;
-        assert_eq!(fix_lines("error at L15.C3-L17.C1", off), "main.ys: error at L6.C3-L8.C1");
+        assert_eq!(
+            fix_lines("error at L15.C3-L17.C1", off),
+            "main.ys: error at L6.C3-L8.C1"
+        );
         assert_eq!(fix_lines("GLJ Stack", off), "main.ys: GLJ Stack");
     }
-
 
     /// The engine hands the prelude the metrics of games/typeset's font, and
     /// text-width agrees with the advances the renderer uses.
     #[test]
     fn font_metrics_reach_text_width_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, font_metrics_reach_text_width_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            font_metrics_reach_text_width_body,
+        );
     }
 
     #[test]
@@ -2550,12 +2944,24 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset");
         let game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
-        let got = game.ys.eval("!ys-0\n=>: text-width(\"Typeset\" {\"font\" \"outfit\" \"size\" 40})\n").unwrap();
-        let font = crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
-        let want: f32 = "Typeset".chars().map(|c| crate::fonts::advance(&font, c) * 40.0).sum();
-        assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
+        let got = game
+            .ys
+            .eval("!ys-0\n=>: text-width(\"Typeset\" {\"font\" \"outfit\" \"size\" 40})\n")
+            .unwrap();
+        let font =
+            crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
+        let want: f32 = "Typeset"
+            .chars()
+            .map(|c| crate::fonts::advance(&font, c) * 40.0)
+            .sum();
+        assert!(
+            (got.as_f64().unwrap() as f32 - want).abs() < 0.01,
+            "{got} vs {want}"
+        );
         // Reset what this test defined, for tests that run after it.
-        game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+        game.ys
+            .eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n")
+            .unwrap();
     }
 
     #[test]
@@ -2563,7 +2969,12 @@ mod tests {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
             let dir = std::env::temp_dir().join(format!("gay-override-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
-            for d in ["assets", "prefabs", "plugins/ui/assets", "plugins/ui/prefabs"] {
+            for d in [
+                "assets",
+                "prefabs",
+                "plugins/ui/assets",
+                "plugins/ui/prefabs",
+            ] {
                 std::fs::create_dir_all(dir.join(d)).unwrap();
             }
             std::fs::write(dir.join("plugins/ui/plugin.yaml"), "kind: assets\n").unwrap();
@@ -2586,9 +2997,15 @@ mod tests {
             assert_eq!(game.state()["panel"]["look"], "panel");
             use crate::gpu::Assets;
             let mut a = crate::packs::GameAssets::of(&dir);
-            assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"mine".to_vec()));
+            assert_eq!(
+                a.read("pack://ui/blue.png").unwrap(),
+                Some(b"mine".to_vec())
+            );
             crate::packs::set_overrides(&dir, Default::default());
-            assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"pack".to_vec()));
+            assert_eq!(
+                a.read("pack://ui/blue.png").unwrap(),
+                Some(b"pack".to_vec())
+            );
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
@@ -2601,7 +3018,11 @@ mod tests {
             for d in ["assets", "plugins/ui/assets/ui", "plugins/ui/prefabs"] {
                 std::fs::create_dir_all(dir.join(d)).unwrap();
             }
-            std::fs::write(dir.join("plugins/ui/plugin.yaml"), "kind: assets\nrenamed:\n  blue: ui/blue\n  button: button2\n").unwrap();
+            std::fs::write(
+                dir.join("plugins/ui/plugin.yaml"),
+                "kind: assets\nrenamed:\n  blue: ui/blue\n  button: button2\n",
+            )
+            .unwrap();
             std::fs::write(dir.join("plugins/ui/assets/ui/blue.png"), b"moved").unwrap();
             std::fs::write(dir.join("plugins/ui/prefabs/button2.yaml"), "look: moved\n").unwrap();
             std::fs::write(
@@ -2614,7 +3035,10 @@ mod tests {
             assert_eq!(game.state()["button"]["look"], "moved");
             use crate::gpu::Assets;
             let mut a = crate::packs::GameAssets::of(&dir);
-            assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"moved".to_vec()));
+            assert_eq!(
+                a.read("pack://ui/blue.png").unwrap(),
+                Some(b"moved".to_vec())
+            );
             crate::packs::set_overrides(&dir, Default::default());
             let _ = std::fs::remove_dir_all(&dir);
         });
@@ -2630,7 +3054,10 @@ mod tests {
         let (body, map) = join_sources(10, &files);
         assert_eq!(body, "x: 1\ny: 2\nz: 3\n\nw: 4\n");
         // Joined lines 11-12 are a.ys 2-3, 13 is b.ys 1, 14-15 main.ys 2-3.
-        assert_eq!(map.fix("bad at L12.C1-L13.C2"), "src/a.ys: bad at L3.C1-L1.C2");
+        assert_eq!(
+            map.fix("bad at L12.C1-L13.C2"),
+            "src/a.ys: bad at L3.C1-L1.C2"
+        );
         assert_eq!(map.fix("bad at L15.C4"), "main.ys: bad at L3.C4");
         assert_eq!(map.fix("no position"), "main.ys: no position");
         assert_eq!(
@@ -2651,7 +3078,9 @@ mod tests {
     /// editing one hot-reloads the game and keeps its state.
     #[test]
     fn games_can_have_several_files_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -2665,18 +3094,29 @@ mod tests {
     }
 
     fn games_can_have_several_files_body() {
-        let dir = std::env::temp_dir().join(format!("gay-multi-file-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-multi-file-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/a-base.ys"), "!ys-0\ndefn multi-base(): 40\n").unwrap();
-        std::fs::write(dir.join("src/b-more.ys"), "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base() + 2\n").unwrap();
+        std::fs::write(
+            dir.join("src/b-more.ys"),
+            "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base() + 2\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("src/notes.txt"), "not code").unwrap();
         std::fs::write(
             dir.join("main.ys"),
             "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" multi-more())\ndefn view(s): vector()\n",
         )
         .unwrap();
-        let names: Vec<String> = sources(&crate::platform::Native, &dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> = sources(&crate::platform::Native, &dir)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
         assert_eq!(names, ["a-base.ys", "b-more.ys", "main.ys"]);
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
@@ -2684,12 +3124,23 @@ mod tests {
         assert_eq!(game.state()["n"], 42);
 
         // A syntax error in a src file names it, with its own line number.
-        write_and_bump_mtime(&dir.join("src/b-more.ys"), "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base( + 2\n", 1);
+        write_and_bump_mtime(
+            &dir.join("src/b-more.ys"),
+            "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base( + 2\n",
+            1,
+        );
         assert!(game.poll_reload());
         let e = game.error.clone().unwrap_or_default();
-        assert!(e.starts_with("src/b-more.ys: ") || e.starts_with("src/b-more.ys:3:"), "{e}");
+        assert!(
+            e.starts_with("src/b-more.ys: ") || e.starts_with("src/b-more.ys:3:"),
+            "{e}"
+        );
         // Fixed: the state is kept and the new code runs.
-        write_and_bump_mtime(&dir.join("src/b-more.ys"), "!ys-0\ndefn multi-more(): multi-base() + 3\n", 2);
+        write_and_bump_mtime(
+            &dir.join("src/b-more.ys"),
+            "!ys-0\ndefn multi-more(): multi-base() + 3\n",
+            2,
+        );
         assert!(game.poll_reload());
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["n"], 42);
@@ -2707,39 +3158,78 @@ mod tests {
     /// a plugin hot-reloads the game.
     #[test]
     fn plugins_load_with_the_game_files_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, plugins_load_with_the_game_files_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            plugins_load_with_the_game_files_body,
+        );
     }
 
     #[test]
     fn plugins_load_with_the_game_files_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, plugins_load_with_the_game_files_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Ysc,
+            plugins_load_with_the_game_files_body,
+        );
     }
 
     fn plugins_load_with_the_game_files_body() {
-        let dir = std::env::temp_dir().join(format!("gay-plugins-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-plugins-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/twice")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/later")).unwrap();
         // A library the game's src file uses, and a plugin file that uses
         // the game's helper (it sorts after it).
-        std::fs::write(dir.join("plugins/twice/05-twice.ys"), "!ys-0\ndefn twice(x): x * 2\n").unwrap();
+        std::fs::write(
+            dir.join("plugins/twice/05-twice.ys"),
+            "!ys-0\ndefn twice(x): x * 2\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("plugins/twice/README.md"), "not code").unwrap();
-        std::fs::write(dir.join("src/10-base.ys"), "!ys-0\ndefn plug-base(): twice(20)\n").unwrap();
-        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\ndefn plug-more(): plug-base() + 2\n").unwrap();
+        std::fs::write(
+            dir.join("src/10-base.ys"),
+            "!ys-0\ndefn plug-base(): twice(20)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("plugins/later/20-later.ys"),
+            "!ys-0\ndefn plug-more(): plug-base() + 2\n",
+        )
+        .unwrap();
         std::fs::write(
             dir.join("main.ys"),
             "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): merge(s {\"n\" plug-more() \"plugins\" plugins() \"has\" plugin?(\"twice\") \"not\" plugin?(\"nope\")})\ndefn view(s): vector()\n",
         )
         .unwrap();
-        let rel: Vec<String> =
-            sources(&crate::platform::Native, &dir).iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/")).collect();
-        assert_eq!(rel, ["plugins/twice/05-twice.ys", "src/10-base.ys", "plugins/later/20-later.ys", "main.ys"]);
+        let rel: Vec<String> = sources(&crate::platform::Native, &dir)
+            .iter()
+            .map(|p| {
+                p.strip_prefix(&dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        assert_eq!(
+            rel,
+            [
+                "plugins/twice/05-twice.ys",
+                "src/10-base.ys",
+                "plugins/later/20-later.ys",
+                "main.ys"
+            ]
+        );
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
         game.update(&json!({"dt": 0.0}));
@@ -2750,18 +3240,31 @@ mod tests {
         assert_eq!(s["not"], false);
 
         // An error in a plugin names its file and line.
-        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\n\ndefn plug-more(): plug-base( + 2\n").unwrap();
+        std::fs::write(
+            dir.join("plugins/later/20-later.ys"),
+            "!ys-0\n\ndefn plug-more(): plug-base( + 2\n",
+        )
+        .unwrap();
         assert!(game.poll_reload());
         let e = game.error.clone().unwrap_or_default();
         assert!(
-            e.starts_with("plugins/later/20-later.ys: ") || e.starts_with("plugins/later/20-later.ys:3:"),
+            e.starts_with("plugins/later/20-later.ys: ")
+                || e.starts_with("plugins/later/20-later.ys:3:"),
             "{e}"
         );
 
         // A new plugin is a reload, and the state is kept.
-        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\ndefn plug-more(): plug-base() + 2\n").unwrap();
+        std::fs::write(
+            dir.join("plugins/later/20-later.ys"),
+            "!ys-0\ndefn plug-more(): plug-base() + 2\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(dir.join("plugins/extra")).unwrap();
-        std::fs::write(dir.join("plugins/extra/x.ys"), "!ys-0\ndefn plug-extra(): 1\n").unwrap();
+        std::fs::write(
+            dir.join("plugins/extra/x.ys"),
+            "!ys-0\ndefn plug-extra(): 1\n",
+        )
+        .unwrap();
         assert!(game.poll_reload());
         assert!(game.error.is_none(), "{:?}", game.error);
         game.update(&json!({"dt": 0.0}));
@@ -2775,11 +3278,20 @@ mod tests {
     #[test]
     fn plugin_manifests_and_settings_on_ysc() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
-            let dir = std::env::temp_dir().join(format!("gay-plugin-manifests-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("gay-plugin-manifests-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("plugins/a")).unwrap();
-            std::fs::write(dir.join("plugins/a/05-a.ys"), "!ys-0\ndefn a-speed(): get(plugin-config(\"a\") \"speed\" 1)\n").unwrap();
-            std::fs::write(dir.join("plugins/a/plugin.yaml"), "version: \"1.2\"\nrequires: [b]\n").unwrap();
+            std::fs::write(
+                dir.join("plugins/a/05-a.ys"),
+                "!ys-0\ndefn a-speed(): get(plugin-config(\"a\") \"speed\" 1)\n",
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join("plugins/a/plugin.yaml"),
+                "version: \"1.2\"\nrequires: [b]\n",
+            )
+            .unwrap();
             std::fs::write(
                 dir.join("main.ys"),
                 "!ys-0\ndefn config():: {plugins: {a: {speed: 3}}}\ndefn init(env):: {n: 0}\n\
@@ -2789,26 +3301,43 @@ mod tests {
             .unwrap();
             let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
             let e = game.error.clone().unwrap_or_default();
-            assert!(e.contains("plugins/a/plugin.yaml") && e.contains("needs the plugin b"), "{e}");
+            assert!(
+                e.contains("plugins/a/plugin.yaml") && e.contains("needs the plugin b"),
+                "{e}"
+            );
 
             // A plugin can be only a manifest; then a has what it requires.
             std::fs::create_dir_all(dir.join("plugins/b")).unwrap();
-            std::fs::write(dir.join("plugins/b/plugin.yaml"), "description: Just a manifest\n").unwrap();
+            std::fs::write(
+                dir.join("plugins/b/plugin.yaml"),
+                "description: Just a manifest\n",
+            )
+            .unwrap();
             assert!(game.poll_reload());
             assert!(game.error.is_none(), "{:?}", game.error);
             game.update(&json!({"dt": 0.0}));
             let s = game.state().clone();
             assert_eq!(s["speed"], 3);
             assert_eq!(s["plugins"], json!(["a", "b"]));
-            assert_eq!(s["a"], json!({"name": "a", "version": "1.2", "kind": "ys", "requires": ["b"]}));
+            assert_eq!(
+                s["a"],
+                json!({"name": "a", "version": "1.2", "kind": "ys", "requires": ["b"]})
+            );
             assert_eq!(s["b"]["description"], "Just a manifest");
 
             // A component plugin is refused by name, and a fix reloads.
             std::fs::write(dir.join("plugins/b/plugin.yaml"), "kind: component\n").unwrap();
             assert!(game.poll_reload());
             let e = game.error.clone().unwrap_or_default();
-            assert!(e.contains("plugins/b/plugin.yaml") && e.contains("WebAssembly component"), "{e}");
-            std::fs::write(dir.join("plugins/b/plugin.yaml"), "description: Back again\n").unwrap();
+            assert!(
+                e.contains("plugins/b/plugin.yaml") && e.contains("WebAssembly component"),
+                "{e}"
+            );
+            std::fs::write(
+                dir.join("plugins/b/plugin.yaml"),
+                "description: Back again\n",
+            )
+            .unwrap();
             assert!(game.poll_reload());
             assert!(game.error.is_none(), "{:?}", game.error);
             game.update(&json!({"dt": 0.0}));
@@ -2822,7 +3351,9 @@ mod tests {
     /// file pauses the game until it is fixed, and the fix still arrives.
     #[test]
     fn scene_files_and_live_edits_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -2836,7 +3367,11 @@ mod tests {
     }
 
     fn scene_files_and_live_edits_body() {
-        let dir = std::env::temp_dir().join(format!("gay-scene-edit-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-scene-edit-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("scenes")).unwrap();
         std::fs::write(
@@ -2858,8 +3393,13 @@ mod tests {
 
         std::fs::write(&level, "n: 22\n").unwrap();
         assert!(game.poll_scenes());
-        let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
+        let edit = game
+            .take_scene_edit()
+            .expect("an edit waits for the next update");
+        assert_eq!(
+            edit,
+            json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}})
+        );
         let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(fx, vec![json!({"log": "edited"})]);
@@ -2874,7 +3414,11 @@ mod tests {
         // still arrives as an edit.
         std::fs::write(&level, "n: [\n").unwrap();
         assert!(game.poll_scenes());
-        assert!(game.error.as_deref().unwrap_or("").contains("level.yaml"), "{:?}", game.error);
+        assert!(
+            game.error.as_deref().unwrap_or("").contains("level.yaml"),
+            "{:?}",
+            game.error
+        );
         std::fs::write(&level, "n: 333\n").unwrap();
         assert!(!game.poll_scenes());
         assert!(game.poll_reload());
@@ -2889,9 +3433,13 @@ mod tests {
 
         // Without a scene-edited the edit leaves the state alone. libys
         // can't undefine a name, so the test game's one now does nothing.
-        game.ys.eval("!ys-0\ndefn scene-edited(s edit): s\n=>: nil\n").unwrap();
+        game.ys
+            .eval("!ys-0\ndefn scene-edited(s edit): s\n=>: nil\n")
+            .unwrap();
         let before = game.state().clone();
-        game.update(&json!({"dt": 0.0, "scene-edit": {"scenes": {"level": {"n": 4}}, "prefabs": {}}}));
+        game.update(
+            &json!({"dt": 0.0, "scene-edit": {"scenes": {"level": {"n": 4}}, "prefabs": {}}}),
+        );
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["scene"], before["scene"]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -2901,21 +3449,33 @@ mod tests {
     /// arrives as the "input" of input.scene-edit.
     #[test]
     fn input_file_reaches_env_and_edits_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, input_file_reaches_env_and_edits_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            input_file_reaches_env_and_edits_body,
+        );
     }
 
     #[test]
     fn input_file_reaches_env_and_edits_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, input_file_reaches_env_and_edits_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Ysc,
+            input_file_reaches_env_and_edits_body,
+        );
     }
 
     fn input_file_reaches_env_and_edits_body() {
-        let dir = std::env::temp_dir().join(format!("gay-input-file-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-input-file-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -2930,20 +3490,36 @@ mod tests {
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["input"], json!({}));
-        assert_eq!(game.state()["binds"]["confirm"], json!(["enter", "space", "pad-a"]));
+        assert_eq!(
+            game.state()["binds"]["confirm"],
+            json!(["enter", "space", "pad-a"])
+        );
 
         let file = dir.join("input.yaml");
         std::fs::write(&file, "format: 1\nactions:\n  jump: [space, pad-a]\n").unwrap();
         assert!(game.poll_scenes());
-        let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit["input"], json!({"format": 1, "actions": {"jump": ["space", "pad-a"]}}));
+        let edit = game
+            .take_scene_edit()
+            .expect("an edit waits for the next update");
+        assert_eq!(
+            edit["input"],
+            json!({"format": 1, "actions": {"jump": ["space", "pad-a"]}})
+        );
         game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
-        assert_eq!(game.state()["input"]["actions"]["jump"], json!(["space", "pad-a"]));
+        assert_eq!(
+            game.state()["input"]["actions"]["jump"],
+            json!(["space", "pad-a"])
+        );
         // A restart reads it into env.input, with the saved rebinds over it.
-        game.saves.slots.insert("input".into(), json!({"actions": {"jump": ["k"]}}));
+        game.saves
+            .slots
+            .insert("input".into(), json!({"actions": {"jump": ["k"]}}));
         game.start();
-        assert_eq!(game.state()["input"]["actions"]["jump"], json!(["space", "pad-a"]));
+        assert_eq!(
+            game.state()["input"]["actions"]["jump"],
+            json!(["space", "pad-a"])
+        );
         assert_eq!(game.state()["binds"]["jump"], json!(["k"]));
         assert_eq!(game.state()["binds"]["left"][0], "left");
         let _ = std::fs::remove_dir_all(&dir);
@@ -2954,7 +3530,9 @@ mod tests {
     /// error, after a reload too, and the other System functions still work.
     #[test]
     fn games_cannot_exit_the_engine_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -2968,13 +3546,21 @@ mod tests {
     }
 
     fn games_cannot_exit_the_engine_body() {
-        let dir = std::env::temp_dir().join(format!("gay-no-exit-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-no-exit-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // ysc has no host interop at all (crates/ysc/README.md), so only
         // libys games can read the environment and the clock.
         let host = crate::ys::runtime() == crate::ys::Runtime::Libys;
-        let init = if host { "home:: System/getenv(\"PATH\")\n  up:: (System/nanoTime() > 0)" } else { "home: x\n  up: true" };
+        let init = if host {
+            "home:: System/getenv(\"PATH\")\n  up:: (System/nanoTime() > 0)"
+        } else {
+            "home: x\n  up: true"
+        };
         let src = |call: &str| {
             format!(
                 "!ys-0\n\
@@ -3027,7 +3613,11 @@ mod tests {
                     continue;
                 }
                 let code = line.split(" #").next().unwrap_or("");
-                assert!(!code.contains("Math/"), "{name}:{}: use clojure::math/ instead of Math/", n + 1);
+                assert!(
+                    !code.contains("Math/"),
+                    "{name}:{}: use clojure::math/ instead of Math/",
+                    n + 1
+                );
             }
         }
     }
@@ -3038,7 +3628,10 @@ mod tests {
         assert!(!linear(Value::Null), "nearest by default");
         assert!(!linear(json!({"filter": "nearest"})));
         assert!(linear(json!({"filter": "linear"})));
-        assert!(!linear(json!({"filter": "bilinear"})), "unknown: nearest, with a message");
+        assert!(
+            !linear(json!({"filter": "bilinear"})),
+            "unknown: nearest, with a message"
+        );
     }
 
     /// Helpers whose results go into the state must give the same bits on
@@ -3048,10 +3641,26 @@ mod tests {
     /// drifted apart. They use the det- versions instead.
     #[test]
     fn state_helpers_use_det_math() {
-        let fns = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh", "cosh", "tanh"];
+        let fns = [
+            "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh",
+            "cosh", "tanh",
+        ];
         let helpers = [
-            "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
-            "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at", "angle-to", "smooth-damp", "spring-step",
+            "v-from-angle",
+            "camera-follow",
+            "cam3-orbit",
+            "cam3-follow",
+            "cam3-ray",
+            "quat-axis-angle",
+            "quat-from-euler",
+            "quat-slerp",
+            "quat-impl-slerp",
+            "v-rotate",
+            "poly-transform",
+            "curve-at",
+            "angle-to",
+            "smooth-damp",
+            "spring-step",
         ];
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
         let mut seen = Vec::new();
@@ -3065,8 +3674,13 @@ mod tests {
             for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
                 // A top-level line starts (or ends) a definition.
                 if !line.starts_with(' ') && !line.is_empty() {
-                    current = line.strip_prefix("defn ").map(|r| r.split(['(', ' ', ':']).next().unwrap_or("").to_string());
-                    if current.as_deref().is_some_and(|c| helpers.contains(&c) || c.starts_with("ease-")) {
+                    current = line
+                        .strip_prefix("defn ")
+                        .map(|r| r.split(['(', ' ', ':']).next().unwrap_or("").to_string());
+                    if current
+                        .as_deref()
+                        .is_some_and(|c| helpers.contains(&c) || c.starts_with("ease-"))
+                    {
                         seen.push(current.clone().unwrap());
                     } else {
                         current = None;
@@ -3093,7 +3707,9 @@ mod tests {
     /// a test file defines is still visible to the files after it.
     #[test]
     fn prelude_tests_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -3109,10 +3725,16 @@ mod tests {
 
     fn run_prelude_tests() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude/tests");
-        let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         files.sort();
         let mut failures = Vec::new();
-        for f in files.iter().filter(|p| p.extension().is_some_and(|x| x == "ys")) {
+        for f in files
+            .iter()
+            .filter(|p| p.extension().is_some_and(|x| x == "ys"))
+        {
             let name = f.file_name().unwrap().to_string_lossy().to_string();
             let body = std::fs::read_to_string(f).unwrap();
             let prefix = format!("!ys-0\n{PRELUDE}{TEST_ASSERT}\n");
@@ -3124,12 +3746,24 @@ mod tests {
             let src = format!("{prefix}{blank}{rest}\n");
             match crate::ys::Ys::open().unwrap().eval(&src) {
                 Ok(Value::Array(a)) if a.is_empty() => {}
-                Ok(Value::Array(a)) => failures.extend(a.iter().map(|m| format!("{name}: {}", m.as_str().unwrap_or("?")))),
-                Ok(other) => failures.push(format!("{name}: expected check(...) to return a list, got {other}")),
-                Err(e) => failures.push(format!("{name}: {}", fix_lines(&e.to_string(), offset).trim_start_matches("main.ys: "))),
+                Ok(Value::Array(a)) => failures.extend(
+                    a.iter()
+                        .map(|m| format!("{name}: {}", m.as_str().unwrap_or("?"))),
+                ),
+                Ok(other) => failures.push(format!(
+                    "{name}: expected check(...) to return a list, got {other}"
+                )),
+                Err(e) => failures.push(format!(
+                    "{name}: {}",
+                    fix_lines(&e.to_string(), offset).trim_start_matches("main.ys: ")
+                )),
             }
         }
-        assert!(failures.is_empty(), "prelude test failures:\n{}", failures.join("\n"));
+        assert!(
+            failures.is_empty(),
+            "prelude test failures:\n{}",
+            failures.join("\n")
+        );
     }
 
     /// Logs how long pathfinding takes in YAMLScript on a 64x64 maze (about
@@ -3142,7 +3776,9 @@ mod tests {
     #[test]
     #[ignore = "slow timing log; run with --ignored --nocapture"]
     fn path_timing_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -3172,18 +3808,45 @@ bx-walk =: \(_ != "#")
         let run = |body: &str| {
             let src = format!("!ys-0\n{PRELUDE}{grid}{body}\n");
             let t = std::time::Instant::now();
-            let v = crate::ys::Ys::open().unwrap().eval(&src).unwrap_or_else(|e| panic!("{body}: {e}"));
+            let v = crate::ys::Ys::open()
+                .unwrap()
+                .eval(&src)
+                .unwrap_or_else(|e| panic!("{body}: {e}"));
             (t.elapsed(), v)
         };
         let base = (0..2).map(|_| run("=>: count(bx-g)").0).min().unwrap();
         let cases = [
-            ("path 64x64", "tilemap-path(bx-g [0 0] [63 63] bx-walk)", 479),
-            ("path 64x64 diagonal", r#"tilemap-path(bx-g [0 0] [63 63] bx-walk {"diagonal" true})"#, 448),
-            ("path 64x64 with costs", r#"tilemap-path(bx-g [0 0] [63 63] bx-walk {"cost" {"." 1}})"#, 479),
+            (
+                "path 64x64",
+                "tilemap-path(bx-g [0 0] [63 63] bx-walk)",
+                479,
+            ),
+            (
+                "path 64x64 diagonal",
+                r#"tilemap-path(bx-g [0 0] [63 63] bx-walk {"diagonal" true})"#,
+                448,
+            ),
+            (
+                "path 64x64 with costs",
+                r#"tilemap-path(bx-g [0 0] [63 63] bx-walk {"cost" {"." 1}})"#,
+                479,
+            ),
             ("short path", "tilemap-path(bx-g [0 0] [1 5] bx-walk)", 7),
-            ("smoothed points", r#"tilemap-path-points(bx-g [5 5] [2021 2021] 32 bx-walk {"smooth" true})"#, 34),
-            ("flow field 64x64", "get(tilemap-flow(bx-g [63 63] bx-walk) \"dist\")", 64),
-            ("flow field diagonal", r#"get(tilemap-flow(bx-g [63 63] bx-walk {"diagonal" true}) "dist")"#, 64),
+            (
+                "smoothed points",
+                r#"tilemap-path-points(bx-g [5 5] [2021 2021] 32 bx-walk {"smooth" true})"#,
+                34,
+            ),
+            (
+                "flow field 64x64",
+                "get(tilemap-flow(bx-g [63 63] bx-walk) \"dist\")",
+                64,
+            ),
+            (
+                "flow field diagonal",
+                r#"get(tilemap-flow(bx-g [63 63] bx-walk {"diagonal" true}) "dist")"#,
+                64,
+            ),
         ];
         for (name, call, want) in cases {
             let (t, v) = run(&format!("=>: count(last(map((fn [i] {call}) range({N}))))"));
@@ -3197,7 +3860,9 @@ bx-walk =: \(_ != "#")
     /// Save effects update the slots, and init sees slots and data files.
     #[test]
     fn saves_and_data_reach_init_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -3217,7 +3882,8 @@ bx-walk =: \(_ != "#")
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["n"], 2);
         assert_eq!(game.state()["items"]["sword"]["dmg"], 3);
-        let fx = game.update(&json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}}));
+        let fx =
+            game.update(&json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert!(fx.is_empty(), "save effects are handled by Game: {fx:?}");
         assert_eq!(game.saves.slots["main"], json!({"n": 3}));
@@ -3229,7 +3895,9 @@ bx-walk =: \(_ != "#")
     /// hot reload; config `wake` turns on mouse-move updates.
     #[test]
     fn tick_rate_effect_and_wake_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -3241,7 +3909,9 @@ bx-walk =: \(_ != "#")
     /// (config_keys.rs), which keep the ones the game started with.
     #[test]
     fn start_only_config_keys_outlast_a_hot_reload() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("gay-cfg-reload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -3255,15 +3925,30 @@ bx-walk =: \(_ != "#")
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.config.relay.as_deref(), Some("wss://a"));
-        assert!(game.config_warned.iter().any(|w| w.contains("did you mean \"tick-rate\"")), "{:?}", game.config_warned);
+        assert!(
+            game.config_warned
+                .iter()
+                .any(|w| w.contains("did you mean \"tick-rate\"")),
+            "{:?}",
+            game.config_warned
+        );
         std::fs::write(dir.join("main.ys"), src("Two", "wss://b")).unwrap();
         game.stamp.clear();
         assert!(game.poll_reload());
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.config.title, "Two", "a live key changes");
-        assert_eq!(game.config.relay.as_deref(), Some("wss://a"), "relay is start-only");
+        assert_eq!(
+            game.config.relay.as_deref(),
+            Some("wss://a"),
+            "relay is start-only"
+        );
         assert_eq!(game.raw_config["relay"], "wss://a");
-        assert!(game.config_warned.contains("relay changed: it takes effect when the game restarts"), "{:?}", game.config_warned);
+        assert!(
+            game.config_warned
+                .contains("relay changed: it takes effect when the game restarts"),
+            "{:?}",
+            game.config_warned
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3275,7 +3960,11 @@ bx-walk =: \(_ != "#")
             let dir = std::env::temp_dir().join(format!("gay-requires-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let src = |req: &str| format!("!ys-0\ndefn config():: {{requires: {req}}}\ndefn init(env):: {{n: 1}}\ndefn update(s in): s\ndefn view(s): vector()\n");
+            let src = |req: &str| {
+                format!(
+                    "!ys-0\ndefn config():: {{requires: {req}}}\ndefn init(env):: {{n: 1}}\ndefn update(s in): s\ndefn view(s): vector()\n"
+                )
+            };
             std::fs::write(dir.join("main.ys"), src("[physics, net, 3d]")).unwrap();
             let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
             assert!(game.error.is_none(), "{:?}", game.error);
@@ -3283,7 +3972,11 @@ bx-walk =: \(_ != "#")
             std::fs::write(dir.join("main.ys"), src("[physics, teleport]")).unwrap();
             let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
             let e = game.error.clone().unwrap_or_default();
-            assert!(e.contains("unknown capability or package \"teleport\"") && e.contains("newer GAY Engine"), "{e}");
+            assert!(
+                e.contains("unknown capability or package \"teleport\"")
+                    && e.contains("newer GAY Engine"),
+                "{e}"
+            );
             assert!(!game.has_state, "init never ran");
             std::fs::write(dir.join("main.ys"), src("[physics]")).unwrap();
             game.stamp.clear();
@@ -3297,7 +3990,11 @@ bx-walk =: \(_ != "#")
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.packages, ["hex"]);
             std::fs::create_dir_all(dir.join("plugins/hex")).unwrap();
-            std::fs::write(dir.join("plugins/hex/05-hex.ys"), "!ys-0\ndefn my-hex(): 1\n").unwrap();
+            std::fs::write(
+                dir.join("plugins/hex/05-hex.ys"),
+                "!ys-0\ndefn my-hex(): 1\n",
+            )
+            .unwrap();
             let game = Game::open(&dir, 1, Saves::default()).unwrap();
             assert!(game.error.is_none(), "{:?}", game.error);
             assert!(game.packages.is_empty(), "{:?}", game.packages);
@@ -3325,7 +4022,9 @@ bx-walk =: \(_ != "#")
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.state()["pairs"], json!([[0, 1]]));
         });
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_ok() {
             crate::ys::with_runtime(crate::ys::Runtime::Libys, || {
                 let game = Game::open(&dir, 1, Saves::default()).unwrap();
@@ -3349,16 +4048,25 @@ bx-walk =: \(_ != "#")
 
     #[test]
     fn lang_tables_and_locale_effect_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, lang_tables_and_locale_effect_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            lang_tables_and_locale_effect_body,
+        );
     }
 
     fn lang_tables_and_locale_effect_body() {
-        let dir = std::env::temp_dir().join(format!("gay-lang-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-lang-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("lang")).unwrap();
         std::fs::write(dir.join("lang/en.yaml"), "hi: Hello\nbye: Bye\n").unwrap();
@@ -3374,9 +4082,17 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.state()["t"], "Hello");
         let fx = game.update(&json!({"dt": 0.0, "to": "fr-CA"}));
         assert!(fx.is_empty(), "the locale effect is the engine's: {fx:?}");
-        assert_eq!(game.state()["t"], "Hello/Bye", "the switch comes after this update");
+        assert_eq!(
+            game.state()["t"],
+            "Hello/Bye",
+            "the switch comes after this update"
+        );
         game.update(&json!({"dt": 0.0}));
-        assert_eq!(game.state()["t"], "Bonjour/Bye", "fr, with en for what fr lacks");
+        assert_eq!(
+            game.state()["t"],
+            "Bonjour/Bye",
+            "fr, with en for what fr lacks"
+        );
         assert_eq!(game.state()["l"], "fr");
         // A changed file applies without a restart.
         std::fs::write(dir.join("lang/fr.yaml"), "hi: Salut\nbye: Au revoir\n").unwrap();
@@ -3399,7 +4115,11 @@ bx-walk =: \(_ != "#")
         std::fs::write(dir.join("lang/fr.yaml"), "- a\n").unwrap();
         game.scenes_stamp.clear();
         game.poll_scenes();
-        assert!(game.error.as_deref().is_some_and(|e| e.contains("lang/fr")), "{:?}", game.error);
+        assert!(
+            game.error.as_deref().is_some_and(|e| e.contains("lang/fr")),
+            "{:?}",
+            game.error
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3419,7 +4139,11 @@ bx-walk =: \(_ != "#")
     }
 
     fn tick_rate_effect_and_wake_body() {
-        let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-tick-rate-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let src = "!ys-0\n\
@@ -3453,12 +4177,17 @@ bx-walk =: \(_ != "#")
     /// and the answer reaches update as input.picks.
     #[test]
     fn picks_wait_for_the_next_input_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, picks_wait_for_the_next_input_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            picks_wait_for_the_next_input_body,
+        );
     }
 
     #[test]
@@ -3474,7 +4203,13 @@ bx-walk =: \(_ != "#")
         assert!(game.error.is_none(), "{:?}", game.error);
         assert!(fx.iter().all(|e| !crate::draw::is_pick(e)), "{fx:?}");
         assert_eq!(game.picks, vec![json!({"pick": [95, 170], "tag": "hover"})]);
-        input["picks"] = crate::draw::pick_view(&mut crate::draw::NoTextures, game.view.nodes(), 1.0, (640, 360), &game.picks);
+        input["picks"] = crate::draw::pick_view(
+            &mut crate::draw::NoTextures,
+            game.view.nodes(),
+            1.0,
+            (640, 360),
+            &game.picks,
+        );
         assert_eq!(input["picks"], json!({"hover": ["ball", "panel"]}));
         game.update(&input);
         assert_eq!(game.state()["hover"], "ball");
@@ -3487,22 +4222,34 @@ bx-walk =: \(_ != "#")
     /// touched again; read-only folders refuse writes.
     #[test]
     fn fs_requests_are_answered_in_the_next_input_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, fs_requests_are_answered_in_the_next_input_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            fs_requests_are_answered_in_the_next_input_body,
+        );
     }
 
     #[test]
     fn fs_requests_are_answered_in_the_next_input_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, fs_requests_are_answered_in_the_next_input_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Ysc,
+            fs_requests_are_answered_in_the_next_input_body,
+        );
     }
 
     fn fs_requests_are_answered_in_the_next_input_body() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/files");
-        let root = std::env::temp_dir().join(format!("gay-engine-fs-game-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let root = std::env::temp_dir().join(format!(
+            "gay-engine-fs-game-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("scenes")).unwrap();
         std::fs::write(root.join("notes.txt"), "x").unwrap();
@@ -3520,7 +4267,10 @@ bx-walk =: \(_ != "#")
         let mut i = input("r");
         game.answer_fs(&mut i);
         assert_eq!(i["fs"], json!({"w": {"ok": true}}));
-        assert_eq!(std::fs::read_to_string(root.join("scenes/new.yaml")).unwrap(), "id: a\npos: [1, 2]\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join("scenes/new.yaml")).unwrap(),
+            "id: a\npos: [1, 2]\n"
+        );
         game.update(&i);
         assert_eq!(game.state()["wrote"], true);
         // A replayed input keeps its recorded answer.
@@ -3552,19 +4302,30 @@ bx-walk =: \(_ != "#")
     #[test]
     fn floats_cross_the_boundary_exactly() {
         let v: Value = serde_json::from_str("[0.050000000000000044]").unwrap();
-        assert_eq!(v[0].as_f64().unwrap().to_bits(), 0.050000000000000044f64.to_bits());
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(
+            v[0].as_f64().unwrap().to_bits(),
+            0.050000000000000044f64.to_bits()
+        );
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Ok(ys) = crate::ys::Ys::open() else {
             eprintln!("libys not found; skipping");
             return;
         };
         // 0.3 minus 1/60 fifteen times, as a game counting down a timer would.
-        let got = ys.eval("!ys-0\n=>: reduce(\\(_1 - _2) 0.3 repeat(15 (1 / 60)))\n").unwrap();
+        let got = ys
+            .eval("!ys-0\n=>: reduce(\\(_1 - _2) 0.3 repeat(15 (1 / 60)))\n")
+            .unwrap();
         let mut want = 0.3f64;
         for _ in 0..15 {
             want -= 1.0 / 60.0;
         }
-        assert_eq!(got.as_f64().unwrap().to_bits(), want.to_bits(), "got {got}, want {want}");
+        assert_eq!(
+            got.as_f64().unwrap().to_bits(),
+            want.to_bits(),
+            "got {got}, want {want}"
+        );
     }
 
     /// The desync check's hash: the same for equal states however they were
@@ -3572,17 +4333,25 @@ bx-walk =: \(_ != "#")
     /// hashed state is kept for a while.
     #[test]
     fn state_hashes_for_the_desync_check_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, state_hashes_for_the_desync_check_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            state_hashes_for_the_desync_check_body,
+        );
     }
 
     #[test]
     fn state_hashes_for_the_desync_check_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, state_hashes_for_the_desync_check_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Ysc,
+            state_hashes_for_the_desync_check_body,
+        );
     }
 
     fn state_hashes_for_the_desync_check_body() {
@@ -3594,7 +4363,10 @@ bx-walk =: \(_ != "#")
         };
         let a = hash(json!({"seed": 1, "n": 2, "x": 0.1, "v": [1, 2]}), 60);
         let b = hash(json!({"v": [1, 2], "x": 0.1, "n": 2, "seed": 1}), 120);
-        let c = hash(json!({"seed": 1, "n": 2, "x": 0.10000000000000002, "v": [1, 2]}), 180);
+        let c = hash(
+            json!({"seed": 1, "n": 2, "x": 0.10000000000000002, "v": [1, 2]}),
+            180,
+        );
         let d = hash(json!({"seed": 1, "n": 2.0, "x": 0.1, "v": [1, 2]}), 240);
         assert_eq!(a, b, "key order does not matter");
         assert_ne!(a, c, "the last bit of a float does");
@@ -3614,7 +4386,9 @@ bx-walk =: \(_ != "#")
     /// tick, set_state() replaces it, and a failing update keeps the old one.
     #[test]
     fn state_stays_in_ys_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -3648,7 +4422,9 @@ bx-walk =: \(_ != "#")
     /// restore() goes back to one, and forget_after() drops the later ones.
     #[test]
     fn kept_states_for_time_travel_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -3683,7 +4459,14 @@ bx-walk =: \(_ != "#")
         game.update(&input);
         assert_eq!(game.state()["n"], 3);
         game.restore(ids[3], 3); // forgotten
-        assert!(game.error.as_deref().unwrap_or("").contains("no longer kept"), "{:?}", game.error);
+        assert!(
+            game.error
+                .as_deref()
+                .unwrap_or("")
+                .contains("no longer kept"),
+            "{:?}",
+            game.error
+        );
     }
 
     #[test]
@@ -3712,7 +4495,10 @@ defn view(s): vector()
             game.history_bytes = 1 << 40; // measure, but never trim yet
             game.keep().unwrap();
             let one_bytes = game.kept_bytes();
-            assert!(one_bytes > 5000 * 64, "one state at 5000 entities: {one_bytes} B");
+            assert!(
+                one_bytes > 5000 * 64,
+                "one state at 5000 entities: {one_bytes} B"
+            );
             let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
             let started = std::time::Instant::now();
             for _ in 0..60 {
@@ -3734,14 +4520,24 @@ defn view(s): vector()
                 sixty_bytes < one_bytes * 15,
                 "expected structural sharing at 5000 entities: one={one_bytes} B, 61={sixty_bytes} B"
             );
-            assert!(sixty_bytes > one_bytes, "growth counted: one={one_bytes} B, 61={sixty_bytes} B");
+            assert!(
+                sixty_bytes > one_bytes,
+                "growth counted: one={one_bytes} B, 61={sixty_bytes} B"
+            );
             // The full walk counts each state's copy of the entity vector, so
             // it can only be bigger than the estimate.
-            assert!(sixty_bytes <= walked, "estimate {sixty_bytes} B over the full walk {walked} B");
+            assert!(
+                sixty_bytes <= walked,
+                "estimate {sixty_bytes} B over the full walk {walked} B"
+            );
             // Capping by history_bytes drops older kept states while keeping at least 1.
             game.history_bytes = one_bytes + (sixty_bytes - one_bytes) / 2;
             game.trim_history_to_bytes();
-            assert!(game.kept.len() < 61, "expected trim, kept={}", game.kept.len());
+            assert!(
+                game.kept.len() < 61,
+                "expected trim, kept={}",
+                game.kept.len()
+            );
             assert!(!game.kept.is_empty());
             assert!(game.kept_bytes() <= game.history_bytes);
             // Trimming keeps the history in step with what YS still holds.
@@ -3755,7 +4551,8 @@ defn view(s): vector()
     #[test]
     fn kept_history_counts_a_shared_vector_once_on_ysc() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
-            let dir = std::env::temp_dir().join(format!("gay_shared_vec_history_{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("gay_shared_vec_history_{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             // A big level vector that never changes, and a counter that does.
@@ -3784,7 +4581,10 @@ defn view(s): vector()
             // 600 states share the one level vector: about one state's worth,
             // not 600 (the old full walk counted it per state).
             let bytes = game.kept_bytes();
-            assert!(bytes < one_bytes * 2, "one={one_bytes} B, 600 states={bytes} B");
+            assert!(
+                bytes < one_bytes * 2,
+                "one={one_bytes} B, 600 states={bytes} B"
+            );
             // A cap below that trims down to the newest state only.
             game.history_bytes = one_bytes / 2;
             game.trim_history_to_bytes();
@@ -3796,17 +4596,25 @@ defn view(s): vector()
     /// Replays the Delve demo through libys (skipped when libys is absent).
     #[test]
     fn delve_demo_replays_deterministically_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, delve_demo_replays_deterministically_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            delve_demo_replays_deterministically_body,
+        );
     }
 
     #[test]
     fn delve_demo_replays_deterministically_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, delve_demo_replays_deterministically_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Ysc,
+            delve_demo_replays_deterministically_body,
+        );
     }
 
     fn delve_demo_replays_deterministically_body() {
@@ -3830,17 +4638,25 @@ defn view(s): vector()
     /// twice, and time travel restores the world along with the state.
     #[test]
     fn tumble_physics_replays_and_restores_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, tumble_physics_replays_and_restores_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            tumble_physics_replays_and_restores_body,
+        );
     }
 
     #[test]
     fn tumble_physics_replays_and_restores_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, tumble_physics_replays_and_restores_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Ysc,
+            tumble_physics_replays_and_restores_body,
+        );
     }
 
     fn tumble_physics_replays_and_restores_body() {
@@ -3865,7 +4681,10 @@ defn view(s): vector()
         let end = game.state().clone();
         assert_eq!(end["next"], 5, "four drops");
         let hero = &end["physics"]["bodies"]["hero"];
-        assert!(hero["x"].as_f64().unwrap() > 300.0, "the hero crossed the bridge: {hero}");
+        assert!(
+            hero["x"].as_f64().unwrap() > 300.0,
+            "the hero crossed the bridge: {hero}"
+        );
 
         // A second run from scratch ends in exactly the same state.
         let mut again = Game::open(&dir, seed, Saves::default()).unwrap();
@@ -3888,7 +4707,9 @@ defn view(s): vector()
     /// again ends in the same state.
     #[test]
     fn restore_then_replay_matches_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -3935,21 +4756,33 @@ defn view(s): vector()
     /// a dropped frame can't be loaded; a restart forgets every frame.
     #[test]
     fn rollback_frames_keep_the_engine_side_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, rollback_frames_keep_the_engine_side_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            rollback_frames_keep_the_engine_side_body,
+        );
     }
 
     #[test]
     fn rollback_frames_keep_the_engine_side_on_ysc() {
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, rollback_frames_keep_the_engine_side_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Ysc,
+            rollback_frames_keep_the_engine_side_body,
+        );
     }
 
     fn rollback_frames_keep_the_engine_side_body() {
-        let dir = std::env::temp_dir().join(format!("gay-rollback-frames-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let dir = std::env::temp_dir().join(format!(
+            "gay-rollback-frames-{}-{:?}",
+            std::process::id(),
+            crate::ys::runtime()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("lang")).unwrap();
         std::fs::write(dir.join("lang/en.yaml"), "hi: Hello\n").unwrap();
@@ -3974,12 +4807,26 @@ defn view(s): vector()
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.tick, 2);
         assert_eq!(game.config.tick_rate, 30, "tick-rate applies in advance");
-        assert_eq!(game.eval("!ys-0\n=>: tr(\"hi\")\n").unwrap(), json!("Bonjour"), "and so does locale");
+        assert_eq!(
+            game.eval("!ys-0\n=>: tr(\"hi\")\n").unwrap(),
+            json!("Bonjour"),
+            "and so does locale"
+        );
         assert_eq!(game.view, view1, "advance does not render");
-        assert!(fx.iter().any(|e| e.get("save").is_some()), "saves come back for later: {fx:?}");
+        assert!(
+            fx.iter().any(|e| e.get("save").is_some()),
+            "saves come back for later: {fx:?}"
+        );
         assert!(fx.iter().any(|e| e.get("sound").is_some()), "{fx:?}");
-        assert!(!fx.iter().any(|e| e.get("tick-rate").is_some() || e.get("locale").is_some()), "{fx:?}");
-        assert!(game.saves.slots.get("slot").is_none(), "advance does not save");
+        assert!(
+            !fx.iter()
+                .any(|e| e.get("tick-rate").is_some() || e.get("locale").is_some()),
+            "{fx:?}"
+        );
+        assert!(
+            game.saves.slots.get("slot").is_none(),
+            "advance does not save"
+        );
         let fx = game.commit_saves(fx);
         assert!(game.saves.slots.get("slot").is_some());
         assert!(!fx.iter().any(|e| e.get("save").is_some()));
@@ -3990,7 +4837,11 @@ defn view(s): vector()
         assert_eq!(game.tick, 1);
         assert_eq!(game.state()["n"], 1);
         assert_eq!(game.config.tick_rate, 60, "the frame's tick rate");
-        assert_eq!(game.eval("!ys-0\n=>: tr(\"hi\")\n").unwrap(), json!("Hello"), "and its locale");
+        assert_eq!(
+            game.eval("!ys-0\n=>: tr(\"hi\")\n").unwrap(),
+            json!("Hello"),
+            "and its locale"
+        );
         game.render();
         assert_eq!(game.view, view1);
 
@@ -3999,7 +4850,11 @@ defn view(s): vector()
         game.snap(5).unwrap();
         game.start();
         assert!(game.load(5).is_err(), "a restart forgets the frames");
-        assert_eq!(game.eval("!ys-0\n=>: count(deref(engine-frames))\n").unwrap(), json!(0));
+        assert_eq!(
+            game.eval("!ys-0\n=>: count(deref(engine-frames))\n")
+                .unwrap(),
+            json!(0)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4041,7 +4896,13 @@ defn view(s): vector()
         /// with keep(), each update keeps its own (so physics is kept as
         /// steps from a full copy every 30 ids), and resuming from a past
         /// tick forgets the states after it before replaying.
-        fn check(game_dir: &str, dt: f64, t: &[(u8, u16, u16, bool)], a: usize, b: usize) -> Result<(), TestCaseError> {
+        fn check(
+            game_dir: &str,
+            dt: f64,
+            t: &[(u8, u16, u16, bool)],
+            a: usize,
+            b: usize,
+        ) -> Result<(), TestCaseError> {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(game_dir);
             let inputs = inputs(t, dt);
             let mut game = Game::open(&dir, 7, Saves::default()).unwrap();
@@ -4083,7 +4944,12 @@ defn view(s): vector()
         /// back to frame `a` and running the real inputs again. That must
         /// end in the straight run's state and desync hash, and the view
         /// rendered then must be the straight run's view.
-        fn check_rollback(game_dir: &str, dt: f64, t: &[(u8, u16, u16, bool)], a: usize) -> Result<(), TestCaseError> {
+        fn check_rollback(
+            game_dir: &str,
+            dt: f64,
+            t: &[(u8, u16, u16, bool)],
+            a: usize,
+        ) -> Result<(), TestCaseError> {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(game_dir);
             let inputs = inputs(t, dt);
             let mut straight = Game::open(&dir, 7, Saves::default()).unwrap();
@@ -4096,8 +4962,10 @@ defn view(s): vector()
 
             let mut game = Game::open(&dir, 7, Saves::default()).unwrap();
             let at = a % inputs.len();
-            let guess = |i: usize| json!({"dt": dt, "tick": i, "keys": {}, "pressed": {}, "released": {},
-                "mouse": {"x": 0, "y": 0, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}});
+            let guess = |i: usize| {
+                json!({"dt": dt, "tick": i, "keys": {}, "pressed": {}, "released": {},
+                "mouse": {"x": 0, "y": 0, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}})
+            };
             for (i, inp) in inputs.iter().enumerate() {
                 game.snap(i as u64).unwrap();
                 game.advance(&if i < at { inp.clone() } else { guess(i) });
@@ -4165,11 +5033,7 @@ defn view(s): vector()
                 "!ys-0\ndefonce a-evals: atom(0)\na-bump =: swap!(a-evals inc)\n",
             )
             .unwrap();
-            std::fs::write(
-                dir.join("src/b-more.ys"),
-                "!ys-0\ndefn b-val(): 10\n",
-            )
-            .unwrap();
+            std::fs::write(dir.join("src/b-more.ys"), "!ys-0\ndefn b-val(): 10\n").unwrap();
             std::fs::write(
                 dir.join("main.ys"),
                 "!ys-0\ndefn init(env):: {n: 0, count: 0}\ndefn update(s in): merge(s {\"n\" b-val() \"count\" (s.count + 1)})\ndefn view(s): vector()\n",
@@ -4185,11 +5049,7 @@ defn view(s): vector()
             assert_eq!(game.state()["count"], 1);
 
             // Edit only src/b-more.ys: state is kept, new b-val() runs, and src/a-base.ys is NOT re-evaluated.
-            write_and_bump_mtime(
-                &dir.join("src/b-more.ys"),
-                "!ys-0\ndefn b-val(): 20\n",
-                2,
-            );
+            write_and_bump_mtime(&dir.join("src/b-more.ys"), "!ys-0\ndefn b-val(): 20\n", 2);
             assert!(game.poll_reload());
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.tick, 1);
@@ -4237,11 +5097,7 @@ defn view(s): vector()
             let dir = std::env::temp_dir().join(format!("gay-inc-ref-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("src")).unwrap();
-            std::fs::write(
-                dir.join("src/b-more.ys"),
-                "!ys-0\ndefn helper(): 10\n",
-            )
-            .unwrap();
+            std::fs::write(dir.join("src/b-more.ys"), "!ys-0\ndefn helper(): 10\n").unwrap();
             std::fs::write(
                 dir.join("main.ys"),
                 "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" helper())\ndefn view(s): vector()\n",
@@ -4256,11 +5112,7 @@ defn view(s): vector()
 
             // Remove helper() while main.ys still references it -> the whole game
             // compiles again and the state is kept.
-            write_and_bump_mtime(
-                &dir.join("src/b-more.ys"),
-                "!ys-0\ndefn other(): 99\n",
-                2,
-            );
+            write_and_bump_mtime(&dir.join("src/b-more.ys"), "!ys-0\ndefn other(): 99\n", 2);
             assert!(game.poll_reload());
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.tick, 1);
@@ -4299,7 +5151,8 @@ defn view(s): vector()
             leaf().prop_recursive(3, 16, 4, |inner| {
                 prop_oneof![
                     prop::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
-                    prop::collection::btree_map("[a-d]", inner, 0..4).prop_map(|m| Value::Object(m.into_iter().collect())),
+                    prop::collection::btree_map("[a-d]", inner, 0..4)
+                        .prop_map(|m| Value::Object(m.into_iter().collect())),
                 ]
             })
         }
@@ -4316,7 +5169,9 @@ defn view(s): vector()
         fn main_ys(init: &Value) -> String {
             // init returns its value as data; update keeps the state.
             // JSON is YAML flow data, which `::` reads as it is.
-            format!("!ys-0\ndefn init(env):: {init}\ndefn update(s in): s\ndefn view(s): vector()\n")
+            format!(
+                "!ys-0\ndefn init(env):: {init}\ndefn update(s in): s\ndefn view(s): vector()\n"
+            )
         }
 
         proptest! {
@@ -4467,7 +5322,10 @@ defn view(s): vector()
             // The debugger stays on with its breakpoints.
             let debug = game.debug_state();
             assert_eq!(debug["on"], true);
-            assert_eq!(debug["breakpoints"], json!([{"file": "main.ys", "line": 6, "at": null}]));
+            assert_eq!(
+                debug["breakpoints"],
+                json!([{"file": "main.ys", "line": 6, "at": null}])
+            );
             // --profile stays on in the new runtime and keeps the old one's calls.
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.state()["x"], 10);
@@ -4483,12 +5341,17 @@ defn view(s): vector()
     /// a game the same as `start`/`update`.
     #[test]
     fn steps_play_the_same_as_update_on_libys() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        crate::ys::with_runtime(crate::ys::Runtime::Libys, steps_play_the_same_as_update_body);
+        crate::ys::with_runtime(
+            crate::ys::Runtime::Libys,
+            steps_play_the_same_as_update_body,
+        );
     }
 
     #[test]
@@ -4513,7 +5376,10 @@ defn view(s): vector()
             let json = input.to_json(1.0 / 60.0, tick);
             let want = plain.update(&json);
             let step = stepped.begin_update(&json).expect("the game runs");
-            assert!(matches!(&step.call, Call::Fn("engine-tick", args) if args.len() == 1), "{step:?}");
+            assert!(
+                matches!(&step.call, Call::Fn("engine-tick", args) if args.len() == 1),
+                "{step:?}"
+            );
             let answer = stepped.run(&step.call);
             let got = stepped.finish(step, answer);
             assert_eq!(got, want, "tick {tick}");
@@ -4524,10 +5390,16 @@ defn view(s): vector()
         assert!(stepped.error.is_none(), "{:?}", stepped.error);
         // A step that fails stops the game as `update` would, and no more
         // steps come until it is fixed.
-        let step = stepped.begin_update(&input.to_json(1.0 / 60.0, 40)).unwrap();
+        let step = stepped
+            .begin_update(&input.to_json(1.0 / 60.0, 40))
+            .unwrap();
         stepped.finish(step, Err(YsError("boom".into())));
         assert_eq!(stepped.error.as_deref(), Some("update(): boom"));
-        assert!(stepped.begin_update(&input.to_json(1.0 / 60.0, 41)).is_none());
+        assert!(
+            stepped
+                .begin_update(&input.to_json(1.0 / 60.0, 41))
+                .is_none()
+        );
     }
 
     /// A platform with the game's files in memory, a clock that moves 3 ms
@@ -4542,22 +5414,40 @@ defn view(s): vector()
 
     impl crate::platform::Disk for Memory {
         fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
-            self.files.get(path).cloned().ok_or_else(|| std::io::ErrorKind::NotFound.into())
+            self.files
+                .get(path)
+                .cloned()
+                .ok_or_else(|| std::io::ErrorKind::NotFound.into())
         }
 
         fn list(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
-            let mut out: Vec<PathBuf> =
-                self.files.keys().filter_map(|p| p.strip_prefix(dir).ok()?.components().next().map(|c| dir.join(c))).collect();
+            let mut out: Vec<PathBuf> = self
+                .files
+                .keys()
+                .filter_map(|p| {
+                    p.strip_prefix(dir)
+                        .ok()?
+                        .components()
+                        .next()
+                        .map(|c| dir.join(c))
+                })
+                .collect();
             out.dedup();
-            if out.is_empty() { Err(std::io::ErrorKind::NotFound.into()) } else { Ok(out) }
+            if out.is_empty() {
+                Err(std::io::ErrorKind::NotFound.into())
+            } else {
+                Ok(out)
+            }
         }
 
         fn meta(&self, path: &Path) -> Option<crate::platform::Meta> {
             let file = self.files.get(path);
-            (file.is_some() || self.files.keys().any(|p| p.starts_with(path))).then(|| crate::platform::Meta {
-                dir: file.is_none(),
-                modified: None,
-                len: file.map_or(0, |b| b.len() as u64),
+            (file.is_some() || self.files.keys().any(|p| p.starts_with(path))).then(|| {
+                crate::platform::Meta {
+                    dir: file.is_none(),
+                    modified: None,
+                    len: file.map_or(0, |b| b.len() as u64),
+                }
             })
         }
     }
@@ -4574,7 +5464,9 @@ defn view(s): vector()
         }
 
         fn saved(&self, slot: &str, data: Option<&Value>) {
-            self.saved.borrow_mut().push((slot.to_string(), data.cloned()));
+            self.saved
+                .borrow_mut()
+                .push((slot.to_string(), data.cloned()));
         }
     }
 
@@ -4593,17 +5485,34 @@ defn view(s): vector()
             ("data/items.json", "[\"sword\"]"),
             ("scenes/level.yaml", "n: 3\n"),
         ] {
-            platform.files.insert(dir.join(name), text.as_bytes().to_vec());
+            platform
+                .files
+                .insert(dir.join(name), text.as_bytes().to_vec());
         }
         let saved = platform.saved.clone();
-        let mut game = Game::open_on(Box::new(platform), &dir, 1, Saves::memory(Map::new()), Value::Null, Value::Null).unwrap();
+        let mut game = Game::open_on(
+            Box::new(platform),
+            &dir,
+            1,
+            Saves::memory(Map::new()),
+            Value::Null,
+            Value::Null,
+        )
+        .unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
         let state = game.state().clone();
-        assert_eq!((&state["items"], &state["level"], &state["more"]), (&json!(["sword"]), &json!(3), &json!(42)), "{state}");
+        assert_eq!(
+            (&state["items"], &state["level"], &state["more"]),
+            (&json!(["sword"]), &json!(3), &json!(42)),
+            "{state}"
+        );
         game.update(&Input::default().to_json(1.0 / 60.0, 0));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["n"], 1);
-        assert_eq!(*saved.borrow(), vec![("main".to_string(), Some(json!({"n": 1})))]);
+        assert_eq!(
+            *saved.borrow(),
+            vec![("main".to_string(), Some(json!({"n": 1})))]
+        );
         // Time is the platform's: the update's runtime call took 3 ms on this clock.
         assert_eq!(game.ys_time, Duration::from_millis(3));
         // Nothing changed, so nothing reloads.
@@ -4639,10 +5548,14 @@ mod bench {
     #[test]
     #[ignore]
     fn boundary_bench() {
-        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let ys = Ys::open().unwrap();
-        let game = "defn update(s i): clojure::core/update(s \"tick\" inc)\ndefn view(s): vector()\n";
-        ys.eval(&format!("!ys-0\n{PRELUDE}{game}{DRIVER}\n=>: nil\n")).unwrap();
+        let game =
+            "defn update(s i): clojure::core/update(s \"tick\" inc)\ndefn view(s): vector()\n";
+        ys.eval(&format!("!ys-0\n{PRELUDE}{game}{DRIVER}\n=>: nil\n"))
+            .unwrap();
         let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
         let tick = tick_source(&input.to_string(), "(engine-tick engine-input)");
         let reps = 20;
@@ -4652,18 +5565,25 @@ mod bench {
             let quoted = serde_json::to_string(&st.to_string()).unwrap();
             let mut s = st.clone();
             let literal = ms(reps, || {
-                let src = format!("!ys-0\nengine-s =:: {s}\nengine-i =:: {input}\n=>: engine-step(update(engine-s engine-i))\n");
+                let src = format!(
+                    "!ys-0\nengine-s =:: {s}\nengine-i =:: {input}\n=>: engine-step(update(engine-s engine-i))\n"
+                );
                 ys.eval(&src).unwrap();
                 s = ys.eval("!ys-0\n=>: engine-get-state()\n").unwrap();
             });
             let mut s = st.clone();
             let load = ms(reps, || {
                 let q = serde_json::to_string(&s.to_string()).unwrap();
-                let src = format!("!ys-0\nengine-s =: ys::v0::json/load({q})\nengine-i =:: {input}\n=>: engine-step(update(engine-s engine-i))\n");
+                let src = format!(
+                    "!ys-0\nengine-s =: ys::v0::json/load({q})\nengine-i =:: {input}\n=>: engine-step(update(engine-s engine-i))\n"
+                );
                 ys.eval(&src).unwrap();
                 s = ys.eval("!ys-0\n=>: engine-get-state()\n").unwrap();
             });
-            ys.eval(&format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n")).unwrap();
+            ys.eval(&format!(
+                "!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n"
+            ))
+            .unwrap();
             let resident = ms(reps, || {
                 ys.eval(&tick).unwrap();
             });
@@ -4673,13 +5593,17 @@ mod bench {
             });
             ys.eval("!ys-0\ndefn view(s): vector()\n=>: nil\n").unwrap();
             let bytes = st.to_string().len();
-            eprintln!("{n:8}  {bytes:11}  {literal:10.1}  {load:12.1}  {resident:11.1}  {view:12.1}");
+            eprintln!(
+                "{n:8}  {bytes:11}  {literal:10.1}  {load:12.1}  {resident:11.1}  {view:12.1}"
+            );
         }
     }
 
     #[test]
     fn game_update_input_matches_update_json() {
-        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = Path::new("games/pong");
         let mut g_ysc = Game::open_net(dir, 1, Saves::default(), Value::Null).unwrap();
         let mut g_json = Game::open_net(dir, 1, Saves::default(), Value::Null).unwrap();
@@ -4724,11 +5648,30 @@ mod bench {
             }
             assert!(game.error.is_none(), "{:?}", game.error);
             let rows = game.profile_take();
-            let row = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("no {n}: {rows:?}"));
+            let row = |n: &str| {
+                rows.iter()
+                    .find(|r| r.name == n)
+                    .unwrap_or_else(|| panic!("no {n}: {rows:?}"))
+            };
             let src = std::fs::read_to_string(dir.join("main.ys")).unwrap();
-            let line = src.lines().position(|l| l.starts_with("defn update(")).unwrap() as u32 + 1;
-            assert_eq!((row("update").file.as_str(), row("update").line, row("update").calls), ("main.ys", line, 3));
-            assert!(row("clamp").file.starts_with("prelude/"), "{:?}", row("clamp"));
+            let line = src
+                .lines()
+                .position(|l| l.starts_with("defn update("))
+                .unwrap() as u32
+                + 1;
+            assert_eq!(
+                (
+                    row("update").file.as_str(),
+                    row("update").line,
+                    row("update").calls
+                ),
+                ("main.ys", line, 3)
+            );
+            assert!(
+                row("clamp").file.starts_with("prelude/"),
+                "{:?}",
+                row("clamp")
+            );
             assert_eq!(row("engine-tick").file, "engine");
             assert!(game.profile_take().is_empty());
         });
@@ -4741,15 +5684,27 @@ mod view_draw {
     use std::time::Instant;
     /// What a view draws, with no textures: (texture, shader, clip, vertex
     /// bytes) per batch, and the problems.
-    fn drawn<'v, N: crate::node::Node<'v>>(view: impl IntoIterator<Item = N>) -> (Vec<(u32, u32, Option<[f32; 4]>, Vec<u8>)>, Vec<String>) {
+    fn drawn<'v, N: crate::node::Node<'v>>(
+        view: impl IntoIterator<Item = N>,
+    ) -> (Vec<(u32, u32, Option<[f32; 4]>, Vec<u8>)>, Vec<String>) {
         let mut tex = crate::draw::NoTextures;
         let mut b = crate::draw::Builder::new(&mut tex);
         b.record_ids();
-        let problems = view.into_iter().filter_map(|c| b.command(c).err()).collect();
+        let problems = view
+            .into_iter()
+            .filter_map(|c| b.command(c).err())
+            .collect();
         let batches = b
             .batches
             .iter()
-            .map(|x| (x.texture, x.shader, x.clip, bytemuck::cast_slice(&x.verts).to_vec()))
+            .map(|x| {
+                (
+                    x.texture,
+                    x.shader,
+                    x.clip,
+                    bytemuck::cast_slice(&x.verts).to_vec(),
+                )
+            })
             .collect();
         (batches, problems)
     }
@@ -4757,8 +5712,15 @@ mod view_draw {
     /// Every game draws the same from its ysc view as from that view's JSON.
     #[test]
     fn games_draw_the_same_from_ysc_values_as_from_json() {
-        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut dirs: Vec<_> = std::fs::read_dir("games").unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").exists()).collect();
+        let _g = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut dirs: Vec<_> = std::fs::read_dir("games")
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("main.ys").exists())
+            .collect();
         dirs.sort();
         let mut checked = 0;
         for dir in dirs {
@@ -4770,14 +5732,28 @@ mod view_draw {
                 game.update_input(&input, 1.0 / 60.0);
             }
             assert!(game.error.is_none(), "{}: {:?}", dir.display(), game.error);
-            let View::Ysc(_) = &game.view else { panic!("{}: not a ysc view", dir.display()) };
+            let View::Ysc(_) = &game.view else {
+                panic!("{}: not a ysc view", dir.display())
+            };
             let json = game.view.to_json();
-            assert_eq!(drawn(game.view.nodes()), drawn(json.iter()), "{}", dir.display());
+            assert_eq!(
+                drawn(game.view.nodes()),
+                drawn(json.iter()),
+                "{}",
+                dir.display()
+            );
             // And from the bytes the browser's renderer gets (src/packed.rs).
-            let View::Ysc(v) = &game.view else { unreachable!() };
+            let View::Ysc(v) = &game.view else {
+                unreachable!()
+            };
             let mut bytes = Vec::new();
             ysc_host::pack::pack(v, &mut bytes);
-            assert_eq!(drawn(crate::packed::commands(&bytes)), drawn(json.iter()), "{} packed", dir.display());
+            assert_eq!(
+                drawn(crate::packed::commands(&bytes)),
+                drawn(json.iter()),
+                "{} packed",
+                dir.display()
+            );
             checked += 1;
         }
         assert!(checked >= 20, "{checked} games");
@@ -4786,15 +5762,23 @@ mod view_draw {
     #[test]
     #[ignore]
     fn view_breakdown() {
-        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let ys = Ys::open().unwrap();
         let ysc = ys.as_ysc().unwrap();
         let game = "defn update(s i): clojure::core/update(s \"tick\" inc)\ndefn view(s): mapv(fn([e] {\"rect\" [e.x e.y 4 4] \"color\" \"red\"}) s.ents)\n";
-        ys.eval(&format!("!ys-0\n{PRELUDE}{game}{DRIVER}\n=>: nil\n")).unwrap();
+        ys.eval(&format!("!ys-0\n{PRELUDE}{game}{DRIVER}\n=>: nil\n"))
+            .unwrap();
         for n in [1000usize, 5000] {
             let ents: Vec<Value> = (0..n).map(|i| json!({"x": i as f64 * 1.5, "y": 2.0, "vx": 1.0, "vy": -1.0, "hp": 10, "kind": "slime"})).collect();
-            let quoted = serde_json::to_string(&json!({"tick": 0, "seed": 1, "ents": ents}).to_string()).unwrap();
-            ys.eval(&format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n")).unwrap();
+            let quoted =
+                serde_json::to_string(&json!({"tick": 0, "seed": 1, "ents": ents}).to_string())
+                    .unwrap();
+            ys.eval(&format!(
+                "!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n"
+            ))
+            .unwrap();
             let mut input = json!({});
             crate::fill_input(&mut input, 1.0 / 60.0, 0);
             let inp = ysc_host::ysc::value::from_json(&input);
@@ -4802,7 +5786,9 @@ mod view_draw {
             let reps = 200;
             for _ in 0..reps {
                 let t = Instant::now();
-                let r = ysc.call_values("engine-tick", std::slice::from_ref(&inp)).unwrap();
+                let r = ysc
+                    .call_values("engine-tick", std::slice::from_ref(&inp))
+                    .unwrap();
                 tc += t.elapsed().as_secs_f64();
                 let t = Instant::now();
                 let j = ysc_to_json(&r);
@@ -4810,7 +5796,9 @@ mod view_draw {
                 let t = Instant::now();
                 let mut tex = crate::draw::NoTextures;
                 let mut b = crate::draw::Builder::new(&mut tex);
-                for c in j["view"].as_array().unwrap() { let _ = b.command(c); }
+                for c in j["view"].as_array().unwrap() {
+                    let _ = b.command(c);
+                }
                 drop(b);
                 drop(j);
                 td += t.elapsed().as_secs_f64();
@@ -4818,12 +5806,20 @@ mod view_draw {
                 let YscValue::Map(m) = &r else { panic!() };
                 let view = crate::view::View::Ysc(m.get(&YscValue::str("view")).unwrap().clone());
                 let mut b = crate::draw::Builder::new(&mut tex);
-                for c in view.nodes() { let _ = b.command(c); }
+                for c in view.nodes() {
+                    let _ = b.command(c);
+                }
                 drop(b);
                 tv += t.elapsed().as_secs_f64();
             }
             let k = 1000.0 / reps as f64;
-            eprintln!("n={n} call {:.2} ms  to_json {:.2} ms  draw json {:.2} ms  draw ysc {:.2} ms", tc * k, tj * k, td * k, tv * k);
+            eprintln!(
+                "n={n} call {:.2} ms  to_json {:.2} ms  draw json {:.2} ms  draw ysc {:.2} ms",
+                tc * k,
+                tj * k,
+                td * k,
+                tv * k
+            );
         }
     }
 }

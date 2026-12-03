@@ -4,7 +4,7 @@
 //! one the player saw, whatever the machine's speed. No sound yet.
 
 use crate::Headless;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use image::RgbaImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -41,14 +41,23 @@ enum Kind {
 }
 
 fn kind(out: &Path) -> Result<Kind> {
-    let ext = out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let ext = out
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
     Ok(match ext.as_deref() {
         Some("gif") => Kind::Gif,
         Some(e) if VIDEO.contains(&e) => Kind::Video,
-        Some("png") => bail!("movie writes PNG frames into a folder: use --out {}", out.with_extension("").display()),
+        Some("png") => bail!(
+            "movie writes PNG frames into a folder: use --out {}",
+            out.with_extension("").display()
+        ),
         None => Kind::Pngs,
         Some(_) if out.is_dir() => Kind::Pngs,
-        Some(e) => bail!("movie can't write .{e}: use --out DIR (PNG frames), F.gif or F.{}", VIDEO.join("|F.")),
+        Some(e) => bail!(
+            "movie can't write .{e}: use --out DIR (PNG frames), F.gif or F.{}",
+            VIDEO.join("|F.")
+        ),
     })
 }
 
@@ -61,9 +70,17 @@ fn gif_delay(k: u64, fps: f64) -> u32 {
 
 /// Where the frames go.
 enum Sink {
-    Pngs { dir: PathBuf },
-    Gif { enc: image::codecs::gif::GifEncoder<std::io::BufWriter<std::fs::File>>, held: Option<(RgbaImage, u32)> },
-    Video { out: PathBuf, child: Option<(Child, ChildStdin)> },
+    Pngs {
+        dir: PathBuf,
+    },
+    Gif {
+        enc: image::codecs::gif::GifEncoder<std::io::BufWriter<std::fs::File>>,
+        held: Option<(RgbaImage, u32)>,
+    },
+    Video {
+        out: PathBuf,
+        child: Option<(Child, ChildStdin)>,
+    },
 }
 
 impl Sink {
@@ -72,11 +89,13 @@ impl Sink {
         if kind != Kind::Pngs
             && let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty())
         {
-            std::fs::create_dir_all(parent).with_context(|| format!("making {}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("making {}", parent.display()))?;
         }
         Ok(match kind {
             Kind::Pngs => {
-                std::fs::create_dir_all(out).with_context(|| format!("making {}", out.display()))?;
+                std::fs::create_dir_all(out)
+                    .with_context(|| format!("making {}", out.display()))?;
                 // A shorter movie into the same folder shouldn't leave the old one's tail.
                 for e in std::fs::read_dir(out)?.flatten() {
                     let name = e.file_name();
@@ -85,23 +104,38 @@ impl Sink {
                         std::fs::remove_file(e.path())?;
                     }
                 }
-                Sink::Pngs { dir: out.to_path_buf() }
+                Sink::Pngs {
+                    dir: out.to_path_buf(),
+                }
             }
             Kind::Gif => {
-                let f = std::fs::File::create(out).with_context(|| format!("writing {}", out.display()))?;
-                let mut enc = image::codecs::gif::GifEncoder::new_with_speed(std::io::BufWriter::new(f), 10);
+                let f = std::fs::File::create(out)
+                    .with_context(|| format!("writing {}", out.display()))?;
+                let mut enc =
+                    image::codecs::gif::GifEncoder::new_with_speed(std::io::BufWriter::new(f), 10);
                 enc.set_repeat(image::codecs::gif::Repeat::Infinite)?;
                 Sink::Gif { enc, held: None }
             }
             Kind::Video => {
-                match Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status() {
+                match Command::new("ffmpeg")
+                    .arg("-version")
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                {
                     Ok(_) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        bail!("--out {} needs ffmpeg on the PATH; without it use --out DIR (PNG frames) or F.gif", out.display())
+                        bail!(
+                            "--out {} needs ffmpeg on the PATH; without it use --out DIR (PNG frames) or F.gif",
+                            out.display()
+                        )
                     }
                     Err(e) => bail!("running ffmpeg: {e}"),
                 }
-                Sink::Video { out: out.to_path_buf(), child: None }
+                Sink::Video {
+                    out: out.to_path_buf(),
+                    child: None,
+                }
             }
         })
     }
@@ -125,10 +159,31 @@ impl Sink {
             Sink::Video { out, child } => {
                 if child.is_none() {
                     let mut c = Command::new("ffmpeg")
-                        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"])
-                        .args(["-s", &format!("{}x{}", img.width(), img.height()), "-framerate", &fps.to_string(), "-i", "-"])
+                        .args([
+                            "-hide_banner",
+                            "-loglevel",
+                            "error",
+                            "-y",
+                            "-f",
+                            "rawvideo",
+                            "-pix_fmt",
+                            "rgba",
+                        ])
+                        .args([
+                            "-s",
+                            &format!("{}x{}", img.width(), img.height()),
+                            "-framerate",
+                            &fps.to_string(),
+                            "-i",
+                            "-",
+                        ])
                         // Most players want even sizes and 4:2:0.
-                        .args(["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p"])
+                        .args([
+                            "-vf",
+                            "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                            "-pix_fmt",
+                            "yuv420p",
+                        ])
                         .arg(&*out)
                         .stdin(Stdio::piped())
                         .spawn()
@@ -137,7 +192,9 @@ impl Sink {
                     *child = Some((c, stdin));
                 }
                 let (_, stdin) = child.as_mut().unwrap();
-                stdin.write_all(img.as_raw()).context("ffmpeg stopped taking frames")?;
+                stdin
+                    .write_all(img.as_raw())
+                    .context("ffmpeg stopped taking frames")?;
             }
         }
         Ok(())
@@ -165,7 +222,11 @@ impl Sink {
     }
 }
 
-fn gif_frame<W: Write>(enc: &mut image::codecs::gif::GifEncoder<W>, img: RgbaImage, cs: u32) -> Result<()> {
+fn gif_frame<W: Write>(
+    enc: &mut image::codecs::gif::GifEncoder<W>,
+    img: RgbaImage,
+    cs: u32,
+) -> Result<()> {
     let delay = image::Delay::from_numer_denom_ms(cs * 10, 1);
     enc.encode_frame(image::Frame::from_parts(img, 0, 0, delay))?;
     Ok(())
@@ -178,7 +239,11 @@ fn fit(img: RgbaImage, size: (u32, u32)) -> RgbaImage {
         return img;
     }
     let whole = size.0 % img.width() == 0 && size.1 % img.height() == 0;
-    let filter = if whole { image::imageops::FilterType::Nearest } else { image::imageops::FilterType::Triangle };
+    let filter = if whole {
+        image::imageops::FilterType::Nearest
+    } else {
+        image::imageops::FilterType::Triangle
+    };
     image::imageops::resize(&img, size.0, size.1, filter)
 }
 
@@ -186,9 +251,18 @@ fn fit(img: RgbaImage, size: (u32, u32)) -> RgbaImage {
 pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result<()> {
     let gif = kind(out)? == Kind::Gif;
     let rate = h.game.config.tick_rate;
-    let fps = opts.fps.unwrap_or(if rate == 0 { TURN_FPS } else if gif { GIF_FPS } else { rate as f64 });
+    let fps = opts.fps.unwrap_or(if rate == 0 {
+        TURN_FPS
+    } else if gif {
+        GIF_FPS
+    } else {
+        rate as f64
+    });
     anyhow::ensure!(fps > 0.0 && fps.is_finite(), "--fps must be above 0");
-    anyhow::ensure!(!gif || fps <= 50.0, "a GIF can't show more than 50 frames a second: use --fps 50 or less");
+    anyhow::ensure!(
+        !gif || fps <= 50.0,
+        "a GIF can't show more than 50 frames a second: use --fps 50 or less"
+    );
     let scale = opts.scale.unwrap_or(1.0);
     anyhow::ensure!(scale > 0.0 && scale.is_finite(), "--scale must be above 0");
     let from = opts.from.unwrap_or(0.0).max(0.0);
@@ -211,7 +285,10 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result
                 let raw = h.render()?;
                 let s = *size.get_or_insert_with(|| {
                     let (w, hh) = raw.dimensions();
-                    (((w as f64 * scale).round() as u32).max(1), ((hh as f64 * scale).round() as u32).max(1))
+                    (
+                        ((w as f64 * scale).round() as u32).max(1),
+                        ((hh as f64 * scale).round() as u32).max(1),
+                    )
                 });
                 img = Some(fit(raw, s));
             }
@@ -225,7 +302,11 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result
         if !h.step() {
             break;
         }
-        time += if rate == 0 { 1.0 / fps } else { 1.0 / rate as f64 };
+        time += if rate == 0 {
+            1.0 / fps
+        } else {
+            1.0 / rate as f64
+        };
     }
     sink.finish()?;
     if let Some(e) = &h.game.error {
@@ -243,7 +324,10 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result
         bail!("no frames: the recording ends before --from");
     }
     if h.game.error.is_some() {
-        bail!("the game stopped with the error above (tick {})", h.game.tick);
+        bail!(
+            "the game stopped with the error above (tick {})",
+            h.game.tick
+        );
     }
     Ok(())
 }
@@ -258,7 +342,12 @@ mod tests {
         assert_eq!(kind(Path::new("a.GIF")).unwrap(), Kind::Gif);
         assert_eq!(kind(Path::new("a.mp4")).unwrap(), Kind::Video);
         assert_eq!(kind(Path::new("a.webm")).unwrap(), Kind::Video);
-        assert!(kind(Path::new("a.png")).unwrap_err().to_string().contains("--out a"));
+        assert!(
+            kind(Path::new("a.png"))
+                .unwrap_err()
+                .to_string()
+                .contains("--out a")
+        );
         assert!(kind(Path::new("a.bmp")).is_err());
     }
 

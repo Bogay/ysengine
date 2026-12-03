@@ -86,10 +86,20 @@ fn fuzz_finds_lint_without_panics() {
 fn too_few_args_is_an_arity_error() {
     let mut rt = ysc::Runtime::new();
     let e = rt.load("(inc)").unwrap_err();
-    assert!(e.message.contains("wrong number of args (0) passed to inc"), "{}", e.message);
+    assert!(
+        e.message.contains("wrong number of args (0) passed to inc"),
+        "{}",
+        e.message
+    );
     let e = rt.load("(let [a 1 b] a)").unwrap_err();
     assert!(e.message.contains("even number of forms"), "{}", e.message);
     assert_eq!(rt.load("(into)").unwrap(), rt.load("[]").unwrap());
-    assert_eq!(rt.load("(assoc-in {} [] 1)").unwrap(), rt.load("{nil 1}").unwrap());
-    assert_eq!(rt.load("(bit-shift-right 256 -60)").unwrap(), ysc::value::Value::Int(256 >> 4));
+    assert_eq!(
+        rt.load("(assoc-in {} [] 1)").unwrap(),
+        rt.load("{nil 1}").unwrap()
+    );
+    assert_eq!(
+        rt.load("(bit-shift-right 256 -60)").unwrap(),
+        ysc::value::Value::Int(256 >> 4)
+    );
 }

@@ -8,12 +8,12 @@
 //! its answer. The continuation is a closure inside this runtime, so it
 //! never leaves the isolate's thread.
 
-use crate::config::{check_config, AppConfig};
-use crate::load::{load, Yaml};
-use crate::router::{find, Found, Route};
-use serde_json::{json, Map, Value as Json};
+use crate::config::{AppConfig, check_config};
+use crate::load::{Yaml, load};
+use crate::router::{Found, Route, find};
+use serde_json::{Map, Value as Json, json};
 use std::path::{Path, PathBuf};
-use ysc::value::{from_json, to_json, Value};
+use ysc::value::{Value, from_json, to_json};
 use ysc_host::Instance;
 
 /// The server prelude: the engine's batteries that need no engine (core
@@ -21,12 +21,24 @@ use ysc_host::Instance;
 /// machines; docs/prelude/), then the server's own answers, asks and
 /// middleware.
 pub const PRELUDE: &[(&str, &str)] = &[
-    ("00-core.ys", include_str!("../../../src/prelude/00-core.ys")),
-    ("05-coll.ys", include_str!("../../../src/prelude/05-coll.ys")),
-    ("10-math.ys", include_str!("../../../src/prelude/10-math.ys")),
+    (
+        "00-core.ys",
+        include_str!("../../../src/prelude/00-core.ys"),
+    ),
+    (
+        "05-coll.ys",
+        include_str!("../../../src/prelude/05-coll.ys"),
+    ),
+    (
+        "10-math.ys",
+        include_str!("../../../src/prelude/10-math.ys"),
+    ),
     ("12-det.ys", include_str!("../../../src/prelude/12-det.ys")),
     ("25-rng.ys", include_str!("../../../src/prelude/25-rng.ys")),
-    ("41-events.ys", include_str!("../../../src/prelude/41-events.ys")),
+    (
+        "41-events.ys",
+        include_str!("../../../src/prelude/41-events.ys"),
+    ),
     ("42-fsm.ys", include_str!("../../../src/prelude/42-fsm.ys")),
 ];
 pub const SERVER_PRELUDE: &str = include_str!("prelude.ys");
@@ -52,8 +64,14 @@ impl App {
             Err(e) => return Err(format!("{}: {e}", cfg_path.display())),
         };
         let main_path = dir.join(&config.main);
-        let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
-        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src })
+        let main_src = std::fs::read_to_string(&main_path)
+            .map_err(|e| format!("{}: {e}", main_path.display()))?;
+        Ok(App {
+            dir: dir.to_path_buf(),
+            main_name: config.main.clone(),
+            config,
+            main_src,
+        })
     }
 }
 
@@ -65,7 +83,13 @@ pub fn config_from_text(text: &str) -> Result<AppConfig, String> {
 
 /// A scheduled run's event: the cron expression that came due, when it was
 /// due (`time`, ms) and when it runs (`now`), the app's env, an id for logs.
-pub fn scheduled_event(cron: &str, time: u64, now: u64, env: &Map<String, Json>, id: &str) -> Map<String, Json> {
+pub fn scheduled_event(
+    cron: &str,
+    time: u64,
+    now: u64,
+    env: &Map<String, Json>,
+    id: &str,
+) -> Map<String, Json> {
     let mut m = Map::new();
     m.insert("cron".into(), json!(cron));
     m.insert("time".into(), json!(time));
@@ -88,12 +112,18 @@ pub struct Reply {
 impl Reply {
     /// A reply map from YS: `{"status" n "headers" {..} "json"|"text"|"html" ..}`.
     pub fn from_data(data: Json) -> Result<Reply, String> {
-        let Json::Object(m) = &data else { return Err(format!("a reply is a map, not {data}")) };
+        let Json::Object(m) = &data else {
+            return Err(format!("a reply is a map, not {data}"));
+        };
         let status = match m.get("status") {
             None | Some(Json::Null) => 200,
             Some(s) => match s.as_f64() {
                 Some(n) if n.fract() == 0.0 && (100.0..=599.0).contains(&n) => n as u16,
-                _ => return Err(format!("a reply's status is a number from 100 to 599, not {s}")),
+                _ => {
+                    return Err(format!(
+                        "a reply's status is a number from 100 to 599, not {s}"
+                    ));
+                }
             },
         };
         let mut headers = Vec::new();
@@ -123,7 +153,12 @@ impl Reply {
         if !ct.is_empty() && !headers.iter().any(|(k, _)| k == "content-type") {
             headers.push(("content-type".into(), ct.into()));
         }
-        Ok(Reply { status, headers, body, data })
+        Ok(Reply {
+            status,
+            headers,
+            body,
+            data,
+        })
     }
 
     /// A JSON error answer, as the server sends it.
@@ -150,14 +185,24 @@ pub enum Step {
     Reply(Reply),
     /// An effect (or a list of them, when `all`) for the host to do; then
     /// `k` gets the answer (a list of answers, when `all`).
-    Ask { effect: Json, all: bool, k: Value },
+    Ask {
+        effect: Json,
+        all: bool,
+        k: Value,
+    },
     /// A reply sent in parts (`stream`): send the status and headers, then
     /// get each part with [`Isolate::part`] from `k` (nil in, as with an
     /// ask's answer).
-    Stream { reply: Reply, k: Value },
+    Stream {
+        reply: Reply,
+        k: Value,
+    },
     /// A part of a streamed reply; `k` gives the next one ([`Isolate::part`]),
     /// None: this was the last.
-    Chunk { text: String, k: Option<Value> },
+    Chunk {
+        text: String,
+        k: Option<Value>,
+    },
     /// The streamed reply is complete.
     End,
 }
@@ -192,7 +237,10 @@ fn resolve(inst: &Instance, v: &Value, what: &str) -> Result<(Value, String), St
             _ => Err(format!("{what} {name:?} is not a function main.ys defines")),
         },
         f @ Value::Fn(_) => Ok((f.clone(), "fn".into())),
-        other => Err(format!("{what} wants a function's name, not {}", to_json(other))),
+        other => Err(format!(
+            "{what} wants a function's name, not {}",
+            to_json(other)
+        )),
     }
 }
 
@@ -213,24 +261,33 @@ impl Isolate {
             prelude.push_str(src);
             prelude.push('\n');
         }
-        inst.eval_file("prelude.ys", &prelude).map_err(|e| format!("the prelude: {e}"))?;
-        inst.eval_file("server-prelude.ys", SERVER_PRELUDE).map_err(|e| format!("the server prelude: {e}"))?;
-        inst.eval_file(&app.main_name, &app.main_src).map_err(|e| e.to_string())?;
+        inst.eval_file("prelude.ys", &prelude)
+            .map_err(|e| format!("the prelude: {e}"))?;
+        inst.eval_file("server-prelude.ys", SERVER_PRELUDE)
+            .map_err(|e| format!("the server prelude: {e}"))?;
+        inst.eval_file(&app.main_name, &app.main_src)
+            .map_err(|e| e.to_string())?;
         let m = &app.main_name;
 
         let routes_v = inst.get("routes").filter(|v| !matches!(v, Value::Nil));
         let Some(routes_v) = routes_v else {
-            return Err(format!("{m} defines no routes: routes =:: [[GET, /, home]]"));
+            return Err(format!(
+                "{m} defines no routes: routes =:: [[GET, /, home]]"
+            ));
         };
         let Some(rows) = items(&routes_v) else {
-            return Err(format!("{m}: routes wants a list of [method path handler middleware] rows"));
+            return Err(format!(
+                "{m}: routes wants a list of [method path handler middleware] rows"
+            ));
         };
         let global_mw = match inst.get("middleware") {
             None | Some(Value::Nil) => Vec::new(),
             Some(v) => items(&v).ok_or(format!("{m}: middleware wants a list of functions"))?,
         };
-        let global_mw: Vec<(Value, String)> =
-            global_mw.iter().map(|v| resolve(&inst, v, "middleware")).collect::<Result<_, _>>()?;
+        let global_mw: Vec<(Value, String)> = global_mw
+            .iter()
+            .map(|v| resolve(&inst, v, "middleware"))
+            .collect::<Result<_, _>>()?;
 
         let mut iso = Isolate {
             inst,
@@ -253,19 +310,29 @@ impl Isolate {
                 return Err(format!("{at}: method and path are text"));
             };
             let route = Route::new(method, path).map_err(|e| format!("{at}: {e}"))?;
-            let (handler, label) = resolve(&iso.inst, &cells[2], "handler").map_err(|e| format!("{at}: {e}"))?;
+            let (handler, label) =
+                resolve(&iso.inst, &cells[2], "handler").map_err(|e| format!("{at}: {e}"))?;
             let own_mw = match cells.get(3) {
                 None => Vec::new(),
                 Some(v) => items(v).ok_or(format!("{at}: middleware wants a list"))?,
             };
-            let own_mw: Vec<(Value, String)> =
-                own_mw.iter().map(|v| resolve(&iso.inst, v, "middleware")).collect::<Result<_, _>>().map_err(|e| format!("{at}: {e}"))?;
-            let chain = iso.wrap(handler, own_mw.iter().chain(&global_mw)).map_err(|e| format!("{at}: {e}"))?;
+            let own_mw: Vec<(Value, String)> = own_mw
+                .iter()
+                .map(|v| resolve(&iso.inst, v, "middleware"))
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("{at}: {e}"))?;
+            let chain = iso
+                .wrap(handler, own_mw.iter().chain(&global_mw))
+                .map_err(|e| format!("{at}: {e}"))?;
             iso.rows.push(RouteRow {
                 method: route.method.clone().unwrap_or("ANY".into()),
                 path: route.path.clone(),
                 handler: label,
-                middleware: own_mw.iter().chain(&global_mw).map(|(_, n)| n.clone()).collect(),
+                middleware: own_mw
+                    .iter()
+                    .chain(&global_mw)
+                    .map(|(_, n)| n.clone())
+                    .collect(),
             });
             iso.routes.push(route);
             iso.chains.push(chain);
@@ -283,21 +350,38 @@ impl Isolate {
             Some(f @ (Value::Fn(_) | Value::Var(_))) => Some(f),
             None | Some(Value::Nil) if app.config.cron.is_empty() => None,
             None | Some(Value::Nil) => {
-                return Err(format!("app.yaml has cron, but {m} defines no scheduled(event) for it to call"));
+                return Err(format!(
+                    "app.yaml has cron, but {m} defines no scheduled(event) for it to call"
+                ));
             }
-            Some(other) => return Err(format!("{m}: scheduled is a function of the event, not {}", to_json(&other))),
+            Some(other) => {
+                return Err(format!(
+                    "{m}: scheduled is a function of the event, not {}",
+                    to_json(&other)
+                ));
+            }
         };
         Ok(iso)
     }
 
     /// `handler` inside middleware `mw` (innermost first in the iterator's
     /// reverse: the first listed is the outermost).
-    fn wrap<'a>(&mut self, handler: Value, mw: impl DoubleEndedIterator<Item = &'a (Value, String)>) -> Result<Value, String> {
+    fn wrap<'a>(
+        &mut self,
+        handler: Value,
+        mw: impl DoubleEndedIterator<Item = &'a (Value, String)>,
+    ) -> Result<Value, String> {
         let mut h = handler;
         for (m, name) in mw.rev() {
-            h = self.inst.call_values("call", &[m.clone(), h]).map_err(|e| format!("middleware {name}: {e}"))?;
+            h = self
+                .inst
+                .call_values("call", &[m.clone(), h])
+                .map_err(|e| format!("middleware {name}: {e}"))?;
             if !matches!(h, Value::Fn(_) | Value::Var(_)) {
-                return Err(format!("middleware {name} gave back {}, not a handler function", to_json(&h)));
+                return Err(format!(
+                    "middleware {name} gave back {}, not a handler function",
+                    to_json(&h)
+                ));
             }
         }
         Ok(h)
@@ -310,8 +394,16 @@ impl Isolate {
     /// Start a request: `req` has method, path, query, headers, body, ...;
     /// this adds `params` (or `allow` for a 405) and calls the handler.
     pub fn begin(&mut self, mut req: Map<String, Json>) -> Result<Step, String> {
-        let method = req.get("method").and_then(Json::as_str).unwrap_or("GET").to_string();
-        let path = req.get("path").and_then(Json::as_str).unwrap_or("/").to_string();
+        let method = req
+            .get("method")
+            .and_then(Json::as_str)
+            .unwrap_or("GET")
+            .to_string();
+        let path = req
+            .get("path")
+            .and_then(Json::as_str)
+            .unwrap_or("/")
+            .to_string();
         let f = match find(&self.routes, &method, &path) {
             Found::Route(i, params) => {
                 req.insert("params".into(), Json::Object(params));
@@ -335,7 +427,10 @@ impl Isolate {
     /// may ask as a handler does; what it ends with becomes a reply as a
     /// handler's would (nil: 204), which the host only logs.
     pub fn scheduled(&mut self, event: Map<String, Json>) -> Result<Step, String> {
-        let f = self.scheduled.clone().ok_or("main.ys defines no scheduled(event)")?;
+        let f = self
+            .scheduled
+            .clone()
+            .ok_or("main.ys defines no scheduled(event)")?;
         self.run(f, from_json(&Json::Object(event)))
     }
 
@@ -353,12 +448,19 @@ impl Isolate {
     /// [`Step::Chunk`], or an ask made while streaming) with `answer` (nil
     /// when pulling a part). Gives Chunk, Ask or End.
     pub fn part(&mut self, k: Value, answer: &Json) -> Result<Step, String> {
-        let r = self.call(k, from_json(answer)).and_then(|v| self.inst.call_values("server-impl-part", &[v]).map_err(|e| e.to_string()))?;
+        let r = self.call(k, from_json(answer)).and_then(|v| {
+            self.inst
+                .call_values("server-impl-part", &[v])
+                .map_err(|e| e.to_string())
+        })?;
         let parts = items(&r).unwrap_or_default();
         let then = |v: Option<&Value>| match v {
             None | Some(Value::Nil) => Ok(None),
             Some(f @ (Value::Fn(_) | Value::Var(_))) => Ok(Some(f.clone())),
-            Some(other) => Err(format!("a chunk's then is a function, not {}", to_json(other))),
+            Some(other) => Err(format!(
+                "a chunk's then is a function, not {}",
+                to_json(other)
+            )),
         };
         match parts.first() {
             Some(Value::Str(k)) if &**k == "chunk" => {
@@ -366,11 +468,18 @@ impl Isolate {
                     Value::Str(t) => t.to_string(),
                     other => to_json(other).to_string(),
                 };
-                Ok(Step::Chunk { text, k: then(parts.get(2))? })
+                Ok(Step::Chunk {
+                    text,
+                    k: then(parts.get(2))?,
+                })
             }
             Some(Value::Str(k)) if &**k == "end" => Ok(Step::End),
             Some(Value::Str(k)) if &**k == "ask" => match then(parts.get(2))? {
-                Some(k_fn) => Ok(Step::Ask { effect: to_json(&parts[1]), all: parts[3].truthy(), k: k_fn }),
+                Some(k_fn) => Ok(Step::Ask {
+                    effect: to_json(&parts[1]),
+                    all: parts[3].truthy(),
+                    k: k_fn,
+                }),
                 None => Err("an ask's then is a function, not nil".into()),
             },
             _ => Err(format!(
@@ -387,11 +496,16 @@ impl Isolate {
         let cpu = self.cpu_ms;
         ysc::mem::set_thread_budget(Some(self.memory_mb << 20));
         let inst = &mut self.inst;
-        ysc::eval::with_time_limit(cpu, || inst.call_values("call", &[f, arg])).map_err(|e| e.to_string())
+        ysc::eval::with_time_limit(cpu, || inst.call_values("call", &[f, arg]))
+            .map_err(|e| e.to_string())
     }
 
     fn run(&mut self, f: Value, arg: Value) -> Result<Step, String> {
-        let r = self.call(f, arg).and_then(|v| self.inst.call_values("server-impl-split", &[v]).map_err(|e| e.to_string()))?;
+        let r = self.call(f, arg).and_then(|v| {
+            self.inst
+                .call_values("server-impl-split", &[v])
+                .map_err(|e| e.to_string())
+        })?;
         let parts = items(&r).unwrap_or_default();
         match parts.first() {
             Some(Value::Str(k)) if &**k == "reply" => {
@@ -401,22 +515,33 @@ impl Isolate {
                     && !matches!(k_fn, Value::Nil)
                 {
                     if !matches!(k_fn, Value::Fn(_) | Value::Var(_)) {
-                        return Err(format!("a stream's next is a function, not {}", to_json(k_fn)));
+                        return Err(format!(
+                            "a stream's next is a function, not {}",
+                            to_json(k_fn)
+                        ));
                     }
                     let k_fn = k_fn.clone();
                     let mut rest = (**m).clone();
                     rest.remove(&Value::str("stream"));
                     let rest = Value::Map(std::rc::Rc::new(rest));
-                    return Reply::from_data(to_json(&rest)).map(|reply| Step::Stream { reply, k: k_fn });
+                    return Reply::from_data(to_json(&rest))
+                        .map(|reply| Step::Stream { reply, k: k_fn });
                 }
                 Reply::from_data(to_json(&parts[1])).map(Step::Reply)
             }
             Some(Value::Str(k)) if &**k == "ask" => {
                 let k_fn = parts[2].clone();
                 if !matches!(k_fn, Value::Fn(_) | Value::Var(_)) {
-                    return Err(format!("an ask's then is a function, not {}", to_json(&k_fn)));
+                    return Err(format!(
+                        "an ask's then is a function, not {}",
+                        to_json(&k_fn)
+                    ));
                 }
-                Ok(Step::Ask { effect: to_json(&parts[1]), all: parts[3].truthy(), k: k_fn })
+                Ok(Step::Ask {
+                    effect: to_json(&parts[1]),
+                    all: parts[3].truthy(),
+                    k: k_fn,
+                })
             }
             _ => Err(format!("server-impl-split gave {}", to_json(&r))),
         }

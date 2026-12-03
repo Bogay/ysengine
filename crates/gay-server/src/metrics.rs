@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
 /// Request latency buckets, in seconds.
-const BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 10.0];
+const BUCKETS: [f64; 12] = [
+    0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 10.0,
+];
 
 #[derive(Default)]
 pub struct Metrics {
@@ -56,7 +58,11 @@ impl Metrics {
     /// An ask (or, with `all`, a list of them) the app made.
     pub fn asked(&self, effect: &Value, all: bool) {
         let one = |e: &Value| {
-            let kind = e.as_object().and_then(|m| m.keys().next()).map(String::as_str).unwrap_or("");
+            let kind = e
+                .as_object()
+                .and_then(|m| m.keys().next())
+                .map(String::as_str)
+                .unwrap_or("");
             let i = KINDS.iter().position(|k| *k == kind).unwrap_or(KINDS.len());
             self.asks[i].fetch_add(1, Relaxed);
         };
@@ -95,22 +101,92 @@ impl Metrics {
             }
         };
         let g = |a: &AtomicU64| a.load(Relaxed).to_string();
-        let statuses: Vec<_> = self.statuses.iter().enumerate().map(|(i, a)| (format!("{{class=\"{}xx\"}}", i + 1), g(a))).collect();
-        counter("gay_server_requests_total", "Requests answered, by status class.", "counter", &statuses);
-        counter("gay_server_requests_in_flight", "Requests not answered yet.", "gauge", &[(String::new(), self.in_flight.load(Relaxed).to_string())]);
-        let mut hist: Vec<_> = BUCKETS.iter().zip(&self.latency).map(|(b, a)| (format!("_bucket{{le=\"{b}\"}}"), g(a))).collect();
-        hist.push(("_bucket{le=\"+Inf\"}".into(), g(&self.latency[BUCKETS.len()])));
-        hist.push(("_sum".into(), format!("{}", self.latency_us.load(Relaxed) as f64 / 1e6)));
+        let statuses: Vec<_> = self
+            .statuses
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (format!("{{class=\"{}xx\"}}", i + 1), g(a)))
+            .collect();
+        counter(
+            "gay_server_requests_total",
+            "Requests answered, by status class.",
+            "counter",
+            &statuses,
+        );
+        counter(
+            "gay_server_requests_in_flight",
+            "Requests not answered yet.",
+            "gauge",
+            &[(String::new(), self.in_flight.load(Relaxed).to_string())],
+        );
+        let mut hist: Vec<_> = BUCKETS
+            .iter()
+            .zip(&self.latency)
+            .map(|(b, a)| (format!("_bucket{{le=\"{b}\"}}"), g(a)))
+            .collect();
+        hist.push((
+            "_bucket{le=\"+Inf\"}".into(),
+            g(&self.latency[BUCKETS.len()]),
+        ));
+        hist.push((
+            "_sum".into(),
+            format!("{}", self.latency_us.load(Relaxed) as f64 / 1e6),
+        ));
         hist.push(("_count".into(), g(&self.latency[BUCKETS.len()])));
-        counter("gay_server_request_seconds", "Time from the request to the reply.", "histogram", &hist);
-        let asks: Vec<_> = KINDS.iter().chain(&["unknown"]).zip(&self.asks).map(|(k, a)| (format!("{{kind=\"{k}\"}}"), g(a))).collect();
-        counter("gay_server_asks_total", "Asks apps made, by kind.", "counter", &asks);
-        counter("gay_server_reloads_total", "App reloads (on save in dev, SIGHUP in run).", "counter", &[(String::new(), g(&self.reloads))]);
-        counter("gay_server_reload_failures_total", "Reloads that kept the old version.", "counter", &[(String::new(), g(&self.reload_failures))]);
-        counter("gay_server_isolate_restarts_total", "Isolates loaded again after the runtime panicked.", "counter", &[(String::new(), g(&self.isolate_restarts))]);
-        counter("gay_server_scheduled_total", "Scheduled runs (app.yaml cron).", "counter", &[(String::new(), g(&self.scheduled))]);
-        counter("gay_server_scheduled_failures_total", "Scheduled runs that failed.", "counter", &[(String::new(), g(&self.scheduled_failures))]);
-        counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), ysc::mem::live().to_string())]);
+        counter(
+            "gay_server_request_seconds",
+            "Time from the request to the reply.",
+            "histogram",
+            &hist,
+        );
+        let asks: Vec<_> = KINDS
+            .iter()
+            .chain(&["unknown"])
+            .zip(&self.asks)
+            .map(|(k, a)| (format!("{{kind=\"{k}\"}}"), g(a)))
+            .collect();
+        counter(
+            "gay_server_asks_total",
+            "Asks apps made, by kind.",
+            "counter",
+            &asks,
+        );
+        counter(
+            "gay_server_reloads_total",
+            "App reloads (on save in dev, SIGHUP in run).",
+            "counter",
+            &[(String::new(), g(&self.reloads))],
+        );
+        counter(
+            "gay_server_reload_failures_total",
+            "Reloads that kept the old version.",
+            "counter",
+            &[(String::new(), g(&self.reload_failures))],
+        );
+        counter(
+            "gay_server_isolate_restarts_total",
+            "Isolates loaded again after the runtime panicked.",
+            "counter",
+            &[(String::new(), g(&self.isolate_restarts))],
+        );
+        counter(
+            "gay_server_scheduled_total",
+            "Scheduled runs (app.yaml cron).",
+            "counter",
+            &[(String::new(), g(&self.scheduled))],
+        );
+        counter(
+            "gay_server_scheduled_failures_total",
+            "Scheduled runs that failed.",
+            "counter",
+            &[(String::new(), g(&self.scheduled_failures))],
+        );
+        counter(
+            "gay_server_memory_bytes",
+            "Memory allocated and not freed, the whole process.",
+            "gauge",
+            &[(String::new(), ysc::mem::live().to_string())],
+        );
         o
     }
 }
@@ -141,11 +217,28 @@ mod tests {
         m.ran_scheduled(204);
         m.ran_scheduled(500);
         let t = m.render();
-        assert!(t.contains("gay_server_requests_total{class=\"2xx\"} 1\n"), "{t}");
+        assert!(
+            t.contains("gay_server_requests_total{class=\"2xx\"} 1\n"),
+            "{t}"
+        );
         assert!(t.contains("gay_server_requests_in_flight 1\n"), "{t}");
-        assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.0025\"} 0\n"), "{t}");
-        assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.005\"} 1\n"), "{t}");
-        assert!(t.contains("gay_server_scheduled_total 2\n") && t.contains("gay_server_scheduled_failures_total 1\n"), "{t}");
-        assert!(t.contains("gay_server_asks_total{kind=\"sql\"} 1\n") && t.contains("gay_server_asks_total{kind=\"unknown\"} 1\n"), "{t}");
+        assert!(
+            t.contains("gay_server_request_seconds_bucket{le=\"0.0025\"} 0\n"),
+            "{t}"
+        );
+        assert!(
+            t.contains("gay_server_request_seconds_bucket{le=\"0.005\"} 1\n"),
+            "{t}"
+        );
+        assert!(
+            t.contains("gay_server_scheduled_total 2\n")
+                && t.contains("gay_server_scheduled_failures_total 1\n"),
+            "{t}"
+        );
+        assert!(
+            t.contains("gay_server_asks_total{kind=\"sql\"} 1\n")
+                && t.contains("gay_server_asks_total{kind=\"unknown\"} 1\n"),
+            "{t}"
+        );
     }
 }

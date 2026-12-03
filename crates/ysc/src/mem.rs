@@ -161,7 +161,9 @@ pub fn set_thread_budget(bytes: Option<usize>) {
 
 /// This thread's budget in bytes ([`set_thread_budget`]), if it has one.
 pub fn thread_budget() -> Option<usize> {
-    Some(OWN_LIMIT.with(Cell::get)).filter(|&l| l != usize::MAX).map(|_| OWN_BUDGET.with(Cell::get))
+    Some(OWN_LIMIT.with(Cell::get))
+        .filter(|&l| l != usize::MAX)
+        .map(|_| OWN_BUDGET.with(Cell::get))
 }
 
 /// Bytes this thread allocated and not freed (0 without [`Counting`]).
@@ -181,7 +183,8 @@ pub fn over() -> bool {
 
 /// Whether `more` bytes on top of what is allocated would go over the limit.
 pub(crate) fn would_exceed(more: usize) -> bool {
-    live().saturating_add(more) > LIMIT.load(Relaxed) || thread_live().saturating_add(more) > OWN_LIMIT.with(Cell::get)
+    live().saturating_add(more) > LIMIT.load(Relaxed)
+        || thread_live().saturating_add(more) > OWN_LIMIT.with(Cell::get)
 }
 
 /// `bytes` as whole megabytes, for messages.

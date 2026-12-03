@@ -53,6 +53,14 @@ pub const LOBBY_PATH: &str = "_rooms";
 /// The room named by a URL path: `/pong-1` is `pong-1`, and `/` is `lobby`.
 /// (A full URL works too; see `netcode::room_of`.)
 pub fn room_of_path(path: &str) -> String {
-    let path = path.split(['?', '#']).next().unwrap_or("").trim_matches('/');
-    if path.is_empty() { "lobby".into() } else { path.into() }
+    let path = path
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_matches('/');
+    if path.is_empty() {
+        "lobby".into()
+    } else {
+        path.into()
+    }
 }

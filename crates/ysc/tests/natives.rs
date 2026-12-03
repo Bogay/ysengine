@@ -6,8 +6,23 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use ysc::{Runtime, value::Value};
 
 const SAMPLES: &[&str] = &[
-    "nil", "true", "0", "2", "-1", "1.5", "\"ab\"", ":k", "'s", "[1 2]", "{:a 1}", "#{1}", "'(1 2)",
-    "inc", "#\"a\"", "(map inc [1])", "[]",
+    "nil",
+    "true",
+    "0",
+    "2",
+    "-1",
+    "1.5",
+    "\"ab\"",
+    ":k",
+    "'s",
+    "[1 2]",
+    "{:a 1}",
+    "#{1}",
+    "'(1 2)",
+    "inc",
+    "#\"a\"",
+    "(map inc [1])",
+    "[]",
 ];
 // No atom among them: swap! and reset! would put the shared sample atom
 // inside itself, and printing that never ends (natives_take_atoms has one
@@ -31,7 +46,9 @@ fn probe() {
     }
     let mut rt = Runtime::new();
     let samples: Vec<Value> = SAMPLES.iter().map(|s| rt.load(s).unwrap()).collect();
-    std::panic::set_hook(Box::new(|info| LAST.with(|l| *l.borrow_mut() = info.to_string())));
+    std::panic::set_hook(Box::new(|info| {
+        LAST.with(|l| *l.borrow_mut() = info.to_string())
+    }));
     let from = std::env::var("YSC_PROBE").unwrap_or_default();
     for name in rt.core_names() {
         if name.as_str() < from.as_str() {
@@ -54,9 +71,17 @@ fn probe() {
                     args.push(samples[x % samples.len()].clone());
                     x /= samples.len();
                 }
-                if catch_unwind(AssertUnwindSafe(|| rt.with_env(|| ysc::eval::call(&f, &args)))).is_err() {
+                if catch_unwind(AssertUnwindSafe(|| {
+                    rt.with_env(|| ysc::eval::call(&f, &args))
+                }))
+                .is_err()
+                {
                     let msg = LAST.with(|l| l.borrow().clone());
-                    if msg.contains("out of bounds") || msg.contains("range end index") || msg.contains("range start index") || msg.contains("slice index") {
+                    if msg.contains("out of bounds")
+                        || msg.contains("range end index")
+                        || msg.contains("range start index")
+                        || msg.contains("slice index")
+                    {
                         need = need.max(n + 1);
                     } else if other.len() < 3 {
                         let shown: Vec<String> = args.iter().map(ysc::value::pr_str).collect();
@@ -85,7 +110,9 @@ fn natives_never_panic() {
         if SKIP.contains(&name.as_str()) {
             continue;
         }
-        let Ok(f) = rt.load(&format!("(var {name})")).or_else(|_| rt.load(name)) else { continue };
+        let Ok(f) = rt.load(&format!("(var {name})")).or_else(|_| rt.load(name)) else {
+            continue;
+        };
         if !matches!(&f, Value::Fn(_) | Value::Var(_)) {
             continue;
         }
@@ -108,7 +135,9 @@ fn natives_never_panic() {
         }
         for args in combos {
             calls += 1;
-            let r = catch_unwind(AssertUnwindSafe(|| rt.with_env(|| ysc::eval::call(&f, &args))));
+            let r = catch_unwind(AssertUnwindSafe(|| {
+                rt.with_env(|| ysc::eval::call(&f, &args))
+            }));
             if r.is_err() {
                 let shown: Vec<String> = args.iter().map(ysc::value::pr_str).collect();
                 bad.push(format!("({name} {})", shown.join(" ")));
@@ -118,7 +147,12 @@ fn natives_never_panic() {
     }
     std::panic::set_hook(prev);
     assert!(calls > 200 * 18 * 18 * 18, "only {calls} calls");
-    assert!(bad.is_empty(), "{} natives panic:\n{}", bad.len(), bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "{} natives panic:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }
 
 #[test]
@@ -135,7 +169,8 @@ fn natives_take_atoms() {
         let _ = rt.load(src);
     }
     assert_eq!(
-        rt.load("(let [a (atom 1)] (reset! a a) (pr-str a))").unwrap(),
+        rt.load("(let [a (atom 1)] (reset! a a) (pr-str a))")
+            .unwrap(),
         Value::str("#atom[#atom[...]]")
     );
 }

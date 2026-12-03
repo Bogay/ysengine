@@ -2,7 +2,7 @@
 //! notices that build.rs generates (build/notices.rs). `gay-engine bundle`
 //! puts the same files in every bundle.
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 /// GAY Engine's own license (LICENSE at the repo root).
 pub const LICENSE: &str = include_str!("../LICENSE");

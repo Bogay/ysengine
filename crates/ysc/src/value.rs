@@ -27,7 +27,10 @@ pub struct Set {
 impl Set {
     /// An empty set that keeps its items sorted.
     pub fn new_sorted() -> Set {
-        Set { items: IndexSet::default(), sorted: true }
+        Set {
+            items: IndexSet::default(),
+            sorted: true,
+        }
     }
 }
 
@@ -46,7 +49,10 @@ impl std::ops::DerefMut for Set {
 
 impl FromIterator<Value> for Set {
     fn from_iter<I: IntoIterator<Item = Value>>(it: I) -> Set {
-        Set { items: it.into_iter().collect(), sorted: false }
+        Set {
+            items: it.into_iter().collect(),
+            sorted: false,
+        }
     }
 }
 /// What iterating a [`Set`] gives.
@@ -300,7 +306,11 @@ impl Value {
     /// shared with `old` cost nothing; changed maps and vectors are walked
     /// in step with their old versions, and only the persistent-tree nodes a
     /// change copies are counted. Nodes found twice are counted once via `seen`.
-    pub fn retained_bytes_over(&self, old: &Value, seen: &mut std::collections::HashSet<usize>) -> usize {
+    pub fn retained_bytes_over(
+        &self,
+        old: &Value,
+        seen: &mut std::collections::HashSet<usize>,
+    ) -> usize {
         if self.shares_node(old) {
             return 0;
         }
@@ -704,7 +714,10 @@ impl Drop for Value {
     #[inline]
     fn drop(&mut self) {
         // Most values are scalars: keep their drop free of a call.
-        if matches!(self, Value::Vec(_) | Value::List(_) | Value::Map(_) | Value::Set(_)) {
+        if matches!(
+            self,
+            Value::Vec(_) | Value::List(_) | Value::Map(_) | Value::Set(_)
+        ) {
             self.drop_nested();
         }
     }
@@ -778,7 +791,8 @@ fn vector_bytes_over(
     old: &imbl::Vector<Value>,
     seen: &mut std::collections::HashSet<usize>,
 ) -> usize {
-    let old_leaves: std::collections::HashSet<usize> = old.leaves().map(|l| l.as_ptr() as usize).collect();
+    let old_leaves: std::collections::HashSet<usize> =
+        old.leaves().map(|l| l.as_ptr() as usize).collect();
     let (mut total, mut copied, mut at) = (0, 0, 0);
     for leaf in new.leaves() {
         let ptr = leaf.as_ptr() as usize;

@@ -99,7 +99,10 @@ impl<'a> Iterator for Items<'a> {
         if self.left == 0 || self.at >= self.end {
             return None;
         }
-        let p = Packed { buf: self.buf, at: self.at };
+        let p = Packed {
+            buf: self.buf,
+            at: self.at,
+        };
         self.at = p.end();
         self.left -= 1;
         Some(p)
@@ -122,7 +125,10 @@ impl<'a> Iterator for Entries<'a> {
             return None;
         }
         let (k, v) = str_at(self.buf, self.at)?;
-        let p = Packed { buf: self.buf, at: v };
+        let p = Packed {
+            buf: self.buf,
+            at: v,
+        };
         self.at = p.end();
         self.left -= 1;
         Some((Cow::Borrowed(k), p))
@@ -137,7 +143,10 @@ impl<'a> Node<'a> for Packed<'a> {
         let mut it = self.entries()?;
         while it.left > 0 && it.at < it.end {
             let (key, v) = str_at(it.buf, it.at)?;
-            let p = Packed { buf: self.buf, at: v };
+            let p = Packed {
+                buf: self.buf,
+                at: v,
+            };
             if key == k {
                 return Some(p);
             }
@@ -147,7 +156,9 @@ impl<'a> Node<'a> for Packed<'a> {
         None
     }
     fn as_str(self) -> Option<&'a str> {
-        (self.tag() == STR).then(|| str_at(self.buf, self.at + 1).map(|(s, _)| s)).flatten()
+        (self.tag() == STR)
+            .then(|| str_at(self.buf, self.at + 1).map(|(s, _)| s))
+            .flatten()
     }
     fn as_f64(self) -> Option<f64> {
         match self.tag() {
@@ -177,7 +188,12 @@ impl<'a> Node<'a> for Packed<'a> {
             return None;
         }
         let (left, at, end) = self.body()?;
-        Some(Items { buf: self.buf, at, end, left })
+        Some(Items {
+            buf: self.buf,
+            at,
+            end,
+            left,
+        })
     }
     fn len(self) -> Option<usize> {
         if self.tag() != LIST {
@@ -190,18 +206,40 @@ impl<'a> Node<'a> for Packed<'a> {
             return None;
         }
         let (left, at, end) = self.body()?;
-        Some(Entries { buf: self.buf, at, end, left })
+        Some(Entries {
+            buf: self.buf,
+            at,
+            end,
+            left,
+        })
     }
     fn to_json(self) -> serde_json::Value {
         use serde_json::Value;
         match self.tag() {
             FALSE => Value::Bool(false),
             TRUE => Value::Bool(true),
-            INT => self.num_bytes().map_or(Value::Null, |b| Value::from(i64::from_le_bytes(b))),
-            FLOAT => self.as_f64().and_then(serde_json::Number::from_f64).map_or(Value::Null, Value::Number),
+            INT => self
+                .num_bytes()
+                .map_or(Value::Null, |b| Value::from(i64::from_le_bytes(b))),
+            FLOAT => self
+                .as_f64()
+                .and_then(serde_json::Number::from_f64)
+                .map_or(Value::Null, Value::Number),
             STR => self.as_str().map_or(Value::Null, Value::from),
-            LIST => Value::Array(self.items().into_iter().flatten().map(Packed::to_json).collect()),
-            MAP => Value::Object(self.entries().into_iter().flatten().map(|(k, v)| (k.into_owned(), v.to_json())).collect()),
+            LIST => Value::Array(
+                self.items()
+                    .into_iter()
+                    .flatten()
+                    .map(Packed::to_json)
+                    .collect(),
+            ),
+            MAP => Value::Object(
+                self.entries()
+                    .into_iter()
+                    .flatten()
+                    .map(|(k, v)| (k.into_owned(), v.to_json()))
+                    .collect(),
+            ),
             _ => Value::Null,
         }
     }
@@ -213,7 +251,17 @@ pub fn commands(buf: &[u8]) -> Items<'_> {
     let root = Packed::new(buf);
     match root.items() {
         Some(it) => it,
-        None if root.is_null() => Items { buf, at: 0, end: 0, left: 0 },
-        None => Items { buf, at: 0, end: root.end(), left: 1 },
+        None if root.is_null() => Items {
+            buf,
+            at: 0,
+            end: 0,
+            left: 0,
+        },
+        None => Items {
+            buf,
+            at: 0,
+            end: root.end(),
+            left: 1,
+        },
     }
 }

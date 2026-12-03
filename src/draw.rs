@@ -53,7 +53,7 @@
 //! Any command may carry `id: "name"`. Drawing ignores it; picking
 //! (`pick_view`) uses it: the `pick` effect asks which ids are under a point.
 
-use crate::node::{fixed, nums, Node};
+use crate::node::{Node, fixed, nums};
 use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -221,47 +221,58 @@ pub fn font_atlas() -> Vec<u8> {
 
 /// Parse a color (sRGB, as written by the game) into linear RGBA for the GPU.
 pub fn parse_color<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
-    let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let lin = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
     parse_srgb(v).map(|[r, g, b, a]| [lin(r), lin(g), lin(b), a])
 }
 
 fn parse_srgb<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
     if let Some(s) = v.as_str() {
-            let named = match s {
-                "white" => Some([1.0, 1.0, 1.0, 1.0]),
-                "black" => Some([0.0, 0.0, 0.0, 1.0]),
-                "red" => Some([0.9, 0.2, 0.2, 1.0]),
-                "green" => Some([0.2, 0.8, 0.3, 1.0]),
-                "blue" => Some([0.25, 0.45, 0.95, 1.0]),
-                "yellow" => Some([0.95, 0.85, 0.2, 1.0]),
-                "gray" | "grey" => Some([0.5, 0.5, 0.5, 1.0]),
-                "transparent" => Some([0.0; 4]),
-                _ => None,
-            };
-            if named.is_some() {
-                return named;
+        let named = match s {
+            "white" => Some([1.0, 1.0, 1.0, 1.0]),
+            "black" => Some([0.0, 0.0, 0.0, 1.0]),
+            "red" => Some([0.9, 0.2, 0.2, 1.0]),
+            "green" => Some([0.2, 0.8, 0.3, 1.0]),
+            "blue" => Some([0.25, 0.45, 0.95, 1.0]),
+            "yellow" => Some([0.95, 0.85, 0.2, 1.0]),
+            "gray" | "grey" => Some([0.5, 0.5, 0.5, 1.0]),
+            "transparent" => Some([0.0; 4]),
+            _ => None,
+        };
+        if named.is_some() {
+            return named;
+        }
+        let h = s.strip_prefix('#')?;
+        let hex = |s: &str| u8::from_str_radix(s, 16).ok().map(|b| b as f32 / 255.0);
+        match h.len() {
+            3 | 4 => {
+                let c: Vec<f32> = h
+                    .chars()
+                    .map(|c| hex(&format!("{c}{c}")))
+                    .collect::<Option<_>>()?;
+                Some([c[0], c[1], c[2], *c.get(3).unwrap_or(&1.0)])
             }
-            let h = s.strip_prefix('#')?;
-            let hex = |s: &str| u8::from_str_radix(s, 16).ok().map(|b| b as f32 / 255.0);
-            match h.len() {
-                3 | 4 => {
-                    let c: Vec<f32> = h
-                        .chars()
-                        .map(|c| hex(&format!("{c}{c}")))
-                        .collect::<Option<_>>()?;
-                    Some([c[0], c[1], c[2], *c.get(3).unwrap_or(&1.0)])
-                }
-                6 | 8 => Some([
-                    hex(&h[0..2])?,
-                    hex(&h[2..4])?,
-                    hex(&h[4..6])?,
-                    if h.len() == 8 { hex(&h[6..8])? } else { 1.0 },
-                ]),
-                _ => None,
-            }
+            6 | 8 => Some([
+                hex(&h[0..2])?,
+                hex(&h[2..4])?,
+                hex(&h[4..6])?,
+                if h.len() == 8 { hex(&h[6..8])? } else { 1.0 },
+            ]),
+            _ => None,
+        }
     } else if v.len()? >= 3 {
         let mut it = v.items()?.map(|x| x.as_f64().map(|x| x as f32));
-        Some([it.next()??, it.next()??, it.next()??, it.next().flatten().unwrap_or(1.0)])
+        Some([
+            it.next()??,
+            it.next()??,
+            it.next()??,
+            it.next().flatten().unwrap_or(1.0),
+        ])
     } else {
         None
     }
@@ -270,23 +281,38 @@ fn parse_srgb<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
 /// The flat number list of a batch command (`rects`, `circles`): `per`
 /// numbers for each item, all of them numbers.
 fn batch_nums<'a, N: Node<'a>>(v: N, per: usize, what: &str) -> Result<Vec<f32>, String> {
-    let (Some(n), Some(a)) = (v.len(), v.items()) else { return Err(format!("{what} needs a flat list of numbers")) };
+    let (Some(n), Some(a)) = (v.len(), v.items()) else {
+        return Err(format!("{what} needs a flat list of numbers"));
+    };
     if n % per != 0 {
-        return Err(format!("{what} needs {per} numbers per item, got {n} numbers"));
+        return Err(format!(
+            "{what} needs {per} numbers per item, got {n} numbers"
+        ));
     }
-    a.map(|x| x.as_f64().map(|x| x as f32).ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))).collect()
+    a.map(|x| {
+        x.as_f64()
+            .map(|x| x as f32)
+            .ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))
+    })
+    .collect()
 }
 
 /// A batch command's `colors`: one color per item, or None to use `color`.
 fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
-    let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else { return Ok(None) };
-    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err(format!("{what}: colors needs a list")) };
+    let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else {
+        return Ok(None);
+    };
+    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else {
+        return Err(format!("{what}: colors needs a list"));
+    };
     let per = if what == "circles" { 3 } else { 4 };
     let n = cmd.get(what).and_then(N::len).map_or(0, |len| len / per);
     if len != n {
         return Err(format!("{what}: {n} items but {len} colors"));
     }
-    cs.map(|c| parse_color(c).ok_or_else(|| format!("{what}: bad color {}", c.to_json()))).collect::<Result<_, _>>().map(Some)
+    cs.map(|c| parse_color(c).ok_or_else(|| format!("{what}: bad color {}", c.to_json())))
+        .collect::<Result<_, _>>()
+        .map(Some)
 }
 
 /// A batch command's `rots`: one turn (radians) per item, or None to use `rot`.
@@ -309,10 +335,13 @@ fn unlit<'a, N: Node<'a>>(cmd: N) -> bool {
 }
 
 fn num<'a, N: Node<'a>>(cmd: N, k: &str, d: f32) -> f32 {
-    cmd.get(k).and_then(N::as_f64).map(|x| x as f32).unwrap_or(d)
+    cmd.get(k)
+        .and_then(N::as_f64)
+        .map(|x| x as f32)
+        .unwrap_or(d)
 }
 
-pub use crate::atlas::{parse_atlas, Region};
+pub use crate::atlas::{Region, parse_atlas};
 
 /// A glyph of a TTF font, as `Textures::glyph` returns it.
 pub struct Glyph {
@@ -431,8 +460,12 @@ impl Scene3d {
     /// whole canvas, or with the aspect of the clip rect and squeezed into it.
     pub fn view_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
         let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
-        let Some([x0, y0, x1, y1]) = self.rect.or(self.clip) else { return self.camera.view_proj(w / h) };
-        let vp = self.camera.view_proj((x1 - x0).max(1e-3) / (y1 - y0).max(1e-3));
+        let Some([x0, y0, x1, y1]) = self.rect.or(self.clip) else {
+            return self.camera.view_proj(w / h);
+        };
+        let vp = self
+            .camera
+            .view_proj((x1 - x0).max(1e-3) / (y1 - y0).max(1e-3));
         // Clip space -> the rect's part of the canvas's clip space (y up).
         let (l, r) = (x0 / w * 2.0 - 1.0, x1 / w * 2.0 - 1.0);
         let (t, b) = (1.0 - y0 / h * 2.0, 1.0 - y1 / h * 2.0);
@@ -558,7 +591,10 @@ fn group_transform<'a, N: Node<'a>>(cmd: N) -> [f32; 6] {
             Some([sx, sy]) => (sx, sy),
             _ => (1.0, 1.0),
         },
-        Some(v) => v.as_f64().map(|k| (k as f32, k as f32)).unwrap_or((1.0, 1.0)),
+        Some(v) => v
+            .as_f64()
+            .map(|k| (k as f32, k as f32))
+            .unwrap_or((1.0, 1.0)),
         None => (1.0, 1.0),
     };
     let [ox, oy] = fixed(cmd.get("origin")).unwrap_or([0.0, 0.0]);
@@ -613,17 +649,27 @@ impl<'a> Builder<'a> {
     /// first 3D command, then meshes far to near, then the 2D drawn after.
     /// `logical` is the canvas size, for projecting meshes.
     pub fn take_ids(&mut self, logical: (u32, u32)) -> Vec<IdShape> {
-        let Some(mut recs) = self.ids.take() else { return Vec::new() };
+        let Some(mut recs) = self.ids.take() else {
+            return Vec::new();
+        };
         let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
         for (i, mesh, model, pass) in std::mem::take(&mut self.id_meshes) {
-            let Some((lo, hi)) = self.textures.mesh_bounds(mesh) else { continue };
+            let Some((lo, hi)) = self.textures.mesh_bounds(mesh) else {
+                continue;
+            };
             let scene = pass.map_or(&self.scene, |k| &self.clipped[k]);
             let m = crate::mesh::mul(&scene.view_proj(logical), &model);
             let clip = |p: [f32; 3]| {
                 let c = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
                 let cw = c(3);
                 // Corners behind the camera are left out.
-                (cw > 1e-6).then(|| [(c(0) / cw + 1.0) / 2.0 * w, (1.0 - c(1) / cw) / 2.0 * h, c(2) / cw])
+                (cw > 1e-6).then(|| {
+                    [
+                        (c(0) / cw + 1.0) / 2.0 * w,
+                        (1.0 - c(1) / cw) / 2.0 * h,
+                        c(2) / cw,
+                    ]
+                })
             };
             let mut pts = Vec::new();
             for k in 0..8 {
@@ -636,20 +682,35 @@ impl<'a> Builder<'a> {
                     pts.push([q[0], q[1]]);
                 }
             }
-            let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+            let mid = [
+                (lo[0] + hi[0]) / 2.0,
+                (lo[1] + hi[1]) / 2.0,
+                (lo[2] + hi[2]) / 2.0,
+            ];
             recs[i].depth = clip(mid).map_or(f32::MAX, |q| q[2]);
             recs[i].shape.hull = clip_hull(convex_hull(pts), scene.clip);
         }
         // Stable: 2D keeps its draw order.
         recs.sort_by(|a, b| {
-            a.layer.cmp(&b.layer).then(if a.layer % 2 == 1 { b.depth.total_cmp(&a.depth) } else { std::cmp::Ordering::Equal })
+            a.layer.cmp(&b.layer).then(if a.layer % 2 == 1 {
+                b.depth.total_cmp(&a.depth)
+            } else {
+                std::cmp::Ordering::Equal
+            })
         });
-        recs.into_iter().map(|r| r.shape).filter(|s| !s.hull.is_empty()).collect()
+        recs.into_iter()
+            .map(|r| r.shape)
+            .filter(|s| !s.hull.is_empty())
+            .collect()
     }
 
     /// Where the vertex stream is now, for `points_since`.
     fn mark(&self) -> (usize, usize, usize) {
-        (self.batches.len(), self.batches.last().map_or(0, |b| b.verts.len()), self.extra.len())
+        (
+            self.batches.len(),
+            self.batches.last().map_or(0, |b| b.verts.len()),
+            self.extra.len(),
+        )
     }
 
     /// Every point drawn since `mark` (vertices and measured boxes).
@@ -664,11 +725,18 @@ impl<'a> Builder<'a> {
 
     /// The triangles a `poly` or `polyline` drew since `mark` (an outlined
     /// poly's inside too), for picking; empty for anything else.
-    fn pick_tris<'v, N: Node<'v>>(&self, cmd: N, (nb, nv, _): (usize, usize, usize)) -> Vec<[[f32; 2]; 3]> {
+    fn pick_tris<'v, N: Node<'v>>(
+        &self,
+        cmd: N,
+        (nb, nv, _): (usize, usize, usize),
+    ) -> Vec<[[f32; 2]; 3]> {
         // The same test as `shape`'s: the first of these keys a command has.
-        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "line", "poly", "polyline"]
-            .into_iter()
-            .find(|&k| cmd.get(k).is_some_and(|v| k != "line" || v.is_list()));
+        let first = [
+            "group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects",
+            "circles", "sprites", "line", "poly", "polyline",
+        ]
+        .into_iter()
+        .find(|&k| cmd.get(k).is_some_and(|v| k != "line" || v.is_list()));
         if !matches!(first, Some("poly" | "polyline")) {
             return Vec::new();
         }
@@ -676,13 +744,24 @@ impl<'a> Builder<'a> {
         let mut tris = Vec::new();
         for (i, b) in self.batches.iter().enumerate().skip(nb.saturating_sub(1)) {
             let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
-            tris.extend(b.verts[from..].chunks_exact(3).map(|t| [t[0].pos, t[1].pos, t[2].pos]));
+            tris.extend(
+                b.verts[from..]
+                    .chunks_exact(3)
+                    .map(|t| [t[0].pos, t[1].pos, t[2].pos]),
+            );
         }
         if let Some(p) = poly.and_then(N::items)
             && !cmd.get("fill").and_then(N::as_bool).unwrap_or(true)
         {
-            let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).map(|q| apply(self.xf, q)).collect();
-            tris.extend(triangulate(&pts).into_iter().map(|[a, b, c]| [pts[a], pts[b], pts[c]]));
+            let pts: Vec<[f32; 2]> = p
+                .filter_map(|q| fixed(Some(q)))
+                .map(|q| apply(self.xf, q))
+                .collect();
+            tris.extend(
+                triangulate(&pts)
+                    .into_iter()
+                    .map(|[a, b, c]| [pts[a], pts[b], pts[c]]),
+            );
         }
         tris
     }
@@ -691,7 +770,8 @@ impl<'a> Builder<'a> {
     fn measured(&mut self, [x, y, w, h]: [f32; 4]) {
         if self.ids.is_some() {
             let xf = self.xf;
-            self.extra.extend([[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(xf, p)));
+            self.extra
+                .extend([[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(xf, p)));
         }
     }
 
@@ -701,13 +781,41 @@ impl<'a> Builder<'a> {
 
     /// The batch to add vertices to, sampling `texture` smoothly or not.
     fn out_filtered(&mut self, texture: u32, linear: bool) -> &mut Vec<Vertex> {
-        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit);
+        let key = (
+            texture,
+            self.shader,
+            self.params,
+            self.clip,
+            linear,
+            self.blend,
+            self.lit,
+        );
         // 2D after a 3D scene starts a new batch: it draws on top.
         if std::mem::take(&mut self.cut)
-            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit)) != Some(key)
+            || self
+                .batches
+                .last()
+                .filter(|b| b.particles.is_none())
+                .map(|b| {
+                    (
+                        b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit,
+                    )
+                })
+                != Some(key)
         {
-            let (shader, params, clip, blend, lit) = (self.shader, self.params, self.clip, self.blend, self.lit);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit });
+            let (shader, params, clip, blend, lit) =
+                (self.shader, self.params, self.clip, self.blend, self.lit);
+            self.batches.push(Batch {
+                texture,
+                shader,
+                params,
+                verts: Vec::new(),
+                clip,
+                linear,
+                blend,
+                particles: None,
+                lit,
+            });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -721,7 +829,11 @@ impl<'a> Builder<'a> {
                 (true, None) => [0.0, 0.0],
                 (false, _) => WHITE_UV,
             };
-            v.push(Vertex { pos: apply(xf, pos), uv, color });
+            v.push(Vertex {
+                pos: apply(xf, pos),
+                uv,
+                color,
+            });
         }
     }
 
@@ -729,11 +841,22 @@ impl<'a> Builder<'a> {
         self.quad_filtered(tex, p, uv, color, false);
     }
 
-    fn quad_filtered(&mut self, tex: u32, p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: [f32; 4], linear: bool) {
+    fn quad_filtered(
+        &mut self,
+        tex: u32,
+        p: [[f32; 2]; 4],
+        uv: [[f32; 2]; 4],
+        color: [f32; 4],
+        linear: bool,
+    ) {
         let xf = self.xf;
         let v = self.out_filtered(tex, linear);
         for i in [0, 1, 2, 0, 2, 3] {
-            v.push(Vertex { pos: apply(xf, p[i]), uv: uv[i], color });
+            v.push(Vertex {
+                pos: apply(xf, p[i]),
+                uv: uv[i],
+                color,
+            });
         }
     }
 
@@ -755,7 +878,12 @@ impl<'a> Builder<'a> {
         let len = (dx * dx + dy * dy).sqrt().max(1e-6);
         let (nx, ny) = (-dy / len * width / 2.0, dx / len * width / 2.0);
         self.solid_quad(
-            [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]],
+            [
+                [a[0] + nx, a[1] + ny],
+                [b[0] + nx, b[1] + ny],
+                [b[0] - nx, b[1] - ny],
+                [a[0] - nx, a[1] - ny],
+            ],
             color,
         );
     }
@@ -766,7 +894,12 @@ impl<'a> Builder<'a> {
         }
         let mut bbox = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for p in pts {
-            bbox = [bbox[0].min(p[0]), bbox[1].min(p[1]), bbox[2].max(p[0]), bbox[3].max(p[1])];
+            bbox = [
+                bbox[0].min(p[0]),
+                bbox[1].min(p[1]),
+                bbox[2].max(p[0]),
+                bbox[3].max(p[1]),
+            ];
         }
         self.bbox = Some(bbox);
         if fill && pts.len() >= 3 {
@@ -783,12 +916,27 @@ impl<'a> Builder<'a> {
 
     /// A thick line through `pts` (see `polyline_pieces`), each corner in
     /// its point's color.
-    fn polyline(&mut self, pts: &[[f32; 2]], colors: &[[f32; 4]], width: f32, joint: Joint, cap: Cap, closed: bool) {
-        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
+    fn polyline(
+        &mut self,
+        pts: &[[f32; 2]],
+        colors: &[[f32; 4]],
+        width: f32,
+        joint: Joint,
+        cap: Cap,
+        closed: bool,
+    ) {
+        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2])
+            .abs()
+            .sqrt();
         let pieces = polyline_pieces(pts, width, joint, cap, closed, k);
         let mut bbox = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (p, _) in pieces.iter().flatten() {
-            bbox = [bbox[0].min(p[0]), bbox[1].min(p[1]), bbox[2].max(p[0]), bbox[3].max(p[1])];
+            bbox = [
+                bbox[0].min(p[0]),
+                bbox[1].min(p[1]),
+                bbox[2].max(p[0]),
+                bbox[3].max(p[1]),
+            ];
         }
         let (custom, xf) = (self.shader != 0, self.xf);
         let v = self.out(if custom { WHITE_TEXTURE } else { 0 });
@@ -796,7 +944,11 @@ impl<'a> Builder<'a> {
             for i in 1..piece.len().saturating_sub(1) {
                 for (pos, c) in [piece[0], piece[i], piece[i + 1]] {
                     let uv = if custom { bbox_uv(pos, bbox) } else { WHITE_UV };
-                    v.push(Vertex { pos: apply(xf, pos), uv, color: colors[c] });
+                    v.push(Vertex {
+                        pos: apply(xf, pos),
+                        uv,
+                        color: colors[c],
+                    });
                 }
             }
         }
@@ -810,7 +962,16 @@ impl<'a> Builder<'a> {
     /// right) and/or faux italic (slanted by ITALIC_SLANT about the cell's
     /// bottom).
     #[allow(clippy::too_many_arguments)]
-    fn styled_text(&mut self, s: &str, x: f32, y: f32, size: f32, color: [f32; 4], bold: bool, italic: bool) {
+    fn styled_text(
+        &mut self,
+        s: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: [f32; 4],
+        bold: bool,
+        italic: bool,
+    ) {
         let g = 8.0 * size;
         let k = if italic { ITALIC_SLANT * g } else { 0.0 };
         let copies: &[f32] = if bold { &[0.0, 1.0] } else { &[0.0] };
@@ -821,15 +982,27 @@ impl<'a> Builder<'a> {
                 cy += g * 1.25;
                 continue;
             }
-            let c = if (ch as u32) < 128 { ch as u32 } else { '?' as u32 };
+            let c = if (ch as u32) < 128 {
+                ch as u32
+            } else {
+                '?' as u32
+            };
             if c != b' ' as u32 {
-                let (u0, v0) = ((c % 16) as f32 * 8.0 / ATLAS_W as f32, (c / 16) as f32 * 8.0 / ATLAS_H as f32);
+                let (u0, v0) = (
+                    (c % 16) as f32 * 8.0 / ATLAS_W as f32,
+                    (c / 16) as f32 * 8.0 / ATLAS_H as f32,
+                );
                 let (u1, v1) = (u0 + 8.0 / ATLAS_W as f32, v0 + 8.0 / ATLAS_H as f32);
                 for &b in copies {
                     let bx = cx + b * size;
                     self.quad(
                         0,
-                        [[bx + k, cy], [bx + g + k, cy], [bx + g, cy + g], [bx, cy + g]],
+                        [
+                            [bx + k, cy],
+                            [bx + g + k, cy],
+                            [bx + g, cy + g],
+                            [bx, cy + g],
+                        ],
                         [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
                         color,
                     );
@@ -845,7 +1018,17 @@ impl<'a> Builder<'a> {
     /// With `fx`, the whole text's shadow is drawn first, then its outline,
     /// then the text, so no glyph's outline covers its neighbour.
     #[allow(clippy::too_many_arguments)]
-    fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4], fx: TextFx) -> Result<(), String> {
+    fn font_text(
+        &mut self,
+        s: &str,
+        font: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        align: Option<&str>,
+        color: [f32; 4],
+        fx: TextFx,
+    ) -> Result<(), String> {
         let scoped = self.sc(font);
         let Some((ascent, line_h)) = self.textures.font(&scoped) else {
             return Err(format!("no font assets/{font}.ttf"));
@@ -880,10 +1063,18 @@ impl<'a> Builder<'a> {
         // Snap pen positions and baselines to physical pixels, unless a group
         // rotates, skews or mirrors the text.
         let snap = xf[1] == 0.0 && xf[2] == 0.0 && xf[0] > 0.0 && xf[3] > 0.0;
-        let snap_axis = |v: f32, a: f32, e: f32| if snap { (((a * v + e) * scale).round() / scale - e) / a } else { v };
+        let snap_axis = |v: f32, a: f32, e: f32| {
+            if snap {
+                (((a * v + e) * scale).round() / scale - e) / a
+            } else {
+                v
+            }
+        };
         // Passes: (offset, outline in physical pixels, colour). A shadow
         // has the outline's shape when there is one.
-        let grow = fx.outline.map_or(0.0, |(w, _)| (w * rs).clamp(0.0, crate::fonts::MAX_OUTLINE_PX));
+        let grow = fx.outline.map_or(0.0, |(w, _)| {
+            (w * rs).clamp(0.0, crate::fonts::MAX_OUTLINE_PX)
+        });
         let mut passes = Vec::with_capacity(3);
         if let Some((d, c)) = fx.shadow {
             passes.push((d, grow, c));
@@ -897,9 +1088,19 @@ impl<'a> Builder<'a> {
         let copies: &[f32] = if fx.bold { &bold } else { &bold[..1] };
         for ([dx, dy], outline, c) in passes {
             for (row, (chars, _)) in lines.iter().enumerate() {
-                let base = snap_axis(y + dy + ascent * size + row as f32 * line_h * size, xf[3], xf[5]);
+                let base = snap_axis(
+                    y + dy + ascent * size + row as f32 * line_h * size,
+                    xf[3],
+                    xf[5],
+                );
                 for &(ch, pen, plain) in chars {
-                    let im = if outline > 0.0 { self.textures.glyph(&scoped, ch, em_px, outline).and_then(|g| g.image) } else { plain };
+                    let im = if outline > 0.0 {
+                        self.textures
+                            .glyph(&scoped, ch, em_px, outline)
+                            .and_then(|g| g.image)
+                    } else {
+                        plain
+                    };
                     let Some(im) = im else { continue };
                     let gx = snap_axis(x + dx + pen, xf[0], xf[4]) + im.offset[0] / rs;
                     let gy = base + im.offset[1] / rs;
@@ -912,7 +1113,12 @@ impl<'a> Builder<'a> {
                         let bx = gx + b;
                         self.quad(
                             im.texture,
-                            [[bx + kt, gy], [bx + w + kt, gy], [bx + w + kb, gy + h], [bx + kb, gy + h]],
+                            [
+                                [bx + kt, gy],
+                                [bx + w + kt, gy],
+                                [bx + w + kb, gy + h],
+                                [bx + kb, gy + h],
+                            ],
                             [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
                             c,
                         );
@@ -930,7 +1136,9 @@ impl<'a> Builder<'a> {
     /// and `{region: name, flip: n}` mirror the cell: bit 1 in X, bit 2 in Y
     /// (LDtk's `f` bits).
     fn tilemap<'v, N: Node<'v>>(&mut self, cmd: N, grid: N, color: [f32; 4]) -> Result<(), String> {
-        let (Some(nrows), Some(rows)) = (grid.len(), grid.items()) else { return Err("tilemap needs a list of rows".into()) };
+        let (Some(nrows), Some(rows)) = (grid.len(), grid.items()) else {
+            return Err("tilemap needs a list of rows".into());
+        };
         let Some(name) = cmd.get("sheet").and_then(N::as_str) else {
             return Err("tilemap needs a sheet".into());
         };
@@ -944,15 +1152,26 @@ impl<'a> Builder<'a> {
                 Some([w, h]) => Ok(Some([w, h])),
                 _ => Err(format!("tilemap {k} needs a number or [w h]")),
             },
-            Some(v) => v.as_f64().map(|n| Some([n as f32; 2])).ok_or(format!("tilemap {k} needs a number or [w h]")),
+            Some(v) => v
+                .as_f64()
+                .map(|n| Some([n as f32; 2]))
+                .ok_or(format!("tilemap {k} needs a number or [w h]")),
             None => Ok(None),
         };
         let tile = pair("tile")?;
-        let [cw, ch] = pair("size")?.or(tile).ok_or("tilemap needs tile: [w h] or size: [w h]")?;
+        let [cw, ch] = pair("size")?
+            .or(tile)
+            .ok_or("tilemap needs tile: [w h] or size: [w h]")?;
         let cols = tile.map(|[tw, _]| (sw / tw).floor().max(1.0) as i64);
         let (x0, y0) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
         // Its id covers the whole grid, empty cells too.
-        let cols_drawn = grid.items().into_iter().flatten().filter_map(N::len).max().unwrap_or(0);
+        let cols_drawn = grid
+            .items()
+            .into_iter()
+            .flatten()
+            .filter_map(N::len)
+            .max()
+            .unwrap_or(0);
         self.measured([x0, y0, cols_drawn as f32 * cw, nrows as f32 * ch]);
         let mut problem = Ok(());
         for (r, row) in rows.enumerate() {
@@ -984,28 +1203,36 @@ impl<'a> Builder<'a> {
                             Some([(i % cols) as f32 * tw, (i / cols) as f32 * th, tw, th])
                         }
                         _ => {
-                            problem = problem.and(Err("tilemap: index cells need tile: [w h]".into()));
+                            problem =
+                                problem.and(Err("tilemap: index cells need tile: [w h]".into()));
                             None
                         }
                     }
                 } else if cr_len == Some(2) || cr_len == Some(3) {
                     let cr = |i: usize| cell.at(i);
                     match (cr(0).and_then(N::as_f64), cr(1).and_then(N::as_f64), tile) {
-                        (Some(c), Some(r), Some([tw, th])) if cr_len == Some(2) || cr(2).and_then(N::as_u64).is_some() => {
+                        (Some(c), Some(r), Some([tw, th]))
+                            if cr_len == Some(2) || cr(2).and_then(N::as_u64).is_some() =>
+                        {
                             flip = cr(2).and_then(N::as_u64).unwrap_or(0);
                             Some([c.floor() as f32 * tw, r.floor() as f32 * th, tw, th])
                         }
                         (Some(_), Some(_), None) => {
-                            problem = problem.and(Err("tilemap: [col row] cells need tile: [w h]".into()));
+                            problem = problem
+                                .and(Err("tilemap: [col row] cells need tile: [w h]".into()));
                             None
                         }
                         _ => {
-                            problem = problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
+                            problem =
+                                problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
                             None
                         }
                     }
                 } else if cell.is_map() {
-                    match (cell.get("region").and_then(N::as_str), cell.get("flip").map(N::as_u64)) {
+                    match (
+                        cell.get("region").and_then(N::as_str),
+                        cell.get("flip").map(N::as_u64),
+                    ) {
                         (Some(""), _) => None,
                         (Some(s), None | Some(Some(_))) => {
                             flip = cell.get("flip").and_then(N::as_u64).unwrap_or(0);
@@ -1018,7 +1245,8 @@ impl<'a> Builder<'a> {
                             }
                         }
                         _ => {
-                            problem = problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
+                            problem =
+                                problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
                             None
                         }
                     }
@@ -1026,9 +1254,12 @@ impl<'a> Builder<'a> {
                     problem = problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
                     None
                 };
-                let Some([rx, ry, rw, rh]) = src else { continue };
+                let Some([rx, ry, rw, rh]) = src else {
+                    continue;
+                };
                 let (x, y) = (x0 + c as f32 * cw, y0 + r as f32 * ch);
-                let (mut u0, mut v0, mut u1, mut v1) = (rx / sw, ry / sh, (rx + rw) / sw, (ry + rh) / sh);
+                let (mut u0, mut v0, mut u1, mut v1) =
+                    (rx / sw, ry / sh, (rx + rw) / sw, (ry + rh) / sh);
                 if flip & 1 != 0 {
                     (u0, u1) = (u1, u0);
                 }
@@ -1059,11 +1290,24 @@ impl<'a> Builder<'a> {
         }
         let layer = self.stage;
         // What it draws is cut to the clip, a clipped group's own included.
-        let clip = self.group_clip(cmd).ok().flatten().map(|(_, c)| c).or(self.clip);
+        let clip = self
+            .group_clip(cmd)
+            .ok()
+            .flatten()
+            .map(|(_, c)| c)
+            .or(self.clip);
         let ids = self.ids.as_mut().unwrap();
         // The slot is taken before drawing, so a group comes below its children.
         let slot = ids.len();
-        ids.push(IdRecord { shape: IdShape { id, hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
+        ids.push(IdRecord {
+            shape: IdShape {
+                id,
+                hull: Vec::new(),
+                tris: Vec::new(),
+            },
+            layer,
+            depth: 0.0,
+        });
         let mark = self.mark();
         let r = self.draw_command(cmd);
         let hull = clip_hull(convex_hull(self.points_since(mark)), clip);
@@ -1080,15 +1324,21 @@ impl<'a> Builder<'a> {
             return self.viewport(v, cmd);
         }
         if let Some(g) = cmd.get("group") {
-            let Some(children) = g.items() else { return Err("group needs a list of commands".into()) };
+            let Some(children) = g.items() else {
+                return Err("group needs a list of commands".into());
+            };
             let own = self.group_clip(cmd)?;
             // A group's blend is its children's, unless they name their own.
             let blend = Blend::of(cmd)?;
             let ambient = match cmd.get("ambient").filter(|a| !a.is_null()) {
                 None => None,
-                Some(a) => Some(parse_color(a).ok_or_else(|| format!("group ambient: bad color {}", a.to_json()))?),
+                Some(a) => Some(
+                    parse_color(a)
+                        .ok_or_else(|| format!("group ambient: bad color {}", a.to_json()))?,
+                ),
             };
-            let (outer, outer_clip, outer_rect, outer_pass, outer_blend) = (self.xf, self.clip, self.rect, self.pass, self.blend);
+            let (outer, outer_clip, outer_rect, outer_pass, outer_blend) =
+                (self.xf, self.clip, self.rect, self.pass, self.blend);
             let (outer_lit, outer_set) = (self.lit, self.light_set);
             self.blend = blend.unwrap_or(outer_blend);
             self.xf = compose(outer, group_transform(cmd));
@@ -1097,7 +1347,10 @@ impl<'a> Builder<'a> {
             }
             if let Some([r, g, b, _]) = ambient {
                 // A lit group: its own lights, the outer group's don't reach in.
-                self.lights.push(LightSet { ambient: [r, g, b], lights: Vec::new() });
+                self.lights.push(LightSet {
+                    ambient: [r, g, b],
+                    lights: Vec::new(),
+                });
                 let k = (self.lights.len() - 1) as u32;
                 (self.lit, self.light_set) = (Some(k), Some(k));
             }
@@ -1107,11 +1360,13 @@ impl<'a> Builder<'a> {
             let mut problem = Ok(());
             for c in children {
                 if let Err(e) = self.command(c)
-                    && problem.is_ok() {
+                    && problem.is_ok()
+                {
                     problem = Err(e);
                 }
             }
-            (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
+            (self.xf, self.clip, self.rect, self.pass, self.blend) =
+                (outer, outer_clip, outer_rect, outer_pass, outer_blend);
             (self.lit, self.light_set) = (outer_lit, outer_set);
             return problem;
         }
@@ -1121,12 +1376,17 @@ impl<'a> Builder<'a> {
         if cmd.get("particles").is_some() {
             return self.particles(cmd);
         }
-        if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(k).is_some()) {
+        if ["camera3d", "light3d", "mesh"]
+            .iter()
+            .any(|k| cmd.get(k).is_some())
+        {
             return self.command3d(cmd);
         }
         if let Some(post) = cmd.get("post") {
             // A post-process pass over the whole frame: {post: name, params: {...}}.
-            let Some(name) = post.as_str() else { return Err("post needs a shader name".into()) };
+            let Some(name) = post.as_str() else {
+                return Err("post needs a shader name".into());
+            };
             if !self.scope.is_empty() {
                 // A hosted game's post passes would cover the whole frame.
                 return Ok(());
@@ -1164,8 +1424,15 @@ impl<'a> Builder<'a> {
     /// screen box of its rect, and that box within any enclosing clip. None
     /// without one.
     fn group_clip<'v, N: Node<'v>>(&self, cmd: N) -> Result<Option<([f32; 4], [f32; 4])>, String> {
-        let Some(c) = cmd.get("clip").filter(|c| !c.is_null() && cmd.get("group").is_some()) else { return Ok(None) };
-        let Some([x, y, w, h]) = fixed(Some(c)) else { return Err("group clip needs [x y w h]".into()) };
+        let Some(c) = cmd
+            .get("clip")
+            .filter(|c| !c.is_null() && cmd.get("group").is_some())
+        else {
+            return Ok(None);
+        };
+        let Some([x, y, w, h]) = fixed(Some(c)) else {
+            return Err("group clip needs [x y w h]".into());
+        };
         let pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(self.xf, p));
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for [px, py] in pts {
@@ -1173,7 +1440,12 @@ impl<'a> Builder<'a> {
         }
         let rect = b;
         if let Some(o) = self.clip {
-            b = [b[0].max(o[0]), b[1].max(o[1]), b[2].min(o[2]), b[3].min(o[3])];
+            b = [
+                b[0].max(o[0]),
+                b[1].max(o[1]),
+                b[2].min(o[2]),
+                b[3].min(o[3]),
+            ];
         }
         // An empty clip keeps its corner, so nothing draws.
         Ok(Some((rect, [b[0], b[1], b[2].max(b[0]), b[3].max(b[1])])))
@@ -1185,7 +1457,13 @@ impl<'a> Builder<'a> {
         let start = |b: &mut Self| {
             b.cut = true;
             b.stage += 2;
-            Scene3d { split: Some(b.batches.len()), clip: b.clip, rect: b.rect, order: b.stage - 1, ..Default::default() }
+            Scene3d {
+                split: Some(b.batches.len()),
+                clip: b.clip,
+                rect: b.rect,
+                order: b.stage - 1,
+                ..Default::default()
+            }
         };
         match self.pass {
             None => {
@@ -1215,28 +1493,53 @@ impl<'a> Builder<'a> {
             let d = mesh::Light::default();
             let lin3 = |v: Option<N>, d: [f32; 3]| match v {
                 None => Ok(d),
-                Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("light3d: bad color {}", v.to_json())),
+                Some(v) => parse_color(v)
+                    .map(|c| [c[0], c[1], c[2]])
+                    .ok_or(format!("light3d: bad color {}", v.to_json())),
             };
             let dir = match fixed(Some(dir)) {
                 Some([x, y, z]) if x != 0.0 || y != 0.0 || z != 0.0 => mesh::normalize([x, y, z]),
                 _ if dir.is_null() || dir.as_bool() == Some(true) => d.dir,
                 _ => return Err("light3d needs a direction [x y z]".into()),
             };
-            let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient: lin3(cmd.get("ambient"), d.ambient)? };
+            let light = mesh::Light {
+                dir,
+                color: lin3(cmd.get("color"), d.color)?,
+                ambient: lin3(cmd.get("ambient"), d.ambient)?,
+            };
             self.scene3d().0.light = light;
         } else if let Some(name) = cmd.get("mesh") {
-            let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
+            let Some(name) = name.as_str() else {
+                return Err("mesh needs a name".into());
+            };
             let model = mesh::model_matrix(cmd)?;
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh(&self.sc(name))?;
             let (scene, pass) = self.scene3d();
-            scene.draws.push(Draw3d { mesh: id, model, tint, unlit });
+            scene.draws.push(Draw3d {
+                mesh: id,
+                model,
+                tint,
+                unlit,
+            });
             let layer = scene.order;
-            if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
+            if let (Some(ids), Some(name), false) = (
+                &mut self.ids,
+                cmd.get("id").and_then(N::as_str),
+                self.no_ids,
+            ) {
                 self.id_meshes.push((ids.len(), id, model, pass));
-                let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
-                ids.push(IdRecord { shape, layer, depth: 0.0 });
+                let shape = IdShape {
+                    id: name.to_string(),
+                    hull: Vec::new(),
+                    tris: Vec::new(),
+                };
+                ids.push(IdRecord {
+                    shape,
+                    layer,
+                    depth: 0.0,
+                });
             }
         }
         Ok(())
@@ -1248,12 +1551,16 @@ impl<'a> Builder<'a> {
     /// block. The command's `blend` is its outputs' unless they name one.
     fn particles<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         let mut v = cmd.to_json();
-        let Some(name) = v.get("particles").and_then(Value::as_str) else { return Err("particles needs a system name".into()) };
+        let Some(name) = v.get("particles").and_then(Value::as_str) else {
+            return Err("particles needs a system name".into());
+        };
         let scoped = self.sc(name).into_owned();
         // A hosted game's system drawn by its host ("id:name", host-asset):
         // its sprites are that game's assets too.
         let hosted_scope = match name.split_once(':') {
-            Some((id, _)) if self.scope.is_empty() && self.hosted.contains_key(id) => Some(scope_prefix(id)),
+            Some((id, _)) if self.scope.is_empty() && self.hosted.contains_key(id) => {
+                Some(scope_prefix(id))
+            }
             _ => None,
         };
         v["particles"] = Value::String(scoped);
@@ -1292,7 +1599,8 @@ impl<'a> Builder<'a> {
         let mut problem = Ok(());
         for c in &cmds {
             if let Err(e) = self.draw_command(c)
-                && problem.is_ok() {
+                && problem.is_ok()
+            {
                 problem = Err(e);
             }
         }
@@ -1318,7 +1626,12 @@ impl<'a> Builder<'a> {
                 return None;
             }
             let (texture, linear, uvs) = match &o.look {
-                Look::Sprite { image, region, clip, .. } => {
+                Look::Sprite {
+                    image,
+                    region,
+                    clip,
+                    ..
+                } => {
                     let sheet = self.sc(image).into_owned();
                     let (tex, tw, th) = self.textures.sprite(&sheet)?;
                     let uv = |b: &mut Self, r: Option<&str>| -> Option<[f32; 4]> {
@@ -1328,15 +1641,25 @@ impl<'a> Builder<'a> {
                         };
                         Some([x / tw, y / th, (x + w) / tw, (y + h) / th])
                     };
-                    let uvs: Option<Vec<[f32; 4]>> = match clip.as_ref().filter(|c| !c.frames.is_empty()) {
-                        Some(c) => c.frames.iter().map(|f| uv(self, Some(f))).collect(),
-                        None => uv(self, region.as_deref()).map(|u| vec![u]),
-                    };
+                    let uvs: Option<Vec<[f32; 4]>> =
+                        match clip.as_ref().filter(|c| !c.frames.is_empty()) {
+                            Some(c) => c.frames.iter().map(|f| uv(self, Some(f))).collect(),
+                            None => uv(self, region.as_deref()).map(|u| vec![u]),
+                        };
                     (tex, self.linear, uvs?)
                 }
                 _ => (WHITE_TEXTURE, false, Vec::new()),
             };
-            let p = gay_particles::gpu::program(sys, &plan.runs, &plan.inst, plan.quality, self.xf, i, &uvs).ok()?;
+            let p = gay_particles::gpu::program(
+                sys,
+                &plan.runs,
+                &plan.inst,
+                plan.quality,
+                self.xf,
+                i,
+                &uvs,
+            )
+            .ok()?;
             draws.push((texture, linear, blend, p));
         }
         for (texture, linear, blend, p) in draws {
@@ -1352,7 +1675,10 @@ impl<'a> Builder<'a> {
                 clip: self.clip,
                 linear,
                 blend,
-                particles: Some(Box::new(ParticleDraw { words: p.words, count: p.count })),
+                particles: Some(Box::new(ParticleDraw {
+                    words: p.words,
+                    count: p.count,
+                })),
                 lit: self.lit,
             });
         }
@@ -1382,39 +1708,59 @@ impl<'a> Builder<'a> {
     /// game's background behind it, its assets and shaders from its
     /// own folder, and its ids left out of the editor's picks.
     fn viewport<'v, N: Node<'v>>(&mut self, v: N, cmd: N) -> Result<(), String> {
-        let Some(id) = v.as_str() else { return Err("viewport needs a game id".into()) };
-        let Some([x, y, w, h]) = fixed(cmd.get("rect")) else { return Err("viewport needs rect: [x y w h]".into()) };
+        let Some(id) = v.as_str() else {
+            return Err("viewport needs a game id".into());
+        };
+        let Some([x, y, w, h]) = fixed(cmd.get("rect")) else {
+            return Err("viewport needs rect: [x y w h]".into());
+        };
         if !self.scope.is_empty() {
             return Err("a hosted game can't draw a viewport".into());
         }
         // Not open yet (or closed): nothing to draw.
-        let Some(game) = self.hosted.get(id).cloned() else { return Ok(()) };
+        let Some(game) = self.hosted.get(id).cloned() else {
+            return Ok(());
+        };
         let m = viewport_transform([x, y, w, h], game.size, &game.scale, cmd.get("camera"));
         let camera3d = viewport_camera3d(cmd)?;
         let mut children = Vec::with_capacity(game.view.len() + 2);
-        children.push(serde_json::json!({"rect": [0, 0, game.size.0, game.size.1], "color": game.background}));
+        children.push(
+            serde_json::json!({"rect": [0, 0, game.size.0, game.size.1], "color": game.background}),
+        );
         children.extend(with_camera3d(&game.view, camera3d.as_ref()));
         // Drawn like a `group` with `clip: rect`, except that its 3D projects
         // into the game's own (fitted) canvas, as in a window, and not over
         // the whole rect: the rect only cuts it.
         let clip_cmd = serde_json::json!({"group": [], "clip": [x, y, w, h]});
         let (_, clip) = self.group_clip(&clip_cmd)?.expect("a clip");
-        let (outer, outer_clip, outer_rect, outer_pass) = (self.xf, self.clip, self.rect, self.pass);
+        let (outer, outer_clip, outer_rect, outer_pass) =
+            (self.xf, self.clip, self.rect, self.pass);
         self.xf = compose(outer, m);
         let (gw, gh) = (game.size.0.max(1) as f32, game.size.1.max(1) as f32);
         let mut canvas = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for p in [[0.0, 0.0], [gw, 0.0], [gw, gh], [0.0, gh]].map(|p| apply(self.xf, p)) {
-            canvas = [canvas[0].min(p[0]), canvas[1].min(p[1]), canvas[2].max(p[0]), canvas[3].max(p[1])];
+            canvas = [
+                canvas[0].min(p[0]),
+                canvas[1].min(p[1]),
+                canvas[2].max(p[0]),
+                canvas[3].max(p[1]),
+            ];
         }
         (self.clip, self.rect, self.pass) = (Some(clip), Some(canvas), Some(None));
-        let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids, self.linear, self.blend);
+        let saved = (
+            std::mem::replace(&mut self.scope, scope_prefix(id)),
+            self.no_ids,
+            self.linear,
+            self.blend,
+        );
         (self.no_ids, self.linear, self.blend) = (true, game.linear, Blend::Alpha);
         // The host's lights don't reach into a hosted game's view.
         let saved_lit = (self.lit.take(), self.light_set.take());
         let mut r = Ok(());
         for c in &children {
             if let Err(e) = self.command(c)
-                && r.is_ok() {
+                && r.is_ok()
+            {
                 r = Err(e);
             }
         }
@@ -1427,7 +1773,10 @@ impl<'a> Builder<'a> {
             let size = 1.0;
             let fit = ((w - 8.0) / (8.0 * size)).max(0.0) as usize;
             let shown: String = line.chars().take(fit).collect();
-            self.solid_quad([[x, y], [x + w, y], [x + w, y + 14.0], [x, y + 14.0]], [0.6, 0.02, 0.02, 0.9]);
+            self.solid_quad(
+                [[x, y], [x + w, y], [x + w, y + 14.0], [x, y + 14.0]],
+                [0.6, 0.02, 0.02, 0.9],
+            );
             self.text(&shown, x + 4.0, y + 3.0, size, [1.0; 4]);
         }
         r
@@ -1436,13 +1785,19 @@ impl<'a> Builder<'a> {
     /// `{light2d: [x y], radius, color, energy, cone, rot, soft}`: a light
     /// for the lit group it is in, placed by the group transforms.
     fn light2d<'v, N: Node<'v>>(&mut self, p: N, cmd: N) -> Result<(), String> {
-        let Some([x, y]) = fixed(Some(p)) else { return Err("light2d needs [x y]".into()) };
+        let Some([x, y]) = fixed(Some(p)) else {
+            return Err("light2d needs [x y]".into());
+        };
         let Some(set) = self.light_set else {
-            return Err("light2d outside a lit group does nothing: put it in a group with ambient".into());
+            return Err(
+                "light2d outside a lit group does nothing: put it in a group with ambient".into(),
+            );
         };
         let color = match cmd.get("color").filter(|c| !c.is_null()) {
             None => [1.0; 4],
-            Some(c) => parse_color(c).ok_or_else(|| format!("light2d: bad color {}", c.to_json()))?,
+            Some(c) => {
+                parse_color(c).ok_or_else(|| format!("light2d: bad color {}", c.to_json()))?
+            }
         };
         let energy = num(cmd, "energy", 1.0).max(0.0);
         let radius = num(cmd, "radius", 100.0);
@@ -1454,7 +1809,9 @@ impl<'a> Builder<'a> {
         let rot = num(cmd, "rot", 0.0);
         let total: usize = self.lights.iter().map(|s| s.lights.len()).sum();
         if total >= MAX_LIGHTS {
-            return Err(format!("more than {MAX_LIGHTS} light2d lights in one frame: the rest are left out"));
+            return Err(format!(
+                "more than {MAX_LIGHTS} light2d lights in one frame: the rest are left out"
+            ));
         }
         let m = self.xf;
         // The radius grows with the group's scale (its average, when the
@@ -1463,10 +1820,17 @@ impl<'a> Builder<'a> {
         let (s, c) = rot.sin_cos();
         let d = [m[0] * c + m[2] * s, m[1] * c + m[3] * s];
         let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
-        let dir = if len > 1e-9 { [d[0] / len, d[1] / len] } else { [1.0, 0.0] };
+        let dir = if len > 1e-9 {
+            [d[0] / len, d[1] / len]
+        } else {
+            [1.0, 0.0]
+        };
         let half = cone / 2.0;
         let cone = if cone > 0.0 && half < std::f32::consts::PI {
-            [half.cos(), (half * (1.0 - soft)).cos().max(half.cos() + 1e-4)]
+            [
+                half.cos(),
+                (half * (1.0 - soft)).cos().max(half.cos() + 1e-4),
+            ]
         } else {
             [-2.0, -1.0]
         };
@@ -1489,7 +1853,10 @@ impl<'a> Builder<'a> {
             Some(f) => match f.as_str() {
                 Some("nearest") => Ok(false),
                 Some("linear") => Ok(true),
-                _ => Err(format!("{what} filter needs nearest or linear, not {}", f.to_json())),
+                _ => Err(format!(
+                    "{what} filter needs nearest or linear, not {}",
+                    f.to_json()
+                )),
             },
         }
     }
@@ -1518,9 +1885,15 @@ impl<'a> Builder<'a> {
                     .filter(|k| !names.iter().any(|n| n == k))
                     .collect();
                 if !missing.is_empty() {
-                    problem = Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")));
+                    problem = Err(format!(
+                        "shader {name}: missing params {} (using 0)",
+                        missing.join(", ")
+                    ));
                 } else if !unknown.is_empty() {
-                    problem = Err(format!("shader {name}: unknown params {}", unknown.join(", ")));
+                    problem = Err(format!(
+                        "shader {name}: unknown params {}",
+                        unknown.join(", ")
+                    ));
                 }
             }
             None => problem = Err(format!("unknown or broken shader {name:?}")),
@@ -1539,7 +1912,9 @@ impl<'a> Builder<'a> {
 
     fn circle_shape(&mut self, [x, y, r]: [f32; 3], fill: bool, lw: f32, color: [f32; 4]) {
         // More segments when a group scales the circle up.
-        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
+        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2])
+            .abs()
+            .sqrt();
         let n = ((r * k * 0.8) as usize).clamp(12, 64);
         let pts: Vec<[f32; 2]> = (0..n)
             .map(|i| {
@@ -1555,10 +1930,18 @@ impl<'a> Builder<'a> {
     /// repeat), with its own `rots`, `regions` and `colors` when given (else
     /// the command's `rot`, `region` and `color`). `pivot`, `flip-x`,
     /// `flip-y` and `filter` are shared.
-    fn sprites<'v, N: Node<'v>>(&mut self, cmd: N, list: N, color: [f32; 4], rot: f32) -> Result<(), String> {
+    fn sprites<'v, N: Node<'v>>(
+        &mut self,
+        cmd: N,
+        list: N,
+        color: [f32; 4],
+        rot: f32,
+    ) -> Result<(), String> {
         let a = batch_nums(list, 4, "sprites")?;
         let n = a.len() / 4;
-        let Some(name) = cmd.get("sprite").and_then(N::as_str) else { return Err("sprites needs sprite: name".into()) };
+        let Some(name) = cmd.get("sprite").and_then(N::as_str) else {
+            return Err("sprites needs sprite: name".into());
+        };
         let linear = self.filter(cmd, "sprites")?;
         let sheet = self.sc(name);
         let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
@@ -1568,11 +1951,19 @@ impl<'a> Builder<'a> {
         let rots = batch_rots(cmd, n, "sprites")?;
         let mut regions: HashMap<String, Region> = HashMap::new();
         let mut region_of = |b: &mut Self, r: N| -> Result<Region, String> {
-            let Some(r) = r.as_str() else { return Err(format!("sprites {name}: region {} is not a name", r.to_json())) };
+            let Some(r) = r.as_str() else {
+                return Err(format!(
+                    "sprites {name}: region {} is not a name",
+                    r.to_json()
+                ));
+            };
             if let Some(&reg) = regions.get(r) {
                 return Ok(reg);
             }
-            let reg = b.textures.region(&sheet, r).map_err(|e| format!("sprites {name}: {e}"))?;
+            let reg = b
+                .textures
+                .region(&sheet, r)
+                .map_err(|e| format!("sprites {name}: {e}"))?;
             regions.insert(r.to_string(), reg);
             Ok(reg)
         };
@@ -1583,7 +1974,9 @@ impl<'a> Builder<'a> {
         let each: Option<Vec<N>> = match cmd.get("regions").filter(|v| !v.is_null()) {
             None => None,
             Some(v) => {
-                let (Some(len), Some(items)) = (v.len(), v.items()) else { return Err("sprites: regions needs a list".into()) };
+                let (Some(len), Some(items)) = (v.len(), v.items()) else {
+                    return Err("sprites: regions needs a list".into());
+                };
                 if len != n {
                     return Err(format!("sprites: {n} items but {len} regions"));
                 }
@@ -1606,7 +1999,13 @@ impl<'a> Builder<'a> {
             };
             let src = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
             let pivot = pivot.or(region.and_then(|r| r.pivot));
-            let pts = sprite_corners([q[0], q[1], q[2], q[3]], pivot, fx, fy, rots.as_ref().map_or(rot, |r| r[i]));
+            let pts = sprite_corners(
+                [q[0], q[1], q[2], q[3]],
+                pivot,
+                fx,
+                fy,
+                rots.as_ref().map_or(rot, |r| r[i]),
+            );
             let c = colors.as_ref().map_or(color, |cs| cs[i]);
             self.quad_filtered(tex, pts, region_uvs(src, [tw, th], fx, fy), c, linear);
         }
@@ -1619,10 +2018,14 @@ impl<'a> Builder<'a> {
         let lw = num(cmd, "line", 2.0);
         let rot = num(cmd, "rot", 0.0);
         if let Some(r) = cmd.get("rect") {
-            let Some([x, y, w, h]) = fixed(Some(r)) else { return Err("rect needs [x y w h]".into()) };
+            let Some([x, y, w, h]) = fixed(Some(r)) else {
+                return Err("rect needs [x y w h]".into());
+            };
             self.rect_shape([x, y, w, h], rot, fill, lw, color);
         } else if let Some(c) = cmd.get("circle") {
-            let Some([x, y, r]) = fixed(Some(c)) else { return Err("circle needs [x y r]".into()) };
+            let Some([x, y, r]) = fixed(Some(c)) else {
+                return Err("circle needs [x y r]".into());
+            };
             self.circle_shape([x, y, r], fill, lw, color);
         } else if let Some(r) = cmd.get("rects") {
             // Many rects in one command: [x y w h x y w h ...], each in its
@@ -1633,7 +2036,13 @@ impl<'a> Builder<'a> {
             let rots = batch_rots(cmd, a.len() / 4, "rects")?;
             for (i, q) in a.chunks_exact(4).enumerate() {
                 let c = colors.as_ref().map_or(color, |cs| cs[i]);
-                self.rect_shape([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]), fill, lw, c);
+                self.rect_shape(
+                    [q[0], q[1], q[2], q[3]],
+                    rots.as_ref().map_or(rot, |r| r[i]),
+                    fill,
+                    lw,
+                    c,
+                );
             }
         } else if let Some(r) = cmd.get("circles") {
             let colors = batch_colors(cmd, "circles")?;
@@ -1645,37 +2054,62 @@ impl<'a> Builder<'a> {
             self.sprites(cmd, list, color, rot)?;
         } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
             // (A number is the outline width of a `poly`, below.)
-            let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };
+            let Some([x1, y1, x2, y2]) = fixed(Some(l)) else {
+                return Err("line needs [x1 y1 x2 y2]".into());
+            };
             self.line([x1, y1], [x2, y2], num(cmd, "width", 2.0), color);
         } else if let Some(p) = cmd.get("poly").and_then(N::items) {
             let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).collect();
             self.polygon(&pts, fill, lw, color);
         } else if let Some(p) = cmd.get("polyline") {
-            let Some(items) = p.items() else { return Err("polyline needs [[x y] ...]".into()) };
+            let Some(items) = p.items() else {
+                return Err("polyline needs [[x y] ...]".into());
+            };
             let pts = items
-                .map(|q| fixed(Some(q)).ok_or_else(|| format!("polyline: {} is not [x y]", q.to_json())))
+                .map(|q| {
+                    fixed(Some(q)).ok_or_else(|| format!("polyline: {} is not [x y]", q.to_json()))
+                })
                 .collect::<Result<Vec<[f32; 2]>, _>>()?;
             let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
                 None => vec![color; pts.len()],
                 Some(cs) => {
-                    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err("polyline: colors needs a list".into()) };
+                    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else {
+                        return Err("polyline: colors needs a list".into());
+                    };
                     if len != pts.len() {
                         return Err(format!("polyline: {} points but {len} colors", pts.len()));
                     }
-                    cs.map(|c| parse_color(c).ok_or_else(|| format!("polyline: bad color {}", c.to_json()))).collect::<Result<_, _>>()?
+                    cs.map(|c| {
+                        parse_color(c).ok_or_else(|| format!("polyline: bad color {}", c.to_json()))
+                    })
+                    .collect::<Result<_, _>>()?
                 }
             };
-            let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+            let joint = match cmd
+                .get("joint")
+                .filter(|j| !j.is_null())
+                .map(|j| j.as_str())
+            {
                 None | Some(Some("miter")) => Joint::Miter,
                 Some(Some("round")) => Joint::Round,
                 Some(Some("bevel")) => Joint::Bevel,
-                Some(_) => return Err(format!("polyline joint is miter, round or bevel, not {}", cmd.get("joint").unwrap().to_json())),
+                Some(_) => {
+                    return Err(format!(
+                        "polyline joint is miter, round or bevel, not {}",
+                        cmd.get("joint").unwrap().to_json()
+                    ));
+                }
             };
             let cap = match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
                 None | Some(Some("butt")) => Cap::Butt,
                 Some(Some("square")) => Cap::Square,
                 Some(Some("round")) => Cap::Round,
-                Some(_) => return Err(format!("polyline cap is butt, square or round, not {}", cmd.get("cap").unwrap().to_json())),
+                Some(_) => {
+                    return Err(format!(
+                        "polyline cap is butt, square or round, not {}",
+                        cmd.get("cap").unwrap().to_json()
+                    ));
+                }
             };
             let closed = cmd.get("closed").and_then(N::as_bool).unwrap_or(false);
             self.polyline(&pts, &colors, num(cmd, "width", 2.0), joint, cap, closed);
@@ -1688,7 +2122,16 @@ impl<'a> Builder<'a> {
             let fx = text_fx(cmd)?;
             if let Some(font) = cmd.get("font").and_then(N::as_str) {
                 let size = num(cmd, "size", 16.0);
-                return self.font_text(&s, font, num(cmd, "x", 0.0), num(cmd, "y", 0.0), size, align, color, fx);
+                return self.font_text(
+                    &s,
+                    font,
+                    num(cmd, "x", 0.0),
+                    num(cmd, "y", 0.0),
+                    size,
+                    align,
+                    color,
+                    fx,
+                );
             }
             let size = num(cmd, "size", 2.0);
             let width = s.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * 8.0 * size;
@@ -1703,7 +2146,10 @@ impl<'a> Builder<'a> {
             self.measured([x, y, width, 8.0 * size * (1.0 + 1.25 * (rows - 1.0))]);
             // The bitmap font has no outline shape of its own, so outlines
             // and shadows are copies of the text, offset around it.
-            let ring = fx.outline.map(|(w, _)| bitmap_ring(w, size)).unwrap_or_default();
+            let ring = fx
+                .outline
+                .map(|(w, _)| bitmap_ring(w, size))
+                .unwrap_or_default();
             if let Some(([dx, dy], c)) = fx.shadow {
                 for [ox, oy] in ring.iter().copied().chain([[0.0, 0.0]]) {
                     self.styled_text(&s, x + dx + ox, y + dy + oy, size, c, fx.bold, fx.italic);
@@ -1724,7 +2170,11 @@ impl<'a> Builder<'a> {
                 return Err(format!("no sprite {}", asset_file(name, "png")));
             };
             let region = match cmd.get("region").and_then(N::as_str) {
-                Some(r) => Some(self.textures.region(&sheet, r).map_err(|e| format!("sprite {name}: {e}"))?),
+                Some(r) => Some(
+                    self.textures
+                        .region(&sheet, r)
+                        .map_err(|e| format!("sprite {name}: {e}"))?,
+                ),
                 None => None,
             };
             let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
@@ -1766,35 +2216,62 @@ impl<'a> Builder<'a> {
                 },
             };
             if slice.is_none() && repeat == [false, false] {
-                self.quad_filtered(tex, pts, region_uvs([rx, ry, rw, rh], [tw, th], fx, fy), color, linear);
+                self.quad_filtered(
+                    tex,
+                    pts,
+                    region_uvs([rx, ry, rw, rh], [tw, th], fx, fy),
+                    color,
+                    linear,
+                );
                 return Ok(());
             }
             let offset = match cmd.get("offset").filter(|v| !v.is_null()) {
                 Some(v) => fixed(Some(v)).ok_or("sprite offset needs [u v]")?,
                 None => [0.0, 0.0],
             };
-            let tile = match cmd.get("slice-mode").filter(|v| !v.is_null()).map(|v| v.as_str()) {
+            let tile = match cmd
+                .get("slice-mode")
+                .filter(|v| !v.is_null())
+                .map(|v| v.as_str())
+            {
                 None | Some(Some("stretch")) => false,
                 Some(Some("tile")) => true,
-                Some(m) => return Err(format!("sprite slice-mode {}: use stretch or tile", m.map_or("(not a string)".into(), |m| format!("{m:?}")))),
+                Some(m) => {
+                    return Err(format!(
+                        "sprite slice-mode {}: use stretch or tile",
+                        m.map_or("(not a string)".into(), |m| format!("{m:?}"))
+                    ));
+                }
             };
-            let pieces = sprite_pieces([rx, ry, rw, rh], [w, h], slice, tile, repeat, offset).map_err(|e| format!("sprite {name}: {e}"))?;
+            let pieces = sprite_pieces([rx, ry, rw, rh], [w, h], slice, tile, repeat, offset)
+                .map_err(|e| format!("sprite {name}: {e}"))?;
             // Each piece is a part of the w x h box in the art's own
             // orientation; flips mirror where it lands (as the uvs do above).
             let at = |s: f32, t: f32| {
                 let [a, b, _, d] = pts;
-                [a[0] + s * (b[0] - a[0]) + t * (d[0] - a[0]), a[1] + s * (b[1] - a[1]) + t * (d[1] - a[1])]
+                [
+                    a[0] + s * (b[0] - a[0]) + t * (d[0] - a[0]),
+                    a[1] + s * (b[1] - a[1]) + t * (d[1] - a[1]),
+                ]
             };
             for ([dx, dy, dw, dh], [sx, sy, sw, sh]) in pieces {
-                let (mut s0, mut s1, mut u0, mut u1) = (dx / w, (dx + dw) / w, sx / tw, (sx + sw) / tw);
-                let (mut t0, mut t1, mut v0, mut v1) = (dy / h, (dy + dh) / h, sy / th, (sy + sh) / th);
+                let (mut s0, mut s1, mut u0, mut u1) =
+                    (dx / w, (dx + dw) / w, sx / tw, (sx + sw) / tw);
+                let (mut t0, mut t1, mut v0, mut v1) =
+                    (dy / h, (dy + dh) / h, sy / th, (sy + sh) / th);
                 if fx {
                     (s0, s1, u0, u1) = (1.0 - s1, 1.0 - s0, u1, u0);
                 }
                 if fy {
                     (t0, t1, v0, v1) = (1.0 - t1, 1.0 - t0, v1, v0);
                 }
-                self.quad_filtered(tex, [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
+                self.quad_filtered(
+                    tex,
+                    [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)],
+                    [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                    color,
+                    linear,
+                );
             }
         } else {
             return Err(format!("unknown draw command: {}", cmd.to_json()));
@@ -1832,14 +2309,22 @@ type PlacedChar = (char, f32, Option<GlyphImage>);
 fn text_fx<'v, N: Node<'v>>(cmd: N) -> Result<TextFx, String> {
     let black = [0.0, 0.0, 0.0, 1.0];
     let part = |key: &str, n: usize, what: &str| -> Result<Option<FxPart>, String> {
-        let Some(v) = cmd.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+        let Some(v) = cmd.get(key).filter(|v| !v.is_null()) else {
+            return Ok(None);
+        };
         let bad = || format!("text {key} needs {what}");
-        let Some(items) = v.items() else { return Err(bad()) };
+        let Some(items) = v.items() else {
+            return Err(bad());
+        };
         let items: Vec<N> = items.collect();
         if items.len() < n || items.len() > n + 1 {
             return Err(bad());
         }
-        let nums: Vec<f32> = items[..n].iter().map(|i| i.as_f64().map(|f| f as f32).filter(|f| f.is_finite())).collect::<Option<_>>().ok_or_else(bad)?;
+        let nums: Vec<f32> = items[..n]
+            .iter()
+            .map(|i| i.as_f64().map(|f| f as f32).filter(|f| f.is_finite()))
+            .collect::<Option<_>>()
+            .ok_or_else(bad)?;
         let color = match items.get(n) {
             Some(c) => parse_color(*c).ok_or_else(bad)?,
             None => black,
@@ -1847,7 +2332,9 @@ fn text_fx<'v, N: Node<'v>>(cmd: N) -> Result<TextFx, String> {
         Ok(Some((nums, color)))
     };
     Ok(TextFx {
-        outline: part("outline", 1, "[width color]")?.filter(|(n, _)| n[0] > 0.0).map(|(n, c)| (n[0], c)),
+        outline: part("outline", 1, "[width color]")?
+            .filter(|(n, _)| n[0] > 0.0)
+            .map(|(n, c)| (n[0], c)),
         shadow: part("shadow", 2, "[dx dy color]")?.map(|(n, c)| ([n[0], n[1]], c)),
         bold: cmd.get("bold").and_then(N::as_bool).unwrap_or(false),
         italic: cmd.get("italic").and_then(N::as_bool).unwrap_or(false),
@@ -1877,7 +2364,14 @@ type Runs = Vec<[f32; 4]>;
 /// Runs that repeat `len` sheet pixels from `src` at their own size across
 /// `span` box units starting at `start`; `off` is the sheet pixel the span
 /// starts on (so a growing offset scrolls the image backwards).
-fn tile_runs(out: &mut Runs, start: f32, span: f32, src: f32, len: f32, off: f32) -> Result<(), String> {
+fn tile_runs(
+    out: &mut Runs,
+    start: f32,
+    span: f32,
+    src: f32,
+    len: f32,
+    off: f32,
+) -> Result<(), String> {
     if span <= 0.0 {
         return Ok(());
     }
@@ -1886,7 +2380,10 @@ fn tile_runs(out: &mut Runs, start: f32, span: f32, src: f32, len: f32, off: f32
         return Ok(());
     }
     if span / len > MAX_SPRITE_PIECES as f32 {
-        return Err(format!("{} repeats of a {len} px image is too many (at most {MAX_SPRITE_PIECES})", (span / len).ceil()));
+        return Err(format!(
+            "{} repeats of a {len} px image is too many (at most {MAX_SPRITE_PIECES})",
+            (span / len).ceil()
+        ));
     }
     let mut pos = -off.rem_euclid(len);
     while pos < span {
@@ -1903,7 +2400,15 @@ fn tile_runs(out: &mut Runs, start: f32, span: f32, src: f32, len: f32, off: f32
 /// borders `lead` and `trail` (sheet pixels kept at their size; scaled down
 /// together when the box is smaller than both) and a middle that stretches
 /// or tiles, or the whole image repeated with `repeat`.
-fn axis_runs(box_len: f32, src: f32, len: f32, border: Option<[f32; 2]>, tile: bool, repeat: bool, off: f32) -> Result<Runs, String> {
+fn axis_runs(
+    box_len: f32,
+    src: f32,
+    len: f32,
+    border: Option<[f32; 2]>,
+    tile: bool,
+    repeat: bool,
+    off: f32,
+) -> Result<Runs, String> {
     let mut out = Vec::new();
     let Some([lead, trail]) = border else {
         if repeat {
@@ -1914,9 +2419,15 @@ fn axis_runs(box_len: f32, src: f32, len: f32, border: Option<[f32; 2]>, tile: b
         return Ok(out);
     };
     if lead < 0.0 || trail < 0.0 || lead + trail > len {
-        return Err(format!("slice borders {lead} + {trail} don't fit in {len} px"));
+        return Err(format!(
+            "slice borders {lead} + {trail} don't fit in {len} px"
+        ));
     }
-    let k = if lead + trail > box_len { box_len / (lead + trail) } else { 1.0 };
+    let k = if lead + trail > box_len {
+        box_len / (lead + trail)
+    } else {
+        1.0
+    };
     let (dl, dt) = (lead * k, trail * k);
     let mid = (box_len - dl - dt).max(0.0);
     if dl > 0.0 {
@@ -1958,12 +2469,37 @@ pub fn sprite_pieces(
     if !(w > 0.0 && h > 0.0) {
         return Ok(Vec::new());
     }
-    let xs = axis_runs(w, sx, sw, slice.map(|s| [s[0], s[2]]), tile, repeat[0], offset[0])?;
-    let ys = axis_runs(h, sy, sh, slice.map(|s| [s[1], s[3]]), tile, repeat[1], offset[1])?;
+    let xs = axis_runs(
+        w,
+        sx,
+        sw,
+        slice.map(|s| [s[0], s[2]]),
+        tile,
+        repeat[0],
+        offset[0],
+    )?;
+    let ys = axis_runs(
+        h,
+        sy,
+        sh,
+        slice.map(|s| [s[1], s[3]]),
+        tile,
+        repeat[1],
+        offset[1],
+    )?;
     if xs.len() * ys.len() > MAX_SPRITE_PIECES {
-        return Err(format!("{} pieces is too many (at most {MAX_SPRITE_PIECES})", xs.len() * ys.len()));
+        return Err(format!(
+            "{} pieces is too many (at most {MAX_SPRITE_PIECES})",
+            xs.len() * ys.len()
+        ));
     }
-    Ok(ys.iter().flat_map(|y| xs.iter().map(move |x| ([x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]))).collect())
+    Ok(ys
+        .iter()
+        .flat_map(|y| {
+            xs.iter()
+                .map(move |x| ([x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]))
+        })
+        .collect())
 }
 
 /// The convex hull of `pts`, counter-clockwise in screen coordinates (y
@@ -1975,13 +2511,21 @@ pub fn convex_hull(mut pts: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     if pts.len() < 3 {
         return pts;
     }
-    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
     let mut hull: Vec<[f32; 2]> = Vec::with_capacity(pts.len() + 1);
     for pass in 0..2 {
         let start = hull.len();
-        let it: Box<dyn Iterator<Item = &[f32; 2]>> = if pass == 0 { Box::new(pts.iter()) } else { Box::new(pts.iter().rev()) };
+        let it: Box<dyn Iterator<Item = &[f32; 2]>> = if pass == 0 {
+            Box::new(pts.iter())
+        } else {
+            Box::new(pts.iter().rev())
+        };
         for &p in it {
-            while hull.len() >= start + 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0 {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0
+            {
                 hull.pop();
             }
             hull.push(p);
@@ -1993,18 +2537,27 @@ pub fn convex_hull(mut pts: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
 
 /// A convex hull cut to a clip box x0 y0 x1 y1 (None: as it is).
 pub fn clip_hull(hull: Vec<[f32; 2]>, clip: Option<[f32; 4]>) -> Vec<[f32; 2]> {
-    let Some([x0, y0, x1, y1]) = clip else { return hull };
+    let Some([x0, y0, x1, y1]) = clip else {
+        return hull;
+    };
     if x1 <= x0 || y1 <= y0 {
         return Vec::new();
     }
     // Sutherland-Hodgman against each edge; a dot or a segment (one or two
     // points) goes through as a degenerate polygon.
     let mut pts = hull;
-    for (axis, bound, keep_below) in [(0, x0, false), (0, x1, true), (1, y0, false), (1, y1, true)] {
+    for (axis, bound, keep_below) in [(0, x0, false), (0, x1, true), (1, y0, false), (1, y1, true)]
+    {
         if pts.is_empty() {
             break;
         }
-        let inside = |p: &[f32; 2]| if keep_below { p[axis] <= bound } else { p[axis] >= bound };
+        let inside = |p: &[f32; 2]| {
+            if keep_below {
+                p[axis] <= bound
+            } else {
+                p[axis] >= bound
+            }
+        };
         let cut = |a: [f32; 2], b: [f32; 2]| {
             let t = (bound - a[axis]) / (b[axis] - a[axis]);
             let mut p = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
@@ -2032,7 +2585,11 @@ pub fn hull_contains(hull: &[[f32; 2]], p: [f32; 2]) -> bool {
     let near_segment = |a: [f32; 2], b: [f32; 2]| {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let len2 = dx * dx + dy * dy;
-        let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        let t = if len2 > 0.0 {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let (ex, ey) = (a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
         ex * ex + ey * ey <= 0.25
     };
@@ -2057,7 +2614,9 @@ pub fn triangulate(pts: &[[f32; 2]]) -> Vec<[usize; 3]> {
     if n < 3 {
         return Vec::new();
     }
-    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
     let (mut pos, mut neg) = (false, false);
     for i in 0..n {
         let c = cross(pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
@@ -2071,10 +2630,12 @@ pub fn triangulate(pts: &[[f32; 2]]) -> Vec<[usize; 3]> {
     // terms: positive area), so a convex corner has a positive cross.
     let mut idx: Vec<usize> = (0..n).filter(|&i| pts[i] != pts[(i + n - 1) % n]).collect();
     let m = idx.len();
-    let area: f32 = (0..m).map(|i| {
-        let (a, b) = (pts[idx[i]], pts[idx[(i + 1) % m]]);
-        a[0] * b[1] - b[0] * a[1]
-    }).sum();
+    let area: f32 = (0..m)
+        .map(|i| {
+            let (a, b) = (pts[idx[i]], pts[idx[(i + 1) % m]]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum();
     if area < 0.0 {
         idx.reverse();
     }
@@ -2138,7 +2699,14 @@ pub const MITER_LIMIT: f32 = 4.0;
 /// count once; a closed line ending where it starts drops the last. The
 /// segments come first, then each point's joint or cap.
 /// web/engine.js `polylinePieces` is the same.
-pub fn polyline_pieces(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, closed: bool, k: f32) -> Vec<Vec<([f32; 2], usize)>> {
+pub fn polyline_pieces(
+    pts: &[[f32; 2]],
+    width: f32,
+    joint: Joint,
+    cap: Cap,
+    closed: bool,
+    k: f32,
+) -> Vec<Vec<([f32; 2], usize)>> {
     let mut keep: Vec<usize> = Vec::with_capacity(pts.len());
     for (i, p) in pts.iter().enumerate() {
         if p[0].is_finite() && p[1].is_finite() && keep.last().is_none_or(|&j| pts[j] != *p) {
@@ -2196,20 +2764,39 @@ pub fn polyline_pieces(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, clo
                 continue;
             }
             // The outside of the turn: -normal when it turns toward +normal.
-            let s = if cr.abs() < 1e-6 || cr < 0.0 { 1.0 } else { -1.0 };
+            let s = if cr.abs() < 1e-6 || cr < 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
             let (o0, o1) = (add(c, n0, s), add(c, n1, s));
             // The inner edges meet `along` from the point on each segment;
             // when that fits, both segments end there and nothing overlaps.
-            let along = if 1.0 + dt > 1e-6 { hw * cr.abs() / (1.0 + dt) } else { f32::INFINITY };
+            let along = if 1.0 + dt > 1e-6 {
+                hw * cr.abs() / (1.0 + dt)
+            } else {
+                f32::INFINITY
+            };
             let (ux, uy) = (n0[0] + n1[0], n0[1] + n1[1]);
             let ul = (ux * ux + uy * uy).sqrt();
             let u = [ux / ul, uy / ul];
             // From the point to where the edges meet, inside or outside.
-            let dist = if 1.0 + dt > 1e-6 { hw / ((1.0 + dt) / 2.0).sqrt() } else { f32::INFINITY };
+            let dist = if 1.0 + dt > 1e-6 {
+                hw / ((1.0 + dt) / 2.0).sqrt()
+            } else {
+                f32::INFINITY
+            };
             let inner = (along <= l0.min(l1) / 2.0).then(|| add(c, u, -s * dist));
             let hub = inner.unwrap_or(c);
-            let (a0, a1) = (inner.unwrap_or(add(c, n0, -s)), inner.unwrap_or(add(c, n1, -s)));
-            (ends[v], starts[v]) = if s > 0.0 { ([o0, a0], [o1, a1]) } else { ([a0, o0], [a1, o1]) };
+            let (a0, a1) = (
+                inner.unwrap_or(add(c, n0, -s)),
+                inner.unwrap_or(add(c, n1, -s)),
+            );
+            (ends[v], starts[v]) = if s > 0.0 {
+                ([o0, a0], [o1, a1])
+            } else {
+                ([a0, o0], [a1, o1])
+            };
             let piece = match joint {
                 Joint::Miter if dist <= MITER_LIMIT * hw => vec![hub, o0, add(c, u, s * dist), o1],
                 Joint::Round => {
@@ -2231,13 +2818,25 @@ pub fn polyline_pieces(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, clo
             let first = v == 0;
             let (d, _) = seg(if first { 0 } else { n - 2 });
             let nn = normal(d);
-            let e = if first { [-d[0] * hw, -d[1] * hw] } else { [d[0] * hw, d[1] * hw] };
-            let base = if cap == Cap::Square { add(c, e, 1.0) } else { c };
+            let e = if first {
+                [-d[0] * hw, -d[1] * hw]
+            } else {
+                [d[0] * hw, d[1] * hw]
+            };
+            let base = if cap == Cap::Square {
+                add(c, e, 1.0)
+            } else {
+                c
+            };
             let side = [add(base, nn, 1.0), add(base, nn, -1.0)];
             (ends[v], starts[v]) = (side, side);
             if cap == Cap::Round {
                 // From +normal round through e to -normal.
-                let sweep = if first { std::f32::consts::PI } else { -std::f32::consts::PI };
+                let sweep = if first {
+                    std::f32::consts::PI
+                } else {
+                    -std::f32::consts::PI
+                };
                 let mut q = vec![c];
                 q.extend(fan(c, nn, sweep));
                 extra.push(tag(q));
@@ -2248,7 +2847,12 @@ pub fn polyline_pieces(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, clo
     let mut out: Vec<Vec<([f32; 2], usize)>> = (0..segs)
         .map(|s| {
             let (a, b) = (s, (s + 1) % n);
-            vec![(starts[a][0], keep[a]), (ends[b][0], keep[b]), (ends[b][1], keep[b]), (starts[a][1], keep[a])]
+            vec![
+                (starts[a][0], keep[a]),
+                (ends[b][0], keep[b]),
+                (ends[b][1], keep[b]),
+                (starts[a][1], keep[a]),
+            ]
         })
         .collect();
     out.extend(extra);
@@ -2257,20 +2861,26 @@ pub fn polyline_pieces(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, clo
 
 /// Is `p` inside (or on the edge of) a triangle, either way round?
 pub fn tri_contains([a, b, c]: &[[f32; 2]; 3], p: [f32; 2]) -> bool {
-    let cross = |o: [f32; 2], q: [f32; 2]| (q[0] - o[0]) * (p[1] - o[1]) - (q[1] - o[1]) * (p[0] - o[0]);
+    let cross =
+        |o: [f32; 2], q: [f32; 2]| (q[0] - o[0]) * (p[1] - o[1]) - (q[1] - o[1]) * (p[0] - o[0]);
     let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     if area == 0.0 {
         return false;
     }
     let s = area.signum();
-    [(*a, *b), (*b, *c), (*c, *a)].iter().all(|&(o, q)| cross(o, q) * s >= -1e-3)
+    [(*a, *b), (*b, *c), (*c, *a)]
+        .iter()
+        .all(|&(o, q)| cross(o, q) * s >= -1e-3)
 }
 
 /// The ids under `p`, topmost first, each once.
 pub fn pick(shapes: &[IdShape], p: [f32; 2]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for s in shapes.iter().rev() {
-        if !out.contains(&s.id) && hull_contains(&s.hull, p) && (s.tris.is_empty() || s.tris.iter().any(|t| tri_contains(t, p))) {
+        if !out.contains(&s.id)
+            && hull_contains(&s.hull, p)
+            && (s.tris.is_empty() || s.tris.iter().any(|t| tri_contains(t, p)))
+        {
             out.push(s.id.clone());
         }
     }
@@ -2341,7 +2951,11 @@ pub fn scope_prefix(id: &str) -> String {
 /// How a message names asset `name`'s file: `assets/<name>.<ext>`, or a
 /// package's address as it is (`pack://ui/blue.png`, src/packs.rs).
 pub fn asset_file(name: &str, ext: &str) -> String {
-    if name.starts_with("pack://") { format!("{name}.{ext}") } else { format!("assets/{name}.{ext}") }
+    if name.starts_with("pack://") {
+        format!("{name}.{ext}")
+    } else {
+        format!("assets/{name}.{ext}")
+    }
 }
 
 /// Split a scoped name (`scope_prefix(id) + name`) into (id, name).
@@ -2365,9 +2979,17 @@ pub fn viewport_camera3d<'v, N: Node<'v>>(cmd: N) -> Result<Option<Value>, Strin
 /// when there is one: in their place, so the 2D before the game's 3D still
 /// draws behind it (first, when the game has none).
 fn with_camera3d(view: &[Value], camera: Option<&Value>) -> Vec<Value> {
-    let Some(c) = camera else { return view.to_vec() };
+    let Some(c) = camera else {
+        return view.to_vec();
+    };
     let own = view.iter().any(|v| v.get("camera3d").is_some());
-    let swapped = view.iter().map(|v| if v.get("camera3d").is_some() { c.clone() } else { v.clone() });
+    let swapped = view.iter().map(|v| {
+        if v.get("camera3d").is_some() {
+            c.clone()
+        } else {
+            v.clone()
+        }
+    });
     if own {
         swapped.collect()
     } else {
@@ -2380,7 +3002,12 @@ fn with_camera3d(view: &[Value], camera: Option<&Value>) -> Vec<Value> {
 /// camera `{x y zoom}` on top: the game point (x, y) pixels from the
 /// canvas's centre sits at the rect's centre, `zoom` times as big. The
 /// prelude's `host-to-game` / `host-from-game` (88-host.ys) do the same.
-pub fn viewport_transform<'v, N: Node<'v>>(rect: [f32; 4], size: (u32, u32), scale: &str, camera: Option<N>) -> [f32; 6] {
+pub fn viewport_transform<'v, N: Node<'v>>(
+    rect: [f32; 4],
+    size: (u32, u32),
+    scale: &str,
+    camera: Option<N>,
+) -> [f32; 6] {
     let [x, y, w, h] = rect;
     let (gw, gh) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let fit = (w / gw).min(h / gh);
@@ -2389,13 +3016,25 @@ pub fn viewport_transform<'v, N: Node<'v>>(rect: [f32; 4], size: (u32, u32), sca
         "integer" | "pixel" | "pixel-perfect" if fit >= 1.0 => (fit.floor(), fit.floor()),
         _ => (fit, fit),
     };
-    let cam = |k: &str, d: f32| camera.and_then(|c| c.get(k)).and_then(N::as_f64).map_or(d, |v| v as f32);
+    let cam = |k: &str, d: f32| {
+        camera
+            .and_then(|c| c.get(k))
+            .and_then(N::as_f64)
+            .map_or(d, |v| v as f32)
+    };
     let zoom = Some(cam("zoom", 1.0)).filter(|z| *z > 0.0).unwrap_or(1.0);
     let (px, py) = (cam("x", 0.0), cam("y", 0.0));
     // canvas point p -> rect centre + zoom * s * (p - canvas centre - pan)
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     let (a, d) = (zoom * sx, zoom * sy);
-    [a, 0.0, 0.0, d, cx - a * (gw / 2.0 + px), cy - d * (gh / 2.0 + py)]
+    [
+        a,
+        0.0,
+        0.0,
+        d,
+        cx - a * (gw / 2.0 + px),
+        cy - d * (gh / 2.0 + py),
+    ]
 }
 
 /// The inverse of an affine map, None when it squashes the plane flat.
@@ -2426,7 +3065,9 @@ pub struct Placement {
 impl Placement {
     /// Is canvas point p inside the rect?
     pub fn contains(&self, p: [f32; 2]) -> bool {
-        let Some(inv) = invert(self.outer) else { return false };
+        let Some(inv) = invert(self.outer) else {
+            return false;
+        };
         let [x, y] = apply(inv, p);
         let [rx, ry, rw, rh] = self.rect;
         x >= rx && y >= ry && x < rx + rw && y < ry + rh
@@ -2440,14 +3081,24 @@ impl Placement {
 
 /// The `viewport` commands of a view (inside groups too), in draw order,
 /// for the hosted games in `hosted`.
-pub fn viewports<'v, N: Node<'v>>(view: impl IntoIterator<Item = N>, hosted: &Hosted) -> Vec<Placement> {
-    fn walk<'v, N: Node<'v>>(cmds: impl IntoIterator<Item = N>, xf: [f32; 6], hosted: &Hosted, out: &mut Vec<Placement>) {
+pub fn viewports<'v, N: Node<'v>>(
+    view: impl IntoIterator<Item = N>,
+    hosted: &Hosted,
+) -> Vec<Placement> {
+    fn walk<'v, N: Node<'v>>(
+        cmds: impl IntoIterator<Item = N>,
+        xf: [f32; 6],
+        hosted: &Hosted,
+        out: &mut Vec<Placement>,
+    ) {
         for c in cmds {
             if let Some(children) = c.get("group").and_then(N::items) {
                 walk(children, compose(xf, group_transform(c)), hosted, out);
             } else if let Some(id) = c.get("viewport").and_then(N::as_str) {
                 let Some(game) = hosted.get(id) else { continue };
-                let Some([x, y, w, h]) = fixed(c.get("rect")) else { continue };
+                let Some([x, y, w, h]) = fixed(c.get("rect")) else {
+                    continue;
+                };
                 let m = viewport_transform([x, y, w, h], game.size, &game.scale, c.get("camera"));
                 out.push(Placement {
                     id: id.to_string(),
@@ -2482,8 +3133,9 @@ pub fn pick_view_with<'v, N: Node<'v>>(
     for e in asks {
         asked.insert(pick_tag(e), particle_answer(textures, e, hosted));
     }
-    let (through, plain): (Vec<&Value>, Vec<&Value>) =
-        picks.into_iter().partition(|e| e.get("viewport").is_some_and(|v| !v.is_null()));
+    let (through, plain): (Vec<&Value>, Vec<&Value>) = picks
+        .into_iter()
+        .partition(|e| e.get("viewport").is_some_and(|v| !v.is_null()));
     let plain: Vec<Value> = plain.into_iter().cloned().collect();
     let mut out = if plain.is_empty() {
         serde_json::Map::new()
@@ -2515,17 +3167,25 @@ pub fn pick_view_with<'v, N: Node<'v>>(
         let ids = match (places.iter().rev().find(|p| p.id == id), hosted.get(id), at) {
             (Some(place), Some(game), Some(p)) if place.contains(p) => {
                 let q = place.to_game(p);
-                let k = (place.game[0] * place.game[3] - place.game[1] * place.game[2]).abs().sqrt();
+                let k = (place.game[0] * place.game[3] - place.game[1] * place.game[2])
+                    .abs()
+                    .sqrt();
                 let one = [serde_json::json!({"pick": [q[0], q[1]]})];
                 let shown;
                 let game = match &place.camera3d {
                     None => game.as_ref(),
                     Some(c) => {
-                        shown = HostedView { view: with_camera3d(&game.view, Some(c)), ..game.as_ref().clone() };
+                        shown = HostedView {
+                            view: with_camera3d(&game.view, Some(c)),
+                            ..game.as_ref().clone()
+                        };
                         &shown
                     }
                 };
-                pick_hosted(textures, game, id, scale * k, &one).get("pick").cloned().unwrap_or(Value::Null)
+                pick_hosted(textures, game, id, scale * k, &one)
+                    .get("pick")
+                    .cloned()
+                    .unwrap_or(Value::Null)
             }
             _ => Value::from(Vec::<String>::new()),
         };
@@ -2537,7 +3197,13 @@ pub fn pick_view_with<'v, N: Node<'v>>(
 /// Answer picks (points in the hosted game's own canvas) against a hosted
 /// game's view, with its own assets: for the game's own `pick` effects, and
 /// for picks through a viewport.
-pub fn pick_hosted(textures: &mut dyn Textures, game: &HostedView, id: &str, scale: f32, picks: &[Value]) -> Value {
+pub fn pick_hosted(
+    textures: &mut dyn Textures,
+    game: &HostedView,
+    id: &str,
+    scale: f32,
+    picks: &[Value],
+) -> Value {
     let mut b = Builder::new(textures);
     b.scale = scale;
     b.scope = scope_prefix(id);
@@ -2565,12 +3231,21 @@ fn particle_answer(textures: &mut dyn Textures, e: &Value, hosted: &Hosted) -> V
             o.remove(k);
         }
     }
-    let name = cmd.get("particles").and_then(Value::as_str).unwrap_or("").to_string();
+    let name = cmd
+        .get("particles")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if let Some((id, bare)) = name.split_once(':')
-        && hosted.contains_key(id) {
+        && hosted.contains_key(id)
+    {
         cmd["particles"] = Value::String(format!("{}{bare}", scope_prefix(id)));
     }
-    let times: Vec<f64> = e.get("times").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).take(256).collect()).unwrap_or_default();
+    let times: Vec<f64> = e
+        .get("times")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_f64).take(256).collect())
+        .unwrap_or_default();
     match textures.particle_info(&cmd, &times) {
         Ok(v) => v,
         Err(why) => serde_json::json!({"error": why}),
@@ -2579,7 +3254,11 @@ fn particle_answer(textures: &mut dyn Textures, e: &Value, hosted: &Hosted) -> V
 
 /// `Textures::particle_info` from a particle library: its counts, and on
 /// the desktop what one evaluation at the command's t costs.
-pub fn particle_info_with(lib: &gay_particles::Library, cmd: &Value, times: &[f64]) -> Result<Value, String> {
+pub fn particle_info_with(
+    lib: &gay_particles::Library,
+    cmd: &Value,
+    times: &[f64],
+) -> Result<Value, String> {
     let mut v = lib.info(cmd, times)?;
     // Timed where there is a clock (not in the browser's wasm).
     #[cfg(not(target_arch = "wasm32"))]
@@ -2621,7 +3300,13 @@ pub fn is_pick(e: &Value) -> bool {
 /// the pivot lands and rot turns around it (flipping mirrors the image
 /// around its pivot, so the pivot stays on the same pixel of the art);
 /// without, x y is the top-left corner and rot turns around the centre.
-fn sprite_corners([x, y, w, h]: [f32; 4], pivot: Option<[f32; 2]>, fx: bool, fy: bool, rot: f32) -> [[f32; 2]; 4] {
+fn sprite_corners(
+    [x, y, w, h]: [f32; 4],
+    pivot: Option<[f32; 2]>,
+    fx: bool,
+    fy: bool,
+    rot: f32,
+) -> [[f32; 2]; 4] {
     match pivot {
         Some([px, py]) => {
             let px = if fx { 1.0 - px } else { px };
@@ -2647,7 +3332,10 @@ fn region_uvs([rx, ry, rw, rh]: [f32; 4], [tw, th]: [f32; 2], fx: bool, fy: bool
 }
 
 fn bbox_uv(p: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 2] {
-    [(p[0] - x0) / (x1 - x0).max(1e-6), (p[1] - y0) / (y1 - y0).max(1e-6)]
+    [
+        (p[0] - x0) / (x1 - x0).max(1e-6),
+        (p[1] - y0) / (y1 - y0).max(1e-6),
+    ]
 }
 
 /// Corners of a rect rotated by `rot` radians around its centre.
@@ -2660,7 +3348,8 @@ fn rotated([x, y, w, h]: [f32; 4], rot: f32) -> [[f32; 2]; 4] {
 fn pivoted(at: [f32; 2], [w, h]: [f32; 2], [px, py]: [f32; 2], rot: f32) -> [[f32; 2]; 4] {
     let (s, c) = rot.sin_cos();
     let (l, t) = (-px * w, -py * h);
-    [[l, t], [l + w, t], [l + w, t + h], [l, t + h]].map(|[dx, dy]| [at[0] + dx * c - dy * s, at[1] + dx * s + dy * c])
+    [[l, t], [l + w, t], [l + w, t + h], [l, t + h]]
+        .map(|[dx, dy]| [at[0] + dx * c - dy * s, at[1] + dx * s + dy * c])
 }
 
 #[cfg(test)]
@@ -2671,8 +3360,14 @@ mod tests {
     #[test]
     fn colors() {
         assert_eq!(parse_srgb(&json!("#fff")), Some([1.0, 1.0, 1.0, 1.0]));
-        assert_eq!(parse_srgb(&json!("#ff000080")).map(|c| (c[0], c[1])), Some((1.0, 0.0)));
-        assert_eq!(parse_srgb(&json!([0.5, 0.5, 0.5])), Some([0.5, 0.5, 0.5, 1.0]));
+        assert_eq!(
+            parse_srgb(&json!("#ff000080")).map(|c| (c[0], c[1])),
+            Some((1.0, 0.0))
+        );
+        assert_eq!(
+            parse_srgb(&json!([0.5, 0.5, 0.5])),
+            Some([0.5, 0.5, 0.5, 1.0])
+        );
         assert_eq!(parse_srgb(&json!("nope")), None);
         // sRGB mid-gray becomes darker in linear space
         assert!(parse_color(&json!("#808080")).unwrap()[0] < 0.25);
@@ -2691,7 +3386,8 @@ mod tests {
         let mut b = Builder::new(&mut t);
         b.command(&json!({"rect": [0, 0, 10, 10]})).unwrap();
         b.command(&json!({"text": "ab", "x": 0, "y": 0})).unwrap();
-        b.command(&json!({"circle": [5, 5, 3], "fill": false})).unwrap();
+        b.command(&json!({"circle": [5, 5, 3], "fill": false}))
+            .unwrap();
         assert!(b.command(&json!({"rect": [1, 2]})).is_err());
         assert!(b.command(&json!({"sprite": "missing"})).is_err());
         assert!(b.command(&json!({"bogus": 1})).is_err());
@@ -2709,7 +3405,10 @@ mod tests {
                 "idle": [0, 0, 16, 32],
                 "run-1": {"rect": [16, 0, 16, 32], "pivot": [0.25, 1]},
                 "panel": {"rect": [32, 0, 30, 30], "slice": [10, 10, 10, 10]}}}))?;
-            atlas.get(region).copied().ok_or_else(|| format!("no region {region:?}"))
+            atlas
+                .get(region)
+                .copied()
+                .ok_or_else(|| format!("no region {region:?}"))
         }
     }
 
@@ -2717,64 +3416,199 @@ mod tests {
         let mut t = Sheet;
         let mut b = Builder::new(&mut t);
         b.command(&cmd).unwrap();
-        b.batches[0].verts.chunks(6).map(|q| ([0, 1, 2, 5].map(|i| q[i].pos), [0, 1, 2, 5].map(|i| q[i].uv))).collect()
+        b.batches[0]
+            .verts
+            .chunks(6)
+            .map(|q| {
+                (
+                    [0, 1, 2, 5].map(|i| q[i].pos),
+                    [0, 1, 2, 5].map(|i| q[i].uv),
+                )
+            })
+            .collect()
     }
 
     #[test]
     fn nine_slice_pieces() {
         // A 30 px region with 10 px borders in a 100 x 50 box: 3 x 3 pieces,
         // corners kept at 10 px, the middle stretched.
-        let p = sprite_pieces([32.0, 0.0, 30.0, 30.0], [100.0, 50.0], Some([10.0; 4]), false, [false; 2], [0.0; 2]).unwrap();
+        let p = sprite_pieces(
+            [32.0, 0.0, 30.0, 30.0],
+            [100.0, 50.0],
+            Some([10.0; 4]),
+            false,
+            [false; 2],
+            [0.0; 2],
+        )
+        .unwrap();
         assert_eq!(p.len(), 9);
         assert_eq!(p[0], ([0.0, 0.0, 10.0, 10.0], [32.0, 0.0, 10.0, 10.0]));
         assert_eq!(p[4], ([10.0, 10.0, 80.0, 30.0], [42.0, 10.0, 10.0, 10.0]));
         assert_eq!(p[8], ([90.0, 40.0, 10.0, 10.0], [52.0, 20.0, 10.0, 10.0]));
         // Tiled: the 80 px middle is 8 copies of 10 px, the 30 px one 3.
-        let p = sprite_pieces([32.0, 0.0, 30.0, 30.0], [100.0, 50.0], Some([10.0; 4]), true, [false; 2], [0.0; 2]).unwrap();
+        let p = sprite_pieces(
+            [32.0, 0.0, 30.0, 30.0],
+            [100.0, 50.0],
+            Some([10.0; 4]),
+            true,
+            [false; 2],
+            [0.0; 2],
+        )
+        .unwrap();
         assert_eq!(p.len(), (1 + 8 + 1) * (1 + 3 + 1));
         // A box smaller than both borders scales the borders down together.
-        let p = sprite_pieces([0.0, 0.0, 30.0, 30.0], [10.0, 30.0], Some([10.0, 0.0, 10.0, 0.0]), false, [false; 2], [0.0; 2]).unwrap();
+        let p = sprite_pieces(
+            [0.0, 0.0, 30.0, 30.0],
+            [10.0, 30.0],
+            Some([10.0, 0.0, 10.0, 0.0]),
+            false,
+            [false; 2],
+            [0.0; 2],
+        )
+        .unwrap();
         assert_eq!(p.iter().map(|q| q.0[2]).collect::<Vec<_>>(), [5.0, 5.0]);
-        assert!(sprite_pieces([0.0, 0.0, 30.0, 30.0], [10.0, 10.0], Some([20.0, 0.0, 20.0, 0.0]), false, [false; 2], [0.0; 2]).is_err());
-        assert!(sprite_pieces([0.0, 0.0, 30.0, 30.0], [0.0, 10.0], Some([10.0; 4]), false, [false; 2], [0.0; 2]).unwrap().is_empty());
+        assert!(
+            sprite_pieces(
+                [0.0, 0.0, 30.0, 30.0],
+                [10.0, 10.0],
+                Some([20.0, 0.0, 20.0, 0.0]),
+                false,
+                [false; 2],
+                [0.0; 2]
+            )
+            .is_err()
+        );
+        assert!(
+            sprite_pieces(
+                [0.0, 0.0, 30.0, 30.0],
+                [0.0, 10.0],
+                Some([10.0; 4]),
+                false,
+                [false; 2],
+                [0.0; 2]
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 
     #[test]
     fn repeat_pieces() {
         // 16 px wide image over 40 px, scrolled by 4: 12 + 16 + 12.
-        let p = sprite_pieces([0.0, 0.0, 16.0, 8.0], [40.0, 8.0], None, false, [true, false], [4.0, 0.0]).unwrap();
-        assert_eq!(p.iter().map(|q| (q.0[0], q.0[2], q.1[0], q.1[2])).collect::<Vec<_>>(), [(0.0, 12.0, 4.0, 12.0), (12.0, 16.0, 0.0, 16.0), (28.0, 12.0, 0.0, 12.0)]);
+        let p = sprite_pieces(
+            [0.0, 0.0, 16.0, 8.0],
+            [40.0, 8.0],
+            None,
+            false,
+            [true, false],
+            [4.0, 0.0],
+        )
+        .unwrap();
+        assert_eq!(
+            p.iter()
+                .map(|q| (q.0[0], q.0[2], q.1[0], q.1[2]))
+                .collect::<Vec<_>>(),
+            [
+                (0.0, 12.0, 4.0, 12.0),
+                (12.0, 16.0, 0.0, 16.0),
+                (28.0, 12.0, 0.0, 12.0)
+            ]
+        );
         // Negative offsets wrap the same way; y stretches when only x repeats.
-        let p = sprite_pieces([0.0, 0.0, 16.0, 8.0], [16.0, 20.0], None, false, [true, false], [-4.0, 0.0]).unwrap();
-        assert_eq!(p.iter().map(|q| (q.0[0], q.0[2], q.0[3], q.1[0], q.1[2])).collect::<Vec<_>>(), [(0.0, 4.0, 20.0, 12.0, 4.0), (4.0, 12.0, 20.0, 0.0, 12.0)]);
-        assert!(sprite_pieces([0.0, 0.0, 1.0, 1.0], [1e6, 1.0], None, false, [true, true], [0.0; 2]).is_err());
+        let p = sprite_pieces(
+            [0.0, 0.0, 16.0, 8.0],
+            [16.0, 20.0],
+            None,
+            false,
+            [true, false],
+            [-4.0, 0.0],
+        )
+        .unwrap();
+        assert_eq!(
+            p.iter()
+                .map(|q| (q.0[0], q.0[2], q.0[3], q.1[0], q.1[2]))
+                .collect::<Vec<_>>(),
+            [(0.0, 4.0, 20.0, 12.0, 4.0), (4.0, 12.0, 20.0, 0.0, 12.0)]
+        );
+        assert!(
+            sprite_pieces(
+                [0.0, 0.0, 1.0, 1.0],
+                [1e6, 1.0],
+                None,
+                false,
+                [true, true],
+                [0.0; 2]
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn sliced_sprite_commands() {
         // The atlas's slice applies; a region drawn at its own size looks the same.
-        let q = quads_of(json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50}));
+        let q = quads_of(
+            json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50}),
+        );
         assert_eq!(q.len(), 9);
-        assert_eq!(q[4].0, [[10.0, 10.0], [90.0, 10.0], [90.0, 40.0], [10.0, 40.0]]);
-        assert_eq!(q[4].1, [[42.0 / 64.0, 10.0 / 32.0], [52.0 / 64.0, 10.0 / 32.0], [52.0 / 64.0, 20.0 / 32.0], [42.0 / 64.0, 20.0 / 32.0]]);
+        assert_eq!(
+            q[4].0,
+            [[10.0, 10.0], [90.0, 10.0], [90.0, 40.0], [10.0, 40.0]]
+        );
+        assert_eq!(
+            q[4].1,
+            [
+                [42.0 / 64.0, 10.0 / 32.0],
+                [52.0 / 64.0, 10.0 / 32.0],
+                [52.0 / 64.0, 20.0 / 32.0],
+                [42.0 / 64.0, 20.0 / 32.0]
+            ]
+        );
         // flip-x mirrors the layout: the art's left column lands on the right.
-        let q = quads_of(json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50, "flip-x": true}));
+        let q = quads_of(
+            json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50, "flip-x": true}),
+        );
         assert_eq!(q[0].0[0], [90.0, 0.0]);
         assert_eq!(q[0].1[0], [42.0 / 64.0, 0.0]);
         // The command's slice wins over the atlas's; repeat tiles the image.
         assert_eq!(quads_of(json!({"sprite": "hero", "region": "panel", "w": 100, "h": 50, "slice": [0, 0, 0, 0]})).len(), 1);
-        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": true})).len(), 4);
-        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": "y"})).len(), 2);
+        assert_eq!(
+            quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": true})).len(),
+            4
+        );
+        assert_eq!(
+            quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": "y"})).len(),
+            2
+        );
         // Plain sprites are one quad, as before.
-        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64})).len(), 1);
+        assert_eq!(
+            quads_of(json!({"sprite": "hero", "w": 128, "h": 64})).len(),
+            1
+        );
         let mut t = Sheet;
         let mut b = Builder::new(&mut t);
-        assert!(b.command(&json!({"sprite": "hero", "repeat": "z"})).is_err());
-        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 2]})).is_err());
-        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": "wrap"})).is_err());
-        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": 1})).is_err());
-        assert!(b.command(&json!({"sprite": "hero", "slice": [40, 1, 40, 1]})).is_err());
-        assert!(parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "slice": [1]}}})).is_err());
+        assert!(
+            b.command(&json!({"sprite": "hero", "repeat": "z"}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"sprite": "hero", "slice": [1, 2]}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": "wrap"}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": 1}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"sprite": "hero", "slice": [40, 1, 40, 1]}))
+                .is_err()
+        );
+        assert!(
+            parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "slice": [1]}}})).is_err()
+        );
     }
 
     fn quad_of(cmd: Value) -> (Vec<[f32; 2]>, Vec<[f32; 2]>) {
@@ -2784,7 +3618,10 @@ mod tests {
         let v = &b.batches[0].verts;
         // quad() emits corners 0 1 2 0 2 3: tl tr br _ _ bl
         let idx = [0, 1, 2, 5];
-        (idx.iter().map(|&i| v[i].pos).collect(), idx.iter().map(|&i| v[i].uv).collect())
+        (
+            idx.iter().map(|&i| v[i].pos).collect(),
+            idx.iter().map(|&i| v[i].uv).collect(),
+        )
     }
 
     #[test]
@@ -2793,72 +3630,129 @@ mod tests {
         let mut b = Builder::new(&mut t);
         let tm = |f: Value| json!({"tilemap": [[0]], "sheet": "hero", "tile": 16, "filter": f});
         b.command(&json!({"sprite": "hero"})).unwrap();
-        b.command(&json!({"sprite": "hero", "filter": "nearest"})).unwrap();
-        b.command(&json!({"sprite": "hero", "filter": "linear"})).unwrap();
+        b.command(&json!({"sprite": "hero", "filter": "nearest"}))
+            .unwrap();
+        b.command(&json!({"sprite": "hero", "filter": "linear"}))
+            .unwrap();
         b.command(&tm(json!("linear"))).unwrap();
         b.command(&tm(Value::Null)).unwrap();
         // Nearest is the default; smooth and sharp draws don't share a batch.
-        assert_eq!(b.batches.iter().map(|x| (x.linear, x.verts.len())).collect::<Vec<_>>(), [(false, 12), (true, 12), (false, 6)]);
-        let e = b.command(&json!({"sprite": "hero", "filter": "bilinear"})).unwrap_err();
+        assert_eq!(
+            b.batches
+                .iter()
+                .map(|x| (x.linear, x.verts.len()))
+                .collect::<Vec<_>>(),
+            [(false, 12), (true, 12), (false, 6)]
+        );
+        let e = b
+            .command(&json!({"sprite": "hero", "filter": "bilinear"}))
+            .unwrap_err();
         assert!(e.contains("sprite filter needs nearest or linear"), "{e}");
-        assert!(b.command(&tm(json!(1))).unwrap_err().contains("tilemap filter"));
+        assert!(
+            b.command(&tm(json!(1)))
+                .unwrap_err()
+                .contains("tilemap filter")
+        );
         // config: filter: linear makes it the default; a command still says nearest.
         let mut b = Builder::new(&mut t);
         b.linear = true;
         b.command(&json!({"sprite": "hero"})).unwrap();
-        b.command(&json!({"sprite": "hero", "filter": "nearest"})).unwrap();
+        b.command(&json!({"sprite": "hero", "filter": "nearest"}))
+            .unwrap();
         b.command(&json!({"rect": [0, 0, 1, 1]})).unwrap();
-        assert_eq!(b.batches.iter().map(|x| x.linear).collect::<Vec<_>>(), [true, false, false], "shapes stay nearest");
+        assert_eq!(
+            b.batches.iter().map(|x| x.linear).collect::<Vec<_>>(),
+            [true, false, false],
+            "shapes stay nearest"
+        );
     }
 
     #[test]
     fn atlas_regions_flip_and_pivot() {
         assert!(parse_atlas(&json!({"regions": {"a": [1, 2, 3]}})).is_err());
-        assert!(parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "pivot": [1]}}})).is_err());
+        assert!(
+            parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "pivot": [1]}}})).is_err()
+        );
         assert!(parse_atlas(&json!({})).is_err());
 
         // Whole sheet, unchanged behaviour.
         let (p, uv) = quad_of(json!({"sprite": "hero", "x": 10, "y": 20}));
-        assert_eq!(p, vec![[10.0, 20.0], [74.0, 20.0], [74.0, 52.0], [10.0, 52.0]]);
+        assert_eq!(
+            p,
+            vec![[10.0, 20.0], [74.0, 20.0], [74.0, 52.0], [10.0, 52.0]]
+        );
         assert_eq!(uv, vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
 
         // A region: its size by default, its part of the texture.
         let (p, uv) = quad_of(json!({"sprite": "hero", "region": "idle", "x": 10, "y": 20}));
-        assert_eq!(p, vec![[10.0, 20.0], [26.0, 20.0], [26.0, 52.0], [10.0, 52.0]]);
+        assert_eq!(
+            p,
+            vec![[10.0, 20.0], [26.0, 20.0], [26.0, 52.0], [10.0, 52.0]]
+        );
         assert_eq!(uv, vec![[0.0, 0.0], [0.25, 0.0], [0.25, 1.0], [0.0, 1.0]]);
 
         // flip-x swaps u, flip-y swaps v.
-        let (_, uv) = quad_of(json!({"sprite": "hero", "region": "idle", "flip-x": true, "flip-y": true}));
+        let (_, uv) =
+            quad_of(json!({"sprite": "hero", "region": "idle", "flip-x": true, "flip-y": true}));
         assert_eq!(uv, vec![[0.25, 1.0], [0.0, 1.0], [0.0, 0.0], [0.25, 0.0]]);
 
         // The region's pivot puts its bottom, a quarter in, on x y ...
         let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100}));
         assert_eq!(p[0], [96.0, 68.0]);
         // ... mirrored when flipped, so the same pixel of the art stays on x y.
-        let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "flip-x": true}));
+        let (p, _) = quad_of(
+            json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "flip-x": true}),
+        );
         assert_eq!(p[0], [88.0, 68.0]);
         // A command's pivot overrides the region's, and rot turns around it.
-        let (p, _) = quad_of(json!({"sprite": "hero", "region": "idle", "x": 0, "y": 0, "pivot": [0, 0],
-                                    "rot": std::f32::consts::FRAC_PI_2}));
+        let (p, _) = quad_of(
+            json!({"sprite": "hero", "region": "idle", "x": 0, "y": 0, "pivot": [0, 0],
+                                    "rot": std::f32::consts::FRAC_PI_2}),
+        );
         assert_eq!(p[0], [0.0, 0.0]);
-        assert!((p[1][0]).abs() < 1e-4 && (p[1][1] - 16.0).abs() < 1e-4, "{:?}", p[1]);
+        assert!(
+            (p[1][0]).abs() < 1e-4 && (p[1][1] - 16.0).abs() < 1e-4,
+            "{:?}",
+            p[1]
+        );
 
         let mut t = Sheet;
         let mut b = Builder::new(&mut t);
-        let e = b.command(&json!({"sprite": "hero", "region": "jump"})).unwrap_err();
+        let e = b
+            .command(&json!({"sprite": "hero", "region": "jump"}))
+            .unwrap_err();
         assert!(e.contains("no region \"jump\""), "{e}");
-        assert!(b.command(&json!({"sprite": "hero", "pivot": [1, 2, 3]})).is_err());
+        assert!(
+            b.command(&json!({"sprite": "hero", "pivot": [1, 2, 3]}))
+                .is_err()
+        );
         // pivot: nil (e.g. from an `if` without else) falls back to the region's, as on the web.
-        let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "pivot": null}));
+        let (p, _) = quad_of(
+            json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "pivot": null}),
+        );
         assert_eq!(p[0], [96.0, 68.0]);
-        assert!(NoTex.region("x", "y").unwrap_err().contains("assets/x.atlas.json"));
+        assert!(
+            NoTex
+                .region("x", "y")
+                .unwrap_err()
+                .contains("assets/x.atlas.json")
+        );
 
         // fit: the 64x32 sheet in a 40x40 box is 40x20, centred; a region
         // fits the same way and its pivot doesn't move it.
-        let (p, _) = quad_of(json!({"sprite": "hero", "x": 0, "y": 0, "w": 40, "h": 40, "fit": true}));
-        assert_eq!(p, vec![[0.0, 10.0], [40.0, 10.0], [40.0, 30.0], [0.0, 30.0]]);
-        let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 0, "y": 0, "w": 40, "h": 40, "fit": true}));
-        assert_eq!(p, vec![[10.0, 0.0], [30.0, 0.0], [30.0, 40.0], [10.0, 40.0]]);
+        let (p, _) =
+            quad_of(json!({"sprite": "hero", "x": 0, "y": 0, "w": 40, "h": 40, "fit": true}));
+        assert_eq!(
+            p,
+            vec![[0.0, 10.0], [40.0, 10.0], [40.0, 30.0], [0.0, 30.0]]
+        );
+        let (p, _) = quad_of(
+            json!({"sprite": "hero", "region": "run-1", "x": 0, "y": 0, "w": 40, "h": 40, "fit": true}),
+        );
+        assert_eq!(
+            p,
+            vec![[10.0, 0.0], [30.0, 0.0], [30.0, 40.0], [10.0, 40.0]]
+        );
     }
 
     #[test]
@@ -2875,9 +3769,18 @@ mod tests {
         assert_eq!(at(0), ([100.0, 50.0], [0.0, 0.0], [110.0, 70.0]));
         assert_eq!(at(1), ([110.0, 50.0], [0.25, 0.5], [120.0, 70.0]));
         assert_eq!(at(2).0, [110.0, 70.0]);
-        assert!(b.command(&json!({"tilemap": [[0]], "sheet": "hero"})).is_err());
-        assert!(b.command(&json!({"tilemap": [[0]], "sheet": "nope", "tile": 16})).is_err());
-        assert!(b.command(&json!({"tilemap": [["missing"]], "sheet": "hero", "tile": 16})).is_err());
+        assert!(
+            b.command(&json!({"tilemap": [[0]], "sheet": "hero"}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"tilemap": [[0]], "sheet": "nope", "tile": 16}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"tilemap": [["missing"]], "sheet": "hero", "tile": 16}))
+                .is_err()
+        );
     }
 
     #[test]
@@ -2885,13 +3788,22 @@ mod tests {
         let mut t = Sheet;
         let mut b = Builder::new(&mut t);
         // [col row] in sheet tiles: [1 1] is the same tile as index 5 above.
-        b.command(&json!({"tilemap": [[[1, 1], [3, 0]]], "sheet": "hero", "tile": 16, "x": 0, "y": 0})).unwrap();
+        b.command(
+            &json!({"tilemap": [[[1, 1], [3, 0]]], "sheet": "hero", "tile": 16, "x": 0, "y": 0}),
+        )
+        .unwrap();
         let v = &b.batches[0].verts;
         assert_eq!(v.len(), 2 * 6);
         assert_eq!((v[0].pos, v[0].uv), ([0.0, 0.0], [0.25, 0.5]));
         assert_eq!((v[6].pos, v[6].uv), ([16.0, 0.0], [0.75, 0.0]));
-        assert!(b.command(&json!({"tilemap": [[[1, 1]]], "sheet": "hero", "size": 16})).is_err());
-        assert!(b.command(&json!({"tilemap": [[[1, "x"]]], "sheet": "hero", "tile": 16})).is_err());
+        assert!(
+            b.command(&json!({"tilemap": [[[1, 1]]], "sheet": "hero", "size": 16}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"tilemap": [[[1, "x"]]], "sheet": "hero", "tile": 16}))
+                .is_err()
+        );
     }
 
     #[test]
@@ -2917,9 +3829,18 @@ mod tests {
         let v = &b.batches[0].verts;
         assert_eq!(v.len(), 3 * 6);
         assert_eq!((v[0].uv, v[2].uv), (v[6].uv, v[8].uv));
-        assert_eq!((v[12].uv, v[14].uv), ([v[2].uv[0], v[0].uv[1]], [v[0].uv[0], v[2].uv[1]]));
-        assert!(b.command(&json!({"tilemap": [[[1, 1, "x"]]], "sheet": "hero", "tile": 16})).is_err());
-        assert!(b.command(&json!({"tilemap": [[{"flip": 1}]], "sheet": "hero", "tile": 16})).is_err());
+        assert_eq!(
+            (v[12].uv, v[14].uv),
+            ([v[2].uv[0], v[0].uv[1]], [v[0].uv[0], v[2].uv[1]])
+        );
+        assert!(
+            b.command(&json!({"tilemap": [[[1, 1, "x"]]], "sheet": "hero", "tile": 16}))
+                .is_err()
+        );
+        assert!(
+            b.command(&json!({"tilemap": [[{"flip": 1}]], "sheet": "hero", "tile": 16}))
+                .is_err()
+        );
         assert!(b.command(&json!({"tilemap": [[{"region": "run-1", "flip": "x"}]], "sheet": "hero", "tile": 16})).is_err());
     }
 
@@ -2932,19 +3853,48 @@ mod tests {
             for c in cmds {
                 b.command(c).unwrap();
             }
-            b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.color))).collect::<Vec<_>>()
+            b.batches
+                .iter()
+                .flat_map(|x| x.verts.iter().map(|v| (v.pos, v.color)))
+                .collect::<Vec<_>>()
         };
-        let one = verts(&[json!({"rect": [0, 0, 10, 10], "color": "red"}), json!({"rect": [20, 5, 4, 4], "color": "blue"})]);
-        let batch = verts(&[json!({"rects": [0, 0, 10, 10, 20, 5, 4, 4], "colors": ["red", "blue"]})]);
+        let one = verts(&[
+            json!({"rect": [0, 0, 10, 10], "color": "red"}),
+            json!({"rect": [20, 5, 4, 4], "color": "blue"}),
+        ]);
+        let batch =
+            verts(&[json!({"rects": [0, 0, 10, 10, 20, 5, 4, 4], "colors": ["red", "blue"]})]);
         assert_eq!(one, batch);
-        let one = verts(&[json!({"circle": [5, 5, 3], "fill": false}), json!({"circle": [9, 9, 2], "fill": false})]);
-        assert_eq!(one, verts(&[json!({"circles": [5, 5, 3, 9, 9, 2], "fill": false})]));
+        let one = verts(&[
+            json!({"circle": [5, 5, 3], "fill": false}),
+            json!({"circle": [9, 9, 2], "fill": false}),
+        ]);
+        assert_eq!(
+            one,
+            verts(&[json!({"circles": [5, 5, 3, 9, 9, 2], "fill": false})])
+        );
         let mut b = Builder::new(&mut t);
         assert!(b.command(&json!({"rects": []})).is_ok());
-        assert!(b.command(&json!({"rects": [1, 2, 3]})).unwrap_err().contains("4 numbers per item"));
-        assert!(b.command(&json!({"circles": [1, 2, "x"]})).unwrap_err().contains("not a number"));
-        assert!(b.command(&json!({"rects": [0, 0, 1, 1], "colors": ["red", "blue"]})).unwrap_err().contains("1 items but 2 colors"));
-        assert!(b.command(&json!({"circles": [0, 0, 1], "colors": ["nope"]})).unwrap_err().contains("bad color"));
+        assert!(
+            b.command(&json!({"rects": [1, 2, 3]}))
+                .unwrap_err()
+                .contains("4 numbers per item")
+        );
+        assert!(
+            b.command(&json!({"circles": [1, 2, "x"]}))
+                .unwrap_err()
+                .contains("not a number")
+        );
+        assert!(
+            b.command(&json!({"rects": [0, 0, 1, 1], "colors": ["red", "blue"]}))
+                .unwrap_err()
+                .contains("1 items but 2 colors")
+        );
+        assert!(
+            b.command(&json!({"circles": [0, 0, 1], "colors": ["nope"]}))
+                .unwrap_err()
+                .contains("bad color")
+        );
     }
 
     /// A group with `ambient` is lit: its batches name its light set, which
@@ -2970,11 +3920,19 @@ mod tests {
         assert_eq!(set.lights.len(), 2, "an unlit group's light still counts");
         let [p, c] = [&set.lights[0], &set.lights[1]];
         // Turned a quarter and doubled: [10 0] lands 20 below the origin.
-        assert!((p.pos[0] - 100.0).abs() < 1e-4 && (p.pos[1] - 70.0).abs() < 1e-4, "{:?}", p.pos);
+        assert!(
+            (p.pos[0] - 100.0).abs() < 1e-4 && (p.pos[1] - 70.0).abs() < 1e-4,
+            "{:?}",
+            p.pos
+        );
         assert!((p.radius - 40.0).abs() < 1e-4);
         assert_eq!((p.color, p.cone), ([2.0; 3], [-2.0, -1.0]));
         // A cone pointing along +x turns to point down.
-        assert!(c.dir[0].abs() < 1e-6 && (c.dir[1] - 1.0).abs() < 1e-6, "{:?}", c.dir);
+        assert!(
+            c.dir[0].abs() < 1e-6 && (c.dir[1] - 1.0).abs() < 1e-6,
+            "{:?}",
+            c.dir
+        );
         assert!((c.cone[0] - 0.5f32.cos()).abs() < 1e-6);
         // Each lit group has its own set; the inner one's lights stay inside.
         let mut b = Builder::new(&mut t);
@@ -2982,21 +3940,53 @@ mod tests {
             {"light2d": [0, 0]},
             {"group": [{"light2d": [1, 1]}, {"rect": [0, 0, 1, 1]}], "ambient": "#808080"},
             {"rect": [0, 0, 1, 1], "color": "red"},
-        ], "ambient": [0.1, 0.1, 0.1]})).unwrap();
-        assert_eq!(b.lights.iter().map(|s| s.lights.len()).collect::<Vec<_>>(), [1, 1]);
-        assert_eq!(b.batches.iter().map(|x| x.lit).collect::<Vec<_>>(), [Some(1), Some(0)]);
+        ], "ambient": [0.1, 0.1, 0.1]}))
+            .unwrap();
+        assert_eq!(
+            b.lights.iter().map(|s| s.lights.len()).collect::<Vec<_>>(),
+            [1, 1]
+        );
+        assert_eq!(
+            b.batches.iter().map(|x| x.lit).collect::<Vec<_>>(),
+            [Some(1), Some(0)]
+        );
         // Mistakes.
         let mut b = Builder::new(&mut t);
         let e = b.command(&json!({"light2d": [0, 0]})).unwrap_err();
         assert!(e.contains("outside a lit group"), "{e}");
-        assert!(b.command(&json!({"group": [{"light2d": 3}], "ambient": "black"})).unwrap_err().contains("needs [x y]"));
-        assert!(b.command(&json!({"group": [{"light2d": [0, 0], "radius": 0}], "ambient": "black"})).unwrap_err().contains("radius"));
-        assert!(b.command(&json!({"group": [{"light2d": [0, 0], "color": "nope"}], "ambient": "black"})).unwrap_err().contains("bad color"));
-        assert!(b.command(&json!({"group": [], "ambient": "nope"})).unwrap_err().contains("ambient"));
-        let many: Vec<Value> = (0..MAX_LIGHTS + 2).map(|i| json!({"light2d": [i, 0]})).collect();
-        let e = b.command(&json!({"group": many, "ambient": "black"})).unwrap_err();
+        assert!(
+            b.command(&json!({"group": [{"light2d": 3}], "ambient": "black"}))
+                .unwrap_err()
+                .contains("needs [x y]")
+        );
+        assert!(
+            b.command(&json!({"group": [{"light2d": [0, 0], "radius": 0}], "ambient": "black"}))
+                .unwrap_err()
+                .contains("radius")
+        );
+        assert!(
+            b.command(
+                &json!({"group": [{"light2d": [0, 0], "color": "nope"}], "ambient": "black"})
+            )
+            .unwrap_err()
+            .contains("bad color")
+        );
+        assert!(
+            b.command(&json!({"group": [], "ambient": "nope"}))
+                .unwrap_err()
+                .contains("ambient")
+        );
+        let many: Vec<Value> = (0..MAX_LIGHTS + 2)
+            .map(|i| json!({"light2d": [i, 0]}))
+            .collect();
+        let e = b
+            .command(&json!({"group": many, "ambient": "black"}))
+            .unwrap_err();
         assert!(e.contains(&format!("more than {MAX_LIGHTS}")), "{e}");
-        assert_eq!(b.lights.iter().map(|s| s.lights.len()).sum::<usize>(), MAX_LIGHTS);
+        assert_eq!(
+            b.lights.iter().map(|s| s.lights.len()).sum::<usize>(),
+            MAX_LIGHTS
+        );
     }
 
     #[test]
@@ -3008,48 +3998,85 @@ mod tests {
                 b.command(c).unwrap();
             }
             assert!(b.batches.iter().all(|x| x.texture == 2));
-            b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.uv, v.color))).collect::<Vec<_>>()
+            b.batches
+                .iter()
+                .flat_map(|x| x.verts.iter().map(|v| (v.pos, v.uv, v.color)))
+                .collect::<Vec<_>>()
         };
         // Plain: x y is the top left, rot turns around the centre.
         let one = verts(&[
             json!({"sprite": "hero", "x": 0, "y": 0, "w": 10, "h": 10, "color": "red", "rot": 0.5}),
             json!({"sprite": "hero", "x": 20, "y": 5, "w": 4, "h": 8, "color": "blue", "rot": 1}),
         ]);
-        let batch = verts(&[json!({"sprites": [0, 0, 10, 10, 20, 5, 4, 8], "sprite": "hero", "colors": ["red", "blue"], "rots": [0.5, 1]})]);
+        let batch = verts(&[
+            json!({"sprites": [0, 0, 10, 10, 20, 5, 4, 8], "sprite": "hero", "colors": ["red", "blue"], "rots": [0.5, 1]}),
+        ]);
         assert_eq!(one, batch);
         // Regions, each with its own pivot; flips and a shared color.
         let one = verts(&[
             json!({"sprite": "hero", "region": "idle", "x": 3, "y": 4, "w": 16, "h": 32, "flip-x": true, "color": "#ff000080"}),
             json!({"sprite": "hero", "region": "run-1", "x": 50, "y": 60, "w": 8, "h": 16, "flip-x": true, "color": "#ff000080"}),
         ]);
-        let batch = verts(&[json!({"sprites": [3, 4, 16, 32, 50, 60, 8, 16], "sprite": "hero", "regions": ["idle", "run-1"],
-                                   "flip-x": true, "color": "#ff000080"})]);
+        let batch = verts(&[
+            json!({"sprites": [3, 4, 16, 32, 50, 60, 8, 16], "sprite": "hero", "regions": ["idle", "run-1"],
+                                   "flip-x": true, "color": "#ff000080"}),
+        ]);
         assert_eq!(one, batch);
         // A shared region and pivot.
-        let one = verts(&[json!({"sprite": "hero", "region": "run-1", "x": 1, "y": 2, "w": 4, "h": 4, "pivot": [0.5, 0.5]})]);
-        let batch = verts(&[json!({"sprites": [1, 2, 4, 4], "sprite": "hero", "region": "run-1", "pivot": [0.5, 0.5]})]);
+        let one = verts(&[
+            json!({"sprite": "hero", "region": "run-1", "x": 1, "y": 2, "w": 4, "h": 4, "pivot": [0.5, 0.5]}),
+        ]);
+        let batch = verts(&[
+            json!({"sprites": [1, 2, 4, 4], "sprite": "hero", "region": "run-1", "pivot": [0.5, 0.5]}),
+        ]);
         assert_eq!(one, batch);
         // A thousand sprites are one batch.
         let mut t = Sheet;
         let mut b = Builder::new(&mut t);
         let many: Vec<f32> = (0..1000).flat_map(|i| [i as f32, 0.0, 4.0, 4.0]).collect();
-        b.command(&json!({"sprites": many, "sprite": "hero"})).unwrap();
+        b.command(&json!({"sprites": many, "sprite": "hero"}))
+            .unwrap();
         assert_eq!((b.batches.len(), b.batches[0].verts.len()), (1, 6000));
 
         let mut b = Builder::new(&mut t);
         assert!(b.command(&json!({"sprites": [], "sprite": "hero"})).is_ok());
-        assert!(b.command(&json!({"sprites": [0, 0, 1, 1]})).unwrap_err().contains("sprites needs sprite: name"));
-        assert!(b.command(&json!({"sprites": [0, 0, 1], "sprite": "hero"})).unwrap_err().contains("4 numbers per item"));
-        assert!(b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "nope"})).unwrap_err().contains("assets/nope.png"));
-        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "colors": ["red", "blue"]})).unwrap_err();
+        assert!(
+            b.command(&json!({"sprites": [0, 0, 1, 1]}))
+                .unwrap_err()
+                .contains("sprites needs sprite: name")
+        );
+        assert!(
+            b.command(&json!({"sprites": [0, 0, 1], "sprite": "hero"}))
+                .unwrap_err()
+                .contains("4 numbers per item")
+        );
+        assert!(
+            b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "nope"}))
+                .unwrap_err()
+                .contains("assets/nope.png")
+        );
+        let e = b
+            .command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "colors": ["red", "blue"]}))
+            .unwrap_err();
         assert!(e.contains("1 items but 2 colors"), "{e}");
-        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "rots": [1, 2]})).unwrap_err();
+        let e = b
+            .command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "rots": [1, 2]}))
+            .unwrap_err();
         assert!(e.contains("1 items but 2 rots"), "{e}");
-        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "regions": ["idle", "idle"]})).unwrap_err();
+        let e = b
+            .command(
+                &json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "regions": ["idle", "idle"]}),
+            )
+            .unwrap_err();
         assert!(e.contains("1 items but 2 regions"), "{e}");
-        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "regions": ["jump"]})).unwrap_err();
+        let e = b
+            .command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "regions": ["jump"]}))
+            .unwrap_err();
         assert!(e.contains("no region \"jump\""), "{e}");
-        assert!(b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "filter": "x"})).is_err());
+        assert!(
+            b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "filter": "x"}))
+                .is_err()
+        );
     }
 
     struct Sparks(gay_particles::Library, f64);
@@ -3070,17 +4097,42 @@ mod tests {
             "output": [{"sprite": {"image": "hero", "size": 2}}, {"shape": {"kind": "rect", "blend": "add"}}]}}));
         let mut t = Sparks(lib, 1.0);
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"particles": "spark", "t": 0.5, "seed": 3, "x": 50, "y": 50, "blend": "add"})).unwrap();
+        b.command(
+            &json!({"particles": "spark", "t": 0.5, "seed": 3, "x": 50, "y": 50, "blend": "add"}),
+        )
+        .unwrap();
         // The command's blend reaches the sprites; the rects name their own.
-        assert_eq!(b.batches.iter().map(|x| (x.texture, x.blend, x.verts.len())).collect::<Vec<_>>(), vec![(2, Blend::Add, 60), (0, Blend::Add, 60)]);
+        assert_eq!(
+            b.batches
+                .iter()
+                .map(|x| (x.texture, x.blend, x.verts.len()))
+                .collect::<Vec<_>>(),
+            vec![(2, Blend::Add, 60), (0, Blend::Add, 60)]
+        );
         // Rects turn by their own rots.
         let mut b = Builder::new(&mut t);
         b.command(&json!({"rects": [0, 0, 2, 2, 10, 0, 2, 2], "rots": [0, std::f64::consts::FRAC_PI_2], "colors": ["red", "blue"]})).unwrap();
         let v = &b.batches[0].verts;
-        assert!((v[0].pos[0] - 0.0).abs() < 1e-4 && (v[6].pos[0] - 12.0).abs() < 1e-4, "{:?}", v[6].pos);
-        assert!(b.command(&json!({"rects": [0, 0, 1, 1], "rots": [1, 2]})).unwrap_err().contains("1 items but 2 rots"));
-        assert!(b.command(&json!({"particles": "nope"})).unwrap_err().contains("no particle system"));
-        assert!(b.command(&json!({"particles": 3})).unwrap_err().contains("needs a system name"));
+        assert!(
+            (v[0].pos[0] - 0.0).abs() < 1e-4 && (v[6].pos[0] - 12.0).abs() < 1e-4,
+            "{:?}",
+            v[6].pos
+        );
+        assert!(
+            b.command(&json!({"rects": [0, 0, 1, 1], "rots": [1, 2]}))
+                .unwrap_err()
+                .contains("1 items but 2 rots")
+        );
+        assert!(
+            b.command(&json!({"particles": "nope"}))
+                .unwrap_err()
+                .contains("no particle system")
+        );
+        assert!(
+            b.command(&json!({"particles": 3}))
+                .unwrap_err()
+                .contains("needs a system name")
+        );
         // Quality 0 draws none; a renderer without systems draws nothing.
         t.1 = 0.0;
         let mut b = Builder::new(&mut t);
@@ -3100,18 +4152,38 @@ mod tests {
             for c in cmds {
                 b.command(c).unwrap();
             }
-            b.batches.iter().map(|x| (x.blend, x.verts.len())).collect::<Vec<_>>()
+            b.batches
+                .iter()
+                .map(|x| (x.blend, x.verts.len()))
+                .collect::<Vec<_>>()
         };
         let r = json!({"rect": [0, 0, 1, 1]});
         let add = json!({"rect": [0, 0, 1, 1], "blend": "add"});
         assert_eq!(blends(&[r.clone(), r.clone()]), vec![(Blend::Alpha, 12)]);
         // A change of blend starts a batch; the same blend again joins it.
-        assert_eq!(blends(&[r.clone(), add.clone(), add.clone(), r.clone()]), vec![(Blend::Alpha, 6), (Blend::Add, 12), (Blend::Alpha, 6)]);
-        assert_eq!(blends(&[json!({"rect": [0, 0, 1, 1], "blend": "alpha"}), json!({"rect": [0, 0, 1, 1], "blend": null})]), vec![(Blend::Alpha, 12)]);
+        assert_eq!(
+            blends(&[r.clone(), add.clone(), add.clone(), r.clone()]),
+            vec![(Blend::Alpha, 6), (Blend::Add, 12), (Blend::Alpha, 6)]
+        );
+        assert_eq!(
+            blends(&[
+                json!({"rect": [0, 0, 1, 1], "blend": "alpha"}),
+                json!({"rect": [0, 0, 1, 1], "blend": null})
+            ]),
+            vec![(Blend::Alpha, 12)]
+        );
         // A group's blend is its children's, unless one names its own; it
         // ends with the group.
         let g = json!({"group": [r, {"rect": [0, 0, 1, 1], "blend": "alpha"}, {"group": [r]}], "blend": "add"});
-        assert_eq!(blends(&[g, r.clone()]), vec![(Blend::Add, 6), (Blend::Alpha, 6), (Blend::Add, 6), (Blend::Alpha, 6)]);
+        assert_eq!(
+            blends(&[g, r.clone()]),
+            vec![
+                (Blend::Add, 6),
+                (Blend::Alpha, 6),
+                (Blend::Add, 6),
+                (Blend::Alpha, 6)
+            ]
+        );
         // Every kind of command takes it: batches, text, sprites, tilemaps.
         for cmd in [
             json!({"rects": [0, 0, 1, 1, 2, 2, 1, 1], "blend": "add"}),
@@ -3123,15 +4195,27 @@ mod tests {
             json!({"polyline": [[0, 0], [5, 5]], "blend": "add"}),
         ] {
             let bs = blends(std::slice::from_ref(&cmd));
-            assert!(!bs.is_empty() && bs.iter().all(|&(b, _)| b == Blend::Add), "{cmd} {bs:?}");
+            assert!(
+                !bs.is_empty() && bs.iter().all(|&(b, _)| b == Blend::Add),
+                "{cmd} {bs:?}"
+            );
         }
         // Inside a clipped group too, and the clip and blend both split.
         let mut t = Sheet;
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"group": [r, add], "clip": [0, 0, 4, 4]})).unwrap();
-        assert_eq!(b.batches.iter().map(|x| (x.blend, x.clip.is_some())).collect::<Vec<_>>(), vec![(Blend::Alpha, true), (Blend::Add, true)]);
+        b.command(&json!({"group": [r, add], "clip": [0, 0, 4, 4]}))
+            .unwrap();
+        assert_eq!(
+            b.batches
+                .iter()
+                .map(|x| (x.blend, x.clip.is_some()))
+                .collect::<Vec<_>>(),
+            vec![(Blend::Alpha, true), (Blend::Add, true)]
+        );
         // A bad blend skips the command (and its group) with a message.
-        let e = b.command(&json!({"rect": [0, 0, 1, 1], "blend": "multiply"})).unwrap_err();
+        let e = b
+            .command(&json!({"rect": [0, 0, 1, 1], "blend": "multiply"}))
+            .unwrap_err();
         assert!(e.contains("blend is alpha or add, not \"multiply\""), "{e}");
         assert!(b.command(&json!({"group": [], "blend": 1})).is_err());
         assert_eq!(b.batches.len(), 2);
@@ -3140,11 +4224,18 @@ mod tests {
 
     /// The area a set of triangles covers (they don't overlap here).
     fn tris_area(tris: impl IntoIterator<Item = [[f32; 2]; 3]>) -> f32 {
-        tris.into_iter().map(|[a, b, c]| ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.0).sum()
+        tris.into_iter()
+            .map(|[a, b, c]| {
+                ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.0
+            })
+            .sum()
     }
 
     fn poly_tris(pts: &[[f32; 2]]) -> Vec<[[f32; 2]; 3]> {
-        triangulate(pts).into_iter().map(|[a, b, c]| [pts[a], pts[b], pts[c]]).collect()
+        triangulate(pts)
+            .into_iter()
+            .map(|[a, b, c]| [pts[a], pts[b], pts[c]])
+            .collect()
     }
 
     #[test]
@@ -3153,7 +4244,14 @@ mod tests {
         let square = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
         assert_eq!(triangulate(&square), [[0, 1, 2], [0, 2, 3]]);
         // An L, both ways round: n - 2 triangles covering its area, none outside.
-        let ell = [[0.0, 0.0], [30.0, 0.0], [30.0, 10.0], [10.0, 10.0], [10.0, 30.0], [0.0, 30.0]];
+        let ell = [
+            [0.0, 0.0],
+            [30.0, 0.0],
+            [30.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 30.0],
+            [0.0, 30.0],
+        ];
         let mut back = ell;
         back.reverse();
         for pts in [&ell[..], &back[..]] {
@@ -3176,17 +4274,45 @@ mod tests {
         assert!(!tris.iter().any(|t| tri_contains(t, notch)));
         assert!(tris.iter().any(|t| tri_contains(t, [0.0, 0.0])));
         // Repeated points, a bow tie (crosses itself) and a flat one end.
-        let dup = [[0.0, 0.0], [30.0, 0.0], [30.0, 0.0], [30.0, 10.0], [10.0, 10.0], [10.0, 30.0], [0.0, 30.0], [0.0, 0.0]];
+        let dup = [
+            [0.0, 0.0],
+            [30.0, 0.0],
+            [30.0, 0.0],
+            [30.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 30.0],
+            [0.0, 30.0],
+            [0.0, 0.0],
+        ];
         assert!((tris_area(poly_tris(&dup)) - 500.0).abs() < 1e-3);
-        assert!(!poly_tris(&[[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0], [5.0, -3.0]]).is_empty());
+        assert!(
+            !poly_tris(&[
+                [0.0, 0.0],
+                [10.0, 10.0],
+                [10.0, 0.0],
+                [0.0, 10.0],
+                [5.0, -3.0]
+            ])
+            .is_empty()
+        );
         assert_eq!(triangulate(&[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]]).len(), 1);
         assert!(triangulate(&[[0.0, 0.0], [1.0, 1.0]]).is_empty());
     }
 
-    fn line_tris(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, closed: bool) -> Vec<[[f32; 2]; 3]> {
+    fn line_tris(
+        pts: &[[f32; 2]],
+        width: f32,
+        joint: Joint,
+        cap: Cap,
+        closed: bool,
+    ) -> Vec<[[f32; 2]; 3]> {
         polyline_pieces(pts, width, joint, cap, closed, 1.0)
             .into_iter()
-            .flat_map(|q| (1..q.len() - 1).map(move |i| [q[0].0, q[i].0, q[i + 1].0]).collect::<Vec<_>>())
+            .flat_map(|q| {
+                (1..q.len() - 1)
+                    .map(move |i| [q[0].0, q[i].0, q[i + 1].0])
+                    .collect::<Vec<_>>()
+            })
             .collect()
     }
 
@@ -3201,25 +4327,63 @@ mod tests {
         assert!(round > 40.0 + 11.9 && round < 40.0 + 4.0 * std::f32::consts::PI);
         // A right angle: the miter fills the corner square, the bevel half of it.
         let corner = [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0]];
-        assert!((tris_area(line_tris(&corner, 4.0, m, Cap::Butt, false)) - 4.0 * 40.0).abs() < 1e-3);
-        assert!((tris_area(line_tris(&corner, 4.0, b, Cap::Butt, false)) - (4.0 * 40.0 - 2.0)).abs() < 1e-3);
+        assert!(
+            (tris_area(line_tris(&corner, 4.0, m, Cap::Butt, false)) - 4.0 * 40.0).abs() < 1e-3
+        );
+        assert!(
+            (tris_area(line_tris(&corner, 4.0, b, Cap::Butt, false)) - (4.0 * 40.0 - 2.0)).abs()
+                < 1e-3
+        );
         let rounded = tris_area(line_tris(&corner, 4.0, r, Cap::Butt, false));
         assert!(rounded > 158.0 && rounded < 160.0 - 4.0 + std::f32::consts::PI);
         // A sharp turn is cut to a bevel past the miter limit.
         let sharp = [[0.0, 0.0], [20.0, 0.0], [0.0, 1.0]];
-        let far = line_tris(&sharp, 4.0, m, Cap::Butt, false).iter().flatten().map(|p| p[0]).fold(f32::MIN, f32::max);
+        let far = line_tris(&sharp, 4.0, m, Cap::Butt, false)
+            .iter()
+            .flatten()
+            .map(|p| p[0])
+            .fold(f32::MIN, f32::max);
         assert!(far < 20.0 + 2.0 * MITER_LIMIT);
         // Closed: a ring around a square, every corner mitred.
-        let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]];
-        assert!((tris_area(line_tris(&sq, 2.0, m, Cap::Round, true)) - (144.0 - 64.0)).abs() < 1e-2);
+        let sq = [
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 0.0],
+        ];
+        assert!(
+            (tris_area(line_tris(&sq, 2.0, m, Cap::Round, true)) - (144.0 - 64.0)).abs() < 1e-2
+        );
         // Each corner takes its own point's color index; repeated points count once.
-        let pieces = polyline_pieces(&[[0.0, 0.0], [0.0, 0.0], [10.0, 0.0]], 2.0, m, Cap::Butt, false, 1.0);
+        let pieces = polyline_pieces(
+            &[[0.0, 0.0], [0.0, 0.0], [10.0, 0.0]],
+            2.0,
+            m,
+            Cap::Butt,
+            false,
+            1.0,
+        );
         assert_eq!(pieces.len(), 1);
-        assert_eq!(pieces[0].iter().map(|c| c.1).collect::<Vec<_>>(), [0, 2, 2, 0]);
-        assert!(polyline_pieces(&[[1.0, 1.0], [1.0, 1.0]], 2.0, m, Cap::Round, false, 1.0).is_empty());
+        assert_eq!(
+            pieces[0].iter().map(|c| c.1).collect::<Vec<_>>(),
+            [0, 2, 2, 0]
+        );
+        assert!(
+            polyline_pieces(&[[1.0, 1.0], [1.0, 1.0]], 2.0, m, Cap::Round, false, 1.0).is_empty()
+        );
         assert!(polyline_pieces(&seg, 0.0, m, Cap::Round, false, 1.0).is_empty());
         // Back on itself: nothing breaks.
-        assert!(!line_tris(&[[0.0, 0.0], [10.0, 0.0], [0.0, 0.0]], 2.0, r, Cap::Butt, false).is_empty());
+        assert!(
+            !line_tris(
+                &[[0.0, 0.0], [10.0, 0.0], [0.0, 0.0]],
+                2.0,
+                r,
+                Cap::Butt,
+                false
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -3234,14 +4398,23 @@ mod tests {
         colors.dedup();
         assert_eq!(colors.len(), 3);
         let err = |c: Value| Builder::new(&mut NoTex).command(&c).unwrap_err();
-        assert!(err(json!({"polyline": [[0, 0], [1, 1]], "colors": ["red"]})).contains("2 points but 1 colors"));
-        assert!(err(json!({"polyline": [[0, 0], [1, 1]], "joint": "sharp"})).contains("miter, round or bevel"));
-        assert!(err(json!({"polyline": [[0, 0], [1, 1]], "cap": 3})).contains("butt, square or round"));
+        assert!(
+            err(json!({"polyline": [[0, 0], [1, 1]], "colors": ["red"]}))
+                .contains("2 points but 1 colors")
+        );
+        assert!(
+            err(json!({"polyline": [[0, 0], [1, 1]], "joint": "sharp"}))
+                .contains("miter, round or bevel")
+        );
+        assert!(
+            err(json!({"polyline": [[0, 0], [1, 1]], "cap": 3})).contains("butt, square or round")
+        );
         assert!(err(json!({"polyline": [[0, 0], 4]})).contains("is not [x y]"));
         assert!(err(json!({"polyline": 3})).contains("polyline needs"));
         // A poly's `line` is its outline width, not a line command.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"poly": [[0, 0], [10, 0], [0, 10]], "fill": false, "line": 3})).unwrap();
+        b.command(&json!({"poly": [[0, 0], [10, 0], [0, 10]], "fill": false, "line": 3}))
+            .unwrap();
         assert_eq!(b.batches[0].verts.len(), 18);
     }
 
@@ -3259,14 +4432,20 @@ mod tests {
         // Inside the hull, outside the L.
         assert_eq!(picks_of(&mut t, view.clone(), [20.0, 20.0]), ["back"]);
         // An outlined polygon covers its inside, not the rest of its hull.
-        assert_eq!(picks_of(&mut t, view.clone(), [45.0, 20.0]), ["hollow", "back"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [45.0, 20.0]),
+            ["hollow", "back"]
+        );
         assert_eq!(picks_of(&mut t, view.clone(), [60.0, 20.0]), ["back"]);
         // A polyline by its stroke: not the inside of the U.
         assert_eq!(picks_of(&mut t, view.clone(), [101.0, 30.0]), ["u", "back"]);
         assert_eq!(picks_of(&mut t, view.clone(), [120.0, 30.0]), ["back"]);
         assert_eq!(picks_of(&mut t, view.clone(), [120.0, 52.0]), ["u", "back"]);
         // Through a group transform.
-        assert_eq!(picks_of(&mut t, view.clone(), [155.0, 95.0]), ["moved", "back"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [155.0, 95.0]),
+            ["moved", "back"]
+        );
         assert_eq!(picks_of(&mut t, view.clone(), [180.0, 95.0]), ["back"]);
     }
 
@@ -3276,12 +4455,14 @@ mod tests {
         let mut b = Builder::new(&mut t);
         let r = json!({"rect": [0, 0, 10, 10]});
         // Offset only.
-        b.command(&json!({"group": [r.clone()], "x": 5, "y": 7})).unwrap();
+        b.command(&json!({"group": [r.clone()], "x": 5, "y": 7}))
+            .unwrap();
         assert_eq!(b.batches[0].verts[0].pos, [5.0, 7.0]);
         assert_eq!(b.batches[0].verts[2].pos, [15.0, 17.0]);
         // Scale 2 around origin (10 10): (0 0) -> (-10 -10), (10 10) stays.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"group": [r.clone()], "scale": 2, "origin": [10, 10]})).unwrap();
+        b.command(&json!({"group": [r.clone()], "scale": 2, "origin": [10, 10]}))
+            .unwrap();
         assert_eq!(b.batches[0].verts[0].pos, [-10.0, -10.0]);
         assert_eq!(b.batches[0].verts[2].pos, [10.0, 10.0]);
         // Quarter turn around (0 0), nested inside an offset: (10 0) -> (0 10) -> (100 10).
@@ -3289,10 +4470,14 @@ mod tests {
         let inner = json!({"group": [{"line": [0, 0, 10, 0], "width": 0}], "rot": std::f32::consts::FRAC_PI_2});
         b.command(&json!({"group": [inner], "x": 100})).unwrap();
         let p = b.batches[0].verts[1].pos;
-        assert!((p[0] - 100.0).abs() < 1e-4 && (p[1] - 10.0).abs() < 1e-4, "{p:?}");
+        assert!(
+            (p[0] - 100.0).abs() < 1e-4 && (p[1] - 10.0).abs() < 1e-4,
+            "{p:?}"
+        );
         // Non-uniform scale, and the transform ends with the group.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"group": [r.clone()], "scale": [2, 3]})).unwrap();
+        b.command(&json!({"group": [r.clone()], "scale": [2, 3]}))
+            .unwrap();
         b.command(&r).unwrap();
         assert_eq!(b.batches[0].verts[2].pos, [20.0, 30.0]);
         assert_eq!(b.batches[0].verts[8].pos, [10.0, 10.0]);
@@ -3315,8 +4500,16 @@ mod tests {
         }
         fn glyph(&mut self, font: &str, c: char, em_px: f32, o: f32) -> Option<Glyph> {
             self.0 = em_px;
-            let image = (c != ' ').then_some(GlyphImage { texture: 7, uv: [0.0; 4], offset: [-o, -6.0 - o], size: [4.0 + 2.0 * o, 6.0 + 2.0 * o] });
-            (font == "f").then_some(Glyph { advance: 0.5, image })
+            let image = (c != ' ').then_some(GlyphImage {
+                texture: 7,
+                uv: [0.0; 4],
+                offset: [-o, -6.0 - o],
+                size: [4.0 + 2.0 * o, 6.0 + 2.0 * o],
+            });
+            (font == "f").then_some(Glyph {
+                advance: 0.5,
+                image,
+            })
         }
     }
 
@@ -3335,26 +4528,51 @@ mod tests {
         // At 2x the quads keep their logical size and position.
         let mut b = Builder::new(&mut t);
         b.scale = 2.0;
-        b.command(&json!({"text": "a", "font": "f", "size": 20, "x": 0, "y": 0})).unwrap();
-        assert_eq!((b.batches[0].verts[0].pos, b.batches[0].verts[2].pos), ([0.0, 12.0], [2.0, 15.0]));
+        b.command(&json!({"text": "a", "font": "f", "size": 20, "x": 0, "y": 0}))
+            .unwrap();
+        assert_eq!(
+            (b.batches[0].verts[0].pos, b.batches[0].verts[2].pos),
+            ([0.0, 12.0], [2.0, 15.0])
+        );
         assert_eq!(t.0, 40.0);
         // Inside a group zoomed 2x, glyphs are rasterized at 2x too, and the
         // quads land where the zoomed text goes: baseline 15 * 2 = 30.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"group": [{"text": "a", "font": "f", "size": 20, "x": 0, "y": 0}], "scale": 2})).unwrap();
-        assert_eq!((b.batches[0].verts[0].pos, b.batches[0].verts[2].pos), ([0.0, 24.0], [4.0, 30.0]));
+        b.command(
+            &json!({"group": [{"text": "a", "font": "f", "size": 20, "x": 0, "y": 0}], "scale": 2}),
+        )
+        .unwrap();
+        assert_eq!(
+            (b.batches[0].verts[0].pos, b.batches[0].verts[2].pos),
+            ([0.0, 24.0], [4.0, 30.0])
+        );
         assert_eq!(t.0, 40.0);
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"group": [{"text": "a", "font": "f", "size": 20}], "scale": 0.5})).unwrap();
+        b.command(&json!({"group": [{"text": "a", "font": "f", "size": 20}], "scale": 0.5}))
+            .unwrap();
         assert_eq!(t.0, 10.0);
         // Rotated groups skip pixel snapping but keep the glyph's size.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"group": [{"text": "a", "font": "f", "size": 20}], "scale": 2, "rot": 0.3})).unwrap();
+        b.command(
+            &json!({"group": [{"text": "a", "font": "f", "size": 20}], "scale": 2, "rot": 0.3}),
+        )
+        .unwrap();
         let v = &b.batches[0].verts;
-        let d = |i: usize, j: usize| ((v[i].pos[0] - v[j].pos[0]).powi(2) + (v[i].pos[1] - v[j].pos[1]).powi(2)).sqrt();
-        assert!((d(0, 1) - 4.0).abs() < 1e-3 && (d(1, 2) - 6.0).abs() < 1e-3, "{} {}", d(0, 1), d(1, 2));
+        let d = |i: usize, j: usize| {
+            ((v[i].pos[0] - v[j].pos[0]).powi(2) + (v[i].pos[1] - v[j].pos[1]).powi(2)).sqrt()
+        };
+        assert!(
+            (d(0, 1) - 4.0).abs() < 1e-3 && (d(1, 2) - 6.0).abs() < 1e-3,
+            "{} {}",
+            d(0, 1),
+            d(1, 2)
+        );
         let mut b = Builder::new(&mut t);
-        assert!(b.command(&json!({"text": "a", "font": "nope"})).unwrap_err().contains("assets/nope.ttf"));
+        assert!(
+            b.command(&json!({"text": "a", "font": "nope"}))
+                .unwrap_err()
+                .contains("assets/nope.ttf")
+        );
     }
 
     #[test]
@@ -3363,13 +4581,18 @@ mod tests {
         // TTF: shadow, then outline, then the text, each a pass over the
         // whole string. The outline glyph is grown by 1.5 px each side.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"text": "ab", "font": "f", "size": 20, "x": 0, "y": 0,
-                          "outline": [1.5, "red"], "shadow": [2, 3, "#00000080"]}))
-            .unwrap();
+        b.command(
+            &json!({"text": "ab", "font": "f", "size": 20, "x": 0, "y": 0,
+                          "outline": [1.5, "red"], "shadow": [2, 3, "#00000080"]}),
+        )
+        .unwrap();
         let v = &b.batches[0].verts;
         assert_eq!(v.len(), 3 * 2 * 6);
         // Shadow of the outlined "a": baseline 15 + 3, grown, x moved by 2.
-        assert_eq!((v[0].pos, v[2].pos), ([2.0 - 1.5, 18.0 - 7.5], [2.0 + 5.5, 18.0 + 1.5]));
+        assert_eq!(
+            (v[0].pos, v[2].pos),
+            ([2.0 - 1.5, 18.0 - 7.5], [2.0 + 5.5, 18.0 + 1.5])
+        );
         assert!((v[0].color[3] - 128.0 / 255.0).abs() < 1e-3);
         // Outline: at the text, grown.
         assert_eq!(v[12].pos, [-1.5, 15.0 - 7.5]);
@@ -3380,7 +4603,8 @@ mod tests {
         // At 2x the outline is grown in physical pixels: 3 px, so 1.5 logical.
         let mut b = Builder::new(&mut t);
         b.scale = 2.0;
-        b.command(&json!({"text": "a", "font": "f", "size": 20, "outline": [1.5]})).unwrap();
+        b.command(&json!({"text": "a", "font": "f", "size": 20, "outline": [1.5]}))
+            .unwrap();
         assert_eq!(b.batches[0].verts[0].pos, [-1.5, 12.0 - 1.5]);
         // Bitmap font: a ring of 8 copies 1 px out, the shadow under it as
         // the ring plus the centre, then the text: 9 + 8 + 1 copies.
@@ -3392,10 +4616,22 @@ mod tests {
         assert_eq!(v[8 * 6].pos, [12.0, 12.0]);
         // Bad shapes are errors; outline 0 is no outline.
         let mut b = Builder::new(&mut t);
-        assert!(b.command(&json!({"text": "a", "outline": "red"})).unwrap_err().contains("[width color]"));
-        assert!(b.command(&json!({"text": "a", "shadow": [1, "red"]})).unwrap_err().contains("[dx dy color]"));
-        assert!(b.command(&json!({"text": "a", "outline": [1, "nope"]})).is_err());
-        b.command(&json!({"text": "a", "outline": [0, "red"]})).unwrap();
+        assert!(
+            b.command(&json!({"text": "a", "outline": "red"}))
+                .unwrap_err()
+                .contains("[width color]")
+        );
+        assert!(
+            b.command(&json!({"text": "a", "shadow": [1, "red"]}))
+                .unwrap_err()
+                .contains("[dx dy color]")
+        );
+        assert!(
+            b.command(&json!({"text": "a", "outline": [1, "nope"]}))
+                .is_err()
+        );
+        b.command(&json!({"text": "a", "outline": [0, "red"]}))
+            .unwrap();
         assert_eq!(b.batches[0].verts.len(), 6);
     }
 
@@ -3404,27 +4640,34 @@ mod tests {
         let mut t = FakeFont(0.0);
         // TTF bold: each glyph twice, the copy size/16 px to the right.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"text": "a", "font": "f", "size": 32, "bold": true})).unwrap();
+        b.command(&json!({"text": "a", "font": "f", "size": 32, "bold": true}))
+            .unwrap();
         let v = &b.batches[0].verts;
         assert_eq!(v.len(), 2 * 6);
         assert_eq!(v[6].pos[0] - v[0].pos[0], 2.0);
         // TTF italic: the top edge moves right by 0.2 per pixel above the
         // baseline, the bottom by its own height above it.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"text": "a", "font": "f", "size": 20})).unwrap();
+        b.command(&json!({"text": "a", "font": "f", "size": 20}))
+            .unwrap();
         let plain: Vec<[f32; 2]> = b.batches[0].verts.iter().map(|v| v.pos).collect();
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"text": "a", "font": "f", "size": 20, "italic": true})).unwrap();
+        b.command(&json!({"text": "a", "font": "f", "size": 20, "italic": true}))
+            .unwrap();
         let v = &b.batches[0].verts;
         let base = 15.0;
         for (p, q) in plain.iter().zip(v.iter().map(|v| v.pos)) {
             assert_eq!(q[1], p[1]);
-            assert!((q[0] - (p[0] + ITALIC_SLANT * (base - p[1]))).abs() < 1e-4, "{p:?} {q:?}");
+            assert!(
+                (q[0] - (p[0] + ITALIC_SLANT * (base - p[1]))).abs() < 1e-4,
+                "{p:?} {q:?}"
+            );
         }
         // Bitmap: bold is a copy one font pixel right; italic slants the
         // 8px cell about its bottom.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"text": "A", "size": 2, "x": 10, "y": 10, "bold": true, "italic": true})).unwrap();
+        b.command(&json!({"text": "A", "size": 2, "x": 10, "y": 10, "bold": true, "italic": true}))
+            .unwrap();
         let v = &b.batches[0].verts;
         assert_eq!(v.len(), 2 * 6);
         assert_eq!(v[0].pos, [10.0 + 0.2 * 16.0, 10.0]);
@@ -3445,20 +4688,35 @@ mod tests {
     fn shader_params_and_uv() {
         let mut t = OneShader;
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"rect": [0, 0, 10, 10], "shader": "glow", "params": {"glow-amt": 0.5}})).unwrap();
-        assert_eq!((b.batches[0].shader, b.batches[0].params[0], b.batches[0].texture), (1, 0.5, WHITE_TEXTURE));
-        let e = b.command(&json!({"rect": [0, 0, 1, 1], "shader": "glow"})).unwrap_err();
+        b.command(&json!({"rect": [0, 0, 10, 10], "shader": "glow", "params": {"glow-amt": 0.5}}))
+            .unwrap();
+        assert_eq!(
+            (
+                b.batches[0].shader,
+                b.batches[0].params[0],
+                b.batches[0].texture
+            ),
+            (1, 0.5, WHITE_TEXTURE)
+        );
+        let e = b
+            .command(&json!({"rect": [0, 0, 1, 1], "shader": "glow"}))
+            .unwrap_err();
         assert!(e.contains("missing params glow-amt"), "{e}");
         let e = b.command(&json!({"rect": [0, 0, 1, 1], "shader": "glow", "params": {"glow-amt": 1, "glow-amnt": 1}})).unwrap_err();
         assert!(e.contains("unknown params glow-amnt"), "{e}");
-        assert!(b.command(&json!({"rect": [0, 0, 1, 1], "shader": "nope"})).is_err());
+        assert!(
+            b.command(&json!({"rect": [0, 0, 1, 1], "shader": "nope"}))
+                .is_err()
+        );
 
         // An outlined circle: uv spans the whole shape, not each edge.
         let mut b = Builder::new(&mut t);
         b.command(&json!({"circle": [50, 50, 40], "fill": false, "shader": "glow", "params": {"glow-amt": 1}}))
             .unwrap();
         let us: Vec<f32> = b.batches[0].verts.iter().map(|v| v.uv[0]).collect();
-        let (lo, hi) = us.iter().fold((f32::MAX, f32::MIN), |(l, h), &u| (l.min(u), h.max(u)));
+        let (lo, hi) = us
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), &u| (l.min(u), h.max(u)));
         // Spans about 0..1 (line width pokes slightly past the box) ...
         assert!(lo > -0.1 && lo < 0.1 && hi > 0.9 && hi < 1.1, "{lo} {hi}");
         // ... with vertices in between; per-edge uv would only give 0 or 1.
@@ -3470,13 +4728,26 @@ mod tests {
         let mut t = OneShader;
         let mut b = Builder::new(&mut t);
         b.command(&json!({"rect": [0, 0, 10, 10]})).unwrap();
-        b.command(&json!({"post": "glow", "params": {"glow-amt": 0.25}})).unwrap();
-        b.command(&json!({"group": [{"post": "glow", "params": {"glow-amt": 1}}]})).unwrap();
+        b.command(&json!({"post": "glow", "params": {"glow-amt": 0.25}}))
+            .unwrap();
+        b.command(&json!({"group": [{"post": "glow", "params": {"glow-amt": 1}}]}))
+            .unwrap();
         // Posts draw nothing themselves; they are collected in view order.
         assert_eq!(b.batches.len(), 1);
-        assert_eq!(b.posts.iter().map(|p| (p.0, p.1[0])).collect::<Vec<_>>(), [(1, 0.25), (1, 1.0)]);
-        assert!(b.command(&json!({"post": "nope"})).unwrap_err().contains("nope"));
-        assert!(b.command(&json!({"post": "glow"})).unwrap_err().contains("missing params"));
+        assert_eq!(
+            b.posts.iter().map(|p| (p.0, p.1[0])).collect::<Vec<_>>(),
+            [(1, 0.25), (1, 1.0)]
+        );
+        assert!(
+            b.command(&json!({"post": "nope"}))
+                .unwrap_err()
+                .contains("nope")
+        );
+        assert!(
+            b.command(&json!({"post": "glow"}))
+                .unwrap_err()
+                .contains("missing params")
+        );
         assert!(b.command(&json!({"post": 3})).is_err());
         // A broken name adds no pass; a missing param still runs it (with 0).
         assert_eq!(b.posts.len(), 3);
@@ -3487,7 +4758,13 @@ mod tests {
 
     fn picks_of(t: &mut dyn Textures, view: Value, at: [f32; 2]) -> Vec<String> {
         let view = view.as_array().unwrap().clone();
-        let a = pick_view(t, &view, 1.0, (200, 100), &[json!({"pick": at, "tag": "t"})]);
+        let a = pick_view(
+            t,
+            &view,
+            1.0,
+            (200, 100),
+            &[json!({"pick": at, "tag": "t"})],
+        );
         serde_json::from_value(a["t"].clone()).unwrap()
     }
 
@@ -3504,19 +4781,31 @@ mod tests {
             {"group": [{"rect": [0, 0, 10, 10], "id": "child"}], "x": 150, "y": 50, "scale": 2, "id": "parent"},
             {"rect": [0, 0, 10, 10], "id": "back"},
         ]);
-        assert_eq!(picks_of(&mut t, view.clone(), [45.0, 45.0]), ["front", "back"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [45.0, 45.0]),
+            ["front", "back"]
+        );
         // Each id once, at its topmost: the later "back" is drawn last.
         assert_eq!(picks_of(&mut t, view.clone(), [5.0, 5.0]), ["back"]);
         assert_eq!(picks_of(&mut t, view.clone(), [65.0, 65.0]), ["back"]);
         // An outlined circle's hull is the whole disc.
-        assert_eq!(picks_of(&mut t, view.clone(), [80.0, 20.0]), ["ring", "back"]);
-        assert_eq!(picks_of(&mut t, view.clone(), [50.0, 91.5]), ["line", "back"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [80.0, 20.0]),
+            ["ring", "back"]
+        );
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [50.0, 91.5]),
+            ["line", "back"]
+        );
         assert_eq!(picks_of(&mut t, view.clone(), [50.0, 93.0]), ["back"]);
         // Text by its measured box: the space between "a" and "b" too.
         assert_eq!(picks_of(&mut t, view.clone(), [140.0, 15.0]), ["label"]);
         assert!(picks_of(&mut t, view.clone(), [170.0, 15.0]).is_empty());
         // A group's id covers its children, and comes below them.
-        assert_eq!(picks_of(&mut t, view.clone(), [165.0, 65.0]), ["child", "parent"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [165.0, 65.0]),
+            ["child", "parent"]
+        );
         assert!(picks_of(&mut t, view.clone(), [149.0, 65.0]).is_empty());
         assert!(picks_of(&mut t, view, [300.0, 300.0]).is_empty());
     }
@@ -3542,15 +4831,22 @@ mod tests {
     fn several_picks_and_bad_ones() {
         let mut t = NoTex;
         let view = vec![json!({"rect": [0, 0, 10, 10], "id": "a"})];
-        let a = pick_view(&mut t, &view, 1.0, (100, 100), &[
-            json!({"pick": [5, 5]}),
-            json!({"pick": [50, 50], "tag": "miss"}),
-            json!({"pick": "nope", "tag": "bad"}),
-        ]);
+        let a = pick_view(
+            &mut t,
+            &view,
+            1.0,
+            (100, 100),
+            &[
+                json!({"pick": [5, 5]}),
+                json!({"pick": [50, 50], "tag": "miss"}),
+                json!({"pick": "nope", "tag": "bad"}),
+            ],
+        );
         assert_eq!(a, json!({"pick": ["a"], "miss": [], "bad": []}));
         // Ids are only recorded when asked for, and only strings count.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"rect": [0, 0, 1, 1], "id": "x"})).unwrap();
+        b.command(&json!({"rect": [0, 0, 1, 1], "id": "x"}))
+            .unwrap();
         assert!(b.take_ids((10, 10)).is_empty());
         let mut b = Builder::new(&mut t);
         b.record_ids();
@@ -3560,7 +4856,14 @@ mod tests {
 
     #[test]
     fn hulls() {
-        let h = convex_hull(vec![[0.0, 0.0], [10.0, 0.0], [5.0, 5.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]);
+        let h = convex_hull(vec![
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [5.0, 5.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 0.0],
+        ]);
         assert_eq!(h.len(), 4);
         assert!(hull_contains(&h, [5.0, 5.0]) && hull_contains(&h, [10.0, 5.0]));
         assert!(!hull_contains(&h, [10.5, 5.0]));
@@ -3597,13 +4900,23 @@ mod tests {
             {"mesh": "cube", "pos": [0, 0, 9], "id": "behind"},
             {"rect": [0, 0, 20, 20], "id": "hud"},
         ]);
-        assert_eq!(picks_of(&mut t, view.clone(), [100.0, 50.0]), ["near", "far", "sky"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [100.0, 50.0]),
+            ["near", "far", "sky"]
+        );
         assert_eq!(picks_of(&mut t, view.clone(), [10.0, 10.0]), ["hud", "sky"]);
-        let right = picks_of(&mut t, view.clone(), [100.0 + 3.0 / 5.0 / (30f32.to_radians().tan()) * 50.0, 50.0]);
+        let right = picks_of(
+            &mut t,
+            view.clone(),
+            [100.0 + 3.0 / 5.0 / (30f32.to_radians().tan()) * 50.0, 50.0],
+        );
         assert_eq!(right, ["right", "sky"]);
         // The near cube's front face, 2.5 away, reaches about 17 px from the
         // middle; a cube behind the camera is never picked.
-        assert_eq!(picks_of(&mut t, view.clone(), [100.0, 65.0]), ["near", "sky"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [100.0, 65.0]),
+            ["near", "sky"]
+        );
         assert_eq!(picks_of(&mut t, view, [100.0, 80.0]), ["sky"]);
     }
 
@@ -3643,7 +4956,9 @@ mod tests {
 
     #[test]
     fn viewports_draw_hosted_views() {
-        let hosted = hosted_one(json!([{"rect": [0, 0, 400, 200], "color": "white", "id": "inner"}, {"sprite": "hero", "x": 0, "y": 0}]));
+        let hosted = hosted_one(
+            json!([{"rect": [0, 0, 400, 200], "color": "white", "id": "inner"}, {"sprite": "hero", "x": 0, "y": 0}]),
+        );
         struct T(Vec<String>);
         impl Textures for T {
             fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
@@ -3657,9 +4972,19 @@ mod tests {
         let view = json!({"group": [{"viewport": "g", "rect": [0, 0, 200, 200]}], "x": 10});
         b.command(&view).unwrap();
         // The background, the rect and the sprite, all moved into the rect.
-        let pts: Vec<[f32; 2]> = b.batches.iter().flat_map(|b| b.verts.iter().map(|v| v.pos)).collect();
-        assert!(pts.contains(&[10.0, 50.0]) && pts.contains(&[210.0, 150.0]), "{pts:?}");
-        assert!(pts.contains(&[14.0, 54.0]), "the 8x8 sprite at half size: {pts:?}");
+        let pts: Vec<[f32; 2]> = b
+            .batches
+            .iter()
+            .flat_map(|b| b.verts.iter().map(|v| v.pos))
+            .collect();
+        assert!(
+            pts.contains(&[10.0, 50.0]) && pts.contains(&[210.0, 150.0]),
+            "{pts:?}"
+        );
+        assert!(
+            pts.contains(&[14.0, 54.0]),
+            "the 8x8 sprite at half size: {pts:?}"
+        );
         drop(b);
         // Its asset names come from the hosted game's folder.
         assert_eq!(t.0, [format!("{}hero", scope_prefix("g"))]);
@@ -3668,13 +4993,22 @@ mod tests {
         t.0.clear();
         let mut b = Builder::new(&mut t);
         b.hosted = hosted.clone();
-        b.command(&json!({"sprite": "g:hero", "x": 0, "y": 0})).unwrap();
-        b.command(&json!({"sprite": "other:hero", "x": 0, "y": 0})).unwrap();
+        b.command(&json!({"sprite": "g:hero", "x": 0, "y": 0}))
+            .unwrap();
+        b.command(&json!({"sprite": "other:hero", "x": 0, "y": 0}))
+            .unwrap();
         drop(b);
-        assert_eq!(t.0, [format!("{}hero", scope_prefix("g")), "other:hero".to_string()]);
+        assert_eq!(
+            t.0,
+            [
+                format!("{}hero", scope_prefix("g")),
+                "other:hero".to_string()
+            ]
+        );
         // An unknown game draws nothing; a bad rect is an error.
         let mut b = Builder::new(&mut t);
-        b.command(&json!({"viewport": "nope", "rect": [0, 0, 10, 10]})).unwrap();
+        b.command(&json!({"viewport": "nope", "rect": [0, 0, 10, 10]}))
+            .unwrap();
         assert!(b.batches.is_empty());
         assert!(b.command(&json!({"viewport": "nope"})).is_err());
 
@@ -3688,14 +5022,23 @@ mod tests {
     fn a_hosted_3d_view_projects_into_the_fitted_canvas() {
         // A 400x200 game in a 200x200 rect fits at y 50..150: its 3D goes
         // there too (as in a window), not over the whole square rect.
-        let hosted = hosted_one(json!([{"rect": [0, 0, 400, 200]}, {"camera3d": [0, 0, 9]}, {"mesh": "cube", "id": "m"}]));
+        let hosted = hosted_one(
+            json!([{"rect": [0, 0, 400, 200]}, {"camera3d": [0, 0, 9]}, {"mesh": "cube", "id": "m"}]),
+        );
         let mut t = Cube;
         let mut b = Builder::new(&mut t);
         b.hosted = hosted.clone();
         let cam = json!({"camera3d": [0, 0, 5], "target": [0, 0, 0]});
-        b.command(&json!({"viewport": "g", "rect": [0, 0, 200, 200], "camera3d": cam})).unwrap();
+        b.command(&json!({"viewport": "g", "rect": [0, 0, 200, 200], "camera3d": cam}))
+            .unwrap();
         let s = &b.clipped[0];
-        assert_eq!((s.clip, s.rect), (Some([0.0, 0.0, 200.0, 200.0]), Some([0.0, 50.0, 200.0, 150.0])));
+        assert_eq!(
+            (s.clip, s.rect),
+            (
+                Some([0.0, 0.0, 200.0, 200.0]),
+                Some([0.0, 50.0, 200.0, 150.0])
+            )
+        );
         // The viewport's camera takes the game's place, so the game's sky
         // (2D before its camera) still draws behind its 3D.
         assert_eq!(s.camera.pos, [0.0, 0.0, 5.0]);
@@ -3737,7 +5080,13 @@ mod tests {
         assert_eq!(a["plain"], json!(["vp", "panel"]));
         assert_eq!(a["other"], json!([]));
         // The hosted game's own picks, in its own canvas.
-        let own = pick_hosted(&mut NoTextures, &hosted["g"], "g", 1.0, &[json!({"pick": [350, 50]})]);
+        let own = pick_hosted(
+            &mut NoTextures,
+            &hosted["g"],
+            "g",
+            1.0,
+            &[json!({"pick": [350, 50]})],
+        );
         assert_eq!(own["pick"], json!(["box", "floor"]));
     }
 
@@ -3756,19 +5105,39 @@ mod tests {
             json!({"pick": "particles", "tag": "lost", "particles": "g:nope"}),
             json!({"pick": [5, 5], "tag": "plain"}),
         ];
-        let a = pick_view_with(&mut ParticlesOnly(lib), &view, 1.0, (100, 100), &picks, &hosted);
+        let a = pick_view_with(
+            &mut ParticlesOnly(lib),
+            &view,
+            1.0,
+            (100, 100),
+            &picks,
+            &hosted,
+        );
         // 20 a second for a second's life: about 10 alive at 0.5, 5 at
         // 0.25, 20 once the first die.
         let n = |v: &Value| v.as_u64().unwrap();
-        let (live, counts) = (n(&a["n"]["live"]), a["n"]["counts"].as_array().unwrap().clone());
+        let (live, counts) = (
+            n(&a["n"]["live"]),
+            a["n"]["counts"].as_array().unwrap().clone(),
+        );
         assert!((10..=11).contains(&live), "{live}");
-        assert!((5..=6).contains(&n(&counts[0])) && (20..=21).contains(&n(&counts[1])), "{counts:?}");
+        assert!(
+            (5..=6).contains(&n(&counts[0])) && (20..=21).contains(&n(&counts[1])),
+            "{counts:?}"
+        );
         assert_eq!(a["n"]["peak"], counts[1]);
         assert!(a["n"]["ms"].as_f64().is_some());
         assert!(a["lost"]["error"].as_str().unwrap().contains("nope"));
         assert_eq!(a["plain"], json!(["r"]));
         // Without systems the question gets an error, not a panic.
-        let none = pick_view_with(&mut NoTextures, &view, 1.0, (100, 100), &picks[..1], &hosted);
+        let none = pick_view_with(
+            &mut NoTextures,
+            &view,
+            1.0,
+            (100, 100),
+            &picks[..1],
+            &hosted,
+        );
         assert!(none["n"]["error"].is_string());
     }
 
@@ -3782,8 +5151,14 @@ mod tests {
         assert!(clip_hull(sq.clone(), Some([20.0, 20.0, 30.0, 30.0])).is_empty());
         assert!(clip_hull(sq, Some([2.0, 2.0, 2.0, 8.0])).is_empty());
         // A segment and a dot go through too.
-        assert_eq!(clip_hull(vec![[0.0, 5.0], [10.0, 5.0]], Some([2.0, 0.0, 4.0, 10.0])), [[2.0, 5.0], [4.0, 5.0]]);
-        assert_eq!(clip_hull(vec![[3.0, 3.0]], Some([0.0, 0.0, 4.0, 4.0])), [[3.0, 3.0]]);
+        assert_eq!(
+            clip_hull(vec![[0.0, 5.0], [10.0, 5.0]], Some([2.0, 0.0, 4.0, 10.0])),
+            [[2.0, 5.0], [4.0, 5.0]]
+        );
+        assert_eq!(
+            clip_hull(vec![[3.0, 3.0]], Some([0.0, 0.0, 4.0, 4.0])),
+            [[3.0, 3.0]]
+        );
         assert!(clip_hull(vec![[5.0, 3.0]], Some([0.0, 0.0, 4.0, 4.0])).is_empty());
     }
 
@@ -3798,14 +5173,28 @@ mod tests {
         b.command(&json!({"group": [{"rect": [0, 0, 5, 5]}, inner], "clip": [10, 20, 30, 40], "scale": 2})).unwrap();
         b.command(&json!({"rect": [0, 0, 10, 10]})).unwrap();
         let clips: Vec<_> = b.batches.iter().map(|b| b.clip).collect();
-        assert_eq!(clips, [None, Some([10.0, 20.0, 40.0, 60.0]), Some([16.0, 20.0, 40.0, 60.0]), None]);
+        assert_eq!(
+            clips,
+            [
+                None,
+                Some([10.0, 20.0, 40.0, 60.0]),
+                Some([16.0, 20.0, 40.0, 60.0]),
+                None
+            ]
+        );
         assert!(b.command(&json!({"group": [], "clip": [1, 2]})).is_err());
         let mut b = Builder::new(&mut t);
         let inner = json!({"group": [{"rect": [0, 0, 1, 1]}], "clip": [0, 0, 10, 10]});
-        b.command(&json!({"group": [inner], "x": 50, "rot": std::f32::consts::FRAC_PI_4})).unwrap();
+        b.command(&json!({"group": [inner], "x": 50, "rot": std::f32::consts::FRAC_PI_4}))
+            .unwrap();
         let [x0, y0, x1, y1] = b.batches[0].clip.unwrap();
         let d = 10.0 * std::f32::consts::FRAC_1_SQRT_2;
-        assert!((x0 - (50.0 - d)).abs() < 1e-4 && y0.abs() < 1e-4 && (x1 - (50.0 + d)).abs() < 1e-4 && (y1 - 2.0 * d).abs() < 1e-4);
+        assert!(
+            (x0 - (50.0 - d)).abs() < 1e-4
+                && y0.abs() < 1e-4
+                && (x1 - (50.0 + d)).abs() < 1e-4
+                && (y1 - 2.0 * d).abs() < 1e-4
+        );
     }
 
     #[test]
@@ -3816,12 +5205,18 @@ mod tests {
             {"group": [{"rect": [0, 10, 100, 10], "id": "row"}, {"rect": [0, 60, 100, 10], "id": "hidden"}],
              "clip": [10, 10, 50, 40], "x": 10, "id": "list"},
         ]);
-        assert_eq!(picks_of(&mut t, view.clone(), [30.0, 15.0]), ["row", "list", "back"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [30.0, 15.0]),
+            ["row", "list", "back"]
+        );
         // Inside the row, but right of the clip; the hidden row is all outside.
         assert_eq!(picks_of(&mut t, view.clone(), [65.0, 15.0]), ["back"]);
         assert_eq!(picks_of(&mut t, view.clone(), [30.0, 65.0]), ["back"]);
         // The list's own id covers the hull of its children, cut to the clip.
-        assert_eq!(picks_of(&mut t, view.clone(), [55.0, 40.0]), ["list", "back"]);
+        assert_eq!(
+            picks_of(&mut t, view.clone(), [55.0, 40.0]),
+            ["list", "back"]
+        );
         assert_eq!(picks_of(&mut t, view, [65.0, 40.0]), ["back"]);
     }
 
@@ -3869,7 +5264,11 @@ mod tests {
         assert_eq!(pick(&shapes, [99.0, 49.0]), ["b-bg", "main"]);
         // The near cube in b would reach past its rect; it is cut at the edge.
         let b_hull = &shapes.iter().find(|s| s.id == "b").unwrap().hull;
-        assert!(b_hull.iter().all(|p| p[0] >= 60.0 && p[0] <= 100.0 && p[1] >= 10.0 && p[1] <= 50.0));
+        assert!(
+            b_hull
+                .iter()
+                .all(|p| p[0] >= 60.0 && p[0] <= 100.0 && p[1] >= 10.0 && p[1] <= 50.0)
+        );
     }
 
     #[test]
@@ -3879,9 +5278,16 @@ mod tests {
         b.record_ids();
         // A 100x100 thumbnail in a list clipped at y 50: only its top half shows.
         let thumb = json!({"group": [{"camera3d": [0, 0, 3]}, {"mesh": "cube", "id": "m"}], "clip": [0, 0, 100, 100]});
-        b.command(&json!({"group": [thumb], "clip": [0, 0, 100, 50]})).unwrap();
+        b.command(&json!({"group": [thumb], "clip": [0, 0, 100, 50]}))
+            .unwrap();
         let s = &b.clipped[0];
-        assert_eq!((s.clip, s.rect), (Some([0.0, 0.0, 100.0, 50.0]), Some([0.0, 0.0, 100.0, 100.0])));
+        assert_eq!(
+            (s.clip, s.rect),
+            (
+                Some([0.0, 0.0, 100.0, 50.0]),
+                Some([0.0, 0.0, 100.0, 100.0])
+            )
+        );
         // The target lands in the middle of the whole thumbnail, on the cut.
         let p = crate::mesh::transform_point(&s.view_proj((100, 100)), [0.0, 0.0, 0.0]);
         assert!(p[0].abs() < 1e-5 && p[1].abs() < 1e-5, "{p:?}");
@@ -3892,10 +5298,16 @@ mod tests {
 
     #[test]
     fn clipped_scene_projection() {
-        let s = Scene3d { clip: Some([100.0, 0.0, 200.0, 50.0]), ..Default::default() };
+        let s = Scene3d {
+            clip: Some([100.0, 0.0, 200.0, 50.0]),
+            ..Default::default()
+        };
         let vp = s.view_proj((200, 100));
         // The camera's target (the origin) lands in the middle of the rect.
         let p = crate::mesh::transform_point(&vp, [0.0, 0.0, 0.0]);
-        assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] - 0.5).abs() < 1e-5, "{p:?}");
+        assert!(
+            (p[0] - 0.5).abs() < 1e-5 && (p[1] - 0.5).abs() < 1e-5,
+            "{p:?}"
+        );
     }
 }

@@ -15,12 +15,12 @@
 //! and not counted, and a case that looks slower is measured again before it
 //! counts as a regression.
 
-use crate::game::{Game, DRIVER, PRELUDE};
-use crate::save::Saves;
 use crate::Recording;
+use crate::game::{DRIVER, Game, PRELUDE};
+use crate::save::Saves;
 use crate::ys::Ys;
-use anyhow::{bail, Context, Result};
-use serde_json::{json, Map, Value};
+use anyhow::{Context, Result, bail};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -78,10 +78,19 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
             "-h" | "--help" => bail!("{USAGE}"),
             _ => {}
         }
-        let mut val = || it.next().with_context(|| format!("{flag} needs a value\n{USAGE}"));
+        let mut val = || {
+            it.next()
+                .with_context(|| format!("{flag} needs a value\n{USAGE}"))
+        };
         match flag.as_str() {
             "--games" => o.games = val()?.into(),
-            "--only" => o.only = val()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            "--only" => {
+                o.only = val()?
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            }
             "--baseline" => o.baseline = val()?.into(),
             "--tolerance" => o.tolerance = val()?.trim_end_matches('%').parse::<f64>()? / 100.0,
             "--runs" => o.runs = val()?.parse()?,
@@ -114,7 +123,11 @@ fn ms_since(t: Instant) -> f64 {
 }
 
 /// Samples of the floor: one trivial libys call each.
-fn floor_samples(ys: &dyn Fn(&str) -> Result<Value, crate::ys::YsError>, n: usize, into: &mut Vec<f64>) -> Result<()> {
+fn floor_samples(
+    ys: &dyn Fn(&str) -> Result<Value, crate::ys::YsError>,
+    n: usize,
+    into: &mut Vec<f64>,
+) -> Result<()> {
     for _ in 0..n {
         let t = Instant::now();
         ys("!ys-0\n=>: 1\n").map_err(|e| anyhow::anyhow!("floor: {e}"))?;
@@ -147,12 +160,32 @@ fn recording(dir: &Path) -> Result<(Recording, Option<String>)> {
             return Ok((crate::read_recording(&p)?, Some(name.to_string())));
         }
     }
-    Ok((Recording { seed: 1, saves: Saves::default(), net: Value::Null, inputs: VecDeque::new(), scenes: None, runtime: None, locales: None }, None))
+    Ok((
+        Recording {
+            seed: 1,
+            saves: Saves::default(),
+            net: Value::Null,
+            inputs: VecDeque::new(),
+            scenes: None,
+            runtime: None,
+            locales: None,
+        },
+        None,
+    ))
 }
 
 /// One run of a game: returns (load ms, median tick ms).
 fn run_game(dir: &Path, o: &Opts, floor: &mut Vec<f64>) -> Result<(f64, f64)> {
-    let (Recording { seed, saves, net, mut inputs, .. }, _) = recording(dir)?;
+    let (
+        Recording {
+            seed,
+            saves,
+            net,
+            mut inputs,
+            ..
+        },
+        _,
+    ) = recording(dir)?;
     let t = Instant::now();
     let mut game = Game::open_net(dir, seed, saves, net)?;
     let load = ms_since(t);
@@ -160,7 +193,11 @@ fn run_game(dir: &Path, o: &Opts, floor: &mut Vec<f64>) -> Result<(f64, f64)> {
         bail!("{e}");
     }
     floor_samples(&|s| game.eval(s), 10, floor)?;
-    let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
+    let dt = if game.config.tick_rate == 0 {
+        0.0
+    } else {
+        1.0 / game.config.tick_rate as f64
+    };
     let idle = crate::input::Input::default();
     let mut ticks = Vec::with_capacity(o.ticks as usize);
     for i in 0..o.warmup + o.ticks {
@@ -200,7 +237,9 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
         .map(|i| json!({"x": i as f64 * 1.5, "y": 2.0, "vx": 1.0, "vy": -1.0, "hp": 10, "kind": "slime"}))
         .collect();
     let quoted = serde_json::to_string(&json!({"tick": 0, "seed": 1, "ents": ents}).to_string())?;
-    eval(&format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n"))?;
+    eval(&format!(
+        "!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n"
+    ))?;
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     let mut input = json!({});
     crate::fill_input(&mut input, 1.0 / 60.0, 0);
@@ -211,8 +250,14 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();
         match ys.as_ysc() {
-            Some(y) => drop(y.call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary: {e}"))?),
-            None => drop(ys.call("engine-tick", std::slice::from_ref(&input)).map_err(|e| anyhow::anyhow!("boundary: {e}"))?),
+            Some(y) => drop(
+                y.call_values("engine-tick", std::slice::from_ref(&ysc_input))
+                    .map_err(|e| anyhow::anyhow!("boundary: {e}"))?,
+            ),
+            None => drop(
+                ys.call("engine-tick", std::slice::from_ref(&input))
+                    .map_err(|e| anyhow::anyhow!("boundary: {e}"))?,
+            ),
         }
         if i >= o.warmup {
             ticks.push(ms_since(t));
@@ -246,14 +291,21 @@ defn view(s): scene-draw(s)
 
 fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
     let ys = Ys::open()?;
-    let eval = |s: &str| ys.eval(s).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"));
-    eval(&format!("!ys-0
+    let eval = |s: &str| {
+        ys.eval(s)
+            .map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))
+    };
+    eval(&format!(
+        "!ys-0
 {PRELUDE}{TREE_GAME}{DRIVER}
 =>: nil
-"))?;
-    eval("!ys-0
+"
+    ))?;
+    eval(
+        "!ys-0
 =>: engine-set-state(bench-tree-state())
-")?;
+",
+    )?;
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     let mut input = json!({});
     crate::fill_input(&mut input, 1.0 / 60.0, 0);
@@ -262,8 +314,14 @@ fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();
         match ys.as_ysc() {
-            Some(y) => drop(y.call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?),
-            None => drop(ys.call("engine-tick", std::slice::from_ref(&input)).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?),
+            Some(y) => drop(
+                y.call_values("engine-tick", std::slice::from_ref(&ysc_input))
+                    .map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?,
+            ),
+            None => drop(
+                ys.call("engine-tick", std::slice::from_ref(&input))
+                    .map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?,
+            ),
         }
         if i >= o.warmup {
             ticks.push(ms_since(t));
@@ -299,7 +357,10 @@ const PARTICLE_STAGES: [&str; 4] = ["maths", "commands", "batch", "gpu"];
 /// memory more than the floor is, so they drift 15-25% between cloud boxes.
 /// They are there to read, for the GPU particle work.
 fn informational(name: &str) -> bool {
-    PARTICLES.iter().any(|&(case, rate, _)| name.strip_prefix(case).is_some_and(|r| r.starts_with('/') || (r.is_empty() && rate > 10_000.0)))
+    PARTICLES.iter().any(|&(case, rate, _)| {
+        name.strip_prefix(case)
+            .is_some_and(|r| r.starts_with('/') || (r.is_empty() && rate > 10_000.0))
+    })
 }
 
 /// What one particle case measured: the whole, then each of PARTICLE_STAGES.
@@ -309,7 +370,11 @@ struct ParticleTimes {
 }
 
 fn particle_probe(rate: f64, sprites: bool) -> gay_particles::Library {
-    let output = if sprites { json!([{"sprite": {"image": "spark", "blend": "add", "facing": "velocity"}}]) } else { json!([{"shape": "circle"}]) };
+    let output = if sprites {
+        json!([{"sprite": {"image": "spark", "blend": "add", "facing": "velocity"}}])
+    } else {
+        json!([{"shape": "circle"}])
+    };
     let mut lib = gay_particles::Library::new();
     lib.set(&json!({"probe": {
         "spawn": [{"rate": rate}],
@@ -319,7 +384,12 @@ fn particle_probe(rate: f64, sprites: bool) -> gay_particles::Library {
     lib
 }
 
-fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Result<ParticleTimes> {
+fn run_particles(
+    rate: f64,
+    sprites: bool,
+    o: &Opts,
+    floor: &mut Vec<f64>,
+) -> Result<ParticleTimes> {
     struct Probe(gay_particles::Library);
     impl crate::draw::Textures for Probe {
         fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
@@ -333,8 +403,16 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     let ys = Ys::open()?;
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     // A 100k frame takes a while: fewer ticks keep a run short.
-    let ticks = if rate > 10_000.0 { o.ticks.min(20) } else { o.ticks.min(60) };
-    let warmup = if rate > 10_000.0 { o.warmup.min(3) } else { o.warmup };
+    let ticks = if rate > 10_000.0 {
+        o.ticks.min(20)
+    } else {
+        o.ticks.min(60)
+    };
+    let warmup = if rate > 10_000.0 {
+        o.warmup.min(3)
+    } else {
+        o.warmup
+    };
     let (mut total, mut stages) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
     for i in 0..warmup + ticks {
         let cmd = json!({"particles": "probe", "t": 5.0 + i as f64 / 60.0, "seed": 1, "x": 200, "y": 200});
@@ -366,7 +444,18 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
         let runs = gay_particles::gpu::plan(&sys, &inst).map_err(anyhow::Error::msg)?;
         for o in 0..sys.outputs.len() {
             let uvs = [[0.0, 0.0, 1.0, 1.0]];
-            std::hint::black_box(gay_particles::gpu::program(&sys, &runs, &inst, 1.0, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], o, &uvs).map_err(anyhow::Error::msg)?);
+            std::hint::black_box(
+                gay_particles::gpu::program(
+                    &sys,
+                    &runs,
+                    &inst,
+                    1.0,
+                    [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                    o,
+                    &uvs,
+                )
+                .map_err(anyhow::Error::msg)?,
+            );
         }
         let gpu = ms_since(t);
         if i >= warmup {
@@ -376,7 +465,10 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
             }
         }
     }
-    Ok(ParticleTimes { total: median(&mut total), stages: stages.map(|mut v| median(&mut v)) })
+    Ok(ParticleTimes {
+        total: median(&mut total),
+        stages: stages.map(|mut v| median(&mut v)),
+    })
 }
 
 /// The game folders under `root` (folders with a main.ys), sorted.
@@ -391,7 +483,10 @@ fn game_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(dirs)
 }
 
-const BOUNDARY: [(&str, usize, bool); 2] = [("boundary/state-1000", 1000, false), ("boundary/view-1000", 1000, true)];
+const BOUNDARY: [(&str, usize, bool); 2] = [
+    ("boundary/state-1000", 1000, false),
+    ("boundary/view-1000", 1000, true),
+];
 const TREE_CASE: &str = "boundary/tree-1000";
 
 fn wanted(o: &Opts, name: &str) -> bool {
@@ -400,7 +495,12 @@ fn wanted(o: &Opts, name: &str) -> bool {
 
 /// Measure every selected case `runs` times. Runs are interleaved (all cases
 /// once, then all again) so a slow patch on the machine spreads over cases.
-fn measure(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>, floor: &mut Vec<f64>) -> Result<BTreeMap<String, Measured>> {
+fn measure(
+    o: &Opts,
+    names: &[String],
+    dirs: &BTreeMap<String, PathBuf>,
+    floor: &mut Vec<f64>,
+) -> Result<BTreeMap<String, Measured>> {
     let mut out: BTreeMap<String, Measured> = BTreeMap::new();
     for run in 0..o.runs {
         eprintln!("run {}/{}", run + 1, o.runs);
@@ -409,22 +509,37 @@ fn measure(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>, floor: 
             if !names.contains(&tick) && !names.contains(&load) {
                 continue;
             }
-            let (l, t) = run_game(dir, o, floor).with_context(|| format!("benchmarking {}", dir.display()))?;
+            let (l, t) = run_game(dir, o, floor)
+                .with_context(|| format!("benchmarking {}", dir.display()))?;
             out.entry(load).or_default().runs.push(l);
             out.entry(tick).or_default().runs.push(t);
         }
         for (name, n, view) in BOUNDARY {
             if names.iter().any(|x| x == name) {
-                out.entry(name.to_string()).or_default().runs.push(run_boundary(n, view, o, floor)?);
+                out.entry(name.to_string())
+                    .or_default()
+                    .runs
+                    .push(run_boundary(n, view, o, floor)?);
             }
         }
         if names.iter().any(|x| x == TREE_CASE) {
-            out.entry(TREE_CASE.to_string()).or_default().runs.push(run_tree(o, floor)?);
+            out.entry(TREE_CASE.to_string())
+                .or_default()
+                .runs
+                .push(run_tree(o, floor)?);
         }
         for (name, rate, sprites) in PARTICLES {
-            if names.iter().any(|x| x == name || x.strip_prefix(name).is_some_and(|r| r.starts_with('/'))) {
+            if names
+                .iter()
+                .any(|x| x == name || x.strip_prefix(name).is_some_and(|r| r.starts_with('/')))
+            {
                 let m = run_particles(rate, sprites, o, floor)?;
-                let all = std::iter::once((name.to_string(), m.total)).chain(PARTICLE_STAGES.iter().zip(m.stages).map(|(s, ms)| (format!("{name}/{s}"), ms)));
+                let all = std::iter::once((name.to_string(), m.total)).chain(
+                    PARTICLE_STAGES
+                        .iter()
+                        .zip(m.stages)
+                        .map(|(s, ms)| (format!("{name}/{s}"), ms)),
+                );
                 for (case, ms) in all.filter(|(case, _)| names.contains(case)) {
                     out.entry(case).or_default().runs.push(ms);
                 }
@@ -452,8 +567,12 @@ fn gpu_table(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>) -> Re
         }
         let mut runs = Vec::new();
         for _ in 0..o.runs {
-            let input = ["bench.jsonl", "demo.jsonl"].iter().map(|f| dir.join(f)).find(|p| p.is_file());
-            let mut h = crate::Headless::for_bench(dir, input).with_context(|| format!("drawing {}", dir.display()))?;
+            let input = ["bench.jsonl", "demo.jsonl"]
+                .iter()
+                .map(|f| dir.join(f))
+                .find(|p| p.is_file());
+            let mut h = crate::Headless::for_bench(dir, input)
+                .with_context(|| format!("drawing {}", dir.display()))?;
             if !h.gpu.gpu_timing() {
                 println!("gpu: not timed (this GPU or driver has no timestamp queries)");
                 return Ok(());
@@ -516,7 +635,10 @@ pub fn verdict(now: f64, base: Option<f64>, tolerance: f64) -> (Verdict, Option<
 
 /// The value a baseline entry is compared on.
 fn base_value(base: &Value, name: &str, absolute: bool) -> Option<f64> {
-    base.get("cases")?.get(name)?.get(if absolute { "ms" } else { "x_floor" })?.as_f64()
+    base.get("cases")?
+        .get(name)?
+        .get(if absolute { "ms" } else { "x_floor" })?
+        .as_f64()
 }
 
 fn round(x: f64, places: i32) -> f64 {
@@ -531,19 +653,29 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     let o = parse(args.into_iter())?;
     let base: Value = match std::fs::read_to_string(&o.baseline) {
-        Ok(s) => crate::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
+        Ok(s) => crate::load::trusted_json(&s)
+            .with_context(|| format!("parsing {}", o.baseline.display()))?,
         Err(_) if o.update => json!({}),
-        Err(e) => bail!("reading {}: {e} (run with --update to create it)", o.baseline.display()),
+        Err(e) => bail!(
+            "reading {}: {e} (run with --update to create it)",
+            o.baseline.display()
+        ),
     };
 
     let dirs: BTreeMap<String, PathBuf> = game_dirs(&o.games)?
         .into_iter()
         .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), p)))
         .collect();
-    let mut names: Vec<String> = dirs.keys().flat_map(|g| [format!("{g}/load"), format!("{g}/tick")]).collect();
+    let mut names: Vec<String> = dirs
+        .keys()
+        .flat_map(|g| [format!("{g}/load"), format!("{g}/tick")])
+        .collect();
     names.extend(BOUNDARY.iter().map(|b| b.0.to_string()));
     names.push(TREE_CASE.to_string());
-    names.extend(PARTICLES.iter().flat_map(|b| std::iter::once(b.0.to_string()).chain(PARTICLE_STAGES.iter().map(|s| format!("{}/{s}", b.0)))));
+    names.extend(PARTICLES.iter().flat_map(|b| {
+        std::iter::once(b.0.to_string())
+            .chain(PARTICLE_STAGES.iter().map(|s| format!("{}/{s}", b.0)))
+    }));
     names.retain(|n| wanted(&o, n));
     if names.is_empty() {
         bail!("no case matches --only {}", o.only.join(","));
@@ -551,7 +683,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     for (g, d) in &dirs {
         if names.iter().any(|n| n.starts_with(&format!("{g}/"))) {
             let (_, rec) = recording(d)?;
-            eprintln!("{g}: {}", rec.map(|r| format!("input from {r}")).unwrap_or_else(|| "idle input".into()));
+            eprintln!(
+                "{g}: {}",
+                rec.map(|r| format!("input from {r}"))
+                    .unwrap_or_else(|| "idle input".into())
+            );
         }
     }
 
@@ -561,12 +697,25 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 
     // A case that looks slower is measured again; the faster of the two
     // medians counts, so one noisy stretch does not fail the run.
-    let value = |m: &Measured, floor_ms: f64| if o.absolute { m.ms() } else { m.ms() / floor_ms };
+    let value = |m: &Measured, floor_ms: f64| {
+        if o.absolute {
+            m.ms()
+        } else {
+            m.ms() / floor_ms
+        }
+    };
     if !o.update {
         let suspects: Vec<String> = measured
             .iter()
             .filter(|(n, _)| !informational(n))
-            .filter(|(n, m)| verdict(value(m, floor_ms), base_value(&base, n, o.absolute), o.tolerance).0 == Verdict::Slower)
+            .filter(|(n, m)| {
+                verdict(
+                    value(m, floor_ms),
+                    base_value(&base, n, o.absolute),
+                    o.tolerance,
+                )
+                .0 == Verdict::Slower
+            })
             .map(|(n, _)| n.clone())
             .collect();
         if !suspects.is_empty() {
@@ -585,8 +734,14 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
 
     let unit = if o.absolute { "ms" } else { "x floor" };
-    println!("runtime {}; floor (one trivial eval): {floor_ms:.3} ms", crate::ys::runtime_id());
-    println!("{:<32} {:>9} {:>9} {:>9} {:>8}", "case", "ms", "x floor", "baseline", "change");
+    println!(
+        "runtime {}; floor (one trivial eval): {floor_ms:.3} ms",
+        crate::ys::runtime_id()
+    );
+    println!(
+        "{:<32} {:>9} {:>9} {:>9} {:>8}",
+        "case", "ms", "x floor", "baseline", "change"
+    );
     let mut slower = Vec::new();
     for (name, m) in &measured {
         let ms = m.ms();
@@ -609,7 +764,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             ms,
             ms / floor_ms,
             b.map(|b| format!("{b:.2}")).unwrap_or_else(|| "-".into()),
-            change.map(|c| format!("{:+.0}%", c * 100.0)).unwrap_or_default(),
+            change
+                .map(|c| format!("{:+.0}%", c * 100.0))
+                .unwrap_or_default(),
         );
     }
     println!("compared on {unit}, tolerance {:.0}%", o.tolerance * 100.0);
@@ -618,10 +775,17 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
 
     if o.update {
-        let mut cases = base.get("cases").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut cases = base
+            .get("cases")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         for (name, m) in &measured {
             let ms = m.ms();
-            cases.insert(name.clone(), json!({"ms": round(ms, 3), "x_floor": round(ms / floor_ms, 3)}));
+            cases.insert(
+                name.clone(),
+                json!({"ms": round(ms, 3), "x_floor": round(ms / floor_ms, 3)}),
+            );
         }
         let mut out = Map::new();
         out.insert(
@@ -642,7 +806,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         if let Some(parent) = o.baseline.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&o.baseline, serde_json::to_string_pretty(&Value::Object(out))? + "\n")?;
+        std::fs::write(
+            &o.baseline,
+            serde_json::to_string_pretty(&Value::Object(out))? + "\n",
+        )?;
         println!("wrote {}", o.baseline.display());
         return Ok(());
     }
@@ -687,11 +854,19 @@ struct RollbackCost {
 fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
     let o = parse(args)?;
     let dirs = game_dirs(&o.games)?;
-    println!("ms per tick, median of {} runs x {} ticks; rollback = load + {WINDOW} x (advance + snap) + render", o.runs, o.ticks);
-    println!("| game | update (with view) | advance (no view) | snap | of it physics copy | load | render | rollback of {WINDOW} |");
+    println!(
+        "ms per tick, median of {} runs x {} ticks; rollback = load + {WINDOW} x (advance + snap) + render",
+        o.runs, o.ticks
+    );
+    println!(
+        "| game | update (with view) | advance (no view) | snap | of it physics copy | load | render | rollback of {WINDOW} |"
+    );
     println!("|---|---:|---:|---:|---:|---:|---:|---:|");
     for dir in dirs {
-        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         if !wanted(&o, &name) {
             continue;
         }
@@ -708,7 +883,9 @@ fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
         if runs.is_empty() {
             continue;
         }
-        let m = |f: fn(&RollbackCost) -> f64| round(median(&mut runs.iter().map(f).collect::<Vec<_>>()), 3);
+        let m = |f: fn(&RollbackCost) -> f64| {
+            round(median(&mut runs.iter().map(f).collect::<Vec<_>>()), 3)
+        };
         println!(
             "| {name} | {} | {} | {} | {} | {} | {} | {} |",
             m(|c| c.update),
@@ -724,21 +901,50 @@ fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
 }
 
 fn rollback_game(dir: &Path, o: &Opts) -> Result<RollbackCost> {
-    let (Recording { seed, saves, net, inputs, .. }, _) = recording(dir)?;
+    let (
+        Recording {
+            seed,
+            saves,
+            net,
+            inputs,
+            ..
+        },
+        _,
+    ) = recording(dir)?;
     let mut game = Game::open_net(dir, seed, saves, net)?;
     if let Some(e) = &game.error {
         bail!("{e}");
     }
-    let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
+    let dt = if game.config.tick_rate == 0 {
+        0.0
+    } else {
+        1.0 / game.config.tick_rate as f64
+    };
     let inputs: Vec<Value> = inputs.into_iter().collect();
     let input_at = |i: usize, tick: u64| {
-        let mut input = inputs.get(i).cloned().unwrap_or_else(|| crate::input::Input::default().to_json(dt, tick));
+        let mut input = inputs
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| crate::input::Input::default().to_json(dt, tick));
         crate::fill_input(&mut input, dt, tick);
         input
     };
-    let fail = |game: &Game| game.error.as_ref().map(|e| anyhow::anyhow!("tick {}: {e}", game.tick));
-    let mut c = RollbackCost { update: 0.0, advance: 0.0, snap: 0.0, physics_copy: 0.0, load: 0.0, render: 0.0, rollback: 0.0 };
-    let (mut update, mut advance, mut snap, mut copy, mut load, mut render, mut rollback) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    let fail = |game: &Game| {
+        game.error
+            .as_ref()
+            .map(|e| anyhow::anyhow!("tick {}: {e}", game.tick))
+    };
+    let mut c = RollbackCost {
+        update: 0.0,
+        advance: 0.0,
+        snap: 0.0,
+        physics_copy: 0.0,
+        load: 0.0,
+        render: 0.0,
+        rollback: 0.0,
+    };
+    let (mut update, mut advance, mut snap, mut copy, mut load, mut render, mut rollback) =
+        (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
     let total = (o.warmup + o.ticks) as usize;
     // Warm up, and time update with its view as it runs today.
     for i in 0..total {
@@ -831,8 +1037,13 @@ mod tests {
 
     #[test]
     fn informational_cases() {
-        assert!(!informational("particles/circles-2000") && !informational("particles/sprites-5000"));
-        assert!(informational("particles/circles-2000/batch") && informational("particles/sprites-100k"));
+        assert!(
+            !informational("particles/circles-2000") && !informational("particles/sprites-5000")
+        );
+        assert!(
+            informational("particles/circles-2000/batch")
+                && informational("particles/sprites-100k")
+        );
         assert!(informational("particles/circles-50k/maths") && !informational("pong/tick"));
     }
 
@@ -845,11 +1056,20 @@ mod tests {
 
     #[test]
     fn options() {
-        let o = parse(["--tolerance", "30%", "--only", "pong, boundary", "--update"].map(String::from).into_iter()).unwrap();
+        let o = parse(
+            ["--tolerance", "30%", "--only", "pong, boundary", "--update"]
+                .map(String::from)
+                .into_iter(),
+        )
+        .unwrap();
         assert!((o.tolerance - 0.3).abs() < 1e-9);
         assert_eq!(o.only, ["pong", "boundary"]);
         assert!(o.update);
-        assert!(wanted(&o, "pong/tick") && wanted(&o, "boundary/view-1000") && !wanted(&o, "snake/tick"));
+        assert!(
+            wanted(&o, "pong/tick")
+                && wanted(&o, "boundary/view-1000")
+                && !wanted(&o, "snake/tick")
+        );
         assert!(parse(["--runs", "0"].map(String::from).into_iter()).is_err());
     }
 }

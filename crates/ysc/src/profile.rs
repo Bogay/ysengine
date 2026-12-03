@@ -105,17 +105,19 @@ impl Profiler {
                 continue;
             }
             let (name, file, line) = describe(&st.proto, positions, files);
-            let i = *index.entry((name.clone(), file.clone(), line)).or_insert_with(|| {
-                rows.push(ProfileRow {
-                    name,
-                    file,
-                    line,
-                    calls: 0,
-                    total_ms: 0.0,
-                    self_ms: 0.0,
+            let i = *index
+                .entry((name.clone(), file.clone(), line))
+                .or_insert_with(|| {
+                    rows.push(ProfileRow {
+                        name,
+                        file,
+                        line,
+                        calls: 0,
+                        total_ms: 0.0,
+                        self_ms: 0.0,
+                    });
+                    rows.len() - 1
                 });
-                rows.len() - 1
-            });
             rows[i].calls += st.calls;
             rows[i].total_ms += st.total;
             rows[i].self_ms += st.self_ms;
@@ -125,7 +127,11 @@ impl Profiler {
         }
         // Forget the functions not running now (a reload's old code can go).
         self.stats.retain(|_, st| st.active > 0);
-        rows.sort_by(|a, b| b.self_ms.total_cmp(&a.self_ms).then_with(|| a.name.cmp(&b.name)));
+        rows.sort_by(|a, b| {
+            b.self_ms
+                .total_cmp(&a.self_ms)
+                .then_with(|| a.name.cmp(&b.name))
+        });
         rows
     }
 }
@@ -140,7 +146,9 @@ fn describe(proto: &FnProto, positions: &[Pos], files: &[Rc<str>]) -> (String, S
     match pos {
         Some(p) => (
             name,
-            files.get(p.file as usize).map_or(String::new(), |f| f.to_string()),
+            files
+                .get(p.file as usize)
+                .map_or(String::new(), |f| f.to_string()),
             p.line,
         ),
         None => (name, String::new(), 0),

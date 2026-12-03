@@ -747,8 +747,13 @@ pub fn unbind_vars(names: &[&str]) {
 /// The bound names in clojure.core (with ys::std and the other core
 /// namespaces), sorted.
 pub fn core_names() -> Vec<String> {
-    let mut v: Vec<String> =
-        env().core.borrow().values().filter(|v| v.bound.get()).map(|v| v.name.to_string()).collect();
+    let mut v: Vec<String> = env()
+        .core
+        .borrow()
+        .values()
+        .filter(|v| v.bound.get())
+        .map(|v| v.name.to_string())
+        .collect();
     v.sort();
     v
 }
@@ -774,11 +779,25 @@ pub fn def(name: &str, v: Value) {
 }
 
 pub fn def_native(name: &'static str, f: NativeFn) {
-    def(name, Value::Fn(Rc::new(Function::Native(name, f, crate::core::min_args(name)))));
+    def(
+        name,
+        Value::Fn(Rc::new(Function::Native(
+            name,
+            f,
+            crate::core::min_args(name),
+        ))),
+    );
 }
 
 pub fn def_native_mut(name: &'static str, f: NativeFnMut) {
-    def(name, Value::Fn(Rc::new(Function::NativeMut(name, f, crate::core::min_args(name)))));
+    def(
+        name,
+        Value::Fn(Rc::new(Function::NativeMut(
+            name,
+            f,
+            crate::core::min_args(name),
+        ))),
+    );
 }
 
 #[cold]
@@ -871,12 +890,7 @@ pub fn call_mut(f: &Value, args: &mut [Value]) -> R<Value> {
 }
 
 #[inline(never)]
-fn call_bound_mut(
-    inner: &Value,
-    bound: &[Value],
-    kind: BoundKind,
-    args: &mut [Value],
-) -> R<Value> {
+fn call_bound_mut(inner: &Value, bound: &[Value], kind: BoundKind, args: &mut [Value]) -> R<Value> {
     match kind {
         BoundKind::Partial => {
             let mut all = Vec::with_capacity(bound.len() + args.len());
@@ -1885,9 +1899,7 @@ impl Compiler {
             let body = self.body(&parts[1..]);
             self.recur_target.pop();
             let mut body = body?;
-            let mut used = self_slot
-                .filter(|&s| s < 128)
-                .map_or(0u128, |s| 1u128 << s);
+            let mut used = self_slot.filter(|&s| s < 128).map_or(0u128, |s| 1u128 << s);
             mark_moves(&mut body, &mut used, 0);
             let nslots = self.scope().nslots as usize;
             self.scope().locals.truncate(mark);

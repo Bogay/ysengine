@@ -45,8 +45,7 @@ pub fn compile_blocks_mapped(src: &str) -> Result<Vec<MappedBlock>, Error> {
         st.used = used_anchor_names(groups[i..].iter().flatten().map(|e| &e.kind));
         st.result = false;
         let ast = resolve(composed)?;
-        let built =
-            build::build(&ast).map_err(|e| Error { stage: Stage::Build, message: e.message, mark: e.mark })?;
+        let built = build::build(&ast).map_err(|e| Error { stage: Stage::Build, message: e.message, mark: e.mark })?;
         let transformed = transform::transform(built, &mut st).map_err(|e| later(Stage::Transform, e))?;
         let forms = construct::construct(&transformed).map_err(|e| later(Stage::Construct, e))?;
         let mut code = String::new();

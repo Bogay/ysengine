@@ -34,7 +34,10 @@ pub fn install(rt: &mut ysc::Runtime) {
 /// The plugin function of this name, if one is in this build: the editor
 /// shows its arguments and doc.
 pub fn function(name: &str) -> Option<&'static NativeFunction> {
-    all().iter().flat_map(|p| p.functions()).find(|f| f.name == name)
+    all()
+        .iter()
+        .flat_map(|p| p.functions())
+        .find(|f| f.name == name)
 }
 
 /// A plugin function's signature as the editor shows one: `grid-near(g x y r)`.

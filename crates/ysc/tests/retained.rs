@@ -120,5 +120,8 @@ fn growth_over_earlier_versions_is_close_to_the_allocator() {
             bad.push(format!("{name}: real {real}, estimate {est}"));
         }
     }
-    assert!(bad.is_empty(), "growth estimate off by more than 1.6x: {bad:#?}");
+    assert!(
+        bad.is_empty(),
+        "growth estimate off by more than 1.6x: {bad:#?}"
+    );
 }

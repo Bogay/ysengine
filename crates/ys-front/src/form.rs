@@ -966,7 +966,6 @@ pub fn print_node_mapped(v: &V) -> Result<(String, Vec<(u32, crate::Span)>), Pri
     Ok((p.out, p.spans.unwrap()))
 }
 
-
 #[cfg(test)]
 mod radix_tests {
     use super::radix_value;

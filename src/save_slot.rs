@@ -25,24 +25,46 @@ pub struct SaveEffect<'a> {
 
 /// Check a `save` effect (`{"save": data, "slot": name}`) or a `_save` one.
 pub fn parse(effect: &Value) -> Result<SaveEffect<'_>> {
-    let (key, reserved) = if effect.get("_save").is_some() { ("_save", true) } else { ("save", false) };
+    let (key, reserved) = if effect.get("_save").is_some() {
+        ("_save", true)
+    } else {
+        ("save", false)
+    };
     let slot = match effect.get("slot") {
         None | Some(Value::Null) if !reserved => DEFAULT_SLOT,
         Some(Value::String(s)) => s.as_str(),
-        other => bail!("{key}: slot must be a string, got {}", other.unwrap_or(&Value::Null)),
+        other => bail!(
+            "{key}: slot must be a string, got {}",
+            other.unwrap_or(&Value::Null)
+        ),
     };
-    ensure!(valid_slot(slot), "{key}: bad slot name {slot:?} (use letters, digits, - and _)");
+    ensure!(
+        valid_slot(slot),
+        "{key}: bad slot name {slot:?} (use letters, digits, - and _)"
+    );
     if reserved {
-        ensure!(slot.starts_with('_'), "_save: slot {slot:?} must start with _ (use save for the game's own slots)");
+        ensure!(
+            slot.starts_with('_'),
+            "_save: slot {slot:?} must start with _ (use save for the game's own slots)"
+        );
     } else {
-        ensure!(!slot.starts_with('_'), "save: slot {slot:?} starts with _, which is kept for the engine; pick another name");
+        ensure!(
+            !slot.starts_with('_'),
+            "save: slot {slot:?} starts with _, which is kept for the engine; pick another name"
+        );
     }
-    Ok(SaveEffect { key, slot, data: effect.get(key).unwrap_or(&Value::Null) })
+    Ok(SaveEffect {
+        key,
+        slot,
+        data: effect.get(key).unwrap_or(&Value::Null),
+    })
 }
 
 /// Letters, digits, `-` and `_`: a slot is a file name on the desktop.
 pub fn valid_slot(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 #[cfg(test)]
@@ -52,11 +74,21 @@ mod tests {
 
     #[test]
     fn slots() {
-        let ok = |v: Value| parse(&v).map(|s| (s.key, s.slot.to_string(), s.data.clone())).unwrap();
+        let ok = |v: Value| {
+            parse(&v)
+                .map(|s| (s.key, s.slot.to_string(), s.data.clone()))
+                .unwrap()
+        };
         let err = |v: Value| parse(&v).unwrap_err().to_string();
         assert_eq!(ok(json!({"save": 1})), ("save", "main".into(), json!(1)));
-        assert_eq!(ok(json!({"save": null, "slot": "b-2_x"})), ("save", "b-2_x".into(), json!(null)));
-        assert_eq!(ok(json!({"_save": {"a": 1}, "slot": "_input"})), ("_save", "_input".into(), json!({"a": 1})));
+        assert_eq!(
+            ok(json!({"save": null, "slot": "b-2_x"})),
+            ("save", "b-2_x".into(), json!(null))
+        );
+        assert_eq!(
+            ok(json!({"_save": {"a": 1}, "slot": "_input"})),
+            ("_save", "_input".into(), json!({"a": 1}))
+        );
         assert!(err(json!({"save": 1, "slot": "../x"})).contains("save: bad slot name \"../x\""));
         assert!(err(json!({"save": 1, "slot": ""})).contains("bad slot name"));
         assert!(err(json!({"save": 1, "slot": 3})).contains("save: slot must be a string, got 3"));

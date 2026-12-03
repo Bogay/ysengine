@@ -170,7 +170,12 @@ fn num(what: impl Fn() -> String, v: &Value) -> R<Num> {
         Value::Int(i) => Ok(I(*i)),
         Value::Float(f) if f.is_finite() => Ok(F(*f)),
         Value::Float(f) => err(format!("{}: want a finite number, got {f}", what())),
-        other => err(format!("{}: want a number, got {} ({})", what(), other.type_name(), show(other))),
+        other => err(format!(
+            "{}: want a number, got {} ({})",
+            what(),
+            other.type_name(),
+            show(other)
+        )),
     }
 }
 
@@ -208,9 +213,15 @@ impl Shape {
     }
 
     fn from_name(s: &str) -> Option<Shape> {
-        [Shape::Square, Shape::Hex(Offset::OddR), Shape::Hex(Offset::EvenR), Shape::Hex(Offset::OddQ), Shape::Hex(Offset::EvenQ)]
-            .into_iter()
-            .find(|k| k.name() == s)
+        [
+            Shape::Square,
+            Shape::Hex(Offset::OddR),
+            Shape::Hex(Offset::EvenR),
+            Shape::Hex(Offset::OddQ),
+            Shape::Hex(Offset::EvenQ),
+        ]
+        .into_iter()
+        .find(|k| k.name() == s)
     }
 }
 
@@ -292,7 +303,13 @@ impl Field {
     /// the prelude's order: up, right, down, left, then (with `diagonal`)
     /// the corners whose two sides are open too, clockwise from up-right;
     /// on hexes the six directions of `hex-dirs`.
-    fn neighbours(&self, u: usize, diagonal: bool, open: &impl Fn(usize) -> bool, out: &mut Vec<(usize, Num)>) {
+    fn neighbours(
+        &self,
+        u: usize,
+        diagonal: bool,
+        open: &impl Fn(usize) -> bool,
+        out: &mut Vec<(usize, Num)>,
+    ) {
         out.clear();
         let (a, b) = self.cell(u);
         let at = |dx: i64, dy: i64| self.index((a + dx, b + dy)).filter(|&v| open(v));
@@ -304,8 +321,14 @@ impl Field {
                 let lf = at(-1, 0);
                 out.extend([up, rt, dn, lf].into_iter().flatten().map(|v| (v, I(1))));
                 if diagonal {
-                    for (side1, side2, dx, dy) in [(up, rt, 1, -1), (dn, rt, 1, 1), (dn, lf, -1, 1), (up, lf, -1, -1)] {
-                        if side1.is_some() && side2.is_some()
+                    for (side1, side2, dx, dy) in [
+                        (up, rt, 1, -1),
+                        (dn, rt, 1, 1),
+                        (dn, lf, -1, 1),
+                        (up, lf, -1, -1),
+                    ] {
+                        if side1.is_some()
+                            && side2.is_some()
                             && let Some(v) = at(dx, dy)
                         {
                             out.push((v, root2()));
@@ -313,7 +336,12 @@ impl Field {
                     }
                 }
             }
-            Shape::Hex(_) => out.extend(HEX_DIRS.iter().filter_map(|&(dq, dr)| at(dq, dr)).map(|v| (v, I(1)))),
+            Shape::Hex(_) => out.extend(
+                HEX_DIRS
+                    .iter()
+                    .filter_map(|&(dq, dr)| at(dq, dr))
+                    .map(|v| (v, I(1))),
+            ),
         }
     }
 }
@@ -339,14 +367,22 @@ impl PartialOrd for Entry {
 }
 impl Ord for Entry {
     fn cmp(&self, o: &Entry) -> Ordering {
-        self.a.cmp(o.a).then(self.b.cmp(o.b)).then(self.cell.cmp(&o.cell))
+        self.a
+            .cmp(o.a)
+            .then(self.b.cmp(o.b))
+            .then(self.cell.cmp(&o.cell))
     }
 }
 
 type Heap = BinaryHeap<Reverse<Entry>>;
 
 fn push(heap: &mut Heap, f: &Field, a: Num, b: Num, u: usize) {
-    heap.push(Reverse(Entry { a, b, cell: f.cell(u), u }));
+    heap.push(Reverse(Entry {
+        a,
+        b,
+        cell: f.cell(u),
+        u,
+    }));
 }
 
 /// The indexes from `start` to `goal` along `came`.
@@ -364,7 +400,14 @@ fn trace(came: &[Option<usize>], goal: usize) -> Vec<usize> {
 /// A* from `si` to `gi` (open, not the same cell), going around the
 /// `blocked` cells (never the goal), giving up after `limit` cells. Square
 /// cells search as `tilemap-impl-search`, hexes as `hex-impl-astar`.
-fn astar(f: &Field, si: usize, gi: usize, blocked: &[bool], diagonal: bool, limit: Num) -> Option<Vec<usize>> {
+fn astar(
+    f: &Field,
+    si: usize,
+    gi: usize,
+    blocked: &[bool],
+    diagonal: bool,
+    limit: Num,
+) -> Option<Vec<usize>> {
     let open = |v: usize| f.cost[v].is_some() && (v == gi || !blocked[v]);
     let goal = f.cell(gi);
     let k = F(2f64.sqrt() - 1.0);
@@ -374,7 +417,11 @@ fn astar(f: &Field, si: usize, gi: usize, blocked: &[bool], diagonal: bool, limi
             Shape::Hex(_) => I(hex_distance(c, goal)),
             Shape::Square => {
                 let (dx, dy) = ((c.0 - goal.0).abs(), (c.1 - goal.1).abs());
-                if diagonal { I(dx.max(dy)).add(k.mul(I(dx.min(dy)))) } else { I(dx + dy) }
+                if diagonal {
+                    I(dx.max(dy)).add(k.mul(I(dx.min(dy))))
+                } else {
+                    I(dx + dy)
+                }
             }
         }
     };
@@ -398,7 +445,11 @@ fn astar(f: &Field, si: usize, gi: usize, blocked: &[bool], diagonal: bool, limi
         if u == gi {
             return Some(trace(&came, gi));
         }
-        let stale = if hex { top.b.gt(gc) } else { top.a.sub(top.b).gt(gc.add(F(0.000001))) };
+        let stale = if hex {
+            top.b.gt(gc)
+        } else {
+            top.a.sub(top.b).gt(gc.add(F(0.000001)))
+        };
         if stale {
             continue;
         }
@@ -406,7 +457,11 @@ fn astar(f: &Field, si: usize, gi: usize, blocked: &[bool], diagonal: bool, limi
         f.neighbours(u, diagonal, &open, &mut near);
         for &(v, len) in &near {
             let step = f.cost[v].expect("open cells have a cost");
-            let gv = if hex { gu.add(step) } else { gu.add(len.mul(step)) };
+            let gv = if hex {
+                gu.add(step)
+            } else {
+                gu.add(len.mul(step))
+            };
             if g[v].is_some_and(|old| gv.cmp(old) != Ordering::Less) {
                 continue;
             }
@@ -425,7 +480,14 @@ fn astar(f: &Field, si: usize, gi: usize, blocked: &[bool], diagonal: bool, limi
 /// `tilemap-impl-dijkstra`; otherwise walking out from them (what reaching
 /// each cell costs). Cells costing more than `maxd` and the `blocked` ones
 /// stay out.
-fn dijkstra(f: &Field, seeds: &[usize], blocked: &[bool], diagonal: bool, maxd: Option<Num>, back: bool) -> (Vec<Option<Num>>, Vec<Option<usize>>) {
+fn dijkstra(
+    f: &Field,
+    seeds: &[usize],
+    blocked: &[bool],
+    diagonal: bool,
+    maxd: Option<Num>,
+    back: bool,
+) -> (Vec<Option<Num>>, Vec<Option<usize>>) {
     let open = |v: usize| f.cost[v].is_some() && !blocked[v];
     let mut dist: Vec<Option<Num>> = vec![None; f.len()];
     let mut next: Vec<Option<usize>> = vec![None; f.len()];
@@ -446,9 +508,15 @@ fn dijkstra(f: &Field, seeds: &[usize], blocked: &[bool], diagonal: bool, maxd: 
         let into_u = f.cost[u].unwrap_or(I(1));
         f.neighbours(u, diagonal, &open, &mut near);
         for &(v, len) in &near {
-            let step = if back { into_u } else { f.cost[v].expect("open cells have a cost") };
+            let step = if back {
+                into_u
+            } else {
+                f.cost[v].expect("open cells have a cost")
+            };
             let dv = d.add(len.mul(step));
-            if dist[v].is_some_and(|old| dv.cmp(old) != Ordering::Less) || maxd.is_some_and(|m| dv.gt(m)) {
+            if dist[v].is_some_and(|old| dv.cmp(old) != Ordering::Less)
+                || maxd.is_some_and(|m| dv.gt(m))
+            {
                 continue;
             }
             push(&mut heap, f, dv, I(0), v);
@@ -479,11 +547,20 @@ fn cell_of(fname: &str, v: &Value) -> R<(i64, i64)> {
     let items: Vec<&Value> = match v {
         Value::Vec(x) => x.iter().collect(),
         Value::List(l) => l.as_slice().iter().collect(),
-        other => return err(format!("{fname}: want a cell [x y], got {} ({})", other.type_name(), show(other))),
+        other => {
+            return err(format!(
+                "{fname}: want a cell [x y], got {} ({})",
+                other.type_name(),
+                show(other)
+            ));
+        }
     };
     match items.as_slice() {
         [Value::Int(a), Value::Int(b), ..] => Ok((*a, *b)),
-        _ => err(format!("{fname}: want a cell of two whole numbers [x y], got {}", show(v))),
+        _ => err(format!(
+            "{fname}: want a cell of two whole numbers [x y], got {}",
+            show(v)
+        )),
     }
 }
 
@@ -494,7 +571,11 @@ fn is_seq(v: &Value) -> bool {
 fn items(fname: &str, what: &str, v: &Value) -> R<Vec<Value>> {
     match v {
         Value::Nil | Value::Vec(_) | Value::List(_) | Value::Set(_) => ysc::core::seq_vec(v),
-        other => err(format!("{fname}: want {what} as a list, got {} ({})", other.type_name(), show(other))),
+        other => err(format!(
+            "{fname}: want {what} as a list, got {} ({})",
+            other.type_name(),
+            show(other)
+        )),
     }
 }
 
@@ -518,11 +599,21 @@ struct Opts {
 }
 
 fn opts(fname: &str, v: Option<&Value>, takes: &[&str]) -> R<Opts> {
-    let mut o = Opts { diagonal: false, blocked: vec![], max: None };
+    let mut o = Opts {
+        diagonal: false,
+        blocked: vec![],
+        max: None,
+    };
     let m = match v {
         None | Some(Value::Nil) => return Ok(o),
         Some(Value::Map(m)) => m,
-        Some(other) => return err(format!("{fname}: want options as a map, got {} ({})", other.type_name(), show(other))),
+        Some(other) => {
+            return err(format!(
+                "{fname}: want options as a map, got {} ({})",
+                other.type_name(),
+                show(other)
+            ));
+        }
     };
     for (k, v) in m.iter() {
         let name = match k {
@@ -531,10 +622,19 @@ fn opts(fname: &str, v: Option<&Value>, takes: &[&str]) -> R<Opts> {
         };
         match name {
             _ if !takes.contains(&name) => {
-                return err(format!("{fname}: unknown option {} (it takes {})", show(k), takes.join(", ")));
+                return err(format!(
+                    "{fname}: unknown option {} (it takes {})",
+                    show(k),
+                    takes.join(", ")
+                ));
             }
             "diagonal" => o.diagonal = v.truthy(),
-            "blocked" => o.blocked = items(fname, "blocked cells", v)?.iter().map(|c| cell_of(fname, c)).collect::<R<_>>()?,
+            "blocked" => {
+                o.blocked = items(fname, "blocked cells", v)?
+                    .iter()
+                    .map(|c| cell_of(fname, c))
+                    .collect::<R<_>>()?
+            }
             "max" if !v.is_nil() => o.max = Some(num(|| format!("{fname}: max"), v)?),
             _ => {}
         }
@@ -555,7 +655,9 @@ fn mask(f: &Field, cells: &[(i64, i64)]) -> Vec<bool> {
 
 fn no_diagonal_on_hexes(fname: &str, f: &Field, o: &Opts) -> R<()> {
     if o.diagonal && f.shape != Shape::Square {
-        return err(format!("{fname}: diagonal is for square cells; a hex grid's six neighbours are all one step"));
+        return err(format!(
+            "{fname}: diagonal is for square cells; a hex grid's six neighbours are all one step"
+        ));
     }
     Ok(())
 }
@@ -574,7 +676,9 @@ fn cost_of(what: impl Fn() -> String, v: &Value) -> R<Option<Num>> {
 /// would never end).
 fn step_cost(what: impl Fn() -> String, v: &Value) -> R<Option<Num>> {
     match cost_of(&what, v)? {
-        Some(c) if c.cmp(I(0)) == Ordering::Less => err(format!("{}: want 0 or more, got {}", what(), show(v))),
+        Some(c) if c.cmp(I(0)) == Ordering::Less => {
+            err(format!("{}: want 0 or more, got {}", what(), show(v)))
+        }
         c => Ok(c),
     }
 }
@@ -583,32 +687,63 @@ fn nav_grid(a: &[Value]) -> R<Value> {
     const F: &str = "nav-grid";
     // A row is a list of tiles, or a string of one-letter tiles.
     let row = |r: &Value| match r {
-        Value::Str(s) => Ok(s.chars().map(|c| Value::str(c.encode_utf8(&mut [0; 4]))).collect()),
+        Value::Str(s) => Ok(s
+            .chars()
+            .map(|c| Value::str(c.encode_utf8(&mut [0; 4])))
+            .collect()),
         r => items(F, "each row", r),
     };
-    let rows = items(F, "rows of tiles", &a[0])?.iter().map(row).collect::<R<Vec<_>>>()?;
+    let rows = items(F, "rows of tiles", &a[0])?
+        .iter()
+        .map(row)
+        .collect::<R<Vec<_>>>()?;
     let o = match a.get(2) {
         None | Some(Value::Nil) => None,
         Some(Value::Map(m)) => Some(m.clone()),
-        Some(other) => return err(format!("{F}: want options as a map, got {} ({})", other.type_name(), show(other))),
+        Some(other) => {
+            return err(format!(
+                "{F}: want options as a map, got {} ({})",
+                other.type_name(),
+                show(other)
+            ));
+        }
     };
     let mut cost_opt = None;
     let mut shape = Shape::Square;
     if let Some(m) = &o {
         for (k, v) in m.iter() {
             match k {
-                Value::Str(s) | Value::Kw(s) if &**s == "cost" => cost_opt = Some(v.clone()).filter(|v| !v.is_nil()),
+                Value::Str(s) | Value::Kw(s) if &**s == "cost" => {
+                    cost_opt = Some(v.clone()).filter(|v| !v.is_nil())
+                }
                 Value::Str(s) | Value::Kw(s) if &**s == "hex" => {
                     shape = match v {
                         Value::Nil => Shape::Square,
-                        Value::Str(s) | Value::Kw(s) if &**s != "square" => match Shape::from_name(s) {
-                            Some(k) => k,
-                            None => return err(format!("{F}: hex is odd-r, even-r, odd-q or even-q, not {}", show(v))),
-                        },
-                        _ => return err(format!("{F}: hex is odd-r, even-r, odd-q or even-q, not {}", show(v))),
+                        Value::Str(s) | Value::Kw(s) if &**s != "square" => {
+                            match Shape::from_name(s) {
+                                Some(k) => k,
+                                None => {
+                                    return err(format!(
+                                        "{F}: hex is odd-r, even-r, odd-q or even-q, not {}",
+                                        show(v)
+                                    ));
+                                }
+                            }
+                        }
+                        _ => {
+                            return err(format!(
+                                "{F}: hex is odd-r, even-r, odd-q or even-q, not {}",
+                                show(v)
+                            ));
+                        }
                     }
                 }
-                _ => return err(format!("{F}: unknown option {} (it takes cost, hex)", show(k))),
+                _ => {
+                    return err(format!(
+                        "{F}: unknown option {} (it takes cost, hex)",
+                        show(k)
+                    ));
+                }
             }
         }
     }
@@ -617,7 +752,9 @@ fn nav_grid(a: &[Value]) -> R<Value> {
         Ok(match &passable {
             Value::Nil => true,
             Value::Vec(_) | Value::List(_) => ysc::core::seq_vec(&passable)?.contains(tile),
-            p @ (Value::Fn(_) | Value::Map(_) | Value::Set(_) | Value::Var(_)) => call(p, std::slice::from_ref(tile))?.truthy(),
+            p @ (Value::Fn(_) | Value::Map(_) | Value::Set(_) | Value::Var(_)) => {
+                call(p, std::slice::from_ref(tile))?.truthy()
+            }
             p => p == tile,
         })
     };
@@ -643,7 +780,12 @@ fn nav_grid(a: &[Value]) -> R<Value> {
             });
         }
     }
-    Ok(grid_value(w as i64, h as i64, shape, Value::Vec(cost.into_iter().collect())))
+    Ok(grid_value(
+        w as i64,
+        h as i64,
+        shape,
+        Value::Vec(cost.into_iter().collect()),
+    ))
 }
 
 fn grid_value(w: i64, h: i64, shape: Shape, cost: Value) -> Value {
@@ -658,7 +800,9 @@ fn grid_value(w: i64, h: i64, shape: Shape, cost: Value) -> Value {
 /// A map's `w`, `h` and `shape`, as `nav-grid` and `nav-flow` make them.
 fn dims(fname: &str, m: &Map, what: &str) -> R<(i64, i64, Shape)> {
     let bad = || err(format!("{fname}: want {what}"));
-    let (Some(Value::Int(w)), Some(Value::Int(h)), Some(Value::Str(s))) = (m.get(&key("w")), m.get(&key("h")), m.get(&key("shape"))) else {
+    let (Some(Value::Int(w)), Some(Value::Int(h)), Some(Value::Str(s))) =
+        (m.get(&key("w")), m.get(&key("h")), m.get(&key("shape")))
+    else {
         return bad();
     };
     match Shape::from_name(s) {
@@ -670,7 +814,11 @@ fn dims(fname: &str, m: &Map, what: &str) -> R<(i64, i64, Shape)> {
 fn the_map<'a>(fname: &str, v: &'a Value, what: &str) -> R<&'a Map> {
     match v {
         Value::Map(m) => Ok(m),
-        other => err(format!("{fname}: want {what}, got {} ({})", other.type_name(), show(other))),
+        other => err(format!(
+            "{fname}: want {what}, got {} ({})",
+            other.type_name(),
+            show(other)
+        )),
     }
 }
 
@@ -680,11 +828,19 @@ const A_GRID: &str = "a grid from nav-grid";
 fn field(fname: &str, v: &Value) -> R<Field> {
     let m = the_map(fname, v, A_GRID)?;
     let (w, h, shape) = dims(fname, m, A_GRID)?;
-    let Some(Value::Vec(cv)) = m.get(&key("cost")) else { return err(format!("{fname}: want {A_GRID}")) };
+    let Some(Value::Vec(cv)) = m.get(&key("cost")) else {
+        return err(format!("{fname}: want {A_GRID}"));
+    };
     if cv.len() as i64 != w * h {
-        return err(format!("{fname}: want {A_GRID} (its cost list is not w x h long)"));
+        return err(format!(
+            "{fname}: want {A_GRID} (its cost list is not w x h long)"
+        ));
     }
-    let cost = cv.iter().enumerate().map(|(i, c)| step_cost(|| format!("{fname}: the grid's cost {i}"), c)).collect::<R<_>>()?;
+    let cost = cv
+        .iter()
+        .enumerate()
+        .map(|(i, c)| step_cost(|| format!("{fname}: the grid's cost {i}"), c))
+        .collect::<R<_>>()?;
     Ok(Field { w, h, shape, cost })
 }
 
@@ -693,7 +849,9 @@ fn nav_set(a: &[Value]) -> R<Value> {
     let f = field(F, &a[0])?;
     let cost = step_cost(|| format!("{F}: cost"), &a[2])?.map_or(Value::Nil, Num::value);
     let m = the_map(F, &a[0], A_GRID)?;
-    let Some(Value::Vec(cv)) = m.get(&key("cost")) else { unreachable!("field checked it") };
+    let Some(Value::Vec(cv)) = m.get(&key("cost")) else {
+        unreachable!("field checked it")
+    };
     let mut cv = cv.clone();
     for c in cells_of(F, &a[1])? {
         if let Some(i) = f.index(c) {
@@ -709,7 +867,13 @@ fn nav_cost(a: &[Value]) -> R<Value> {
     const F: &str = "nav-cost";
     let m = the_map(F, &a[0], A_GRID)?;
     let (w, h, shape) = dims(F, m, A_GRID)?;
-    let at = Field { w, h, shape, cost: vec![] }.index(cell_of(F, &a[1])?);
+    let at = Field {
+        w,
+        h,
+        shape,
+        cost: vec![],
+    }
+    .index(cell_of(F, &a[1])?);
     Ok(match (at, m.get(&key("cost"))) {
         (Some(i), Some(Value::Vec(cv))) => cv.get(i).cloned().unwrap_or(Value::Nil),
         _ => Value::Nil,
@@ -727,17 +891,24 @@ fn nav_path(a: &[Value]) -> R<Value> {
     let o = opts(F, a.get(3), &["diagonal", "blocked", "max"])?;
     no_diagonal_on_hexes(F, &f, &o)?;
     if from == to {
-        return Ok(Value::vec(vec![Value::vec(vec![Value::Int(from.0), Value::Int(from.1)])]));
+        return Ok(Value::vec(vec![Value::vec(vec![
+            Value::Int(from.0),
+            Value::Int(from.1),
+        ])]));
     }
-    let (Some(si), Some(gi)) = (f.index(from), f.index(to)) else { return Ok(Value::Nil) };
+    let (Some(si), Some(gi)) = (f.index(from), f.index(to)) else {
+        return Ok(Value::Nil);
+    };
     if f.cost[gi].is_none() {
         return Ok(Value::Nil);
     }
     let blocked = mask(&f, &o.blocked);
-    Ok(match astar(&f, si, gi, &blocked, o.diagonal, o.max.unwrap_or(I(10000))) {
-        Some(path) => cells_value(&f, path),
-        None => Value::Nil,
-    })
+    Ok(
+        match astar(&f, si, gi, &blocked, o.diagonal, o.max.unwrap_or(I(10000))) {
+            Some(path) => cells_value(&f, path),
+            None => Value::Nil,
+        },
+    )
 }
 
 fn nav_flow(a: &[Value]) -> R<Value> {
@@ -745,15 +916,32 @@ fn nav_flow(a: &[Value]) -> R<Value> {
     let f = field(F, &a[0])?;
     let o = opts(F, a.get(2), &["diagonal", "blocked", "max"])?;
     no_diagonal_on_hexes(F, &f, &o)?;
-    let seeds: Vec<usize> = cells_of(F, &a[1])?.into_iter().filter_map(|c| f.index(c)).collect();
+    let seeds: Vec<usize> = cells_of(F, &a[1])?
+        .into_iter()
+        .filter_map(|c| f.index(c))
+        .collect();
     let (dist, next) = dijkstra(&f, &seeds, &mask(&f, &o.blocked), o.diagonal, o.max, true);
     Ok(Value::map(Map::from_distinct(vec![
         (key("w"), Value::Int(f.w)),
         (key("h"), Value::Int(f.h)),
         (key("shape"), Value::str(f.shape.name())),
         (key("diagonal"), Value::Bool(o.diagonal)),
-        (key("dist"), Value::Vec(dist.into_iter().map(|d| d.map_or(Value::Nil, Num::value)).collect())),
-        (key("next"), Value::Vec(next.into_iter().map(|n| n.map_or(Value::Nil, |n| Value::Int(n as i64))).collect())),
+        (
+            key("dist"),
+            Value::Vec(
+                dist.into_iter()
+                    .map(|d| d.map_or(Value::Nil, Num::value))
+                    .collect(),
+            ),
+        ),
+        (
+            key("next"),
+            Value::Vec(
+                next.into_iter()
+                    .map(|n| n.map_or(Value::Nil, |n| Value::Int(n as i64)))
+                    .collect(),
+            ),
+        ),
     ])))
 }
 
@@ -770,20 +958,37 @@ struct Flow<'a> {
 fn flow<'a>(fname: &str, v: &'a Value) -> R<Flow<'a>> {
     let m = the_map(fname, v, A_FLOW)?;
     let (w, h, shape) = dims(fname, m, A_FLOW)?;
-    let (Some(Value::Vec(dist)), Some(Value::Vec(next))) = (m.get(&key("dist")), m.get(&key("next"))) else {
+    let (Some(Value::Vec(dist)), Some(Value::Vec(next))) =
+        (m.get(&key("dist")), m.get(&key("next")))
+    else {
         return err(format!("{fname}: want {A_FLOW}"));
     };
     if dist.len() as i64 != w * h || next.len() != dist.len() {
-        return err(format!("{fname}: want {A_FLOW} (its lists are not w x h long)"));
+        return err(format!(
+            "{fname}: want {A_FLOW} (its lists are not w x h long)"
+        ));
     }
     let diagonal = m.get(&key("diagonal")).is_some_and(Value::truthy);
-    Ok(Flow { at: Field { w, h, shape, cost: vec![] }, diagonal, dist, next })
+    Ok(Flow {
+        at: Field {
+            w,
+            h,
+            shape,
+            cost: vec![],
+        },
+        diagonal,
+        dist,
+        next,
+    })
 }
 
 impl Flow<'_> {
     fn dist(&self, fname: &str, c: (i64, i64)) -> R<Option<Num>> {
         match self.at.index(c) {
-            Some(i) => cost_of(|| format!("{fname}: the flow field's distance {i}"), &self.dist[i]),
+            Some(i) => cost_of(
+                || format!("{fname}: the flow field's distance {i}"),
+                &self.dist[i],
+            ),
             None => Ok(None),
         }
     }
@@ -806,25 +1011,39 @@ impl Taken<'_> {
 fn nav_dist(a: &[Value]) -> R<Value> {
     const F: &str = "nav-dist";
     let fl = flow(F, &a[0])?;
-    Ok(fl.dist(F, cell_of(F, &a[1])?)?.map_or(Value::Nil, Num::value))
+    Ok(fl
+        .dist(F, cell_of(F, &a[1])?)?
+        .map_or(Value::Nil, Num::value))
 }
 
 fn nav_step(a: &[Value]) -> R<Value> {
     const F: &str = "nav-step";
     let fl = flow(F, &a[0])?;
     let c = cell_of(F, &a[1])?;
-    let Some(i) = fl.at.index(c) else { return Ok(Value::Nil) };
+    let Some(i) = fl.at.index(c) else {
+        return Ok(Value::Nil);
+    };
     let n = match &fl.next[i] {
         Value::Nil => return Ok(Value::Nil),
         Value::Int(n) if *n >= 0 && (*n as usize) < fl.next.len() => *n as usize,
-        other => return err(format!("{F}: want {A_FLOW} (its next {i} is {})", show(other))),
+        other => {
+            return err(format!(
+                "{F}: want {A_FLOW} (its next {i} is {})",
+                show(other)
+            ));
+        }
     };
     // The cells in the way: a list, or a set (quicker to look in when it
     // holds every chaser's cell).
     let taken = match a.get(2) {
         None | Some(Value::Nil) => Taken::Cells(vec![]),
         Some(Value::Set(set)) => Taken::Set(set),
-        Some(b) => Taken::Cells(items(F, "blocked cells", b)?.iter().map(|c| cell_of(F, c)).collect::<R<Vec<_>>>()?),
+        Some(b) => Taken::Cells(
+            items(F, "blocked cells", b)?
+                .iter()
+                .map(|c| cell_of(F, c))
+                .collect::<R<Vec<_>>>()?,
+        ),
     };
     let next = fl.at.cell(n);
     if n == i || !taken.has(next) {
@@ -840,7 +1059,10 @@ fn nav_step(a: &[Value]) -> R<Value> {
     };
     if fl.diagonal && fl.at.shape == Shape::Square {
         for (dx, dy) in [(1, -1), (1, 1), (-1, 1), (-1, -1)] {
-            if fl.dist(F, (x + dx, y + dy))?.is_some() && fl.dist(F, (x + dx, y))?.is_some() && fl.dist(F, (x, y + dy))?.is_some() {
+            if fl.dist(F, (x + dx, y + dy))?.is_some()
+                && fl.dist(F, (x + dx, y))?.is_some()
+                && fl.dist(F, (x, y + dy))?.is_some()
+            {
                 near.push((x + dx, y + dy));
             }
         }
@@ -866,12 +1088,25 @@ fn nav_reach(a: &[Value]) -> R<Value> {
     let budget = num(|| format!("{F}: budget"), &a[2])?;
     let o = opts(F, a.get(3), &["diagonal", "blocked"])?;
     no_diagonal_on_hexes(F, &f, &o)?;
-    let Some(s) = f.index(from) else { return Ok(Value::vec(vec![])) };
+    let Some(s) = f.index(from) else {
+        return Ok(Value::vec(vec![]));
+    };
     if budget.cmp(I(0)) == Ordering::Less {
         return Ok(Value::vec(vec![]));
     }
-    let (dist, _) = dijkstra(&f, &[s], &mask(&f, &o.blocked), o.diagonal, Some(budget), false);
-    let mut got: Vec<(Num, (i64, i64), usize)> = dist.iter().enumerate().filter_map(|(i, d)| d.map(|d| (d, f.cell(i), i))).collect();
+    let (dist, _) = dijkstra(
+        &f,
+        &[s],
+        &mask(&f, &o.blocked),
+        o.diagonal,
+        Some(budget),
+        false,
+    );
+    let mut got: Vec<(Num, (i64, i64), usize)> = dist
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| d.map(|d| (d, f.cell(i), i)))
+        .collect();
     got.sort_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(&b.1)));
     Ok(cells_value(&f, got.into_iter().map(|(_, _, i)| i)))
 }
@@ -882,15 +1117,28 @@ mod tests {
 
     fn square(rows: &[&str]) -> Field {
         let w = rows[0].len() as i64;
-        let cost = rows.iter().flat_map(|r| r.chars()).map(|c| (c != '#').then_some(if c == '~' { I(5) } else { I(1) })).collect();
-        Field { w, h: rows.len() as i64, shape: Shape::Square, cost }
+        let cost = rows
+            .iter()
+            .flat_map(|r| r.chars())
+            .map(|c| (c != '#').then_some(if c == '~' { I(5) } else { I(1) }))
+            .collect();
+        Field {
+            w,
+            h: rows.len() as i64,
+            shape: Shape::Square,
+            cost,
+        }
     }
 
     fn path_cost(f: &Field, path: &[usize], diagonal: bool) -> f64 {
         path.windows(2)
             .map(|w| {
                 let (a, b) = (f.cell(w[0]), f.cell(w[1]));
-                let len = if diagonal && a.0 != b.0 && a.1 != b.1 { 2f64.sqrt() } else { 1.0 };
+                let len = if diagonal && a.0 != b.0 && a.1 != b.1 {
+                    2f64.sqrt()
+                } else {
+                    1.0
+                };
                 len * f.cost[w[1]].unwrap().f()
             })
             .sum()
@@ -898,7 +1146,15 @@ mod tests {
 
     #[test]
     fn a_star_finds_the_cheapest_way() {
-        let f = square(&["..........", ".########.", ".#......#.", ".#.####.#.", "...#~~#...", "####..##..", ".........."]);
+        let f = square(&[
+            "..........",
+            ".########.",
+            ".#......#.",
+            ".#.####.#.",
+            "...#~~#...",
+            "####..##..",
+            "..........",
+        ]);
         let none = vec![false; f.len()];
         for diagonal in [false, true] {
             for (from, to) in [((0, 0), (9, 6)), ((2, 2), (5, 5)), ((0, 6), (9, 0))] {
@@ -908,7 +1164,10 @@ mod tests {
                 // Forward Dijkstra from the start gives the cheapest cost.
                 let (dist, _) = dijkstra(&f, &[si], &none, diagonal, None, false);
                 let best = dist[gi].unwrap().f();
-                assert!((path_cost(&f, &path, diagonal) - best).abs() < 1e-9, "{from:?} -> {to:?} diagonal {diagonal}");
+                assert!(
+                    (path_cost(&f, &path, diagonal) - best).abs() < 1e-9,
+                    "{from:?} -> {to:?} diagonal {diagonal}"
+                );
             }
         }
     }
@@ -922,7 +1181,12 @@ mod tests {
                 }
             }
         }
-        let f = Field { w: 7, h: 5, shape: Shape::Hex(Offset::OddR), cost: vec![Some(I(1)); 35] };
+        let f = Field {
+            w: 7,
+            h: 5,
+            shape: Shape::Hex(Offset::OddR),
+            cost: vec![Some(I(1)); 35],
+        };
         for i in 0..35 {
             assert_eq!(f.index(f.cell(i)), Some(i));
         }
@@ -939,9 +1203,14 @@ mod tests {
     #[test]
     fn costs_below_zero_and_far_cells_are_refused() {
         let rows = Value::vec(vec![Value::str("..")]);
-        let opts = Value::map(Map::from_distinct(vec![(key("cost"), Value::map(Map::from_distinct(vec![(Value::str("."), Value::Int(-1))])))]));
+        let opts = Value::map(Map::from_distinct(vec![(
+            key("cost"),
+            Value::map(Map::from_distinct(vec![(Value::str("."), Value::Int(-1))])),
+        )]));
         assert!(nav_grid(&[rows.clone(), Value::Nil, opts]).is_err());
-        let Ok(grid) = nav_grid(&[rows, Value::Nil]) else { panic!("a grid") };
+        let Ok(grid) = nav_grid(&[rows, Value::Nil]) else {
+            panic!("a grid")
+        };
         let cell = Value::vec(vec![Value::Int(0), Value::Int(0)]);
         assert!(nav_set(&[grid.clone(), cell, Value::Float(-0.5)]).is_err());
         let far = Value::vec(vec![Value::Int(i64::MIN), Value::Int(i64::MIN)]);

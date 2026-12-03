@@ -2,21 +2,28 @@
 //! for small setups. A proxy in front (Caddy, nginx, a tunnel) stays the
 //! usual way. The files are PEM, read by src/load.rs (`tls-pem`).
 
-use crate::load::{load, Pem};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer};
+use crate::load::{Pem, load};
+use rustls::pki_types::{
+    CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer,
+};
 use std::path::Path;
 use std::sync::Arc;
 use tokio_rustls::TlsAcceptor;
 
 fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    load::<Pem>(&bytes[..]).map(|p| p.0).map_err(|e| format!("{}: {e}", path.display()))
+    load::<Pem>(&bytes[..])
+        .map(|p| p.0)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// An acceptor for the certificate chain in `cert` and the key in `key`.
 pub fn acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor, String> {
-    let chain: Vec<CertificateDer<'static>> =
-        read(cert)?.into_iter().filter(|(label, _)| label == "CERTIFICATE").map(|(_, der)| CertificateDer::from(der)).collect();
+    let chain: Vec<CertificateDer<'static>> = read(cert)?
+        .into_iter()
+        .filter(|(label, _)| label == "CERTIFICATE")
+        .map(|(_, der)| CertificateDer::from(der))
+        .collect();
     if chain.is_empty() {
         return Err(format!("{}: no CERTIFICATE in it", cert.display()));
     }
@@ -28,7 +35,12 @@ pub fn acceptor(cert: &Path, key: &Path) -> Result<TlsAcceptor, String> {
             "EC PRIVATE KEY" => Some(PrivateSec1KeyDer::from(der).into()),
             _ => None,
         })
-        .ok_or_else(|| format!("{}: no PRIVATE KEY, RSA PRIVATE KEY or EC PRIVATE KEY in it", key.display()))?;
+        .ok_or_else(|| {
+            format!(
+                "{}: no PRIVATE KEY, RSA PRIVATE KEY or EC PRIVATE KEY in it",
+                key.display()
+            )
+        })?;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

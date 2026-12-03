@@ -47,7 +47,12 @@ fn slots_taken_while_others_drop_keep_the_count() {
                 Err(_) => assert!(before.0 >= 2 || before.1 >= 1, "refused with {before:?}"),
             }
             let o = open.lock().unwrap();
-            assert!(o.all <= 2 && o.by_ip.values().all(|&n| n <= 1), "over a limit: {} {:?}", o.all, o.by_ip);
+            assert!(
+                o.all <= 2 && o.by_ip.values().all(|&n| n <= 1),
+                "over a limit: {} {:?}",
+                o.all,
+                o.by_ip
+            );
             assert_eq!(o.all, o.by_ip.values().sum::<usize>());
         }
         ta.join().unwrap();
@@ -63,8 +68,14 @@ fn slots_taken_while_others_drop_keep_the_count() {
 fn slots_dropped_on_many_threads_at_once_all_come_back() {
     model(|| {
         let open = Arc::new(Mutex::new(Open::default()));
-        let slots: Vec<Slot> = [A, A, B].into_iter().map(|ip| Slot::take(&open, ip, 0, 0).unwrap()).collect();
-        let threads: Vec<_> = slots.into_iter().map(|s| thread::spawn(move || drop(s))).collect();
+        let slots: Vec<Slot> = [A, A, B]
+            .into_iter()
+            .map(|ip| Slot::take(&open, ip, 0, 0).unwrap())
+            .collect();
+        let threads: Vec<_> = slots
+            .into_iter()
+            .map(|s| thread::spawn(move || drop(s)))
+            .collect();
         for t in threads {
             t.join().unwrap();
         }

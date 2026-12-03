@@ -29,8 +29,8 @@
 //! the engine was built without the `audio` feature, `Audio::open` logs once
 //! and falls back to the same silent mode.
 
-pub use crate::audio_rules::{is_one_shot, is_volume_effect};
 use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, file_names, missing_note};
+pub use crate::audio_rules::{is_one_shot, is_volume_effect};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -43,9 +43,14 @@ pub fn find_file(assets: &Path, name: &str, what: &str) -> Result<PathBuf, Strin
     let files = file_names(name).ok_or_else(|| missing_note(what, name))?;
     let mut paths = Vec::new();
     for f in files {
-        paths.push(crate::packs::asset_path(assets, &f).map_err(|e| format!("{what} {name:?}: {e}"))?);
+        paths.push(
+            crate::packs::asset_path(assets, &f).map_err(|e| format!("{what} {name:?}: {e}"))?,
+        );
     }
-    paths.into_iter().find(|p| p.is_file()).ok_or_else(|| missing_note(what, name))
+    paths
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| missing_note(what, name))
 }
 
 pub struct Audio {
@@ -116,7 +121,12 @@ impl Audio {
 
     /// Tell the mixer about the voices that have ended since the last effect.
     fn forget_ended(&mut self) {
-        let ended: Vec<u32> = self.handles.iter().filter(|(_, h)| h.ended()).map(|(k, _)| *k).collect();
+        let ended: Vec<u32> = self
+            .handles
+            .iter()
+            .filter(|(_, h)| h.ended())
+            .map(|(k, _)| *k)
+            .collect();
         for key in ended {
             self.handles.remove(&key);
             self.mixer.ended(key);
@@ -127,7 +137,12 @@ impl Audio {
     fn run(&mut self, cmds: Vec<Cmd>) {
         for c in cmds {
             match c {
-                Cmd::Play { name, gain, pitch, pan } => {
+                Cmd::Play {
+                    name,
+                    gain,
+                    pitch,
+                    pan,
+                } => {
                     let Some(out) = &mut self.out else {
                         println!("[sound] {name}");
                         continue;
@@ -143,10 +158,23 @@ impl Audio {
                         self.warn(&name, format!("sound {name:?}: {err}"));
                     }
                 }
-                Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade } => {
+                Cmd::Start {
+                    key,
+                    id,
+                    name,
+                    looping,
+                    music,
+                    gain,
+                    pitch,
+                    pan,
+                    fade,
+                } => {
                     let Some(out) = &mut self.out else {
                         if !music {
-                            println!("[sound] {name} id={id}{}", if looping { " loop" } else { "" });
+                            println!(
+                                "[sound] {name} id={id}{}",
+                                if looping { " loop" } else { "" }
+                            );
                         }
                         continue;
                     };
@@ -174,7 +202,13 @@ impl Audio {
                         }
                     }
                 }
-                Cmd::Set { key, gain, pitch, pan, fade } => {
+                Cmd::Set {
+                    key,
+                    gain,
+                    pitch,
+                    pan,
+                    fade,
+                } => {
                     if let Some(h) = self.handles.get(&key) {
                         h.set(gain, pitch, pan, fade);
                     }
@@ -272,9 +306,13 @@ mod backend {
 
     impl Out {
         pub fn open() -> Result<Out> {
-            let mut sink = DeviceSinkBuilder::open_default_sink().context("no audio output device")?;
+            let mut sink =
+                DeviceSinkBuilder::open_default_sink().context("no audio output device")?;
             sink.log_on_drop(false);
-            Ok(Out { sink, clips: HashMap::new() })
+            Ok(Out {
+                sink,
+                clips: HashMap::new(),
+            })
         }
 
         pub fn clear_cache(&mut self) {
@@ -285,7 +323,9 @@ mod backend {
             Ok(match self.clips.get(path) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = crate::load::load::<crate::load_media::Sound<Bytes>>(read(path)?)?.0.buffered();
+                    let c = crate::load::load::<crate::load_media::Sound<Bytes>>(read(path)?)?
+                        .0
+                        .buffered();
                     self.clips.insert(path.to_path_buf(), c.clone());
                     c
                 }
@@ -305,10 +345,21 @@ mod backend {
         }
 
         /// A voice at `gain` (the sound's volume times the levels), fading in over `fade`.
-        pub fn start(&mut self, path: &Path, looping: bool, gain: f32, pitch: f32, pan: f32, fade: f32) -> Result<Handle> {
+        pub fn start(
+            &mut self,
+            path: &Path,
+            looping: bool,
+            gain: f32,
+            pitch: f32,
+            pan: f32,
+            fade: f32,
+        ) -> Result<Handle> {
             let clip = self.clip(path)?;
-            let src: Box<dyn Source + Send> =
-                if looping { Box::new(clip.repeat_infinite()) } else { Box::new(clip) };
+            let src: Box<dyn Source + Send> = if looping {
+                Box::new(clip.repeat_infinite())
+            } else {
+                Box::new(clip)
+            };
             Ok(self.add(src, gain, pitch, pan, fade))
         }
 
@@ -319,11 +370,20 @@ mod backend {
             Ok(self.add(Box::new(src), gain, 1.0, 0.0, fade))
         }
 
-        fn add(&mut self, src: Box<dyn Source + Send>, gain: f32, pitch: f32, pan: f32, fade: f32) -> Handle {
+        fn add(
+            &mut self,
+            src: Box<dyn Source + Send>,
+            gain: f32,
+            pitch: f32,
+            pan: f32,
+            fade: f32,
+        ) -> Handle {
             let ctl = Arc::new(Ctl::default());
             let h = Handle(ctl.clone());
             h.set(gain, pitch, pan, fade);
-            self.sink.mixer().add(Steered::new(src, ctl, if fade > 0.0 { 0.0 } else { gain }));
+            self.sink
+                .mixer()
+                .add(Steered::new(src, ctl, if fade > 0.0 { 0.0 } else { gain }));
             h
         }
     }
@@ -457,7 +517,9 @@ mod backend {
                     return self.end();
                 }
                 if inc == 1 {
-                    let Some(s) = self.input.next() else { return self.end() };
+                    let Some(s) = self.input.next() else {
+                        return self.end();
+                    };
                     self.mono = s;
                 }
             }
@@ -465,7 +527,9 @@ mod backend {
             let out = if inc == 1 {
                 self.mono * self.gains[ch]
             } else {
-                let Some(s) = self.input.next() else { return self.end() };
+                let Some(s) = self.input.next() else {
+                    return self.end();
+                };
                 if inc == 2 { s * self.gains[ch] } else { s }
             };
             self.ch = (self.ch + 1) % inc.max(2);
@@ -501,7 +565,11 @@ mod backend {
         /// fresh handle, starting at `gain`.
         fn voice(channels: u16, frames: usize, gain: f32) -> (Steered, Handle) {
             let data = vec![1.0; frames * channels as usize];
-            let src = SamplesBuffer::new(ChannelCount::new(channels).unwrap(), SampleRate::new(1000).unwrap(), data);
+            let src = SamplesBuffer::new(
+                ChannelCount::new(channels).unwrap(),
+                SampleRate::new(1000).unwrap(),
+                data,
+            );
             let ctl = Arc::new(Ctl::default());
             (Steered::new(Box::new(src), ctl.clone(), gain), Handle(ctl))
         }
@@ -520,7 +588,11 @@ mod backend {
             assert!((f[99][0] - 1.0).abs() < 1e-4, "{:?}", f[99]);
             h.stop(0.05);
             let f = frames(&mut v, 100);
-            assert!(f.len() < 55 && f.len() >= 49, "stops after the fade: {} frames", f.len());
+            assert!(
+                f.len() < 55 && f.len() >= 49,
+                "stops after the fade: {} frames",
+                f.len()
+            );
             assert!(h.ended());
             assert_eq!(v.next(), None);
         }
@@ -531,7 +603,11 @@ mod backend {
             h.set(0.5, 2.0, -1.0, 0.0);
             // The 10 ms ramp is 20 frames at the doubled rate.
             let f = frames(&mut v, 40);
-            assert_eq!(f[39], [0.5, 0.0], "hard left, at the new volume after a short ramp");
+            assert_eq!(
+                f[39],
+                [0.5, 0.0],
+                "hard left, at the new volume after a short ramp"
+            );
             assert_eq!(v.sample_rate().get(), 2000, "pitch 2 plays twice as fast");
             // A stereo sound pans by balance.
             let (mut v, h) = voice(2, 100, 1.0);
@@ -548,7 +624,11 @@ mod backend {
             assert!(h.ended());
             // A loop keeps going.
             let data = vec![1.0; 10];
-            let src = SamplesBuffer::new(ChannelCount::new(1).unwrap(), SampleRate::new(1000).unwrap(), data);
+            let src = SamplesBuffer::new(
+                ChannelCount::new(1).unwrap(),
+                SampleRate::new(1000).unwrap(),
+                data,
+            );
             let ctl = Arc::new(Ctl::default());
             let mut v = Steered::new(Box::new(src.buffered().repeat_infinite()), ctl.clone(), 1.0);
             Handle(ctl.clone()).set(1.0, 1.0, 0.0, 0.0);
@@ -560,7 +640,7 @@ mod backend {
 
 #[cfg(not(feature = "audio"))]
 mod backend {
-    use anyhow::{bail, Result};
+    use anyhow::{Result, bail};
     use std::path::Path;
 
     pub enum Out {}
@@ -574,7 +654,15 @@ mod backend {
         pub fn play(&mut self, _: &Path, _: f32, _: f32, _: f32) -> Result<()> {
             match *self {}
         }
-        pub fn start(&mut self, _: &Path, _: bool, _: f32, _: f32, _: f32, _: f32) -> Result<Handle> {
+        pub fn start(
+            &mut self,
+            _: &Path,
+            _: bool,
+            _: f32,
+            _: f32,
+            _: f32,
+            _: f32,
+        ) -> Result<Handle> {
             match *self {}
         }
         pub fn start_music(&mut self, _: &Path, _: f32, _: f32) -> Result<Handle> {
@@ -634,10 +722,24 @@ mod tests {
         let mut a = Audio::silent();
         a.volume(&json!({"volume": {"music": 0.5}}));
         a.volume(&json!({"volume": {"master": 0.8}}));
-        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
+        assert_eq!(
+            a.levels(),
+            Levels {
+                master: 0.8,
+                music: 0.5,
+                sound: 1.0
+            }
+        );
         a.music(&json!({"music": "theme", "volume": 0.5}));
         a.sound(&json!({"sound": "hit"}));
-        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
+        assert_eq!(
+            a.levels(),
+            Levels {
+                master: 0.8,
+                music: 0.5,
+                sound: 1.0
+            }
+        );
     }
 
     #[test]

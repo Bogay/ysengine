@@ -8,14 +8,14 @@
 //!   request as data.
 //! - [`crypto`]: the crypto asks, done without leaving the isolate's host.
 
-#[path = "../../../src/load.rs"]
-pub mod load;
-#[path = "../../../src/http.rs"]
-#[allow(dead_code)]
-pub mod http;
 #[path = "../../../src/auth.rs"]
 #[allow(dead_code)]
 pub mod auth;
+#[path = "../../../src/http.rs"]
+#[allow(dead_code)]
+pub mod http;
+#[path = "../../../src/load.rs"]
+pub mod load;
 /// For the fetch ask's user agent (src/http.rs natively; the Workers module
 /// hands it to worker.js).
 pub mod version {

@@ -185,7 +185,9 @@ impl Runtime {
             core::install();
             // YS reads `ys.v0.json/load` as a chain of dots, so `json/load`
             // and `json/dump` are the names YS code can write.
-            env.aliases.borrow_mut().insert("json".into(), "ys.v0.json".into());
+            env.aliases
+                .borrow_mut()
+                .insert("json".into(), "ys.v0.json".into());
         }
         Runtime {
             env,
@@ -211,7 +213,12 @@ impl Runtime {
     }
 
     /// [`Runtime::load`], mapping Clojure byte offsets to YS `(file, line, col)` via `spans`.
-    pub fn load_spanned(&mut self, name: &str, clj: &str, spans: &[SpanEntry]) -> Result<Value, Error> {
+    pub fn load_spanned(
+        &mut self,
+        name: &str,
+        clj: &str,
+        spans: &[SpanEntry],
+    ) -> Result<Value, Error> {
         let _g = enter(&self.env);
         if spans.is_empty() {
             let file = self.file_id(name);
@@ -219,8 +226,8 @@ impl Runtime {
                 .map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
             return self.eval_forms(&forms, positions);
         }
-        let (forms, lists) =
-            reader::read_all_with_offsets(clj).map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
+        let (forms, lists) = reader::read_all_with_offsets(clj)
+            .map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
         let mut positions = reader::Positions::with_capacity(lists.len());
         for (id, at) in lists {
             let entry = match spans.binary_search_by_key(&(at as u32), |s| s.clj_offset) {
@@ -253,10 +260,17 @@ impl Runtime {
         self.eval_forms(&forms, positions)
     }
 
-    fn eval_forms(&mut self, forms: &[Value], positions: reader::Positions) -> Result<Value, Error> {
+    fn eval_forms(
+        &mut self,
+        forms: &[Value],
+        positions: reader::Positions,
+    ) -> Result<Value, Error> {
         // Note the call lines this load compiles (a load inside it, by a
         // macro, keeps its own), then they replace the files' old ones.
-        let outer = self.env.call_lines_load.replace(Some(std::collections::HashMap::new()));
+        let outer = self
+            .env
+            .call_lines_load
+            .replace(Some(std::collections::HashMap::new()));
         let r = self.eval_forms_inner(forms, positions);
         let load = self.env.call_lines_load.replace(outer).unwrap_or_default();
         self.env.call_lines.borrow_mut().extend(load);
@@ -267,11 +281,21 @@ impl Runtime {
     /// the debugger can stop. Empty for a file never loaded.
     pub fn call_lines(&self, file: &str) -> Vec<u32> {
         let files = self.env.files.borrow();
-        let Some(id) = files.iter().position(|f| &**f == file) else { return Vec::new() };
-        self.env.call_lines.borrow().get(&(id as u32)).map_or(Vec::new(), |s| s.iter().copied().collect())
+        let Some(id) = files.iter().position(|f| &**f == file) else {
+            return Vec::new();
+        };
+        self.env
+            .call_lines
+            .borrow()
+            .get(&(id as u32))
+            .map_or(Vec::new(), |s| s.iter().copied().collect())
     }
 
-    fn eval_forms_inner(&mut self, forms: &[Value], positions: reader::Positions) -> Result<Value, Error> {
+    fn eval_forms_inner(
+        &mut self,
+        forms: &[Value],
+        positions: reader::Positions,
+    ) -> Result<Value, Error> {
         self.compiler.set_positions(positions);
         let mut last = Value::Nil;
         for f in forms {
@@ -405,7 +429,8 @@ impl Runtime {
     /// Call a global function by name.
     pub fn call(&mut self, name: &str, args: &[Value]) -> Result<Value, Error> {
         let _g = enter(&self.env);
-        let v = find_var(name).ok_or_else(|| Error::new(ErrorKind::Runtime, format!("no function {name}")))?;
+        let v = find_var(name)
+            .ok_or_else(|| Error::new(ErrorKind::Runtime, format!("no function {name}")))?;
         let f = v.value.borrow().clone();
         call(&f, args).map_err(|e| self.error(e))
     }
@@ -508,7 +533,13 @@ impl Runtime {
         let positions = self.env.positions.borrow();
         match positions.get(pos as usize).filter(|_| pos > 0) {
             Some(p) => self.location(p, ""),
-            None => Location { file: String::new(), line: 0, col: 0, func: String::new(), callee: String::new() },
+            None => Location {
+                file: String::new(),
+                line: 0,
+                col: 0,
+                func: String::new(),
+                callee: String::new(),
+            },
         }
     }
 
@@ -565,7 +596,9 @@ mod tests {
     /// `regex` that renames a script fails here, not in a game.
     #[test]
     fn every_unicode_class_name_compiles() {
-        let names = unicode_names::GENERAL_CATEGORIES.iter().chain(unicode_names::SCRIPTS);
+        let names = unicode_names::GENERAL_CATEGORIES
+            .iter()
+            .chain(unicode_names::SCRIPTS);
         for n in names.chain(&["Any"]) {
             for p in [format!("\\p{{{n}}}"), format!("[^\\P{{{n}}}]")] {
                 core::compile_regex(&p).unwrap_or_else(|e| panic!("{e}"));

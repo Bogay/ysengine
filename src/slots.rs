@@ -29,18 +29,30 @@ impl Slot {
     /// Take a place for a connection from `ip`, or say why there is none
     /// (as the HTTP status line and body to answer with). A limit of 0 is
     /// no limit.
-    pub fn take(open: &Arc<Mutex<Open>>, ip: IpAddr, connections: usize, per_ip: usize) -> Result<Slot, &'static str> {
+    pub fn take(
+        open: &Arc<Mutex<Open>>,
+        ip: IpAddr,
+        connections: usize,
+        per_ip: usize,
+    ) -> Result<Slot, &'static str> {
         let mut o = open.lock().unwrap();
         if connections > 0 && o.all >= connections {
-            return Err("503 Service Unavailable\r\nConnection: close\r\n\r\nthe relay has too many connections; try again later");
+            return Err(
+                "503 Service Unavailable\r\nConnection: close\r\n\r\nthe relay has too many connections; try again later",
+            );
         }
         let mine = o.by_ip.get(&ip).copied().unwrap_or(0);
         if per_ip > 0 && mine >= per_ip {
-            return Err("429 Too Many Requests\r\nConnection: close\r\n\r\nthe relay has too many connections from your address");
+            return Err(
+                "429 Too Many Requests\r\nConnection: close\r\n\r\nthe relay has too many connections from your address",
+            );
         }
         o.all += 1;
         *o.by_ip.entry(ip).or_default() += 1;
-        Ok(Slot { open: open.clone(), ip })
+        Ok(Slot {
+            open: open.clone(),
+            ip,
+        })
     }
 }
 

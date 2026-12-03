@@ -51,7 +51,11 @@ impl Out {
     }
     pub fn nums(&mut self, xs: &[f32]) {
         for &x in xs {
-            self.0.push(if !x.is_finite() || x.abs() < 1e-6 { "0".into() } else { format!("{x}") });
+            self.0.push(if !x.is_finite() || x.abs() < 1e-6 {
+                "0".into()
+            } else {
+                format!("{x}")
+            });
         }
     }
 }
@@ -174,7 +178,10 @@ impl History {
 
     /// Drop what is older than `oldest`, but keep the full copy it replays from.
     pub fn trim(&mut self, oldest: u64) {
-        let base = self.entries.iter().rposition(|(id, e)| *id <= oldest && matches!(e, Entry::Full(_)));
+        let base = self
+            .entries
+            .iter()
+            .rposition(|(id, e)| *id <= oldest && matches!(e, Entry::Full(_)));
         if let Some(i) = base {
             self.entries.drain(..i);
         }
@@ -190,8 +197,14 @@ impl History {
     /// The physics as it was when state `id` was kept.
     pub fn restore(&self, id: u64) -> Option<Physics> {
         let end = self.entries.iter().position(|(i, _)| *i == id)?;
-        let start = self.entries.iter().take(end + 1).rposition(|(_, e)| matches!(e, Entry::Full(_)))?;
-        let Entry::Full(base) = &self.entries[start].1 else { return None };
+        let start = self
+            .entries
+            .iter()
+            .take(end + 1)
+            .rposition(|(_, e)| matches!(e, Entry::Full(_)))?;
+        let Entry::Full(base) = &self.entries[start].1 else {
+            return None;
+        };
         let mut p = base.clone();
         for (_, e) in self.entries.range(start + 1..=end) {
             if let Entry::Step { dt, fx } = e {
@@ -228,8 +241,17 @@ mod tests {
         let mut p = world2();
         let first = report(&mut p, 1.0 / 60.0);
         assert_eq!(first["dim"], 2);
-        let ids: Vec<&Value> = first["bodies"].as_array().unwrap().iter().map(|b| &b[0]).collect();
-        assert_eq!(ids, vec![&json!("floor"), &json!(1)], "new bodies are reported, fixed ones too");
+        let ids: Vec<&Value> = first["bodies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| &b[0])
+            .collect();
+        assert_eq!(
+            ids,
+            vec![&json!("floor"), &json!(1)],
+            "new bodies are reported, fixed ones too"
+        );
         let mut landed = false;
         for _ in 0..240 {
             let r = report(&mut p, 1.0 / 60.0);
@@ -270,7 +292,10 @@ mod tests {
     #[test]
     fn errors_name_the_effect() {
         let mut p = world2();
-        let bad = p.apply(&[json!({"physics": "add", "id": 2, "shape": "blob"}), json!({"physics": "push", "id": 9})]);
+        let bad = p.apply(&[
+            json!({"physics": "add", "id": 2, "shape": "blob"}),
+            json!({"physics": "push", "id": 9}),
+        ]);
         assert_eq!(bad.len(), 2, "{bad:?}");
         assert!(bad[0].contains("unknown 2D shape"), "{bad:?}");
         assert!(bad[1].contains("no body 9"), "{bad:?}");
@@ -292,10 +317,51 @@ mod tests {
             p.apply(&[json!({"physics": "set", "id": "hero"})]);
             report(&mut p, 1.0 / 60.0)
         };
-        let hero = r["bodies"].as_array().unwrap().iter().find(|b| b[0] == "hero").unwrap().clone();
+        let hero = r["bodies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b[0] == "hero")
+            .unwrap()
+            .clone();
         // It slides along the floor (the controller can lose a step here and there).
-        assert!(hero[1].as_f64().unwrap() > 75.0, "slid right about 30: {hero}");
-        assert!((hero[2].as_f64().unwrap() - 80.0).abs() < 0.5, "stands on the floor: {hero}");
+        assert!(
+            hero[1].as_f64().unwrap() > 75.0,
+            "slid right about 30: {hero}"
+        );
+        assert!(
+            (hero[2].as_f64().unwrap() - 80.0).abs() < 0.5,
+            "stands on the floor: {hero}"
+        );
+    }
+
+    #[test]
+    fn set_pos_then_move_in_one_update_starts_from_the_new_position() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 0], "unit": 10}),
+            json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 0], "shape": "box", "size": [10, 20]}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[
+            json!({"physics": "set", "id": "hero", "pos": [100, 50]}),
+            json!({"physics": "move", "id": "hero", "by": [3, 0]}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "set", "id": "hero"})]);
+        let r = report(&mut p, 1.0 / 60.0);
+        let hero = r["bodies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b[0] == "hero")
+            .unwrap()
+            .clone();
+        assert!(
+            (hero[1].as_f64().unwrap() - 103.0).abs() < 0.1,
+            "set pos, then the move: {hero}"
+        );
+        assert!((hero[2].as_f64().unwrap() - 50.0).abs() < 0.1, "{hero}");
     }
 
     #[test]
@@ -310,12 +376,19 @@ mod tests {
         let mut last = Value::Null;
         for _ in 0..120 {
             let r = report(&mut p, 1.0 / 60.0);
-            if let Some(b) = r.get("bodies").and_then(|b| b.as_array()).and_then(|b| b.iter().find(|b| b[0] == "bob")) {
+            if let Some(b) = r
+                .get("bodies")
+                .and_then(|b| b.as_array())
+                .and_then(|b| b.iter().find(|b| b[0] == "bob"))
+            {
                 last = b.clone();
             }
         }
         let (x, y) = (last[1].as_f64().unwrap(), last[2].as_f64().unwrap());
-        assert!(((x * x + y * y).sqrt() - 30.0).abs() < 0.5, "swings on a 30 long rod: {last}");
+        assert!(
+            ((x * x + y * y).sqrt() - 30.0).abs() < 0.5,
+            "swings on a 30 long rod: {last}"
+        );
     }
 
     #[test]
@@ -330,12 +403,19 @@ mod tests {
         let mut last = Value::Null;
         for _ in 0..300 {
             let r = report(&mut p, 1.0 / 60.0);
-            if let Some(b) = r.get("bodies").and_then(|b| b.as_array()).and_then(|b| b.iter().find(|b| b[0] == "crate")) {
+            if let Some(b) = r
+                .get("bodies")
+                .and_then(|b| b.as_array())
+                .and_then(|b| b.iter().find(|b| b[0] == "crate"))
+            {
                 last = b.clone();
             }
         }
         assert_eq!(last.as_array().unwrap().len(), 14);
-        assert!((last[2].as_f64().unwrap() - 0.5).abs() < 0.05, "rests on the ground: {last}");
+        assert!(
+            (last[2].as_f64().unwrap() - 0.5).abs() < 0.05,
+            "rests on the ground: {last}"
+        );
     }
 
     /// Time travel: restoring a kept id gives a world that steps on exactly

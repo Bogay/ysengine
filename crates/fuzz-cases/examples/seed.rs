@@ -3,7 +3,7 @@
 //! (scripts/fuzz.sh does it before the first run). With target names after
 //! the folder, only those. It also lists the targets: `--list`.
 
-use gay_fuzz_cases::{seed_inputs, InputKind};
+use gay_fuzz_cases::{InputKind, seed_inputs};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

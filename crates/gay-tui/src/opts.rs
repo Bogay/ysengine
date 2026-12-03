@@ -17,7 +17,24 @@ pub const PALETTE: [u32; 16] = [
     0x767676, 0xe74856, 0x16c60c, 0xf9f1a5, 0x3b78ff, 0xb4009e, 0x61d6d6, 0xf2f2f2,
 ];
 
-pub const KEYS: [&str; 16] = ["cols", "rows", "w", "h", "cell", "x", "y", "font", "size", "wide-font", "fg", "bg", "palette", "t", "cursor", "snap"];
+pub const KEYS: [&str; 16] = [
+    "cols",
+    "rows",
+    "w",
+    "h",
+    "cell",
+    "x",
+    "y",
+    "font",
+    "size",
+    "wide-font",
+    "fg",
+    "bg",
+    "palette",
+    "t",
+    "cursor",
+    "snap",
+];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum CursorStyle {
@@ -53,7 +70,10 @@ pub struct Opts {
 fn font_name(path: &str, v: &Value) -> R<String> {
     match v {
         Value::Str(s) | Value::Kw(s) if !s.is_empty() => Ok(s.to_string()),
-        other => err(format!("{path} must be a font's name, got {}", read::show(other))),
+        other => err(format!(
+            "{path} must be a font's name, got {}",
+            read::show(other)
+        )),
     }
 }
 
@@ -94,8 +114,14 @@ impl Opts {
     pub fn read_with(fname: &str, v: &Value, grid: Option<(u16, u16, (f64, f64))>) -> R<Opts> {
         let path = format!("{fname}: opts");
         let f = Fields::new(v, &path, "opts", &KEYS)?;
-        let font = f.get("font").map(|v| font_name(&f.at("font"), v)).transpose()?;
-        let wide_font = f.get("wide-font").map(|v| font_name(&f.at("wide-font"), v)).transpose()?;
+        let font = f
+            .get("font")
+            .map(|v| font_name(&f.at("font"), v))
+            .transpose()?;
+        let wide_font = f
+            .get("wide-font")
+            .map(|v| font_name(&f.at("wide-font"), v))
+            .transpose()?;
         let size = match f.get("size") {
             Some(v) => num(&f.at("size"), v)?,
             None if font.is_some() => 16.0,
@@ -122,13 +148,18 @@ impl Opts {
             }
         };
         if cell.0 <= 0.0 || cell.1 <= 0.0 {
-            return err(format!("{path}.cell must be more than 0 each way, got [{} {}]", cell.0, cell.1));
+            return err(format!(
+                "{path}.cell must be more than 0 each way, got [{} {}]",
+                cell.0, cell.1
+            ));
         }
         let side = |k: &str, px: &str, c: f64| -> R<u16> {
             let n = match (f.get(k), f.get(px)) {
                 (Some(n), _) => num(&f.at(k), n)?,
                 (None, Some(p)) => num(&f.at(px), p)? / c,
-                (None, None) => return err(format!("{path}: give {k} (in cells), or {px} (in pixels)")),
+                (None, None) => {
+                    return err(format!("{path}: give {k} (in cells), or {px} (in pixels)"));
+                }
             };
             Ok(n.floor().clamp(1.0, MAX_SIDE as f64) as u16)
         };
@@ -137,39 +168,64 @@ impl Opts {
             None => (side("cols", "w", cell.0)?, side("rows", "h", cell.1)?),
         };
         if cols as usize * rows as usize > MAX_CELLS {
-            return err(format!("{path}: {cols} x {rows} is more than {MAX_CELLS} cells"));
+            return err(format!(
+                "{path}: {cols} x {rows} is more than {MAX_CELLS} cells"
+            ));
         }
         let mut palette = PALETTE;
         if let Some(p) = f.get("palette") {
             let p = read::seq(&f.at("palette"), p)?;
             if p.len() != 16 {
-                return err(format!("{path}.palette must be 16 colours (black, red, ... white), got {}", p.len()));
+                return err(format!(
+                    "{path}.palette must be 16 colours (black, red, ... white), got {}",
+                    p.len()
+                ));
             }
             for (i, c) in p.iter().enumerate() {
                 let at = format!("{path}.palette[{i}]");
                 palette[i] = match read::color(&at, c)? {
                     Color::Rgb(r, g, b) => (r as u32) << 16 | (g as u32) << 8 | b as u32,
-                    _ => return err(format!("{at} must be #rrggbb or [r g b], not a terminal colour's name")),
+                    _ => {
+                        return err(format!(
+                            "{at} must be #rrggbb or [r g b], not a terminal colour's name"
+                        ));
+                    }
                 };
             }
         }
-        let fg = f.get("fg").map(|c| read::color(&f.at("fg"), c)).transpose()?.map_or(palette[7], |c| rgb(c, palette[7], &palette));
-        let bg = f.get("bg").map(|c| read::color(&f.at("bg"), c)).transpose()?.map_or(palette[0], |c| rgb(c, palette[0], &palette));
+        let fg = f
+            .get("fg")
+            .map(|c| read::color(&f.at("fg"), c))
+            .transpose()?
+            .map_or(palette[7], |c| rgb(c, palette[7], &palette));
+        let bg = f
+            .get("bg")
+            .map(|c| read::color(&f.at("bg"), c))
+            .transpose()?
+            .map_or(palette[0], |c| rgb(c, palette[0], &palette));
         let cursor = match f.get("cursor") {
             None => CursorStyle::Block,
-            Some(v) => match read::name(&f.at("cursor"), v, &["block", "bar", "underline", "none"])? {
-                "bar" => CursorStyle::Bar,
-                "underline" => CursorStyle::Underline,
-                "none" => CursorStyle::None,
-                _ => CursorStyle::Block,
-            },
+            Some(v) => {
+                match read::name(&f.at("cursor"), v, &["block", "bar", "underline", "none"])? {
+                    "bar" => CursorStyle::Bar,
+                    "underline" => CursorStyle::Underline,
+                    "none" => CursorStyle::None,
+                    _ => CursorStyle::Block,
+                }
+            }
         };
         Ok(Opts {
             cols,
             rows,
             cell,
-            x: f.get("x").map(|v| num(&f.at("x"), v)).transpose()?.unwrap_or(0.0),
-            y: f.get("y").map(|v| num(&f.at("y"), v)).transpose()?.unwrap_or(0.0),
+            x: f.get("x")
+                .map(|v| num(&f.at("x"), v))
+                .transpose()?
+                .unwrap_or(0.0),
+            y: f.get("y")
+                .map(|v| num(&f.at("y"), v))
+                .transpose()?
+                .unwrap_or(0.0),
             font,
             wide_font,
             size,
@@ -178,7 +234,11 @@ impl Opts {
             palette,
             t: f.get("t").map(|v| num(&f.at("t"), v)).transpose()?,
             cursor,
-            snap: f.get("snap").map(|v| read::boolean(&f.at("snap"), v)).transpose()?.unwrap_or(false),
+            snap: f
+                .get("snap")
+                .map(|v| read::boolean(&f.at("snap"), v))
+                .transpose()?
+                .unwrap_or(false),
         })
     }
 }
@@ -202,7 +262,11 @@ mod tests {
         // Too small is one cell, too big is capped.
         let o = opts(serde_json::json!({"w": 3, "rows": 5000})).ok_();
         assert_eq!((o.cols, o.rows), (1, 1000));
-        assert!(opts(serde_json::json!({"cols": 1000, "rows": 1000})).msg().contains("250000"));
+        assert!(
+            opts(serde_json::json!({"cols": 1000, "rows": 1000}))
+                .msg()
+                .contains("250000")
+        );
         let e = opts(serde_json::json!({"cols": 10, "rows": 2, "font": "mono"})).msg();
         assert!(e.contains("give the cell size"), "{e}");
         let e = opts(serde_json::json!({"cols": 10})).msg();
@@ -222,7 +286,9 @@ mod tests {
         assert_eq!(rgb(Color::Indexed(208), 0, &p), 0xff8700);
         assert_eq!(rgb(Color::Indexed(232), 0, &p), 0x080808);
         assert_eq!(rgb(Color::Indexed(255), 0, &p), 0xeeeeee);
-        let o = opts(serde_json::json!({"cols": 1, "rows": 1, "fg": "light-green", "bg": "#102030"})).ok_();
+        let o =
+            opts(serde_json::json!({"cols": 1, "rows": 1, "fg": "light-green", "bg": "#102030"}))
+                .ok_();
         assert_eq!((o.fg, o.bg), (p[10], 0x102030));
     }
 }

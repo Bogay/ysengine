@@ -22,7 +22,7 @@
 // every loader.
 #![allow(dead_code)]
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::fmt;
 use std::io::BufRead;
 
@@ -273,7 +273,12 @@ fn yaml_to_json(v: serde_yaml_ng::Value) -> Result<Value, LoadError> {
             }
         }
         Y::String(s) => Value::String(s),
-        Y::Sequence(items) => Value::Array(items.into_iter().map(yaml_to_json).collect::<Result<_, _>>()?),
+        Y::Sequence(items) => Value::Array(
+            items
+                .into_iter()
+                .map(yaml_to_json)
+                .collect::<Result<_, _>>()?,
+        ),
         Y::Mapping(m) => {
             let mut out = Map::new();
             for (k, v) in m {
@@ -282,7 +287,11 @@ fn yaml_to_json(v: serde_yaml_ng::Value) -> Result<Value, LoadError> {
                     Y::Number(n) => n.to_string(),
                     Y::Bool(b) => b.to_string(),
                     Y::Null => "null".to_string(),
-                    other => return Err(LoadError(format!("map keys must be plain values, got {other:?}"))),
+                    other => {
+                        return Err(LoadError(format!(
+                            "map keys must be plain values, got {other:?}"
+                        )));
+                    }
                 };
                 out.insert(key, yaml_to_json(v)?);
             }
@@ -406,10 +415,18 @@ pub struct RequestInput<'a> {
 impl Fuzzable for ServerRequest {
     const KINDS: &'static [InputKind] = &[InputKind::ServerRequest];
     type Input<'a> = RequestInput<'a>;
-    fn parse(RequestInput { target, content_type, body }: RequestInput<'_>) -> Result<ServerRequest, LoadError> {
+    fn parse(
+        RequestInput {
+            target,
+            content_type,
+            body,
+        }: RequestInput<'_>,
+    ) -> Result<ServerRequest, LoadError> {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         if !path.starts_with('/') {
-            return Err(LoadError(format!("a request path starts with /, not {path:?}")));
+            return Err(LoadError(format!(
+                "a request path starts with /, not {path:?}"
+            )));
         }
         let mut out = Map::new();
         out.insert("path".into(), Value::String(path.to_string()));
@@ -426,12 +443,16 @@ impl Fuzzable for ServerRequest {
                 }
                 Err(e) => {
                     out.insert("body".into(), Value::Null);
-                    out.insert("body-error".into(), Value::String(format!("the body is not JSON: {e}")));
+                    out.insert(
+                        "body-error".into(),
+                        Value::String(format!("the body is not JSON: {e}")),
+                    );
                     out.insert("text".into(), text());
                 }
             }
         } else if ct == "application/x-www-form-urlencoded" {
-            let fields = std::str::from_utf8(body).map_err(|_| LoadError("form fields must be UTF-8".into()))?;
+            let fields = std::str::from_utf8(body)
+                .map_err(|_| LoadError("form fields must be UTF-8".into()))?;
             out.insert("body".into(), form_fields(fields)?);
         } else {
             out.insert("body".into(), Value::Null);
@@ -494,25 +515,37 @@ impl Fuzzable for Pem {
     const KINDS: &'static [InputKind] = &[InputKind::TlsPem];
     type Input<'a> = &'a [u8];
     fn parse(bytes: &[u8]) -> Result<Pem, LoadError> {
-        let text = std::str::from_utf8(bytes).map_err(|_| LoadError("a PEM file is text".into()))?;
+        let text =
+            std::str::from_utf8(bytes).map_err(|_| LoadError("a PEM file is text".into()))?;
         let mut out = Vec::new();
         let mut open: Option<(String, String)> = None;
         for line in text.lines() {
             let line = line.trim();
             match &mut open {
                 None => {
-                    if let Some(label) = line.strip_prefix("-----BEGIN ").and_then(|l| l.strip_suffix("-----")) {
+                    if let Some(label) = line
+                        .strip_prefix("-----BEGIN ")
+                        .and_then(|l| l.strip_suffix("-----"))
+                    {
                         open = Some((label.to_string(), String::new()));
                     }
                 }
                 Some((label, body)) => {
-                    if let Some(end) = line.strip_prefix("-----END ").and_then(|l| l.strip_suffix("-----")) {
+                    if let Some(end) = line
+                        .strip_prefix("-----END ")
+                        .and_then(|l| l.strip_suffix("-----"))
+                    {
                         if end != label {
-                            return Err(LoadError(format!("PEM: BEGIN {label} ends with END {end}")));
+                            return Err(LoadError(format!(
+                                "PEM: BEGIN {label} ends with END {end}"
+                            )));
                         }
-                        let der = pem_base64(body).ok_or_else(|| LoadError(format!("PEM {label}: bad base64")))?;
+                        let der = pem_base64(body)
+                            .ok_or_else(|| LoadError(format!("PEM {label}: bad base64")))?;
                         if out.len() >= MAX_PEM_BLOCKS {
-                            return Err(LoadError(format!("PEM: more than {MAX_PEM_BLOCKS} blocks")));
+                            return Err(LoadError(format!(
+                                "PEM: more than {MAX_PEM_BLOCKS} blocks"
+                            )));
                         }
                         out.push((std::mem::take(label), der));
                         open = None;
@@ -520,7 +553,9 @@ impl Fuzzable for Pem {
                         // Headers such as Proc-Type: are old-style encryption, which isn't read.
                         body.push_str(line);
                     } else {
-                        return Err(LoadError(format!("PEM {label}: encrypted keys aren't read (decrypt it first)")));
+                        return Err(LoadError(format!(
+                            "PEM {label}: encrypted keys aren't read (decrypt it first)"
+                        )));
                     }
                 }
             }
@@ -573,25 +608,36 @@ impl Fuzzable for ServerBundle {
         }
         let mut at = BUNDLE_MAGIC.len();
         let take = |at: &mut usize, k: usize| -> Result<&[u8], LoadError> {
-            let end = at.checked_add(k).filter(|e| *e <= body.len()).ok_or_else(|| bad("it is cut short"))?;
+            let end = at
+                .checked_add(k)
+                .filter(|e| *e <= body.len())
+                .ok_or_else(|| bad("it is cut short"))?;
             let part = &body[*at..end];
             *at = end;
             Ok(part)
         };
         let mut files = Vec::new();
         while at < body.len() {
-            let name_len = u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
-            let name = std::str::from_utf8(take(&mut at, name_len)?).map_err(|_| bad("a file name isn't UTF-8"))?.to_string();
-            let data_len = u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
+            let name_len =
+                u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
+            let name = std::str::from_utf8(take(&mut at, name_len)?)
+                .map_err(|_| bad("a file name isn't UTF-8"))?
+                .to_string();
+            let data_len =
+                u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
             let data = take(&mut at, data_len)?.to_vec();
             let ok_name = !name.is_empty()
                 && name.len() <= 1024
                 && !name.starts_with('/')
                 && !name.contains('\\')
                 && !name.contains('\0')
-                && name.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
+                && name
+                    .split('/')
+                    .all(|part| !part.is_empty() && part != "." && part != "..");
             if !ok_name {
-                return Err(bad(&format!("a file name like {name:?} isn't a path inside the app")));
+                return Err(bad(&format!(
+                    "a file name like {name:?} isn't a path inside the app"
+                )));
             }
             if files.len() >= MAX_BUNDLE_FILES {
                 return Err(bad(&format!("more than {MAX_BUNDLE_FILES} files")));
@@ -610,7 +656,10 @@ fn form_fields(s: &str) -> Result<Value, LoadError> {
             return Err(LoadError(format!("more than {MAX_QUERY_KEYS} query keys")));
         }
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-        let (k, v) = (percent_decode(k, true), Value::String(percent_decode(v, true)));
+        let (k, v) = (
+            percent_decode(k, true),
+            Value::String(percent_decode(v, true)),
+        );
         match out.get_mut(&k) {
             None => {
                 out.insert(k, v);
@@ -631,16 +680,14 @@ pub fn percent_decode(s: &str, plus: bool) -> String {
     while i < b.len() {
         let hex = |c: u8| (c as char).to_digit(16);
         match b[i] {
-            b'%' if i + 2 < b.len() => {
-                match (hex(b[i + 1]), hex(b[i + 2])) {
-                    (Some(h), Some(l)) => {
-                        out.push((h * 16 + l) as u8);
-                        i += 3;
-                        continue;
-                    }
-                    _ => out.push(b'%'),
+            b'%' if i + 2 < b.len() => match (hex(b[i + 1]), hex(b[i + 2])) {
+                (Some(h), Some(l)) => {
+                    out.push((h * 16 + l) as u8);
+                    i += 3;
+                    continue;
                 }
-            }
+                _ => out.push(b'%'),
+            },
             b'+' if plus => out.push(b' '),
             c => out.push(c),
         }
@@ -667,10 +714,12 @@ impl Fuzzable for FsRead {
     type Input<'a> = FsInput<'a>;
     fn parse(FsInput { bytes, as_, shown }: FsInput<'_>) -> Result<FsRead, LoadError> {
         if as_ == Some("image") {
-            let (w, h) = png_size(&bytes).ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
+            let (w, h) = png_size(&bytes)
+                .ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
             return Ok(FsRead(json!({ "data": { "size": [w, h] } })));
         }
-        let text = String::from_utf8(bytes).map_err(|_| LoadError(format!("read {shown}: not UTF-8 text")))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| LoadError(format!("read {shown}: not UTF-8 text")))?;
         match as_.unwrap_or("text") {
             "text" => Ok(FsRead(json!({ "text": text }))),
             "yaml" => match load::<Yaml>(&text) {
@@ -681,7 +730,9 @@ impl Fuzzable for FsRead {
                 Ok(Json(d)) => Ok(FsRead(json!({ "data": d }))),
                 Err(e) => Err(LoadError(format!("read {shown}: {e}"))),
             },
-            other => Err(LoadError(format!("read: unknown \"as\" {other:?} (use text, yaml, json or image)"))),
+            other => Err(LoadError(format!(
+                "read: unknown \"as\" {other:?} (use text, yaml, json or image)"
+            ))),
         }
     }
 }
@@ -708,12 +759,17 @@ impl Fuzzable for Recording {
     type Input<'a> = &'a str;
     fn parse(text: &str) -> Result<Recording, LoadError> {
         let mut lines = text.lines();
-        let first = lines.next().ok_or_else(|| LoadError("empty recording".into()))?;
+        let first = lines
+            .next()
+            .ok_or_else(|| LoadError("empty recording".into()))?;
         let head = serde_json::from_str(first).map_err(bad)?;
         let mut inputs = Vec::new();
         for l in lines {
             if !l.trim().is_empty() {
-                inputs.push(serde_json::from_str(l).map_err(|e| LoadError(format!("bad input line: {l}: {e}")))?);
+                inputs.push(
+                    serde_json::from_str(l)
+                        .map_err(|e| LoadError(format!("bad input line: {l}: {e}")))?,
+                );
             }
         }
         Ok(Recording { head, inputs })
@@ -749,16 +805,23 @@ impl Fuzzable for LspMessage {
             if let Some((k, v)) = line.split_once(':')
                 && k.trim().eq_ignore_ascii_case("content-length")
             {
-                let n = v.trim().parse::<usize>().map_err(|_| LoadError("lsp: bad Content-Length".into()))?;
+                let n = v
+                    .trim()
+                    .parse::<usize>()
+                    .map_err(|_| LoadError("lsp: bad Content-Length".into()))?;
                 if n > MAX_LSP_BODY {
-                    return Err(LoadError(format!("lsp: Content-Length {n} is more than {MAX_LSP_BODY}")));
+                    return Err(LoadError(format!(
+                        "lsp: Content-Length {n} is more than {MAX_LSP_BODY}"
+                    )));
                 }
                 len = Some(n);
             }
         }
         let mut body = vec![0; len.unwrap_or(0)];
         r.read_exact(&mut body).map_err(bad)?;
-        Ok(LspMessage(Some(serde_json::from_slice(&body).map_err(|e| format!("parse error: {e}")))))
+        Ok(LspMessage(Some(
+            serde_json::from_slice(&body).map_err(|e| format!("parse error: {e}")),
+        )))
     }
 }
 
@@ -772,7 +835,11 @@ mod tests {
         let std = base64::engine::general_purpose::STANDARD;
         for n in 0..70u8 {
             let data: Vec<u8> = (0..n).map(|i| i.wrapping_mul(37).wrapping_add(n)).collect();
-            assert_eq!(pem_base64(&std.encode(&data)).as_deref(), Some(&data[..]), "{n} bytes");
+            assert_eq!(
+                pem_base64(&std.encode(&data)).as_deref(),
+                Some(&data[..]),
+                "{n} bytes"
+            );
         }
         for bad in ["A", "AB=C", "A===", "AB==AB==", "AB*=", "AR==", "ABD="] {
             assert_eq!(pem_base64(bad), None, "{bad}");
@@ -782,7 +849,8 @@ mod tests {
 
     #[test]
     fn an_lsp_length_too_big_to_hold_is_an_error() {
-        let mut r = std::io::Cursor::new(b"Content-Length: 18446744073709551615\r\n\r\n{}".to_vec());
+        let mut r =
+            std::io::Cursor::new(b"Content-Length: 18446744073709551615\r\n\r\n{}".to_vec());
         let e = load::<LspMessage>(&mut r).err().expect("refused");
         assert!(e.0.contains("is more than"), "{e}");
         let mut r = std::io::Cursor::new(b"Content-Length: 2\r\n\r\n{}".to_vec());
@@ -791,7 +859,10 @@ mod tests {
 
     #[test]
     fn yaml_numbers_are_finite_and_keys_strings() {
-        assert_eq!(load::<Yaml>("{1: a, true: b, ~: c}").unwrap().0, json!({"1": "a", "true": "b", "null": "c"}));
+        assert_eq!(
+            load::<Yaml>("{1: a, true: b, ~: c}").unwrap().0,
+            json!({"1": "a", "true": "b", "null": "c"})
+        );
         assert!(load::<Yaml>("x: .inf").is_err());
     }
 

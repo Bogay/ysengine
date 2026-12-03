@@ -48,9 +48,17 @@ fn editor_files() {
             .collect();
         dirs.sort();
         for d in dirs {
-            println!("cargo:rerun-if-changed={}", root.join("plugins").join(&d).display());
+            println!(
+                "cargo:rerun-if-changed={}",
+                root.join("plugins").join(&d).display()
+            );
             let mut files: Vec<String> = fs::read_dir(root.join("plugins").join(&d))
-                .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).filter_map(|e| e.file_name().into_string().ok()).collect())
+                .map(|rd| {
+                    rd.filter_map(|e| e.ok())
+                        .filter(|e| e.path().is_file())
+                        .filter_map(|e| e.file_name().into_string().ok())
+                        .collect()
+                })
                 .unwrap_or_default();
             files.sort();
             names.extend(files.into_iter().map(|f| format!("plugins/{d}/{f}")));

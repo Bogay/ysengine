@@ -62,8 +62,16 @@ fn id_of(v: Option<&Value>) -> Option<String> {
 }
 
 fn num(e: &Value, key: &str, default: f32, lo: f32, hi: f32) -> f32 {
-    let v = e.get(key).and_then(Value::as_f64).map(|v| v as f32).unwrap_or(default);
-    if v.is_finite() { v.clamp(lo, hi) } else { default }
+    let v = e
+        .get(key)
+        .and_then(Value::as_f64)
+        .map(|v| v as f32)
+        .unwrap_or(default);
+    if v.is_finite() {
+        v.clamp(lo, hi)
+    } else {
+        default
+    }
 }
 
 impl Sound {
@@ -82,7 +90,9 @@ impl Sound {
     /// The voice this sound is: its id, or its name when it loops without
     /// one. None for a plain one-shot.
     pub fn voice(&self) -> Option<&str> {
-        self.id.as_deref().or(self.looping.then_some(self.name.as_str()))
+        self.id
+            .as_deref()
+            .or(self.looping.then_some(self.name.as_str()))
     }
 }
 
@@ -94,7 +104,11 @@ impl Music {
             Value::String(s) => Some(s.clone()),
             _ => return None,
         };
-        Some(Music { track, volume: num(e, "volume", 1.0, 0.0, 4.0), fade: num(e, "fade", 0.0, 0.0, MAX_FADE) })
+        Some(Music {
+            track,
+            volume: num(e, "volume", 1.0, 0.0, 4.0),
+            fade: num(e, "fade", 0.0, 0.0, MAX_FADE),
+        })
     }
 }
 
@@ -105,7 +119,10 @@ impl SoundStop {
             Value::Null => None,
             _ => Some(id_of(Some(v))?),
         };
-        Some(SoundStop { id, fade: num(e, "fade", 0.0, 0.0, MAX_FADE) })
+        Some(SoundStop {
+            id,
+            fade: num(e, "fade", 0.0, 0.0, MAX_FADE),
+        })
     }
 }
 
@@ -134,7 +151,10 @@ pub fn file_names(name: &str) -> Option<Vec<String>> {
     if name.is_empty() || name.contains("..") {
         return None;
     }
-    let ext = name.rsplit_once('.').map(|(_, x)| x).filter(|x| !x.contains('/'));
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, x)| x)
+        .filter(|x| !x.contains('/'));
     Some(match ext {
         Some(x) if EXTENSIONS.contains(&x) => vec![name.to_string()],
         _ => EXTENSIONS.iter().map(|x| format!("{name}.{x}")).collect(),
@@ -156,7 +176,11 @@ pub struct Levels {
 
 impl Default for Levels {
     fn default() -> Levels {
-        Levels { master: 1.0, music: 1.0, sound: 1.0 }
+        Levels {
+            master: 1.0,
+            music: 1.0,
+            sound: 1.0,
+        }
     }
 }
 
@@ -166,7 +190,12 @@ impl Levels {
     /// could not use (an unknown group, a level that is not a number).
     pub fn with(self, m: &Value) -> (Levels, Option<String>) {
         let Some(m) = m.as_object() else {
-            return (self, Some(format!("volume wants a map of levels, like {{\"music\" 0.5}}: {m}")));
+            return (
+                self,
+                Some(format!(
+                    "volume wants a map of levels, like {{\"music\" 0.5}}: {m}"
+                )),
+            );
         };
         let mut l = self;
         let mut bad = Vec::new();
@@ -185,7 +214,10 @@ impl Levels {
                 None => bad.push(format!("{k:?} wants a number from 0 to 1, not {v}")),
             }
         }
-        (l, (!bad.is_empty()).then(|| format!("volume: {}", bad.join("; "))))
+        (
+            l,
+            (!bad.is_empty()).then(|| format!("volume: {}", bad.join("; "))),
+        )
     }
 
     /// How loud a sound plays: its own volume times the sound and master levels.
@@ -199,7 +231,10 @@ impl Levels {
     }
 
     pub fn show(&self) -> String {
-        format!("master {} music {} sound {}", self.master, self.music, self.sound)
+        format!(
+            "master {} music {} sound {}",
+            self.master, self.music, self.sound
+        )
     }
 }
 
@@ -209,13 +244,34 @@ impl Levels {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
     /// A one-shot: nothing steers it once it plays.
-    Play { name: String, gain: f32, pitch: f32, pan: f32 },
+    Play {
+        name: String,
+        gain: f32,
+        pitch: f32,
+        pan: f32,
+    },
     /// Start a voice, or the music (`music`: it loops, and is streamed
     /// rather than decoded whole), fading in over `fade`. `id` is the
     /// voice's id (empty for the music).
-    Start { key: u32, id: String, name: String, looping: bool, music: bool, gain: f32, pitch: f32, pan: f32, fade: f32 },
+    Start {
+        key: u32,
+        id: String,
+        name: String,
+        looping: bool,
+        music: bool,
+        gain: f32,
+        pitch: f32,
+        pan: f32,
+        fade: f32,
+    },
     /// Steer a playing voice: ramp to `gain` over `fade`; pitch and pan at once.
-    Set { key: u32, gain: f32, pitch: f32, pan: f32, fade: f32 },
+    Set {
+        key: u32,
+        gain: f32,
+        pitch: f32,
+        pan: f32,
+        fade: f32,
+    },
     /// Fade out over `fade`, then stop for good.
     Stop { key: u32, fade: f32 },
     /// A note about a bad effect, given once.
@@ -230,16 +286,37 @@ impl Cmd {
     pub fn to_json(&self) -> Value {
         let files = |name: &str| file_names(name).unwrap_or_default();
         match self {
-            Cmd::Play { name, gain, pitch, pan } => json!({
+            Cmd::Play {
+                name,
+                gain,
+                pitch,
+                pan,
+            } => json!({
                 "op": "play", "name": name, "files": files(name), "missing": missing_note("sound", name),
                 "gain": gain, "pitch": pitch, "pan": pan,
             }),
-            Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade } => json!({
+            Cmd::Start {
+                key,
+                id,
+                name,
+                looping,
+                music,
+                gain,
+                pitch,
+                pan,
+                fade,
+            } => json!({
                 "op": "start", "key": key, "id": id, "name": name, "files": files(name),
                 "missing": missing_note(if *music { "music" } else { "sound" }, name),
                 "loop": looping, "music": music, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade,
             }),
-            Cmd::Set { key, gain, pitch, pan, fade } => {
+            Cmd::Set {
+                key,
+                gain,
+                pitch,
+                pan,
+                fade,
+            } => {
                 json!({"op": "set", "key": key, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade})
             }
             Cmd::Stop { key, fade } => json!({"op": "stop", "key": key, "fade": fade}),
@@ -320,7 +397,11 @@ impl Mixer {
 
     /// The voices now, as (id, name), sorted.
     pub fn voice_names(&self) -> Vec<(String, String)> {
-        let mut v: Vec<_> = self.voices.iter().map(|(k, v)| (k.clone(), v.name.clone())).collect();
+        let mut v: Vec<_> = self
+            .voices
+            .iter()
+            .map(|(k, v)| (k.clone(), v.name.clone()))
+            .collect();
         v.sort();
         v
     }
@@ -357,7 +438,12 @@ impl Mixer {
                 self.voice(id, s, &mut out);
             }
             None if self.audible() => {
-                out.push(Cmd::Play { gain: self.levels.sound(s.volume), name: s.name, pitch: s.pitch, pan: s.pan });
+                out.push(Cmd::Play {
+                    gain: self.levels.sound(s.volume),
+                    name: s.name,
+                    pitch: s.pitch,
+                    pan: s.pan,
+                });
             }
             None => {} // a one-shot before audio can play is dropped
         }
@@ -373,7 +459,13 @@ impl Mixer {
         {
             (v.volume, v.pitch, v.pan) = (s.volume, s.pitch, s.pan);
             if let Some(key) = v.key {
-                out.push(Cmd::Set { key, gain, pitch: s.pitch, pan: s.pan, fade: s.fade });
+                out.push(Cmd::Set {
+                    key,
+                    gain,
+                    pitch: s.pitch,
+                    pan: s.pan,
+                    fade: s.fade,
+                });
             }
             return;
         }
@@ -381,7 +473,15 @@ impl Mixer {
         if let Some(key) = self.voices.remove(&id).and_then(|v| v.key) {
             out.push(Cmd::Stop { key, fade: 0.0 });
         }
-        let v = Voice { name: s.name, looping: s.looping, volume: s.volume, pitch: s.pitch, pan: s.pan, fade: s.fade, key: None };
+        let v = Voice {
+            name: s.name,
+            looping: s.looping,
+            volume: s.volume,
+            pitch: s.pitch,
+            pan: s.pan,
+            fade: s.fade,
+            key: None,
+        };
         self.voices.insert(id.clone(), v);
         self.start_voice(&id, out);
     }
@@ -422,7 +522,10 @@ impl Mixer {
     pub fn stop(&mut self, e: &Value) -> (Vec<Cmd>, usize) {
         let mut out = Vec::new();
         let Some(st) = SoundStop::parse(e) else {
-            self.note(format!("bad sound-stop effect: {e} (use a voice id, or nil for every voice)"), &mut out);
+            self.note(
+                format!("bad sound-stop effect: {e} (use a voice id, or nil for every voice)"),
+                &mut out,
+            );
             return (out, 0);
         };
         let stopped: Vec<Voice> = match &st.id {
@@ -430,13 +533,22 @@ impl Mixer {
             None => self.voices.drain().map(|(_, v)| v).collect(),
         };
         let n = stopped.len();
-        out.extend(stopped.into_iter().filter_map(|v| v.key).map(|key| Cmd::Stop { key, fade: st.fade }));
+        out.extend(
+            stopped
+                .into_iter()
+                .filter_map(|v| v.key)
+                .map(|key| Cmd::Stop { key, fade: st.fade }),
+        );
         (out, n)
     }
 
     /// Stop every voice at once (the game restarts or goes away). The music plays on.
     pub fn stop_voices(&mut self) -> Vec<Cmd> {
-        self.voices.drain().filter_map(|(_, v)| v.key).map(|key| Cmd::Stop { key, fade: 0.0 }).collect()
+        self.voices
+            .drain()
+            .filter_map(|(_, v)| v.key)
+            .map(|key| Cmd::Stop { key, fade: 0.0 })
+            .collect()
     }
 
     /// Start, change or stop the music. The same track again only changes
@@ -444,7 +556,10 @@ impl Mixer {
     pub fn music(&mut self, e: &Value) -> Vec<Cmd> {
         let mut out = Vec::new();
         let Some(m) = Music::parse(e) else {
-            self.note(format!("bad music effect: {e} (use a track name, or nil to stop)"), &mut out);
+            self.note(
+                format!("bad music effect: {e} (use a track name, or nil to stop)"),
+                &mut out,
+            );
             return out;
         };
         let Some(name) = m.track else {
@@ -456,12 +571,23 @@ impl Mixer {
         {
             t.volume = m.volume;
             if let Some(key) = t.key {
-                out.push(Cmd::Set { key, gain: self.levels.music(m.volume), pitch: 1.0, pan: 0.0, fade: m.fade });
+                out.push(Cmd::Set {
+                    key,
+                    gain: self.levels.music(m.volume),
+                    pitch: 1.0,
+                    pan: 0.0,
+                    fade: m.fade,
+                });
             }
             return out;
         }
         self.stop_music(m.fade, &mut out);
-        self.track = Some(Track { name, volume: m.volume, fade: m.fade, key: None });
+        self.track = Some(Track {
+            name,
+            volume: m.volume,
+            fade: m.fade,
+            key: None,
+        });
         self.start_music(&mut out);
         out
     }
@@ -496,7 +622,12 @@ impl Mixer {
     /// Start the music and the loops that wait for audio.
     fn start_waiting(&mut self, out: &mut Vec<Cmd>) {
         self.start_music(out);
-        let mut waiting: Vec<String> = self.voices.iter().filter(|(_, v)| v.key.is_none()).map(|(k, _)| k.clone()).collect();
+        let mut waiting: Vec<String> = self
+            .voices
+            .iter()
+            .filter(|(_, v)| v.key.is_none())
+            .map(|(k, _)| k.clone())
+            .collect();
         waiting.sort(); // the same order every time
         for id in waiting {
             self.start_voice(&id, out);
@@ -519,10 +650,27 @@ impl Mixer {
         playing.sort_by_key(|v| v.key);
         for v in playing {
             let key = v.key.expect("filtered");
-            out.push(Cmd::Set { key, gain: levels.sound(v.volume), pitch: v.pitch, pan: v.pan, fade: 0.0 });
+            out.push(Cmd::Set {
+                key,
+                gain: levels.sound(v.volume),
+                pitch: v.pitch,
+                pan: v.pan,
+                fade: 0.0,
+            });
         }
-        if let Some(Track { key: Some(key), volume, .. }) = &self.track {
-            out.push(Cmd::Set { key: *key, gain: levels.music(*volume), pitch: 1.0, pan: 0.0, fade: 0.0 });
+        if let Some(Track {
+            key: Some(key),
+            volume,
+            ..
+        }) = &self.track
+        {
+            out.push(Cmd::Set {
+                key: *key,
+                gain: levels.music(*volume),
+                pitch: 1.0,
+                pan: 0.0,
+                fade: 0.0,
+            });
         }
         (out, true)
     }
@@ -584,7 +732,11 @@ impl Mixer {
     /// The sound under `key` loaded while audio could not play: a loop or
     /// the music waits to start again, any other voice is dropped.
     pub fn unstarted(&mut self, key: u32) {
-        let id = self.voices.iter().find(|(_, v)| v.key == Some(key)).map(|(k, _)| k.clone());
+        let id = self
+            .voices
+            .iter()
+            .find(|(_, v)| v.key == Some(key))
+            .map(|(k, _)| k.clone());
         if let Some(id) = id {
             let v = self.voices.get_mut(&id).expect("found");
             if v.looping {
@@ -607,7 +759,18 @@ mod tests {
     #[test]
     fn parse_sound() {
         let s = Sound::parse(&json!({"sound": "hit"})).unwrap();
-        assert_eq!(s, Sound { name: "hit".into(), volume: 1.0, pitch: 1.0, pan: 0.0, id: None, looping: false, fade: 0.0 });
+        assert_eq!(
+            s,
+            Sound {
+                name: "hit".into(),
+                volume: 1.0,
+                pitch: 1.0,
+                pan: 0.0,
+                id: None,
+                looping: false,
+                fade: 0.0
+            }
+        );
         assert_eq!(s.voice(), None);
         let s = Sound::parse(&json!({"sound": "hit", "volume": 9, "pitch": 0, "pan": -3})).unwrap();
         assert_eq!((s.volume, s.pitch, s.pan), (4.0, 0.05, -1.0));
@@ -623,25 +786,68 @@ mod tests {
 
     #[test]
     fn parse_music() {
-        assert_eq!(Music::parse(&json!({"music": "theme", "volume": 0.5})).unwrap(),
-            Music { track: Some("theme".into()), volume: 0.5, fade: 0.0 });
-        assert_eq!(Music::parse(&json!({"music": "boss", "fade": 1.5})).unwrap().fade, 1.5);
-        assert_eq!(Music::parse(&json!({"music": "boss", "fade": -1})).unwrap().fade, 0.0);
+        assert_eq!(
+            Music::parse(&json!({"music": "theme", "volume": 0.5})).unwrap(),
+            Music {
+                track: Some("theme".into()),
+                volume: 0.5,
+                fade: 0.0
+            }
+        );
+        assert_eq!(
+            Music::parse(&json!({"music": "boss", "fade": 1.5}))
+                .unwrap()
+                .fade,
+            1.5
+        );
+        assert_eq!(
+            Music::parse(&json!({"music": "boss", "fade": -1}))
+                .unwrap()
+                .fade,
+            0.0
+        );
         assert_eq!(Music::parse(&json!({"music": null})).unwrap().track, None);
         assert!(Music::parse(&json!({"music": 1})).is_none());
     }
 
     #[test]
     fn parse_voices() {
-        let s = Sound::parse(&json!({"sound": "engine", "id": "car", "loop": true, "fade": 0.5})).unwrap();
-        assert_eq!((s.id.as_deref(), s.looping, s.fade, s.voice()), (Some("car"), true, 0.5, Some("car")));
+        let s = Sound::parse(&json!({"sound": "engine", "id": "car", "loop": true, "fade": 0.5}))
+            .unwrap();
+        assert_eq!(
+            (s.id.as_deref(), s.looping, s.fade, s.voice()),
+            (Some("car"), true, 0.5, Some("car"))
+        );
         // A loop without an id is its own voice; a number is an id too.
-        assert_eq!(Sound::parse(&json!({"sound": "rain", "loop": true})).unwrap().voice(), Some("rain"));
-        assert_eq!(Sound::parse(&json!({"sound": "hit", "id": 3})).unwrap().voice(), Some("3"));
-        assert_eq!(Sound::parse(&json!({"sound": "hit", "loop": "yes"})).unwrap().voice(), None);
-        assert_eq!(SoundStop::parse(&json!({"sound-stop": "car", "fade": 0.3})).unwrap(),
-            SoundStop { id: Some("car".into()), fade: 0.3 });
-        assert_eq!(SoundStop::parse(&json!({"sound-stop": null})).unwrap().id, None);
+        assert_eq!(
+            Sound::parse(&json!({"sound": "rain", "loop": true}))
+                .unwrap()
+                .voice(),
+            Some("rain")
+        );
+        assert_eq!(
+            Sound::parse(&json!({"sound": "hit", "id": 3}))
+                .unwrap()
+                .voice(),
+            Some("3")
+        );
+        assert_eq!(
+            Sound::parse(&json!({"sound": "hit", "loop": "yes"}))
+                .unwrap()
+                .voice(),
+            None
+        );
+        assert_eq!(
+            SoundStop::parse(&json!({"sound-stop": "car", "fade": 0.3})).unwrap(),
+            SoundStop {
+                id: Some("car".into()),
+                fade: 0.3
+            }
+        );
+        assert_eq!(
+            SoundStop::parse(&json!({"sound-stop": null})).unwrap().id,
+            None
+        );
         assert!(SoundStop::parse(&json!({"sound-stop": [1]})).is_none());
         assert!(is_one_shot(&json!({"sound": "hit"})));
         assert!(!is_one_shot(&json!({"sound": "hit", "id": "x"})));
@@ -659,8 +865,14 @@ mod tests {
         let v = |a: &[&str]| Some(a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(file_names("hit"), v(&["hit.wav", "hit.ogg", "hit.mp3"]));
         assert_eq!(file_names("hit.mp3"), v(&["hit.mp3"]));
-        assert_eq!(file_names("sfx/hit"), v(&["sfx/hit.wav", "sfx/hit.ogg", "sfx/hit.mp3"]));
-        assert_eq!(file_names("v1.2/hit"), v(&["v1.2/hit.wav", "v1.2/hit.ogg", "v1.2/hit.mp3"]));
+        assert_eq!(
+            file_names("sfx/hit"),
+            v(&["sfx/hit.wav", "sfx/hit.ogg", "sfx/hit.mp3"])
+        );
+        assert_eq!(
+            file_names("v1.2/hit"),
+            v(&["v1.2/hit.wav", "v1.2/hit.ogg", "v1.2/hit.mp3"])
+        );
         assert_eq!(file_names("../a"), None);
         assert_eq!(file_names(""), None);
     }
@@ -669,18 +881,35 @@ mod tests {
     fn volume_levels() {
         let l = Levels::default();
         let (l, note) = l.with(&json!({"master": 0.5, "music": 0.25}));
-        assert_eq!(l, Levels { master: 0.5, music: 0.25, sound: 1.0 });
+        assert_eq!(
+            l,
+            Levels {
+                master: 0.5,
+                music: 0.25,
+                sound: 1.0
+            }
+        );
         assert_eq!(note, None);
         assert_eq!(l.sound(0.8), 0.4);
         assert_eq!(l.music(0.5), 0.0625);
         // Left-out groups keep their level; out-of-range levels clamp.
         let (l, _) = l.with(&json!({"sound": 7, "master": -1}));
-        assert_eq!(l, Levels { master: 0.0, music: 0.25, sound: 1.0 });
+        assert_eq!(
+            l,
+            Levels {
+                master: 0.0,
+                music: 0.25,
+                sound: 1.0
+            }
+        );
         // Unknown groups and non-numbers are reported, the rest still apply.
         let (l2, note) = l.with(&json!({"sfx": 0.5, "music": "loud", "sound": 0.5}));
         assert_eq!(l2, Levels { sound: 0.5, ..l });
         let note = note.unwrap();
-        assert!(note.contains("\"sfx\"") && note.contains("\"music\""), "{note}");
+        assert!(
+            note.contains("\"sfx\"") && note.contains("\"music\""),
+            "{note}"
+        );
         let (l3, note) = l.with(&json!(0.5));
         assert_eq!(l3, l);
         assert!(note.is_some());
@@ -704,11 +933,33 @@ mod tests {
         let c = a.sound(&json!({"sound": "engine", "id": "car", "loop": true}));
         assert_eq!(keys(&c), [("start", 1)]);
         let c = a.sound(&json!({"sound": "engine", "id": "car", "loop": true, "pitch": 1.5, "pan": -0.5, "volume": 0.5}));
-        assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.5, pan: -0.5, fade: 0.0 }], "the same id steers it live");
+        assert_eq!(
+            c,
+            [Cmd::Set {
+                key: 1,
+                gain: 0.5,
+                pitch: 1.5,
+                pan: -0.5,
+                fade: 0.0
+            }],
+            "the same id steers it live"
+        );
         a.sound(&json!({"sound": "rain", "loop": true}));
         let c = a.sound(&json!({"sound": "hit"}));
-        assert_eq!(c, [Cmd::Play { name: "hit".into(), gain: 1.0, pitch: 1.0, pan: 0.0 }], "a one-shot is no voice");
-        assert_eq!(a.voice_names(), [pair("car", "engine"), pair("rain", "rain")]);
+        assert_eq!(
+            c,
+            [Cmd::Play {
+                name: "hit".into(),
+                gain: 1.0,
+                pitch: 1.0,
+                pan: 0.0
+            }],
+            "a one-shot is no voice"
+        );
+        assert_eq!(
+            a.voice_names(),
+            [pair("car", "engine"), pair("rain", "rain")]
+        );
         // Another sound under the same id replaces it.
         let c = a.sound(&json!({"sound": "horn", "id": "car"}));
         assert_eq!(keys(&c), [("stop", 1), ("start", 3)]);
@@ -732,10 +983,16 @@ mod tests {
         a.sound(&json!({"sound": "hit", "id": "h"}));
         assert_eq!(a.voice_names().len(), 1);
         // Steering it while it plays changes it; once it ends, the id starts anew.
-        assert_eq!(keys(&a.sound(&json!({"sound": "hit", "id": "h"}))), [("set", 1)]);
+        assert_eq!(
+            keys(&a.sound(&json!({"sound": "hit", "id": "h"}))),
+            [("set", 1)]
+        );
         a.ended(1);
         assert!(a.voice_names().is_empty());
-        assert_eq!(keys(&a.sound(&json!({"sound": "hit", "id": "h"}))), [("start", 2)]);
+        assert_eq!(
+            keys(&a.sound(&json!({"sound": "hit", "id": "h"}))),
+            [("start", 2)]
+        );
         a.ended(99); // an old key: nothing
         assert_eq!(a.voice_names().len(), 1);
     }
@@ -745,18 +1002,45 @@ mod tests {
         let mut a = Mixer::new();
         a.volume(&json!({"volume": {"music": 0.5}}));
         a.volume(&json!({"volume": {"master": 0.8}}));
-        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
+        assert_eq!(
+            a.levels(),
+            Levels {
+                master: 0.8,
+                music: 0.5,
+                sound: 1.0
+            }
+        );
         let c = a.music(&json!({"music": "theme", "volume": 0.5}));
-        assert!(matches!(&c[..], [Cmd::Start { music: true, looping: true, gain, .. }] if (gain - 0.2).abs() < 1e-6));
+        assert!(
+            matches!(&c[..], [Cmd::Start { music: true, looping: true, gain, .. }] if (gain - 0.2).abs() < 1e-6)
+        );
         a.sound(&json!({"sound": "engine", "id": "car", "loop": true, "volume": 0.5}));
         let (c, changed) = a.volume(&json!({"volume": {"sound": 0.5, "master": 1}}));
         assert!(changed);
-        assert_eq!(c, [
-            Cmd::Set { key: 2, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0 },
-            Cmd::Set { key: 1, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0 },
-        ]);
+        assert_eq!(
+            c,
+            [
+                Cmd::Set {
+                    key: 2,
+                    gain: 0.25,
+                    pitch: 1.0,
+                    pan: 0.0,
+                    fade: 0.0
+                },
+                Cmd::Set {
+                    key: 1,
+                    gain: 0.25,
+                    pitch: 1.0,
+                    pan: 0.0,
+                    fade: 0.0
+                },
+            ]
+        );
         // The same levels again change nothing; a bad one is noted once.
-        assert_eq!(a.volume(&json!({"volume": {"sound": 0.5}})), (vec![], false));
+        assert_eq!(
+            a.volume(&json!({"volume": {"sound": 0.5}})),
+            (vec![], false)
+        );
         assert_eq!(a.volume(&json!({"volume": {"sfx": 1}})).0.len(), 1);
         assert_eq!(a.volume(&json!({"volume": {"sfx": 1}})).0.len(), 0);
     }
@@ -766,11 +1050,37 @@ mod tests {
         let mut a = Mixer::new();
         a.music(&json!({"music": "theme"}));
         let c = a.music(&json!({"music": "theme", "volume": 0.5, "fade": 2}));
-        assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 2.0 }], "same track: only the volume");
+        assert_eq!(
+            c,
+            [Cmd::Set {
+                key: 1,
+                gain: 0.5,
+                pitch: 1.0,
+                pan: 0.0,
+                fade: 2.0
+            }],
+            "same track: only the volume"
+        );
         let c = a.music(&json!({"music": "boss", "fade": 1.5}));
-        assert!(matches!(&c[..], [Cmd::Stop { key: 1, fade: 1.5 }, Cmd::Start { key: 2, fade: 1.5, .. }]), "{c:?}");
+        assert!(
+            matches!(
+                &c[..],
+                [
+                    Cmd::Stop { key: 1, fade: 1.5 },
+                    Cmd::Start {
+                        key: 2,
+                        fade: 1.5,
+                        ..
+                    }
+                ]
+            ),
+            "{c:?}"
+        );
         assert_eq!(a.track(), Some("boss"));
-        assert_eq!(a.music(&json!({"music": null, "fade": 1})), [Cmd::Stop { key: 2, fade: 1.0 }]);
+        assert_eq!(
+            a.music(&json!({"music": null, "fade": 1})),
+            [Cmd::Stop { key: 2, fade: 1.0 }]
+        );
         assert_eq!(a.track(), None);
         assert!(matches!(&a.music(&json!({"music": 1}))[..], [Cmd::Note(_)]));
         // A track that can't load is forgotten, so the same effect tries again.
@@ -784,13 +1094,42 @@ mod tests {
     fn waits_for_audio() {
         let mut a = Mixer::new();
         a.set_running(false); // a browser before the first key press
-        assert!(a.sound(&json!({"sound": "rain", "loop": true})).is_empty(), "a loop waits");
-        assert!(a.sound(&json!({"sound": "hit"})).is_empty(), "a one-shot is dropped");
-        assert!(a.sound(&json!({"sound": "hit", "id": "h"})).is_empty(), "so is a one-shot voice");
-        assert!(a.music(&json!({"music": "theme", "fade": 1})).is_empty(), "the music waits");
+        assert!(
+            a.sound(&json!({"sound": "rain", "loop": true})).is_empty(),
+            "a loop waits"
+        );
+        assert!(
+            a.sound(&json!({"sound": "hit"})).is_empty(),
+            "a one-shot is dropped"
+        );
+        assert!(
+            a.sound(&json!({"sound": "hit", "id": "h"})).is_empty(),
+            "so is a one-shot voice"
+        );
+        assert!(
+            a.music(&json!({"music": "theme", "fade": 1})).is_empty(),
+            "the music waits"
+        );
         assert_eq!(a.voice_names(), [("rain".to_string(), "rain".to_string())]);
         let c = a.set_running(true);
-        assert!(matches!(&c[..], [Cmd::Start { music: true, fade: 1.0, .. }, Cmd::Start { looping: true, music: false, .. }]), "{c:?}");
+        assert!(
+            matches!(
+                &c[..],
+                [
+                    Cmd::Start {
+                        music: true,
+                        fade: 1.0,
+                        ..
+                    },
+                    Cmd::Start {
+                        looping: true,
+                        music: false,
+                        ..
+                    }
+                ]
+            ),
+            "{c:?}"
+        );
         assert!(a.set_running(true).is_empty(), "only once");
         // A loop that loads while audio can't play waits again; a one-shot voice goes.
         a.sound(&json!({"sound": "hit", "id": "h"}));
@@ -811,23 +1150,62 @@ mod tests {
         assert_eq!(keys(&c), [("stop", 3), ("stop", 2), ("stop", 1)]);
         assert!(!a.audible());
         assert!(a.sound(&json!({"sound": "hit"})).is_empty());
-        assert_eq!(a.voice_names(), [("rain".to_string(), "rain".to_string())], "the loop waits");
-        assert_eq!(keys(&a.set_muted(false)), [("start", 4), ("start", 5)], "music and loops start again");
+        assert_eq!(
+            a.voice_names(),
+            [("rain".to_string(), "rain".to_string())],
+            "the loop waits"
+        );
+        assert_eq!(
+            keys(&a.set_muted(false)),
+            [("start", 4), ("start", 5)],
+            "music and loops start again"
+        );
         let c = a.close();
         assert_eq!(keys(&c), [("stop", 5), ("stop", 4)]);
-        assert!(a.music(&json!({"music": "theme"})).is_empty(), "closed for good");
+        assert!(
+            a.music(&json!({"music": "theme"})).is_empty(),
+            "closed for good"
+        );
         assert!(a.set_running(true).is_empty());
     }
 
     #[test]
     fn commands_as_json() {
-        let c = Cmd::Start { key: 7, id: "car".into(), name: "engine".into(), looping: true, music: false, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 0.0 };
+        let c = Cmd::Start {
+            key: 7,
+            id: "car".into(),
+            name: "engine".into(),
+            looping: true,
+            music: false,
+            gain: 0.5,
+            pitch: 1.0,
+            pan: 0.0,
+            fade: 0.0,
+        };
         let j = c.to_json();
         assert_eq!(j["op"], "start");
-        assert_eq!(j["files"], json!(["engine.wav", "engine.ogg", "engine.mp3"]));
+        assert_eq!(
+            j["files"],
+            json!(["engine.wav", "engine.ogg", "engine.mp3"])
+        );
         assert_eq!(j["loop"], true);
-        assert_eq!(j["missing"], "sound \"engine\": no assets/engine.(wav|ogg|mp3)");
-        assert_eq!(Cmd::Play { name: "../x".into(), gain: 1.0, pitch: 1.0, pan: 0.0 }.to_json()["files"], json!([]));
-        assert_eq!(Cmd::Stop { key: 1, fade: 0.5 }.to_json(), json!({"op": "stop", "key": 1, "fade": 0.5}));
+        assert_eq!(
+            j["missing"],
+            "sound \"engine\": no assets/engine.(wav|ogg|mp3)"
+        );
+        assert_eq!(
+            Cmd::Play {
+                name: "../x".into(),
+                gain: 1.0,
+                pitch: 1.0,
+                pan: 0.0
+            }
+            .to_json()["files"],
+            json!([])
+        );
+        assert_eq!(
+            Cmd::Stop { key: 1, fade: 0.5 }.to_json(),
+            json!({"op": "stop", "key": 1, "fade": 0.5})
+        );
     }
 }

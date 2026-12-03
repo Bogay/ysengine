@@ -44,9 +44,15 @@ impl Route {
     pub fn new(method: &str, path: &str) -> Result<Route, String> {
         let m = method.trim().to_ascii_uppercase();
         if m.is_empty() || !m.bytes().all(|b| b.is_ascii_alphabetic()) {
-            return Err(format!("route method {method:?}: want GET, POST, ... or ANY"));
+            return Err(format!(
+                "route method {method:?}: want GET, POST, ... or ANY"
+            ));
         }
-        let method = if m == "ANY" || m == "*" { None } else { Some(m) };
+        let method = if m == "ANY" || m == "*" {
+            None
+        } else {
+            Some(m)
+        };
         if !path.starts_with('/') {
             return Err(format!("route path {path:?}: starts with /"));
         }
@@ -71,7 +77,11 @@ impl Route {
             };
             parts.push(part);
         }
-        Ok(Route { method, path: path.to_string(), parts })
+        Ok(Route {
+            method,
+            path: path.to_string(),
+            parts,
+        })
     }
 
     fn method_ok(&self, method: &str) -> bool {
@@ -87,7 +97,10 @@ impl Route {
         for (i, part) in self.parts.iter().enumerate() {
             match part {
                 Part::Rest => {
-                    let rest: Vec<String> = segs[i.min(segs.len())..].iter().map(|s| percent_decode(s, false)).collect();
+                    let rest: Vec<String> = segs[i.min(segs.len())..]
+                        .iter()
+                        .map(|s| percent_decode(s, false))
+                        .collect();
                     params.insert("*".into(), Value::String(rest.join("/")));
                     return Some(params);
                 }
@@ -110,7 +123,11 @@ impl Route {
 fn split(path: &str) -> Vec<&str> {
     let p = path.trim_start_matches('/');
     let p = p.strip_suffix('/').unwrap_or(p);
-    if p.is_empty() { Vec::new() } else { p.split('/').collect() }
+    if p.is_empty() {
+        Vec::new()
+    } else {
+        p.split('/').collect()
+    }
 }
 
 /// The first row for `method` and `path` (as sent, percent-encoded).
@@ -144,23 +161,43 @@ mod tests {
     use serde_json::json;
 
     fn table(rows: &[(&str, &str)]) -> Vec<Route> {
-        rows.iter().map(|(m, p)| Route::new(m, p).unwrap()).collect()
+        rows.iter()
+            .map(|(m, p)| Route::new(m, p).unwrap())
+            .collect()
     }
 
     #[test]
     fn matches_in_order() {
-        let t = table(&[("GET", "/"), ("GET", "/users/me"), ("GET", "/users/:id"), ("post", "/users"), ("ANY", "/files/*")]);
+        let t = table(&[
+            ("GET", "/"),
+            ("GET", "/users/me"),
+            ("GET", "/users/:id"),
+            ("post", "/users"),
+            ("ANY", "/files/*"),
+        ]);
         assert_eq!(find(&t, "GET", "/"), Found::Route(0, Map::new()));
         assert_eq!(find(&t, "GET", "/users/me"), Found::Route(1, Map::new()));
-        let Found::Route(2, p) = find(&t, "GET", "/users/a%20b/") else { panic!() };
+        let Found::Route(2, p) = find(&t, "GET", "/users/a%20b/") else {
+            panic!()
+        };
         assert_eq!(Value::Object(p), json!({"id": "a b"}));
         assert_eq!(find(&t, "HEAD", "/users/me"), Found::Route(1, Map::new()));
-        let Found::Route(4, p) = find(&t, "DELETE", "/files/a/b%2Fc") else { panic!() };
+        let Found::Route(4, p) = find(&t, "DELETE", "/files/a/b%2Fc") else {
+            panic!()
+        };
         assert_eq!(p["*"], json!("a/b/c"));
-        let Found::Route(4, p) = find(&t, "GET", "/files") else { panic!() };
+        let Found::Route(4, p) = find(&t, "GET", "/files") else {
+            panic!()
+        };
         assert_eq!(p["*"], json!(""));
-        assert_eq!(find(&t, "PUT", "/users"), Found::WrongMethod(vec!["POST".into()]));
-        assert_eq!(find(&t, "PUT", "/users/me"), Found::WrongMethod(vec!["GET".into(), "HEAD".into()]));
+        assert_eq!(
+            find(&t, "PUT", "/users"),
+            Found::WrongMethod(vec!["POST".into()])
+        );
+        assert_eq!(
+            find(&t, "PUT", "/users/me"),
+            Found::WrongMethod(vec!["GET".into(), "HEAD".into()])
+        );
         assert_eq!(find(&t, "GET", "/nope"), Found::NotFound);
         assert_eq!(find(&t, "GET", "/users//"), Found::NotFound);
     }

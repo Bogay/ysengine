@@ -28,7 +28,8 @@ pub fn join_sources(first: i64, files: &[(String, String)]) -> (String, SourceMa
     let mut line = first + 1;
     for (name, text) in files {
         let body = strip_header(text);
-        let header = text.trim_start_matches('\u{feff}').lines().count() as i64 - body.lines().count() as i64;
+        let header = text.trim_start_matches('\u{feff}').lines().count() as i64
+            - body.lines().count() as i64;
         let n = body.lines().count() as i64;
         map.push((name.clone(), line, n, header.max(0)));
         out.push_str(body);
@@ -53,12 +54,22 @@ impl SourceMap {
     /// Does the message have a line number inside one of the game's files?
     pub fn has_position(&self, msg: &str) -> bool {
         let has_l = msg.match_indices('L').any(|(i, _)| {
-            let digits: String = msg[i + 1..].chars().take_while(|c| c.is_ascii_digit()).collect();
-            digits.parse::<i64>().is_ok_and(|n| self.map_line(n).is_some())
+            let digits: String = msg[i + 1..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            digits
+                .parse::<i64>()
+                .is_ok_and(|n| self.map_line(n).is_some())
         });
         let has_ys = msg.match_indices("ys:").any(|(i, _)| {
-            let digits: String = msg[i + 3..].chars().take_while(|c| c.is_ascii_digit()).collect();
-            digits.parse::<i64>().is_ok_and(|n| self.map_line(n).is_some())
+            let digits: String = msg[i + 3..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            digits
+                .parse::<i64>()
+                .is_ok_and(|n| self.map_line(n).is_some())
         });
         has_l || has_ys
     }
@@ -86,7 +97,8 @@ impl SourceMap {
                     let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
                     let after_line = &after[digits.len()..];
                     let (col_part, tail) = if let Some(c_rest) = after_line.strip_prefix(':') {
-                        let col_digits: String = c_rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                        let col_digits: String =
+                            c_rest.chars().take_while(|c| c.is_ascii_digit()).collect();
                         if !col_digits.is_empty() && c_rest[col_digits.len()..].starts_with(')') {
                             (Some(col_digits.clone()), &c_rest[col_digits.len() + 1..])
                         } else {
@@ -120,7 +132,10 @@ impl SourceMap {
 
             // Check for snippet line: `  <n> | ...`
             if let Some(after_ws) = line.strip_prefix("  ") {
-                let digits: String = after_ws.chars().take_while(|c| c.is_ascii_digit()).collect();
+                let digits: String = after_ws
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
                 if follows_ys
                     && !digits.is_empty()
                     && let Some(rest_after_bar) = after_ws[digits.len()..].strip_prefix(" | ")
@@ -145,7 +160,10 @@ impl SourceMap {
 
             // Check for header or inline `ys:<n>:<col>`
             if let Some(rest_after_ys) = line.strip_prefix("ys:") {
-                let digits: String = rest_after_ys.chars().take_while(|c| c.is_ascii_digit()).collect();
+                let digits: String = rest_after_ys
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
                 if let Ok(n) = digits.parse::<i64>()
                     && let Some((name, m)) = self.map_line(n)
                 {
@@ -230,28 +248,47 @@ mod tests {
 
     /// Joined lines 11-12 are src/a.ys 2-3, 13 is src/b.ys 1, 14-15 main.ys 2-3.
     fn map() -> SourceMap {
-        SourceMap(vec![("src/a.ys".into(), 11, 2, 1), ("src/b.ys".into(), 13, 1, 0), ("main.ys".into(), 14, 2, 1)])
+        SourceMap(vec![
+            ("src/a.ys".into(), 11, 2, 1),
+            ("src/b.ys".into(), 13, 1, 0),
+            ("main.ys".into(), 14, 2, 1),
+        ])
     }
 
     #[test]
     fn call_sites_name_the_game_file() {
         let got = map().fix_sites("boom\n  in a, calling b (L12)\n  in update, calling a (L15)\n  in engine-tick, calling update (L99)");
-        assert_eq!(got, "boom\n  in a, calling b (src/a.ys L3)\n  in update, calling a (main.ys L3)\n  in engine-tick, calling update");
+        assert_eq!(
+            got,
+            "boom\n  in a, calling b (src/a.ys L3)\n  in update, calling a (main.ys L3)\n  in engine-tick, calling update"
+        );
         let got = map().fix_sites(
             "ys:12:3: boom\n  12 | y: 2\n     |   ^\n  in a, calling b (ys:12:3)\n  in engine-tick, calling update (ys:99:1)",
         );
-        assert_eq!(got, "src/a.ys:3:3: boom\n  3 | y: 2\n    |   ^\n  in a, calling b (src/a.ys:3:3)\n  in engine-tick, calling update");
+        assert_eq!(
+            got,
+            "src/a.ys:3:3: boom\n  3 | y: 2\n    |   ^\n  in a, calling b (src/a.ys:3:3)\n  in engine-tick, calling update"
+        );
     }
 
     #[test]
     fn joins_without_headers() {
         let files = [
-            ("src/a.ys".to_string(), "\u{feff}!ys-0\nx =: 1\ny =: 2".to_string()),
+            (
+                "src/a.ys".to_string(),
+                "\u{feff}!ys-0\nx =: 1\ny =: 2".to_string(),
+            ),
             ("main.ys".to_string(), "!ys-0\n\nz =: 3\n".to_string()),
         ];
         let (body, map) = join_sources(3, &files);
         assert_eq!(body, "x =: 1\ny =: 2\n\nz =: 3\n");
-        assert_eq!(map.0, vec![("src/a.ys".to_string(), 4, 2, 1), ("main.ys".to_string(), 6, 2, 1)]);
+        assert_eq!(
+            map.0,
+            vec![
+                ("src/a.ys".to_string(), 4, 2, 1),
+                ("main.ys".to_string(), 6, 2, 1)
+            ]
+        );
         assert_eq!(map.map_line(5), Some(("src/a.ys", 3)));
         assert_eq!(map.map_line(7), Some(("main.ys", 3)));
         assert_eq!(map.map_line(8), None);

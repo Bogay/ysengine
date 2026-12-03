@@ -378,7 +378,10 @@ fn expand_fn(a: &[Value]) -> CR<Value> {
         out.push(n);
     }
     for ar in arities {
-        let params = ar.first().and_then(items).ok_or("fn params must be a vector")?;
+        let params = ar
+            .first()
+            .and_then(items)
+            .ok_or("fn params must be a vector")?;
         let mut plain = Vec::new();
         let mut binds = Vec::new();
         for p in params {
@@ -427,7 +430,10 @@ pub fn destructure(pat: &Value, val: &Value, out: &mut Vec<Value>) -> CR<()> {
             let mut n = 0i64;
             while i < ps.len() {
                 if (is_sym(&ps[i], "&") || kw_is(&ps[i], "as")) && i + 1 >= ps.len() {
-                    return Err(format!("{} needs a name after it", crate::value::pr_str(&ps[i])));
+                    return Err(format!(
+                        "{} needs a name after it",
+                        crate::value::pr_str(&ps[i])
+                    ));
                 } else if is_sym(&ps[i], "&") {
                     destructure(
                         &ps[i + 1],

@@ -30,13 +30,13 @@ pub mod gpu;
 pub mod math;
 pub mod system;
 
-pub use eval::{particles, Instance, Particle};
+pub use eval::{Instance, Particle, particles};
 pub use system::Sys;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use system::{fill_params, Look};
+use system::{Look, fill_params};
 
 /// The systems a renderer knows, by name.
 #[derive(Default)]
@@ -78,12 +78,19 @@ impl Library {
         if let Some(m) = systems.as_object() {
             for (name, v) in m {
                 let mut raw = v.clone();
-                let params = raw.as_object_mut().and_then(|m| m.remove("params")).and_then(|p| p.as_object().cloned()).unwrap_or_default();
+                let params = raw
+                    .as_object_mut()
+                    .and_then(|m| m.remove("params"))
+                    .and_then(|p| p.as_object().cloned())
+                    .unwrap_or_default();
                 let plain = match v.get("error").and_then(Value::as_str) {
                     Some(e) => Err(e.to_string()),
-                    None => fill_params(&raw, None, &params).and_then(|s| Sys::from_json(&s)).map(Arc::new),
+                    None => fill_params(&raw, None, &params)
+                        .and_then(|s| Sys::from_json(&s))
+                        .map(Arc::new),
                 };
-                self.entries.insert(name.clone(), Entry { raw, params, plain });
+                self.entries
+                    .insert(name.clone(), Entry { raw, params, plain });
             }
         }
         true
@@ -100,26 +107,43 @@ impl Library {
     }
 
     /// The system `name` with `with`'s params in place of the defaults.
-    pub fn system(&self, name: &str, with: Option<&Map<String, Value>>) -> Result<Arc<Sys>, String> {
+    pub fn system(
+        &self,
+        name: &str,
+        with: Option<&Map<String, Value>>,
+    ) -> Result<Arc<Sys>, String> {
         let Some(e) = self.entries.get(name) else {
-            return Err(format!("no particle system {name:?}; particles/ has {:?}", self.names()));
+            return Err(format!(
+                "no particle system {name:?}; particles/ has {:?}",
+                self.names()
+            ));
         };
         let with = with.filter(|w| !w.is_empty());
         let r = match with {
             None => e.plain.clone(),
-            Some(w) => fill_params(&e.raw, Some(w), &e.params).and_then(|s| Sys::from_json(&s)).map(Arc::new),
+            Some(w) => fill_params(&e.raw, Some(w), &e.params)
+                .and_then(|s| Sys::from_json(&s))
+                .map(Arc::new),
         };
         r.map_err(|why| format!("particles/{name}.yaml: {why}"))
     }
 
     /// Draw commands for a `{particles: name, ...}` command at `quality`.
     pub fn expand(&self, cmd: &Value, quality: f64) -> Result<Vec<Value>, String> {
-        Ok(self.live(cmd, quality)?.iter().flat_map(|(sys, ps)| commands(sys, ps)).collect())
+        Ok(self
+            .live(cmd, quality)?
+            .iter()
+            .flat_map(|(sys, ps)| commands(sys, ps))
+            .collect())
     }
 
     /// The particles a command shows: its system's, then each `on-death`
     /// event's (the system it plays, with every particle of every death).
-    pub fn live(&self, cmd: &Value, quality: f64) -> Result<Vec<(Arc<Sys>, Vec<Particle>)>, String> {
+    pub fn live(
+        &self,
+        cmd: &Value,
+        quality: f64,
+    ) -> Result<Vec<(Arc<Sys>, Vec<Particle>)>, String> {
         let inst = instance(cmd)?;
         let sys = self.system_for(cmd)?;
         let mut out = vec![(sys.clone(), particles(&sys, &inst, quality))];
@@ -150,7 +174,10 @@ impl Library {
     /// `parent`'s own files are (a hosted game's under its scope), with the
     /// event's `with`, `burst` and `rate`. Its own events don't play.
     fn event_system(&self, parent: &str, ev: &system::Event) -> Result<Arc<Sys>, String> {
-        let scope = parent.strip_prefix('\u{1}').and_then(|r| r.find('\u{1}')).map_or("", |i| &parent[..i + 2]);
+        let scope = parent
+            .strip_prefix('\u{1}')
+            .and_then(|r| r.find('\u{1}'))
+            .map_or("", |i| &parent[..i + 2]);
         let mut cmd = Map::new();
         cmd.insert("particles".into(), json!(format!("{scope}{}", ev.name)));
         if let Some(w) = &ev.with {
@@ -162,7 +189,8 @@ impl Library {
         if let Some(r) = &ev.rate {
             cmd.insert("rate".into(), r.clone());
         }
-        self.system_for(&Value::Object(cmd)).map_err(|e| format!("on-death in {parent}: {e}"))
+        self.system_for(&Value::Object(cmd))
+            .map_err(|e| format!("on-death in {parent}: {e}"))
     }
 
     /// How many particles a `{particles ...}` command has alive: at its own
@@ -172,7 +200,9 @@ impl Library {
     pub fn info(&self, cmd: &Value, times: &[f64]) -> Result<Value, String> {
         let sys = self.system_for(cmd)?;
         // Every particle drawn: the system's and its on-death systems'.
-        let count = |cmd: &Value| -> Result<usize, String> { Ok(self.live(cmd, 1.0)?.iter().map(|(_, ps)| ps.len()).sum()) };
+        let count = |cmd: &Value| -> Result<usize, String> {
+            Ok(self.live(cmd, 1.0)?.iter().map(|(_, ps)| ps.len()).sum())
+        };
         let live = count(cmd)?;
         let mut at = cmd.clone();
         let mut counts = Vec::with_capacity(times.len());
@@ -194,15 +224,30 @@ impl Library {
     /// `rate` are kept, so drawing the same command every frame reads the
     /// system once.
     pub fn system_for(&self, cmd: &Value) -> Result<Arc<Sys>, String> {
-        let Some(name) = cmd.get("particles").and_then(Value::as_str) else { return Err("particles needs a system name".into()) };
-        let with = cmd.get("with").and_then(Value::as_object).filter(|w| !w.is_empty());
+        let Some(name) = cmd.get("particles").and_then(Value::as_str) else {
+            return Err("particles needs a system name".into());
+        };
+        let with = cmd
+            .get("with")
+            .and_then(Value::as_object)
+            .filter(|w| !w.is_empty());
         let burst = cmd.get("burst").filter(|v| !v.is_null());
         let rate = cmd.get("rate").filter(|v| !v.is_null());
         if with.is_none() && burst.is_none() && rate.is_none() {
             return self.system(name, None);
         }
-        let key = format!("{name}\u{0}{}\u{0}{}\u{0}{}", with.map_or(String::new(), |w| Value::Object(w.clone()).to_string()), burst.map_or(String::new(), Value::to_string), rate.map_or(String::new(), Value::to_string));
-        if let Some(s) = self.made.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        let key = format!(
+            "{name}\u{0}{}\u{0}{}\u{0}{}",
+            with.map_or(String::new(), |w| Value::Object(w.clone()).to_string()),
+            burst.map_or(String::new(), Value::to_string),
+            rate.map_or(String::new(), Value::to_string)
+        );
+        if let Some(s) = self
+            .made
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+        {
             return Ok(s.clone());
         }
         let mut sys = self.system(name, with)?;
@@ -212,14 +257,29 @@ impl Library {
                 Some([lo, hi]) => n(lo).zip(n(hi)).map(|(lo, hi)| system::V::R(lo, hi)),
                 _ => n(b).map(system::V::C),
             }
-            .ok_or_else(|| format!("particles burst should be a count or a [lo hi] range, got {b}"))?;
+            .ok_or_else(|| {
+                format!("particles burst should be a count or a [lo hi] range, got {b}")
+            })?;
             let tag = math::hash(math::name_hash("command/burst"), 0);
-            Arc::make_mut(&mut sys).spawn.push((tag, system::Spawn::Burst { count, at: 0.0, repeat: 1, every: 0.0 }));
+            Arc::make_mut(&mut sys).spawn.push((
+                tag,
+                system::Spawn::Burst {
+                    count,
+                    at: 0.0,
+                    repeat: 1,
+                    every: 0.0,
+                },
+            ));
         }
         if let Some(r) = rate {
-            let n = r.as_f64().filter(|n| *n >= 0.0 && n.is_finite()).ok_or_else(|| format!("particles rate should be particles a second, got {r}"))?;
+            let n = r
+                .as_f64()
+                .filter(|n| *n >= 0.0 && n.is_finite())
+                .ok_or_else(|| format!("particles rate should be particles a second, got {r}"))?;
             let tag = math::hash(math::name_hash("command/rate"), 0);
-            Arc::make_mut(&mut sys).spawn.push((tag, system::Spawn::Rate(system::V::C(n))));
+            Arc::make_mut(&mut sys)
+                .spawn
+                .push((tag, system::Spawn::Rate(system::V::C(n))));
         }
         let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
         if made.len() >= MADE_MAX {
@@ -235,7 +295,10 @@ pub fn instance(cmd: &Value) -> Result<Instance, String> {
     let n = |k: &str, d: f64| -> Result<f64, String> {
         match cmd.get(k) {
             None | Some(Value::Null) => Ok(d),
-            Some(v) => v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("particles {k} should be a number, got {v}")),
+            Some(v) => v
+                .as_f64()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| format!("particles {k} should be a number, got {v}")),
         }
     };
     let seed = match cmd.get("seed") {
@@ -252,7 +315,9 @@ pub fn instance(cmd: &Value) -> Result<Instance, String> {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(a)) => {
             let flat: Vec<f64> = if a.iter().all(Value::is_array) {
-                a.iter().flat_map(|p| p.as_array().unwrap().iter().map(Value::as_f64)).collect::<Option<_>>()
+                a.iter()
+                    .flat_map(|p| p.as_array().unwrap().iter().map(Value::as_f64))
+                    .collect::<Option<_>>()
             } else {
                 a.iter().map(Value::as_f64).collect::<Option<_>>()
             }
@@ -264,7 +329,16 @@ pub fn instance(cmd: &Value) -> Result<Instance, String> {
         }
         Some(v) => return Err(format!("particles path should be a list, got {v}")),
     };
-    Ok(Instance { t: n("t", 0.0)?, seed, x: n("x", 0.0)?, y: n("y", 0.0)?, rot: n("rot", 0.0)?, scale: n("scale", 1.0)?, path, until: n("until", f64::INFINITY)? })
+    Ok(Instance {
+        t: n("t", 0.0)?,
+        seed,
+        x: n("x", 0.0)?,
+        y: n("y", 0.0)?,
+        rot: n("rot", 0.0)?,
+        scale: n("scale", 1.0)?,
+        path,
+        until: n("until", f64::INFINITY)?,
+    })
 }
 
 fn rgba(c: [f64; 4]) -> Value {
@@ -288,7 +362,9 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
         for p in ps {
             let size = p.size * o.size.as_ref().map_or(1.0, |n| eval::out_num(n, p));
             let a = p.color[3] * o.alpha.as_ref().map_or(1.0, |n| eval::out_num(n, p));
-            if !(a > 0.0) || !(size > 0.0) && !matches!(o.look, Look::Line { .. } | Look::Trail { .. }) {
+            if !(a > 0.0)
+                || !(size > 0.0) && !matches!(o.look, Look::Line { .. } | Look::Trail { .. })
+            {
                 continue;
             }
             let c = [p.color[0], p.color[1], p.color[2], a];
@@ -300,7 +376,11 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
                 }
                 Look::Sprite { facing, .. } => {
                     nums.extend([p.x, p.y, size, size]);
-                    rots.push(if *facing { libm::atan2(p.vy, p.vx) + p.rot } else { p.rot });
+                    rots.push(if *facing {
+                        libm::atan2(p.vy, p.vx) + p.rot
+                    } else {
+                        p.rot
+                    });
                     if let Some(r) = eval::region_of(&o.look, p) {
                         regions.push(Value::String(r.to_string()));
                     }
@@ -317,9 +397,17 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
                     nums.extend([cx - len / 2.0, cy - w / 2.0, len, w]);
                     rots.push(libm::atan2(p.vy, p.vx));
                 }
-                Look::Trail { points, width, taper, fade, .. } => {
+                Look::Trail {
+                    points,
+                    width,
+                    taper,
+                    fade,
+                    ..
+                } => {
                     let w = width.as_ref().map_or(size, |n| eval::out_num(n, p));
-                    let Some(pts) = trail.and_then(|i| p.trails.get(i)) else { continue };
+                    let Some(pts) = trail.and_then(|i| p.trails.get(i)) else {
+                        continue;
+                    };
                     if !(w > 0.0) {
                         continue;
                     }
@@ -336,7 +424,8 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
                         if !(wk > 0.0) || !(ak > 0.0) {
                             continue;
                         }
-                        let (cx, cy) = ((seg[0][0] + seg[1][0]) / 2.0, (seg[0][1] + seg[1][1]) / 2.0);
+                        let (cx, cy) =
+                            ((seg[0][0] + seg[1][0]) / 2.0, (seg[0][1] + seg[1][1]) / 2.0);
                         nums.extend([cx - len / 2.0, cy - wk / 2.0, len, wk]);
                         rots.push(libm::atan2(dy, dx));
                         colors.push(rgba([c[0], c[1], c[2], ak]));
@@ -358,7 +447,12 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
                 cmd.insert("rects".into(), json!(nums));
                 cmd.insert("rots".into(), json!(rots));
             }
-            Look::Sprite { image, clip, region, .. } => {
+            Look::Sprite {
+                image,
+                clip,
+                region,
+                ..
+            } => {
                 cmd.insert("sprites".into(), json!(nums));
                 cmd.insert("sprite".into(), json!(image));
                 cmd.insert("pivot".into(), json!([0.5, 0.5]));

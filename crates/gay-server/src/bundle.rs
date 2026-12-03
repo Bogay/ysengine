@@ -7,7 +7,7 @@
 //! by their hash, and run from there. The database stays where the binary
 //! is started: app.yaml `db:` is relative to the working directory.
 
-use crate::load::{load, ServerBundle, BUNDLE_MAGIC, BUNDLE_TRAILER, MAX_BUNDLE_BYTES};
+use crate::load::{BUNDLE_MAGIC, BUNDLE_TRAILER, MAX_BUNDLE_BYTES, ServerBundle, load};
 use crate::server::app_files;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Seek, SeekFrom};
@@ -22,14 +22,21 @@ pub fn inside(exe: &Path) -> Result<Option<(ServerBundle, u64)>, String> {
         return Ok(None);
     }
     let mut tail = [0u8; 16];
-    f.seek(SeekFrom::End(-16)).and_then(|_| f.read_exact(&mut tail)).map_err(|e| e.to_string())?;
+    f.seek(SeekFrom::End(-16))
+        .and_then(|_| f.read_exact(&mut tail))
+        .map_err(|e| e.to_string())?;
     if &tail[8..] != BUNDLE_TRAILER {
         return Ok(None);
     }
-    let len = u64::from_le_bytes(tail[..8].try_into().expect("8 bytes")).min(MAX_BUNDLE_BYTES).min(size - 16);
+    let len = u64::from_le_bytes(tail[..8].try_into().expect("8 bytes"))
+        .min(MAX_BUNDLE_BYTES)
+        .min(size - 16);
     let mut bytes = Vec::with_capacity(len as usize + 16);
-    f.seek(SeekFrom::End(-16 - len as i64)).map_err(|e| e.to_string())?;
-    f.take(len + 16).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    f.seek(SeekFrom::End(-16 - len as i64))
+        .map_err(|e| e.to_string())?;
+    f.take(len + 16)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     let bundle = load::<ServerBundle>(&bytes[..]).map_err(|e| e.to_string())?;
     Ok(Some((bundle, size - 16 - len)))
 }
@@ -43,7 +50,10 @@ pub fn unpack(bundle: &ServerBundle) -> Result<PathBuf, String> {
         h.update((data.len() as u64).to_le_bytes());
         h.update(data);
     }
-    let hex: String = h.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = h.finalize()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let dir = std::env::temp_dir().join(format!("gay-server-app-{hex}"));
     if dir.join(".complete").exists() && ours(&dir) {
         return Ok(dir);
@@ -66,7 +76,11 @@ pub fn unpack(bundle: &ServerBundle) -> Result<PathBuf, String> {
     }
     // The shared name is taken by a folder this user didn't make (the temp
     // directory is shared): run from this start's own copy.
-    eprintln!("[gay-server] {} isn't this user's; running from {}", dir.display(), tmp.display());
+    eprintln!(
+        "[gay-server] {} isn't this user's; running from {}",
+        dir.display(),
+        tmp.display()
+    );
     Ok(tmp)
 }
 
@@ -82,7 +96,9 @@ fn private_dir(p: &Path) -> std::io::Result<()> {
 /// change: the temp directory is shared, so another user could otherwise
 /// put an app of their own where this binary looks.
 fn ours(dir: &Path) -> bool {
-    let Ok(m) = std::fs::symlink_metadata(dir) else { return false };
+    let Ok(m) = std::fs::symlink_metadata(dir) else {
+        return false;
+    };
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -101,10 +117,16 @@ pub fn payload(dir: &Path) -> Result<Vec<u8>, String> {
     let mut out = BUNDLE_MAGIC.to_vec();
     let mut count = 0;
     for (path, _, _) in app_files(dir) {
-        let name = path.strip_prefix(dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+        let name = path
+            .strip_prefix(dir)
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .replace('\\', "/");
         let data = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (nl, dl) = (u32::try_from(name.len()), u32::try_from(data.len()));
-        let (Ok(nl), Ok(dl)) = (nl, dl) else { return Err(format!("{}: too big for a bundle", path.display())) };
+        let (Ok(nl), Ok(dl)) = (nl, dl) else {
+            return Err(format!("{}: too big for a bundle", path.display()));
+        };
         out.extend_from_slice(&nl.to_le_bytes());
         out.extend_from_slice(name.as_bytes());
         out.extend_from_slice(&dl.to_le_bytes());
@@ -112,7 +134,10 @@ pub fn payload(dir: &Path) -> Result<Vec<u8>, String> {
         count += 1;
     }
     if out.len() as u64 > MAX_BUNDLE_BYTES {
-        return Err(format!("the app is more than {} MB", MAX_BUNDLE_BYTES >> 20));
+        return Err(format!(
+            "the app is more than {} MB",
+            MAX_BUNDLE_BYTES >> 20
+        ));
     }
     eprintln!("[gay-server] {count} files, {} KB", out.len() >> 10);
     Ok(out)
@@ -130,7 +155,9 @@ pub fn build(dir: &Path, out: &Path) -> Result<(), String> {
         None => std::fs::metadata(&exe).map_err(|e| e.to_string())?.len(),
     };
     let mut bytes = Vec::new();
-    std::fs::File::open(&exe).and_then(|f| f.take(end).read_to_end(&mut bytes)).map_err(|e| format!("{}: {e}", exe.display()))?;
+    std::fs::File::open(&exe)
+        .and_then(|f| f.take(end).read_to_end(&mut bytes))
+        .map_err(|e| format!("{}: {e}", exe.display()))?;
     let p = payload(dir)?;
     bytes.extend_from_slice(&p);
     bytes.extend_from_slice(&(p.len() as u64).to_le_bytes());
@@ -142,8 +169,14 @@ pub fn build(dir: &Path, out: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(out, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(out, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
     }
-    eprintln!("[gay-server] {} as one file: {} ({} MB)", dir.display(), out.display(), bytes.len() >> 20);
+    eprintln!(
+        "[gay-server] {} as one file: {} ({} MB)",
+        dir.display(),
+        out.display(),
+        bytes.len() >> 20
+    );
     Ok(())
 }

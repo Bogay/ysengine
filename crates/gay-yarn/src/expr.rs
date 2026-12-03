@@ -32,8 +32,8 @@ pub enum Tok {
 }
 
 const OPS: &[&str] = &[
-    "||", "&&", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "^", "!", "<", ">", "+", "-", "*", "/", "%", "(", ")", ",",
-    "=",
+    "||", "&&", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "^", "!", "<", ">", "+", "-",
+    "*", "/", "%", "(", ")", ",", "=",
 ];
 
 /// Word forms of operators.
@@ -70,7 +70,9 @@ pub fn lex(text: &str, line: usize) -> Result<Vec<Tok>, Error> {
         let c = cs[i];
         if c.is_whitespace() {
             i += 1;
-        } else if c.is_ascii_digit() || (c == '.' && cs.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+        } else if c.is_ascii_digit()
+            || (c == '.' && cs.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
+        {
             let start = i;
             while i < cs.len() && cs[i].is_ascii_digit() {
                 i += 1;
@@ -82,7 +84,10 @@ pub fn lex(text: &str, line: usize) -> Result<Vec<Tok>, Error> {
                 }
             }
             let s: String = cs[start..i].iter().collect();
-            out.push(Tok::Num(s.parse().map_err(|_| Error::at(line, format!("{s} is not a number")))?));
+            out.push(Tok::Num(
+                s.parse()
+                    .map_err(|_| Error::at(line, format!("{s} is not a number")))?,
+            ));
         } else if c == '"' {
             i += 1;
             let mut s = String::new();
@@ -142,7 +147,12 @@ pub fn lex(text: &str, line: usize) -> Result<Vec<Tok>, Error> {
                     out.push(Tok::Op(op));
                     i += op.chars().count();
                 }
-                None => return Err(Error::at(line, format!("unexpected {c:?} in an expression"))),
+                None => {
+                    return Err(Error::at(
+                        line,
+                        format!("unexpected {c:?} in an expression"),
+                    ));
+                }
             }
         }
     }
@@ -159,7 +169,12 @@ pub struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     pub fn new(toks: &'a [Tok], line: usize) -> Parser<'a> {
-        Parser { toks, pos: 0, line, depth: 0 }
+        Parser {
+            toks,
+            pos: 0,
+            line,
+            depth: 0,
+        }
     }
 
     pub fn peek(&self) -> Option<&Tok> {
@@ -194,7 +209,11 @@ impl<'a> Parser<'a> {
         e
     }
 
-    fn binary(&mut self, ops: &[&'static str], next: fn(&mut Self) -> Result<Expr, Error>) -> Result<Expr, Error> {
+    fn binary(
+        &mut self,
+        ops: &[&'static str],
+        next: fn(&mut Self) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         let mut a = next(self)?;
         'outer: loop {
             for op in ops {
@@ -255,7 +274,9 @@ impl<'a> Parser<'a> {
     }
 
     fn primary(&mut self) -> Result<Expr, Error> {
-        let Some(t) = self.peek().cloned() else { return self.err("an expression ends too soon") };
+        let Some(t) = self.peek().cloned() else {
+            return self.err("an expression ends too soon");
+        };
         self.pos += 1;
         match t {
             Tok::Num(n) => Ok(Expr::Num(n)),
@@ -292,8 +313,12 @@ impl<'a> Parser<'a> {
                     return Ok(Expr::Call(w, args));
                 }
                 match w.split_once('.') {
-                    Some((e, c)) if !e.is_empty() && !c.is_empty() && !c.contains('.') => Ok(Expr::Case(Some(e.to_string()), c.to_string())),
-                    _ => self.err(format!("{w} is not a value: variables start with $, strings go in \"quotes\"")),
+                    Some((e, c)) if !e.is_empty() && !c.is_empty() && !c.contains('.') => {
+                        Ok(Expr::Case(Some(e.to_string()), c.to_string()))
+                    }
+                    _ => self.err(format!(
+                        "{w} is not a value: variables start with $, strings go in \"quotes\""
+                    )),
                 }
             }
             Tok::Op(o) => self.err(format!("unexpected {o} in an expression")),
@@ -310,7 +335,10 @@ pub fn parse(text: &str, line: usize) -> Result<Expr, Error> {
     let mut p = Parser::new(&toks, line);
     let e = p.expr()?;
     if !p.done() {
-        return Err(Error::at(line, format!("unexpected {:?} after an expression", p.toks[p.pos])));
+        return Err(Error::at(
+            line,
+            format!("unexpected {:?} after an expression", p.toks[p.pos]),
+        ));
     }
     Ok(e)
 }
@@ -347,13 +375,30 @@ mod tests {
             e,
             Expr::Binary(
                 "-",
-                Box::new(Expr::Binary("*", Box::new(Expr::Num(5.0)), Box::new(Expr::Num(2.0)))),
-                Box::new(Expr::Binary("*", Box::new(Expr::Num(2.0)), Box::new(Expr::Num(-1.0))))
+                Box::new(Expr::Binary(
+                    "*",
+                    Box::new(Expr::Num(5.0)),
+                    Box::new(Expr::Num(2.0))
+                )),
+                Box::new(Expr::Binary(
+                    "*",
+                    Box::new(Expr::Num(2.0)),
+                    Box::new(Expr::Num(-1.0))
+                ))
             )
         );
-        assert!(matches!(parse("$a and not $b or $c", 1).unwrap(), Expr::Binary("||", ..)));
-        assert!(matches!(parse("max(1,2)-1", 1).unwrap(), Expr::Binary("-", ..)));
-        assert_eq!(parse("Food.Apple", 1).unwrap(), Expr::Case(Some("Food".into()), "Apple".into()));
+        assert!(matches!(
+            parse("$a and not $b or $c", 1).unwrap(),
+            Expr::Binary("||", ..)
+        ));
+        assert!(matches!(
+            parse("max(1,2)-1", 1).unwrap(),
+            Expr::Binary("-", ..)
+        ));
+        assert_eq!(
+            parse("Food.Apple", 1).unwrap(),
+            Expr::Case(Some("Food".into()), "Apple".into())
+        );
         assert_eq!(parse(".Pear", 1).unwrap(), Expr::Case(None, "Pear".into()));
         assert!(parse("1 +", 1).is_err());
         assert!(parse("foo", 1).is_err());

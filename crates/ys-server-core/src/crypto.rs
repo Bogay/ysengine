@@ -14,9 +14,9 @@
 //! - `{"sign-jwt" {"key" text "claims" {..}}}`: a token signed with an
 //!   `hs256:` or `ed25519-secret:` key: `{"ok" true "token" t}`.
 
-use crate::auth::{issue, parse_keys, Verifier};
+use crate::auth::{Verifier, issue, parse_keys};
 use hmac::{Hmac, Mac};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 fn failed(msg: impl std::fmt::Display) -> Value {
@@ -73,12 +73,16 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             if !alg_ok(body) {
                 return Some(failed("hmac: only sha256"));
             }
-            let mut mac = Hmac::<Sha256>::new_from_slice(text_of(body.get("key")).as_bytes()).expect("HMAC takes any key length");
+            let mut mac = Hmac::<Sha256>::new_from_slice(text_of(body.get("key")).as_bytes())
+                .expect("HMAC takes any key length");
             mac.update(text_of(body.get("text")).as_bytes());
             json!(hex(&mac.finalize().into_bytes()))
         }
         "same" => match body.as_array().map(Vec::as_slice) {
-            Some([a, b]) => json!(same(text_of(Some(a)).as_bytes(), text_of(Some(b)).as_bytes())),
+            Some([a, b]) => json!(same(
+                text_of(Some(a)).as_bytes(),
+                text_of(Some(b)).as_bytes()
+            )),
             _ => failed("same wants [a b]"),
         },
         "jwt" => {
@@ -92,7 +96,10 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             if token.trim().is_empty() {
                 return Some(json!({"ok": false, "token": false, "error": "no login token"}));
             }
-            let now = body.get("now").and_then(Value::as_u64).unwrap_or(now_ms / 1000);
+            let now = body
+                .get("now")
+                .and_then(Value::as_u64)
+                .unwrap_or(now_ms / 1000);
             match v.verify(&token, now) {
                 Ok(a) => json!({"ok": true, "account": a.to_json()}),
                 Err(e) => failed(e),
@@ -127,10 +134,25 @@ mod tests {
             perform(&json!({"hmac": {"key": "key", "text": "The quick brown fox jumps over the lazy dog"}}), 0).unwrap(),
             json!("f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")
         );
-        assert_eq!(perform(&json!({"same": ["abc", "abc"]}), 0).unwrap(), json!(true));
-        assert_eq!(perform(&json!({"same": ["abc", "abd"]}), 0).unwrap(), json!(false));
-        assert_eq!(perform(&json!({"same": ["abc", "ab"]}), 0).unwrap(), json!(false));
-        assert_eq!(random(&json!({"bytes": 8}), |b| { b.fill(7); Ok(()) }), json!("0707070707070707"));
+        assert_eq!(
+            perform(&json!({"same": ["abc", "abc"]}), 0).unwrap(),
+            json!(true)
+        );
+        assert_eq!(
+            perform(&json!({"same": ["abc", "abd"]}), 0).unwrap(),
+            json!(false)
+        );
+        assert_eq!(
+            perform(&json!({"same": ["abc", "ab"]}), 0).unwrap(),
+            json!(false)
+        );
+        assert_eq!(
+            random(&json!({"bytes": 8}), |b| {
+                b.fill(7);
+                Ok(())
+            }),
+            json!("0707070707070707")
+        );
         assert!(perform(&json!({"random": {"bytes": 8}}), 0).is_none());
         assert!(perform(&json!({"sql": "x"}), 0).is_none());
     }
@@ -140,12 +162,28 @@ mod tests {
         let key = "hs256:0123456789abcdef0123456789abcdef";
         let t = perform(&json!({"sign-jwt": {"key": key, "claims": {"sub": "github:1", "name": "Ann", "exp": 2000}}}), 0).unwrap();
         let token = t["token"].as_str().unwrap();
-        let ok = perform(&json!({"jwt": {"keys": key, "token": token, "now": 1000}}), 0).unwrap();
+        let ok = perform(
+            &json!({"jwt": {"keys": key, "token": token, "now": 1000}}),
+            0,
+        )
+        .unwrap();
         assert_eq!(ok["account"], json!({"id": "github:1", "name": "Ann"}));
         let late = perform(&json!({"jwt": {"keys": key, "token": token}}), 3_000_000).unwrap();
-        assert!(late["error"].as_str().unwrap().contains("expired"), "{late}");
-        assert_eq!(perform(&json!({"jwt": {"keys": "nope", "token": token}}), 0).unwrap()["keys"], json!(false));
-        assert_eq!(perform(&json!({"jwt": {"keys": key, "token": ""}}), 0).unwrap()["token"], json!(false));
-        assert_eq!(perform(&json!({"jwt": {"keys": key, "token": "abc"}}), 0).unwrap()["ok"], json!(false));
+        assert!(
+            late["error"].as_str().unwrap().contains("expired"),
+            "{late}"
+        );
+        assert_eq!(
+            perform(&json!({"jwt": {"keys": "nope", "token": token}}), 0).unwrap()["keys"],
+            json!(false)
+        );
+        assert_eq!(
+            perform(&json!({"jwt": {"keys": key, "token": ""}}), 0).unwrap()["token"],
+            json!(false)
+        );
+        assert_eq!(
+            perform(&json!({"jwt": {"keys": key, "token": "abc"}}), 0).unwrap()["ok"],
+            json!(false)
+        );
     }
 }

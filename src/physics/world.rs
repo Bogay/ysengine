@@ -620,7 +620,8 @@ impl World {
         let rb = &self.pw.bodies[h];
         let Some(&c) = rb.colliders().first() else { return false };
         let col = &self.pw.colliders[c];
-        let (shape, start) = (col.shared_shape().clone(), *col.position());
+        // From the body, not the collider: a `set` of `pos` this update moved the body, and the collider only follows at the next step.
+        let (shape, start) = (col.shared_shape().clone(), *rb.position());
         let n = |k: &str| get(m, k).and_then(num);
         let up = self.up;
         let unit = self.pw.integration_parameters.length_unit;

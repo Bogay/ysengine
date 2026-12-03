@@ -27,7 +27,11 @@ const KEEP: usize = 4;
 /// cache off), else the user's cache folder. None when there is none; code
 /// is then compiled on every load (still faster than the plain eval).
 pub fn dir() -> Option<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     if let Some(d) = env("GAY_ENGINE_CACHE") {
         return Some(d);
     }
@@ -103,7 +107,12 @@ pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), Y
     // The prelude loads under its own name, so an error inside a prelude
     // function names the prelude's line, not a line of the game.
     if ys.runtime() == crate::ys::Runtime::Ysc {
-        return if label == "prelude" { ys.eval_named(label, src) } else { ys.eval(src) }.map(drop);
+        return if label == "prelude" {
+            ys.eval_named(label, src)
+        } else {
+            ys.eval(src)
+        }
+        .map(drop);
     }
     let version = ys.version();
     if disabled() || version.starts_with("unknown") {
@@ -112,7 +121,8 @@ pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), Y
     let key = key(&version, src);
     let file = dir.map(|d| d.join(format!("{label}-{}.clj", &key[..32])));
     if let Some(f) = &file
-        && let Ok(clj) = std::fs::read_to_string(f) {
+        && let Ok(clj) = std::fs::read_to_string(f)
+    {
         if ys.eval(&load_source(&clj)).is_ok() {
             return Ok(());
         }
@@ -120,7 +130,8 @@ pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), Y
         let _ = std::fs::remove_file(f);
     }
     if let Ok(Value::String(clj)) = ys.eval(&compile_source(src))
-        && ys.eval(&load_source(&clj)).is_ok() {
+        && ys.eval(&load_source(&clj)).is_ok()
+    {
         if let Some(f) = &file {
             store(f, label, &clj);
         }
@@ -135,15 +146,21 @@ pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), Y
 pub fn shipped_prelude(ys: &Ys) -> Result<String, YsError> {
     let src = format!("!ys-0\n{}=>: nil\n", crate::game::PRELUDE);
     match ys.eval(&compile_source(&src))? {
-        Value::String(clj) => Ok(format!(";; gay-engine-clj {}\n{clj}\n", key(&ys.version(), &src))),
+        Value::String(clj) => Ok(format!(
+            ";; gay-engine-clj {}\n{clj}\n",
+            key(&ys.version(), &src)
+        )),
         other => Err(YsError(format!("compiling the prelude gave {other}"))),
     }
 }
 
 /// `gay-engine prelude-clj FILE`: write `shipped_prelude` to FILE.
 pub fn run(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
-    let out = args.next().ok_or_else(|| anyhow::anyhow!("usage: gay-engine prelude-clj FILE"))?;
-    let text = shipped_prelude(&Ys::open_runtime(crate::ys::Runtime::Libys)?).map_err(|e| anyhow::anyhow!("prelude: {e}"))?;
+    let out = args
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("usage: gay-engine prelude-clj FILE"))?;
+    let text = shipped_prelude(&Ys::open_runtime(crate::ys::Runtime::Libys)?)
+        .map_err(|e| anyhow::anyhow!("prelude: {e}"))?;
     std::fs::write(&out, text)?;
     Ok(())
 }
@@ -191,14 +208,20 @@ mod tests {
         assert_ne!(a, key("0.3.8", "!ys-0\na =: 1\n"));
         assert_ne!(a, key("0.3.7", "!ys-0\na =: 2\n"));
         // web/codecache.js computes the same key (web/codecache.test.mjs).
-        assert_eq!(key("0.3.7", "x"), "3966a202aa4dfc212c3d8a9150c8d3516ec955588fc39050357878d4eb6a7587");
+        assert_eq!(
+            key("0.3.7", "x"),
+            "3966a202aa4dfc212c3d8a9150c8d3516ec955588fc39050357878d4eb6a7587"
+        );
     }
 
     #[test]
     fn the_loader_takes_the_code_as_one_string() {
         let s = load_source("(def a \"x\nCLJ\")");
         assert!(s.starts_with("!ys-0\n=>: !clj |2\n  (let [defs"));
-        assert!(s.contains(r#"(clojure.core/str "[" "(def a \"x\nCLJ\")" "]")"#), "{s}");
+        assert!(
+            s.contains(r#"(clojure.core/str "[" "(def a \"x\nCLJ\")" "]")"#),
+            "{s}"
+        );
     }
 
     /// The prelude loaded from a cache file passes every prelude test, and
@@ -206,25 +229,43 @@ mod tests {
     /// would.
     #[test]
     fn the_cached_prelude_passes_the_prelude_tests() {
-        use crate::game::{strip_header, PRELUDE, TEST_ASSERT};
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        use crate::game::{PRELUDE, TEST_ASSERT, strip_header};
+        let _guard = crate::ys::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        let tmp = std::env::temp_dir().join(format!("gay-engine-codecache-test-{}", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("gay-engine-codecache-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let prelude = format!("!ys-0\n{PRELUDE}=>: nil\n");
         // The first load compiles and stores the file.
-        eval(&Ys::open_runtime(crate::ys::Runtime::Libys).unwrap(), "prelude", &prelude, Some(&tmp)).unwrap();
-        let files: Vec<_> = std::fs::read_dir(&tmp).unwrap().map(|e| e.unwrap().path()).collect();
+        eval(
+            &Ys::open_runtime(crate::ys::Runtime::Libys).unwrap(),
+            "prelude",
+            &prelude,
+            Some(&tmp),
+        )
+        .unwrap();
+        let files: Vec<_> = std::fs::read_dir(&tmp)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         assert_eq!(files.len(), 1, "{files:?}");
 
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude/tests");
-        let mut tests: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        let mut tests: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         tests.sort();
         let mut failures = Vec::new();
-        for f in tests.iter().filter(|p| p.extension().is_some_and(|x| x == "ys")) {
+        for f in tests
+            .iter()
+            .filter(|p| p.extension().is_some_and(|x| x == "ys"))
+        {
             let ys = Ys::open_runtime(crate::ys::Runtime::Libys).unwrap();
             let t = std::time::Instant::now();
             eval(&ys, "prelude", &prelude, Some(&tmp)).unwrap();
@@ -235,15 +276,25 @@ mod tests {
                 Ok(Value::Array(a)) if a.is_empty() => {}
                 other => failures.push(format!("{}: {other:?}", f.display())),
             }
-            assert!(took.as_secs_f64() < 2.0, "loading the cached prelude took {took:?}");
+            assert!(
+                took.as_secs_f64() < 2.0,
+                "loading the cached prelude took {took:?}"
+            );
         }
-        assert!(failures.is_empty(), "with the cached prelude:\n{}", failures.join("\n"));
+        assert!(
+            failures.is_empty(),
+            "with the cached prelude:\n{}",
+            failures.join("\n")
+        );
 
         // A damaged file is dropped and compiled again.
         std::fs::write(&files[0], "(this is not").unwrap();
         let ys = Ys::open_runtime(crate::ys::Runtime::Libys).unwrap();
         eval(&ys, "prelude", &prelude, Some(&tmp)).unwrap();
-        assert_eq!(ys.eval("!ys-0\n=>: clamp(5 0 3)\n").unwrap(), serde_json::json!(3));
+        assert_eq!(
+            ys.eval("!ys-0\n=>: clamp(5 0 3)\n").unwrap(),
+            serde_json::json!(3)
+        );
         assert_ne!(std::fs::read_to_string(&files[0]).unwrap(), "(this is not");
 
         // Broken code fails as the plain eval does, and stores nothing.
@@ -254,7 +305,13 @@ mod tests {
         let late = "!ys-0\na =: 1\n=>: nil(2)\n";
         let plain = ys.eval(late).unwrap_err().0;
         assert_eq!(eval(&ys, "bad", late, Some(&tmp)).unwrap_err().0, plain);
-        assert!(!std::fs::read_dir(&tmp).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("bad-")));
+        assert!(
+            !std::fs::read_dir(&tmp).unwrap().any(|e| e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("bad-"))
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

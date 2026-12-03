@@ -23,14 +23,24 @@ g =: tui-buffer(ui({"items" ["sword" "shield" "potion"] "sel" 2}) {"cols" 14 "ro
 =>: tui-text(g)
 "#;
     let out = i.eval(src).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(out, json!("Items: 3\n╭Bag─────────╮\n│  sword     │\n│  shield    │\n│> potion    │\n╰────────────╯"));
+    assert_eq!(
+        out,
+        json!(
+            "Items: 3\n╭Bag─────────╮\n│  sword     │\n│  shield    │\n│> potion    │\n╰────────────╯"
+        )
+    );
 }
 
 #[test]
 fn errors_come_out_as_ys_errors() {
     let mut i = Instance::new();
-    let e = i.eval(r#"!ys-0
+    let e = i
+        .eval(
+            r#"!ys-0
 =>: tui-buffer({"paragraph" "x" "wrap" "yes"} {"cols" 4 "rows" 1})
-"#).unwrap_err().to_string();
+"#,
+        )
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("tui-buffer: ui.wrap must be one of trim"), "{e}");
 }

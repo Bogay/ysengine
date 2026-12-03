@@ -6,7 +6,7 @@
 use crate::files::{Access, Files};
 use crate::fs_check::parse_path;
 use proptest::prelude::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 
 /// Path pieces that have broken path checks elsewhere: dots, separators of
@@ -41,8 +41,11 @@ fn piece() -> impl Strategy<Value = String> {
 }
 
 fn path() -> impl Strategy<Value = String> {
-    prop::collection::vec((piece(), prop::bool::weighted(0.6)), 0..7)
-        .prop_map(|v| v.into_iter().map(|(p, slash)| if slash { p + "/" } else { p }).collect())
+    prop::collection::vec((piece(), prop::bool::weighted(0.6)), 0..7).prop_map(|v| {
+        v.into_iter()
+            .map(|(p, slash)| if slash { p + "/" } else { p })
+            .collect()
+    })
 }
 
 fn tmp(name: &str) -> PathBuf {
@@ -140,7 +143,14 @@ proptest! {
 /// fragments and queries holding a host, backslashes, encoded and unicode
 /// dots, ports, IPv6 and trailing dots.
 fn url() -> impl Strategy<Value = String> {
-    let scheme = prop_oneof![Just("http://"), Just("https://"), Just("HTTP://"), Just("http:"), Just("http:/"), Just("ftp://")];
+    let scheme = prop_oneof![
+        Just("http://"),
+        Just("https://"),
+        Just("HTTP://"),
+        Just("http:"),
+        Just("http:/"),
+        Just("ftp://")
+    ];
     let part = prop_oneof![
         Just("api.example.com"),
         Just("API.Example.COM"),
@@ -170,8 +180,14 @@ fn url() -> impl Strategy<Value = String> {
     ];
     // Mostly a listed host first, so about half the urls get through and
     // the rest of the pieces try to lead them elsewhere.
-    let host = prop_oneof![Just("api.example.com"), Just("a.cdn.example.com"), Just("localhost:8080"), Just("evil.com")];
-    (scheme, host, prop::collection::vec(part, 0..5)).prop_map(|(s, h, v)| format!("{s}{h}{}", v.concat()))
+    let host = prop_oneof![
+        Just("api.example.com"),
+        Just("a.cdn.example.com"),
+        Just("localhost:8080"),
+        Just("evil.com")
+    ];
+    (scheme, host, prop::collection::vec(part, 0..5))
+        .prop_map(|(s, h, v)| format!("{s}{h}{}", v.concat()))
 }
 
 proptest! {
@@ -216,7 +232,11 @@ fn the_url_check_refuses_known_tricks() {
 fn the_generators_reach_both_sides() {
     use proptest::strategy::ValueTree;
     let mut runner = proptest::test_runner::TestRunner::deterministic();
-    let allow = vec!["api.example.com".to_string(), "*.cdn.example.com".to_string(), "localhost:8080".to_string()];
+    let allow = vec![
+        "api.example.com".to_string(),
+        "*.cdn.example.com".to_string(),
+        "localhost:8080".to_string(),
+    ];
     let (mut urls_ok, mut paths_ok) = (0, 0);
     for _ in 0..2000 {
         let u = url().new_tree(&mut runner).unwrap().current();
@@ -225,6 +245,12 @@ fn the_generators_reach_both_sides() {
         paths_ok += parse_path(p.strip_prefix("user://").unwrap_or(&p)).is_ok() as usize;
     }
     // Both kinds of answer, often enough to matter.
-    assert!((100..1900).contains(&urls_ok), "{urls_ok} of 2000 urls allowed");
-    assert!((100..1900).contains(&paths_ok), "{paths_ok} of 2000 paths accepted");
+    assert!(
+        (100..1900).contains(&urls_ok),
+        "{urls_ok} of 2000 urls allowed"
+    );
+    assert!(
+        (100..1900).contains(&paths_ok),
+        "{paths_ok} of 2000 paths accepted"
+    );
 }

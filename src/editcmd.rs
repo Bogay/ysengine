@@ -18,9 +18,9 @@
 
 use crate::game::Game;
 use crate::save::Saves;
-use crate::{fill_input, gpu, host, host_after, host_before, answer_picks};
-use anyhow::{bail, Context, Result};
-use serde_json::{json, Value};
+use crate::{answer_picks, fill_input, gpu, host, host_after, host_before};
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -45,20 +45,44 @@ impl Runner {
     fn step(&mut self, mut input: Value) -> Vec<Value> {
         fill_input(&mut input, 0.0, self.game.tick);
         input["screen"] = json!({"width": self.size.0, "height": self.size.1});
-        let places = host_before(&mut self.hosts, &mut self.game, self.gpu.as_mut(), &mut input);
-        answer_picks(&self.game, self.gpu.as_mut(), self.size, &mut input, &mut self.hosts);
+        let places = host_before(
+            &mut self.hosts,
+            &mut self.game,
+            self.gpu.as_mut(),
+            &mut input,
+        );
+        answer_picks(
+            &self.game,
+            self.gpu.as_mut(),
+            self.size,
+            &mut input,
+            &mut self.hosts,
+        );
         self.game.answer_fs(&mut input);
         self.game.answer_http(&mut input);
         if std::mem::take(&mut self.game.assets_written)
-            && let Some(g) = self.gpu.as_mut() {
+            && let Some(g) = self.gpu.as_mut()
+        {
             g.reload_assets();
         }
         let fx = self.game.update(&input);
-        host_after(&mut self.hosts, &self.game, self.gpu.as_mut(), &input, &fx, &places);
+        host_after(
+            &mut self.hosts,
+            &self.game,
+            self.gpu.as_mut(),
+            &input,
+            &fx,
+            &places,
+        );
         for e in &fx {
             if let Some(m) = e.get("log") {
                 // stdout is for the replies.
-                eprintln!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
+                eprintln!(
+                    "[log] {}",
+                    m.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| m.to_string())
+                );
             }
         }
         fx
@@ -132,15 +156,27 @@ impl Runner {
     }
 
     fn try_shot(&mut self, cmd: &Value) -> Result<String> {
-        let out = cmd.get("out").and_then(Value::as_str).context("shot needs out: FILE.png")?.to_string();
+        let out = cmd
+            .get("out")
+            .and_then(Value::as_str)
+            .context("shot needs out: FILE.png")?
+            .to_string();
         if let Some([w, h]) = cmd.get("size").and_then(Value::as_array).map(Vec::as_slice) {
             let w = w.as_u64().context("size: [w, h]")? as u32;
             let h = h.as_u64().context("size: [w, h]")? as u32;
-            anyhow::ensure!((64..=8192).contains(&w) && (64..=8192).contains(&h), "size: [w, h] from 64 to 8192");
+            anyhow::ensure!(
+                (64..=8192).contains(&w) && (64..=8192).contains(&h),
+                "size: [w, h] from 64 to 8192"
+            );
             self.size = (w, h);
         }
         if self.gpu.is_none() {
-            let (g, _) = pollster::block_on(gpu::Gpu::new(&self.instance, None, None, crate::packs::GameAssets(self.assets.clone())))?;
+            let (g, _) = pollster::block_on(gpu::Gpu::new(
+                &self.instance,
+                None,
+                None,
+                crate::packs::GameAssets(self.assets.clone()),
+            ))?;
             self.gpu = Some(g);
         }
         // The hosted game shows the scene as it is now: let it finish what
@@ -161,8 +197,16 @@ impl Runner {
         gpu.set_particles(&self.hosts.particles(&self.game.particles));
         gpu.time = self.game.time();
         gpu.linear = self.game.config.linear;
-        let img = gpu.render_to_image(self.size, self.game.config.background, self.game.view.nodes(), self.game.error.as_deref())?;
-        if let Some(dir) = std::path::Path::new(&out).parent().filter(|d| !d.as_os_str().is_empty()) {
+        let img = gpu.render_to_image(
+            self.size,
+            self.game.config.background,
+            self.game.view.nodes(),
+            self.game.error.as_deref(),
+        )?;
+        if let Some(dir) = std::path::Path::new(&out)
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
         }
         img.save(&out).with_context(|| format!("writing {out}"))?;
@@ -180,7 +224,10 @@ impl Runner {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        eprintln!("[cmd] the hosted game is still busy after {}s", HOST_WAIT.as_secs());
+        eprintln!(
+            "[cmd] the hosted game is still busy after {}s",
+            HOST_WAIT.as_secs()
+        );
     }
 }
 
@@ -194,7 +241,11 @@ fn parse_commands(text: &str) -> Result<Vec<Value>> {
 }
 
 pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
-    let batch = if cmds == "-" { None } else { Some(parse_commands(&cmds)?) };
+    let batch = if cmds == "-" {
+        None
+    } else {
+        Some(parse_commands(&cmds)?)
+    };
     let seed = args.seed.unwrap_or(1);
     args.dir = crate::editor_dir(&args)?;
     let game = Game::open_edit(&args.dir, &root, seed, Saves::default())?;
@@ -205,7 +256,14 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     hosts.mute = true;
     hosts.root = game.files.root.clone();
     let size = (game.config.width, game.config.height);
-    let mut r = Runner { game, hosts, instance: gpu::instance(), gpu: None, assets: args.dir.join("assets"), size };
+    let mut r = Runner {
+        game,
+        hosts,
+        instance: gpu::instance(),
+        gpu: None,
+        assets: args.dir.join("assets"),
+        size,
+    };
     // The editor lists the folder and opens the first scene.
     r.step(json!({}));
     r.settle()?;
@@ -236,7 +294,11 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
                     Ok(c) => failed |= !answer(&mut r, &c)?,
                     Err(e) => {
                         failed = true;
-                        writeln!(std::io::stdout(), "{}", json!({"ok": false, "error": format!("not a command: {e}")}))?;
+                        writeln!(
+                            std::io::stdout(),
+                            "{}",
+                            json!({"ok": false, "error": format!("not a command: {e}")})
+                        )?;
                     }
                 }
             }
@@ -249,7 +311,12 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     let clips: Vec<&str> = last
         .get("unsaved")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).filter(|p| p.starts_with("animations/")).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter(|p| p.starts_with("animations/"))
+                .collect()
+        })
         .unwrap_or_default();
     if !clips.is_empty() {
         eprintln!(
@@ -260,10 +327,18 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     let tilesets: Vec<&str> = last
         .get("unsaved")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).filter(|p| p.starts_with("tilesets/")).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter(|p| p.starts_with("tilesets/"))
+                .collect()
+        })
         .unwrap_or_default();
     if !tilesets.is_empty() {
-        eprintln!("[cmd] unsaved tilesets: {} (add {{cmd: tileset-save, tileset: NAME}} to keep them)", tilesets.join(", "));
+        eprintln!(
+            "[cmd] unsaved tilesets: {} (add {{cmd: tileset-save, tileset: NAME}} to keep them)",
+            tilesets.join(", ")
+        );
     }
     if failed {
         std::process::exit(1);
@@ -277,9 +352,19 @@ mod tests {
 
     #[test]
     fn commands_are_a_map_or_a_list() {
-        assert_eq!(parse_commands("{cmd: save}").unwrap(), vec![json!({"cmd": "save"})]);
-        let two = parse_commands(r#"[{"cmd": "add", "entity": {"id": "a"}}, {cmd: undo}]"#).unwrap();
-        assert_eq!(two, vec![json!({"cmd": "add", "entity": {"id": "a"}}), json!({"cmd": "undo"})]);
+        assert_eq!(
+            parse_commands("{cmd: save}").unwrap(),
+            vec![json!({"cmd": "save"})]
+        );
+        let two =
+            parse_commands(r#"[{"cmd": "add", "entity": {"id": "a"}}, {cmd: undo}]"#).unwrap();
+        assert_eq!(
+            two,
+            vec![
+                json!({"cmd": "add", "entity": {"id": "a"}}),
+                json!({"cmd": "undo"})
+            ]
+        );
         assert!(parse_commands("save").is_err());
         assert!(parse_commands("[").is_err());
     }

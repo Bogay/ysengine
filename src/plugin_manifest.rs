@@ -22,8 +22,8 @@
 //! This file depends on src/load.rs and src/version.rs only, so
 //! crates/fuzz-cases includes it with `#[path]`.
 
-use crate::load::{load, Yaml};
-use serde_json::{json, Map, Value};
+use crate::load::{Yaml, load};
+use serde_json::{Map, Value, json};
 
 /// The manifest's file name in a plugin's folder.
 pub const FILE: &str = "plugin.yaml";
@@ -42,7 +42,9 @@ fn shown(name: &str) -> String {
 
 /// Parse a manifest's text (an empty file is an empty manifest).
 pub fn parse(name: &str, text: &str) -> Result<Value, String> {
-    load::<Yaml>(text).map(|y| y.0).map_err(|e| format!("{}: {e}", shown(name)))
+    load::<Yaml>(text)
+        .map(|y| y.0)
+        .map_err(|e| format!("{}: {e}", shown(name)))
 }
 
 /// Check the manifest of the plugin in `plugins/<name>/`. Gives the manifest
@@ -53,22 +55,33 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     let mut m = match v {
         Value::Null => Map::new(),
         Value::Object(m) => m.clone(),
-        _ => return Err(format!("{file}: a plugin manifest must be a map (name, version, engine, kind, requires, description)")),
+        _ => {
+            return Err(format!(
+                "{file}: a plugin manifest must be a map (name, version, engine, kind, requires, description)"
+            ));
+        }
     };
     let mut warnings = Vec::new();
-    crate::version::check_format(&file, v, crate::version::FILE_FORMAT).map_err(|e| e.to_string())?;
+    crate::version::check_format(&file, v, crate::version::FILE_FORMAT)
+        .map_err(|e| e.to_string())?;
     match m.get("name") {
         None | Some(Value::Null) => {}
         Some(Value::String(s)) if s == name => {}
         Some(other) => {
-            return Err(format!("{file}: name is {other}, but the plugin's folder is plugins/{name}: the two must match"));
+            return Err(format!(
+                "{file}: name is {other}, but the plugin's folder is plugins/{name}: the two must match"
+            ));
         }
     }
     m.insert("name".into(), json!(name));
     for key in ["version", "description"] {
         match m.get(key) {
             None | Some(Value::Null) | Some(Value::String(_)) => {}
-            Some(other) => return Err(format!("{file}: {key} should be text (in quotes, like \"1.0\"), got {other}")),
+            Some(other) => {
+                return Err(format!(
+                    "{file}: {key} should be text (in quotes, like \"1.0\"), got {other}"
+                ));
+            }
         }
     }
     let who = format!("plugin {name}");
@@ -80,7 +93,11 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     let kind = match m.get("kind") {
         None | Some(Value::Null) => "ys".to_string(),
         Some(Value::String(k)) => k.clone(),
-        Some(other) => return Err(format!("{file}: kind should be text, like kind: ys, got {other}")),
+        Some(other) => {
+            return Err(format!(
+                "{file}: kind should be text, like kind: ys, got {other}"
+            ));
+        }
     };
     if kind == "component" {
         return Err(format!(
@@ -97,7 +114,10 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         ));
     }
     m.insert("kind".into(), json!(kind));
-    let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
+    let requires: Vec<Value> = requires_of(&file, m.get("requires"))?
+        .into_iter()
+        .map(|(n, _)| json!(n))
+        .collect();
     m.insert("requires".into(), Value::Array(requires));
     renamed_of(&file, m.get("renamed"))?;
     crate::pack_exports::exports_of(&file, m.get("exports"))?;
@@ -109,16 +129,26 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
 /// (`buttons/blue`, for `pack://<name>/buttons/blue`). Games that still use
 /// the old address get the new file and a warning (src/pack_override.rs).
 pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>, String> {
-    let plain = |p: &str| !p.is_empty() && !p.contains(['\\', ':', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..");
+    let plain = |p: &str| {
+        !p.is_empty()
+            && !p.contains(['\\', ':', '\0'])
+            && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+    };
     let m = match v {
         None | Some(Value::Null) => return Ok(vec![]),
         Some(Value::Object(m)) => m,
-        Some(other) => return Err(format!("{file}: renamed should be a map from old paths to new ones, like {{buttons/blue: ui/blue}}, got {other}")),
+        Some(other) => {
+            return Err(format!(
+                "{file}: renamed should be a map from old paths to new ones, like {{buttons/blue: ui/blue}}, got {other}"
+            ));
+        }
     };
     let mut out = Vec::new();
     for (old, new) in m {
         match new {
-            Value::String(new) if plain(old) && plain(new) && old != new => out.push((old.clone(), new.clone())),
+            Value::String(new) if plain(old) && plain(new) && old != new => {
+                out.push((old.clone(), new.clone()))
+            }
             _ => {
                 return Err(format!(
                     "{file}: renamed: {old}: {new} should map an old path to a new one, both inside the package (like buttons/blue: ui/blue)"
@@ -135,7 +165,10 @@ pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>
         while let Some(n) = next(path.last().unwrap()) {
             if path.contains(&n) {
                 path.push(n);
-                return Err(format!("{file}: renamed: {} goes in a circle; list each file's latest move once", path.join(" -> ")));
+                return Err(format!(
+                    "{file}: renamed: {} goes in a circle; list each file's latest move once",
+                    path.join(" -> ")
+                ));
             }
             path.push(n);
         }
@@ -151,7 +184,9 @@ pub fn renames(manifests: &[(String, String)]) -> Vec<(String, String, String)> 
     let mut out = Vec::new();
     for (name, text) in manifests {
         let Ok(v) = parse(name, text) else { continue };
-        let Ok(r) = renamed_of(&shown(name), v.get("renamed")) else { continue };
+        let Ok(r) = renamed_of(&shown(name), v.get("renamed")) else {
+            continue;
+        };
         out.extend(r.into_iter().map(|(o, n)| (name.clone(), o, n)));
     }
     out
@@ -164,7 +199,11 @@ fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<Stri
     let a = match v {
         None | Some(Value::Null) => return Ok(vec![]),
         Some(Value::Array(a)) => a,
-        Some(other) => return Err(format!("{file}: requires should be a list of plugin names, like [trail], got {other}")),
+        Some(other) => {
+            return Err(format!(
+                "{file}: requires should be a list of plugin names, like [trail], got {other}"
+            ));
+        }
     };
     let mut out = Vec::new();
     for r in a {
@@ -176,15 +215,25 @@ fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<Stri
                     None | Some(Value::Null) => None,
                     Some(Value::String(v)) if crate::version::parse(v).is_some() => Some(v.clone()),
                     Some(other) => {
-                        return Err(format!("{file}: requires: version should be text like \"1.2\", got {other}"));
+                        return Err(format!(
+                            "{file}: requires: version should be text like \"1.2\", got {other}"
+                        ));
                     }
                 };
                 match name {
                     Some(n) => out.push((n.to_string(), version)),
-                    None => return Err(format!("{file}: requires: each map needs a name, like {{name: trail, version: \"1.2\"}}")),
+                    None => {
+                        return Err(format!(
+                            "{file}: requires: each map needs a name, like {{name: trail, version: \"1.2\"}}"
+                        ));
+                    }
                 }
             }
-            _ => return Err(format!("{file}: requires should list plugin names, like [trail], got {r}")),
+            _ => {
+                return Err(format!(
+                    "{file}: requires should list plugin names, like [trail], got {r}"
+                ));
+            }
         }
     }
     Ok(out)
@@ -193,13 +242,21 @@ fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<Stri
 /// Check a game's manifests, each `(folder, parsed manifest)`, against the
 /// plugins it has (`plugins`, the folder names). Gives `{name: manifest}`
 /// for [`line`] and the warnings; the first problem is the error.
-pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(Value, Vec<String>), String> {
+pub fn check_all(
+    manifests: &[(String, Value)],
+    plugins: &[String],
+) -> Result<(Value, Vec<String>), String> {
     let mut info = Map::new();
     let mut warnings = Vec::new();
     for (name, v) in manifests {
         let (m, w) = check(name, v)?;
         warnings.extend(w);
-        for r in m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for r in m["requires"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             if !plugins.iter().any(|p| p == r) {
                 return Err(format!(
                     "{}: plugin {name} needs the plugin {r}, which this game doesn't have: add its folder as plugins/{r}",
@@ -213,13 +270,19 @@ pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(V
     for (name, v) in manifests {
         for (r, want) in requires_of(&shown(name), v.get("requires"))? {
             let Some(want) = want else { continue };
-            let have = info.get(&r).and_then(|m| m.get("version")).and_then(Value::as_str);
-            let new_enough = have.and_then(crate::version::parse).is_some_and(|h| Some(h) >= crate::version::parse(&want));
+            let have = info
+                .get(&r)
+                .and_then(|m| m.get("version"))
+                .and_then(Value::as_str);
+            let new_enough = have
+                .and_then(crate::version::parse)
+                .is_some_and(|h| Some(h) >= crate::version::parse(&want));
             if !new_enough {
                 return Err(format!(
                     "{}: plugin {name} needs {r} {want} or newer, but plugins/{r} is {}: update it (`gay-engine pkg update`)",
                     shown(name),
-                    have.map(|h| format!("version {h}")).unwrap_or_else(|| "without a version".into())
+                    have.map(|h| format!("version {h}"))
+                        .unwrap_or_else(|| "without a version".into())
                 ));
             }
         }
@@ -251,7 +314,11 @@ pub fn setup(sources: &[String], manifests: &[(String, String)]) -> Result<Setup
     let names = names(files.iter().map(String::as_str));
     let (info, warnings) = check_all(&parsed, &names)?;
     no_code_in_assets(sources, &info)?;
-    Ok(Setup { line: line(&names, &info), names, warnings })
+    Ok(Setup {
+        line: line(&names, &info),
+        names,
+        warnings,
+    })
 }
 
 /// A `kind: assets` plugin has no code, so installing or loading one can't
@@ -264,7 +331,13 @@ pub fn no_code_in_assets(sources: &[String], info: &Value) -> Result<(), String>
             continue;
         }
         let Some(name) = parts.next() else { continue };
-        if f.ends_with(".ys") && info.get(name).and_then(|m| m.get("kind")).and_then(Value::as_str) == Some(ASSETS) {
+        if f.ends_with(".ys")
+            && info
+                .get(name)
+                .and_then(|m| m.get("kind"))
+                .and_then(Value::as_str)
+                == Some(ASSETS)
+        {
             return Err(format!(
                 "{f}: plugin {name} is kind: assets, which can't have code: \
                  move the .ys files to another plugin, or say kind: ys in {}",
@@ -283,7 +356,10 @@ pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
         .into_iter()
         .filter_map(|n| {
             let mut parts = n.split('/');
-            matches!(parts.next(), Some("plugins" | "packages")).then(|| parts.next()).flatten().map(str::to_string)
+            matches!(parts.next(), Some("plugins" | "packages"))
+                .then(|| parts.next())
+                .flatten()
+                .map(str::to_string)
         })
         .collect();
     out.sort();
@@ -300,10 +376,14 @@ pub fn requires_in_source(text: &str) -> Vec<String> {
     for line in text.lines() {
         let mut rest = line;
         while let Some(i) = rest.find("requires") {
-            let after = rest[i + "requires".len()..].trim_start_matches(['"', '\'']).trim_start();
+            let after = rest[i + "requires".len()..]
+                .trim_start_matches(['"', '\''])
+                .trim_start();
             let after = after.trim_start_matches(':').trim_start();
             rest = &rest[i + "requires".len()..];
-            let Some(list) = after.strip_prefix('[') else { continue };
+            let Some(list) = after.strip_prefix('[') else {
+                continue;
+            };
             let Some(end) = list.find(']') else { continue };
             for item in list[..end].split([',', ' ', '\t']) {
                 let item = item.trim().trim_matches(['"', '\'']);
@@ -327,7 +407,11 @@ pub fn wanted_packages<'a>(
     own: &[String],
 ) -> Vec<String> {
     let is_builtin = |n: &str| packages.iter().any(|(p, _, _)| *p == n);
-    let mut todo: Vec<String> = sources.into_iter().flat_map(requires_in_source).filter(|n| is_builtin(n)).collect();
+    let mut todo: Vec<String> = sources
+        .into_iter()
+        .flat_map(requires_in_source)
+        .filter(|n| is_builtin(n))
+        .collect();
     let mut out: Vec<String> = Vec::new();
     while let Some(n) = todo.pop() {
         if out.contains(&n) || own.contains(&n) {
@@ -348,7 +432,11 @@ pub fn wanted_packages<'a>(
 /// The lines right after the prelude that tell `plugins()` which plugins
 /// the game has and `plugin-info` their manifests.
 pub fn line(names: &[String], info: &Value) -> String {
-    let info = if info.is_object() { info.clone() } else { json!({}) };
+    let info = if info.is_object() {
+        info.clone()
+    } else {
+        json!({})
+    };
     format!(
         "engine-plugins =:: {}\nengine-plugin-info =:: {}\n",
         serde_json::to_string(names).unwrap_or_else(|_| "[]".into()),
@@ -360,7 +448,9 @@ pub fn line(names: &[String], info: &Value) -> String {
 /// doesn't have. A `plugins:` that isn't a map is src/config_keys.rs's
 /// type warning.
 pub fn config_warnings(config: &Value, plugins: &[String]) -> Vec<String> {
-    let Some(Value::Object(m)) = config.get("plugins") else { return vec![] };
+    let Some(Value::Object(m)) = config.get("plugins") else {
+        return vec![];
+    };
     m.keys()
         .filter(|k| !plugins.contains(k))
         .map(|k| format!("config plugins: {k:?} has settings, but this game has no plugin {k} (no plugins/{k} folder)"))
@@ -399,10 +489,19 @@ mod tests {
         assert!(e("engine: \"99.0\"").contains("plugin trail needs GAY Engine 99.0"));
         assert!(e("engine: 0.1").contains("plugins/trail/plugin.yaml: engine: want"));
         let c = e("kind: component");
-        assert!(c.contains("WebAssembly component") && c.contains("kind: ys") && c.contains("/101"), "{c}");
-        assert_eq!(check("trail", &yaml("kind: assets")).unwrap().0["kind"], "assets");
+        assert!(
+            c.contains("WebAssembly component") && c.contains("kind: ys") && c.contains("/101"),
+            "{c}"
+        );
+        assert_eq!(
+            check("trail", &yaml("kind: assets")).unwrap().0["kind"],
+            "assets"
+        );
         let u = e("kind: native");
-        assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
+        assert!(
+            u.contains("\"native\"") && u.contains("newer engine"),
+            "{u}"
+        );
         assert!(e("kind: 3").contains("kind should be text"));
     }
 
@@ -414,19 +513,41 @@ mod tests {
         assert_eq!(info["trail"]["requires"], json!(["math"]));
         let ms = [("trail".to_string(), yaml("requires: [math, noise]"))];
         let e = check_all(&ms, &have).unwrap_err();
-        assert!(e.contains("needs the plugin noise") && e.contains("plugins/noise"), "{e}");
+        assert!(
+            e.contains("needs the plugin noise") && e.contains("plugins/noise"),
+            "{e}"
+        );
     }
 
     #[test]
     fn requires_lists_are_found_in_source() {
-        assert_eq!(requires_in_source("  requires: [physics, hex]\n"), ["physics", "hex"]);
-        assert_eq!(requires_in_source("=>:: {title: X, requires: [\"hex\" 'grid']}"), ["hex", "grid"]);
-        assert_eq!(requires_in_source("hash-map(\"requires\" [\"hex\"])"), ["hex"]);
+        assert_eq!(
+            requires_in_source("  requires: [physics, hex]\n"),
+            ["physics", "hex"]
+        );
+        assert_eq!(
+            requires_in_source("=>:: {title: X, requires: [\"hex\" 'grid']}"),
+            ["hex", "grid"]
+        );
+        assert_eq!(
+            requires_in_source("hash-map(\"requires\" [\"hex\"])"),
+            ["hex"]
+        );
         assert!(requires_in_source("requires:\n  - hex\n").is_empty());
         assert!(requires_in_source("# requires something").is_empty());
-        let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", ""), ("hex", "plugin.yaml", "requires: [grid]"), ("grid", "a.ys", "")];
-        assert_eq!(wanted_packages(["requires: [hex, physics]"], pk, &[]), ["grid", "hex"]);
-        assert_eq!(wanted_packages(["requires: [hex]"], pk, &["grid".to_string()]), ["hex"]);
+        let pk: &[(&str, &str, &str)] = &[
+            ("hex", "05-hex.ys", ""),
+            ("hex", "plugin.yaml", "requires: [grid]"),
+            ("grid", "a.ys", ""),
+        ];
+        assert_eq!(
+            wanted_packages(["requires: [hex, physics]"], pk, &[]),
+            ["grid", "hex"]
+        );
+        assert_eq!(
+            wanted_packages(["requires: [hex]"], pk, &["grid".to_string()]),
+            ["hex"]
+        );
         assert!(wanted_packages(["requires: [physics]"], pk, &[]).is_empty());
         assert_eq!(names(["packages/hex/a.ys", "plugins/b/x.ys"]), ["b", "hex"]);
     }
@@ -434,22 +555,42 @@ mod tests {
     #[test]
     fn a_required_plugin_can_need_a_version() {
         let have = ["math".to_string(), "trail".to_string()];
-        let needs = |v: &str| ("trail".to_string(), yaml(&format!("requires: [{{name: math, version: \"{v}\"}}]")));
+        let needs = |v: &str| {
+            (
+                "trail".to_string(),
+                yaml(&format!("requires: [{{name: math, version: \"{v}\"}}]")),
+            )
+        };
         let math = |v: &str| ("math".to_string(), yaml(&format!("version: \"{v}\"")));
         let (info, _) = check_all(&[needs("1.2"), math("1.3.0")], &have).unwrap();
         assert_eq!(info["trail"]["requires"], json!(["math"]));
         let e = check_all(&[needs("1.4"), math("1.3")], &have).unwrap_err();
-        assert!(e.contains("needs math 1.4 or newer") && e.contains("version 1.3"), "{e}");
+        assert!(
+            e.contains("needs math 1.4 or newer") && e.contains("version 1.3"),
+            "{e}"
+        );
         let e = check_all(&[needs("1.0")], &have).unwrap_err();
         assert!(e.contains("without a version"), "{e}");
-        assert!(check("trail", &yaml("requires: [{version: \"1.0\"}]")).unwrap_err().contains("needs a name"));
-        assert!(check("trail", &yaml("requires: [{name: m, version: \"x\"}]")).unwrap_err().contains("version should be"));
+        assert!(
+            check("trail", &yaml("requires: [{version: \"1.0\"}]"))
+                .unwrap_err()
+                .contains("needs a name")
+        );
+        assert!(
+            check("trail", &yaml("requires: [{name: m, version: \"x\"}]"))
+                .unwrap_err()
+                .contains("version should be")
+        );
     }
 
     #[test]
     fn exports_must_be_paths() {
         assert!(check("ui", &yaml("exports: [buttons/**, click]\n")).is_ok());
-        assert!(check("ui", &yaml("exports: buttons\n")).unwrap_err().contains("list of paths"));
+        assert!(
+            check("ui", &yaml("exports: buttons\n"))
+                .unwrap_err()
+                .contains("list of paths")
+        );
     }
 
     #[test]
@@ -457,38 +598,80 @@ mod tests {
         let (m, _) = check("ui", &yaml("renamed: {buttons/blue: ui/blue}\n")).unwrap();
         assert_eq!(m["renamed"], json!({"buttons/blue": "ui/blue"}));
         let e = |s: &str| check("ui", &yaml(s)).unwrap_err();
-        assert!(e("renamed: [a]").contains("should be a map"), "{}", e("renamed: [a]"));
+        assert!(
+            e("renamed: [a]").contains("should be a map"),
+            "{}",
+            e("renamed: [a]")
+        );
         assert!(e("renamed: {a: ../b}").contains("inside the package"));
         assert!(e("renamed: {a: 3}").contains("inside the package"));
         assert!(e("renamed: {a: a}").contains("inside the package"));
         // Chains go to the latest path; loops are an error.
-        assert_eq!(renamed_of("f", Some(&yaml("{a: b, b: c, c: d}"))).unwrap(), [("a".into(), "d".into()), ("b".into(), "d".into()), ("c".into(), "d".into())]);
-        assert!(e("renamed: {a: b, b: a}").contains("a -> b -> a goes in a circle"), "{}", e("renamed: {a: b, b: a}"));
+        assert_eq!(
+            renamed_of("f", Some(&yaml("{a: b, b: c, c: d}"))).unwrap(),
+            [
+                ("a".into(), "d".into()),
+                ("b".into(), "d".into()),
+                ("c".into(), "d".into())
+            ]
+        );
+        assert!(
+            e("renamed: {a: b, b: a}").contains("a -> b -> a goes in a circle"),
+            "{}",
+            e("renamed: {a: b, b: a}")
+        );
         assert!(e("renamed: {x: a, a: b, b: c, c: a}").contains("goes in a circle"));
-        let r = renames(&[("ui".into(), "renamed: {a: b}\n".into()), ("bad".into(), "renamed: 3\n".into())]);
+        let r = renames(&[
+            ("ui".into(), "renamed: {a: b}\n".into()),
+            ("bad".into(), "renamed: 3\n".into()),
+        ]);
         assert_eq!(r, [("ui".to_string(), "a".to_string(), "b".to_string())]);
     }
 
     #[test]
     fn an_assets_plugin_has_no_code() {
-        let ui = ("ui".to_string(), "kind: assets\nversion: \"1.0\"\n".to_string());
+        let ui = (
+            "ui".to_string(),
+            "kind: assets\nversion: \"1.0\"\n".to_string(),
+        );
         // Only a manifest (and the pack's files, which aren't sources): fine.
         let s = setup(&["main.ys".into()], std::slice::from_ref(&ui)).unwrap();
         assert_eq!(s.names, ["ui"]);
         // A .ys file in it is refused, naming the file.
-        let e = setup(&["plugins/ui/skin.ys".into()], std::slice::from_ref(&ui)).err().unwrap();
-        assert!(e.contains("plugins/ui/skin.ys") && e.contains("kind: assets") && e.contains("plugins/ui/plugin.yaml"), "{e}");
+        let e = setup(&["plugins/ui/skin.ys".into()], std::slice::from_ref(&ui))
+            .err()
+            .unwrap();
+        assert!(
+            e.contains("plugins/ui/skin.ys")
+                && e.contains("kind: assets")
+                && e.contains("plugins/ui/plugin.yaml"),
+            "{e}"
+        );
         // Another plugin's code is fine, and a kind: ys plugin may carry assets.
         let trail = ("trail".to_string(), "kind: ys\n".to_string());
-        assert!(setup(&["plugins/trail/t.ys".into(), "plugins/uix/a.ys".into()], &[ui, trail]).is_ok());
+        assert!(
+            setup(
+                &["plugins/trail/t.ys".into(), "plugins/uix/a.ys".into()],
+                &[ui, trail]
+            )
+            .is_ok()
+        );
     }
 
     #[test]
     fn the_line_names_plugins_and_manifests() {
-        let names = names(["src/a.ys", "plugins/b/x.ys", "plugins/a/plugin.yaml", "plugins/b/y.ys"]);
+        let names = names([
+            "src/a.ys",
+            "plugins/b/x.ys",
+            "plugins/a/plugin.yaml",
+            "plugins/b/y.ys",
+        ]);
         assert_eq!(names, ["a", "b"]);
         let l = line(&names, &json!({"a": {"name": "a"}}));
-        assert_eq!(l, "engine-plugins =:: [\"a\",\"b\"]\nengine-plugin-info =:: {\"a\":{\"name\":\"a\"}}\n");
+        assert_eq!(
+            l,
+            "engine-plugins =:: [\"a\",\"b\"]\nengine-plugin-info =:: {\"a\":{\"name\":\"a\"}}\n"
+        );
     }
 
     #[test]
