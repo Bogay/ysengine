@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Profile views in the editor and the browser.** The editor's Profile tab shows the profile as a
+  table, a flame graph (click a box to go to the function), each tick's time with its spikes, and
+  the game's memory; `{cmd: profile, view: flame}` picks the view for a shot. In the browser REPL,
+  `:profile` and `:profile stop` save the report, a flame graph for speedscope and a Perfetto trace,
+  and hosted games give `host-profile-report-of` there too. See [docs/editor.md](docs/editor.md#debug-and-profile).
+
 <<<<<<< HEAD
 - **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
   flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each

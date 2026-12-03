@@ -202,7 +202,7 @@ The scene editor's Code tool is built on these; any game can use them.
   `host-profile-take(id true)` also asks for the whole report (the call tree
   too): `host-profile-report-of(in id)`, the same object `run --profile-out`
   writes ([docs/performance.md](../performance.md#the-report-for-tools-and-agents);
-  desktop only for now, nil in the browser).
+  in the browser too, without `memory`).
   While it is on, `host-gpu-ms-of(in id)` is the GPU time of your window's
   latest frame in ms (the hosted game draws inside it; see
   [docs/performance.md](../performance.md#gpu-time)), `false` when the GPU

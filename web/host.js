@@ -227,6 +227,7 @@ class HostedGame {
     if (this.debugValue !== undefined) { s['debug-value'] = this.debugValue; this.debugValue = undefined; }
     if (this.profile !== undefined) { s.profile = this.profile; this.profile = undefined; }
     if (this.frames !== undefined) { s.frames = this.frames; this.frames = undefined; }
+    if (this.profileReport !== undefined) { s['profile-report'] = this.profileReport; this.profileReport = undefined; }
     if (this.profiling) {
       const gpu = this.hosts.parent.gpuMs?.();
       if (gpu !== undefined) s['gpu-ms'] = gpu;
@@ -446,6 +447,7 @@ export class Hosts {
         if (r.problem) this.parent.log(`[host] ${r.problem}`);
         if (r.rows) h.profile = r.rows;
         if (r.frames) h.frames = r.frames;
+        if (r.report) h.profileReport = r.report;
         break;
       }
       default:

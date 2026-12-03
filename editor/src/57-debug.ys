@@ -391,7 +391,7 @@ defn ed-flame-color(n):
   r =: 0.8 + (mod(h 50) / 250)
   g =: 0.3 + (mod(quot(h 50) 120) / 250)
   b =: 0.15 + (mod(quot(h 6000) 50) / 250)
-  pale =: clojure::string/starts-with?(str(get(n "file")) "prelude/") || (get(n "file") == "engine")
+  pale =: clojure::string/starts-with?(str(get(n "file")) "prelude") || (get(n "file") == "engine")
   =>: if(pale vector(((r + 1) / 2) ((g + 1) / 2) ((b + 1) / 2) 1) vector(r g b 1))
 
 defn ed-flame-text(n):
@@ -474,7 +474,7 @@ defn ed-bytes(b):
 defn ed-mem-panel(ui st r):
   m =: get-in(st ["prof" "memory"])
   if (nil?(m) || nil?(get(m "state-bytes"))):
-    then: ui-label(ui text-wrap("The game's memory shows here while the profiler counts (ysc only)." r.2 {"font" "outfit" "size" 13}) r.0 r.1 {"color" "dim" "size" 13})
+    then: ui-label(ui text-wrap("The game's memory shows here while the profiler counts (ysc, on the desktop; not in the browser yet)." r.2 {"font" "outfit" "size" 13}) r.0 r.1 {"color" "dim" "size" 13})
     else:
       l1 =: str("state   " ed-bytes(get(m "state-bytes")))
       l2 =: str("heap    " ed-bytes(get(m "heap-bytes")) " (peak " ed-bytes(get(m "heap-peak-bytes")) ")")

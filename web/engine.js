@@ -15,6 +15,7 @@ import { loadEngine, loadedEngine } from './wasm.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { evalCached } from './codecache.js';
 import { FrameHistory } from './frames.js';
+import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
 
 // The engine's rules for versions, file formats, config requires:, joined
 // sources and their errors, and save slots are src/ code in the engine's wasm
@@ -1581,16 +1582,45 @@ export class Game {
   }
 
   /** ysc's profiler: {on} turns it on or off, {take} answers the rows
-   *  (places in the runtime's files, as ysc-host gives them) and frames,
-   *  each update's times since it was turned on (web/frames.js). */
-  async profileRequest({ on, take } = {}) {
+   *  (places in the game's files) and frames, each update's times since it
+   *  was turned on (web/frames.js); with {report: true} also the report
+   *  (call tree too, web/profile.js), and with {trace} it records (or
+   *  stops recording) a timeline. */
+  async profileRequest({ on, take, report, trace } = {}) {
     const frames = take ? this.stats.frames.report() : undefined;
-    if (on === true) this.stats.frames.clear();
+    if (on === true) { this.stats.frames.clear(); this.profileTick = this.tick; }
     if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
-    let rows;
-    if (take) rows = (await this.ys.profileTake()).data ?? [];
+    let profile;
+    if (take) {
+      const all = this.ys.profileTakeAll
+        ? (await this.ys.profileTakeAll()).data
+        : { functions: (await this.ys.profileTake()).data };
+      profile = makeProfile(all, (file, line) => this.profilePlace({ file, line }));
+      profile.ticks = Math.max(0, this.tick - (this.profileTick ?? 0));
+      this.profileTick = this.tick;
+    }
     if (typeof on === 'boolean') await this.ys.profile(on);
-    return { rows: rows?.map((r) => this.profilePlace(r)), frames };
+    if (typeof trace === 'boolean' && this.ys.profileTrace) await this.ys.profileTrace(trace ? TRACE_CALLS : 0);
+    const out = { rows: profile?.rows, frames, profile };
+    if (take && report) {
+      const gpu = this.stats.gpuMs != null ? { timed: true, 'ms-per-frame': this.stats.gpuMs } : null;
+      out.report = makeReport({ runtime: 'ysc (browser)', profile, gpu, frames });
+    }
+    return out;
+  }
+
+  /** Start the profiler, with a timeline (the REPL's :profile). */
+  profileStart() {
+    return this.profileRequest({ on: true, trace: true });
+  }
+
+  /** Stop it and answer its files, as the desktop's --profile-out, --flame
+   *  x.folded and --trace write them: {report, folded, trace}. */
+  async profileStop() {
+    const r = await this.profileRequest({ take: true, report: true, on: false });
+    if (r.problem) return r;
+    const title = this.config.title ?? 'GAY Engine';
+    return { report: r.report, folded: folded(r.profile), trace: traceJson(r.profile, title) };
   }
 
   /** A profile row with its place in the game's files (src/profiler.rs). */
