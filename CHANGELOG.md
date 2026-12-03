@@ -16,6 +16,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `correctness` rules find at load (an unknown name, a wrong number of arguments), not only the
   `shadow` warnings. See [docs/lint.md](docs/lint.md).
 
+- **`table`, a native plugin for data** (`requires: [table]`): `table-csv` reads CSV or TSV text
+  (the csv crate: quotes, line breaks in fields, any separator) into a table whose columns are
+  typed number, bool, date or text; `table-of` makes one from records, rows or columns (a JSON
+  or YAML file). `table-query` filters (`= != < <= > >= contains starts ends empty in`),
+  searches and sorts it into an index vector, and `table-page`, `table-stats`, `table-group`,
+  `table-hist`, `table-xy` and `table-csv-out` page, summarise, group, bin, plot and write the
+  rows. 200,000 rows read in about 0.3 s and filter or sort in tens of milliseconds. CSV text
+  has a fuzz case (`csv`). See [docs/table.md](docs/table.md).
+
 - **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
   `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
   `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
