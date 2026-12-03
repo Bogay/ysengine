@@ -1723,8 +1723,10 @@ impl App {
                     }
                 }
                 if event.state == ElementState::Pressed {
-                    // Cmd+letter is a shortcut, not typing (Ctrl+letter is a control character).
-                    if let (Some(t), false) = (&event.text, self.mods.super_key()) {
+                    // Ctrl, Alt or Cmd with a letter is a shortcut, not typing (#505).
+                    let m = self.mods;
+                    let types = Input::types_with(m.control_key(), m.alt_key(), m.super_key(), cfg!(target_os = "macos"));
+                    if let (Some(t), true) = (&event.text, types) {
                         self.input.type_text(t);
                     }
                     let paste_key = event.physical_key == PhysicalKey::Code(KeyCode::KeyV);

@@ -21,7 +21,7 @@ asked =: test-step(menu at(100 200 "pressed" "released"))
 shown =: test-step(asked {})
 deleted =: test-step(shown at(300 250 "pressed" "released"))
 
-# Enter on the selected Crate renames it.
+# Enter on the selected Crate renames it (the name field starts with all selected).
 picked =: test-step(s0 at(80 90 "pressed" "released"))
 renaming =: test-step(picked {"pressed" ["enter"]})
 renamed =: test-run(renaming [{"text" "B"} {} {"text" "!"} {"pressed" ["enter"]}])
@@ -43,7 +43,7 @@ back =: test-step(duped at(560 59 "pressed" "released"))
   expect("delete asks first" get(asked.dialog "kind") "delete")
   expect("confirmed delete" [folder-ids(deleted "f1") deleted.dialog] [["s1"] nil])
   expect("enter asks for a name" get(renaming.dialog "name") "Crate")
-  expect("rename" get(first(get(first(get(undo-doc(renamed.hist) "folders")) "shapes")) "name") "CrateB!")
+  expect("rename" get(first(get(first(get(undo-doc(renamed.hist) "folders")) "shapes")) "name") "B!")
   expect("escape cancels" [escaped.dialog undo-can-undo?(escaped.hist)] [nil false])
   expect("new shape from the palette" [count(folder-ids(added "f1")) added.sel] [3 ["s4"]])
   expect("duplicate" [folder-ids(duped "f1") duped.sel] [["s1" "s4" "s2"] ["s4"]])

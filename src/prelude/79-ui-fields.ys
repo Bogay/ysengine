@@ -48,6 +48,281 @@ defn ui-impl-fields-in-overlay(ui f):
   u =: f(assoc(ui "draw" vector()))
   =>: update-in(assoc(u "draw" saved) ["overlay"] into get(u "draw"))
 
+# ---- text editing (the text field and the text area) ----
+
+defn ui-impl-fields-lines(t): clojure::string/split(str(t) /\n/ -1)
+
+# Index of the first character of each line.
+defn ui-impl-fields-starts(lines):
+  vec: butlast(reductions(fn([a l] ((a + count(l)) + 1)) 0 lines))
+
+# [line col] of index i.
+defn ui-impl-fields-line-col(starts i):
+  ln =: max(0 (count(take-while(fn([s] (s <= i)) starts)) - 1))
+  =>: vector(ln (i - nth(starts ln)))
+
+# x of every column of line (count + 1 values), from the font's advances.
+defn ui-impl-fields-xs(line to):
+  m =: text-impl-font(to)
+  size =: text-impl-size(to m)
+  ws =:
+    if m:
+      then: map(fn([c] (size * text-impl-adv(m c))) line)
+      else: repeat(count(line) (size * 8))
+  vec: reductions(+ 0 ws)
+
+# The column of line nearest to x.
+defn ui-impl-fields-col-at(line to x):
+  xs =: ui-impl-fields-xs(line to)
+  count: filter(fn([i] (((nth(xs i) + nth(xs (i + 1))) / 2) <= x)) range(count(line)))
+
+# Letters and digits of any script: `\w` is ASCII-only (as in YAMLScript),
+# which would lump accented and CJK letters in with spaces and punctuation.
+defn ui-impl-fields-word?(c): boolean(re-matches(/[\p{L}\p{N}_]/ str(c)))
+
+# [start end] of the word (or run of other characters) around index i.
+defn ui-impl-fields-word-at(t i):
+  n =: count(t)
+  i =: clamp(i 0 n)
+  probe =: if(((i < n) || zero?(n)) i (i - 1))
+  kind =: if((probe < n) ui-impl-fields-word?(nth(t probe)) true)
+  same =: fn([j] ((str(nth(t j)) != "\n") && (ui-impl-fields-word?(nth(t j)) == kind)))
+  a =: probe - count(take-while(same reverse(range(probe))))
+  b =: probe + count(take-while(same range(probe n)))
+  =>: vector(a b)
+
+# The index a word left (d -1) or right (d 1) of i, as ctrl+left / right
+# go: past spaces and punctuation, then to the far end of the word.
+defn ui-impl-fields-word-move(t i d):
+  n =: count(t)
+  wordy =: fn([j] ui-impl-fields-word?(nth(t j)))
+  other =: complement(wordy)
+  if (d < 0):
+    then:
+      j =: i - count(take-while(other reverse(range(i))))
+      =>: j - count(take-while(wordy reverse(range(j))))
+    else:
+      j =: i + count(take-while(other range(i n)))
+      =>: j + count(take-while(wordy range(j n)))
+
+# The index before i, one character back (two UTF-16 units for an emoji).
+defn ui-impl-fields-back(t i):
+  cond:
+    (i <= 0): 0
+    ((i > 1) && (0xDC00 <= int(nth(t (i - 1))) <= 0xDFFF)): (i - 2)
+    else: (i - 1)
+
+defn ui-impl-fields-fwd(t i):
+  n =: count(t)
+  cond:
+    (i >= n): n
+    (((i + 1) < n) && (0xD800 <= int(nth(t i)) <= 0xDBFF)): (i + 2)
+    else: (i + 1)
+
+# Replace [a b) of t with s: [new-text new-cursor].
+defn ui-impl-fields-splice(t a b s):
+  vector: str(subs(t 0 a) s subs(t b)) (a + count(s))
+
+# The edits work on st = {"text" "cur" "anc"}: the text, the cursor and the
+# selection's other end (indexes into the text). A text area's st may also
+# have "eol": the cursor's index when it sits at the end of a wrapped row
+# rather than at the start of the next one.
+
+defn ui-impl-fields-sel(st):
+  vector: min(st.cur st.anc) max(st.cur st.anc)
+
+# Replace the selection with s.
+defn ui-impl-fields-put(st s):
+  ab =: ui-impl-fields-sel(st)
+  sp =: ui-impl-fields-splice(st.text ab.0 ab.1 s)
+  =>: dissoc(assoc(st "text" sp.0 "cur" sp.1 "anc" sp.1) "eol")
+
+defn ui-impl-fields-copy(st):
+  ab =: ui-impl-fields-sel(st)
+  if (ab.0 < ab.1):
+    then: assoc(st "copy" subs(st.text ab.0 ab.1))
+    else: st
+
+defn ui-impl-fields-cut(st):
+  ab =: ui-impl-fields-sel(st)
+  if (ab.0 < ab.1):
+    then: ui-impl-fields-put(ui-impl-fields-copy(st) "")
+    else: st
+
+# Backspace (back) or delete: the selection, or one character.
+defn ui-impl-fields-erase(st back):
+  ab =: ui-impl-fields-sel(st)
+  t =: st.text
+  cond:
+    (ab.0 < ab.1): ui-impl-fields-put(st "")
+    back: ui-impl-fields-put(assoc(st "anc" ui-impl-fields-back(t st.cur)) "")
+    else: ui-impl-fields-put(assoc(st "anc" ui-impl-fields-fwd(t st.cur)) "")
+
+# Move the cursor to i; shift keeps the selection's other end.
+defn ui-impl-fields-move(st i shift):
+  dissoc: assoc(st "cur" i "anc" if(shift st.anc i)) "eol"
+
+# Left (d -1) or right (d 1): collapse a selection to that side, or step;
+# with ctrl (word) a word at a time.
+defn ui-impl-fields-step:
+  (st d shift): ui-impl-fields-step(st d shift false)
+  (st d shift word):
+    ab =: ui-impl-fields-sel(st)
+    cond:
+      word: ui-impl-fields-move(st ui-impl-fields-word-move(st.text st.cur d) shift)
+      ((ab.0 < ab.1) && not(shift)): ui-impl-fields-move(st if((d < 0) ab.0 ab.1) false)
+      (d < 0): ui-impl-fields-move(st ui-impl-fields-back(st.text st.cur) shift)
+      else: ui-impl-fields-move(st ui-impl-fields-fwd(st.text st.cur) shift)
+
+# A press places the cursor at index i (shift extends the selection, a
+# double click takes the word); a drag extends. at is a fn of the mouse
+# that gives an index. More clicks are left to the caller.
+defn ui-impl-fields-press(st ui w mem at):
+  m =: ui-impl-mouse(ui)
+  cond:
+    (w.over && get(m "pressed")):
+      i =: at(m)
+      wd =: ui-impl-fields-word-at(st.text i)
+      cond:
+        (get(m "clicks" 1) == 2): assoc(st "anc" wd.0 "cur" wd.1)
+        ui-impl-fields-shift?(ui): assoc(st "cur" i "drag" true)
+        else: assoc(st "cur" i "anc" i "drag" true)
+    (get(mem "drag") && w.held): assoc(st "cur" at(m) "drag" true)
+    else: st
+
+# ---- text field ----
+
+# A one-line text box over value (a string). Click it, or move the focus to
+# it, and type. It edits like a text area on one line: a click in it places the
+# cursor, a drag or shift-click selects, a double click takes a word; left /
+# right (ctrl: a word at a time; shift selects), home / end, backspace /
+# delete, ctrl+a selects all, ctrl+c / ctrl+x copy and cut, and pasted text
+# goes in (line breaks become spaces). When the focus comes to the field (a
+# click, tab, ui-focus, a ui-modal's "field"), its whole text is selected,
+# so typing replaces it; a second click places the cursor. opts: "max" (longest length),
+# "placeholder" (dim text shown while empty), "pad" (8). Emits "change" with
+# the new text, and "submit" when enter is pressed while it has the focus.
+defn ui-text-field:
+  (ui id r value): ui-text-field(ui id r value {})
+  (ui id r value opts):
+    res =: ui-impl-widget(ui id "text" r opts)
+    ui =: res.0
+    w =: res.1
+    old =: str(value)
+    ui =: ui-impl-fields-field-step(ui id r old opts w)
+    v =: get(ui-impl-fields-mem(ui id) "text" old)
+    ui =: update-in(ui ["mem" id] dissoc "text")
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != old) ui-impl-emit(ui id "change" v) ui)
+    ui =: if((w.keys && ui-impl-key?(ui "enter")) ui-impl-emit(ui id "submit" v) ui)
+    ui =: if(w.over ui-cursor(ui "text") ui)
+    ui-impl-fields-field-draw: ui id r v opts w
+
+# Replace the selection with s, cut to fit in max characters (nil: any).
+defn ui-impl-fields-put-max(mx st s):
+  ab =: ui-impl-fields-sel(st)
+  room =: if(mx max(0 (mx - (count(st.text) - (ab.1 - ab.0)))) count(s))
+  ui-impl-fields-put: st subs(s 0 min(room count(s)))
+
+defn ui-impl-fields-field-keys(st ui opts):
+  in =: ui-impl-in(ui)
+  ctrl =: ui-impl-fields-ctrl?(ui)
+  shift =: ui-impl-fields-shift?(ui)
+  key =: partial(ui-impl-key? ui)
+  typed =: if(ctrl "" ui-impl-printable(typed-text(in)))
+  paste =: ui-impl-printable(clojure::string/replace(str(get(in "paste") "")  /\r?\n/ " "))
+  put =: partial(ui-impl-fields-put-max get(opts "max"))
+  st =: if((ctrl && key("a")) assoc(st "anc" 0 "cur" count(st.text)) st)
+  st =: if((ctrl && key("c")) ui-impl-fields-copy(st) st)
+  st =: if((ctrl && key("x")) ui-impl-fields-cut(st) st)
+  st =: if(not(empty?(paste)) put(st paste) st)
+  st =: if(not(empty?(typed)) put(st typed) st)
+  st =: if(key("backspace") ui-impl-fields-erase(st true) st)
+  st =: if(key("delete") ui-impl-fields-erase(st false) st)
+  st =: if(key("left") ui-impl-fields-step(st -1 shift ctrl) st)
+  st =: if(key("right") ui-impl-fields-step(st 1 shift ctrl) st)
+  st =: if(key("home") ui-impl-fields-move(st 0 shift) st)
+  =>: if(key("end") ui-impl-fields-move(st count(st.text) shift) st)
+
+# One frame of a text field: its cursor, selection and scroll in mem, and
+# "text" when it changed.
+defn ui-impl-fields-field-step(ui id r value opts w):
+  mem =: ui-impl-fields-mem(ui id)
+  m =: ui-impl-mouse(ui)
+  to =: ui-impl-text-opts(ui opts)
+  pad =: get(opts "pad" 8)
+  mx =: get(opts "max")
+  value =: if((mx && (count(value) > mx)) subs(value 0 mx) value)
+  n =: count(value)
+  # The focus coming to the field selects all, as in an address bar (a
+  # second click places the cursor). Not on a fresh ui's first frame, so
+  # ui-new({"focus" id}) starts with the cursor at the end.
+  shown =: boolean(some(fn([e] (first(e) == id)) get(ui "order")))
+  fresh =: w.focused && not(get(mem "had") && shown) && boolean(seq(get(ui "order")))
+  cur =: if(fresh n clamp(get(mem "cur" n) 0 n))
+  st =: hash-map("text" value "cur" cur "anc" if(fresh 0 clamp(get(mem "anc" cur) 0 n)))
+  sx =: get(mem "sx" 0)
+  at =: fn([m] ui-impl-fields-col-at(value to ((get(m "x") - (r.0 + pad)) + sx)))
+  st =: if(fresh st ui-impl-fields-press(st ui w mem at))
+  st =: if(w.keys ui-impl-fields-field-keys(st ui opts) st)
+  ui =: if(get(st "copy") ui-effect(ui hash-map("copy" get(st "copy"))) ui)
+  t2 =: st.text
+  iw =: r.2 - (2 * pad)
+  xs =: ui-impl-fields-xs(t2 to)
+  cx =: nth(xs st.cur)
+  # The view follows the cursor, and shows the start while not focused.
+  sx =:
+    cond:
+      not(w.focused): 0
+      (cx < sx): cx
+      (cx > ((sx + iw) - 2)): (cx - iw) + 2
+      else: sx
+  sx =: clamp(sx 0 max(0 ((last(xs) - iw) + 2)))
+  mem2 =: hash-map("cur" st.cur "anc" st.anc "sx" sx "drag" boolean(get(st "drag")) "had" w.focused)
+  ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
+
+defn ui-impl-fields-field-draw(ui id r v opts w):
+  mem =: ui-impl-fields-mem(ui id)
+  to =: ui-impl-text-opts(ui opts)
+  pad =: get(opts "pad" 8)
+  n =: count(v)
+  cur =: clamp(get(mem "cur" n) 0 n)
+  anc =: clamp(get(mem "anc" cur) 0 n)
+  sx =: if(w.focused get(mem "sx" 0) 0)
+  pre =: if(w.focused input-preedit(ui-impl-in(ui)) "")
+  sa =: min(cur anc)
+  sb =: max(cur anc)
+  # The IME's text shows at the cursor, underlined; over a selection it
+  # shows in the selection's place, which its commit replaces.
+  ca =: if(empty?(pre) cur sa)
+  shown =: str(subs(v 0 ca) pre subs(v if(empty?(pre) cur sb)))
+  xs =: ui-impl-fields-xs(shown to)
+  iw =: r.2 - (2 * pad)
+  x0 =: r.0 + pad
+  lh =: text-line-height(to)
+  y =: r.1 + ((r.3 - text-height(shown to)) / 2)
+  ui =: ui-impl-draw(ui
+    ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field")))
+    ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
+  # (While composing, shown no longer holds the selection.)
+  sel-x0 =: if(empty?(pre) clamp((nth(xs sa) - sx) 0 iw) 0)
+  sel-x1 =: if(empty?(pre) clamp((nth(xs sb) - sx) 0 iw) 0)
+  ui =: if((w.focused && (sa < sb) && empty?(pre) && (sel-x1 > sel-x0)) ui-impl-draw(ui ui-impl-rect(vector((x0 + sel-x0) y (sel-x1 - sel-x0) lh) color-alpha(ui-impl-color(ui "focus") 0.35))) ui)
+  c0 =: min(count(shown) count(take-while(fn([x] (x < sx)) xs)))
+  c1 =: max(c0 (count(take-while(fn([x] (x <= (sx + iw))) xs)) - 1))
+  hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
+  tc =: ui-impl-color(ui if((hint || w.off) "dim" "text"))
+  ui =:
+    cond:
+      hint: ui-impl-draw(ui ui-impl-text-in(ui hint r opts tc "left"))
+      (c1 > c0): ui-impl-draw(ui ui-impl-text(ui subs(shown c0 c1) ((x0 + nth(xs c0)) - sx) y opts tc "left"))
+      else: ui
+  px =: (x0 + nth(xs ca)) - sx
+  cx =: (x0 + nth(xs (ca + count(pre)))) - sx
+  ui =: if(w.focused ui-impl-ime(ui cx r.1 r.3) ui)
+  ui =: if((w.focused && ui-impl-fields-blink?(ui) && (cx >= (x0 - 1)) && (cx <= ((x0 + iw) + 1))) ui-impl-draw(ui ui-impl-rect(vector((cx - 1) y 2 lh) tc)) ui)
+  if empty?(pre): ui ui-impl-draw(ui ui-impl-rect(vector(max(x0 px) ((y + lh) - 1) (cx - max(x0 px)) 1) ui-impl-color(ui "text")))
+
 # ---- numbers ----
 
 defn ui-impl-fields-round9(v):
@@ -497,78 +772,23 @@ defn ui-impl-fields-color-sl(r h):
 
 # ---- text area ----
 
-defn ui-impl-fields-lines(t): clojure::string/split(str(t) /\n/ -1)
-
-# Index of the first character of each line.
-defn ui-impl-fields-starts(lines):
-  vec: butlast(reductions(fn([a l] ((a + count(l)) + 1)) 0 lines))
-
-# [line col] of index i.
-defn ui-impl-fields-line-col(starts i):
-  ln =: max(0 (count(take-while(fn([s] (s <= i)) starts)) - 1))
-  =>: vector(ln (i - nth(starts ln)))
-
-# x of every column of line (count + 1 values), from the font's advances.
-defn ui-impl-fields-xs(line to):
-  m =: text-impl-font(to)
-  size =: text-impl-size(to m)
-  ws =:
-    if m:
-      then: map(fn([c] (size * text-impl-adv(m c))) line)
-      else: repeat(count(line) (size * 8))
-  vec: reductions(+ 0 ws)
-
-# The column of line nearest to x.
-defn ui-impl-fields-col-at(line to x):
-  xs =: ui-impl-fields-xs(line to)
-  count: filter(fn([i] (((nth(xs i) + nth(xs (i + 1))) / 2) <= x)) range(count(line)))
-
-# Letters and digits of any script: `\w` is ASCII-only (as in YAMLScript),
-# which would lump accented and CJK letters in with spaces and punctuation.
-defn ui-impl-fields-word?(c): boolean(re-matches(/[\p{L}\p{N}_]/ str(c)))
-
-# [start end] of the word (or run of other characters) around index i.
-defn ui-impl-fields-word-at(t i):
-  n =: count(t)
-  i =: clamp(i 0 n)
-  probe =: if(((i < n) || zero?(n)) i (i - 1))
-  kind =: if((probe < n) ui-impl-fields-word?(nth(t probe)) true)
-  same =: fn([j] ((str(nth(t j)) != "\n") && (ui-impl-fields-word?(nth(t j)) == kind)))
-  a =: probe - count(take-while(same reverse(range(probe))))
-  b =: probe + count(take-while(same range(probe n)))
-  =>: vector(a b)
-
-# The index before i, one character back (two UTF-16 units for an emoji).
-defn ui-impl-fields-back(t i):
-  cond:
-    (i <= 0): 0
-    ((i > 1) && (0xDC00 <= int(nth(t (i - 1))) <= 0xDFFF)): (i - 2)
-    else: (i - 1)
-
-defn ui-impl-fields-fwd(t i):
-  n =: count(t)
-  cond:
-    (i >= n): n
-    (((i + 1) < n) && (0xD800 <= int(nth(t i)) <= 0xDBFF)): (i + 2)
-    else: (i + 1)
-
-# Replace [a b) of t with s: [new-text new-cursor].
-defn ui-impl-fields-splice(t a b s):
-  vector: str(subs(t 0 a) s subs(t b)) (a + count(s))
-
 # A multi-line text box over value (a string). Click to place the cursor,
 # drag or shift-click to select, double-click selects a word, triple-click a
-# line. Keys: arrows (shift selects), home / end, backspace / delete, enter
-# for a new line, ctrl+a selects all, ctrl+c / ctrl+x copy and cut (a
-# {"copy" text} effect, see ui-effects), and pasted text (input.paste) goes
-# in. The wheel scrolls (shift+wheel sideways); the view follows the cursor.
-# Tab leaves it, unless "tab" is a string. opts: "read-only", "placeholder",
-# "pad" (6), "line-numbers" (a gutter with each line's number), "tab" (a
-# string Tab inserts, "  " for two spaces, instead of moving the focus),
-# "auto-indent" (Enter keeps the line's indent), "indent-after" (with
-# "auto-indent": a string, ":" for YS, that a line can end in to indent the
-# next one a "tab" step more). ui-text-area-cursor / -select / -point read
-# and set the cursor from game code. Emits "change" with the new text.
+# line. Keys: arrows (shift selects; ctrl+left / right go a word at a time),
+# home / end (of the row; ctrl: of the text), backspace / delete, enter for a
+# new line, ctrl+a selects all, ctrl+c / ctrl+x copy and cut (a {"copy" text}
+# effect, see ui-effects), and pasted text (input.paste) goes in. The wheel
+# scrolls (shift+wheel sideways); the view follows the cursor. Tab leaves
+# it, unless "tab" is a string. opts: "read-only", "placeholder", "pad" (6),
+# "line-numbers" (a gutter with each line's number), "wrap" (soft-wrap long
+# lines at the area's width, at spaces and between CJK characters as
+# text-wrap does; up / down and home / end then go by row, and there is no
+# sideways scroll), "tab" (a string Tab inserts, "  " for two spaces, instead
+# of moving the focus), "auto-indent" (Enter keeps the line's indent),
+# "indent-after" (with "auto-indent": a string, ":" for YS, that a line can
+# end in to indent the next one a "tab" step more). ui-text-area-cursor /
+# -select / -point read and set the cursor from game code. Emits "change"
+# with the new text.
 defn ui-text-area:
   (ui id r value): ui-text-area(ui id r value {})
   (ui id r value opts):
@@ -596,102 +816,136 @@ defn ui-impl-fields-area-geom(ui r opts):
     pad:: pad
     lh:: lh
     gutter:: gw
+    wrap:: boolean(get(opts "wrap"))
     rows:: max(1 int(clojure::math/floor(double((r.3 - (2 * pad)) / lh))))
     inner:: vector((r.0 + pad + gw) (r.1 + pad) ((r.2 - (2 * pad)) - gw) (r.3 - (2 * pad)))
 
-# The text index under the mouse.
-defn ui-impl-fields-area-hit(t g top sx mx my):
+# ---- rows: what the area shows on each line of the box
+
+# Where a row that starts at a and fits up to fit (a < fit < count) ends:
+# after the last space or between the last two CJK characters it holds
+# (text-impl-break?), after a space that just doesn't fit, or else at fit
+# (a word too long for a row of its own; not inside an emoji).
+defn ui-impl-fields-wrap-at(line a fit):
+  sp =: fn([j] (str(nth(line j)) == " "))
+  ok =: fn([k] (sp(k - 1) || text-impl-break?(nth(line (k - 1)) nth(line k))))
+  k =: first(filter(ok range(fit a -1)))
+  cond:
+    sp(fit): fit + 1
+    k: k
+    ((0xDC00 <= int(nth(line fit)) <= 0xDFFF) && ((fit - 1) > a)): fit - 1
+    else: fit
+
+# [a b] spans of line, each as wide as fits in width px.
+defn ui-impl-fields-wrap(line to width):
+  xs =: ui-impl-fields-xs(line to)
+  n =: count(line)
+  loop [a 0 out vector()]:
+    fit =: a + count(take-while(fn([j] ((nth(xs j) - nth(xs a)) <= width)) range((a + 1) (n + 1))))
+    cond:
+      ((a >= n) && seq(out)): out
+      (fit >= n): conj(out vector(a n))
+      else:
+        b =: ui-impl-fields-wrap-at(line a max(fit (a + 1)))
+        recur: b conj(out vector(a b))
+
+defn ui-impl-fields-line-rows(g lines starts ln):
+  s =: nth(starts ln)
+  line =: nth(lines ln)
+  if g.wrap:
+    then: mapv(fn([ab] vector((s + ab.0) (s + ab.1) ln)) ui-impl-fields-wrap(line g.to g.inner.2))
+    else: vector(vector(s (s + count(line)) ln))
+
+# The rows of t as [start end line]: indexes into t (end leaves out the
+# "\n") and the source line the row is part of. One row per line, or with
+# "wrap" as many as each line needs.
+defn ui-impl-fields-rows(t g):
   lines =: ui-impl-fields-lines(t)
   starts =: ui-impl-fields-starts(lines)
+  vec: mapcat(partial(ui-impl-fields-line-rows g lines starts) range(count(lines)))
+
+# The rows of t, from the area's mem when it wrapped this text at this
+# width last time.
+defn ui-impl-fields-area-rows(mem t g):
+  if (g.wrap && (get(mem "rows-key") == vector(t g.inner.2 g.to))):
+    then: get(mem "rows")
+    else: ui-impl-fields-rows(t g)
+
+# The row index i is on: the last row starting at or before it, or with eol
+# the row it ends when that row wraps onto the next.
+defn ui-impl-fields-row-of(rows i eol):
+  rn =: max(0 (count(take-while(fn([row] (row.0 <= i)) rows)) - 1))
+  prev =: when((rn > 0) nth(rows (rn - 1)))
+  back =: eol && prev && (prev.1 == i) && (prev.2 == get(nth(rows rn) 2))
+  =>: if(back (rn - 1) rn)
+
+# i is the end of row rn, and the line goes on in the next row.
+defn ui-impl-fields-wrapped-end?(rows rn i):
+  row =: nth(rows rn)
+  nxt =: get(rows (rn + 1))
+  boolean: (i == row.1) && nxt && (get(nxt 2) == row.2)
+
+# [row x]: the row of index i and its x from the row's left edge.
+defn ui-impl-fields-row-x(t rows to i eol):
+  rn =: ui-impl-fields-row-of(rows i eol)
+  row =: nth(rows rn)
+  vector: rn nth(ui-impl-fields-xs(subs(t row.0 row.1) to) clamp((i - row.0) 0 (row.1 - row.0)))
+
+# [index eol] in row rn nearest x px from its left edge.
+defn ui-impl-fields-row-col(t rows to rn x):
+  row =: nth(rows rn)
+  i =: row.0 + ui-impl-fields-col-at(subs(t row.0 row.1) to x)
+  vector: i ui-impl-fields-wrapped-end?(rows rn i)
+
+# [index eol] under the mouse.
+defn ui-impl-fields-area-hit(t rows g top sx mx my):
   in =: g.inner
-  ln =: clamp((top + int(clojure::math/floor(double((my - in.1) / g.lh)))) 0 (count(lines) - 1))
-  =>: nth(starts ln) + ui-impl-fields-col-at(nth(lines ln) g.to ((mx - in.0) + sx))
+  rn =: clamp((top + int(clojure::math/floor(double((my - in.1) / g.lh)))) 0 (count(rows) - 1))
+  ui-impl-fields-row-col: t rows g.to rn ((mx - in.0) + sx)
 
-# The text area's edits work on st = {"text" "cur" "anc"}: the text, the
-# cursor and the selection's other end (indexes into the text).
+# Put the cursor at hit [index eol] (shift keeps the selection's other end).
+defn ui-impl-fields-move-hit(st hit shift):
+  st =: ui-impl-fields-move(st hit.0 shift)
+  =>: if(hit.1 assoc(st "eol" hit.0) st)
 
-defn ui-impl-fields-sel(st):
-  vector: min(st.cur st.anc) max(st.cur st.anc)
-
-# Replace the selection with s.
-defn ui-impl-fields-put(st s):
-  ab =: ui-impl-fields-sel(st)
-  sp =: ui-impl-fields-splice(st.text ab.0 ab.1 s)
-  =>: assoc(st "text" sp.0 "cur" sp.1 "anc" sp.1)
-
-defn ui-impl-fields-copy(st):
-  ab =: ui-impl-fields-sel(st)
-  if (ab.0 < ab.1):
-    then: assoc(st "copy" subs(st.text ab.0 ab.1))
-    else: st
-
-defn ui-impl-fields-cut(st):
-  ab =: ui-impl-fields-sel(st)
-  if (ab.0 < ab.1):
-    then: ui-impl-fields-put(ui-impl-fields-copy(st) "")
-    else: st
-
-# Backspace (back) or delete: the selection, or one character.
-defn ui-impl-fields-erase(st back):
-  ab =: ui-impl-fields-sel(st)
+# Up / down by d rows at the same x, home (d "home") / end (d "end") of the
+# row, or the start (d "start") / end (d "finish") of the text.
+defn ui-impl-fields-line-move(st g d shift):
   t =: st.text
-  cond:
-    (ab.0 < ab.1): ui-impl-fields-put(st "")
-    back: ui-impl-fields-put(assoc(st "anc" ui-impl-fields-back(t st.cur)) "")
-    else: ui-impl-fields-put(assoc(st "anc" ui-impl-fields-fwd(t st.cur)) "")
-
-# Move the cursor to i; shift keeps the selection's other end.
-defn ui-impl-fields-move(st i shift):
-  assoc: st "cur" i "anc" if(shift st.anc i)
-
-# Left (d -1) or right (d 1): collapse a selection to that side, or step.
-defn ui-impl-fields-step(st d shift):
-  ab =: ui-impl-fields-sel(st)
-  cond:
-    ((ab.0 < ab.1) && not(shift)): ui-impl-fields-move(st if((d < 0) ab.0 ab.1) false)
-    (d < 0): ui-impl-fields-move(st ui-impl-fields-back(st.text st.cur) shift)
-    else: ui-impl-fields-move(st ui-impl-fields-fwd(st.text st.cur) shift)
-
-# Up / down by d lines at the same x, or home (d "home") / end (d "end").
-defn ui-impl-fields-line-move(st to d shift):
-  lines =: ui-impl-fields-lines(st.text)
-  starts =: ui-impl-fields-starts(lines)
-  lc =: ui-impl-fields-line-col(starts st.cur)
-  i =:
+  rows =: ui-impl-fields-rows(t g)
+  rx =: ui-impl-fields-row-x(t rows g.to st.cur (get(st "eol") == st.cur))
+  rn =: rx.0
+  row =: nth(rows rn)
+  hit =:
     cond:
-      (d == "home"): nth(starts lc.0)
-      (d == "end"): nth(starts lc.0) + count(nth(lines lc.0))
-      else: ui-impl-fields-vert(lines starts lc to count(st.text) d)
-  ui-impl-fields-move: st i shift
-
-# The index d lines up or down from [line col] lc, at the same x.
-defn ui-impl-fields-vert(lines starts lc to n d):
-  ln =: lc.0 + d
-  cond:
-    (ln < 0): 0
-    (ln >= count(lines)): n
-    else: nth(starts ln) + ui-impl-fields-col-at(nth(lines ln) to nth(ui-impl-fields-xs(nth(lines lc.0) to) lc.1))
+      (d == "home"): vector(row.0 false)
+      (d == "end"): vector(row.1 ui-impl-fields-wrapped-end?(rows rn row.1))
+      (d == "start"): vector(0 false)
+      (d == "finish"): vector(count(t) false)
+      ((rn + d) < 0): vector(0 false)
+      ((rn + d) >= count(rows)): vector(count(t) false)
+      else: ui-impl-fields-row-col(t rows g.to (rn + d) rx.1)
+  ui-impl-fields-move-hit: st hit shift
 
 # The mouse: a press places the cursor (shift extends, a double click takes
 # the word, a triple click the line), a drag extends.
-defn ui-impl-fields-area-mouse(st ui mem g top sx w):
+defn ui-impl-fields-area-mouse(st ui mem rows g top sx w):
   m =: ui-impl-mouse(ui)
   t =: st.text
+  hit =: fn([m] ui-impl-fields-area-hit(t rows g top sx get(m "x") get(m "y")))
   cond:
-    (w.over && get(m "pressed")):
-      i =: ui-impl-fields-area-hit(t g top sx get(m "x") get(m "y"))
-      clicks =: get(m "clicks" 1)
+    (w.over && get(m "pressed") && (get(m "clicks" 1) >= 3)):
+      i =: first(hit(m))
       lines =: ui-impl-fields-lines(t)
       starts =: ui-impl-fields-starts(lines)
       l2 =: ui-impl-fields-line-col(starts i)
-      wd =: ui-impl-fields-word-at(t i)
-      cond:
-        (clicks == 2): assoc(st "anc" wd.0 "cur" wd.1)
-        (clicks >= 3): assoc(st "anc" nth(starts l2.0) "cur" (nth(starts l2.0) + count(nth(lines l2.0))))
-        ui-impl-fields-shift?(ui): assoc(st "cur" i "drag" true)
-        else: assoc(st "cur" i "anc" i "drag" true)
-    (get(mem "drag") && w.held): assoc(st "cur" ui-impl-fields-area-hit(t g top sx get(m "x") get(m "y")) "drag" true)
-    else: st
+      =>: assoc(st "anc" nth(starts l2.0) "cur" (nth(starts l2.0) + count(nth(lines l2.0))))
+    (w.over && get(m "pressed") && (get(m "clicks" 1) == 1)):
+      h =: hit(m)
+      =>: assoc(ui-impl-fields-move-hit(st h ui-impl-fields-shift?(ui)) "drag" true)
+    (get(mem "drag") && w.held && not(get(m "pressed"))):
+      =>: assoc(ui-impl-fields-move-hit(st hit(m) true) "drag" true)
+    else: ui-impl-fields-press(st ui w mem fn([m] first(hit(m))))
 
 # What Enter inserts: "\n", and with "auto-indent" the indent of the cursor's
 # line, plus one more step (the "tab" string, or two spaces) when the text
@@ -708,6 +962,15 @@ defn ui-impl-fields-newline(st opts):
       =>: str("\n" ind more)
     else: "\n"
 
+# Put typed text in: each "\n" in it is Enter, in its place among the
+# letters (#522), so it gets the auto-indent too.
+defn ui-impl-fields-type(st typed opts):
+  reduce: partial(ui-impl-fields-type-part opts) st map-indexed(vector clojure::string/split(typed /\n/ -1))
+
+defn ui-impl-fields-type-part(opts st ip):
+  st =: if(pos?(ip.0) ui-impl-fields-put(st ui-impl-fields-newline(st opts)) st)
+  =>: if(empty?(ip.1) st ui-impl-fields-put(st ip.1))
+
 # The keys of one update, in a fixed order (inputs that arrive together
 # between two updates all apply).
 defn ui-impl-fields-area-keys(st ui g opts):
@@ -723,17 +986,17 @@ defn ui-impl-fields-area-keys(st ui g opts):
   st =: if((ctrl && key("c")) ui-impl-fields-copy(st) st)
   st =: if((ctrl && key("x")) if(ed ui-impl-fields-cut(st) ui-impl-fields-copy(st)) st)
   st =: if((ed && not(empty?(paste))) ui-impl-fields-put(st paste) st)
-  st =: if((ed && not(empty?(typed))) ui-impl-fields-put(st typed) st)
+  st =: if((ed && not(empty?(typed))) ui-impl-fields-type(st typed opts) st)
   st =: if((ed && key("enter") && not(clojure::string/includes?(typed "\n"))) ui-impl-fields-put(st ui-impl-fields-newline(st opts)) st)
   st =: if((ed && key("tab") && not(shift) && string?(get(opts "tab"))) ui-impl-fields-put(st get(opts "tab")) st)
   st =: if((ed && key("backspace")) ui-impl-fields-erase(st true) st)
   st =: if((ed && key("delete")) ui-impl-fields-erase(st false) st)
-  st =: if(key("left") ui-impl-fields-step(st -1 shift) st)
-  st =: if(key("right") ui-impl-fields-step(st 1 shift) st)
-  st =: if(key("up") ui-impl-fields-line-move(st g.to -1 shift) st)
-  st =: if(key("down") ui-impl-fields-line-move(st g.to 1 shift) st)
-  st =: if(key("home") ui-impl-fields-line-move(st g.to "home" shift) st)
-  =>: if(key("end") ui-impl-fields-line-move(st g.to "end" shift) st)
+  st =: if(key("left") ui-impl-fields-step(st -1 shift ctrl) st)
+  st =: if(key("right") ui-impl-fields-step(st 1 shift ctrl) st)
+  st =: if(key("up") ui-impl-fields-line-move(st g -1 shift) st)
+  st =: if(key("down") ui-impl-fields-line-move(st g 1 shift) st)
+  st =: if(key("home") ui-impl-fields-line-move(st g if(ctrl "start" "home") shift) st)
+  =>: if(key("end") ui-impl-fields-line-move(st g if(ctrl "finish" "end") shift) st)
 
 defn ui-impl-fields-area-step(ui id r value opts w):
   m =: ui-impl-mouse(ui)
@@ -742,44 +1005,49 @@ defn ui-impl-fields-area-step(ui id r value opts w):
   n =: count(value)
   cur =: clamp(get(mem "cur" n) 0 n)
   top =: get(mem "top" 0)
-  sx =: get(mem "sx" 0)
+  sx =: if(g.wrap 0 get(mem "sx" 0))
+  rows =: ui-impl-fields-area-rows(mem value g)
   st =: hash-map("text" value "cur" cur "anc" clamp(get(mem "anc" cur) 0 n))
-  st =: ui-impl-fields-area-mouse(st ui mem g top sx w)
+  st =: if((get(mem "eol") == cur) assoc(st "eol" cur) st)
+  st =: ui-impl-fields-area-mouse(st ui mem rows g top sx w)
   st =: if(w.keys ui-impl-fields-area-keys(st ui g opts) st)
   ui =: if(get(st "copy") ui-effect(ui hash-map("copy" get(st "copy"))) ui)
   t2 =: st.text
-  lines2 =: ui-impl-fields-lines(t2)
-  nl =: count(lines2)
+  rows2 =: if((t2 == value) rows ui-impl-fields-area-rows(mem t2 g))
+  nl =: count(rows2)
   wheel =: if(w.over int(get(m "wheel" 0)) 0)
   # Shift+wheel scrolls sideways, as far as the longest line goes.
-  side =: ui-impl-fields-shift?(ui) && not(zero?(wheel))
-  widest =: if(side reduce(max 0 map(\(text-width(_ g.to)) lines2)) 0)
+  side =: ui-impl-fields-shift?(ui) && not(zero?(wheel)) && not(g.wrap)
+  widest =: if(side reduce(max 0 map(\(text-width(_ g.to)) ui-impl-fields-lines(t2))) 0)
   sx =: if(side clamp((sx + (wheel * 3 * g.lh)) 0 max(0 ((widest - g.inner.2) + 8))) sx)
   wheel =: if(side 0 wheel)
   top =: clamp((top + wheel) 0 max(0 (nl - g.rows)))
   follow =: (st.cur != cur) || (t2 != value) || get(st "drag") || get(mem "follow")
-  lc2 =: ui-impl-fields-line-col(ui-impl-fields-starts(lines2) st.cur)
-  cx =: nth(ui-impl-fields-xs(nth(lines2 lc2.0) g.to) lc2.1)
+  eol =: (get(st "eol") == st.cur)
+  rx =: ui-impl-fields-row-x(t2 rows2 g.to st.cur eol)
+  cx =: rx.1
   iw =: g.inner.2
-  top =: if(follow ui-impl-fields-show-row(top lc2.0 g.rows nl) top)
+  top =: if(follow ui-impl-fields-show-row(top rx.0 g.rows nl) top)
   sx =:
     cond:
-      not(follow): sx
+      (not(follow) || g.wrap): sx
       (cx < sx): max(0 (cx - (iw / 4)))
       (cx > ((sx + iw) - 2)): (cx - iw) + (iw / 4)
       else: sx
-  mem2 =: hash-map("cur" st.cur "anc" st.anc "top" top "sx" sx "drag" boolean(get(st "drag")) "t" t2 "n" count(t2) "opts" opts "tab" (string?(get(opts "tab")) && not(get(opts "read-only"))))
+  mem2 =: hash-map("cur" st.cur "anc" st.anc "eol" when(eol st.cur) "top" top "sx" sx "drag" boolean(get(st "drag")) "t" t2 "n" count(t2) "opts" opts "tab" (string?(get(opts "tab")) && not(get(opts "read-only"))))
+  mem2 =: if(g.wrap assoc(mem2 "rows-key" vector(t2 g.inner.2 g.to) "rows" rows2) mem2)
   ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
 
-defn ui-impl-fields-area-row(lines starts g a b top sx opts selc tc u ln):
+defn ui-impl-fields-area-row(t rows g a b top sx opts selc tc u rn):
   in =: g.inner
-  line =: nth(lines ln)
+  row =: nth(rows rn)
+  line =: subs(t row.0 row.1)
   xs =: ui-impl-fields-xs(line g.to)
-  y =: in.1 + ((ln - top) * g.lh)
+  y =: in.1 + ((rn - top) * g.lh)
   c0 =: min(count(line) count(take-while(fn([x] (x < sx)) xs)))
   c1 =: max(c0 (count(take-while(fn([x] (x <= (sx + in.2))) xs)) - 1))
-  lbeg =: nth(starts ln)
-  lend =: lbeg + count(line)
+  lbeg =: row.0
+  lend =: row.1
   sa =: max(a lbeg)
   sb =: min(b lend)
   x0 =: clamp((nth(xs clamp((sa - lbeg) 0 count(line))) - sx) 0 in.2)
@@ -789,42 +1057,49 @@ defn ui-impl-fields-area-row(lines starts g a b top sx opts selc tc u ln):
     then: ui-impl-draw(u ui-impl-text(u subs(line c0 c1) ((in.0 + nth(xs c0)) - sx) y opts tc "left"))
     else: u
 
+# A row's line number in the gutter, on the first row of each line.
+defn ui-impl-fields-area-num(rows g top opts u rn):
+  row =: nth(rows rn)
+  first-row =: zero?(rn) || (get(nth(rows (rn - 1)) 2) != row.2)
+  if first-row:
+    then: ui-impl-draw(u ui-impl-text(u str((row.2 + 1)) (g.inner.0 - 8) (g.inner.1 + ((rn - top) * g.lh)) opts ui-impl-color(u "dim") "right"))
+    else: u
+
 defn ui-impl-fields-area-draw(ui id r v opts w):
   mem =: ui-impl-fields-mem(ui id)
   g =: ui-impl-fields-area-geom(ui r opts)
   in =: g.inner
-  lines =: ui-impl-fields-lines(v)
-  starts =: ui-impl-fields-starts(lines)
+  rows =: ui-impl-fields-area-rows(mem v g)
   n =: count(v)
   cur =: clamp(get(mem "cur" n) 0 n)
   anc =: clamp(get(mem "anc" cur) 0 n)
   a =: min(cur anc)
   b =: max(cur anc)
   top =: get(mem "top" 0)
-  sx =: get(mem "sx" 0)
+  sx =: if(g.wrap 0 get(mem "sx" 0))
   ui =: ui-impl-draw(ui ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field"))) ui-impl-fields-outline(ui w r))
   selc =: color-alpha(ui-impl-color(ui "focus") 0.35)
   tc =: ui-impl-color(ui if(w.off "dim" "text"))
-  row =: partial(ui-impl-fields-area-row lines starts g a b top sx opts selc tc)
-  shown-rows =: range(top min(count(lines) (top + g.rows)))
+  row =: partial(ui-impl-fields-area-row v rows g a b top sx opts selc tc)
+  shown-rows =: range(top min(count(rows) (top + g.rows)))
   ui =: reduce(row ui shown-rows)
-  num =: fn([u ln] ui-impl-draw(u ui-impl-text(u str((ln + 1)) (in.0 - 8) (in.1 + ((ln - top) * g.lh)) opts ui-impl-color(u "dim") "right")))
-  ui =: if((g.gutter > 0) reduce(num ui shown-rows) ui)
-  lc =: ui-impl-fields-line-col(starts cur)
-  cx =: nth(ui-impl-fields-xs(nth(lines lc.0) g.to) lc.1) - sx
-  shown =: (top <= lc.0) && (lc.0 < (top + g.rows)) && (0 <= cx) && (cx <= in.2)
-  caret =: ui-impl-rect(vector(((in.0 + cx) - 1) (in.1 + ((lc.0 - top) * g.lh)) 2 g.lh) tc)
+  ui =: if((g.gutter > 0) reduce(partial(ui-impl-fields-area-num rows g top opts) ui shown-rows) ui)
+  rx =: ui-impl-fields-row-x(v rows g.to cur (get(mem "eol") == cur))
+  cx =: if(g.wrap min((rx.1 - sx) in.2) (rx.1 - sx))
+  ry =: rx.0
+  shown =: (top <= ry) && (ry < (top + g.rows)) && (0 <= cx) && (cx <= in.2)
+  caret =: ui-impl-rect(vector(((in.0 + cx) - 1) (in.1 + ((ry - top) * g.lh)) 2 g.lh) tc)
   ui =: if((w.focused && shown && ui-impl-fields-blink?(ui)) ui-impl-draw(ui caret) ui)
   pre =: if((w.focused && shown && not(get(opts "read-only"))) input-preedit(ui-impl-in(ui)) "")
-  ui =: if((w.focused && shown && not(get(opts "read-only"))) ui-impl-ime(ui (in.0 + cx) (in.1 + ((lc.0 - top) * g.lh)) g.lh) ui)
+  ui =: if((w.focused && shown && not(get(opts "read-only"))) ui-impl-ime(ui (in.0 + cx) (in.1 + ((ry - top) * g.lh)) g.lh) ui)
   # The IME's text goes at the caret, over what follows it on the line.
   px =: in.0 + cx
-  py =: in.1 + ((lc.0 - top) * g.lh)
+  py =: in.1 + ((ry - top) * g.lh)
   pw =: text-width(pre g.to)
   ui =: if(not(empty?(pre)) ui-impl-draw(ui ui-impl-rect(vector(px py pw g.lh) (get(opts "color") || ui-impl-color(ui "field"))) ui-impl-text(ui pre px py opts tc "left") ui-impl-rect(vector(px ((py + g.lh) - 1) pw 1) tc)) ui)
   hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
   ui =: if(hint ui-impl-draw(ui ui-impl-text(ui hint in.0 in.1 opts ui-impl-color(ui "dim") "left")) ui)
-  nl =: count(lines)
+  nl =: count(rows)
   if (nl > g.rows):
     then:
       bh =: max(8 (r.3 * (g.rows / nl)))
@@ -832,9 +1107,10 @@ defn ui-impl-fields-area-draw(ui id r v opts w):
       ui-impl-draw: ui ui-impl-rect(vector(((r.0 + r.2) - 4) by 3 bh) ui-impl-color(ui "dim"))
     else: ui
 
-# The cursor of area id: {"cursor" i "anchor" j "top" line}, indexes into the
+# The cursor of area id: {"cursor" i "anchor" j "top" row}, indexes into the
 # text it last drew (clamped to it; 0 and 0 before it first draws), "top" the
-# first line shown. The selection is anchor..cursor, either way round.
+# first row shown (a line, unless the area wraps). The selection is
+# anchor..cursor, either way round.
 defn ui-text-area-cursor(ui id):
   mem =: ui-impl-fields-mem(ui id)
   n =: get(mem "n" 0)
@@ -848,7 +1124,7 @@ defn ui-text-area-select(ui id a b):
   mem =: ui-impl-fields-mem(ui id)
   n =: get(mem "n")
   lim =: fn([i] if(n clamp(int(i) 0 n) max(0 int(i))))
-  =>: ui-impl-fields-keep(ui id assoc(mem "cur" lim(b) "anc" lim(a) "drag" false "follow" true))
+  =>: ui-impl-fields-keep(ui id assoc(mem "cur" lim(b) "anc" lim(a) "eol" nil "drag" false "follow" true))
 
 # Where text index i of area id (drawn in rect r, with the same opts) is on
 # screen: [x y], the top left of that character's cell, one line tall (the
@@ -861,10 +1137,11 @@ defn ui-text-area-point(ui id r i):
   if t:
     then:
       g =: ui-impl-fields-area-geom(ui r get(mem "opts" {}))
-      lines =: ui-impl-fields-lines(t)
-      lc =: ui-impl-fields-line-col(ui-impl-fields-starts(lines) clamp(int(i) 0 count(t)))
+      rows =: ui-impl-fields-area-rows(mem t g)
+      rx =: ui-impl-fields-row-x(t rows g.to clamp(int(i) 0 count(t)) false)
       top =: get(mem "top" 0)
-      x =: (g.inner.0 + nth(ui-impl-fields-xs(nth(lines lc.0) g.to) lc.1)) - get(mem "sx" 0)
-      y =: g.inner.1 + ((lc.0 - top) * g.lh)
-      =>: when(((top <= lc.0) && (lc.0 < (top + g.rows)) && (x >= (g.inner.0 - 1)) && (x <= (g.inner.0 + g.inner.2))) vector(x y))
+      sx =: if(g.wrap 0 get(mem "sx" 0))
+      x =: (g.inner.0 + rx.1) - sx
+      y =: g.inner.1 + ((rx.0 - top) * g.lh)
+      =>: when(((top <= rx.0) && (rx.0 < (top + g.rows)) && (x >= (g.inner.0 - 1)) && (x <= (g.inner.0 + g.inner.2))) vector(x y))
     else: nil
