@@ -29,7 +29,9 @@ defn phys-force(id v): hash-map("physics" "push" "id" id "force" v)
 defn phys-spin(id t): hash-map("physics" "push" "id" id "spin" t)
 
 # Move a "character" body by v this update, sliding along walls and floors.
-# The next phys-sync tells whether it stands on something: phys-grounded?.
+# The next phys-sync tells whether it stands on something: phys-grounded?, and
+# what it touches: phys-touching, phys-ground. opts: "ride" true (go with the
+# ground body's velocity), "slope", "snap", "push".
 defn phys-move(id v & more):
   merge: first(more) hash-map("physics" "move" "id" id "by" v)
 
@@ -81,6 +83,13 @@ defn phys-impl-rows(f rows):
   reduce _ {} rows:
     fn(m row): assoc(m first(row) f(row))
 
+defn phys-impl-touching(row)::
+  down:: nth(row 1)
+  up:: nth(row 2)
+  left:: nth(row 3)
+  right:: nth(row 4)
+  ground:: nth(row 5)
+
 defn phys-impl-sync(p dim bodies)::
   dim:: dim
   bodies:: bodies
@@ -89,6 +98,7 @@ defn phys-impl-sync(p dim bodies)::
   hits:: phys-impl-rows(partial(phys-impl-hit dim) get(p "hits" []))
   areas:: phys-impl-rows(second get(p "areas" []))
   grounded:: phys-impl-rows(second get(p "moves" []))
+  touching:: phys-impl-rows(phys-impl-touching get(p "moves" []))
 
 # Fold input.physics into the state, under "physics". Call it first in
 # update: s =: phys-sync(s in)
@@ -118,6 +128,15 @@ defn phys-area-hits(s id): get(get(get(s "physics" {}) "areas" {}) id [])
 
 # Did this character's last phys-move end on the ground?
 defn phys-grounded?(s id): true?(get(get(get(s "physics" {}) "grounded" {}) id))
+
+# What this character touched after its last phys-move, {"down" "up" "left"
+# "right"} (booleans; left and right are the -x and +x sides), or nil.
+defn phys-touching(s id):
+  t =: get(get(get(s "physics" {}) "touching" {}) id)
+  when t: dissoc(t "ground")
+
+# The id of the body it stands on after its last phys-move, or nil.
+defn phys-ground(s id): get(get(get(get(s "physics" {}) "touching" {}) id {}) "ground")
 
 defn phys-impl-pairs(s k id):
   pairs =: get(get(s "physics" {}) k [])

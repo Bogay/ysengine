@@ -148,7 +148,19 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
     };
     let root = || Target { user: false, parts: Vec::new() };
     if op == "code" {
-        return Ok(Request { op: Op::Code, path: path.into(), at: root(), shown: ".".into() });
+        let bad = ysc_host::code::unchecked_files(r);
+        if !bad.is_empty() {
+            return Err(format!("code: files {bad:?} are not checked; only main.ys, src/*.ys and plugins/<name>/*.ys (under \"root\") are"));
+        }
+        // "root": a folder (of the game, or user://) to check instead of the game's own.
+        return match r.get("root") {
+            None | Some(Value::Null) => Ok(Request { op: Op::Code, path: path.into(), at: root(), shown: ".".into() }),
+            Some(Value::String(p)) => {
+                let at = target(p, rules).map_err(|e| format!("code: root {e}"))?;
+                Ok(Request { op: Op::Code, path: path.into(), at, shown: p.clone() })
+            }
+            Some(other) => Err(format!("code: root must be a string, got {other}")),
+        };
     }
     if op == "pkg" {
         if rules.read_only || rules.root_read_only {

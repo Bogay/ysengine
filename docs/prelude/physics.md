@@ -76,6 +76,7 @@ string or number. Options:
 | `lock-rotation` | `true`: never turns (a player box that should stay upright) |
 | `ccd` | `true`: continuous collision, so a fast small body can't pass through thin walls |
 | `can-sleep` | `false` keeps it simulated when it comes to rest |
+| `one-way` | `up`: a platform solid only from above (against `up`, see `world`): things land on it and jump up through it from below or the side; characters too. Put it on a thin `fixed` or `kinematic` box. |
 
 and the shape, in the same map:
 
@@ -146,6 +147,9 @@ After `phys-sync`, the state holds `"physics"` and these read it:
   step; `phys-parted(s id)`: the ones that stopped. `phys-touched?(s a b)`.
   Sensors count, so a sensor body is a trigger zone.
 - `phys-grounded?(s id)`: whether the last `phys-move` of that character ended on the ground.
+- `phys-touching(s id)`: what that character touched after its last `phys-move`,
+  `{"down" "up" "left" "right"}` (booleans; `down` is the same as `phys-grounded?`, `up` a
+  ceiling, `left` and `right` the -x and +x sides); `phys-ground(s id)`: the id of the body it stands on, or nil.
 
 `input.physics` only carries the bodies that moved, so a body at rest keeps its
 last values in the state. Fixed bodies are reported once, when they are added.
@@ -216,6 +220,12 @@ default a fifth of its height) and `push` (its mass: with it, it shoves dynamic
 bodies it walks into). Characters push dynamic bodies in the step either way,
 like kinematic bodies do; `push` adds a shove for the ones it runs into while moving.
 
+`ride: true` adds the velocity of the body it stands on (a `kinematic` lift moving by its
+`vel`) to the move, so it travels with a moving platform. After the move,
+`phys-touching(s id)` tells whether it hit a ceiling (`up`) or a wall (`left`, `right`), and
+`phys-ground(s id)` which body is under it, so a jump can stop under a ceiling without comparing
+positions. A `one-way: up` platform counts as ground only when it comes down onto it from above.
+
 ## In the browser
 
 The browser engine runs the same Rust code, compiled to wasm in `web/physics`:
@@ -240,7 +250,7 @@ The helpers build these maps; you can also write them by hand:
 {"physics" "remove" "id" ID}           or "ids" [ID ...]
 {"physics" "joint" "id" ID "a" A "b" B ...}
 {"physics" "unjoint" "id" ID}
-{"physics" "move" "id" ID "by" V ...}
+{"physics" "move" "id" ID "by" V ...}     ... "slope" "snap" "push" "ride"; the answer: input.physics.moves rows [id down up left right ground]
 {"physics" "ray" "id" Q "from" P "to" P ...}
 {"physics" "area" "id" Q ...shape... "pos" P}
 {"physics" "clear"}                    drop the world
