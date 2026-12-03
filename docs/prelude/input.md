@@ -264,6 +264,15 @@ For editors and other tools. The effects go back with the state, as in
   update, or `""`. The same update also has `v` pressed, with `ctrl` held on
   Ctrl+V, so don't let a text box type the `v` too: `type-into` doesn't, since
   Ctrl+V types no text.
+- `input-preedit(in)` is the text an IME (input method) is composing on the
+  desktop, or `""`; `input-preedit-cursor(in)` is `[from to]`, the cursor or
+  selection in it as character indexes, or nil. It is a level (it stays until
+  the IME changes it), not shared online, and the text it commits arrives in
+  `input.text`. The IME is off until the game returns the effect
+  `{"ime" {"x" x "y" y "w" 2 "h" line-height}}` (the caret's canvas rect, where
+  the candidate window goes; `{"ime" false}` ends it). `ui-text-field` and
+  `ui-text-area` do all of this; a hand-made text box draws `input-preedit` at
+  its caret. The browser has no IME support yet.
 - `input-cursor(name)` is the effect that sets the mouse cursor: `default pointer
   text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` to
   hide it over the game, or `lock` (see `mouse-locked?`). It stays until the

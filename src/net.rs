@@ -1541,6 +1541,7 @@ mod tests {
             (json!({"title": "t"}), Commit),
             (json!({"fullscreen": true}), Commit),
             (json!({"cursor": "none"}), Commit),
+            (json!({"ime": false}), Commit),
             (json!({"quit": true}), Commit),
             (json!({"something-new": 1}), Commit),
             (json!({"fs": "read", "path": "a"}), Offline),

@@ -725,6 +725,13 @@ defn input-impl-drop-last(s):
 # ---- tools: clipboard, cursor, clicks, tick rate ----
 # Return these effects from update, like any other (fx(s input-copy(t))).
 
+# The text an IME is composing now (not committed yet), "" when none.
+# It is a level: it stays until the IME changes it. Committed text arrives
+# in `text`, like typed text. input-preedit-cursor(in) is [from to], the
+# cursor or selection in it as character indexes, or nil.
+defn input-preedit(in): get-in(in ["preedit" "text"]) || ""
+defn input-preedit-cursor(in): get-in(in ["preedit" "cursor"])
+
 # Put text on the system clipboard.
 defn input-copy(text): hash-map("copy" text)
 

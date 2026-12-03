@@ -318,6 +318,12 @@ pub struct Input {
     pub moved: bool,
     /// Clipboard text pasted (Ctrl+V / Cmd+V) since the last update.
     pub paste: String,
+    /// The IME's in-progress text (input.preedit): its text and the cursor
+    /// or selection in it as character indexes. A level, not an edge: it
+    /// stays until the IME changes it. Not shared online or by hosted games.
+    pub preedit: Option<(String, Option<(usize, usize)>)>,
+    /// The preedit changed since the last update (wakes a turn-based game).
+    pub preedit_changed: bool,
     /// The music now (input.music), set by the host before each update.
     pub music: Option<MusicState>,
     /// input.mouse.clicks: 1, 2 or 3 when a mouse button was pressed since
@@ -392,6 +398,9 @@ impl Input {
         }
         if !self.paste.is_empty() {
             v["paste"] = json!(self.paste);
+        }
+        if let Some((t, c)) = &self.preedit {
+            v["preedit"] = json!({"text": t, "cursor": c.map(|(a, b)| [a, b])});
         }
         if let Some(m) = &self.music {
             v["music"] = m.to_json();
@@ -507,6 +516,16 @@ impl Input {
         if !self.paste.is_empty() {
             m.insert(keys.paste.clone(), YscValue::str(&self.paste));
         }
+        if let Some((t, c)) = &self.preedit {
+            let cur = match c {
+                Some((a, b)) => YscValue::vec(vec![YscValue::Int(*a as i64), YscValue::Int(*b as i64)]),
+                None => YscValue::Nil,
+            };
+            m.insert(
+                YscValue::str("preedit"),
+                YscValue::map(YscMap::from_distinct_small(vec![(keys.text.clone(), YscValue::str(t)), (YscValue::str("cursor"), cur)])),
+            );
+        }
         if let Some(mu) = &self.music {
             m.insert(
                 keys.music.clone(),
@@ -526,6 +545,7 @@ impl Input {
             || !self.repeated.is_empty()
             || !self.text.is_empty()
             || !self.paste.is_empty()
+            || self.preedit_changed
             || self.pads.values().any(|p| !p.pressed.is_empty())
             || self.touches.values().any(|t| t.pressed || t.released)
             || self.resized
@@ -669,6 +689,7 @@ impl Input {
         self.resized = false;
         self.moved = false;
         self.paste.clear();
+        self.preedit_changed = false;
         self.clicks = 0;
         for p in self.pads.values_mut() {
             p.pressed.clear();
@@ -713,6 +734,24 @@ impl Input {
     /// left out; games see those as keys.
     pub fn type_text(&mut self, s: &str) {
         self.text.extend(s.chars().filter(|c| !c.is_control()));
+    }
+
+    /// Text an IME committed: it reaches the game as typed text, and the
+    /// preedit it composed is over.
+    pub fn ime_commit(&mut self, s: &str) {
+        self.type_text(s);
+        self.ime_preedit("", None);
+    }
+
+    /// The IME's in-progress text, with its cursor or selection as byte
+    /// offsets into it (winit's); empty text ends the preedit.
+    pub fn ime_preedit(&mut self, s: &str, cursor: Option<(usize, usize)>) {
+        let chars = |b: usize| s.get(..b).map_or(s.chars().count(), |p| p.chars().count());
+        let new = (!s.is_empty()).then(|| (s.to_string(), cursor.map(|(a, b)| (chars(a), chars(b)))));
+        if new != self.preedit {
+            self.preedit_changed = true;
+            self.preedit = new;
+        }
     }
 
     /// Scroll by (x, y) lines, +y down. Each notch also presses `wheel-up`
@@ -1077,5 +1116,25 @@ mod tests {
             assert_eq!(cache.intern(&k), YscValue::str(&k));
         }
         assert_eq!(cache.dynamic.len(), 4096);
+    }
+
+    #[test]
+    fn ime_commit_is_typed_text_and_preedit_is_a_level() {
+        let mut inp = Input::default();
+        inp.ime_preedit("ni\u{3042}x", Some((0, 5)));
+        let j = inp.to_json(0.0, 0);
+        assert_eq!(j["preedit"], json!({"text": "ni\u{3042}x", "cursor": [0, 3]}));
+        assert!(inp.has_edge());
+        inp.clear_edges();
+        assert!(!inp.has_edge());
+        assert!(inp.to_json(0.0, 1)["preedit"].is_object(), "stays until the IME changes it");
+        inp.ime_commit("\u{4f60}\u{597d}");
+        let j = inp.to_json(0.0, 2);
+        assert_eq!(j["text"], "\u{4f60}\u{597d}");
+        assert!(j.get("preedit").is_none());
+        assert!(inp.has_edge());
+        inp.clear_edges();
+        inp.ime_preedit("", None);
+        assert!(!inp.has_edge(), "no preedit to end");
     }
 }

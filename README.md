@@ -530,6 +530,7 @@ them for changes yet.
            "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
+ "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing (desktop), see Text
  "close": true,                     // only when the window was closed after an ask-close effect
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
  "pads": [],                        // connected gamepads, see below
@@ -564,6 +565,13 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   is held down its repeats show up in `repeated` (and in `text`).
   The prelude's `type-into(s in)` edits a string with both. Ctrl+V (Cmd+V on a Mac)
   puts the clipboard's text in `paste` and still presses `v`; the `copy` effect writes it.
+  **IME (desktop).** Text an input method commits (Chinese, Japanese, Korean) arrives in `text` like
+  typed text. What it is still composing is `preedit`, `{"text" "..." "cursor" [from to]}` (`cursor`
+  is the cursor or selection as character indexes, or nil), present only while composing; it stays
+  until the IME changes it, is recorded like the rest of the input, and is not shared online. The
+  IME is off until the game asks for it with the `ime` effect; `ui-text-field` and `ui-text-area` do
+  that while they have the focus, draw the preedit at the caret and put the candidate window by it.
+  The browser has no IME support yet (pasting works).
 - **Music.** `input.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a `music` effect
   has set a track, and absent otherwise: `pos` is the seconds into the track (after its loop),
   `playing` is false while the track waits (the browser's first click or key press) or has
@@ -642,6 +650,7 @@ show its own "leave site?" prompt instead.
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://`; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
+| `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | desktop: allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
 | `{"quit" true}` | exit |
 | `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
 
