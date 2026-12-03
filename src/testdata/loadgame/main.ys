@@ -1,0 +1,15 @@
+!ys-0
+
+# Test game for the load effect (see game.rs tests): the first update saves a
+# slot and asks for it back, the next input's load answer lands in "got".
+
+defn init(env): hash-map("n" 0 "got" "none")
+
+defn update(s in):
+  got =: get(in "load")
+  s2 =: if(got assoc(s "got" got) s)
+  cond:
+    (s.n == 0): fx(assoc(s2 "n" 1) save-effect({"v" 7} "world") load-effect("world") load-effect("empty"))
+    else: s2
+
+defn view(s):: []

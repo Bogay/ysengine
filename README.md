@@ -597,6 +597,7 @@ show its own "leave site?" prompt instead.
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
 | `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](#physics) |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it. Slots that start with `_` are kept for the engine and the prelude (`_save` writes those) |
+| `{"load" "world"}` | read a save slot back while running: the next update's `input.load` is `{"world" data}` (`nil` when empty). Off in online games. See [save](docs/prelude/save.md#loading-while-the-game-runs) |
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |

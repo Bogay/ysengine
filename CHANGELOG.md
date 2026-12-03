@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
+  [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
+  `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
+  `input.load`. Off in online games. The ui kit gets `ui-over?(ui)` (the mouse is over a widget,
+  or a `ui-block` rect) and `ui-claimed?(ui)` (this frame's press went to a widget), so a click on a HUD needn't also
+  reach the game under it. See [save](docs/prelude/save.md) and [ui](docs/prelude/ui.md).
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row

@@ -415,6 +415,9 @@ pub struct Game {
     /// The last update's (or init's) `fs` effects, answered in the next
     /// input as input.fs (see `answer_fs`).
     pub fs_requests: Vec<Value>,
+    /// Slots the last update's (or init's) `load` effects asked for,
+    /// answered in the next input as input.load (see `answer_load`).
+    load_requests: Vec<String>,
     /// Watched files that changed (see Files::poll_watches), for the next
     /// input's fs.
     fs_events: Map<String, Value>,
@@ -578,6 +581,7 @@ impl Game {
             lang_set: false,
             files: crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user")),
             fs_requests: Vec::new(),
+            load_requests: Vec::new(),
             http,
             fs_events: Map::new(),
             assets_written: false,
@@ -959,6 +963,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             self.config.tick_rate = self.config_rate;
         }
         self.fs_requests.clear();
+        self.load_requests.clear();
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
@@ -977,6 +982,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             // and zoom in init).
             Ok(fx) => {
                 let fx = self.take_fs(fx);
+                let fx = self.take_load(fx);
                 let fx = self.take_http(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
@@ -1199,6 +1205,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
+                let fx = self.take_load(fx);
                 let fx = self.take_http(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
@@ -1235,6 +1242,49 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         self.fs_requests = reqs;
         rest
+    }
+
+    /// Keep the `load` effects among fx (`{"load": "slot"}`) for the next
+    /// input; returns the rest. Online they are dropped: every machine
+    /// would have to hold the same slots, and rolled-back ticks must not
+    /// read them.
+    fn take_load(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("load").is_some());
+        if reqs.is_empty() {
+            return rest;
+        }
+        if !self.net.is_null() {
+            eprintln!("[load] saves are off in online games: {} request(s) dropped", reqs.len());
+            return rest;
+        }
+        for r in &reqs {
+            match r.get("load").and_then(Value::as_str).filter(|s| crate::save_slot::valid_slot(s)) {
+                Some(slot) => self.load_requests.push(slot.to_string()),
+                None => eprintln!("load: wants a slot name (letters, digits, - and _), got {}", r["load"]),
+            }
+        }
+        rest
+    }
+
+    /// Are `load` requests waiting for the next input?
+    pub fn has_load_requests(&self) -> bool {
+        !self.load_requests.is_empty()
+    }
+
+    /// Answer the waiting `load` requests as input.load, `{slot: data}`
+    /// (nil for an empty slot). It reads the slots in memory, which every
+    /// `save` has already changed, so a replay (which starts from the
+    /// recording's slots and applies its saves in memory) gets the same
+    /// answers; an input that already has load keeps it.
+    pub fn answer_load(&mut self, input: &mut Value) {
+        if self.load_requests.is_empty() || !input.is_object() {
+            return;
+        }
+        let slots = std::mem::take(&mut self.load_requests);
+        if input.get("load").is_none() {
+            let m: Map<String, Value> = slots.into_iter().map(|s| (s.clone(), self.saves.slots.get(&s).cloned().unwrap_or(Value::Null))).collect();
+            input["load"] = Value::Object(m);
+        }
     }
 
     /// Take the `http` effects among fx (src/http.rs); returns the rest.
@@ -3223,6 +3273,42 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.saves.slots["main"], json!({"n": 3}));
         game.start();
         assert_eq!(game.state()["n"], 3);
+    }
+
+    /// A `load` effect is answered in the next input from the slots in
+    /// memory (including what an earlier update saved); online it is dropped.
+    #[test]
+    fn load_effect_is_answered_in_the_next_input_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, load_effect_body);
+    }
+
+    fn load_effect_body() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/loadgame");
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        let input = || json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+        assert!(!game.has_load_requests());
+        let fx = game.update(&input());
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert!(game.has_load_requests(), "fx {fx:?} state {}", game.state());
+        let mut i = input();
+        game.answer_load(&mut i);
+        assert_eq!(i["load"], json!({"world": {"v": 7}, "empty": null}));
+        assert!(!game.has_load_requests());
+        game.update(&i);
+        assert_eq!(game.state()["got"], json!({"world": {"v": 7}, "empty": null}));
+        // A replayed input keeps its recorded answer.
+        game.start();
+        game.update(&input());
+        let mut i = input();
+        i["load"] = json!({"world": "recorded"});
+        game.answer_load(&mut i);
+        assert_eq!(i["load"], json!({"world": "recorded"}));
+        // Online games drop load requests.
+        game.net = json!({"me": 0, "players": 2});
+        game.start();
+        game.update(&input());
+        assert!(!game.has_load_requests());
     }
 
     /// A `tick-rate` effect changes the rate until the next init, through a

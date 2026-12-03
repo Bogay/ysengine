@@ -179,6 +179,11 @@ widgets.
   reaches widget `id` and widgets whose id starts with `id + "/"` (its parts),
   so a click or the wheel in an open list doesn't reach a widget underneath, and
   a press inside it doesn't drop the focus. Call it every frame the popup is open.
+- `ui-over?(ui)` is true when the mouse is over a widget, or a
+  `ui-block` rect so far this frame, and `ui-claimed?(ui)` when this frame's
+  press landed on a widget. Ask after the HUD's widgets and before
+  `ui-end`, then keep the click from the game under it:
+  `when(not(ui-over?(ui)) place-tower(s))`.
 - `ui-effect(ui e)` asks for an effect, such as `{"copy" text}`, and
   `ui-effects(ui)` lists the frame's. Return them from `update`:
   `apply(fx s ui-effects(ui))`.

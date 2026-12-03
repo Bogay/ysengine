@@ -93,7 +93,7 @@ defn ui-begin(ui in):
   ui-impl-navigate: ui
 
 defn ui-impl-start(ui):
-  merge: ui hash-map("draw" vector() "overlay" vector() "next-blocks" vector() "effects" vector() "next-cursor" nil "events" vector() "values" hash-map() "next-order" vector() "claimed" false "navved" false)
+  merge: ui hash-map("draw" vector() "overlay" vector() "next-blocks" vector() "effects" vector() "next-cursor" nil "events" vector() "values" hash-map() "next-order" vector() "claimed" false "over" false "navved" false)
 
 # End a frame: remember the widget order for keyboard focus, drop the focus
 # when the mouse pressed outside every widget (and every popup), and let go
@@ -200,6 +200,7 @@ defn ui-impl-widget(ui id kind r opts):
   press =: over && get(m "pressed")
   ui =: if(off ui update-in(ui ["next-order"] conj vector(id kind)))
   ui =: if(press assoc(ui "active" id "focus" id "claimed" true) ui)
+  ui =: if(over assoc(ui "over" true) ui)
   active =: not(off) && (get(ui "active") == id)
   release =: active && get(m "released")
   ui =: if(release assoc(ui "active" nil) ui)
@@ -524,6 +525,16 @@ defn ui-overlay(ui & cmds):
 # open.
 defn ui-block(ui id r):
   update-in: ui ["next-blocks"] conj vector(id r)
+
+# Is the mouse over a widget or a popup (ui-block rect) so far this frame?
+# Ask after the widgets and before ui-end, to keep a click from also reaching
+# the game under them.   when(not(ui-over?(ui)) place-tower(s))
+defn ui-over?(ui):
+  m =: ui-impl-mouse(ui)
+  boolean: get(ui "over") || ui-impl-in-block?(get(ui "blocks") get(m "x") get(m "y")) || ui-impl-in-block?(get(ui "next-blocks") get(m "x") get(m "y"))
+
+# Did this frame's mouse press land on a widget so far?
+defn ui-claimed?(ui): boolean(get(ui "claimed"))
 
 defn ui-impl-in-block?(blocks x y):
   boolean: some(fn([b] ui-impl-inside?(b.1 x y)) blocks)
