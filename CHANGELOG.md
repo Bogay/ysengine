@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`run`, `test` and `shot` warn when a game replaces a prelude or clojure.core function**
+  ([#405](https://github.com/Bogay/ysengine/issues/405)): a top-level `defn` with such a name
+  replaces it for the whole program, so they print the editor lint's `shadow` warnings (file:line)
+  to stderr at load. A `# shadow-ok` comment right above the definition silences it for an
+  intended override (the editor lint honors it too).
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row

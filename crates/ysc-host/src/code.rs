@@ -913,8 +913,10 @@ impl Project {
         if !is_prelude {
             for d in &info.defs {
                 let end = d.col + d.name.chars().count() as u32 - 1;
+                let intended = d.doc.contains("shadow-ok");
                 let p = |kind, msg| Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: "warning", kind, msg };
-                if is_core(&d.name) && !MACROS.contains(&d.name.as_str()) && !ENTRY_POINTS.contains(&d.name.as_str()) {
+                if intended {
+                } else if is_core(&d.name) && !MACROS.contains(&d.name.as_str()) && !ENTRY_POINTS.contains(&d.name.as_str()) {
                     out.push(p("shadow", format!("{} replaces clojure.core's {} for all code, the prelude's too", d.name, d.name)));
                 } else if self.prelude.defs.iter().any(|x| x.name == d.name && !x.doc.contains("define its own")) {
                     out.push(p("shadow", format!("{} replaces the prelude's {}", d.name, d.name)));
