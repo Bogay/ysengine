@@ -290,8 +290,12 @@ defn ui-impl-fields-field-draw(ui id r v opts w):
   anc =: clamp(get(mem "anc" cur) 0 n)
   sx =: if(w.focused get(mem "sx" 0) 0)
   pre =: if(w.focused input-preedit(ui-impl-in(ui)) "")
-  # The IME's text shows at the cursor, underlined.
-  shown =: str(subs(v 0 cur) pre subs(v cur))
+  sa =: min(cur anc)
+  sb =: max(cur anc)
+  # The IME's text shows at the cursor, underlined; over a selection it
+  # shows in the selection's place, which its commit replaces.
+  ca =: if(empty?(pre) cur sa)
+  shown =: str(subs(v 0 ca) pre subs(v if(empty?(pre) cur sb)))
   xs =: ui-impl-fields-xs(shown to)
   iw =: r.2 - (2 * pad)
   x0 =: r.0 + pad
@@ -300,10 +304,9 @@ defn ui-impl-fields-field-draw(ui id r v opts w):
   ui =: ui-impl-draw(ui
     ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field")))
     ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
-  sa =: min(cur anc)
-  sb =: max(cur anc)
-  sel-x0 =: clamp((nth(xs sa) - sx) 0 iw)
-  sel-x1 =: clamp((nth(xs sb) - sx) 0 iw)
+  # (While composing, shown no longer holds the selection.)
+  sel-x0 =: if(empty?(pre) clamp((nth(xs sa) - sx) 0 iw) 0)
+  sel-x1 =: if(empty?(pre) clamp((nth(xs sb) - sx) 0 iw) 0)
   ui =: if((w.focused && (sa < sb) && empty?(pre) && (sel-x1 > sel-x0)) ui-impl-draw(ui ui-impl-rect(vector((x0 + sel-x0) y (sel-x1 - sel-x0) lh) color-alpha(ui-impl-color(ui "focus") 0.35))) ui)
   c0 =: min(count(shown) count(take-while(fn([x] (x < sx)) xs)))
   c1 =: max(c0 (count(take-while(fn([x] (x <= (sx + iw))) xs)) - 1))
@@ -314,8 +317,8 @@ defn ui-impl-fields-field-draw(ui id r v opts w):
       hint: ui-impl-draw(ui ui-impl-text-in(ui hint r opts tc "left"))
       (c1 > c0): ui-impl-draw(ui ui-impl-text(ui subs(shown c0 c1) ((x0 + nth(xs c0)) - sx) y opts tc "left"))
       else: ui
-  px =: (x0 + nth(xs cur)) - sx
-  cx =: (x0 + nth(xs (cur + count(pre)))) - sx
+  px =: (x0 + nth(xs ca)) - sx
+  cx =: (x0 + nth(xs (ca + count(pre)))) - sx
   ui =: if(w.focused ui-impl-ime(ui cx r.1 r.3) ui)
   ui =: if((w.focused && ui-impl-fields-blink?(ui) && (cx >= (x0 - 1)) && (cx <= ((x0 + iw) + 1))) ui-impl-draw(ui ui-impl-rect(vector((cx - 1) y 2 lh) tc)) ui)
   if empty?(pre): ui ui-impl-draw(ui ui-impl-rect(vector(max(x0 px) ((y + lh) - 1) (cx - max(x0 px)) 1) ui-impl-color(ui "text")))

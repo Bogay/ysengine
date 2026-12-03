@@ -96,6 +96,7 @@ try {
     const box = await p.evaluate(() => { const t = document.querySelector('textarea').getBoundingClientRect(); return [t.left, t.top]; });
     check('ime: the textarea is placed at the field (inside the canvas)', box[0] >= r.x && box[0] <= r.x + r.w && box[1] >= r.y && box[1] <= r.y + r.h, true);
     const name0 = (await state(p)).name;
+    // The click that focused the field selected its text (#481), so the commit replaces it.
     const comp = (type, data) => p.evaluate(([type, data]) => {
       document.querySelector('textarea').dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
     }, [type, data]);
@@ -105,15 +106,15 @@ try {
     check('ime: composing is not typed yet', (await state(p)).name, name0);
     await comp('compositionupdate', '\u4f60');
     await comp('compositionend', '\u4f60\u597d');
-    let s = await until(p, (s) => s.name === name0 + '\u4f60\u597d');
-    check('ime: the committed text is typed into the field', s.name, name0 + '\u4f60\u597d');
+    let s = await until(p, (s) => s.name === '\u4f60\u597d');
+    check('ime: the committed text replaces the selected text', s.name, '\u4f60\u597d');
     // Normal typing still works, once per key.
     await p.keyboard.type('ab');
-    s = await until(p, (s) => s.name === name0 + '\u4f60\u597dab');
-    check('ime: typing keeps working without doubling', s.name, name0 + '\u4f60\u597dab');
+    s = await until(p, (s) => s.name === '\u4f60\u597dab');
+    check('ime: typing keeps working without doubling', s.name, '\u4f60\u597dab');
     await p.keyboard.press('Backspace');
-    s = await until(p, (s) => s.name === name0 + '\u4f60\u597da');
-    check('ime: Backspace reaches the field', s.name, name0 + '\u4f60\u597da');
+    s = await until(p, (s) => s.name === '\u4f60\u597da');
+    check('ime: Backspace reaches the field', s.name, '\u4f60\u597da');
     // Clicking elsewhere ends the focus: the IME is off and the canvas has the keys again.
     await p.mouse.click(r.x + 20, r.y + 20);
     await p.waitForTimeout(300);
