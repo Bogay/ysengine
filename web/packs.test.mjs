@@ -1,6 +1,6 @@
 // node web/packs.test.mjs: pack://<pack>/<path> addresses in the browser
 // (web/engine.js packDir), the same files src/packs.rs reads on the desktop.
-import { overrideData, packDir, redirect } from './engine.js';
+import { mergeSourceNames, overrideData, packDir, redirect } from './engine.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -38,6 +38,11 @@ check('a renamed data file, the old address overridden',
 check('a renamed file', redirect([['pack://ui/old', 'pack://ui/new']], 'pack://ui/old.png'), 'pack://ui/new.png');
 check('data with the replacement', overrideData(map, [], { 'pack://ui/blue': 1, 'my-blue': 2, 'pack://ui/click': 3 }),
   { 'pack://ui/blue': 2, 'my-blue': 2, 'pack://ui/click': 3 });
+
+// A hosted game's files in memory join the listed sources in load order.
+check('memory files join the sources', mergeSourceNames(['src/20-b.ys', 'packages/hex/05-hex.ys', 'packages/hex/plugin.yaml'], ['main.ys', 'src/10-a.ys', 'src/20-b.ys', 'data/x.json', 'plugins/p/05-p.ys']),
+  ['packages/hex/05-hex.ys', 'plugins/p/05-p.ys', 'src/10-a.ys', 'src/20-b.ys', 'packages/hex/plugin.yaml']);
+check('no sources.json, only memory', mergeSourceNames([], ['src/b.ys', 'src/a.ys']), ['src/a.ys', 'src/b.ys']);
 
 if (failed) {
   console.log(`${failed} failed`);

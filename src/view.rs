@@ -206,7 +206,7 @@ fn key_str(k: &YscValue) -> Cow<'_, str> {
 #[derive(Clone)]
 pub enum YscItems<'a> {
     /// A vector and the index of its next item.
-    Vec(&'a ysc_host::ysc::imbl::Vector<YscValue>, usize),
+    Vec(&'a ysc_host::ysc::Vector, usize),
     Slice(std::slice::Iter<'a, YscValue>),
     Set(ysc_host::ysc::value::SetIter<'a>),
 }

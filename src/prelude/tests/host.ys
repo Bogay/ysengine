@@ -10,6 +10,8 @@ host-test-zoom =: host-viewport("edit" [0 0 200 200] {"camera" {"zoom" 2 "x" 100
   expect("open" host-open("edit" "games/tumble") {"game" "open" "id" "edit" "dir" "games/tumble"})
   expect("open with scenes" host-open("edit" "games/t" {"scenes" {"a" {}}})
     {"game" "open" "id" "edit" "dir" "games/t" "scenes" {"a" {}}})
+  expect("open with files" host-open("p" "player" {"files" {"main.ys" "x"} "time-limit" 50})
+    {"game" "open" "id" "p" "dir" "player" "files" {"main.ys" "x"} "time-limit" 50})
   expect("pack asset" pack-asset("ui" "buttons/blue") "pack://ui/buttons/blue")
   expect("restart" host-restart("edit") {"game" "restart" "id" "edit"})
   expect("play" host-play("edit") {"game" "play" "id" "edit"})

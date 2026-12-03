@@ -307,10 +307,10 @@ fn spatial_grid(a: &[Value]) -> R<Value> {
 /// A grid value's parts, checked, read in place.
 struct GridValue<'a> {
     cell: f64,
-    xs: &'a ysc::imbl::Vector<Value>,
-    ys: &'a ysc::imbl::Vector<Value>,
-    order: &'a ysc::imbl::Vector<Value>,
-    keys: &'a ysc::imbl::Vector<Value>,
+    xs: &'a ysc::Vector,
+    ys: &'a ysc::Vector,
+    order: &'a ysc::Vector,
+    keys: &'a ysc::Vector,
     cells: &'a Map,
 }
 

@@ -75,7 +75,8 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--scale N] [--profile] [--profile-out F.json] [--flame F.svg] [--trace F.json]` | Headless: run the game on recorded input and save PNG frames and the final state. The frames are the game's size; `--scale 3` draws them three times as big, as a window that size shows the game (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`). `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile) and [the memory](docs/performance.md#what-takes-the-memory); `--flame`, `--trace` and `--profile-out` write it to files, as with `run`. |
 | `gay-engine movie <dir> --input FILE --out DIR\|F.gif\|F.mp4 [--from S] [--to S] [--fps N] [--scale N]` | Headless: play a recording and save it as a movie: PNG frames in DIR (`frame-00000.png`, ...), an animated GIF, or, when `ffmpeg` is on the PATH, a video (`.mp4`, `.webm`, `.mov`, `.mkv`). The replay is exact, in the recording's languages (or `--locale`), so every frame is what the player saw. `--from`/`--to` cut it to that span of game time, in seconds (`--to` is needed without `--input`); `--fps` defaults to the tick rate (30 for a GIF; 2 for a turn-based game, GIF or not, where each update is a frame); `--scale 0.5` halves the size, `2` doubles it with sharp pixels. No sound yet. Desktop only. |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
-| `gay-engine lint <dir>... [--max-line N] [--no-layout] [--strict] [--json]` | Check games' YS without running them, with the [same checks as the editor and `lsp`](docs/lsp.md#gay-engine-lint) plus layout ones (trailing whitespace, line ends, the final newline, lines over `--max-line`). One line per problem; exits 1 on an error (on any problem with `--strict`), for CI. |
+| `gay-engine fmt <dir\|file.ys>... [--check]` | Lay out a game's YS (`main.ys`, `src/`, `plugins/`, `tests/`) or the named files without changing what it means: remove trailing whitespace (not inside `\|`/`>` text blocks), turn CRLF into LF, end each file with one newline. A change is kept only when the file compiles to the same code. `--check` changes nothing and exits 1 when a file would change. See [docs/lsp.md](docs/lsp.md#gay-engine-fmt). |
+| `gay-engine lint <dir>... [-D\|-W\|-A RULE] [--max-line N] [--no-layout] [--strict] [--json]` | Check games' YS without running them, with the same checks as the editor and `lsp` plus layout ones (trailing whitespace, line ends, the final newline, lines over `--max-line`), at the levels in the game's `lint.yaml`. One line per problem; exits 1 on an error (on any problem with `--strict`), for CI. `--rules` lists the rules, `--explain RULE` describes one. See [docs/lint.md](docs/lint.md). |
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
@@ -530,6 +531,7 @@ them for changes yet.
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
  "close": true,                     // only when the window was closed after an ask-close effect
+ "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
  "pads": [],                        // connected gamepads, see below
  "touches": []}                     // fingers on the screen, see below
 ```
@@ -562,6 +564,17 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   is held down its repeats show up in `repeated` (and in `text`).
   The prelude's `type-into(s in)` edits a string with both. Ctrl+V (Cmd+V on a Mac)
   puts the clipboard's text in `paste` and still presses `v`; the `copy` effect writes it.
+- **Music.** `input.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a `music` effect
+  has set a track, and absent otherwise: `pos` is the seconds into the track (after its loop),
+  `playing` is false while the track waits (the browser's first click or key press) or has
+  not begun. A crossfade reports the new track from its start. It is recorded with the rest of the
+  input, so `--record`, replays and rollback get the same values (a replay uses the recorded
+  one, not the live audio). Where the engine has no audio (`--mute`, `replay`, `shot`, no
+  audio device, a build without the `audio` feature) `pos` is the update time since the music
+  was set (the sum of the updates' `dt`, with `playing` true and no loop wrap), so a turn-based
+  game with `dt` 0 sees 0. On a device the desktop reads it from the playing track (what the audio
+  thread has taken, a few milliseconds ahead of the speakers) and the browser from the
+  AudioContext clock. Not part of online input: each machine hears its own. See [sound](docs/prelude/sound.md#where-the-music-is).
 - **Gamepads.** `gilrs` on the desktop and the Gamepad API in the browser. Each pad is
   `{"id" 0 "name" "..." "buttons" {...} "pressed" {...} "released" {...} "axes" {...}}`.
   Buttons use the browser's standard layout: `a b x y` (bottom, right, left, top),
@@ -627,7 +640,7 @@ show its own "leave site?" prompt instead.
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://`; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
-| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. See [http](docs/prelude/http.md) |
+| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"quit" true}` | exit |
 | `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
@@ -1184,6 +1197,9 @@ players on the same runtime.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
+`gay-engine lint` (and the editor and the LSP) flags the traps below that compile without a word: mixed
+operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([docs/lint.md](docs/lint.md)).
+
 - Use `==` / `!=` / `&&` / `||` infix. Inside `( )` paren forms, `=` and `not=`
   are not valid (`(not= 1 1)` misbehaves).
 - There is no operator precedence. Parenthesize mixed operators: `(a * 2) + 1`.
@@ -1256,7 +1272,9 @@ players on the same runtime.
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
-| [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
+| [docs/table.md](docs/table.md) | Tables, a native plugin (`requires: [table]`): CSV reading, filters, sorting, statistics, grouping and histograms for data tools |
+| [docs/markdown.md](docs/markdown.md) | Markdown with pulldown-cmark, a native plugin (`requires: [markdown]`): blocks of styled spans to draw, search across notes, outline, word counts, HTML export |
+| [docs/lsp.md](docs/lsp.md), [docs/lint.md](docs/lint.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), the lint and its rules, doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |
 

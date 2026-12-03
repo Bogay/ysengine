@@ -106,6 +106,13 @@ impl YsInstance {
         }
     }
 
+    /// How long one call (a tick, an init) may run, in ms, before it stops
+    /// with a "timeout" error; at most ysc_host::CALL_LIMIT_MS (a hosted
+    /// game's `time-limit`, web/host.js).
+    pub fn set_call_limit(&mut self, ms: f64) {
+        self.inner.set_call_limit(ms);
+    }
+
     /// Compile and run YS source.
     pub fn eval(&mut self, src: &str) -> String {
         answer(self.inner.eval(src).map_err(Error::from))
@@ -274,8 +281,17 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         let req: Value = serde_json::from_str(req).map_err(|e| Error::Host(format!("code: {e}")))?;
         let files: serde_json::Map<String, Value> =
             serde_json::from_str(files).map_err(|e| Error::Host(format!("code: {e}")))?;
-        let disk: Vec<(String, String)> =
+        let mut disk: Vec<(String, String)> =
             files.into_iter().filter_map(|(p, t)| t.as_str().map(|t| (p, t.to_string()))).collect();
+        // The game's lint.yaml (web/fs.js gameSources reads it) becomes the
+        // lint's config, as src/files.rs `with_lint_config` does.
+        let mut req = req;
+        if let Some(i) = disk.iter().position(|(p, _)| p == ysc_host::code::LINT_FILE) {
+            let (_, text) = disk.remove(i);
+            if req.get("config").is_none() {
+                req["config"] = crate::load::lint_config(&text);
+            }
+        }
         ysc_host::code::answer(&req, &disk, prelude).map_err(|e| Error::Host(e.to_string()))
     })())
 }

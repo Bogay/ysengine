@@ -16,13 +16,165 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and hosted games give `host-profile-report-of` there too. See [docs/editor.md](docs/editor.md#debug-and-profile).
 
 <<<<<<< HEAD
+
+- **Programming games: `host-open` with files in memory, a time limit, and the game's own folder**
+  ([#410](https://github.com/Bogay/ysengine/issues/410),
+  [#411](https://github.com/Bogay/ysengine/issues/411)): `host-open(id dir {"files" {"main.ys" text
+  "src/10-bot.ys" text}})` (and `host-restart` with new `"files"`) runs a hosted game from source
+  text in memory, laid over its folder, which need not exist: a bundle, a static export or an
+  artifact can run the code a player wrote without writing a file. `"time-limit"` (ms, default
+  1000) stops a hosted game's update that runs too long with an error `host-error` shows, instead
+  of freezing the host; a restart with new files runs it afresh. A `host-open` folder now starts
+  from the hosting game's own folder, as its `fs` paths do, on the desktop and in the browser
+  (`..` may go up, but not out of the current directory or page root: games/studio opens
+  `../tumble`); one not found there but found in the current directory is still used, with a
+  warning, until 0.3. In the browser `web/serve.py` now serves `sources.json` (and data and
+  scenes) for games nested in a game's folder, and `"files"` takes code files only. See
+  [host](docs/prelude/host.md).
+
+- **Custom lint rules in `lint.yaml`**: a game or a downstream project writes its own rules as YS
+  patterns, ast-grep style: `pattern: draw-image($IMG $$$)` with `$X`, `$_` and `$$$`
+  metavariables, `inside`/`not-inside` (a pattern or `defn NAME`), a `message` that names what
+  matched, a group and level, and a `fix` template the LSP offers as a quick fix. Patterns match
+  the compiled code, so every way of writing a call is caught. They run in `gay-engine lint`, the
+  LSP and the editor, and take levels, `-D` and `# lint: allow` like built-in rules. See
+  [docs/lint.md](docs/lint.md#custom-rules).
+
+- **Style and complexity lint rules, `gay-engine lint --fix` and quick fixes**: ten rules for a
+  simpler spelling of the same thing (`bool-if`, `vec-of-map`, `get-in`, `seq-for-not-empty`,
+  `empty-for-count-zero`, `when-for-if-nil` (off by default), `single-do`, `redundant-str`,
+  `reduce-conj`, `nested-when`), all warnings. Most carry a fix (`vec(map(f xs))` → `mapv(f xs)`),
+  made by `gay-engine lint --fix` and offered by the LSP as a quick fix, and only where the file
+  still compiles to the same code. See [docs/lint.md](docs/lint.md#fixes).
+
+- **Small vectors are small** ([#429](https://github.com/Bogay/ysengine/issues/429)): on ysc a
+  vector of up to 32 items is a plain shared slice, not a 64-item chunk, so `[x y z]` takes about
+  300 bytes instead of about 4 KB (10,000 of them: 3 MB, was 42 MB), and states full of positions,
+  keys and short lists are smaller and their history lasts longer. Nothing else changes:
+  equality, hash, order and every operation are the same in both forms. Vectors past 32 items
+  are as before, so many vectors of 33 to 64 items still cost a chunk each; see
+  [performance](docs/performance.md#small-vectors).
+
+- **Rich `ui-menu` items and rich labels** ([#393](https://github.com/Bogay/ysengine/issues/393),
+  [#390](https://github.com/Bogay/ysengine/issues/390)): a `ui-menu` item may be a map
+  `{"label" "image" "note" "disabled"}`, laid out as a row as tall as its content (a picture, a
+  dimmer second line); a disabled item is dim, skipped by the keyboard and can't be chosen.
+  `ui-button` and menu labels take `"rich" true` for rich-text markup in the theme's font and
+  colour, with the plain text kept in the draw command's `"label"`. Plain-string menus are unchanged.
+  See [ui](docs/prelude/ui.md).
+
+- **Markdown native plugin** (`requires: [markdown]`, docs/markdown.md): `md-parse` turns Markdown
+  (CommonMark with GitHub's tables, task lists, strikethrough and alerts, footnotes, `[[wiki links]]` and
+  front matter, parsed by pulldown-cmark) into a flat list of blocks of styled spans, each with its source
+  line, ready for `rich-layout`. `md-search` finds every word of a query across many notes (case and
+  full-width folded, no spaces needed between CJK words) with line, column and snippet per hit;
+  `md-outline`, `md-plain`, `md-words` (CJK characters count as words) and `md-html` for an export.
+
+- **Text areas in a big font place the cursor right.** `ui-text-area` measured every character of a
+  font with more than 1,024 characters (most CJK fonts) that isn't Latin-1 as the missing glyph, so in
+  Chinese or Japanese the cursor, selections, clicks and the right edge drifted, and lines drew past the
+  box. It now measures as `text-width` does.
+
+- **Lint rules for speed and config**: the `perf` group gets `nth-on-seq`, `last-on-vector`,
+  `concat-in-reduce` and `json-in-update`; the `engine` group gets `unknown-config-key`, a key in a
+  literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`).
+  These are warnings. `math-interop` (`Math/sin`, `Math/PI`) is a `correctness` error: ysc stops
+  the game on host interop, and libys runs it about 100 times slower in the browser; the message
+  names the `clojure::math/` or core function to write. See [docs/lint.md](docs/lint.md).
+
+- **Lint rules for YS traps**: eight `correctness` rules catch code that compiles without a word
+  but does something else: `mixed-operators` (`x =: 1 + 2 * 3` is a vector), `operator-in-body`
+  (`fn([c] a && b)`), `nested-fn-literal`, `fn-literal-many-forms` (`\(if(a b c) d)`),
+  `percent-in-fn-literal`, `namespace-slash` (`clojure.string/join(...)`, which used to show as an
+  unknown name `clojure`), `unbounded-iterate` and `core-update`. `gay-engine lint`, the editor and
+  the LSP report them, and `run`, `test` and `shot` print them at load. See [docs/lint.md](docs/lint.md).
+
+- **Lint rules you can configure**: every rule has an id and a group (`correctness`, `suspicious`,
+  `layout`, ...) with a default level. A game's `lint.yaml` sets levels per rule, group and path;
+  `# lint: allow(rule)` silences one line or the block under it; `gay-engine lint -D/-W/-A`,
+  `--rules` and `--explain` work on the command line. `run`, `test` and `shot` now print what the
+  `correctness` rules find at load (an unknown name, a wrong number of arguments), not only the
+  `shadow` warnings. See [docs/lint.md](docs/lint.md).
+
+- Fix: `bundle --web` left out `frames.js` (added for the frame history in the profiler), so every
+  web export stopped at "loading…". A test now checks that each shipped file's imports ship too.
+- Fix: the editor's JetBrains Mono font is under the SIL Open Font License 1.1, not Apache 2.0;
+  `editor/assets/mono-LICENSE.txt` (and the notices built from it) now say so.
+- **`http` in online games** ([#373](https://github.com/Bogay/ysengine/issues/373)): lockstep and
+  rollback games may send `http` effects now. The request is a settled effect, like `save`: it
+  goes out once the tick is confirmed by every player (never on a guess or a re-run, nor while a
+  rejoining player replays the log), and only from the player in `"from"` (default 0), so a
+  finished match is posted once. The answer is not delivered online (it would desync the game).
+  Offline games are unchanged; the browser still drops online requests. See [http](docs/prelude/http.md#online-games).
+
+- **`bundle --web` without an engine checkout** ([#355](https://github.com/Bogay/ysengine/issues/355)):
+  releases carry `gay-engine-web-pkg-<version>.tar.gz` (the browser wasm packages) and its `.sha256`;
+  when `web/engine/pkg` is not found, `bundle --web` downloads the one for the engine's version,
+  checks its SHA-256 and caches it in the user cache folder. A game in its own repository can now
+  export for the browser with an installed engine. See [getting started](docs/getting-started.md#a-game-in-its-own-repository).
+
+- **`env.edit` in the scene editor, and saves keep key order** ([#354](https://github.com/Bogay/ysengine/issues/354)):
+  when the editor runs your game (`gay-engine edit` and the browser editor), `init` gets
+  `env.edit = {"scene" "scenes/level2.yaml"}`, the scene file open in the editor (absent
+  otherwise), so a game that starts on a menu can start in that scene; it changes when you switch
+  or rename scenes. Saving over an existing scene file now keeps its key order instead of sorting
+  (new keys go after, comments still drop). See [the editor](docs/editor.md#what-the-game-knows-in-the-editor).
+
+- **Format YS in your editor**: `gay-engine lsp` answers *Format Document* with the
+  [`gay-engine fmt`](docs/lsp.md#gay-engine-fmt) layout, and the scene editor's Code tool has a
+  **Format** button (shift+alt+f in the code), desktop and browser. The result is an unsaved edit.
+
+- **`table`, a native plugin for data** (`requires: [table]`): `table-csv` reads CSV or TSV text
+  (the csv crate: quotes, line breaks in fields, any separator) into a table whose columns are
+  typed number, bool, date or text; `table-of` makes one from records, rows or columns (a JSON
+  or YAML file). `table-query` filters (`= != < <= > >= contains starts ends empty in`),
+  searches and sorts it into an index vector, and `table-page`, `table-stats`, `table-group`,
+  `table-hist`, `table-xy` and `table-csv-out` page, summarise, group, bin, plot and write the
+  rows. 200,000 rows read in about 0.3 s and filter or sort in tens of milliseconds. CSV text
+  has a fuzz case (`csv`). See [docs/table.md](docs/table.md).
+
+- **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
+  `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
+  `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
+  and find a text index on screen, so games no longer reach into `ui-impl-fields-*`.
+- **Clearer YS compile errors** ([#357](https://github.com/Bogay/ysengine/issues/357),
+  [#415](https://github.com/Bogay/ysengine/issues/415)). `_ =: expr` now binds `_` to ignore a value,
+  and a `=>:` block after a `p =: 1` binding compiles (both were "interface conversion ... AssocEx"
+  with no line). A `": "` inside a plain scalar (`str("Tools: " n)`) says so in a hint and names the
+  line of your own file (also in the Code tool's lint, which was a line off for files without a `!ys`
+  header), not a line of the joined source. A parenthesised group followed by an operator in a call's
+  arguments (`vector((x * 2) + (w / 2) cy)`, silently four elements) is now an error at the call:
+  wrap the whole expression in parentheses.
+
+- **`gay-engine fmt <dir|file.ys>... [--check]`**: removes trailing whitespace (not inside `|`/`>`
+  text blocks), turns CRLF into LF and ends each YS file with one newline, keeping a change only when
+  the file compiles to the same code. `--check` exits 1 when a file would change, for CI. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-fmt).
+
+- **Character mover: contacts, riding and one-way platforms** ([#351](https://github.com/Bogay/ysengine/issues/351)):
+  after a `phys-move`, `phys-touching(s id)` gives `{"down" "up" "left" "right"}` (a ceiling hit, walls) and
+  `phys-ground(s id)` the id of the body below; the option `"ride" true` moves with that body's velocity
+  (a kinematic lift); a body option `"one-way" "up"` makes a platform solid only from above, for bodies and
+  characters. `games/tumble` no longer passes a `step` option the mover never read. See [physics](docs/prelude/physics.md).
+
+- **`fs` `"code"` requests take a `"root"`** (a folder of the game or `user://`) to check another
+  folder's code, such as a hosted game or a player's program. A `"files"` path that would not be
+  checked is now an error instead of being ignored, and a name defined in two files is reported on
+  both files. See [docs/prelude/fs.md](docs/prelude/fs.md#checking-code).
+
+- **`input.music`** ([#426](https://github.com/Bogay/ysengine/issues/426)): while a `music` effect has set a
+  track, every update's input carries `{"name" "waltz" "pos" 3.42 "playing" true}` (seconds into the track after its
+  loop; false while it waits for the browser's first click or has not begun), recorded like the rest of the input so
+  replays and rollback match. Without audio (`--mute`, `shot`, no device) `pos` is the update time since the music was
+  set. See [sound](docs/prelude/sound.md#where-the-music-is) and the input table in the README.
+
 - **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
   flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each
   tick and YS call on a timeline that Perfetto and `chrome://tracing` open) and `--profile-out
   out.json` (every function and the call tree as JSON, for scripts and agents). `{cmd: profile,
   report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
   [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
-=======
+
 - **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
   `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
   an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,
@@ -30,7 +182,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   Each problem now names its `rule` (`unknown-name`, `unused-local`, ...), and the editor's
   `{cmd: lint}` takes `layout: true` and `max-line` for the same. See
   [docs/lsp.md](docs/lsp.md#gay-engine-lint).
->>>>>>> origin/main
 
 - **Memory profiler.** `--profile` also prints how big the state is, the program's memory
   (now and its peak) and what time travel keeps, the state's 20 largest parts with their

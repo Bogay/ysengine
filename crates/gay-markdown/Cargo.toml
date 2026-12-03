@@ -1,0 +1,14 @@
+[package]
+name = "gay-markdown"
+version = "0.2.0"
+edition = "2024"
+description = "Markdown for GAY Engine, a native plugin: CommonMark and GitHub's extensions parsed by pulldown-cmark into blocks of styled spans a game draws, plus search, outline, word counts and HTML export."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+ysc = { path = "../ysc", default-features = false }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# Only the parser and its HTML writer: no command-line tool (getopts).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

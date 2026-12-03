@@ -268,3 +268,142 @@ fn a_hosted_game_that_fails_to_load_is_quiet_and_reports_its_error() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(state["err"].as_str().unwrap_or("").contains("load error"), "{state}");
 }
+
+/// Run the game in `dir` (a folder with a main.ys) headless from `cwd` for
+/// 20 ticks: its final state, and what it printed.
+fn shot_in(cwd: &Path, dir: &Path) -> (Value, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        .current_dir(cwd)
+        .env("GAY_ENGINE_RUNTIME", "ysc")
+        .arg("shot")
+        .arg(dir)
+        .args(["--ticks", "20", "--out"])
+        .arg(dir.join("shot.png"))
+        .arg("--state")
+        .arg(dir.join("state.json"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(out.status.success(), "{err}");
+    let state = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    (state, err)
+}
+
+/// A game that opens `open` (a host-open call) and plays it, keeping the
+/// hosted game's error and tick in its state.
+fn hosting_game(dir: &Path, open: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(
+        dir.join("main.ys"),
+        format!(
+            "defn init(env):\n  fx({{}} {open} host-play(\"b\"))\n\n\
+             defn update(s in):\n  assoc(s \"err\" host-error(in \"b\") \"tick\" host-tick(in \"b\"))\n\n\
+             defn view(s):\n  vector:\n    hash-map(\"rect\" [0 0 10 10] \"color\" \"#fff\")\n"
+        ),
+    )
+    .unwrap();
+}
+
+/// (Texts here have no ": ": the call is one plain YAML scalar.)
+/// `files` as a YS call: hash-map("path" "text" ...).
+fn ys_files(files: &Value) -> String {
+    let parts: Vec<String> = files.as_object().unwrap().iter().map(|(k, v)| format!("{} {}", json!(k), v)).collect();
+    format!("hash-map({})", parts.join(" "))
+}
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("gay-host-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+const PLAYER_MAIN: &str = "defn init(env):\n  hash-map(\"n\" 0)\n\ndefn update(s in):\n  assoc(s \"n\" bump(get(s \"n\")))\n\n\
+                           defn view(s):\n  vector:\n    hash-map(\"rect\" [0 0 4 4] \"color\" \"#fff\")\n";
+
+#[test]
+fn a_hosted_game_runs_from_files_in_memory() {
+    // No folder "player" exists anywhere: main.ys and src/ come in the effect,
+    // and its src file (bump) is loaded before main.ys.
+    let dir = temp("memory");
+    let files = json!({"main.ys": PLAYER_MAIN, "src/10-bump.ys": "defn bump(n):\n  n + 1\n"});
+    hosting_game(&dir, &format!("host-open(\"b\" \"player\" hash-map(\"files\" {}))", ys_files(&files)));
+    let (state, err) = shot_in(&dir, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(state["err"].is_null(), "{state} {err}");
+    assert!(state["tick"].as_u64().unwrap() >= 10, "{state}");
+}
+
+#[test]
+fn a_runaway_update_stops_with_an_error_the_host_sees_and_a_restart_fixes_it() {
+    let dir = temp("runaway");
+    let files = json!({"main.ys": PLAYER_MAIN, "src/10-bump.ys": "defn spin(n):\n  recur(n + 1)\n\ndefn bump(n):\n  spin(n)\n"});
+    hosting_game(&dir, &format!("host-open(\"b\" \"player\" hash-map(\"files\" {} \"time-limit\" 100))", ys_files(&files)));
+    let started = std::time::Instant::now();
+    let (state, err) = shot_in(&dir, &dir);
+    assert!(started.elapsed().as_secs() < 30, "took {:?}", started.elapsed());
+    assert!(state["err"].as_str().unwrap_or("").contains("kept running"), "{state} {err}");
+    // Fixed code in a restart clears the error and the game runs again.
+    let good = ys_files(&json!({"main.ys": PLAYER_MAIN, "src/10-bump.ys": "defn bump(n):\n  n + 1\n"}));
+    let bad = ys_files(&files);
+    std::fs::write(
+        dir.join("main.ys"),
+        format!(
+            "defn init(env):\n  fx({{}} host-open(\"b\" \"player\" hash-map(\"files\" {bad} \"time-limit\" 100)) host-play(\"b\"))\n\n\
+             defn update(s in):\n  t =: get(s \"t\" 0)\n  s2 =: assoc(s \"t\" (t + 1) \"err\" host-error(in \"b\") \"tick\" host-tick(in \"b\"))\n  \
+             =>: if((t == 5) fx(s2 host-restart(\"b\" hash-map(\"files\" {good}))) s2)\n\n\
+             defn view(s):\n  vector:\n    hash-map(\"rect\" [0 0 10 10] \"color\" \"#fff\")\n"
+        ),
+    )
+    .unwrap();
+    let (state, err) = shot_in(&dir, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(state["err"].is_null(), "{state} {err}");
+    assert!(state["tick"].as_u64().unwrap() >= 5, "{state}");
+}
+
+#[test]
+fn a_hosted_games_folder_is_relative_to_the_hosting_game() {
+    let work = temp("paths");
+    let game = work.join("game");
+    let cwd = work.join("cwd");
+    std::fs::create_dir_all(&cwd).unwrap();
+    // game/inner is next to the game's main.ys; cwd/legacy is only in the cwd.
+    for d in [game.join("inner"), cwd.join("legacy")] {
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("main.ys"), PLAYER_MAIN.replace("bump(get(s \"n\"))", "(get(s \"n\") + 1)")).unwrap();
+    }
+    hosting_game(&game, "host-open(\"b\" \"inner\")");
+    let (state, err) = shot_in(&cwd, &game);
+    assert!(state["err"].is_null() && state["tick"].as_u64().unwrap() >= 10, "{state} {err}");
+    assert!(!err.contains("warning: host-open"), "{err}");
+
+    // Not there: the cwd's folder, with a warning that this ends in 0.3.
+    hosting_game(&game, "host-open(\"b\" \"legacy\")");
+    let (state, err) = shot_in(&cwd, &game);
+    assert!(state["err"].is_null() && state["tick"].as_u64().unwrap() >= 10, "{state} {err}");
+    assert!(err.contains("warning: host-open \"legacy\"") && err.contains("goes away in 0.3"), "{err}");
+
+    // `..` reaches a game beside it, from a cwd above both: no warning.
+    let sib = work.join("sib");
+    std::fs::create_dir_all(&sib).unwrap();
+    std::fs::write(sib.join("main.ys"), PLAYER_MAIN.replace("bump(get(s \"n\"))", "(get(s \"n\") + 1)")).unwrap();
+    hosting_game(&game, "host-open(\"b\" \"../sib\")");
+    let (state, err) = shot_in(&work, &game);
+    assert!(state["err"].is_null() && state["tick"].as_u64().unwrap() >= 10, "{state} {err}");
+    assert!(!err.contains("warning: host-open"), "{err}");
+    // But not out of the root (the cwd) and the game's folder.
+    let (state, _) = shot_in(&cwd, &game);
+    assert!(state["err"].as_str().unwrap_or("").contains("leads out of the current directory"), "{state}");
+    // root:// is no special name.
+    hosting_game(&game, "host-open(\"b\" \"root://legacy\")");
+    let (state, _) = shot_in(&cwd, &game);
+    assert!(state["err"].as_str().unwrap_or("").contains("inside the root"), "{state}");
+
+    // Neither: the error names the game's own folder.
+    hosting_game(&game, "host-open(\"b\" \"nowhere\")");
+    let (state, _) = shot_in(&cwd, &game);
+    let _ = std::fs::remove_dir_all(&work);
+    let e = state["err"].as_str().unwrap_or("");
+    assert!(e.contains("no game at") && e.contains("game/nowhere"), "{state}");
+}

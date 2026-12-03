@@ -27,13 +27,35 @@ the renderer: they never pass through your game's YS.
 Each names the game by an `id` you pick.
 
 - `host-open(id dir [opts])` starts the game in folder `dir`, **paused**. `dir`
-  is relative to the root folder (the current directory under `run`; the
-  editor's folder under `gay-engine edit`), with no `..`. `opts` may hold
+  is relative to your game's own folder (as your `fs` paths are). It may go
+  up with `..` (`"../tumble"` for a game beside yours) but not out of the
+  root folder (the current directory under `run`, the page's root in the
+  browser) and your game's folder. Under `gay-engine edit` it is relative to
+  the edited folder, with no `..`. Until 0.3 a `dir` not found in your game's
+  folder but found in the root folder is taken from there, with a warning:
+  move the folder, or name it from your game's folder. `opts` may hold
   `"scenes"` and `"prefabs"` (`{name data}`), used in place of its files of
-  the same names (an editor's unsaved scene: see [scene](scene.md)), and a
-  `"seed"` (default: your game's seed). Opening an id again replaces it.
+  the same names (an editor's unsaved scene: see [scene](scene.md)), a
+  `"seed"` (default: your game's seed), `"files"` and `"time-limit"`, below.
+  Opening an id again replaces it.
+- `"files"` is `{path text}`: the hosted game's source in memory, paths relative to
+  its folder (`"main.ys"`, `"src/10-bot.ys"`, a `plugins/<name>/` file, a
+  `data/` or `scenes/` file; the browser takes only code: `main.ys`, `src/` and
+  `plugins/`), with no `..`. They lie over the folder's own
+  files, which show through where `files` has none, and the folder need not
+  exist, so a game can run text a player typed even where it can't write a
+  file (a desktop bundle, a static web export). Code is checked and loaded like
+  the folder's: a YS error is `host-error`, with the file and line. At most 16 MB.
+- `"time-limit"` is how many milliseconds one update (and a restart's init)
+  of the hosted game may take before it stops with an error (default 1000, at
+  most 5000, ysc's own limit): `host-error` says it "kept running (an endless
+  loop?)" with the file and line, and the game stays stopped until a
+  `host-restart`. On the desktop your game never freezes meanwhile; in the
+  browser hosted games run on the page, so it stalls for up to the limit.
 - `host-restart(id [opts])` runs its `init` again, with new `"scenes"` /
-  `"prefabs"` if `opts` has them (else the last ones). It stays paused or
+  `"prefabs"` if `opts` has them (else the last ones). New `"files"` replace the
+  ones it had and run as a fresh program (its kept states go); a runaway
+  player program is fixed that way. It stays paused or
   playing. It runs the game's code as it is now on disk; if that has a YS
   error, the error stays (`host-error`) and the game doesn't start until the
   code is fixed.

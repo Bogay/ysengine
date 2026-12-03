@@ -6,14 +6,17 @@
 # error shows in the panel until the file is fixed. Pointed at editor/
 # (`gay-engine edit editor`), it edits the editor itself. Ctrl+f finds in
 # the file (enter: next, shift+enter: back, escape: close), and a game error
-# that names a file and line gets a button that goes there.
+# that names a file and line gets a button that goes there. Format (the
+# button, or shift+alt+f in the code) lays the file out as `gay-engine fmt`
+# does; the result is unsaved until you save.
 #
 # State (s.tools.code): files (paths), file (the one shown), text (as
 # edited), saved (as on disk), opening and saving (requests on their way),
 # listed (the src/ listing was asked for), err (the game's error), msg,
 # find ({"open" "q" "i" "from"}: the find bar, ctrl+f), goto ({"n" "a" "b"}
 # or {"n" "line"}: select that range or line, once per n) and goto-after
-# ({"file" "line"}: go there once the file opens). Problems, completions,
+# ({"file" "line"}: go there once the file opens), fmt ({"text" "cur"}: a
+# format asked for, with the text and cursor then). Problems, completions,
 # hints and going to definitions are in 55-code-intel.ys.
 
 CODE-OPTS =:: {font: mono, size: 14, line-numbers: true}
@@ -92,19 +95,51 @@ defn ed-code-save(st):
 
 defn ed-code-text-id(st): str("code:" get(st "file"))
 
+# Ask for the shown file formatted (crates/ysc-host/src/format.rs, the
+# code request's format op). typed: the characters the keys typed (the
+# cursor moved past them, but they were dropped). Returns [st fx].
+defn ed-code-fmt-ask(st ui typed):
+  if (get(st "file") && not(ed-ci-off?(st)) && not(get(st "fmt"))):
+    then:
+      t =: get(st "text" "")
+      cur =: clamp((ed-ci-cursor(ui st) - typed) 0 count(t))
+      =>: vector(assoc(st "fmt" hash-map("text" t "cur" cur)) vector(ed-ci-req("code-fmt" "format" hash-map("text" t))))
+    else: vector(st [])
+
+# The answer replaces the text (as an unsaved edit) unless it was edited
+# while the request was on its way. Formatting only changes the ends of
+# lines, so the cursor keeps its line and column (clamped to the new line).
+defn ed-code-on-fmt(st in):
+  a =: fs-answer(in "code-fmt")
+  f =: get(st "fmt")
+  cond:
+    not(a): st
+    contains?(a "error"): merge(dissoc(st "fmt") {"msg" str(get(a "error"))})
+    not(get(a "changed")): merge(dissoc(st "fmt") {"msg" "already formatted"})
+    (get(f "text") != get(st "text")): merge(dissoc(st "fmt") {"msg" "not formatted - the text changed meanwhile"})
+    else:
+      t =: get(a "text")
+      lc =: ui-impl-fields-line-col(ui-impl-fields-starts(ui-impl-fields-lines(get(f "text"))) get(f "cur" 0))
+      p =: ed-code-goto-range(t hash-map("line" (lc.0 + 1) "col" (lc.1 + 1))).0
+      =>: ed-code-go(merge(dissoc(st "fmt") {"text" t "msg" "formatted - save to keep it"}) hash-map("a" p "b" p "keep" true))
+
 # Every update while the tool is on: answers, then the widgets.
 defn ed-code-edits(s ui in lay):
   st =: ed-tool-state(s)
   ask =: if(get(st "listed") [] vector(fs-list("code-dlg" "dialogue") fs-list("code-src" "src")))
   st =: assoc(st "listed" true "err" host-error(in GAME))
   l =: ed-code-on-list(st in)
-  st =: ed-code-on-save(ed-code-on-open(l.0 in) in)
+  st =: ed-code-on-fmt(ed-code-on-save(ed-code-on-open(l.0 in) in) in)
   id =: ed-code-text-id(st)
-  st =: if((get(st "file") && ui-changed?(ui id)) assoc(st "text" ui-value(ui id get(st "text"))) st)
+  # shift+alt+f also types an F (or another letter) into the code: drop it.
+  fmt-key =: ui-impl-lists-combo-on?(in "shift+alt+f") && ui-focused?(ui id)
+  st =: if((get(st "file") && ui-changed?(ui id) && not(fmt-key)) assoc(st "text" ui-value(ui id get(st "text"))) st)
   pick =: if(ui-changed?(ui "code-files") first(ui-value(ui "code-files" [])) nil)
   o =: if(pick ed-code-open(st pick) vector(st []))
   keys =: ui-shortcuts(ui in ui-shortcut-defaults)
-  sv =: if((ui-clicked?(ui "code-save") || get(keys "save")) ed-code-save(o.0) vector(o.0 []))
+  sv0 =: if((ui-clicked?(ui "code-save") || get(keys "save")) ed-code-save(o.0) vector(o.0 []))
+  fa =: if((ui-clicked?(ui "code-fmt") || fmt-key) ed-code-fmt-ask(sv0.0 ui if(fmt-key count(typed-text(in)) 0)) vector(sv0.0 []))
+  sv =: vector(fa.0 vec(concat(sv0.1 fa.1)))
   reload =: if(fs-ok?(in "code-save") ed-code-reload(s) [])
   f =: ed-code-find-edits(sv.0 ui in (s.mode == "play"))
   g0 =: ed-code-error-edits(f.0 ui)
@@ -141,6 +176,7 @@ defn ed-code-files-panel(ui st b):
   y =: b.1 + lh + 8
   dirty =: ed-code-dirty?(st)
   ui =: ui-button(ui "code-save" [b.0 y 120 28] if(dirty "Save code*" "Save code") {"disabled" not(dirty)})
+  ui =: ui-button(ui "code-fmt" vector((b.0 + 128) y 92 28) "Format" {"disabled" (not(get(st "file")) || ed-ci-off?(st))})
   note =: get(st "msg") || if(get(st "file") str("editing " get(st "file")) "loading the files...")
   ui =: ui-label(ui text-wrap(note b.2 {"font" "outfit" "size" 13}) b.0 (y + 38) {"color" "dim" "size" 13})
   err =: get(st "err")
@@ -217,8 +253,8 @@ defn ed-code-find-first(st):
 defn ed-code-find-edits(st ui in play):
   id =: ed-code-text-id(st)
   open =: get-in(st ["find" "open"])
-  mem =: ui-impl-fields-mem(ui id)
-  here =: min(get(mem "cur" 0) get(mem "anc" get(mem "cur" 0)))
+  cu =: ui-text-area-cursor(ui id)
+  here =: min(cu.cursor cu.anchor)
   shift =: boolean(get-in(in ["keys" "shift"]))
   esc =: ui-focused?(ui "code-find") && get-in(in ["pressed" "escape"])
   cond:

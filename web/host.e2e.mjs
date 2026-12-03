@@ -1,0 +1,117 @@
+// node web/host.e2e.mjs: hosted games in the browser (web/host.js), as
+// tests/host.rs checks them on the desktop. It starts web/serve.py on a free
+// port and checks, in Playwright's Chromium (run with NODE_PATH=$(npm root -g)), that:
+//   - games/studio opens its games from its own folder ("../tumble");
+//   - "files" in memory run a game whose folder doesn't exist;
+//   - a "time-limit" stops a runaway update with an error, and a restart
+//     with new files runs it again;
+//   - a game nested in a game's folder gets its src/ (serve.py sources.json);
+//   - a folder only the page's root has still opens, with a warning (until 0.3);
+//   - a dir out of the root, or with a prefix such as root://, is refused.
+// It writes its games under games/zzh-*/ and removes them after.
+// Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const root = fileURLToPath(new URL('..', import.meta.url));
+const freePort = () => new Promise((ok) => {
+  const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
+});
+const port = await freePort();
+const server = spawn('python3', ['web/serve.py', String(port)], { cwd: root, stdio: 'ignore' });
+const base = `http://localhost:${port}/web/`;
+const PLAYER = 'defn init(env):\n  hash-map("n" 0)\n\ndefn update(s in):\n  assoc(s "n" bump(get(s "n")))\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 4 4] "color" "#fff")\n';
+const ysFiles = (f) => `hash-map(${Object.entries(f).map(([k, v]) => `${JSON.stringify(k)} ${JSON.stringify(v)}`).join(' ')})`;
+const hosting = (name, init, update = '') => {
+  const d = `${root}games/${name}`;
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} ${init} host-play("b"))\n\ndefn update(s in):\n  ${update || 's'}\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 10 10] "color" "#fff")\n`);
+  return d;
+};
+const made = [];
+let failed = 0;
+const check = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: ${detail}`}`); };
+const good = { 'main.ys': PLAYER, 'src/10-bump.ys': 'defn bump(n):\n  n + 1\n' };
+const bad = { 'main.ys': PLAYER, 'src/10-bump.ys': 'defn spin(n):\n  recur(n + 1)\n\ndefn bump(n):\n  spin(n)\n' };
+made.push(hosting('zzh-mem', `host-open("b" "player" hash-map("files" ${ysFiles(good)}))`));
+made.push(hosting('zzh-run', `host-open("b" "player" hash-map("files" ${ysFiles(bad)} "time-limit" 100))`,
+  `t =: get(s "t" 0)\n  s2 =: assoc(s "t" (t + 1))\n  =>: if((t == 120) fx(s2 host-restart("b" hash-map("files" ${ysFiles(good)}))) s2)`));
+const nest = hosting('zzh-nest', 'host-open("b" "inner")');
+made.push(nest);
+fs.mkdirSync(`${nest}/inner/src`, { recursive: true });
+fs.writeFileSync(`${nest}/inner/main.ys`, PLAYER);
+fs.writeFileSync(`${nest}/inner/src/10-bump.ys`, 'defn bump(n):\n  n + 1\n');
+made.push(hosting('zzh-old', 'host-open("b" "games/tumble")'));
+made.push(hosting('zzh-out', 'host-open("b" "../../../etc")'));
+made.push(hosting('zzh-rootp', 'host-open("b" "root://games/tumble")'));
+const hostOf = (p, id) => p.evaluate((id) => { const h = window.game.hosts?.games.get(id); return h ? { err: h.problem, tick: h.tick, url: h.game?.gameUrl?.href, busy: h.busy } : null; }, id);
+try {
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(base)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  const b = await chromium.launch();
+  const open = async (name) => {
+    const p = await b.newPage();
+    const logs = [];
+    p.on('console', (m) => logs.push(m.text()));
+    await p.goto(`${base}play.html#${name}`);
+    await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+    return [p, logs];
+  };
+  const until = (p, id, f, ms = 60000) => p.waitForFunction(([id, f]) => { const h = window.game.hosts?.games.get(id); return h && new Function('h', `return ${f}`)(h); }, [id, f], { timeout: ms }).then(() => true, () => false);
+  {
+    const [p] = await open('studio');
+    for (const id of ['tumble', 'sprites', 'picking']) {
+      await until(p, id, '!h.busy && (h.game?.hasState || h.problem)');
+      const h = await hostOf(p, id);
+      check(`studio: ${id} opens from ../${id}`, !h.err && /\/games\/(tumble|sprites|picking)\/$/.test(h.url), JSON.stringify(h));
+    }
+    await p.close();
+  }
+  {
+    const [p] = await open('zzh-mem');
+    const ok = await until(p, 'b', 'h.tick >= 10');
+    check('files in memory: runs with no folder', ok, JSON.stringify(await hostOf(p, 'b')));
+    await p.close();
+  }
+  {
+    const [p] = await open('zzh-run');
+    const t0 = Date.now();
+    const ok = await until(p, 'b', '/kept running|time|endless/i.test(h.problem ?? "")', 30000);
+    const h = await hostOf(p, 'b');
+    check(`time-limit 100: stops with an error (${Date.now() - t0} ms)`, ok, JSON.stringify(h));
+    console.log('     error:', (h.err ?? '').split('\n')[0]);
+    const fixed = await until(p, 'b', '!h.problem && h.tick >= 5', 60000);
+    check('restart with new files runs again', fixed, JSON.stringify(await hostOf(p, 'b')));
+    await p.close();
+  }
+  {
+    const [p] = await open('zzh-nest');
+    const ok = await until(p, 'b', 'h.tick >= 10');
+    check('nested folder with src/ (serve.py sources.json)', ok, JSON.stringify(await hostOf(p, 'b')));
+    await p.close();
+  }
+  {
+    const [p, logs] = await open('zzh-old');
+    await until(p, 'b', '!h.busy && (h.game?.hasState || h.problem)');
+    const h = await hostOf(p, 'b');
+    check('page-root fallback works with a warning', !h.err && logs.some((l) => /goes away in 0.3/.test(l)), JSON.stringify(h) + logs.filter((l) => /host/.test(l)).join('|'));
+    await p.close();
+  }
+  for (const [name, what] of [['zzh-out', 'out of the root'], ['zzh-rootp', 'root:// prefix']]) {
+    const [p] = await open(name);
+    await until(p, 'b', '!!h.problem', 10000);
+    const h = await hostOf(p, 'b');
+    check(`${what}: refused`, /relative path inside the root/.test(h.err ?? ''), JSON.stringify(h));
+    await p.close();
+  }
+  await b.close();
+} finally {
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+  server.kill();
+}
+console.log(failed ? `${failed} failed` : 'all ok');
+process.exit(failed ? 1 : 0);

@@ -162,6 +162,8 @@ impl Server {
                     "definitionProvider": true,
                     "referencesProvider": true,
                     "hoverProvider": true,
+                    "documentFormattingProvider": true,
+                    "codeActionProvider": {"codeActionKinds": ["quickfix"]},
                 },
                 "serverInfo": {"name": "gay-engine", "version": crate::version::VERSION},
             }),
@@ -174,6 +176,8 @@ impl Server {
             "textDocument/references" => self.references(p).unwrap_or(Value::Null),
             "textDocument/hover" => self.hover(p).unwrap_or(Value::Null),
             "textDocument/signatureHelp" => self.signature_help(p).unwrap_or(Value::Null),
+            "textDocument/formatting" => self.formatting(p)?,
+            "textDocument/codeAction" => code_actions(p),
             other => return Err((-32601, format!("unknown method {other}"))),
         })
     }
@@ -293,6 +297,9 @@ impl Server {
             }
         }
         req["files"] = Value::Object(files);
+        if let Some(root) = &place.root {
+            req = crate::files::with_lint_config(&req, root);
+        }
         code::answer(&req, &disk, crate::game::PRELUDE)
     }
 
@@ -418,6 +425,24 @@ impl Server {
         Some(Value::Array(locs))
     }
 
+    /// `gay-engine fmt` on the document: one edit over the whole text, none
+    /// when it is formatted already (or is the read-only prelude). A text
+    /// that can't be formatted safely is a failed request with the reason.
+    fn formatting(&self, p: &Value) -> Result<Value, (i64, String)> {
+        let Some(path) = p.pointer("/textDocument/uri").and_then(Value::as_str).map(uri_to_path) else { return Ok(Value::Null) };
+        if self.prelude.as_deref() == Some(path.as_path()) {
+            return Ok(json!([]));
+        }
+        let Some(text) = self.text_of(&path) else { return Ok(Value::Null) };
+        let out = ysc_host::format::format(&text).map_err(|e| (-32803, format!("not formatted: {e}")))?;
+        if out == text {
+            return Ok(json!([]));
+        }
+        let last = text.split('\n').count() - 1;
+        let end = json!({"line": last, "character": to_lsp(line_of(&text, last), usize::MAX)});
+        Ok(json!([{"range": {"start": {"line": 0, "character": 0}, "end": end}, "newText": out}]))
+    }
+
     fn hover(&self, p: &Value) -> Option<Value> {
         let (path, line, (s, e), d) = self.def_at(p)?;
         let g = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("");
@@ -492,7 +517,7 @@ fn diagnostic(text: &str, p: &Value) -> Value {
     let end = n("end").max(col + 1);
     let mut d = json!({
         "range": {"start": {"line": line, "character": to_lsp(l, col)}, "end": {"line": line, "character": to_lsp(l, end)}},
-        "severity": if s("severity") == "error" { 1 } else { 2 },
+        "severity": match s("severity") { "error" => 1, "info" => 3, _ => 2 },
         "code": if s("rule").is_empty() { s("kind") } else { s("rule") },
         "source": "gay-engine",
         "message": s("msg"),
@@ -500,7 +525,38 @@ fn diagnostic(text: &str, p: &Value) -> Value {
     if s("kind") == "unused" {
         d["tags"] = json!([1]); // Unnecessary: editors fade it
     }
+    // A fix the lint offers (style.rs): kept on the diagnostic as an edit, so
+    // a code action can hand it back without asking again.
+    let f = &p["fix"];
+    if let (Some(fl), Some(fc), Some(fe), Some(t)) = (f["line"].as_u64(), f["col"].as_u64(), f["end"].as_u64(), f["text"].as_str()) {
+        let fl = (fl as usize).saturating_sub(1);
+        let lt = line_of(text, fl);
+        let range = json!({"start": {"line": fl, "character": to_lsp(lt, (fc as usize).saturating_sub(1))}, "end": {"line": fl, "character": to_lsp(lt, (fe as usize).saturating_sub(1))}});
+        d["data"] = json!({"fix": {"range": range, "newText": t}});
+    }
     d
+}
+
+/// `textDocument/codeAction`: a quick fix for each diagnostic in the
+/// request that carries one (see [`diagnostic`]).
+fn code_actions(p: &Value) -> Value {
+    let Some(uri) = p.pointer("/textDocument/uri").and_then(Value::as_str) else { return json!([]) };
+    let ds = p.pointer("/context/diagnostics").and_then(Value::as_array).cloned().unwrap_or_default();
+    let actions: Vec<Value> = ds
+        .iter()
+        .filter_map(|d| {
+            let edit = d.pointer("/data/fix")?.clone();
+            let code = d.get("code").and_then(Value::as_str).unwrap_or("lint");
+            Some(json!({
+                "title": format!("Fix: {} ({code})", edit["newText"].as_str().unwrap_or("")),
+                "kind": "quickfix",
+                "diagnostics": [d],
+                "isPreferred": true,
+                "edit": {"changes": {uri: [edit]}},
+            }))
+        })
+        .collect();
+    Value::Array(actions)
 }
 
 fn completion_kind(kind: &str) -> u32 {
@@ -728,6 +784,20 @@ mod tests {
     }
 
     #[test]
+    fn a_fixable_problem_has_a_quick_fix() {
+        let text = "defn view(s): vec(map(inc s))\n";
+        let p = json!({"file": "main.ys", "line": 1, "col": 15, "end": 15, "severity": "warning", "kind": "style", "rule": "vec-of-map", "msg": "m",
+                       "fix": {"line": 1, "col": 15, "end": 30, "text": "mapv(inc s)"}});
+        let d = diagnostic(text, &p);
+        assert_eq!(d["data"]["fix"]["range"], json!({"start": {"line": 0, "character": 14}, "end": {"line": 0, "character": 29}}));
+        let a = code_actions(&json!({"textDocument": {"uri": "file:///g/main.ys"}, "context": {"diagnostics": [d, diagnostic(text, &json!({"line": 1, "msg": "x"}))]}}));
+        let a = a.as_array().unwrap();
+        assert_eq!(a.len(), 1, "{a:?}");
+        assert_eq!(a[0]["kind"], "quickfix");
+        assert_eq!(a[0]["edit"]["changes"]["file:///g/main.ys"][0]["newText"], "mapv(inc s)");
+    }
+
+    #[test]
     fn converts_positions_and_uris() {
         let l = "a😀b";
         assert_eq!((to_lsp(l, 1), to_lsp(l, 2), to_lsp(l, 3)), (1, 3, 4));
@@ -862,5 +932,30 @@ mod tests {
         let ds = out[0]["params"]["diagnostics"].as_array().unwrap();
         assert!(ds.iter().any(|d| d["code"] == "wrong-arity"), "{ds:?}");
         assert_eq!(result(&out, 1)["uri"], uri);
+    }
+
+    #[test]
+    fn formats_the_document() {
+        let d = tmp("fmt");
+        let f = d.join("scratch.ys");
+        let mut s = Server::new(None);
+        let uri = path_to_uri(&f);
+        let fmt = |id: u32| json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/formatting",
+            "params": {"textDocument": {"uri": uri}, "options": {"tabSize": 2, "insertSpaces": true}}});
+        let out = send(&mut s, &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            open(&uri, "!ys-0\ndefn f(x): x  \r\n=>: f(\"😀\")\n\n"),
+            fmt(2),
+        ]);
+        assert_eq!(result(&out, 1)["capabilities"]["documentFormattingProvider"], true);
+        let edits = result(&out, 2);
+        assert_eq!(edits, json!([{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 4, "character": 0}},
+            "newText": "!ys-0\ndefn f(x): x\n=>: f(\"😀\")\n"}]));
+        // Formatted already: no edits. A syntax error: the request fails.
+        let out = send(&mut s, &[open(&uri, "!ys-0\nx =: 1\n"), fmt(3)]);
+        assert_eq!(result(&out, 3), json!([]));
+        let out = send(&mut s, &[open(&uri, "!ys-0\nx =: \"a: b\" c  \n"), fmt(4)]);
+        let err = out.iter().find(|m| m["id"] == 4).unwrap();
+        assert_eq!(err["error"]["code"], -32803, "{err}");
     }
 }

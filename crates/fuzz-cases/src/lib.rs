@@ -123,6 +123,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let _ = big_stack(|| ys.eval_within(src, 20.0));
         }
         InputKind::Code => code(data),
+        InputKind::LintConfig => lint_config(data)?,
         InputKind::Lsp => {
             let mut r = std::io::Cursor::new(data);
             for _ in 0..16 {
@@ -133,6 +134,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::Scene => {
+            // A save over a scene file reads its key order first (src/fs_check.rs rewrite_over).
+            let _ = std::str::from_utf8(data).ok().and_then(load::yaml_order);
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = ys_call("fuzz-scene", &[game_env("scenes", d), json!("f")]);
         }
@@ -190,6 +193,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             lang(d);
         }
         InputKind::Yarn => yarn(data),
+        InputKind::Markdown => markdown(data),
+        InputKind::Csv => csv(data),
         InputKind::PluginManifest => plugin(data)?,
         InputKind::PackageLock => package_lock(data)?,
         InputKind::PackageArchive => package_archive(data)?,
@@ -404,8 +409,10 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Vfx => glob(&["games/*/vfx"], &["yaml", "yml"]),
         InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
+        InputKind::Csv => glob(&["games/*/data", "crates/gay-table/tests"], &["csv", "tsv"]),
         InputKind::Yarn => glob(&["games/*/dialogue", "crates/gay-yarn/tests/yarn-spinner", "crates/gay-yarn/tests/yarn-spinner/ParseFailures"], &["yarn"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
+        InputKind::LintConfig => glob(&["games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
         InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
         InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
         InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json", "yaml", "yml"]),
@@ -420,6 +427,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
         InputKind::Http => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
+        InputKind::Markdown => glob(&["docs", "docs/prelude", "crates/gay-markdown/tests/seeds"], &["md"]),
         InputKind::Recording => glob(&["games/*/"], &["jsonl"]),
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
@@ -625,6 +633,116 @@ fn yarn(data: &[u8]) {
     }
 }
 
+/// CSV text through the table plugin's natives, as a data tool calls them:
+/// read, then every column queried, summarised, grouped and binned, and the
+/// result written out and read back. Errors are fine; a panic, a hang or a
+/// table that doesn't read back the same is the finding.
+fn csv(data: &[u8]) {
+    use ysc_host::ysc::value::{Value as V, pr_str};
+    let Some(text) = std::str::from_utf8(data).ok() else {
+        return;
+    };
+    let native = |name: &str| {
+        ysc_host::plugins::function(name)
+            .unwrap_or_else(|| panic!("no {name}: build ysc-host with the table feature"))
+            .f
+    };
+    let opts = |pairs: Vec<(&str, V)>| {
+        V::map(ysc_host::ysc::map::Map::from_distinct(
+            pairs.into_iter().map(|(k, v)| (V::str(k), v)).collect(),
+        ))
+    };
+    let Ok(t) = native("table-csv")(&[V::str(text), opts(vec![("limit", V::Int(2000))])]) else {
+        return;
+    };
+    let V::Map(m) = &t else {
+        panic!("table-csv gave {}", pr_str(&t))
+    };
+    let Some(V::Vec(cols)) = m.get(&V::str("columns")) else {
+        panic!("no columns")
+    };
+    for c in cols.iter() {
+        let w = V::vec(vec![
+            V::vec(vec![c.clone(), V::str(">="), V::Int(0)]),
+            V::vec(vec![c.clone(), V::str("!contains"), V::str("a")]),
+        ]);
+        let q = opts(vec![
+            ("where", w),
+            ("sort", V::vec(vec![c.clone(), V::str("desc")])),
+            ("search", V::str("1")),
+        ]);
+        let Ok(idx) = native("table-query")(&[t.clone(), q]) else {
+            continue;
+        };
+        let _ = native("table-page")(&[t.clone(), idx.clone(), V::Int(0), V::Int(50)]);
+        let _ = native("table-stats")(&[t.clone(), c.clone(), idx.clone()]);
+        let _ = native("table-group")(&[
+            t.clone(),
+            idx.clone(),
+            c.clone(),
+            opts(vec![("limit", V::Int(3)), ("prefix", V::Int(2))]),
+        ]);
+        let _ = native("table-hist")(&[
+            t.clone(),
+            c.clone(),
+            V::Nil,
+            opts(vec![("bins", V::Int(7))]),
+        ]);
+        let _ = native("table-xy")(&[
+            t.clone(),
+            V::Nil,
+            c.clone(),
+            c.clone(),
+            opts(vec![("max", V::Int(9)), ("sort", V::Bool(true))]),
+        ]);
+    }
+    // What table-csv-out writes, table-csv reads back as the same table,
+    // whenever every column has a name and a type that text keeps.
+    let Ok(V::Str(ref out)) = native("table-csv-out")(&[t.clone(), V::Nil]) else {
+        panic!("table-csv-out failed")
+    };
+    let simple = |t: &V| {
+        let V::Map(m) = t else { return false };
+        let names_ok = matches!(m.get(&V::str("columns")), Some(V::Vec(c)) if !c.is_empty() && c.iter().all(|n| matches!(n, V::Str(s) if s.trim() == &**s && !s.is_empty() && !s.starts_with("column "))));
+        let types_ok = matches!(m.get(&V::str("types")), Some(V::Vec(ts)) if ts.iter().all(|k| matches!(k, V::Str(s) if &**s == "number" || &**s == "bool")));
+        names_ok && types_ok
+    };
+    if simple(&t) {
+        let back = native("table-csv")(&[V::str(out)]).unwrap_or_else(|_| {
+            panic!("table-csv-out wrote CSV that table-csv can't read: {out:?}")
+        });
+        let data = |t: &V| {
+            if let V::Map(m) = t {
+                pr_str(m.get(&V::str("data")).unwrap_or(&V::Nil))
+            } else {
+                String::new()
+            }
+        };
+        assert_eq!(
+            data(&back),
+            data(&t),
+            "a table written with table-csv-out reads back differently"
+        );
+    }
+}
+
+/// Markdown through the markdown plugin's natives, as a notes app calls
+/// them: parsed, searched for a word of its own, counted and written as
+/// HTML. Errors are fine; a panic or a hang is the finding.
+fn markdown(data: &[u8]) {
+    use ysc_host::ysc::map::Map;
+    use ysc_host::ysc::value::Value as V;
+    let Some(text) = std::str::from_utf8(data).ok() else { return };
+    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the markdown feature")).f;
+    let t = V::str(text);
+    let _ = native("md-parse")(std::slice::from_ref(&t));
+    let _ = native("md-words")(std::slice::from_ref(&t));
+    let _ = native("md-html")(std::slice::from_ref(&t));
+    let query: String = text.chars().take(8).collect();
+    let notes = V::map(Map::from_distinct(vec![(V::str("a"), t.clone()), (V::str(&format!("{query}.md")), V::str("x"))]));
+    let _ = native("md-search")(&[notes, V::str(&query)]);
+}
+
 fn plugin(data: &[u8]) -> Result<(), Finding> {
     let Some(text) = std::str::from_utf8(data).ok() else { return Ok(()) };
     let Ok(v) = plugin_manifest::parse("f", text) else { return Ok(()) };
@@ -706,6 +824,19 @@ fn code(data: &[u8]) {
         json!({"op": "refs", "name": name, "file": "main.ys", "line": line, "col": at as u32 % 40}),
     ] {
         let _ = big_stack(|| ysc_host::code::request(&req, &sources, PRELUDE));
+    }
+}
+
+/// lint.yaml: read, then a lint of a small game with it. Whatever the file
+/// says, the lint answers (its mistakes are lint-config problems).
+fn lint_config(data: &[u8]) -> Result<(), Finding> {
+    let Ok(text) = std::str::from_utf8(data) else { return Ok(()) };
+    let config = load::lint_config(text);
+    let sources = vec![("main.ys".to_string(), "defn f(a):\n  b =: 1  \n  =>: nosuch(a)\n".to_string())];
+    let req = json!({"op": "lint", "layout": true, "config": config, "overrides": config.get("rules").cloned().unwrap_or(Value::Null)});
+    match big_stack(|| ysc_host::code::request(&req, &sources, PRELUDE)) {
+        Ok(a) if a["problems"].is_array() => Ok(()),
+        other => Err(Finding(format!("lint with this lint.yaml gave no problems list: {other:?}"))),
     }
 }
 

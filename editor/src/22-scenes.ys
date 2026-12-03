@@ -173,7 +173,7 @@ defn ed-rename-scene(s name):
   note =: str("renamed " old " to " name " - code that loads " pr-str(old) " needs the new name")
   s =: merge(s hash-map("scene" name "scenes" scenes "scene-op" nil "renamed" vector(old name path) "msg" note))
   doc =: ed-doc(s)
-  restart =: if(doc vector(host-restart(GAME {"scenes" hash-map(name doc)}) host-step(GAME)) [])
+  restart =: if(doc vector(host-restart(GAME {"scenes" hash-map(name doc) "edit" {"scene" ed-scene-new-path(name)}}) host-step(GAME)) [])
   =>: vector(s vec(concat(if(on-disk vector(fs-rename("scene-rename" path ed-scene-new-path(name))) []) restart)))
 
 defn ed-on-scene-rename(s in):

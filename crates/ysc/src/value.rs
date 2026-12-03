@@ -14,6 +14,8 @@ use std::rc::Rc;
 use crate::eval::Function;
 
 pub use crate::map::Map;
+pub use crate::vector::Vector;
+
 /// A set: an `IndexSet` (insertion order), or with `sorted` a sorted set,
 /// whose items stay in `compare` order (see core.rs `set_insert`). Derefs to
 /// the `IndexSet`, so reading it is the same either way.
@@ -92,6 +94,10 @@ pub(crate) const VECTOR_CHUNK_BYTES: usize = VECTOR_CHUNK * std::mem::size_of::<
 /// allocator).
 pub(crate) const VECTOR_NODE_BYTES: usize = VECTOR_CHUNK * 24 + 72;
 
+/// Bytes of a small vector besides its slots: the Rc's two counts and the
+/// `Vec` header (40, which the allocator rounds up to 48).
+pub(crate) const SMALL_VECTOR_BYTES: usize = 48;
+
 /// A seq: a shared vector seen from `start`. `rest` is O(1).
 #[derive(Clone)]
 pub struct List {
@@ -150,7 +156,7 @@ pub enum Value {
     Kw(Rc<str>),
     Sym(Rc<str>),
     List(List),
-    Vec(imbl::Vector<Value>),
+    Vec(Vector),
     Map(Rc<Map>),
     Set(Rc<Set>),
     Fn(Rc<Function>),
@@ -176,7 +182,7 @@ impl Value {
         Value::List(List::new(v))
     }
     pub fn vec(v: Vec<Value>) -> Value {
-        Value::Vec(v.into_iter().collect())
+        Value::Vec(Vector::from_vec(v))
     }
     pub fn map(m: Map) -> Value {
         Value::Map(Rc::new(m))
@@ -223,11 +229,24 @@ impl Value {
                     0
                 }
             }
-            Value::Vec(v) => {
-                // imbl keeps a vector's items in shared chunks of
-                // VECTOR_CHUNK items, allocated whole even for [x y]. Two
-                // versions of a vector share their unchanged chunks, so each
-                // chunk counts once (by its address).
+            Value::Vec(Vector::Small(items)) => {
+                // A small vector is one allocation behind an Rc: the Vec
+                // header, then its slots.
+                if seen.insert(Rc::as_ptr(items) as usize) {
+                    let mut total = SMALL_VECTOR_BYTES + items.capacity() * std::mem::size_of::<Value>();
+                    for item in items.iter() {
+                        total += item.retained_bytes(seen);
+                    }
+                    total
+                } else {
+                    0
+                }
+            }
+            Value::Vec(Vector::Big(v)) => {
+                // imbl keeps a big vector's items in shared chunks of
+                // VECTOR_CHUNK items. Two versions of a vector share their
+                // unchanged chunks, so each chunk counts once (by its
+                // address).
                 // A changed version of a long vector also copies the tree
                 // nodes on the path to its new chunk (about two).
                 let mut total = 0;
@@ -313,7 +332,7 @@ impl Value {
                     0
                 }
             }
-            (Value::Vec(a), Value::Vec(b)) => vector_bytes_over(a, b, seen),
+            (Value::Vec(Vector::Big(a)), Value::Vec(Vector::Big(b))) => vector_bytes_over(a, b, seen),
             _ => self.retained_bytes(seen),
         }
     }

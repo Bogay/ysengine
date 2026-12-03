@@ -15,6 +15,8 @@ server for YS games. It gives any editor with an LSP client the same checks as t
 - **Find references**: every use of what the name under the cursor means: a local only in its
   scope, a game definition in all the game's files, a prelude definition in the prelude too. Uses in
   strings, comments and `.key`s don't count (a `.name()` call does).
+- **Format document**: the [`gay-engine fmt`](#gay-engine-fmt) layout, as one edit (a file that
+  doesn't compile is refused with the reason).
 
 It speaks LSP over stdin and stdout (`--stdio` is accepted and ignored).
 
@@ -88,37 +90,24 @@ ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
 
 ## `gay-engine lint`
 
-The same checks from the command line, for CI and scripts, without an editor:
+The same checks from the command line, for CI and scripts, with each rule's level set by the
+game's `lint.yaml`: see [docs/lint.md](lint.md). The server reads `lint.yaml` too.
+
+## `gay-engine fmt`
+
+Lays out YS files without changing what they mean:
 
 ```bash
-gay-engine lint games/pong games/delve      # one line per problem; exit 1 on an error
-gay-engine lint games/pong --strict         # warnings fail too
-gay-engine lint games/pong --max-line 120   # also flag lines longer than 120 characters
-gay-engine lint games/pong --json           # {"dir": ..., "problems": [...]} per game
+gay-engine fmt games/pong            # main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys
+gay-engine fmt games/pong/main.ys    # one file
+gay-engine fmt --check games/*       # change nothing; exit 1 when a file would change (for CI)
 ```
 
-Each line reads `games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
-column, the severity, the rule and the message. The rules:
-
-| Rule | Kind | Severity | What |
-|---|---|---|---|
-| `syntax` | `syntax` | error | the file doesn't compile, or a built-in macro refuses a form |
-| `unknown-name` | `unknown` | error | a name nothing defines |
-| `wrong-arity` | `arity` | error | a call with a number of arguments the function doesn't take |
-| `unused-local` | `unused` | warning | a local (`x =: ...`) nothing reads; `_x` is never flagged |
-| `shadow-core` | `shadow` | warning | a definition that replaces a clojure.core name, for all code |
-| `shadow-prelude` | `shadow` | warning | a game definition that replaces a prelude one (`# shadow-ok` above it silences both) |
-| `duplicate-def` | `duplicate` | warning | two of the game's files define the same name |
-| `trailing-whitespace` | `layout` | warning | spaces or tabs at the end of a line |
-| `crlf` | `layout` | warning | CRLF (`\r\n`) line ends |
-| `final-newline` | `layout` | warning | no newline at the end of the file |
-| `trailing-blank-lines` | `layout` | warning | blank lines at the end of the file |
-| `long-line` | `layout` | warning | a line longer than `--max-line N` (only with it) |
-
-The `layout` rules are the command's own: the editor and the language server leave them out, so
-they don't flag a space while you type. `--no-layout` leaves them out here too. It checks a game's
-`main.ys`, `src/*.ys` and `plugins/<name>/*.ys`; the editor's `{cmd: lint}` takes `layout: true` and
-`max-line` for the same. Each problem's `kind` groups rules; `rule` names the one that found it.
+It fixes what the [`layout` rules](lint.md#rules-and-groups) find, except long lines: trailing spaces and tabs (kept inside
+`|` and `>` block scalars, where they are part of the text), CRLF line ends, and the end of the file
+(one newline, no blank lines after it). Each result is compiled and must give the same code as the
+original, or the file is left as it was and named on stderr; a file that doesn't compile is left
+alone too. It doesn't yet indent, wrap or align code.
 
 ## Limits
 
@@ -128,4 +117,4 @@ they don't flag a space while you type. `--no-layout` leaves them out here too. 
 - The first request analyses the prelude (about a quarter of a second); later ones reuse it, and
   only files whose text changed are analysed again.
 - Find references matches names as written, so a name a macro builds can be missed.
-- There is no rename or formatting yet.
+- There is no rename yet.

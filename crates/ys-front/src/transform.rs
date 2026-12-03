@@ -355,7 +355,9 @@ fn swap_underscores(lhs: V, rhs: V) -> (V, V) {
         _ => None,
     };
     if let Some(forms) = forms {
-        if forms.first().is_some_and(|f| f.is_sym()) && forms.iter().any(|f| *f == topic()) && rhs.node().is_some() {
+        // `_ =: expr` (a `def` key) binds `_`; it is not a `foo(_ 1): value` call key.
+        let is_def = forms.first().is_some_and(|f| f.is_sym_named("def"));
+        if !is_def && forms.first().is_some_and(|f| f.is_sym()) && forms.iter().any(|f| *f == topic()) && rhs.node().is_some() {
             let forms = forms.into_iter().map(|f| if f == topic() { rhs.clone() } else { f }).collect();
             return (V::L(forms), V::L(vec![]));
         }

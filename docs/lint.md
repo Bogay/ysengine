@@ -1,0 +1,175 @@
+# Lint: checking YS without running it
+
+`gay-engine lint` checks a game's YS the way the scene editor's Code tool and
+[`gay-engine lsp`](lsp.md) do, from the command line, for CI and scripts:
+
+```bash
+gay-engine lint games/pong games/delve      # one line per problem; exit 1 on an error
+gay-engine lint games/pong --strict         # warnings fail too
+gay-engine lint games/pong -D suspicious    # this run: the suspicious group is an error
+gay-engine lint games/pong -A unused-local  # ...and this rule is off
+gay-engine lint games/pong --max-line 120   # also flag lines longer than 120 characters
+gay-engine lint games/pong --json           # {"dir": ..., "problems": [...]} per game
+gay-engine lint --rules                     # every rule and group, with its default level
+gay-engine lint --explain unused-local      # what a rule checks and why
+```
+
+Each line reads `games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
+column, the level, the rule and the message. It checks a game's `main.ys`, `src/*.ys` and
+`plugins/<name>/*.ys`.
+
+`run`, `test` and `shot` print what the `correctness` rules find (and the `shadow` warnings) when
+they load a game, so a name nothing defines shows before the line that uses it runs.
+
+## Rules and groups
+
+Every rule has an id and belongs to a group. A group sets its rules' default level: `off`, `info`,
+`warning` or `error`. Only errors make `gay-engine lint` fail.
+
+| Group | Default | What |
+|---|---|---|
+| `correctness` | error | code that is wrong or fails when it runs |
+| `suspicious` | warning | code that is most likely a mistake |
+| `style` | warning | a simpler or more usual way to write the same thing |
+| `complexity` | warning | code that does something simple in a roundabout way |
+| `perf` | warning | code that is slow, mostly in the browser |
+| `engine` | warning | misuse of the engine's effects, config and prelude |
+| `layout` | warning | whitespace and line length (`gay-engine lint` only; `gay-engine fmt` fixes most) |
+| `pedantic` | off | stricter rules, off unless turned on |
+
+| Rule | Group | What |
+|---|---|---|
+| `syntax` | correctness | the file doesn't compile, or a built-in macro refuses a form |
+| `infix-run-in-args` | correctness | an operator right after a parenthesised group in a call's arguments, `vector((a * b) + c d)`, which passes the operator as an argument |
+| `mixed-operators` | correctness | two different infix operators without parentheses: `x =: 1 + 2 * 3` silently becomes the vector `[1 + 2 * 3]`; write `1 + (2 * 3)` |
+| `operator-in-body` | correctness | an operator standing alone among a body's forms: `fn([c] a && b)` returns `b`; write `fn([c] (a && b))` |
+| `nested-fn-literal` | correctness | a `\(...)` inside another whose `_` names are used only in the inner one, where they are the inner one's own |
+| `fn-literal-many-forms` | correctness | `\(if(a b c) d)`: two forms, so the first one's value is called (`((if a b c) d)`), failing when it runs |
+| `percent-in-fn-literal` | correctness | `%` as the argument of `\(...)`: it is the remainder in YS (`\(+ % 2)` is `rem(+ 2)`); write `_` |
+| `namespace-slash` | correctness | `clojure.string/join(...)` is read as `string/join(clojure ...)`; write `clojure::string/join(...)` |
+| `math-interop` | correctness | `Math/sin`, `Math/PI` and other `Math/` host calls: ysc stops the game on them (libys runs them about 100 times slower in the browser); write `clojure::math/sin` (not checked in `defshader`) |
+| `unbounded-iterate` | correctness | `count`, `vec`, `reduce` and the like on `iterate(...)`, which never ends; `take` first |
+| `core-update` | correctness | `update(m :k f)` in a game whose own `update` replaces clojure.core's; write `update-in(m [:k] f)` |
+| `unknown-name` | correctness | a name nothing defines |
+| `wrong-arity` | correctness | a call with a number of arguments the function doesn't take |
+| `unused-local` | suspicious | a local (`x =: ...`) nothing reads; `_x` is never flagged |
+| `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
+| `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
+| `duplicate-def` | suspicious | two of the game's files define the same name |
+| `nth-on-seq` | perf | `nth(map(f xs) i)`: `nth` walks a lazy sequence from the start; index a vector instead |
+| `last-on-vector` | perf | `last(mapv(f xs))`: `peek` gives a vector's last item in one step |
+| `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
+| `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
+| `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
+| `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |
+| `when-for-if-nil` | style | `if(c x nil)` → `when(c x)` (fix); off by default, since an explicit `nil` often reads better in a value |
+| `vec-of-map` | style | `vec(map(...))` → `mapv(...)`, `vec(filter(...))` → `filterv(...)` (fix) |
+| `get-in` | style | `get(get(m a) b)` → `get-in(m [a b])` (fix) |
+| `seq-for-not-empty` | style | `not(empty?(x))` → `seq(x)` as a test |
+| `empty-for-count-zero` | style | `count(x) == 0` → `empty?(x)`, which doesn't walk a lazy sequence to its end |
+| `single-do` | complexity | a `do` around one form (fix) |
+| `redundant-str` | complexity | `str("text")` → `"text"` (fix) |
+| `reduce-conj` | complexity | `reduce(conj acc xs)` → `into(acc xs)` (fix) |
+| `nested-when` | complexity | `when(a when(b x))` → one `when` with `a && b` |
+| `trailing-whitespace` | layout | spaces or tabs at the end of a line |
+| `crlf` | layout | CRLF (`\r\n`) line ends |
+| `final-newline` | layout | no newline at the end of the file |
+| `trailing-blank-lines` | layout | blank lines at the end of the file |
+| `long-line` | layout | a line longer than the limit (`--max-line N`, or `max` in lint.yaml) |
+| `lint-config` | correctness (warning) | lint.yaml names a rule, group or level that doesn't exist |
+
+The `layout` rules are the command's own: the editor and the language server leave them out, so
+they don't flag a space while you type (`--no-layout` leaves them out here too). More groups fill
+in as rules are added; `gay-engine lint --rules` is always the full list.
+
+## Fixes
+
+Rules marked (fix) above come with a rewrite of the call as written, offered when the call is on
+one line. `gay-engine lint --fix` makes them and then reports what is left; the LSP offers each as
+a quick fix (code action) on its problem. A fix is offered and made only when the file compiles
+to the same code once that rewrite is allowed for, so a fix never changes what the game does.
+Spellings the fix can't find (a chained `xs.map(f).vec()`, an `if` written as a block) are still
+reported. In the lint's JSON a fixable problem has `fix: {line, col, end, text}`: the columns
+`col` to `end` (1-based, `end` not included) of `line` become `text`.
+
+## lint.yaml
+
+A game sets its levels in `lint.yaml` next to `main.ys`. The command, the language server and the
+editor (desktop and browser) all read it.
+
+```yaml
+groups:
+  suspicious: error          # a group's level for all its rules
+  pedantic: warning
+rules:
+  unused-local: off          # a rule's level beats its group's
+  long-line: {level: warning, max: 120}   # with the rule's options
+paths:                       # for some files only; the last matching pattern wins
+  "tests/*.ys":
+    rules: {unused-local: off}
+```
+
+A rule's level is, first match wins: `-D`/`-W`/`-A` on the command line (a rule, then its group),
+the `paths` entry for the file, `rules`, `groups`, and the rule's default. `*` in a path pattern
+matches any characters, `/` too. Names lint.yaml gets wrong are reported as `lint-config` problems
+on `lint.yaml`, and the rest of the file still applies. A name with a `/` in it (`my-game/no-debug-draw`,
+`some-package/rule`) is taken as a custom rule's (see below) and not checked, so a game can also set levels for
+rules its packages define. Options (`max`) go under the top-level `rules` only.
+
+## Custom rules
+
+A game, or a project built on the engine, can write its own rules in `lint.yaml`, in the shape
+of [ast-grep](https://ast-grep.github.io/) and Semgrep rules. They run wherever the lint runs:
+`gay-engine lint`, the LSP, the editor (desktop and browser), and at load for `correctness` ones.
+
+```yaml
+custom:
+  - id: my-game/no-raw-draw          # namespaced: game-or-package/rule
+    group: engine                    # sets its default level (suspicious when left out)
+    level: error                     # optional: its own default level
+    message: draw $IMG with sprite-at so it sorts by layer
+    pattern: draw-image($IMG $$$)
+    not-inside: defn sprite-at       # or inside:
+    fix: sprite-at($IMG $$$)
+```
+
+- **`pattern`** is YS. It is compiled like the game's code and matched against what each file
+  compiles to, so it matches however the call is written: `draw-image(a b)`, `a.draw-image(b)`
+  or `draw-image: a b`. `$X` (any name after `$`) matches one form, and the same form wherever it
+  appears again (`max($X $X)`); `$_` matches any one form; `$$$` matches any number of forms.
+- **`inside` / `not-inside`** limit where it matches: a pattern an enclosing form must match, or
+  `defn NAME` for the body of that function.
+- **`message`** may name the one-form metavariables (`$IMG`); they show as the code they matched.
+  `$$$` is left as written.
+- **`fix`** is a YS template with the same metavariables, filled from the source when the call is
+  written on one line as `name(...)`. The LSP offers it as a quick fix. `gay-engine lint --fix`
+  doesn't make custom fixes, since nothing proves they keep the meaning.
+
+A custom rule's level is set like any other's: `rules: {my-game/no-raw-draw: off}`, its group,
+`paths`, `-D my-game/no-raw-draw`, and `# lint: allow(my-game/no-raw-draw)`. A rule lint.yaml
+can't read (no id, an id without `/`, a pattern that doesn't compile, an unknown group or level) is
+reported as a `lint-config` problem and skipped; the others still run. A problem is reported where
+the pattern's call name is written, so `pattern: draw-image($$$)` points at `draw-image`.
+
+## Silencing one place
+
+`# lint: allow(rule-or-group, ...)` at the end of a line allows those on that line. On a line of its
+own it allows them on the next line and the lines indented under it, such as a whole `defn`:
+
+```yaml
+x =: debug-value()   # lint: allow(unused-local)
+
+# lint: allow(suspicious)
+defn update(s in):
+  ...
+```
+
+`# shadow-ok` in the comment above a definition still silences its `shadow-core` and
+`shadow-prelude` warnings.
+
+## For the editor and agents
+
+The editor's `{cmd: lint}` ([editor commands](editor.md#commands-for-agents-and-scripts)) gives the
+same problems as JSON, each with `file`, `line`, `col`, `end`, `severity` (the level), `kind`,
+`rule`, `group` and `msg`; `layout: true` and `max-line` add the layout rules. The Code tool's
+`{"fs" "code" "op" "rules"}` request lists the rules (crates/ysc-host/src/rules.rs).

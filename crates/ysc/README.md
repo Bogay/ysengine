@@ -67,6 +67,14 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   a map is a vector of pairs. Past that it is a hash index plus an order
   index, both persistent trees. libys reorders `hash-map` and `into {}`
   maps past 32 keys. Only code that depends on iteration order can tell.
+- **Vectors** are persistent in two forms nothing can tell apart (equality,
+  hash, order and every operation agree). Up to 32 items a vector is one
+  shared slice, copied whole by a change: `[x y z]` costs about 300 bytes. Past
+  that it is an imbl tree of 64-item chunks, where a change copies O(log n)
+  nodes; one chunk is about 4 KB, which `[x y z]` used to cost. `subvec`, `empty`
+  and `filter` of a big vector give a small one when the result fits; `pop`
+  keeps the form. `Vector` (src/vector.rs) is the type, `SMALL` the limit, and
+  `examples/vecbench.rs` measures it.
 - **Laziness** applies to infinite seqs only: `(range)`, `iterate`,
   `repeat` and `cycle`, plus `map`, `filter`, `remove`, `keep`,
   `map-indexed`, `cons`, `concat`, `drop` and `rest` over them. `first`,

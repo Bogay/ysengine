@@ -335,6 +335,8 @@ pub struct Game {
     /// Scene and prefab files that init sees in place of the ones on disk:
     /// `{"scenes": {name: scene}, "prefabs": {name: prefab}}` or null.
     pub scene_overrides: Value,
+    /// The step time limit set by `set_time_limit`, kept over a new runtime.
+    time_limit: Option<f64>,
     /// The state as last fetched from YS; None when it is stale or unknown.
     state_cache: Option<Value>,
     /// init() has produced a state (so a hot reload keeps it).
@@ -401,6 +403,10 @@ pub struct Game {
     /// Online play: `{"me": n, "players": n}`, passed to init as env.net.
     /// Null for a local game.
     pub net: Value,
+    /// Online: the log of ticks from before we rejoined is replaying, so
+    /// settled effects that reach outside the game (`http`) must not go out
+    /// again. Set by the caller.
+    pub catching_up: bool,
     /// The relay's lobby, passed to init as env.lobby (see net::Lobby::env).
     /// Null without a relay.
     pub lobby: Value,
@@ -561,6 +567,7 @@ impl Game {
             first_config: None,
             config_warned: Default::default(),
             scene_overrides: Value::Null,
+            time_limit: None,
             state_cache: None,
             has_state: false,
             history: 0,
@@ -598,6 +605,7 @@ impl Game {
             scene_edit: None,
             ys_time: Duration::ZERO,
             net,
+            catching_up: false,
             lobby: Value::Null,
             physics: Physics::default(),
             physics_history: physics::History::default(),
@@ -967,6 +975,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         if !self.edit.is_null() {
             env["edit"] = self.edit.clone();
+        } else if let Some(e @ Value::Object(_)) = self.scene_overrides.get("edit") {
+            // A hosted game under the scene editor: the scene file it has open.
+            env["edit"] = e.clone();
         }
         env
     }
@@ -1013,7 +1024,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             Ok(fx) => {
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
-                let fx = self.take_http(fx);
+                let fx = self.take_http(fx, true);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
@@ -1239,7 +1250,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 self.picks = picks;
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
-                let fx = self.take_http(fx);
+                let fx = self.take_http(fx, true);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
@@ -1325,9 +1336,35 @@ engine-lang =: lang-impl-load(engine-lang-in)
     }
 
     /// Take the `http` effects among fx (src/http.rs); returns the rest.
-    fn take_http(&mut self, fx: Vec<Value>) -> Vec<Value> {
-        let online = !self.net.is_null();
-        self.http.take(fx, &self.config.http, online)
+    /// Online, `settled` says the tick can't run again (init, a lockstep
+    /// update): its requests go out now. A rollback tick (`advance`) keeps
+    /// them in the list, for `commit_saves` once the tick is confirmed.
+    fn take_http(&mut self, fx: Vec<Value>, settled: bool) -> Vec<Value> {
+        if self.net.is_null() {
+            return self.http.take(fx, &self.config.http);
+        }
+        if settled { self.send_online_http(fx) } else { fx }
+    }
+
+    /// Online: send the `http` effects among fx, those whose `"from"` player
+    /// (default 0) is this machine, and drop them on the others. The answer
+    /// goes to nobody: it would reach one machine only and desync the game.
+    fn send_online_http(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::http::is_effect);
+        let me = self.net.get("me").and_then(Value::as_u64);
+        for e in &reqs {
+            let from = match e.get("from") {
+                None | Some(Value::Null) => Some(0),
+                Some(f) => f.as_u64().or_else(|| {
+                    eprintln!("[http] {}: \"from\" wants a player number (0 is the first), got {f}", crate::http::request_id(e));
+                    None
+                }),
+            };
+            if from.is_some() && from == me && !self.catching_up {
+                self.http.send_unanswered(e, &self.config.http);
+            }
+        }
+        rest
     }
 
     /// Is an `http` answer waiting for the next input? (Sends queued
@@ -1743,6 +1780,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 return false;
             }
         };
+        if let Some(ms) = self.time_limit {
+            self.ys.set_step_limit(ms);
+        }
         self.ysc_keys = YscKeyCache::default();
         self.has_state = false;
         self.frames.clear();
@@ -1767,6 +1807,14 @@ engine-lang =: lang-impl-load(engine-lang-in)
             self.debug(&json!({"breakpoints": bps}));
         }
         true
+    }
+
+    /// Stop a step (init, an update) that runs longer than `ms` with an
+    /// error, instead of after the default 5 s (ysc only; a hosted game's
+    /// `time-limit`, src/host.rs).
+    pub fn set_time_limit(&mut self, ms: f64) {
+        self.time_limit = Some(ms);
+        self.ys.set_step_limit(ms);
     }
 
     /// Evaluate extra YS against the loaded game (used by `gay-engine test`).
@@ -2108,7 +2156,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
-                let fx = self.take_http(fx);
+                let fx = self.take_http(fx, false);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
@@ -2126,10 +2174,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
-    /// Apply the `save` effects among fx (rollback: once their tick is
-    /// confirmed); returns the others.
+    /// Apply the `save` effects among fx and send the online `http` ones
+    /// (rollback: once their tick is confirmed); returns the others.
     pub fn commit_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
-        self.apply_saves(fx)
+        let fx = self.apply_saves(fx);
+        if self.net.is_null() { fx } else { self.send_online_http(fx) }
     }
 
     /// Run `view` on the current state (after rollback's `load` and
@@ -3598,6 +3647,58 @@ bx-walk =: \(_ != "#")
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// `input.music` reaches the game from a live `Input` (ysc's fast path)
+    /// and from recorded JSON, and a recording replays the same values.
+    #[test]
+    fn input_music_advances_and_replays() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, input_music_body);
+    }
+
+    fn input_music_body() {
+        let dir = std::env::temp_dir().join(format!("gay-input-music-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\n\
+             defn config()::\n  tick-rate: 10\n\
+             defn init(env): hash-map(\"m\" nil)\n\
+             defn update(s in): assoc(s \"m\" get(in \"music\"))\n\
+             defn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let open = || Game::open(&dir, 1, Saves::default()).unwrap();
+        let (mut live, mut replay) = (open(), open());
+        assert!(live.error.is_none(), "{:?}", live.error);
+        let mut audio = crate::audio::Audio::silent();
+        let mut input = Input::default();
+        let mut recorded = Vec::new();
+        let mut seen = Vec::new();
+        for tick in 0..6u64 {
+            if tick == 1 {
+                audio.music(&json!({"music": "waltz"}));
+            }
+            if tick == 4 {
+                audio.music(&json!({"music": "boss"}));
+            }
+            input.music = audio.music_state(0.5);
+            recorded.push(input.to_json(0.5, live.tick));
+            live.update_input(&input, 0.5);
+            seen.push(live.state()["m"].clone());
+        }
+        // No audio device: the position is the update time since the music was set.
+        assert_eq!(seen[0], Value::Null, "no music, no field");
+        assert_eq!(seen[1]["name"], "waltz");
+        assert_eq!(seen[1]["pos"], 0.5);
+        assert_eq!(seen[2]["pos"], 1.0);
+        assert_eq!(seen[3]["pos"], 1.5);
+        assert_eq!((seen[4]["name"].clone(), seen[4]["pos"].clone()), (json!("boss"), json!(0.5)), "a new track starts over");
+        assert_eq!(seen[5]["playing"], true);
+        // The recording is what the game saw; replaying it, with no audio at all, gives the same values.
+        for (i, inp) in recorded.iter().enumerate() {
+            replay.update(inp);
+            assert_eq!(replay.state()["m"], seen[i], "update {i}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// lang/*.yaml reach `tr` through engine-lang: config's default-locale
     /// first, a `locale` effect switches it (and outlasts a hot reload), a
     /// changed file applies at once, and null goes back.
@@ -4948,6 +5049,85 @@ defn view(s): vector()
         // Nothing changed, so nothing reloads.
         assert!(!game.poll_reload());
         assert!(!game.poll_scenes());
+    }
+
+    /// A transport that only records what it is asked to send.
+    struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<crate::http::Request>>>);
+    impl crate::http::Transport for Recorder {
+        fn send(&self, req: crate::http::Request, _reply: Box<dyn FnOnce(Value) + Send>) {
+            self.0.lock().unwrap().push(req);
+        }
+    }
+
+    /// Online, an `http` effect goes out once its tick is settled and from
+    /// one player only (`"from"`, default 0); the answer reaches nobody.
+    /// Offline games send and answer as before.
+    #[test]
+    fn online_http_is_sent_once_by_one_player_when_settled() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-online-http-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\n\
+             defn config():: {http: [api.example.com]}\n\
+             defn init(env):: {n: 0}\n\
+             defn update(s in):\n  s2 =: assoc(s \"n\" inc(s.n))\n  \
+               cond:\n    (s2.n == 2): fx(s2 hash-map(\"http\" \"post\" \"url\" \"https://api.example.com/run\" \"body\" s2))\n    else: s2\n\
+             defn view(s): vector()\n",
+        )
+        .unwrap();
+        let input = |t: u64| json!({"dt": 1.0 / 60.0, "tick": t});
+        let open = |net: Value| {
+            let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut game = Game::open_net(&dir, 1, Saves::memory(Map::new()), net).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.http.live = true;
+            game.http.transport = Some(Box::new(Recorder(sent.clone())));
+            (game, sent)
+        };
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            // Rollback: nothing goes out on a guess or a re-run, and only
+            // player 0 sends the tick once it is confirmed.
+            for me in [0, 1] {
+                let (mut game, sent) = open(json!({"me": me, "players": 2}));
+                game.update(&input(0));
+                game.snap(1).unwrap();
+                let fx = game.advance(&input(1));
+                assert!(fx.iter().any(crate::http::is_effect), "the request waits for its tick: {fx:?}");
+                game.load(1).unwrap();
+                let fx = game.advance(&input(1)); // the re-simulation
+                assert!(sent.lock().unwrap().is_empty(), "nothing on a guess");
+                let rest = game.commit_saves(fx);
+                assert!(!rest.iter().any(crate::http::is_effect));
+                assert_eq!(sent.lock().unwrap().len(), usize::from(me == 0), "player {me}");
+                if me == 0 {
+                    assert_eq!(sent.lock().unwrap()[0].url, "https://api.example.com/run");
+                }
+                assert!(!game.http_waiting(), "no answer is delivered");
+            }
+            // Lockstep: every tick is settled, so the update sends it.
+            for (me, n) in [(0, 1), (1, 0)] {
+                let (mut game, sent) = open(json!({"me": me, "players": 2}));
+                game.update(&input(0));
+                game.update(&input(1));
+                assert_eq!(sent.lock().unwrap().len(), n, "lockstep player {me}");
+                assert!(!game.http_waiting());
+            }
+            // While the relay's log replays after a rejoin, nothing is sent again.
+            let (mut game, sent) = open(json!({"me": 0, "players": 2}));
+            game.catching_up = true;
+            game.update(&input(0));
+            game.update(&input(1));
+            assert!(sent.lock().unwrap().is_empty());
+            // Offline: unchanged, the request is sent as before.
+            let (mut game, sent) = open(Value::Null);
+            game.update(&input(0));
+            game.update(&input(1));
+            game.http_waiting(); // pumps: offline requests go out from here
+            assert_eq!(sent.lock().unwrap().len(), 1);
+        });
     }
 }
 

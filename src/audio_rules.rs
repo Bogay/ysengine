@@ -330,6 +330,12 @@ impl Mixer {
         self.track.as_ref().map(|t| t.name.as_str())
     }
 
+    /// The key the music track plays under, None while it waits or when
+    /// there is no music.
+    pub fn track_key(&self) -> Option<u32> {
+        self.track.as_ref().and_then(|t| t.key)
+    }
+
     /// Forget the notes given, so they are given again (hot reload).
     pub fn forget_notes(&mut self) {
         self.noted.clear();

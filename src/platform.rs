@@ -131,3 +131,185 @@ impl Platform for Native {
         Some(Box::new(crate::http::Threads))
     }
 }
+
+/// Files held in memory, laid over a folder: a hosted game opened with
+/// `"files"` (src/host.rs). A path under `root` that names one of them reads
+/// from memory (whatever the folder holds there), the folder's own files
+/// show through otherwise, and the folder need not exist at all. Cloning
+/// shares the files, so the owner can swap them while the game runs (a
+/// restart with new files) and the game's hot reload sees the change.
+#[derive(Clone)]
+pub struct Overlay<P> {
+    inner: P,
+    root: PathBuf,
+    files: std::rc::Rc<std::cell::RefCell<MemFiles>>,
+}
+
+/// The files of an [`Overlay`]: path relative to its root -> text, and which
+/// swap of them this is (the files' "modified" time, so a changed set is
+/// noticed like an edited file).
+#[derive(Default)]
+struct MemFiles {
+    texts: std::collections::BTreeMap<String, String>,
+    generation: u64,
+}
+
+/// The most text a hosted game's in-memory files may hold in all.
+pub const MEM_FILES_LIMIT: usize = 16 << 20;
+
+impl<P: Platform> Overlay<P> {
+    pub fn new(inner: P, root: &Path) -> Overlay<P> {
+        Overlay { inner, root: root.to_path_buf(), files: Default::default() }
+    }
+
+    /// Replace the files with `files` (`{"path": "text"}`, paths relative to
+    /// the folder, with no `..`). Whether they differ from the ones before;
+    /// nothing changes on an error.
+    pub fn set(&self, files: &Value) -> Result<bool, String> {
+        let texts = parse_mem_files(files)?;
+        let mut f = self.files.borrow_mut();
+        let changed = f.texts != texts;
+        if changed {
+            f.texts = texts;
+            f.generation += 1;
+        }
+        Ok(changed)
+    }
+
+    fn rel(&self, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(&self.root).ok()?;
+        Some(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+    }
+
+    fn modified(&self) -> Option<SystemTime> {
+        Some(SystemTime::UNIX_EPOCH + Duration::from_secs(self.files.borrow().generation))
+    }
+}
+
+/// The `{"path": "text"}` map of a `files` option, checked: relative paths
+/// inside the folder, text values, at most [`MEM_FILES_LIMIT`] in all.
+pub fn parse_mem_files(files: &Value) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let Some(map) = files.as_object() else {
+        return Err("files must be a map of relative path to text".into());
+    };
+    let mut out = std::collections::BTreeMap::new();
+    let mut total = 0usize;
+    for (name, text) in map {
+        let p = Path::new(name);
+        let ok = !name.is_empty() && !name.contains('\\') && p.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !ok {
+            return Err(format!("files: {name:?} must be a relative path inside the game's folder, with no .."));
+        }
+        let Some(text) = text.as_str() else {
+            return Err(format!("files: {name:?} must be text"));
+        };
+        total += text.len();
+        if total > MEM_FILES_LIMIT {
+            return Err(format!("files: more than {} MB of text", MEM_FILES_LIMIT >> 20));
+        }
+        // "src//a.ys" and "src/a.ys" are one file.
+        let key = p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        out.insert(key, text.to_string());
+    }
+    Ok(out)
+}
+
+impl<P: Platform> Disk for Overlay<P> {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        if let Some(rel) = self.rel(path)
+            && let Some(t) = self.files.borrow().texts.get(&rel)
+        {
+            return Ok(t.clone().into_bytes());
+        }
+        self.inner.read(path)
+    }
+
+    fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>> {
+        let mut out = self.inner.list(dir).unwrap_or_default();
+        let mut found = !out.is_empty();
+        if let Some(rel) = self.rel(dir) {
+            let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
+            for name in self.files.borrow().texts.keys() {
+                if let Some(rest) = name.strip_prefix(&prefix) {
+                    found = true;
+                    let first = rest.split('/').next().unwrap_or(rest);
+                    let p = dir.join(first);
+                    if !out.contains(&p) {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        if found { Ok(out) } else { self.inner.list(dir) }
+    }
+
+    fn meta(&self, path: &Path) -> Option<Meta> {
+        if let Some(rel) = self.rel(path) {
+            let f = self.files.borrow();
+            if let Some(t) = f.texts.get(&rel) {
+                return Some(Meta { dir: false, modified: self.modified(), len: t.len() as u64 });
+            }
+            let prefix = format!("{rel}/");
+            if f.texts.keys().any(|k| k.starts_with(&prefix)) {
+                return Some(Meta { dir: true, modified: None, len: 0 });
+            }
+        }
+        self.inner.meta(path)
+    }
+}
+
+impl<P: Platform> Platform for Overlay<P> {
+    fn now(&self) -> Duration {
+        self.inner.now()
+    }
+
+    fn eval_load(&self, ys: &Ys, label: &str, src: &str) -> Result<(), YsError> {
+        self.inner.eval_load(ys, label, src)
+    }
+
+    fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>> {
+        self.inner.http_transport()
+    }
+
+    fn saved(&self, slot: &str, data: Option<&Value>) {
+        self.inner.saved(slot, data)
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod overlay_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn memory_files_lie_over_the_folder() {
+        let root = Path::new("/nowhere/game");
+        let o = Overlay::new(Native, root);
+        let files = json!({"main.ys": "!ys-0\n", "src/10-a.ys": "x", "src/sub/b.txt": "yy"});
+        o.set(&files).unwrap();
+        assert_eq!(o.read_to_string(&root.join("src/10-a.ys")).unwrap(), "x");
+        assert!(o.is_file(&root.join("main.ys")));
+        assert!(o.is_dir(&root.join("src")));
+        assert!(!o.is_file(&root.join("src/none.ys")));
+        let mut names: Vec<_> = o.list(&root.join("src")).unwrap().into_iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["10-a.ys", "sub"]);
+        // The same files again are no change (hot reload ignores it); other files are.
+        let before = o.meta(&root.join("main.ys")).unwrap().modified;
+        o.set(&files).unwrap();
+        assert_eq!(o.meta(&root.join("main.ys")).unwrap().modified, before);
+        o.set(&json!({"main.ys": "!ys-0\n# 2\n"})).unwrap();
+        assert_ne!(o.meta(&root.join("main.ys")).unwrap().modified, before);
+        assert!(o.list(&root.join("src")).is_err());
+    }
+
+    #[test]
+    fn memory_file_names_stay_inside_the_folder() {
+        for bad in ["../x.ys", "/x.ys", "", "a/../b.ys", "a\\b.ys"] {
+            assert!(parse_mem_files(&json!({bad: "x"})).is_err(), "{bad:?}");
+        }
+        assert!(parse_mem_files(&json!({"a.ys": 3})).is_err());
+        assert!(parse_mem_files(&json!([1])).is_err());
+        assert_eq!(parse_mem_files(&json!({"src//a.ys": "x"})).unwrap().keys().collect::<Vec<_>>(), ["src/a.ys"]);
+    }
+}

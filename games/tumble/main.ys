@@ -63,7 +63,7 @@ defn hero-move(s in):
   vy =: if(jump -430 vy)
   vy =: min((vy + (900 * in.dt)) 700)
   step =: vector((dir * 150 * in.dt) (vy * in.dt))
-  =>: vector(assoc(s "vy" vy "act" act) phys-move("hero" step {"step" 6 "push" 2}))
+  =>: vector(assoc(s "vy" vy "act" act) phys-move("hero" step {"push" 2}))
 
 # A ray from the hero toward the mouse, answered next update.
 defn aim(s in):

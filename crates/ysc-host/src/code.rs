@@ -40,6 +40,9 @@ use ysc::value::Value;
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
 pub const PRELUDE_FILE: &str = "prelude.ys";
 
+/// The game's lint configuration (crate::rules), where its problems go.
+pub const LINT_FILE: &str = "lint.yaml";
+
 /// Names the engine defines for a game outside the prelude: the plugins
 /// line (`engine-plugins`), the fonts the engine measured, and the driver.
 const ENGINE_NAMES: &[&str] = &["engine-plugins", "engine-fonts"];
@@ -126,8 +129,9 @@ impl Problem {
     }
 
     fn json(&self) -> Json {
+        let group = crate::rules::rule(self.rule()).map_or("", |r| r.group);
         json!({"file": self.file, "line": self.line, "col": self.col, "end": self.end,
-               "severity": self.severity, "kind": self.kind, "rule": self.rule(), "msg": self.msg})
+               "severity": self.severity, "kind": self.kind, "rule": self.rule(), "group": group, "msg": self.msg})
     }
 }
 
@@ -138,6 +142,13 @@ struct FileInfo {
     refs: Vec<Ref>,
     locals: Vec<Local>,
     problems: Vec<Problem>,
+    /// The keys of a `defn config()` returning a literal map, each at its
+    /// line and column (the engine's `unknown-config-key`).
+    config: Vec<(String, u32, u32)>,
+    /// The Clojure the file compiles to and where its lists start in the
+    /// file (offset to line and column), for lint.yaml's custom rules.
+    clj: String,
+    places: HashMap<usize, (u32, u32)>,
 }
 
 // ---- reading one file
@@ -190,7 +201,7 @@ fn file_info(path: &str, text: &str) -> Rc<FileInfo> {
     info
 }
 
-fn is_core(name: &str) -> bool {
+pub(crate) fn is_core(name: &str) -> bool {
     CORE.with(|c| c.contains(name))
 }
 
@@ -681,6 +692,25 @@ fn doc_above(lines: &[Vec<char>], i: usize) -> String {
     out.join("\n")
 }
 
+/// The first line from line on (1-based, up to the next top-level form)
+/// whose code has ` a ` and then ` b `, and the column of a.
+fn find_ops(lines: &[Vec<char>], line: u32, a: &str, b: &str) -> Option<(u32, u32)> {
+    let (a, b) = (format!(" {a} "), format!(" {b} "));
+    for li in line..(line + 40).min(lines.len() as u32 + 1) {
+        let l = lines.get(li as usize - 1)?;
+        if li > line && l.first().is_some_and(|c| !c.is_whitespace() && *c != '#') {
+            break;
+        }
+        let code: String = l[..code_end(l)].iter().collect();
+        if let Some(i) = code.find(&a)
+            && code[i + a.len() - 1..].contains(&b)
+        {
+            return Some((li, code[..i + 1].chars().count() as u32 + 1));
+        }
+    }
+    None
+}
+
 fn analyze_file(path: &str, text: &str) -> FileInfo {
     let headed = text.trim_start_matches('\u{feff}').starts_with("!ys");
     let src: std::borrow::Cow<str> = if headed { text.into() } else { format!("!ys-0\n{text}").into() };
@@ -698,7 +728,9 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
                 end: col,
                 severity: "error",
                 kind: "syntax",
-                msg: e.message,
+                // Our line and column are the file's own; go-yaml's text names
+                // a line of the text with its header added.
+                msg: crate::front_message(&e.message, true),
                 rule: "",
             });
             return info;
@@ -713,6 +745,78 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         }
         clj.push_str(&b.code);
         clj.push('\n');
+    }
+    if let Some((off, msg)) = crate::mixed_infix(&clj) {
+        let (line, col) = spans.get(&off).copied().unwrap_or((1 + shift, 1));
+        info.problems.push(Problem {
+            file: path.to_string(),
+            line: line.saturating_sub(shift).max(1),
+            col,
+            end: col,
+            severity: "error",
+            kind: "syntax",
+            msg,
+            rule: "infix-run-in-args",
+        });
+    }
+    info.places = spans.iter().map(|(&off, &(line, col))| (off, (line.saturating_sub(shift).max(1), col))).collect();
+    info.clj = clj.clone();
+    let at_line = |off: usize| {
+        let (line, col) = spans.get(&off).copied().unwrap_or((1 + shift, 1));
+        (line.saturating_sub(shift).max(1), col)
+    };
+    for t in crate::perf::find(&clj) {
+        let (line, col) = at_line(t.off);
+        let r = crate::rules::rule(t.rule);
+        let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
+        let kind = r.map_or("perf", |r| r.kind);
+        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind, msg: t.msg, rule: t.rule });
+    }
+    for t in crate::style::find(&clj) {
+        let (line, col) = at_line(t.off);
+        // Block forms (`cond:` branches, `then:`) make a `do` of their own:
+        // only a `do` the file writes is its author's.
+        if t.rule == "single-do" && !lines.iter().skip((line + shift) as usize - 1).take(4).any(|l| {
+            let l: String = l[..code_end(l)].iter().collect();
+            l.match_indices("do").any(|(i, _)| {
+                l[i + 2..].starts_with(['(', ':']) && !l[..i].ends_with(|c: char| name_char(c) || c == '.')
+            })
+        }) {
+            continue;
+        }
+        let r = crate::rules::rule(t.rule);
+        let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
+        let kind = r.map_or("style", |r| r.kind);
+        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind, msg: t.msg, rule: t.rule });
+    }
+    for (k, off) in crate::perf::config_keys(&clj) {
+        let (line, col) = at_line(off);
+        // The key's own line, when it is written as `key:` below.
+        let found = lines.iter().enumerate().skip(line as usize - 1 + shift as usize).take(60).find_map(|(i, l)| {
+            let t: String = l.iter().collect();
+            let lead = t.len() - t.trim_start().len();
+            t.trim_start().starts_with(&format!("{k}:")).then_some((i as u32 + 1 - shift, lead as u32 + 1))
+        });
+        let (line, col) = found.unwrap_or((line, col));
+        info.config.push((k, line, col));
+    }
+    for t in crate::traps::find(&clj) {
+        let (mut line, mut col) = spans.get(&t.off).copied().unwrap_or((1 + shift, 1));
+        if let Some((a, b)) = &t.ops
+            && let Some(at) = find_ops(&lines, line, a, b)
+        {
+            (line, col) = at;
+        }
+        info.problems.push(Problem {
+            file: path.to_string(),
+            line: line.saturating_sub(shift).max(1),
+            col,
+            end: col,
+            severity: "error",
+            kind: "trap",
+            msg: t.msg,
+            rule: t.rule,
+        });
     }
     let (forms, lists) = match ysc::reader::read_all_with_offsets(&clj) {
         Ok(r) => r,
@@ -906,6 +1010,11 @@ impl Project {
             }
             let end = r.col + r.name.chars().count() as u32 - 1;
             if !self.known(&r.name) {
+                // `clojure.string/join(...)` calls string/join on `clojure`:
+                // namespace-slash says so better.
+                if info.problems.iter().any(|p| p.rule == "namespace-slash" && p.line == r.line) {
+                    continue;
+                }
                 out.push(Problem {
                     file: path.to_string(),
                     line: r.line,
@@ -929,8 +1038,15 @@ impl Project {
                     end,
                     severity: "error",
                     kind: "arity",
-                    msg: format!("{} takes {}, not {n} ({})", r.name, takes(&d.arities), d.sig),
-                    rule: "",
+                    msg: if r.name == "update" && is_core("update") && d.file != PRELUDE_FILE {
+                        format!(
+                            "update here is the game's update ({}), which replaces clojure.core's for all code; to change a key write update-in(m [k] f), or assoc",
+                            d.sig
+                        )
+                    } else {
+                        format!("{} takes {}, not {n} ({})", r.name, takes(&d.arities), d.sig)
+                    },
+                    rule: if r.name == "update" && is_core("update") && d.file != PRELUDE_FILE { "core-update" } else { "" },
                 });
             }
         }
@@ -950,6 +1066,11 @@ impl Project {
                     && last.file != PRELUDE_FILE
                 {
                     out.push(p("duplicate", "", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
+                } else if let Some(last) = self.globals.get(&d.name)
+                    && last.file == path
+                    && let Some((f, e)) = self.files.iter().take_while(|(f, _)| f != path).find_map(|(f, i)| i.defs.iter().find(|x| x.name == d.name).map(|x| (f, x)))
+                {
+                    out.push(p("duplicate", "", format!("{} is also defined in {} (line {}), which loads earlier and loses to this one", d.name, f, e.line)));
                 }
             }
         }
@@ -1023,9 +1144,10 @@ fn core_json(name: &str, doc: &str) -> Json {
     }
 }
 
-/// The `layout` problems of a file's text: trailing spaces or tabs, CRLF line
-/// ends, a missing final newline, blank lines at the end, and (with
-/// max_line) lines longer than that many characters. They don't change what
+/// The `layout` problems of a file's text: trailing spaces or tabs (outside
+/// `|`/`>` block scalars, where they are text), CRLF line ends, a missing final
+/// newline, blank lines at the end, and (with max_line) lines longer than that
+/// many characters. They don't change what
 /// the code means; `gay-engine fmt` fixes all but the long lines.
 fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Problem> {
     let mut out = Vec::new();
@@ -1046,6 +1168,8 @@ fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Probl
     // The text after the last newline: "" when the file ends with one.
     let n = if lines.last() == Some(&"") { lines.len() - 1 } else { lines.len() };
     let mut crlf = false;
+    // Trailing whitespace in a `|`/`>` block scalar is text, which `fmt` keeps.
+    let text_lines = crate::format::block_scalar_lines(text);
     for (i, raw) in lines[..n].iter().enumerate() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if line.len() != raw.len() && !crlf {
@@ -1054,7 +1178,7 @@ fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Probl
         }
         let chars = line.chars().count();
         let kept = line.trim_end_matches([' ', '\t']).chars().count();
-        if kept < chars {
+        if kept < chars && !text_lines[i] {
             out.push(p("trailing-whitespace", i + 1, kept + 1, chars, "trailing whitespace".to_string()));
         }
         if let Some(max) = max_line
@@ -1090,8 +1214,11 @@ pub enum CodeError {
     NoDefinition(String),
     #[error("def-of needs a name")]
     NoName,
-    #[error("code: unknown op {0:?} (lint, complete, def-of, refs, prelude)")]
+    #[error("code: unknown op {0:?} (lint, complete, def-of, refs, rules, format, prelude)")]
     UnknownOp(String),
+    /// `format` left the text as it was (crate::format).
+    #[error("not formatted: {0}")]
+    Format(String),
 }
 
 /// Answer one `{"fs" "code" "op" ...}` request. `sources` are the game's
@@ -1099,8 +1226,10 @@ pub enum CodeError {
 /// `prelude` the engine's prelude. The ops:
 ///
 /// - `lint` (`only`: these files; `defs` true: their definitions too;
-///   `layout` true: the [`layout_problems`] too, with `max-line`) →
-///   `{"problems" [{file line col end severity kind rule msg}] "defs" [{name
+///   `layout` true: the [`layout_problems`] too, with `max-line`; `config`:
+///   the game's lint.yaml, parsed; `overrides`: {rule-or-group level}, see
+///   [`crate::rules`]) →
+///   `{"problems" [{file line col end severity kind rule group msg}] "defs" [{name
 ///   kind file line col sig doc}]}`
 /// - `complete` `prefix` (`file` `line`: for the locals there; `limit`) →
 ///   `{"items" [{name kind sig doc file line}]}`: locals in scope, then the
@@ -1111,30 +1240,103 @@ pub enum CodeError {
 ///   without the definition) →
 ///   `{"refs" [{file line col end decl}]}`: where the game (and, for a
 ///   prelude definition, the prelude) uses what name means there
+/// - `rules` → `{"groups" [{id level what}] "rules" [{id group kind level
+///   summary explain}]}`: every rule (`gay-engine lint --rules`)
+/// - `format` `text` → `{"text" formatted "changed" bool}`: the text laid
+///   out by [`crate::format::format`] (`gay-engine fmt`); an error when it
+///   can't be checked (a syntax error) or would change the code
 /// - `prelude` → `{"text" prelude}` (what `prelude.ys` lines refer to)
 pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Result<Json, CodeError> {
     let op = req.get("op").and_then(Json::as_str).unwrap_or("lint");
     let s = |k: &str| req.get(k).and_then(Json::as_str);
     match op {
         "prelude" => Ok(json!({ "text": prelude })),
+        "rules" => Ok(crate::rules::rules_json()),
+        "format" => {
+            let text = s("text").unwrap_or("");
+            let out = crate::format::format(text).map_err(|e| CodeError::Format(e.to_string()))?;
+            Ok(json!({ "changed": out != text, "text": out }))
+        }
         "lint" => {
             let p = Project::new(sources, prelude);
             let only: Option<Vec<&str>> = req.get("only").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).collect());
+            let config = crate::rules::Config::from_json(req.get("config"), req.get("overrides"));
             let mut problems = Vec::new();
+            for msg in &config.problems {
+                let level = config.level(LINT_FILE, "lint-config");
+                if level != crate::rules::Level::Off {
+                    let p = Problem { file: LINT_FILE.to_string(), line: 1, col: 1, end: 1, severity: level.name(), kind: "config", msg: msg.clone(), rule: "lint-config" };
+                    problems.push(p.json());
+                }
+            }
             let mut defs = Vec::new();
             for (path, info) in &p.files {
                 if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
                     continue;
                 }
                 let mut ps = p.problems(path, info, false);
-                if req.get("layout").and_then(Json::as_bool) == Some(true)
-                    && let Some((_, text)) = sources.iter().find(|(f, _)| f == path)
-                {
-                    let max = req.get("max-line").and_then(Json::as_u64).map(|n| n as usize);
+                let text = sources.iter().find(|(f, _)| f == path).map_or("", |(_, t)| t.as_str());
+                if req.get("layout").and_then(Json::as_bool) == Some(true) {
+                    let max = req.get("max-line").or_else(|| config.option("long-line", "max")).and_then(Json::as_u64).map(|n| n as usize);
                     ps.extend(layout_problems(path, text, max));
                     ps.sort_by_key(|p| (p.line, p.col));
                 }
-                problems.extend(ps.iter().map(Problem::json));
+                // The levels lint.yaml and the command line set, and the
+                // file's `# lint: allow(...)` comments.
+                let allows = crate::rules::Allows::new(text);
+                ps.retain_mut(|q| {
+                    let Some(r) = crate::rules::rule(q.rule()) else { return true };
+                    let level = config.level(path, r.id);
+                    q.severity = level.name();
+                    level != crate::rules::Level::Off && !allows.allows(q.line, r)
+                });
+                for q in &ps {
+                    let mut j = q.json();
+                    // A rewrite that keeps the meaning (style.rs), for
+                    // `gay-engine lint --fix` and the LSP's code actions.
+                    if matches!(j["group"].as_str(), Some("style" | "complexity"))
+                        && let Some(f) = crate::style::fix_for(text, q.rule(), q.line)
+                    {
+                        j["fix"] = json!({"line": f.line, "col": f.col, "end": f.end, "text": f.text, "safe": true});
+                    }
+                    problems.push(j);
+                }
+                // lint.yaml's own rules (custom.rs).
+                for f in crate::custom::find(&info.clj, &config.custom) {
+                    let c = &config.custom[f.rule];
+                    let (line, col) = info.places.get(&f.off).copied().unwrap_or((1, 1));
+                    // The list holding the match starts there; point at the call itself.
+                    let (line, col, end) = crate::custom::locate(text, c, line, col).unwrap_or((line, col, col));
+                    let level = config.level(path, &c.id);
+                    if level == crate::rules::Level::Off || allows.allows_id(line, &c.id, &c.group) {
+                        continue;
+                    }
+                    let mut j = json!({"file": path, "line": line, "col": col, "end": end, "severity": level.name(), "kind": "custom",
+                                       "rule": c.id, "group": c.group, "msg": f.msg});
+                    if let Some(fx) = crate::custom::fix_for(text, c, line, col) {
+                        j["fix"] = json!({"line": fx.line, "col": fx.col, "end": fx.end, "text": fx.text, "safe": false});
+                    }
+                    problems.push(j);
+                }
+                // The keys the engine reads, which the host passes in
+                // (src/config_keys.rs on the desktop).
+                if let Some(known) = req.get("config-keys").and_then(Json::as_array) {
+                    let known: Vec<String> = known.iter().filter_map(Json::as_str).map(str::to_string).collect();
+                    let level = config.level(path, "unknown-config-key");
+                    for (k, line, col) in info.config.iter().filter(|(k, ..)| !known.contains(k)) {
+                        let r = crate::rules::rule("unknown-config-key").expect("a rule");
+                        if level == crate::rules::Level::Off || allows.allows(*line, r) {
+                            continue;
+                        }
+                        let msg = match crate::perf::near(k, &known) {
+                            Some(n) => format!("config key {k:?} is not one the engine reads: did you mean {n:?}?"),
+                            None => format!("config key {k:?} is not one this engine reads, so it is ignored (a newer engine may know it)"),
+                        };
+                        let end = col + k.chars().count() as u32 - 1;
+                        let p = Problem { file: path.clone(), line: *line, col: *col, end, severity: level.name(), kind: "engine", msg, rule: "unknown-config-key" };
+                        problems.push(p.json());
+                    }
+                }
                 if req.get("defs").and_then(Json::as_bool) == Some(true) {
                     defs.extend(info.defs.iter().map(def_json));
                 }
@@ -1263,6 +1465,16 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
         (p, t)
     }).collect();
     request(req, &sources, prelude)
+}
+
+/// The paths in the request's `files` that no check would read (not
+/// `main.ys`, `src/*.ys`, `plugins/<name>/*.ys`), so a caller can refuse
+/// them instead of ignoring them silently.
+pub fn unchecked_files(req: &Json) -> Vec<String> {
+    let Some(g) = req.get("files").and_then(Json::as_object) else { return vec![] };
+    let paths: Vec<String> = g.keys().cloned().collect();
+    let used = load_order(&paths);
+    g.keys().filter(|p| !used.contains(p)).cloned().collect()
 }
 
 /// The game's source files among paths (relative to the game folder), in
@@ -1402,6 +1614,41 @@ mod tests {
         assert!(ps.iter().any(|p| p["rule"] == "final-newline" && p["line"] == 2), "{r}");
         let clean = request(&json!({"op": "lint", "layout": true, "max-line": 80}), &[("main.ys".to_string(), "x =: 1\nprintln: x\n".to_string())], PRE).unwrap();
         assert!(clean["problems"].as_array().unwrap().is_empty(), "{clean}");
+        // Trailing spaces in a block scalar are text, which fmt keeps: not flagged.
+        let block = "defn f():\n  s =: |\n    two spaces  \n  =>: s   \n";
+        let ws: Vec<usize> = layout_problems("a.ys", block, None).iter().map(|p| p.line as usize).collect();
+        assert_eq!(ws, vec![4]);
+    }
+
+    #[test]
+    fn lint_yaml_levels_and_allow_comments() {
+        let src = vec![("main.ys".to_string(), "defn f(a):\n  b =: 1\n  c =: 2  # lint: allow(unused-local)\n  =>: nosuch(a)\n".to_string())];
+        let lint = |req: Json| {
+            let r = request(&req, &src, PRE).unwrap();
+            r["problems"].as_array().unwrap().iter().map(|p| (p["rule"].as_str().unwrap().to_string(), p["line"].as_u64().unwrap(), p["severity"].as_str().unwrap().to_string())).collect::<Vec<_>>()
+        };
+        let s = |r: &str, l: u64, sev: &str| (r.to_string(), l, sev.to_string());
+        assert_eq!(lint(json!({"op": "lint"})), vec![s("unused-local", 2, "warning"), s("unknown-name", 4, "error")], "c is allowed by its comment");
+        let cfg = json!({"rules": {"unused-local": "error", "unknown-name": "off"}, "groups": {"nope": "off"}});
+        let got = lint(json!({"op": "lint", "config": cfg}));
+        assert_eq!(got, vec![s("lint-config", 1, "warning"), s("unused-local", 2, "error")]);
+        let r = request(&json!({"op": "lint", "config": cfg}), &src, PRE).unwrap();
+        assert_eq!(r["problems"][0]["file"], "lint.yaml");
+        assert_eq!(r["problems"][1]["group"], "suspicious");
+        let got = lint(json!({"op": "lint", "config": cfg, "overrides": {"correctness": "error", "suspicious": "off"}}));
+        assert_eq!(got, vec![s("lint-config", 1, "error"), s("unknown-name", 4, "error")], "the command line wins");
+        let rules = request(&json!({"op": "rules"}), &[], PRE).unwrap();
+        assert!(rules["rules"].as_array().unwrap().iter().any(|r| r["id"] == "wrong-arity" && r["group"] == "correctness" && r["level"] == "error"));
+    }
+
+    #[test]
+    fn format_op() {
+        let r = request(&json!({"op": "format", "text": "x =: 1  \r\n\n"}), &[], PRE).unwrap();
+        assert_eq!(r, json!({"changed": true, "text": "x =: 1\n"}));
+        let r = request(&json!({"op": "format", "text": "x =: 1\n"}), &[], PRE).unwrap();
+        assert_eq!(r["changed"], false);
+        let e = request(&json!({"op": "format", "text": "defn f(x):  \n  x =: \"a: b\" c\n  nope\n"}), &[], PRE).unwrap_err();
+        assert!(matches!(e, CodeError::Format(_)), "{e:?}");
     }
 
     #[test]
@@ -1429,6 +1676,66 @@ mod tests {
         let k = kinds(&lint(&[("main.ys", "!ys-0\ndefn a(:\n  b c d: e\n")], PRE));
         assert_eq!(k.len(), 1, "{k:?}");
         assert_eq!(k[0].0, "syntax");
+    }
+
+    /// A `": "` in a string: the hint, and the line of the file itself (also
+    /// without a `!ys` header), with no second place from the joined source.
+    #[test]
+    fn colon_in_a_string_is_explained_at_the_files_own_line() {
+        let body = "defn view(s):\n  x =: 1\n  y =: str(\"Tools: \" 1)\n  =>: x\n";
+        for (text, line) in [(format!("!ys-0\n{body}"), 4), (body.to_string(), 3)] {
+            let k = kinds(&lint(&[("main.ys", &text)], PRE));
+            assert_eq!(k.len(), 1, "{k:?}");
+            assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", line), "{k:?}");
+            assert!(k[0].2.contains("hint: likely a ': ' inside a plain scalar"), "{k:?}");
+            assert!(!k[0].2.contains(" at L"), "{k:?}");
+        }
+    }
+
+    #[test]
+    fn mixed_infix_in_call_arguments_is_flagged_at_its_line() {
+        let main = "!ys-0\ndefn view(s):\n  x =: 1\n  y =: vector((x * 2) + (x / 2) 5)\n  =>: y\n";
+        let ps = lint(&[("main.ys", main)], PRE);
+        let k = kinds(&ps);
+        assert_eq!(k.len(), 1, "{k:?}");
+        assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", 4), "{k:?}");
+        assert!(k[0].2.contains("`+` follows a parenthesised group"), "{k:?}");
+        assert_eq!(ps[0]["rule"], "infix-run-in-args", "{ps:?}");
+    }
+
+    #[test]
+    fn config_keys_the_host_knows_and_perf() {
+        let main = "!ys-0\ndefn config()::\n  title: Pong\n  widht: 640\ndefn view(s): Math/sin(s)\n";
+        let src = vec![("main.ys".to_string(), main.to_string())];
+        let ask = |extra: Json| {
+            let mut r = json!({"op": "lint", "only": ["main.ys"]});
+            for (k, v) in extra.as_object().unwrap() {
+                r[k] = v.clone();
+            }
+            request(&r, &src, PRE).unwrap()["problems"].as_array().unwrap().clone()
+        };
+        let got = |ps: &[Json]| ps.iter().map(|p| format!("{}:{} {} {}", p["line"], p["col"], p["rule"].as_str().unwrap(), p["severity"].as_str().unwrap())).collect::<Vec<_>>();
+        let ps = ask(json!({"config-keys": ["title", "width"]}));
+        assert_eq!(got(&ps), ["5:15 math-interop error", "4:3 unknown-config-key warning"], "{ps:?}");
+        assert!(ps[1]["msg"].as_str().unwrap().contains("did you mean \"width\""), "{ps:?}");
+        assert_eq!(ps[1]["group"], "engine");
+        // Without the host's keys (the browser today) nothing is said.
+        assert_eq!(got(&ask(json!({}))), ["5:15 math-interop error"]);
+        let off = ask(json!({"config-keys": ["title"], "config": {"groups": {"engine": "off", "correctness": "warning"}}}));
+        assert_eq!(got(&off), ["5:15 math-interop warning"]);
+    }
+
+    #[test]
+    fn traps_are_flagged_at_their_line() {
+        let main = "!ys-0\ndefn update(s in):\n  m =: update(s :a inc)\n  =>: m\ndefn draw(s):\n  x =: clojure.string/join(\", \" s)\n  y =: x + 1 * 2\n  =>: vector(x y)\n";
+        let ps = lint(&[("main.ys", main)], PRE);
+        let got: Vec<(String, u64)> = ps.iter().map(|p| (p["rule"].as_str().unwrap().to_string(), p["line"].as_u64().unwrap())).collect();
+        assert_eq!(
+            got,
+            [("core-update".to_string(), 3), ("namespace-slash".to_string(), 6), ("mixed-operators".to_string(), 7)],
+            "the namespace-slash one has no unknown-name beside it: {ps:?}"
+        );
+        assert!(ps.iter().all(|p| p["group"] == "correctness" && p["severity"] == "error"), "{ps:?}");
     }
 
     #[test]
@@ -1498,9 +1805,15 @@ defn init(env): f(1 2)
         assert_eq!(r["file"], "main.ys");
         let ps = request(&json!({"op": "lint"}), &sources, PRE).unwrap();
         let k = kinds(ps["problems"].as_array().unwrap());
-        assert_eq!(k.len(), 1, "{k:?}");
-        assert_eq!((k[0].0.as_str(), k[0].1), ("duplicate", 2));
-        assert!(k[0].2.contains("main.ys"), "{k:?}");
+        assert_eq!(k.len(), 2, "{k:?}");
+        assert!(k.iter().all(|x| x.0 == "duplicate"), "{k:?}");
+        // Reported on both files: the loser names the winner, the winner the loser.
+        let on = |f: &str| ps["problems"].as_array().unwrap().iter().find(|p| p["file"] == f).map(|p| p["msg"].as_str().unwrap().to_string());
+        assert!(on("src/10-a.ys").unwrap().contains("main.ys"), "{k:?}");
+        assert!(on("main.ys").unwrap().contains("src/10-a.ys"), "{k:?}");
+        let only = request(&json!({"op": "lint", "only": ["main.ys"]}), &sources, PRE).unwrap();
+        assert_eq!(only["problems"].as_array().unwrap().len(), 1);
+        assert_eq!(unchecked_files(&json!({"files": {"main.ys": "", "machine/src/bot.ys": "", "src/a.ys": ""}})), vec!["machine/src/bot.ys"]);
     }
 }
 

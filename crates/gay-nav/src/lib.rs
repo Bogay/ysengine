@@ -816,8 +816,8 @@ const A_FLOW: &str = "a flow field from nav-flow";
 struct Flow<'a> {
     at: Field,
     diagonal: bool,
-    dist: &'a ysc::imbl::Vector<Value>,
-    next: &'a ysc::imbl::Vector<Value>,
+    dist: &'a ysc::Vector,
+    next: &'a ysc::Vector,
 }
 
 fn flow<'a>(fname: &str, v: &'a Value) -> R<Flow<'a>> {

@@ -13,7 +13,8 @@
 //!   gay-engine test <game-dir> [NAME]
 //!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
-//!   gay-engine lint <game-dir>... [--max-line N] [--no-layout] [--strict] [--json]   (src/lint.rs)
+//!   gay-engine fmt <game-dir|file.ys>... [--check]   (src/fmt.rs)
+//!   gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/lint.rs)
 //!   gay-engine lsp [--stdio]   (a language server for editors; src/lsp.rs)
 //!   gay-engine licenses [--self | --web]   (src/licenses.rs)
 //!   gay-engine prelude-clj FILE   (the compiled prelude for the browser; src/codecache.rs)
@@ -28,6 +29,7 @@ mod auth;
 mod bench;
 mod bundle;
 mod capabilities;
+mod fmt;
 mod licenses;
 mod lint;
 mod load;
@@ -87,6 +89,7 @@ mod testrun;
 mod version;
 mod vfxstrip;
 mod view;
+mod web_pkgs;
 mod windowfx;
 mod yaml_out;
 mod ys;
@@ -842,6 +845,7 @@ impl App {
         if self.closing {
             return;
         }
+        self.input.music = self.audio.music_state(dt);
         if self.can_fast_tick() {
             if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
                 self.screen = Some((w, h));
@@ -937,7 +941,10 @@ impl App {
         let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None, rollback);
         self.game.seed = seed;
         self.game.net = net_env;
+        // Back in a match we left: init's settled effects (http) went out the first time.
+        self.game.catching_up = np.catching_up();
         self.game.start();
+        self.game.catching_up = false;
         println!(
             "[net] room {room} started: player {} of {}, {} ticks of input delay",
             np.sync.me() + 1,
@@ -1244,8 +1251,10 @@ impl App {
             if !turns || players.iter().any(net::has_edge) {
                 let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
                 self.quiet = catching;
+                self.game.catching_up = catching;
                 self.tick_once(inp);
                 self.quiet = false;
+                self.game.catching_up = false;
             }
             // Every HASH_EVERY ticks (every tick on ysc), compare state hashes
             // with the others (unless that tick took the game back to the lobby). While the
@@ -1408,6 +1417,7 @@ impl App {
             let next = rp.r.next;
             let ack = rp.ack();
             let (input, commits) = rp.settle(u);
+            let catching = u + np.sync.delay() < np.catch_up;
             if let (Some(f), Some(i)) = (&mut self.record, &input) {
                 let _ = writeln!(f, "{i}");
             }
@@ -1434,7 +1444,9 @@ impl App {
             }
             gone.push(u);
             if !commits.is_empty() {
+                self.game.catching_up = catching;
                 let fx = self.game.commit_saves(commits);
+                self.game.catching_up = false;
                 self.finish_tick(fx);
             }
         }
@@ -1921,7 +1933,7 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine lint <game-dir>... [--max-line N] [--no-layout] [--strict] [--json]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
@@ -2119,6 +2131,9 @@ fn main() -> Result<()> {
     if cli_args().nth(1).as_deref() == Some("doc") {
         return doc::run(cli_args().skip(2));
     }
+    if cli_args().nth(1).as_deref() == Some("fmt") {
+        return fmt::run(cli_args().skip(2));
+    }
     if cli_args().nth(1).as_deref() == Some("lint") {
         return lint::run(cli_args().skip(2));
     }
@@ -2161,8 +2176,8 @@ fn main() -> Result<()> {
         _ => {}
     }
     if matches!(args.cmd.as_str(), "run" | "test" | "shot") {
-        for w in files::shadow_warnings(&args.dir) {
-            eprintln!("warning: {w} (a `# shadow-ok` comment above the definition silences this)");
+        for w in files::load_findings(&args.dir) {
+            eprintln!("{w}");
         }
     }
     match args.cmd.as_str() {
@@ -2398,9 +2413,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
-        // Only a plain run sends http requests (src/http.rs): replays bring
-        // the recorded answers, and online games drop them.
-        game.http.live = args.net.is_none();
+        // Only a run sends http requests (src/http.rs): replays bring the
+        // recorded answers. Online, one player sends from settled ticks.
+        game.http.live = true;
     }
     // A bundle's game folder may be read-only, shared or replaced by an
     // update: its fs writes go under user://, in the player's data folder
@@ -2437,7 +2452,10 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
         game.net = net::net_env(joined.me, players, &joined.start);
         let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets), rollback);
+        // Back in a match we left: init's settled effects (http) went out the first time.
+        game.catching_up = np.catching_up();
         game.start();
+        game.catching_up = false;
         if np.catching_up() {
             println!("[net] back as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
         } else {
@@ -2491,6 +2509,8 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     if edit_root.is_some() {
         // An editor opens games in the folder it edits (game.files.root).
         hosts.root = game.files.root.clone();
+    } else {
+        hosts.game_dir = Some(game.dir.clone());
     }
     let mut app = App {
         game,
@@ -2594,6 +2614,7 @@ impl Headless {
         gpu.vfx_quality = args.vfx_quality.unwrap_or(1.0);
         let size = (game.config.width, game.config.height);
         let mut hosts = host::Hosts::new(game.seed);
+        hosts.game_dir = Some(game.dir.clone());
         hosts.mute = true;
         hosts.wait = true;
         let mut frames = frames::FrameHistory::default();
@@ -2623,6 +2644,14 @@ impl Headless {
         // The rate may change (a tick-rate effect); recorded inputs carry their dt.
         let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
         fill_input(&mut input, dt, game.tick);
+        // Recorded input keeps the music it was recorded with; older
+        // recordings and hand-written input get the update-time position.
+        let music = self.audio.music_state(dt);
+        if let (Some(m), Some(o)) = (music, input.as_object_mut())
+            && !o.contains_key("music")
+        {
+            o.insert("music".into(), m.to_json());
+        }
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
         game.answer_fs(&mut input);
