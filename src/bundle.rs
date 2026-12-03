@@ -3,6 +3,9 @@
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--libys FILE]
 //!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE] [--allow-missing]
 //!
+//! The game's `bundle.ignore` (gitignore syntax, see [`Ignore`]) leaves files out
+//! of both; the summary says how many each line removed.
+//!
 //! The desktop bundle holds this binary and the game in `game/`. Started with
 //! no arguments, the binary runs `game/` next to it (see [`bundled_game`]),
 //! so the bundle starts with a double click. Games run on ysc, which is in
@@ -127,7 +130,8 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     let name = game_name(&o.game);
     let mut sink = Sink::open(&o.out)?;
-    let built = if o.web { web(&o, &name, &mut sink) } else { desktop(&o, &name, &mut sink) };
+    let mut ignore = Ignore::load(&o.game);
+    let built = if o.web { web(&o, &name, &mut sink, &mut ignore) } else { desktop(&o, &name, &mut sink, &mut ignore) };
     let n = sink.count;
     // finish (or drop) closes the zip before a failed one is removed.
     let done = match built {
@@ -143,6 +147,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         return Err(e);
     }
     println!("bundled {name} ({}, {n} files) into {}", if o.web { "web" } else { "desktop" }, o.out.display());
+    for line in ignore.summary() {
+        println!("{line}");
+    }
     Ok(())
 }
 
@@ -153,7 +160,7 @@ fn game_name(dir: &Path) -> String {
 
 //------------------------------------------------------------------ desktop
 
-fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
+fn desktop(o: &Opts, name: &str, sink: &mut Sink, ignore: &mut Ignore) -> Result<()> {
     let exe = std::env::current_exe().context("finding the gay-engine binary")?;
     let exe_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay-engine").to_string();
     sink.file(&exe_name, &fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?, true)?;
@@ -177,14 +184,14 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
 
     copy_tree(&o.game, "game", sink, &|rel| {
         // Save slots and user:// files belong to whoever plays; don't ship
-        // the author's.
-        !["saves", "user"].iter().any(|d| rel == Path::new(d) || rel.starts_with(d))
-    })?;
+        // the author's. bundle.ignore is for the author too.
+        rel != Path::new(IGNORE_FILE) && !["saves", "user"].iter().any(|d| rel == Path::new(d) || rel.starts_with(d))
+    }, Some((ignore, Path::new(""))))?;
     // The built-in packages it requires: their code is in the binary, their
     // assets and data files go beside the game (src/packs.rs looks there).
     for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
         if !dir.starts_with(&o.game) {
-            copy_tree(&dir, &format!("game/packages/{name}"), sink, &|rel| !rel.starts_with("tests"))?;
+            copy_tree(&dir, &format!("game/packages/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;
         }
     }
     let runtime = match &lib_name {
@@ -222,7 +229,7 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
 
 //---------------------------------------------------------------------- web
 
-fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
+fn web(o: &Opts, name: &str, sink: &mut Sink, ignore: &mut Ignore) -> Result<()> {
     // Check the wasm packages before anything else, so a game that needs one
     // that is not built fails at once instead of exporting a page that can't
     // draw or stops at its first physics call. The engine's module draws
@@ -330,14 +337,14 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     }
     sink.file("game/sources.json", serde_json::to_string(&names)?.as_bytes(), false)?;
     if o.game.join("assets").is_dir() {
-        copy_tree(&o.game.join("assets"), "game/assets", sink, &|_| true)?;
+        copy_tree(&o.game.join("assets"), "game/assets", sink, &|_| true, Some((ignore, Path::new("assets"))))?;
     }
     // Each package's assets/, where the page looks for pack://<name>/<path>
     // (web/engine.js assetUrl); their data files are in scenes.json.
     for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
         let rel = if dir.starts_with(o.game.join("plugins")) { format!("plugins/{name}") } else { format!("packages/{name}") };
         if dir.join("assets").is_dir() {
-            copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true)?;
+            copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true, None)?;
         }
     }
     // The browser can't list a folder, so data/*.json and data/*.yaml go as one data.json,
@@ -484,8 +491,17 @@ fn find_physics_pkg() -> Option<PathBuf> {
 //--------------------------------------------------------------------- files
 
 /// Copy every file under `src` to `dest/` in the bundle, skipping dotfiles
-/// and anything `keep` rejects (it gets the path relative to `src`).
-fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
+/// and anything `keep` rejects (it gets the path relative to `src`). With
+/// `ignore`, also what the game's bundle.ignore removes: `src` is at the
+/// given path under the game folder, and the files each line removed are
+/// counted.
+fn copy_tree(
+    src: &Path,
+    dest: &str,
+    sink: &mut Sink,
+    keep: &dyn Fn(&Path) -> bool,
+    mut ignore: Option<(&mut Ignore, &Path)>,
+) -> Result<()> {
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
         let dir = src.join(&rel);
@@ -502,7 +518,14 @@ fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bo
                 continue;
             }
             let ty = e.file_type()?;
-            if ty.is_dir() {
+            let is_dir = ty.is_dir() || (!ty.is_file() && e.path().is_dir());
+            if let Some((ign, base)) = ignore.as_mut()
+                && let Some(line) = ign.matches(&base.join(&r), is_dir)
+            {
+                ign.counts[line] += if is_dir { count_files(&e.path()) } else { 1 };
+                continue;
+            }
+            if is_dir {
                 stack.push(r);
             } else if ty.is_file() || e.path().is_file() {
                 let to = format!("{dest}/{}", r.to_string_lossy().replace('\\', "/"));
@@ -511,6 +534,147 @@ fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bo
         }
     }
     Ok(())
+}
+
+/// How many files `dir` holds, the ones copy_tree would skip anyway
+/// (dotfiles) not counted.
+fn count_files(dir: &Path) -> usize {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    rd.filter_map(|e| e.ok())
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| if e.path().is_dir() { count_files(&e.path()) } else { 1 })
+        .sum()
+}
+
+/// The game's `bundle.ignore`: lines in `.gitignore` syntax for files the
+/// bundle leaves out (desktop and web). Nothing is ignored by default.
+/// Supported: `#` comments, `!` to take a match back, `/` at the start or in
+/// the middle (anchors the pattern to the game folder), `/` at the end (folders
+/// only), `*`, `?`, `[abc]` and `**`. The last line that matches wins.
+#[derive(Default)]
+struct Ignore {
+    rules: Vec<Rule>,
+    /// Per rule: the files it removed.
+    counts: Vec<usize>,
+}
+
+struct Rule {
+    text: String,
+    negate: bool,
+    dir_only: bool,
+    anchored: bool,
+    segs: Vec<String>,
+}
+
+/// The file name in a game folder; it is for the author, not the player.
+const IGNORE_FILE: &str = "bundle.ignore";
+
+impl Ignore {
+    fn load(game: &Path) -> Ignore {
+        let text = fs::read_to_string(game.join(IGNORE_FILE)).unwrap_or_default();
+        Ignore::parse(&text)
+    }
+
+    fn parse(text: &str) -> Ignore {
+        let mut rules = Vec::new();
+        for raw in text.lines() {
+            let line = raw.trim_end();
+            if line.trim().is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (negate, pat) = match line.strip_prefix('!') {
+                Some(p) => (true, p),
+                None => (false, line.strip_prefix('\\').unwrap_or(line)),
+            };
+            let (dir_only, pat) = match pat.strip_suffix('/') {
+                Some(p) => (true, p),
+                None => (false, pat),
+            };
+            let anchored = pat.contains('/');
+            let segs: Vec<String> = pat.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect();
+            if segs.is_empty() {
+                continue;
+            }
+            rules.push(Rule { text: raw.trim().to_string(), negate, dir_only, anchored, segs });
+        }
+        let counts = vec![0; rules.len()];
+        Ignore { rules, counts }
+    }
+
+    /// The line that removes `rel` (a path under the game folder), if any.
+    fn matches(&self, rel: &Path, is_dir: bool) -> Option<usize> {
+        let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let mut hit = None;
+        for (i, r) in self.rules.iter().enumerate() {
+            if r.dir_only && !is_dir {
+                continue;
+            }
+            let ok = if r.anchored {
+                seg_match(&r.segs, &parts)
+            } else {
+                parts.last().is_some_and(|n| glob(r.segs[0].as_bytes(), n.as_bytes()))
+            };
+            if ok {
+                hit = if r.negate { None } else { Some(i) };
+            }
+        }
+        hit
+    }
+
+    /// A line per rule: what it removed.
+    fn summary(&self) -> Vec<String> {
+        self.rules
+            .iter()
+            .zip(&self.counts)
+            .filter(|(r, _)| !r.negate)
+            .map(|(r, n)| format!("  {IGNORE_FILE}: {} removed {n} file{}", r.text, if *n == 1 { "" } else { "s" }))
+            .collect()
+    }
+}
+
+/// Path segments against pattern segments, `**` standing for any number of folders.
+fn seg_match(pat: &[String], path: &[String]) -> bool {
+    match pat.split_first() {
+        None => path.is_empty(),
+        Some((p, rest)) if p == "**" => {
+            // A trailing `**` means everything inside, not the folder itself.
+            if rest.is_empty() { !path.is_empty() } else { (0..=path.len()).any(|k| seg_match(rest, &path[k..])) }
+        }
+        Some((p, rest)) => path.split_first().is_some_and(|(n, tail)| glob(p.as_bytes(), n.as_bytes()) && seg_match(rest, tail)),
+    }
+}
+
+/// One name against `*`, `?` and `[abc]`/`[a-z]`/`[!a]`.
+fn glob(p: &[u8], s: &[u8]) -> bool {
+    match p.split_first() {
+        None => s.is_empty(),
+        Some((b'*', rest)) => (0..=s.len()).any(|k| glob(rest, &s[k..])),
+        Some((b'?', rest)) => s.split_first().is_some_and(|(_, t)| glob(rest, t)),
+        Some((b'[', rest)) => {
+            let Some(end) = rest.iter().skip(1).position(|&c| c == b']').map(|e| e + 1) else {
+                return s.first() == Some(&b'[') && glob(rest, &s[1..]);
+            };
+            let (set, after) = (&rest[..end], &rest[end + 1..]);
+            let Some((c, t)) = s.split_first() else { return false };
+            let (neg, set) = match set.first() {
+                Some(b'!' | b'^') => (true, &set[1..]),
+                _ => (false, set),
+            };
+            let mut found = false;
+            let mut i = 0;
+            while i < set.len() {
+                if i + 2 < set.len() && set[i + 1] == b'-' {
+                    found |= (set[i]..=set[i + 2]).contains(c);
+                    i += 3;
+                } else {
+                    found |= set[i] == *c;
+                    i += 1;
+                }
+            }
+            found != neg && glob(after, t)
+        }
+        Some((c, rest)) => s.split_first().is_some_and(|(d, t)| c == d && glob(rest, t)),
+    }
 }
 
 /// Where the bundle goes: a new folder, or a .zip with one top-level folder
@@ -806,5 +970,51 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn ignore_matches_like_gitignore() {
+        let ig = Ignore::parse("# c\ntests/\n/demos\n*.aseprite\nassets/gen/**\n!keep.aseprite\nsrc/*/old\n");
+        let m = |p: &str, d: bool| ig.matches(Path::new(p), d).is_some();
+        assert!(m("tests", true) && !m("tests", false) && m("sub/tests", true));
+        assert!(m("demos", true) && !m("sub/demos", true));
+        assert!(m("a/b.aseprite", false) && !m("keep.aseprite", false) && !m("b.png", false));
+        assert!(m("assets/gen/x.obj", false) && m("assets/gen/deep/x.obj", false) && !m("assets/gen", true));
+        assert!(m("src/a/old", true) && !m("src/old", true) && !m("src/a/b/old", true));
+        assert_eq!(ig.matches(Path::new("tests"), true), Some(0));
+        assert!(Ignore::default().matches(Path::new("tests"), true).is_none());
+    }
+
+    #[test]
+    fn ignore_leaves_files_out_and_counts_them() {
+        let g = sample_game("ignore");
+        fs::create_dir_all(g.join("tests/deep")).unwrap();
+        fs::write(g.join("tests/a.ys"), "x").unwrap();
+        fs::write(g.join("tests/deep/b.ys"), "x").unwrap();
+        fs::write(g.join("assets/sub/big.psd"), "x").unwrap();
+        fs::write(g.join(IGNORE_FILE), "tests/\n*.psd\nnothing-here\n").unwrap();
+        let out = tmp("ignore-out");
+        let mut ig = Ignore::load(&g);
+        let mut sink = Sink::open(&out).unwrap();
+        copy_tree(&g, "game", &mut sink, &|rel| rel != Path::new(IGNORE_FILE), Some((&mut ig, Path::new("")))).unwrap();
+        assert!(out.join("game/main.ys").is_file() && out.join("game/assets/sub/a.png").is_file());
+        assert!(!out.join("game/tests").exists() && !out.join("game/assets/sub/big.psd").exists());
+        assert!(!out.join("game").join(IGNORE_FILE).exists());
+        assert_eq!(ig.counts, [2, 1, 0]);
+        let summary = ig.summary();
+        assert_eq!(summary[0], "  bundle.ignore: tests/ removed 2 files");
+        assert!(summary[1].ends_with("*.psd removed 1 file"), "{}", summary[1]);
+        assert!(summary[2].ends_with("removed 0 files"));
+    }
+
+    #[test]
+    fn desktop_bundle_honours_bundle_ignore() {
+        let g = sample_game("ignore-desktop");
+        fs::create_dir_all(g.join("tests")).unwrap();
+        fs::write(g.join("tests/a.ys"), "x").unwrap();
+        fs::write(g.join(IGNORE_FILE), "tests/\n").unwrap();
+        let out = tmp("ignore-desktop-out");
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        assert!(out.join("game/main.ys").is_file() && !out.join("game/tests").exists());
     }
 }

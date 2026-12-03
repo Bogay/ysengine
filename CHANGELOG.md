@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`bundle.ignore`, `env.platform`, `--help` and the git revision.** A `bundle.ignore` file in the
+  game folder (`.gitignore` syntax, nothing ignored by default) leaves files out of `bundle` and
+  `bundle --web`, and the bundle summary says how many files each line removed; the sample games
+  with tests list `tests/` in one. `init` gets `env.platform`, `"desktop"` or `"web"` (tests and
+  replays: `"desktop"`). `gay-engine --help` prints the usage and exits 0, and `--version` adds the
+  git revision when built from a checkout (#359, #430). Not done: extra draws inside the lit pass.
+
 - **Lint rule functions, `lint-as` and package rules**: a custom rule can name a YS function
   (`function: lint-long-literal`, in the game's `lint/*.ys`) that decides each match, run with
   YS's core only, a time limit per call and per lint, and a memory budget; `lint-as: {defsystem: defn}` has the lint check a game's macro
