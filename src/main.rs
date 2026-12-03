@@ -940,7 +940,10 @@ impl App {
         let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None, rollback);
         self.game.seed = seed;
         self.game.net = net_env;
+        // Back in a match we left: init's settled effects (http) went out the first time.
+        self.game.catching_up = np.catching_up();
         self.game.start();
+        self.game.catching_up = false;
         println!(
             "[net] room {room} started: player {} of {}, {} ticks of input delay",
             np.sync.me() + 1,
@@ -2409,9 +2412,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
-        // Only a plain run sends http requests (src/http.rs): replays bring
-        // the recorded answers, and online games drop them.
-        game.http.live = args.net.is_none();
+        // Only a run sends http requests (src/http.rs): replays bring the
+        // recorded answers. Online, one player sends from settled ticks.
+        game.http.live = true;
     }
     // A bundle's game folder may be read-only, shared or replaced by an
     // update: its fs writes go under user://, in the player's data folder
@@ -2448,7 +2451,10 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
         game.net = net::net_env(joined.me, players, &joined.start);
         let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets), rollback);
+        // Back in a match we left: init's settled effects (http) went out the first time.
+        game.catching_up = np.catching_up();
         game.start();
+        game.catching_up = false;
         if np.catching_up() {
             println!("[net] back as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
         } else {

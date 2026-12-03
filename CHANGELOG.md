@@ -15,7 +15,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   rejoining player replays the log), and only from the player in `"from"` (default 0), so a
   finished match is posted once. The answer is not delivered online (it would desync the game).
   Offline games are unchanged; the browser still drops online requests. See [http](docs/prelude/http.md#online-games).
-
 - **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
   `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
   `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor

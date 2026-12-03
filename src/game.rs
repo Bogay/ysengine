@@ -1335,7 +1335,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// them in the list, for `commit_saves` once the tick is confirmed.
     fn take_http(&mut self, fx: Vec<Value>, settled: bool) -> Vec<Value> {
         if self.net.is_null() {
-            return self.http.take(fx, &self.config.http, false);
+            return self.http.take(fx, &self.config.http);
         }
         if settled { self.send_online_http(fx) } else { fx }
     }

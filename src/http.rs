@@ -322,15 +322,11 @@ impl Http {
     }
 
     /// Take the `http` effects out of fx: check each, and queue it or note
-    /// its answer. Returns the other effects. Online, they are dropped here
-    /// (`Game::take_http` sends them from a settled tick instead).
-    pub fn take(&mut self, fx: Vec<Value>, allow: &[String], online: bool) -> Vec<Value> {
+    /// its answer. Returns the other effects. Offline only: online games send
+    /// from a settled tick instead (`Game::take_http`, `send_unanswered`).
+    pub fn take(&mut self, fx: Vec<Value>, allow: &[String]) -> Vec<Value> {
         let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_effect);
         if reqs.is_empty() {
-            return rest;
-        }
-        if online {
-            eprintln!("[http] requests are off in online games: {} dropped", reqs.len());
             return rest;
         }
         for e in &reqs {
@@ -550,7 +546,7 @@ mod tests {
             json!({"http": "get", "id": "bad", "url": "https://elsewhere.dev/"}),
             json!({"log": "hi"}),
         ];
-        let rest = h.take(fx, &allow(&[&format!("127.0.0.1:{port}")]), false);
+        let rest = h.take(fx, &allow(&[&format!("127.0.0.1:{port}")]));
         assert_eq!(rest, vec![json!({"log": "hi"})]);
         // The refused one is answered in the very next input.
         let mut first = json!({});
@@ -574,7 +570,7 @@ mod tests {
     #[test]
     fn a_replay_keeps_its_recorded_answers_and_sends_nothing() {
         let mut h = Http::default(); // not live
-        let rest = h.take(vec![json!({"http": "get", "id": "top", "url": "http://127.0.0.1:9/"})], &allow(&["127.0.0.1"]), false);
+        let rest = h.take(vec![json!({"http": "get", "id": "top", "url": "http://127.0.0.1:9/"})], &allow(&["127.0.0.1"]));
         assert!(rest.is_empty());
         assert!(!h.waiting(), "nothing sent, nothing waits");
         assert_eq!(h.out(), 0);
@@ -584,11 +580,10 @@ mod tests {
     }
 
     #[test]
-    fn online_and_restarts_drop_requests() {
+    fn restarts_drop_requests() {
         let mut h = Http::default();
-        assert!(h.take(vec![json!({"http": "get", "url": "x"})], &[], true).is_empty());
-        assert!(!h.waiting());
-        h.take(vec![json!({"http": "get", "url": "x"})], &[], false);
+        h.take(vec![json!({"http": "get", "url": "x"})], &[]);
+        assert!(h.waiting());
         h.reset();
         assert!(!h.waiting(), "a restart forgets the answer");
     }
@@ -611,7 +606,7 @@ mod tests {
         let port = l.local_addr().unwrap().port();
         drop(l);
         let mut h = Http { live: true, ..Http::default() };
-        h.take(vec![json!({"http": "get", "id": "x", "url": format!("http://127.0.0.1:{port}/"), "timeout": 2})], &allow(&["127.0.0.1"]), false);
+        h.take(vec![json!({"http": "get", "id": "x", "url": format!("http://127.0.0.1:{port}/"), "timeout": 2})], &allow(&["127.0.0.1"]));
         let start = std::time::Instant::now();
         while !h.waiting() {
             assert!(start.elapsed() < Duration::from_secs(5), "no answer");
