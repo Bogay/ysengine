@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **tui: a `cells` node for character maps.** `{cells: ['#..#' ...], styles: ['0110' ...],
+  palette: [style ...]}` draws a grid of characters with a palette index for each, grouping
+  runs of one style in Rust, so a roguelike map no longer needs styled spans built in YS.
+  `scroll: [row col]` shows part of a bigger map (#384).
+
 - **`camera-pan-zoom` for canvases and editors.** One call per tick pans the camera with a
   middle or right drag (or space + left drag) and zooms about the pointer with the wheel,
   within an `area` of the screen and zoom limits. `camera-zoom-at` sets the zoom keeping a

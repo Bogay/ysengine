@@ -1,5 +1,5 @@
 //! The rest of ratatui's widgets, read from YS data: table, tabs, gauge,
-//! line-gauge, sparkline, bar-chart, chart, canvas and scrollbar.
+//! line-gauge, sparkline, bar-chart, chart, canvas, scrollbar and cells.
 //! (`ui.rs` has the layouts, paragraph, list, block and clear.)
 //!
 //! Everything is read and checked before ratatui sees it: numbers that
@@ -37,6 +37,7 @@ pub fn fields(kind: &str) -> &'static [&'static str] {
         "chart" => &["style", "x-axis", "y-axis", "legend"],
         "canvas" => &["x-bounds", "y-bounds", "marker", "background"],
         "scrollbar" => &["length", "viewport", "orientation", "thumb", "track", "arrows"],
+        "cells" => &["style", "styles", "palette", "scroll"],
         _ => &[],
     }
 }
@@ -131,6 +132,7 @@ pub fn draw(kind: &str, f: &Fields, frame: &mut Frame, slot: Rect, block: Option
         "bar-chart" => bar_chart(f, frame, slot, block),
         "chart" => chart(f, frame, slot, block),
         "canvas" => canvas(f, frame, slot, block),
+        "cells" => cell_grid(f, frame, slot, block),
         "scrollbar" => {
             let pos = count(&path, value)?;
             let len = f.get("length").map(|l| count(&at("length"), l)).transpose()?.unwrap_or(0);
@@ -168,6 +170,94 @@ pub fn draw(kind: &str, f: &Fields, frame: &mut Frame, slot: Rect, block: Option
             Ok(())
         }
         other => err(format!("{path}: {other} isn't a widget")),
+    }
+}
+
+/// A character grid (a roguelike map): `cells` is rows of characters, one a
+/// cell; `styles` gives each character an index into `palette`, as a row of
+/// digits and letters or a vector of numbers. Runs of one style go to the
+/// buffer as one string, so a big map costs about what its characters do.
+fn cell_grid(f: &Fields, frame: &mut Frame, slot: Rect, block: Option<Block<'static>>) -> R<()> {
+    let at = |k: &str| f.at(k);
+    let rows = read::seq(&at("cells"), f.get("cells").unwrap())?;
+    let styles = f.get("styles").map(|s| read::seq(&at("styles"), s)).transpose()?.unwrap_or_default();
+    let palette = match f.get("palette") {
+        Some(p) => read::seq(&at("palette"), p)?
+            .iter()
+            .enumerate()
+            .map(|(i, s)| read::style(&format!("{}[{i}]", at("palette")), s))
+            .collect::<R<Vec<_>>>()?,
+        None => vec![],
+    };
+    let (sy, sx) = crate::ui::scroll_of(f, &at("scroll"))?;
+    let inner = match block {
+        Some(b) => {
+            let inner = b.inner(slot);
+            frame.render_widget(b, slot);
+            inner
+        }
+        None => slot,
+    };
+    let buf = frame.buffer_mut();
+    buf.set_style(inner, style_of(f, "style")?);
+    for (y, row) in rows.iter().enumerate().skip(sy as usize).take(inner.height as usize) {
+        let rpath = format!("{}[{y}]", at("cells"));
+        let Value::Str(chars) = row else { return err(format!("{rpath} must be a string, got {}", show(row))) };
+        let spath = format!("{}[{y}]", at("styles"));
+        let index = row_styles(&spath, styles.get(y).unwrap_or(&Value::Nil))?;
+        let kind = |i: usize| index.get(i).copied().unwrap_or(0);
+        let style = |i: usize| -> R<Style> {
+            let n = kind(i);
+            match palette.get(n) {
+                Some(s) => Ok(*s),
+                None if palette.is_empty() && n == 0 => Ok(Style::default()),
+                None => err(format!("{spath}[{i}] is {n}, but the palette has {} styles", palette.len())),
+            }
+        };
+        let screen_y = inner.y + (y - sy as usize) as u16;
+        let mut x = inner.x;
+        let mut run = String::new();
+        let mut start = 0;
+        let mut flush = |run: &mut String, start: usize, x: &mut u16| -> R<()> {
+            if !run.is_empty() && *x < inner.right() {
+                *x = buf.set_stringn(*x, screen_y, &*run, (inner.right() - *x) as usize, style(start)?).0;
+            }
+            run.clear();
+            Ok(())
+        };
+        for (i, c) in chars.chars().enumerate().skip(sx as usize) {
+            if x >= inner.right() {
+                break;
+            }
+            if !run.is_empty() && kind(i) != kind(start) {
+                flush(&mut run, start, &mut x)?;
+            }
+            if run.is_empty() {
+                start = i;
+            }
+            run.push(c);
+        }
+        flush(&mut run, start, &mut x)?;
+    }
+    Ok(())
+}
+
+/// A row's style indices: a string of `0`-`9`, `a`-`z`, `A`-`Z` (0 to 61),
+/// a vector of numbers, or nil (all 0).
+fn row_styles(path: &str, v: &Value) -> R<Vec<usize>> {
+    match v {
+        Value::Nil => Ok(vec![]),
+        Value::Str(s) => s
+            .chars()
+            .enumerate()
+            .map(|(i, c)| match c {
+                '0'..='9' => Ok(c as usize - '0' as usize),
+                'a'..='z' => Ok(c as usize - 'a' as usize + 10),
+                'A'..='Z' => Ok(c as usize - 'A' as usize + 36),
+                _ => err(format!("{path}[{i}] must be a digit or a letter (a style's index), got {c:?}")),
+            })
+            .collect(),
+        v => read::seq(path, v)?.iter().enumerate().map(|(i, n)| count(&format!("{path}[{i}]"), n)).collect(),
     }
 }
 
