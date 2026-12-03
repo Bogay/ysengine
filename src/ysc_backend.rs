@@ -91,6 +91,12 @@ impl Ysc {
         self.rt.borrow().global_retained_bytes(name)
     }
 
+    /// Counts and largest parts of what a global var holds
+    /// (`ysc::Runtime::global_census`).
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc_host::ysc::census::Census> {
+        self.rt.borrow().global_census(name, top, depth)
+    }
+
     /// Turn the profiler on (from zero) or off (ysc_host::Instance::profile).
     pub fn profile(&self, on: bool) {
         self.rt.borrow_mut().profile(on);

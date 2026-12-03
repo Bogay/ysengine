@@ -72,6 +72,7 @@ mod wt;
 mod physics;
 mod platform;
 mod plugin_manifest;
+mod memprof;
 mod profiler;
 mod save;
 mod save_slot;
@@ -1472,6 +1473,9 @@ impl App {
         let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
+        if self.dev.overlay {
+            self.dev.mem = memprof::overlay(&self.game.mem);
+        }
         w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, self.game.view.nodes(), logical, scale, ui);
         let net_problem = self.net.as_ref().and_then(NetPlay::problem);
         let problems = w.gpu.render(
@@ -2715,7 +2719,7 @@ fn shot(args: Args) -> Result<()> {
 const PROFILE_ROWS: usize = 30;
 
 /// After a `--profile` run: print the table (and the GPU's line when a
-/// window or GPU drew frames) and the frame times, then write the files `opts` asks for.
+/// window or GPU drew frames), the frame times and the memory, then write the files `opts` asks for.
 fn finish_profile(
     game: &mut Game,
     opts: &profiler::Opts,
@@ -2729,6 +2733,8 @@ fn finish_profile(
         eprintln!("{}", profiler::gpu_line(g));
     }
     eprintln!("{}", frames.line());
+    let memory = memprof::section(game);
+    eprint!("{}", memprof::text(&memory));
     if opts.any() {
         let mut report = profiler::report(profiler::ReportBase {
             runtime: game.runtime_name(),
@@ -2736,6 +2742,7 @@ fn finish_profile(
             gpu,
         });
         report.insert("frames".into(), frames.report());
+        report.insert("memory".into(), memory);
         profiler::write_files(opts, &game.config.title, &report, &p)?;
     }
     Ok(())

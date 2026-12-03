@@ -2,9 +2,10 @@
 //!
 //!   F1  toggles an overlay: FPS, tick time, YS call time, GPU time per
 //!       frame (where the GPU has timestamp queries), draw-command
-//!       count, a graph of the last HISTORY ticks' times (src/frames.rs:
-//!       budget line, spikes in red), and the current state pretty-printed
-//!       (PgUp/PgDn scroll it).
+//!       count, memory (state, heap and history bytes, src/memprof.rs), a
+//!       graph of the last HISTORY ticks' times (src/frames.rs: budget line,
+//!       spikes in red), and the current state pretty-printed (PgUp/PgDn
+//!       scroll it).
 //!   F2  pauses. The engine keeps the last HISTORY states; while paused,
 //!       Left/Right step through them (Shift: 10 at a time, Home/End: oldest
 //!       and newest, [ and ]: the previous and next spike) and Up/Down
@@ -71,6 +72,8 @@ pub struct Devtools {
     restores: u64,
     /// A line about online play (rollback's numbers), shown under the stats.
     pub net: Option<String>,
+    /// The memory profiler's lines (src/memprof.rs `overlay`).
+    pub mem: Vec<String>,
     /// Each kept tick's times, for the graph, spike jumps and the report.
     pub frames: FrameHistory,
 }
@@ -225,6 +228,7 @@ impl Devtools {
                 format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
                 format!("draw {} cmds   history {} ({:.2} ms)", count_commands(view), self.history.len(), self.hist_time * 1000.0),
             ];
+            stats.extend(self.mem.iter().cloned());
             stats.extend(self.net.clone());
             let widest = stats.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(34);
             let w = widest as f32 * 8.0 * px;
@@ -448,6 +452,9 @@ impl App {
             KeyCode::F1 => {
                 if down && !repeat {
                     self.dev.overlay = !self.dev.overlay;
+                    // The overlay's memory line samples while it shows.
+                    let on = self.dev.overlay || self.game.profiling();
+                    self.game.mem.set(on);
                 }
                 return true;
             }

@@ -16,6 +16,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
   [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
 
+- **Memory profiler.** `--profile` also prints how big the state is, the program's memory
+  (now and its peak) and what time travel keeps, the state's 20 largest parts with their
+  paths (`flow.dist`, `ents[0]  (biggest of 300)`), and a warning when the state keeps
+  growing. F1 shows `mem state 2.8 MB  heap 18 MB  history 40 MB`, and `{cmd: profile}`
+  replies the same numbers as JSON (`memory`, keys in
+  [docs/performance.md](docs/performance.md#for-agents-the-memory-section)).
+
 - **Spikes: each tick's time.** The engine keeps the last 600 ticks' update, YS, frame and GPU
   times. F1 draws them as a graph with a line at one tick's budget and spikes in red; while F2
   is paused, `[` and `]` jump to the previous and next spike, marked red on the timeline.

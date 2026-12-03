@@ -352,6 +352,8 @@ impl Child_ {
                     let rows: Vec<Value> =
                         p.rows.iter().map(crate::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
+                    let memory = crate::memprof::section(g);
+                    extra.insert("memory".into(), memory.clone());
                     extra.insert("frames".into(), self.frames.report());
                     // The whole report (call tree too) when asked for.
                     if req.get("report").and_then(Value::as_bool) == Some(true) {
@@ -361,6 +363,7 @@ impl Child_ {
                             gpu: None,
                         });
                         r.insert("frames".into(), self.frames.report());
+                        r.insert("memory".into(), memory);
                         extra.insert("profile-report".into(), Value::Object(r));
                     }
                 }
@@ -519,6 +522,8 @@ struct Host {
     debug_value: Option<Value>,
     profile: Option<Value>,
     profile_report: Option<Value>,
+    /// The memory section that came with the profile rows (src/memprof.rs).
+    memory: Option<Value>,
     /// The per-tick times that came with the profile take (src/frames.rs).
     frames: Option<Value>,
     /// Its profiler is on: its status carries the GPU's frame time.
@@ -640,6 +645,7 @@ impl Host {
             debug_value: None,
             profile: None,
             profile_report: None,
+            memory: None,
             frames: None,
             profiling: false,
             view: Arc::new(HostedView::default()),
@@ -743,6 +749,9 @@ impl Host {
                             }
                             if let Some(p) = v.get("profile-report") {
                                 self.profile_report = Some(p.clone());
+                            }
+                            if let Some(m) = v.get("memory") {
+                                self.memory = Some(m.clone());
                             }
                             if let Some(f) = v.get("frames") {
                                 self.frames = Some(f.clone());
@@ -883,6 +892,9 @@ impl Host {
         }
         if let Some(p) = self.profile_report.take() {
             s["profile-report"] = p;
+        }
+        if let Some(m) = self.memory.take() {
+            s["memory"] = m;
         }
         if let Some(f) = self.frames.take() {
             s["frames"] = f;
