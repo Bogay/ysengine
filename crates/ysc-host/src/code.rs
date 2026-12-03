@@ -1012,6 +1012,13 @@ impl Project {
         Project { files, prelude, globals, macros }
     }
 
+    /// The native plugins whose functions the game calls by their own
+    /// names (not ones the game or the prelude defines).
+    fn plugins_used(&self) -> HashSet<&'static str> {
+        let called: HashSet<&str> = self.files.iter().flat_map(|(_, i)| i.refs.iter().map(|r| r.name.as_str())).filter(|n| !self.globals.contains_key(*n)).collect();
+        crate::plugins::all().iter().filter(|pl| pl.functions().iter().any(|f| called.contains(f.name))).map(|pl| pl.name()).collect()
+    }
+
     fn known(&self, name: &str) -> bool {
         if self.globals.contains_key(name) || is_core(name) || ENGINE_NAMES.contains(&name) {
             return true;
@@ -1311,6 +1318,12 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             }
             let _clear = Clear;
             let p = Project::new(sources, prelude);
+            // A plugin's rules only for a game that calls the plugin's
+            // functions (and doesn't define those names itself): another
+            // game's tree of `id`s and `children`, or its own `table-query`,
+            // is not the plugin's to check.
+            let used = p.plugins_used();
+            config.custom.retain(|c| c.native.is_none() || c.owner.as_deref().is_some_and(|o| used.contains(o)));
             let only: Option<Vec<&str>> = req.get("only").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).collect());
             let needs_fns = config.custom.iter().any(|c| c.function.is_some());
             let mut runner = crate::rulefns::Runner::new(if needs_fns { &rule_files } else { &[] });
@@ -1824,7 +1837,8 @@ mod tests {
                     defn ui(s)::\n  rows: [1, 1]\n  children:\n  - paragraph: hi\n    id: top\n  - paragraph: there\n    id: top\n\
                     defn rows(t):\n  table-query t::\n    wher: []\n\
                     defn talk():\n  yarn-compile: |\n    title: a\n    ---\n    <<if>>\n    ===\n\
-                    defn fine(t):\n  table-query t::\n    where: []\n";
+                    defn fine(t):\n  table-query t::\n    where: []\n\
+                    defn show(s):\n  tui-buffer: ui(s) {}\n";
         let src = vec![("main.ys".to_string(), main.to_string())];
         let ask = |r: Json| request(&r, &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
         let got = |ps: &[Json]| ps.iter().map(|p| format!("{}:{}:{} {} {}", p["line"], p["col"], p["end"], p["rule"].as_str().unwrap(), p["severity"].as_str().unwrap())).collect::<Vec<_>>();
@@ -1845,6 +1859,27 @@ mod tests {
         // --rules lists them.
         let all = crate::rules::rules_json();
         assert!(all["rules"].as_array().unwrap().iter().any(|r| r["id"] == "yarn/bad-script" && r["level"] == "error"));
+    }
+
+    #[test]
+    fn plugin_rules_only_for_games_that_use_the_plugin() {
+        // No tui call: a tree of ids and children isn't a tui ui; a game's
+        // own table-query and yarn-compile aren't the plugins'.
+        let main = "!ys-0\n\
+                    defn tree():\n  =>::\n    id: root\n    rows: [1]\n    children:\n    - id: a\n    - id: a\n\
+                    defn table-query(t o): o\n\
+                    defn yarn-compile(x): x\n\
+                    defn draw(s):\n  =>: vector(table-query(1 {\"wher\" 1}) yarn-compile(\"<<if>>\") tree())\n";
+        let src = vec![("main.ys".to_string(), main.to_string())];
+        let ps = request(&json!({"op": "lint"}), &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
+        assert!(!ps.iter().any(|p| p["kind"] == "plugin"), "{ps:?}");
+        // A tui game: an editor-style tree (no rows or cols) is still not a ui node.
+        let main = "!ys-0\n\
+                    defn tree():\n  =>::\n    id: root\n    children:\n    - id: a\n    - id: a\n\
+                    defn draw(s):\n  =>: tui-buffer({\"paragraph\" \"hi\"} {})\n";
+        let src = vec![("main.ys".to_string(), main.to_string())];
+        let ps = request(&json!({"op": "lint"}), &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
+        assert!(!ps.iter().any(|p| p["kind"] == "plugin"), "{ps:?}");
     }
 
     #[test]

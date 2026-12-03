@@ -30,6 +30,11 @@ fn ids(v: &Value, out: &mut Vec<String>) {
 /// is found at the node that holds both, so it is said once.
 fn duplicate_id(v: &Value, _: &LintCtx) -> Option<LintHit> {
     let m = lint_map(v)?;
+    // Only a ui's rows and cols nodes have children (an editor tree's
+    // nodes have them too, and aren't the plugin's).
+    if lint_get(&m, "rows").is_none() && lint_get(&m, "cols").is_none() {
+        return None;
+    }
     let Some(Value::Vec(kids)) = lint_get(&m, "children") else {
         return None;
     };

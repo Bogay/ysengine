@@ -212,7 +212,8 @@ package's. In the browser, a game's own plugins bring their rules; built-in pack
 A native plugin (a Rust crate compiled into the engine, such as `tui`, `table` or `yarn`; see
 [plugins.md](plugins.md#native-plugins)) can ship rules written in Rust, for mistakes in calls to
 its own functions that a pattern can't see. They are named after the plugin, run wherever the lint
-runs (CLI, LSP, editor, browser), and a game sets their levels like any rule's; `--rules` lists
+runs (CLI, LSP, editor, browser) for a game that calls the plugin's functions (not names the game
+defines itself), and a game sets their levels like any rule's; `--rules` lists
 them and `--explain` explains them. Today's:
 
 | Rule | Group | Finds |
