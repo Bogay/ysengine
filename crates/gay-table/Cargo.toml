@@ -1,0 +1,14 @@
+[package]
+name = "gay-table"
+version = "0.2.0"
+edition = "2024"
+description = "GAY Engine's table plugin, a native plugin: CSV parsing (the csv crate), filtering, sorting, statistics, grouping and histograms over columns of YS values."
+license = "MIT"
+publish = false
+
+[dependencies]
+# RFC 4180 CSV with quotes, embedded newlines and any one-byte delimiter.
+# Pure Rust, no std-only system calls, so it builds for wasm32 too.
+csv = "1"
+gay-plugin = { path = "../gay-plugin" }
+ysc = { path = "../ysc", default-features = false }
