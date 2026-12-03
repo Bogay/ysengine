@@ -155,7 +155,7 @@ defn ed-prof-edits(st ui in):
   stop =: ui-clicked?(ui "prof-go") && on
   st =: if(ui-changed?(ui "prof-sort") assoc(st "prof-sort" nth(PROF-SORTS ui-value(ui "prof-sort" 0))) st)
   st =: if(ui-changed?(ui "prof-view") assoc(st "prof-view" ui-value(ui "prof-view" 0)) st)
-  st =: if(ui-clicked?(ui "prof-reset") update(st "prof" merge(hash-map("rows" {} "stacks" {} "frames" nil "memory" nil))) st)
+  st =: if(ui-clicked?(ui "prof-reset") update-in(st ["prof"] merge hash-map("rows" {} "stacks" {} "frames" nil "memory" nil)) st)
   t =: get-in(st ["prof" "t"] 0) + get(in "dt" 0)
   due =: on && (t >= PROF-EVERY)
   pick =: when(ui-changed?(ui "prof-rows") first(ui-value(ui "prof-rows" [])))
