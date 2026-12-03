@@ -765,11 +765,13 @@ impl World {
         let ground = floor(pos);
         grounded = grounded || ground.is_some();
         let touching = |dir: Vector| first_hit(pos, dir, 2.0 * skin).is_some();
+        // A wall is steeper than a floor: a walkable slope beside the character is not one.
+        let wall = |dir: Vector| first_hit(pos, dir, 2.0 * skin).is_some_and(|(_, _, n)| n.dot(up) < floor_cos);
         let t = Touching {
             down: grounded,
             up: touching(up),
-            left: touching(-Vector::X),
-            right: touching(Vector::X),
+            left: wall(-Vector::X),
+            right: wall(Vector::X),
             ground,
         };
         // With "push" (the character's mass), it shoves dynamic bodies it runs into.

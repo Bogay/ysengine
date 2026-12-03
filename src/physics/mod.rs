@@ -385,6 +385,26 @@ mod tests {
     }
 
     #[test]
+    fn a_steep_floor_is_not_a_wall() {
+        for rot in [0.7, -0.7] {
+            let mut p = Physics::default();
+            p.apply(&[
+                json!({"physics": "world", "gravity": [0, 100], "unit": 10}),
+                json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 0], "shape": "box", "size": [10, 20]}),
+                json!({"physics": "add", "id": "ramp", "type": "fixed", "pos": [0, 60], "rot": rot, "shape": "box", "size": [300, 20]}),
+            ]);
+            report(&mut p, 1.0 / 60.0);
+            let mut t = vec![];
+            for _ in 0..60 {
+                p.apply(&[json!({"physics": "move", "id": "hero", "by": [0, 3]})]);
+                t = touching(&report(&mut p, 1.0 / 60.0));
+            }
+            assert_eq!(t[1], json!(true), "stands on the ramp ({rot}): {t:?}");
+            assert_eq!((t[3].clone(), t[4].clone()), (json!(false), json!(false)), "the ramp is no wall ({rot}): {t:?}");
+        }
+    }
+
+    #[test]
     fn riding_a_kinematic_body_goes_with_it() {
         let run = |ride: bool| {
             let mut p = Physics::default();
