@@ -323,9 +323,11 @@ fn normal(v: &Value) -> Value {
             let items: Vec<Value> = l.as_slice().iter().map(normal).collect();
             let mut v = Value::list(items);
             // A rewrite can make another case (`vec(map(...))` inside a do).
+            // Only the rules with a fix: the others' rewrites don't all keep
+            // the meaning (`seq(x)` is not `not(empty?(x))`).
             for _ in 0..4 {
                 let Some(items) = list(&v) else { break };
-                let Some(n) = PATTERNS.iter().find_map(|p| (p.rewrite)(items)) else { break };
+                let Some(n) = PATTERNS.iter().filter(|p| p.text.is_some()).find_map(|p| (p.rewrite)(items)) else { break };
                 v = normal(&n);
             }
             v
@@ -346,10 +348,12 @@ fn forms(ys: &str) -> Option<Vec<Value>> {
 /// once each rule's rewrite is applied to both (so `vec(map(f xs))` and
 /// `mapv(f xs)` are the same, and nothing else may change).
 pub fn same_meaning(old: &str, new: &str) -> bool {
-    match (forms(old), forms(new)) {
-        (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| normal(x) == normal(y)),
-        _ => false,
-    }
+    forms(old).is_some_and(|a| same_as(&a.iter().map(normal).collect::<Vec<_>>(), new))
+}
+
+/// [`same_meaning`] with the old file's forms already normal.
+fn same_as(old: &[Value], new: &str) -> bool {
+    forms(new).is_some_and(|b| old.len() == b.len() && old.iter().zip(&b).all(|(x, y)| *x == normal(y)))
 }
 
 /// A fix: on line (1-based), the characters from col to end (1-based,
@@ -369,6 +373,8 @@ pub fn fix_for(text: &str, rule: &str, line: u32) -> Option<Fix> {
     let p = pattern(rule)?;
     let rewrite = p.text?;
     let lines: Vec<&str> = text.split('\n').collect();
+    // Compiled once for every candidate below.
+    let mut old: Option<Option<Vec<Value>>> = None;
     for li in line..(line + 6).min(lines.len() as u32 + 1) {
         let chars: Vec<char> = lines[li as usize - 1].trim_end_matches('\r').chars().collect();
         let name: Vec<char> = p.call.chars().collect();
@@ -380,7 +386,8 @@ pub fn fix_for(text: &str, rule: &str, line: u32) -> Option<Fix> {
                 && let Some(new) = rewrite(&args)
             {
                 let fix = Fix { line: li, col: i as u32 + 1, end: close as u32 + 2, text: new };
-                if same_meaning(text, &apply(text, std::slice::from_ref(&fix))) {
+                let old = old.get_or_insert_with(|| forms(text).map(|f| f.iter().map(normal).collect()));
+                if old.as_deref().is_some_and(|o| same_as(o, &apply(text, std::slice::from_ref(&fix)))) {
                     return Some(fix);
                 }
             }
@@ -466,6 +473,8 @@ mod tests {
         assert!(same_meaning("x =: vec(map(inc xs))", "x =: mapv(inc xs)"));
         assert!(!same_meaning("x =: vec(map(inc xs))", "x =: mapv(dec xs)"));
         assert!(!same_meaning("x =: 1", "x =: ("));
+        // A rule without a fix may not change the meaning either.
+        assert!(!same_meaning("x =: not(empty?(xs))", "x =: seq(xs)"));
         // Two on one line: both made, right to left.
         let text = "!ys-0\nx =: vector(vec(map(f a)) vec(map(f b)))\n";
         let c = text.lines().nth(1).unwrap().rfind("vec(map(f b))").unwrap() as u32 + 1;
