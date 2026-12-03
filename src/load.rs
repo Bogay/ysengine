@@ -85,6 +85,9 @@ input_kinds! {
     /// yarn native plugin (crates/gay-yarn, `yarn-compile`), and their lines
     /// filled in by `yarn-line` and `yarn-command`.
     Yarn = "yarn",
+    /// CSV (and TSV) text a game reads with `fs` and hands to the table
+    /// native plugin (crates/gay-table, `table-csv`), then queries.
+    Csv = "csv",
     /// `data/<name>.json`, `.yaml` and `.yml`.
     GameData = "game-data",
     /// `assets/<sheet>.atlas.json`: sprite regions.
