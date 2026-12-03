@@ -96,16 +96,19 @@ defn ed-code-save(st):
 defn ed-code-text-id(st): str("code:" get(st "file"))
 
 # Ask for the shown file formatted (crates/ysc-host/src/format.rs, the
-# code request's format op). Returns [st fx].
-defn ed-code-fmt-ask(st ui):
+# code request's format op). typed: the characters the keys typed (the
+# cursor moved past them, but they were dropped). Returns [st fx].
+defn ed-code-fmt-ask(st ui typed):
   if (get(st "file") && not(ed-ci-off?(st)) && not(get(st "fmt"))):
     then:
       t =: get(st "text" "")
-      =>: vector(assoc(st "fmt" hash-map("text" t "cur" ed-ci-cursor(ui st))) vector(ed-ci-req("code-fmt" "format" hash-map("text" t))))
+      cur =: clamp((ed-ci-cursor(ui st) - typed) 0 count(t))
+      =>: vector(assoc(st "fmt" hash-map("text" t "cur" cur)) vector(ed-ci-req("code-fmt" "format" hash-map("text" t))))
     else: vector(st [])
 
 # The answer replaces the text (as an unsaved edit) unless it was edited
-# while the request was on its way; the cursor stays about where it was.
+# while the request was on its way. Formatting only changes the ends of
+# lines, so the cursor keeps its line and column (clamped to the new line).
 defn ed-code-on-fmt(st in):
   a =: fs-answer(in "code-fmt")
   f =: get(st "fmt")
@@ -116,7 +119,8 @@ defn ed-code-on-fmt(st in):
     (get(f "text") != get(st "text")): merge(dissoc(st "fmt") {"msg" "not formatted - the text changed meanwhile"})
     else:
       t =: get(a "text")
-      p =: min(get(f "cur" 0) count(t))
+      lc =: ui-impl-fields-line-col(ui-impl-fields-starts(ui-impl-fields-lines(get(f "text"))) get(f "cur" 0))
+      p =: ed-code-goto-range(t hash-map("line" (lc.0 + 1) "col" (lc.1 + 1))).0
       =>: ed-code-go(merge(dissoc(st "fmt") {"text" t "msg" "formatted - save to keep it"}) hash-map("a" p "b" p "keep" true))
 
 # Every update while the tool is on: answers, then the widgets.
@@ -127,13 +131,14 @@ defn ed-code-edits(s ui in lay):
   l =: ed-code-on-list(st in)
   st =: ed-code-on-fmt(ed-code-on-save(ed-code-on-open(l.0 in) in) in)
   id =: ed-code-text-id(st)
-  st =: if((get(st "file") && ui-changed?(ui id)) assoc(st "text" ui-value(ui id get(st "text"))) st)
+  # shift+alt+f also types an F (or another letter) into the code: drop it.
+  fmt-key =: ui-impl-lists-combo-on?(in "shift+alt+f") && ui-focused?(ui id)
+  st =: if((get(st "file") && ui-changed?(ui id) && not(fmt-key)) assoc(st "text" ui-value(ui id get(st "text"))) st)
   pick =: if(ui-changed?(ui "code-files") first(ui-value(ui "code-files" [])) nil)
   o =: if(pick ed-code-open(st pick) vector(st []))
   keys =: ui-shortcuts(ui in ui-shortcut-defaults)
   sv0 =: if((ui-clicked?(ui "code-save") || get(keys "save")) ed-code-save(o.0) vector(o.0 []))
-  fmt-key =: ui-impl-lists-combo-on?(in "shift+alt+f") && ui-focused?(ui ed-code-text-id(sv0.0))
-  fa =: if((ui-clicked?(ui "code-fmt") || fmt-key) ed-code-fmt-ask(sv0.0 ui) vector(sv0.0 []))
+  fa =: if((ui-clicked?(ui "code-fmt") || fmt-key) ed-code-fmt-ask(sv0.0 ui if(fmt-key count(typed-text(in)) 0)) vector(sv0.0 []))
   sv =: vector(fa.0 vec(concat(sv0.1 fa.1)))
   reload =: if(fs-ok?(in "code-save") ed-code-reload(s) [])
   f =: ed-code-find-edits(sv.0 ui in (s.mode == "play"))
