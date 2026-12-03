@@ -46,6 +46,37 @@ impl MeshData {
         (lo, hi)
     }
 
+    /// The mesh a `mesh-make` effect describes (checked by
+    /// `load::MeshVerts`). Without `normals` each triangle gets its face
+    /// normal, so vertices are not shared; without `colors` a vertex is
+    /// white. `colors` are sRGB, as in draw commands. `uvs` are checked but
+    /// not uploaded yet (textures, #402).
+    pub fn from_verts(v: &crate::load::MeshVerts) -> MeshData {
+        let at = |i: usize| [v.positions[3 * i], v.positions[3 * i + 1], v.positions[3 * i + 2]];
+        let color = |i: usize| match v.colors.get(4 * i..4 * i + 4) {
+            Some(c) => [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), c[3]],
+            None => [1.0; 4],
+        };
+        let mut m = MeshData::default();
+        if v.normals.is_empty() {
+            for t in v.indices.chunks_exact(3) {
+                let p = [at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)];
+                let n = normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+                for (k, &i) in t.iter().enumerate() {
+                    m.indices.push(m.verts.len() as u32);
+                    m.verts.push(Vertex3 { pos: p[k], normal: n, color: color(i as usize) });
+                }
+            }
+        } else {
+            for i in 0..v.positions.len() / 3 {
+                let n = [v.normals[3 * i], v.normals[3 * i + 1], v.normals[3 * i + 2]];
+                m.verts.push(Vertex3 { pos: at(i), normal: normalize(n), color: color(i) });
+            }
+            m.indices = v.indices.clone();
+        }
+        m
+    }
+
     /// Append triangles, giving each its face normal (vertices are not shared).
     fn push_flat(&mut self, tris: &[[([f32; 3], [f32; 4]); 3]]) {
         for t in tris {

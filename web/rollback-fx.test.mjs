@@ -43,6 +43,8 @@ for (const [fx, want] of [
   [{ sound: 'hit', id: null }, 'one-shot'],
   [{ sound: 'hit', loop: 'yes' }, 'one-shot'],
   [{ 'sound-stop': 'car' }, 'voice'],
+  [{ 'mesh-make': 'm', positions: [0, 0, 0] }, 'voice'],
+  [{ 'mesh-free': 'm' }, 'voice'],
   [{ music: 'theme' }, 'voice'],
   [{ volume: { music: 0.5 } }, 'voice'],
   [{ save: 'slot1', data: {} }, 'commit'],

@@ -269,6 +269,16 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let mut read = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(rest.to_vec())) };
             let _ = mesh::load(file, &mut read);
         }
+        InputKind::MeshVerts => {
+            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
+            if let Ok(v) = load::<load::MeshVerts>(&d) {
+                // Whatever passed makes a mesh with every index in range.
+                let m = mesh::MeshData::from_verts(&v);
+                if m.indices.iter().any(|&i| i as usize >= m.verts.len()) {
+                    return Err(Finding("a made mesh has an index out of range".into()));
+                }
+            }
+        }
         InputKind::Image => {
             let _ = load::<load_media::Png>(data);
         }
@@ -419,6 +429,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Save => glob(&["games/*/saves"], &["json"]),
         InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
         InputKind::Mesh => glob(&["games/*/assets", "src/testdata"], &["obj", "gltf", "glb"]),
+        InputKind::MeshVerts => vec![],
         InputKind::Image => glob(&["games/*/assets", "editor/assets"], &["png"]),
         InputKind::Font => glob(&["games/*/assets", "tests/fonts"], &["ttf", "otf"]),
         InputKind::Sound => glob(&["games/*/assets"], &["wav", "ogg", "mp3"]),

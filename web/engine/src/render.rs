@@ -255,6 +255,15 @@ impl Renderer {
         self.files.0.borrow_mut().have.insert(file.to_string(), None);
     }
 
+    /// A `mesh-make` or `mesh-free` effect (src/gpu.rs `mesh_effect`), as JSON.
+    #[wasm_bindgen(js_name = meshEffect)]
+    pub fn mesh_effect(&mut self, effect_json: &str) {
+        match crate::load::load::<crate::load::Json>(effect_json.as_bytes()) {
+            Ok(crate::load::Json(e)) => self.gpu.mesh_effect(&e),
+            Err(e) => web_sys::console::error_1(&format!("mesh effect: {e}").into()),
+        }
+    }
+
     /// Forget every asset (another game, or a reload).
     #[wasm_bindgen(js_name = clearAssets)]
     pub fn clear_assets(&mut self) {

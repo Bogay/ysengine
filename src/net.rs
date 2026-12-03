@@ -195,6 +195,10 @@ pub fn fx_class(e: &Value) -> FxClass {
         || e.get("sound-stop").is_some()
         || e.get("music").is_some()
         || crate::audio::is_volume_effect(e)
+        // A mesh upload by name is idempotent: every run (a prediction
+        // included) makes it again, so the last one wins.
+        || e.get("mesh-make").is_some()
+        || e.get("mesh-free").is_some()
     {
         FxClass::Voice
     } else {
@@ -1535,6 +1539,8 @@ mod tests {
             (json!({"_save": "_x", "data": {}}), Commit),
             (json!({"lobby": "leave"}), Commit),
             (json!({"http": "post", "url": "https://x", "from": 0}), Commit),
+            (json!({"mesh-make": "m", "positions": [0, 0, 0]}), Voice),
+            (json!({"mesh-free": "m"}), Voice),
             (json!({"copy": "text"}), Commit),
             (json!({"ask-close": true}), Commit),
             (json!({"content-scale": 2}), Commit),
