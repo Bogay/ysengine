@@ -16,6 +16,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   or a `ui-block` rect) and `ui-claimed?(ui)` (this frame's press went to a widget), so a click on a HUD needn't also
   reach the game under it. See [save](docs/prelude/save.md) and [ui](docs/prelude/ui.md).
 
+- **`gay-engine test` errors name the game's file and line.** An error in game code called from a
+  test led with `main.ys: ys:7:9` and a quoted line of the test helpers; it now leads with the
+  innermost frame in `src/...`, `main.ys` or the test file, with that line quoted, and each
+  `in f, calling g` line has its file:line, as under `run` and `shot`.
+
 - **Big save slots load fast.** `env` (with the save slots) reaches `init` as data, not as source the
   engine compiled: a 3 MB slot took about 1 GB and 1.6 s to load, now 280 MB and 0.4 s.
 
