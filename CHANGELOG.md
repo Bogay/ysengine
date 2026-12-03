@@ -59,6 +59,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   now leaves through the event loop, so `run --profile` prints its table (#432). A resize or redraw that arrives while the
   window closes (or at zero size) no longer reconfigures the surface, which panicked under Xvfb/lavapipe (#369).
 
+- **Writing a file under `assets/` reloads only that file** ([#430](https://github.com/Bogay/ysengine/issues/430)):
+  an `fs` write used to drop every loaded sprite, font and mesh on the desktop; now only the sprite,
+  atlas, font or mesh written is read again. In the browser, the renderer now looks in the page's own
+  folder (memory or picked folder) before fetching `assets/` over HTTP, so a mesh a game writes is seen.
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
