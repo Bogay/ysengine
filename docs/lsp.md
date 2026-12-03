@@ -103,6 +103,7 @@ column, the severity, the rule and the message. The rules:
 | Rule | Kind | Severity | What |
 |---|---|---|---|
 | `syntax` | `syntax` | error | the file doesn't compile, or a built-in macro refuses a form |
+| `infix-run-in-args` | `syntax` | error | an operator right after a parenthesised group in a call's arguments, `vector((a * b) + c d)`, which passes the operator as an argument; wrap the whole expression in parentheses |
 | `unknown-name` | `unknown` | error | a name nothing defines |
 | `wrong-arity` | `arity` | error | a call with a number of arguments the function doesn't take |
 | `unused-local` | `unused` | warning | a local (`x =: ...`) nothing reads; `_x` is never flagged |
