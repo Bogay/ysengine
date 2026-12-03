@@ -5,9 +5,11 @@ Save slots and read-only data files. The engine passes both to `init` in `env`:
 - `env.saves` is every save slot, `{slot: data}`. A slot is any JSON-able value.
 - `env.data` is every `data/<name>.json` in the game folder, `{name: data}`.
 
-A game saves by returning the `save` effect from `update`. Saves only reach
-the game through `init`, so keep what you need in the state (the snake sample
-keeps `best` there and saves it when it changes).
+A game saves by returning the `save` effect from `update`. `env.saves` is what
+the slots held when the game started; to read a slot while the game runs (a
+"Load last save" button), return the `load` effect and read the answer in the
+next update's input (see below). Or keep what you need in the state (the snake
+sample keeps `best` there and saves it when it changes).
 
 ## Helpers
 
@@ -15,6 +17,10 @@ keeps `best` there and saves it when it changes).
   is `"main"` unless named. Saving `nil` deletes the slot. Combine it with other
   effects: `fx(s save-effect({"best" 12}) {"sound" "yay"})`.
 - `save-game(state data [slot])` is `fx(state save-effect(data slot))`.
+- `load-effect([slot])` is the effect `{"load" slot}`: the next update's
+  `input.load` is `{slot: data}` with the slot as it is now, including what the
+  game saved since it started (`nil` for an empty slot).
+- `loaded-data(in [slot])` is `input.load.<slot>` of this update, or `nil`.
 - `saved-data(env [slot])` is what the slot held when the game started, or `nil`.
 - `load-save(env defaults [slot])` merges the saved slot over `defaults`. Nested
   maps merge too and the saved value wins, so keys you add to the game later
@@ -32,6 +38,28 @@ defn update(s in):
     save-game: assoc(s "best" s.score) {"best" s.score}
     =>: s
 ```
+
+## Loading while the game runs
+
+```yaml
+defn update(s in):
+  cond:
+    ui-clicked?(ui "load"): fx(s load-effect("world"))
+    in.load: assoc(s "world" loaded-data(in "world"))   # nil: nothing was saved
+    else: s
+```
+
+`{"load" "world"}` answers like the `fs` and `http` effects, in the next update's
+input as `input.load`, `{"world" data}` (`nil` for an empty slot); a game that is
+turn-based (`tick-rate` 0) wakes for it. It reads the same slots `save` writes,
+so it works wherever they are (the folder, a bundle's data folder, `localStorage`
+in the browser, the recording's slots in `replay` and `shot --saves`, where
+a game's own saves are kept in memory only). An answer recorded in an input is
+kept, so replays stay the same. `load` takes one slot name; names that start with
+`_` can be read too. It is off in online games (lockstep and rollback: the machines
+would have to hold the same slots), like `fs`: the request is dropped with a
+message in the log and no `input.load` comes, so use `env.saves` (empty online) or
+the state there.
 
 ## Where saves go
 

@@ -751,6 +751,7 @@ impl App {
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
+        self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
@@ -825,6 +826,7 @@ impl App {
             && self.game.init_games.is_empty()
             && self.game.picks.is_empty()
             && !self.game.has_fs_requests()
+            && !self.game.has_load_requests()
             && self.lobby.is_none()
             && !self.game.has_scene_edit()
             && !self.close_asked
@@ -1065,6 +1067,7 @@ impl App {
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
             let asked = !self.game.picks.is_empty()
                 || self.game.has_fs_requests()
+                || self.game.has_load_requests()
                 || self.game.http_waiting()
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
@@ -2587,6 +2590,7 @@ impl Headless {
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
         game.answer_fs(&mut input);
+        game.answer_load(&mut input);
         game.answer_http(&mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             self.size = s; // a resizable game renders at the size its input saw
