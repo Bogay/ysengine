@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Iteration order is unchanged. docs/performance.md says what is left past 32.
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
