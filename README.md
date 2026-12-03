@@ -165,6 +165,22 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 
 `--out` is a new folder, or a `.zip` holding one folder of the same name.
 
+A bundle takes every file in the game's folder except dotfiles, `saves/` and `user/`. To leave
+more out (`tests/`, source art, demos), list it in `bundle.ignore` in the game folder, one
+pattern per line in `.gitignore` syntax (`#` comments, `!` to take a match back, `/` at the end
+for folders only, `/` at the start or in the middle to anchor it to the game folder, `*`, `?`,
+`**`, `[a-z]`, `\` to escape). It applies to `bundle` and `bundle --web` (the web export leaves out
+ignored `.ys`, data and scene files too, as the desktop one does), there is no default list, and `bundle` prints
+how many files each line removed, so a pattern that matches nothing shows up as 0:
+
+```
+tests/
+aseprite/
+assets/generated/**
+```
+
+`bundle.ignore` itself is not shipped. The `games/` samples that have tests list `tests/`.
+
 - **Desktop**: the `gay-engine` binary and the game in `game/` (without `saves/`); ysc is
   in the binary. Started with no arguments, the binary runs the `game/` next to it, so a
   double-click plays it. Its saves go to the player's data folder (see
@@ -388,7 +404,7 @@ when the game starts: changing them during a hot reload warns that a restart is 
 `engine` makes a game fail with a clear error on an engine older than it needs
 (`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a
 newer release line, which may have changed what it uses. `gay-engine --version` prints
-the running version, and `init` sees it as `env.engine`. What each release promises is in
+the running version, and `init` sees it as `env.engine` (and `env.platform` is `"desktop"` or `"web"`). What each release promises is in
 [docs/stability.md](docs/stability.md).
 
 `requires` lists what the game can't run without. The engine checks it before the game

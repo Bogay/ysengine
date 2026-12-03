@@ -3,7 +3,7 @@
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
 //!                                fullscreen, scale, resizable, zoom, engine, memory-limit)
-//!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
+//!   init(env)           -> state           (env has "seed", "engine", "platform", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs", "animations",
 //!                                             "tilesets", "particles", "vfx", "input"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
@@ -949,6 +949,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let mut env = json!({
             "seed": self.seed % 2147483648,
             "engine": crate::version::VERSION,
+            // "desktop" for every run of this binary: run, shot, test, replay, dump.
+            // The browser page says "web" (web/engine.js initEnv).
+            "platform": "desktop",
             "width": self.config.width,
             "height": self.config.height,
             "saves": self.saves.slots,
@@ -5027,7 +5030,7 @@ defn view(s): vector()
         for (name, text) in [
             (
                 "main.ys",
-                "!ys-0\ndefn init(env)::\n  n:: 0\n  items:: game-data(env \"items\")\n  level:: env.scenes.level.n\n  more:: more()\n\ndefn update(s in):\n  s2 =: assoc(s \"n\" (s.n + 1))\n  save-game: s2 {\"n\" s2.n}\n\ndefn view(s):: []\n",
+                "!ys-0\ndefn init(env)::\n  n:: 0\n  items:: game-data(env \"items\")\n  level:: env.scenes.level.n\n  more:: more()\n  platform:: env.platform\n\ndefn update(s in):\n  s2 =: assoc(s \"n\" (s.n + 1))\n  save-game: s2 {\"n\" s2.n}\n\ndefn view(s):: []\n",
             ),
             ("src/10-more.ys", "!ys-0\ndefn more(): 42\n"),
             ("data/items.json", "[\"sword\"]"),
@@ -5040,6 +5043,7 @@ defn view(s): vector()
         assert!(game.error.is_none(), "{:?}", game.error);
         let state = game.state().clone();
         assert_eq!((&state["items"], &state["level"], &state["more"]), (&json!(["sword"]), &json!(3), &json!(42)), "{state}");
+        assert_eq!(state["platform"], "desktop");
         game.update(&Input::default().to_json(1.0 / 60.0, 0));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["n"], 1);

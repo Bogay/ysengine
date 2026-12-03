@@ -15,7 +15,11 @@ Every change that a game author could notice goes into [CHANGELOG.md](../CHANGEL
 with breaking ones marked and a note on what to change.
 
 `gay-engine --version` prints the version and the file formats it reads. A game sees
-the version as `env.engine` in `init`, and can say which one it was made for:
+the version as `env.engine` in `init`, and can say which one it was made for. `env.platform` is
+`"desktop"` for the engine binary (`run`, `shot`, `test`, `replay`, `dump`, bundles) and `"web"` in
+the browser (the REPL page and `bundle --web`), for hiding a Quit button on the web, say. `test`
+and `replay` run on the binary, so they see `"desktop"`: a recording made in a browser replays the
+same on desktop only if the game does not branch on it:
 
 ```yaml
 defn config()::
