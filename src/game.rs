@@ -1000,6 +1000,15 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
+    /// Take init's `mesh-make` and `mesh-free` effects out of the ones waiting for the first
+    /// update: a window applies them as soon as it has a renderer, so the first frame has the meshes.
+    pub fn take_init_meshes(&mut self) -> Vec<Value> {
+        let (meshes, rest) =
+            std::mem::take(&mut self.init_volume).into_iter().partition(|e| e.get("mesh-make").is_some() || e.get("mesh-free").is_some());
+        self.init_volume = rest;
+        meshes
+    }
+
     /// Take `tick-rate` effects out of fx and change the rate (0 is
     /// turn-based). The next update's dt follows it; recordings keep working
     /// because each input carries its dt.
@@ -2573,6 +2582,21 @@ mod tests {
         // By file name, as src/ and plugins/ files already load.
         assert_eq!(names, ["packages/axial/01-axial.ys", "plugins/grid/05-grid.ys", "packages/hex/05-hex.ys", "src/10-game.ys", "main.ys"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A window applies init's mesh effects when it opens, before any update, so the first
+    /// frame finds the meshes (#551); the other init effects wait for the first update.
+    #[test]
+    fn init_meshes_come_out_for_the_window() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/mesh-terrain");
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.init_volume.push(json!({"volume": 0.5}));
+        let made = game.take_init_meshes();
+        assert_eq!(made.len(), 1, "{made:?}");
+        assert_eq!(made[0]["mesh-make"], "terrain");
+        assert_eq!(game.init_volume, [json!({"volume": 0.5})]);
+        assert!(game.take_init_meshes().is_empty());
     }
 
     #[test]

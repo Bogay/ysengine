@@ -1576,7 +1576,7 @@ impl App {
         self.cfg_fullscreen = cfg.fullscreen;
         let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
         let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
-        let (gpu, adapter) =
+        let (mut gpu, adapter) =
             pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
                 .context(NO_GPU)?;
         let size = window.inner_size();
@@ -1586,6 +1586,10 @@ impl App {
         surface_config.format = gpu.format;
         surface.configure(&gpu.device, &surface_config);
         self.last = Instant::now();
+        // init's meshes exist before the first frame draws the view that names them.
+        for e in self.game.take_init_meshes() {
+            gpu.mesh_effect(&e);
+        }
         self.win = Some(Win { window, surface, surface_config, gpu });
         self.update_screen();
         Ok(())
