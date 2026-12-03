@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Clearer YS compile errors** ([#357](https://github.com/Bogay/ysengine/issues/357),
+  [#415](https://github.com/Bogay/ysengine/issues/415)). `_ =: expr` now binds `_` to ignore a value,
+  and a `=>:` block after a `p =: 1` binding compiles (both were "interface conversion ... AssocEx"
+  with no line). A `": "` inside a plain scalar (`str("Tools: " n)`) says so in a hint and names the
+  line of your own file (also in the Code tool's lint, which was a line off for files without a `!ys`
+  header), not a line of the joined source. A parenthesised group followed by an operator in a call's
+  arguments (`vector((x * 2) + (w / 2) cy)`, silently four elements) is now an error at the call:
+  wrap the whole expression in parentheses.
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's

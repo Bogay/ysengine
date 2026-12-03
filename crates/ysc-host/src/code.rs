@@ -679,7 +679,9 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
                 end: col,
                 severity: "error",
                 kind: "syntax",
-                msg: e.message,
+                // Our line and column are the file's own; go-yaml's text names
+                // a line of the text with its header added.
+                msg: crate::front_message(&e.message, true),
             });
             return info;
         }
@@ -693,6 +695,18 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         }
         clj.push_str(&b.code);
         clj.push('\n');
+    }
+    if let Some((off, msg)) = crate::mixed_infix(&clj) {
+        let (line, col) = spans.get(&off).copied().unwrap_or((1 + shift, 1));
+        info.problems.push(Problem {
+            file: path.to_string(),
+            line: line.saturating_sub(shift).max(1),
+            col,
+            end: col,
+            severity: "error",
+            kind: "syntax",
+            msg,
+        });
     }
     let (forms, lists) = match ysc::reader::read_all_with_offsets(&clj) {
         Ok(r) => r,
@@ -1305,6 +1319,29 @@ mod tests {
         let k = kinds(&lint(&[("main.ys", "!ys-0\ndefn a(:\n  b c d: e\n")], PRE));
         assert_eq!(k.len(), 1, "{k:?}");
         assert_eq!(k[0].0, "syntax");
+    }
+
+    /// A `": "` in a string: the hint, and the line of the file itself (also
+    /// without a `!ys` header), with no second place from the joined source.
+    #[test]
+    fn colon_in_a_string_is_explained_at_the_files_own_line() {
+        let body = "defn view(s):\n  x =: 1\n  y =: str(\"Tools: \" 1)\n  =>: x\n";
+        for (text, line) in [(format!("!ys-0\n{body}"), 4), (body.to_string(), 3)] {
+            let k = kinds(&lint(&[("main.ys", &text)], PRE));
+            assert_eq!(k.len(), 1, "{k:?}");
+            assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", line), "{k:?}");
+            assert!(k[0].2.contains("hint: likely a ': ' inside a plain scalar"), "{k:?}");
+            assert!(!k[0].2.contains(" at L"), "{k:?}");
+        }
+    }
+
+    #[test]
+    fn mixed_infix_in_call_arguments_is_flagged_at_its_line() {
+        let main = "!ys-0\ndefn view(s):\n  x =: 1\n  y =: vector((x * 2) + (x / 2) 5)\n  =>: y\n";
+        let k = kinds(&lint(&[("main.ys", main)], PRE));
+        assert_eq!(k.len(), 1, "{k:?}");
+        assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", 4), "{k:?}");
+        assert!(k[0].2.contains("`+` follows a parenthesised group"), "{k:?}");
     }
 
     #[test]
