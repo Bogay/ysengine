@@ -103,13 +103,14 @@ column, the severity, the rule and the message. The rules:
 | Rule | Kind | Severity | What |
 |---|---|---|---|
 | `syntax` | `syntax` | error | the file doesn't compile, or a built-in macro refuses a form |
+| `infix-run-in-args` | `syntax` | error | an operator right after a parenthesised group in a call's arguments, `vector((a * b) + c d)`, which passes the operator as an argument; wrap the whole expression in parentheses |
 | `unknown-name` | `unknown` | error | a name nothing defines |
 | `wrong-arity` | `arity` | error | a call with a number of arguments the function doesn't take |
 | `unused-local` | `unused` | warning | a local (`x =: ...`) nothing reads; `_x` is never flagged |
 | `shadow-core` | `shadow` | warning | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | `shadow` | warning | a game definition that replaces a prelude one (`# shadow-ok` above it silences both) |
 | `duplicate-def` | `duplicate` | warning | two of the game's files define the same name |
-| `trailing-whitespace` | `layout` | warning | spaces or tabs at the end of a line |
+| `trailing-whitespace` | `layout` | warning | spaces or tabs at the end of a line (not inside a `\|` or `>` block scalar, where they are text) |
 | `crlf` | `layout` | warning | CRLF (`\r\n`) line ends |
 | `final-newline` | `layout` | warning | no newline at the end of the file |
 | `trailing-blank-lines` | `layout` | warning | blank lines at the end of the file |
@@ -120,6 +121,22 @@ they don't flag a space while you type. `--no-layout` leaves them out here too. 
 `main.ys`, `src/*.ys` and `plugins/<name>/*.ys`; the editor's `{cmd: lint}` takes `layout: true` and
 `max-line` for the same. Each problem's `kind` groups rules; `rule` names the one that found it.
 
+## `gay-engine fmt`
+
+Lays out YS files without changing what they mean:
+
+```bash
+gay-engine fmt games/pong            # main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys
+gay-engine fmt games/pong/main.ys    # one file
+gay-engine fmt --check games/*       # change nothing; exit 1 when a file would change (for CI)
+```
+
+It fixes what the `layout` rules above find, except long lines: trailing spaces and tabs (kept inside
+`|` and `>` block scalars, where they are part of the text), CRLF line ends, and the end of the file
+(one newline, no blank lines after it). Each result is compiled and must give the same code as the
+original, or the file is left as it was and named on stderr; a file that doesn't compile is left
+alone too. It doesn't yet indent, wrap or align code.
+
 ## Limits
 
 - A syntax error hides the file's other problems until it is fixed, because the file cannot be
@@ -128,4 +145,4 @@ they don't flag a space while you type. `--no-layout` leaves them out here too. 
 - The first request analyses the prelude (about a quarter of a second); later ones reuse it, and
   only files whose text changed are analysed again.
 - Find references matches names as written, so a name a macro builds can be missed.
-- There is no rename or formatting yet.
+- There is no rename, and the server doesn't format yet (use `gay-engine fmt`).

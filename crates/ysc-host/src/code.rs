@@ -698,7 +698,9 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
                 end: col,
                 severity: "error",
                 kind: "syntax",
-                msg: e.message,
+                // Our line and column are the file's own; go-yaml's text names
+                // a line of the text with its header added.
+                msg: crate::front_message(&e.message, true),
                 rule: "",
             });
             return info;
@@ -713,6 +715,19 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         }
         clj.push_str(&b.code);
         clj.push('\n');
+    }
+    if let Some((off, msg)) = crate::mixed_infix(&clj) {
+        let (line, col) = spans.get(&off).copied().unwrap_or((1 + shift, 1));
+        info.problems.push(Problem {
+            file: path.to_string(),
+            line: line.saturating_sub(shift).max(1),
+            col,
+            end: col,
+            severity: "error",
+            kind: "syntax",
+            msg,
+            rule: "infix-run-in-args",
+        });
     }
     let (forms, lists) = match ysc::reader::read_all_with_offsets(&clj) {
         Ok(r) => r,
@@ -1028,9 +1043,10 @@ fn core_json(name: &str, doc: &str) -> Json {
     }
 }
 
-/// The `layout` problems of a file's text: trailing spaces or tabs, CRLF line
-/// ends, a missing final newline, blank lines at the end, and (with
-/// max_line) lines longer than that many characters. They don't change what
+/// The `layout` problems of a file's text: trailing spaces or tabs (outside
+/// `|`/`>` block scalars, where they are text), CRLF line ends, a missing final
+/// newline, blank lines at the end, and (with max_line) lines longer than that
+/// many characters. They don't change what
 /// the code means; `gay-engine fmt` fixes all but the long lines.
 fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Problem> {
     let mut out = Vec::new();
@@ -1051,6 +1067,8 @@ fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Probl
     // The text after the last newline: "" when the file ends with one.
     let n = if lines.last() == Some(&"") { lines.len() - 1 } else { lines.len() };
     let mut crlf = false;
+    // Trailing whitespace in a `|`/`>` block scalar is text, which `fmt` keeps.
+    let text_lines = crate::format::block_scalar_lines(text);
     for (i, raw) in lines[..n].iter().enumerate() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if line.len() != raw.len() && !crlf {
@@ -1059,7 +1077,7 @@ fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Probl
         }
         let chars = line.chars().count();
         let kept = line.trim_end_matches([' ', '\t']).chars().count();
-        if kept < chars {
+        if kept < chars && !text_lines[i] {
             out.push(p("trailing-whitespace", i + 1, kept + 1, chars, "trailing whitespace".to_string()));
         }
         if let Some(max) = max_line
@@ -1417,6 +1435,10 @@ mod tests {
         assert!(ps.iter().any(|p| p["rule"] == "final-newline" && p["line"] == 2), "{r}");
         let clean = request(&json!({"op": "lint", "layout": true, "max-line": 80}), &[("main.ys".to_string(), "x =: 1\nprintln: x\n".to_string())], PRE).unwrap();
         assert!(clean["problems"].as_array().unwrap().is_empty(), "{clean}");
+        // Trailing spaces in a block scalar are text, which fmt keeps: not flagged.
+        let block = "defn f():\n  s =: |\n    two spaces  \n  =>: s   \n";
+        let ws: Vec<usize> = layout_problems("a.ys", block, None).iter().map(|p| p.line as usize).collect();
+        assert_eq!(ws, vec![4]);
     }
 
     #[test]
@@ -1444,6 +1466,31 @@ mod tests {
         let k = kinds(&lint(&[("main.ys", "!ys-0\ndefn a(:\n  b c d: e\n")], PRE));
         assert_eq!(k.len(), 1, "{k:?}");
         assert_eq!(k[0].0, "syntax");
+    }
+
+    /// A `": "` in a string: the hint, and the line of the file itself (also
+    /// without a `!ys` header), with no second place from the joined source.
+    #[test]
+    fn colon_in_a_string_is_explained_at_the_files_own_line() {
+        let body = "defn view(s):\n  x =: 1\n  y =: str(\"Tools: \" 1)\n  =>: x\n";
+        for (text, line) in [(format!("!ys-0\n{body}"), 4), (body.to_string(), 3)] {
+            let k = kinds(&lint(&[("main.ys", &text)], PRE));
+            assert_eq!(k.len(), 1, "{k:?}");
+            assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", line), "{k:?}");
+            assert!(k[0].2.contains("hint: likely a ': ' inside a plain scalar"), "{k:?}");
+            assert!(!k[0].2.contains(" at L"), "{k:?}");
+        }
+    }
+
+    #[test]
+    fn mixed_infix_in_call_arguments_is_flagged_at_its_line() {
+        let main = "!ys-0\ndefn view(s):\n  x =: 1\n  y =: vector((x * 2) + (x / 2) 5)\n  =>: y\n";
+        let ps = lint(&[("main.ys", main)], PRE);
+        let k = kinds(&ps);
+        assert_eq!(k.len(), 1, "{k:?}");
+        assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", 4), "{k:?}");
+        assert!(k[0].2.contains("`+` follows a parenthesised group"), "{k:?}");
+        assert_eq!(ps[0]["rule"], "infix-run-in-args", "{ps:?}");
     }
 
     #[test]

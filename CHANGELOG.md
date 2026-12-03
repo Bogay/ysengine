@@ -16,6 +16,39 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   or rename scenes. Saving over an existing scene file now keeps its key order instead of sorting
   (new keys go after, comments still drop). See [the editor](docs/editor.md#what-the-game-knows-in-the-editor).
 
+- **`table`, a native plugin for data** (`requires: [table]`): `table-csv` reads CSV or TSV text
+  (the csv crate: quotes, line breaks in fields, any separator) into a table whose columns are
+  typed number, bool, date or text; `table-of` makes one from records, rows or columns (a JSON
+  or YAML file). `table-query` filters (`= != < <= > >= contains starts ends empty in`),
+  searches and sorts it into an index vector, and `table-page`, `table-stats`, `table-group`,
+  `table-hist`, `table-xy` and `table-csv-out` page, summarise, group, bin, plot and write the
+  rows. 200,000 rows read in about 0.3 s and filter or sort in tens of milliseconds. CSV text
+  has a fuzz case (`csv`). See [docs/table.md](docs/table.md).
+
+- **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
+  `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
+  `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
+  and find a text index on screen, so games no longer reach into `ui-impl-fields-*`.
+- **Clearer YS compile errors** ([#357](https://github.com/Bogay/ysengine/issues/357),
+  [#415](https://github.com/Bogay/ysengine/issues/415)). `_ =: expr` now binds `_` to ignore a value,
+  and a `=>:` block after a `p =: 1` binding compiles (both were "interface conversion ... AssocEx"
+  with no line). A `": "` inside a plain scalar (`str("Tools: " n)`) says so in a hint and names the
+  line of your own file (also in the Code tool's lint, which was a line off for files without a `!ys`
+  header), not a line of the joined source. A parenthesised group followed by an operator in a call's
+  arguments (`vector((x * 2) + (w / 2) cy)`, silently four elements) is now an error at the call:
+  wrap the whole expression in parentheses.
+
+- **`gay-engine fmt <dir|file.ys>... [--check]`**: removes trailing whitespace (not inside `|`/`>`
+  text blocks), turns CRLF into LF and ends each YS file with one newline, keeping a change only when
+  the file compiles to the same code. `--check` exits 1 when a file would change, for CI. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-fmt).
+
+- **Character mover: contacts, riding and one-way platforms** ([#351](https://github.com/Bogay/ysengine/issues/351)):
+  after a `phys-move`, `phys-touching(s id)` gives `{"down" "up" "left" "right"}` (a ceiling hit, walls) and
+  `phys-ground(s id)` the id of the body below; the option `"ride" true` moves with that body's velocity
+  (a kinematic lift); a body option `"one-way" "up"` makes a platform solid only from above, for bodies and
+  characters. `games/tumble` no longer passes a `step` option the mover never read. See [physics](docs/prelude/physics.md).
+
 - **`fs` `"code"` requests take a `"root"`** (a folder of the game or `user://`) to check another
   folder's code, such as a hosted game or a player's program. A `"files"` path that would not be
   checked is now an error instead of being ignored, and a name defined in two files is reported on
