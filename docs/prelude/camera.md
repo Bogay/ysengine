@@ -67,7 +67,7 @@ defn update(s in):
 ```
 
 - A drag with any button in `pan` pans, so the world moves with the pointer at any
-  zoom. A drag must start inside `area`, but goes on when the pointer leaves it;
+  zoom. A drag must start with a press inside `area`, but goes on when the pointer leaves it;
   the camera keeps `panning` true meanwhile.
 - The wheel zooms about the pointer (the world point under it stays put), by
   `step` per notch, within `zoom`. It works only inside `area`.
@@ -79,7 +79,7 @@ defn update(s in):
 | `space` | false | Space + left drag pans too, as in drawing apps. |
 | `zoom` | `[0.25 8]` | The smallest and largest zoom. |
 | `step` | 1.15 | How much one wheel notch zooms. |
-| `on` | true | false ignores the mouse, say while a dialog is open. |
+| `on` | true | false ignores the mouse and ends a drag, say while a dialog is open. |
 
 Draw through it with `camera-view` and turn clicks into world points with
 `camera-to-world`, as for any camera.

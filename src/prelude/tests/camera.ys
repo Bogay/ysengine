@@ -90,7 +90,8 @@ end-plain =: first(get(scene-camera-view({} 320 160 [endless]) "group"))
 with-par =:: {"layers": [{"tilemap": "far", "parallax": 0.5, "tile": 16, "rows": ["...."]}, {"tilemap": "near", "tile": 16, "rows": [".."]}]}
 
 # Pan and zoom on a 200 x 100 screen.
-defn pz-in(mouse keys): hash-map("mouse" merge({"x" 0 "y" 0 "wheel" 0 "dx" 0 "dy" 0} mouse) "keys" keys)
+defn pz-in(mouse keys): hash-map("mouse" merge({"x" 0 "y" 0 "wheel" 0 "dx" 0 "dy" 0} mouse) "keys" keys "pressed" keys)
+defn pz-held(mouse keys): assoc(pz-in(mouse keys) "pressed" {})
 pz-cam =:: {"x": 100, "y": 50, "zoom": 1}
 pz-in1 =: camera-zoom-at(pz-cam 200 100 150 50 2)
 pz-wheel =: camera-pan-zoom(pz-cam pz-in({"x" 150 "y" 25 "wheel" -1} {}) 200 100 {})
@@ -102,6 +103,9 @@ pz-pan =: camera-pan-zoom(assoc(pz-cam "zoom" 2) pz-in({"x" 120 "y" 60 "dx" 20 "
 pz-left =: camera-pan-zoom(pz-cam pz-in({"x" 120 "y" 60 "dx" 20} {"mouse-left" true}) 200 100 {})
 pz-space =: camera-pan-zoom(pz-cam pz-in({"x" 120 "y" 60 "dx" 20} {"mouse-left" true "space" true}) 200 100 {"space" true})
 pz-outside =: camera-pan-zoom(pz-cam pz-in({"x" 150 "y" 60 "dx" 20} {"mouse-middle" true}) 200 100 {"area" [0 0 100 100]})
+pz-wander =: camera-pan-zoom(pz-cam pz-held({"x" 50 "y" 60 "dx" 20} {"mouse-middle" true}) 200 100 {"area" [0 0 100 100]})
+pz-held-on =: camera-pan-zoom(assoc(pz-cam "panning" true) pz-held({"x" 50 "y" 60 "dx" 20} {"mouse-middle" true}) 200 100 {})
+pz-closed =: camera-pan-zoom(assoc(pz-cam "panning" true) pz-held({"x" 50 "y" 60 "dx" 20} {"mouse-middle" true}) 200 100 {"on" false})
 pz-going =: camera-pan-zoom(assoc(pz-cam "panning" true) pz-in({"x" 150 "y" 60 "dx" 20} {"mouse-middle" true}) 200 100 {"area" [0 0 100 100]})
 
 =>: check(
@@ -171,4 +175,7 @@ pz-going =: camera-pan-zoom(assoc(pz-cam "panning" true) pz-in({"x" 150 "y" 60 "
   near("left drag doesn't pan" xy(pz-left) [100 50])
   near("space + left pans with space on" xy(pz-space) [80 50])
   near("a drag can't start outside the area" xy(pz-outside) [100 50])
-  near("a drag that started inside goes on" xy(pz-going) [80 50]))
+  near("a drag that started inside goes on" xy(pz-going) [80 50])
+  near("a button held from outside doesn't start a drag in the area" xy(pz-wander) [100 50])
+  near("a held drag goes on without a new press" xy(pz-held-on) [80 50])
+  expect("on false ends a drag" [xy(pz-closed) get(pz-closed "panning")] [[100 50] false]))

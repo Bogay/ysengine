@@ -157,16 +157,23 @@ defn camera-mouse(s in w h):
 #           "space" true also pans with the left button while Space is held
 #   "area"  [x y w h] on screen: the wheel and new drags count only inside it
 #           (a drag that started inside goes on outside), default all of it
-#   "on"    false ignores the mouse this update (it is over a widget)
+#   "on"    false ignores the mouse this update (it is over a widget) and
+#           ends a drag
 #   cam =: camera-pan-zoom(s.cam in W H {"area" [0 40 W (H - 40)]})
 defn camera-pan-zoom(cam in w h opts):
   m =: get(in "mouse" {})
   mx my =: vector(get(m "x" 0) get(m "y" 0))
-  on =: (get(opts "on") != false) && point-in-rect?(vector(mx my) get(opts "area" vector(0 0 w h)))
+  open =: get(opts "on") != false
+  on =: open && point-in-rect?(vector(mx my) get(opts "area" vector(0 0 w h)))
   keys =: get(in "keys" {})
-  pan? =: some(\(get(keys _)) get(opts "pan" ["mouse-middle" "mouse-right"])) ||
-    (get(opts "space") && get(keys "space") && get(keys "mouse-left"))
-  panning =: pan? && (get(cam "panning") || on)
+  pressed =: get(in "pressed" {})
+  buttons =: get(opts "pan" ["mouse-middle" "mouse-right"])
+  space? =: get(opts "space") && get(keys "space")
+  held? =: some(\(get(keys _)) buttons) || (space? && get(keys "mouse-left"))
+  # A drag starts only with a press inside the area, so a button held down
+  # over a toolbar doesn't start panning when the pointer comes in.
+  start? =: on && (some(\(get(pressed _)) buttons) || (space? && get(pressed "mouse-left")))
+  panning =: open && held? && (get(cam "panning") || start?)
   cam =: if(panning camera-impl-pan(cam w h mx my get(m "dx" 0) get(m "dy" 0)) cam)
   cam =: assoc(cam "panning" boolean(panning))
   wheel =: get(m "wheel" 0)
