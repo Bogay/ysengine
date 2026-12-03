@@ -72,7 +72,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](docs/prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
-| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
+| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--scale N] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. The frames are the game's size; `--scale 3` draws them three times as big, as a window that size shows the game (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`). `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
 | `gay-engine movie <dir> --input FILE --out DIR\|F.gif\|F.mp4 [--from S] [--to S] [--fps N] [--scale N]` | Headless: play a recording and save it as a movie: PNG frames in DIR (`frame-00000.png`, ...), an animated GIF, or, when `ffmpeg` is on the PATH, a video (`.mp4`, `.webm`, `.mov`, `.mkv`). The replay is exact, in the recording's languages (or `--locale`), so every frame is what the player saw. `--from`/`--to` cut it to that span of game time, in seconds (`--to` is needed without `--input`); `--fps` defaults to the tick rate (30 for a GIF; 2 for a turn-based game, GIF or not, where each update is a frame); `--scale 0.5` halves the size, `2` doubles it with sharp pixels. No sound yet. Desktop only. |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
@@ -359,7 +359,7 @@ defn config()::
   filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
   resizable: false   # true: the logical size follows the window (see input.screen)
   fullscreen: false  # start in borderless fullscreen
-  zoom: 1            # the window starts at width x height times this
+  zoom: 1            # the window starts at width x height times this; auto: the biggest whole zoom that fits the screen
   icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
@@ -434,6 +434,11 @@ extra canvas. Otherwise one logical pixel is one display point. `init` sees the 
 size, and the first `update` brings the real one. Turn-based resizable games also get an
 update when the size changes. The size is part of the recorded input, so `replay` and `shot`
 draw at the recorded sizes, whatever the replay window is.
+
+`zoom` only sets the window's first size on the desktop (the browser fits the page). A small
+pixel-art canvas such as 480 x 270 opens a 480 x 270 window at `zoom: 1`; `zoom: auto` opens it
+at the biggest whole zoom that fits the screen with room for the window's frame (3 on a
+1920 x 1080 screen, 2 on a 1440 x 900 laptop), so it looks the same size on any display.
 
 F11 or Alt+Enter toggles fullscreen in any game; the game does not see those keys.
 
