@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`run --history N`** and the `history` config key set how many states F2 time travel keeps (0 for
+  none). `run --profile` and the F1 overlay show the history's time per update, and the engine
+  now measures how much memory the history holds only every few updates when a measure is dear
+  (big states), counting the last measured growth in between.
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
