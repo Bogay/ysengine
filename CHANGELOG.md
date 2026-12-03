@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`nav-cuts?`** ([#401](https://github.com/Bogay/ysengine/issues/401)): `nav-cuts?(nav cells goals starts opts)`
+  in the nav plugin says whether closing `cells` would cut any of `starts` off from all `goals`
+  (the "can the player build here?" test of a maze game), in one native search that stops once
+  every start is reached, honouring `"diagonal"` and the no-corner-cutting rule as `nav-flow` does.
+  docs/pathfinding.md also covers the diagonal-corner trap of "build off the route" checks and
+  that `nav-step` is nil from a cell with no way out.
+
 - **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
   `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
   (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's
