@@ -945,8 +945,8 @@ fn nav_move(a: &[Value]) -> R<Value> {
     }
     let at = Field { w, h, shape, cost: vec![] };
     let fl = flow(F, &a[1])?;
-    if (fl.at.w, fl.at.h) != (w, h) {
-        return err(format!("{F}: the flow field is not the grid's size"));
+    if (fl.at.w, fl.at.h) != (w, h) || fl.at.shape != shape {
+        return err(format!("{F}: the flow field is not the grid's size and shape"));
     }
     let f = |what: &'static str, v: &Value| -> R<f64> { Ok(num(|| format!("{F}: {what}"), v)?.f()) };
     let (x, y, step) = (f("x", &a[2])?, f("y", &a[3])?, f("step", &a[4])?);
