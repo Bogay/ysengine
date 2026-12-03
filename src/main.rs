@@ -677,6 +677,9 @@ struct App {
     ask_close: bool,
     /// The window was asked to close: the next update gets input.close.
     close_asked: bool,
+    /// The window is closing (close requested, or the game's `quit` effect):
+    /// the event loop exits and the surface is left alone.
+    closing: bool,
     /// A resizable game's zoom (the `content-scale` effect): its logical
     /// size is the window over the display's scale factor times this.
     content_scale: f64,
@@ -795,7 +798,10 @@ impl App {
             fx
         };
         if !apply_effects(&fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
-            std::process::exit(0);
+            // Leave through the event loop, so the end-of-run output (the
+            // --profile table) is printed by run_window.
+            self.closing = true;
+            return;
         }
         self.input.set_locked(self.cursors.locked());
         // Replays only show what the lobby did.
@@ -1421,6 +1427,9 @@ impl App {
     }
 
     fn redraw(&mut self) {
+        if self.closing {
+            return;
+        }
         let logical = self.logical();
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
@@ -1567,16 +1576,34 @@ impl App {
                     // quit with a `quit` effect.
                     self.close_asked = true;
                 } else {
+                    self.closing = true;
                     el.exit();
                 }
             }
             WindowEvent::Resized(size) => {
-                if let Some(w) = &mut self.win {
-                    w.surface_config.width = size.width.max(1);
-                    w.surface_config.height = size.height.max(1);
+                // A resize arriving while the window goes away (or a
+                // minimized, zero-size one) must not reconfigure the surface.
+                if let Some(w) = &mut self.win
+                    && !self.closing
+                    && size.width > 0
+                    && size.height > 0 {
+                    w.surface_config.width = size.width;
+                    w.surface_config.height = size.height;
+                    // The window may be gone already (destroyed from outside,
+                    // which sends no CloseRequested): a surface that can't be
+                    // configured ends the run instead of panicking.
+                    let scope = w.gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
                     w.surface.configure(&w.gpu.device, &w.surface_config);
+                    if pollster::block_on(scope.pop()).is_some() {
+                        self.closing = true;
+                        return el.exit();
+                    }
                 }
                 self.update_screen();
+            }
+            WindowEvent::Destroyed => {
+                self.closing = true;
+                el.exit();
             }
             WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
@@ -1724,6 +1751,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.closing {
+            return el.exit();
+        }
         // An image cursor the last update asked for (it needs the event loop).
         if let Some(w) = &self.win {
             self.cursors.flush(el, &w.window);
@@ -2423,6 +2453,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         mods: Default::default(),
         ask_close: false,
         close_asked: false,
+        closing: false,
         content_scale: 1.0,
         hosts,
         reported_draw: Default::default(),
