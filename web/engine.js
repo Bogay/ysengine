@@ -200,7 +200,7 @@ export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
-  if ('mesh-make' in fx || 'mesh-free' in fx) return 'voice';
+  if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
   const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
   return audio || 'commit';
 }
@@ -1484,7 +1484,7 @@ export class Game {
    *  games'), so changed files are fetched again. */
   assetsChanged() {
     this.fetching = new Set();
-    this.renderer?.clearAssets();
+    this.renderer?.reloadAssets();
   }
 
   /** Look at the watched files (about once a second): changes wait for

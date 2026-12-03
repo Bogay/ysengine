@@ -264,9 +264,16 @@ impl Renderer {
         }
     }
 
-    /// Forget every asset (another game, or a reload).
+    /// Forget every asset and made mesh (another game).
     #[wasm_bindgen(js_name = clearAssets)]
     pub fn clear_assets(&mut self) {
+        *self.files.0.borrow_mut() = Files::default();
+        self.gpu.clear_assets();
+    }
+
+    /// Forget every asset file loaded (one changed); meshes the game made stay.
+    #[wasm_bindgen(js_name = reloadAssets)]
+    pub fn reload_assets(&mut self) {
         *self.files.0.borrow_mut() = Files::default();
         self.gpu.reload_assets();
     }

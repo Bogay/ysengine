@@ -1105,10 +1105,11 @@ does. `{"mesh-free" name}` drops it.
   indices. Bad data is reported and the old mesh stays.
 - Without `normals` each triangle is shaded flat and its vertices are not shared, so
   `indices` give the same triangles but the mesh uploads one vertex per index.
-- Online, a mesh effect is run again with every re-simulated tick (the last wins), so a
-  rollback game's predicted frames draw the newest mesh.
-- A made mesh survives changed asset files. The renderer forgets it when the game is
-  reloaded from another folder or, in the browser, when another game replaces this one.
+- Online, a rollback game makes the mesh once the tick is confirmed (as with `save`), from
+  the tick's last run, so a guessed tick never leaves a wrong mesh drawn; the mesh shows up
+  a few ticks after the state that made it.
+- A made mesh survives changed asset files and code reloads (the state, which made it,
+  survives them too). In the browser it goes when another game replaces this one.
   Hosted games (`game` effect) cannot make meshes yet. Rewinding with time travel does not
   rewind the mesh (it is renderer state, not game state).
 

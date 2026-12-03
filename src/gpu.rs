@@ -822,8 +822,22 @@ impl Gpu {
         }
     }
 
-    /// Forget loaded sprites and fonts so changed asset files are picked up.
+    /// Forget loaded sprites and fonts so changed asset files are picked up
+    /// (a code reload, a hosted game mounted again). Meshes the game made
+    /// (`mesh-make`) stay: no file can bring them back, and the game's state
+    /// outlives a reload, so it would not make them again.
     pub fn reload_assets(&mut self) {
+        let made: Vec<(String, GpuMesh)> = self
+            .made_meshes
+            .iter()
+            .filter_map(|n| match self.mesh_names.get(n) {
+                Some(Ok(id)) => {
+                    let empty = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]) };
+                    Some((n.clone(), std::mem::replace(&mut self.meshes[*id as usize], empty)))
+                }
+                _ => None,
+            })
+            .collect();
         self.textures.truncate(GLYPH_TEXTURE as usize + 1);
         self.by_name.clear();
         self.atlases.clear();
@@ -834,6 +848,17 @@ impl Gpu {
         self.stale_meshes.clear();
         self.made_meshes.clear();
         self.stale_sprites.clear();
+        for (name, gm) in made {
+            self.meshes.push(gm);
+            self.mesh_names.insert(name.clone(), Ok((self.meshes.len() - 1) as u32));
+            self.made_meshes.insert(name);
+        }
+    }
+
+    /// Forget every asset and every made mesh: another game takes over.
+    pub fn clear_assets(&mut self) {
+        self.made_meshes.clear();
+        self.reload_assets();
     }
 
     /// A `mesh-make` or `mesh-free` effect (src/load.rs `MeshVerts`): upload
@@ -2465,6 +2490,10 @@ mod tests {
         // A file change elsewhere (or a reload of another asset) keeps it.
         gpu.invalidate_assets(&["assets/other".to_string()]);
         assert_eq!(gpu.mesh("tri").unwrap(), id);
+        // So does a code reload (which forgets every asset), and it still draws.
+        gpu.reload_assets();
+        let id = gpu.mesh("tri").unwrap();
+        assert_eq!(draw(&mut gpu).get_pixel(22, 16).0, [0, 255, 0, 255], "kept over a reload");
         // Bad data changes nothing; free removes it.
         gpu.mesh_effect(&serde_json::json!({"mesh-make": "tri", "positions": [0, 0, 0], "indices": [0, 0, 5]}));
         assert_eq!(gpu.mesh("tri").unwrap(), id);
