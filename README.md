@@ -305,6 +305,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
   collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
+- **`games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
+  (`mesh-heightfield`), drawn by name under an orbiting camera; space raises a hill and makes
+  the same name again, which replaces the mesh.
 - **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
 - **`games/hexes`**: the optional [hex package](docs/packages/hex.md) on a small walled map:
@@ -659,6 +662,7 @@ show its own "leave site?" prompt instead.
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
+| `{"mesh-make" "chunk" "positions" [x y z ...] "indices" [...]}` | make a 3D mesh from vertex data and draw it by name afterwards (also `normals`, `uvs`, `colors`; `{"mesh-free" "chunk"}` removes it). See [Meshes made at run time](#meshes-made-at-run-time) |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
 | `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
@@ -1073,6 +1077,41 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   group make up the view's own scene as before. This is how thumbnails and several 3D
   views in one frame work.
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2, as on the desktop.
+
+#### Meshes made at run time
+
+A voxel chunk or a generated terrain is built in YS, so the `mesh-make` effect uploads it
+once under a name; `{"mesh" name}` then draws it like a mesh from a file (picking bounds
+included). The same name again replaces the mesh, which is how a chunk changes when a block
+does. `{"mesh-free" name}` drops it.
+
+```yaml
+- mesh-make: chunk_3_-2                      # the name; 1 to 128 bytes
+  positions: [0, 0, 0,  1, 0, 0,  1, 1, 0]   # x y z per vertex, flat
+  indices: [0, 1, 2]                         # three per triangle; none: every 3 vertices
+  normals: [...]                             # optional, x y z per vertex; else flat normals
+  colors: [...]                              # optional, r g b a per vertex (0 to 1, sRGB)
+  uvs: [...]                                 # optional, u v per vertex (checked; textures come later)
+```
+
+- The vertex data is an effect, not state: it is not in the game's state or its history, and
+  replays, `shot` and `test` make the same meshes because they run the same updates. Keep
+  the data you rebuild it from (heights, blocks) in the state, and return the effect from
+  `init` or `update`. `mesh-heightfield(name heights w cell)` ([3d module](docs/prelude/3d.md))
+  makes the effect for a grid of heights; `games/mesh-terrain` uses it.
+- Checked as outside input: lengths must agree (`positions` and `normals` multiples of 3,
+  `uvs` of 2, `colors` of 4, each for the same vertex count), numbers finite, every index
+  below the vertex count, whole triangles, at most 1,048,576 vertices and 3,145,728
+  indices. Bad data is reported and the old mesh stays.
+- Without `normals` each triangle is shaded flat and its vertices are not shared, so
+  `indices` give the same triangles but the mesh uploads one vertex per index.
+- Online, a rollback game makes the mesh once the tick is confirmed (as with `save`), from
+  the tick's last run, so a guessed tick never leaves a wrong mesh drawn; the mesh shows up
+  a few ticks after the state that made it.
+- A made mesh survives changed asset files and code reloads (the state, which made it,
+  survives them too). In the browser it goes when another game replaces this one.
+  Hosted games (`game` effect) cannot make meshes yet. Rewinding with time travel does not
+  rewind the mesh (it is renderer state, not game state).
 
 ### Physics
 

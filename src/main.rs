@@ -139,8 +139,10 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
 /// Perform effects returned by update. Returns false if the game asked to
 /// quit. Without a clipboard (shot, replays) `copy` does nothing; without a
 /// window the cursor stays as it is; without gamepads (shot, a hosted game,
-/// no gamepad support) a rumble is printed.
+/// no gamepad support) a rumble is printed. `mesh-make` and `mesh-free` go
+/// to the renderer, when there is one.
 fn apply_effects(
+    gpu: Option<&mut gpu::Gpu>,
     fx: &[Value],
     window: Option<&Window>,
     audio: &mut Audio,
@@ -148,7 +150,7 @@ fn apply_effects(
     pads: Option<&mut gamepad::Gamepads>,
     cursors: Option<&mut windowfx::Cursors>,
 ) -> bool {
-    let (mut clip, mut pads, mut cursors) = (clip, pads, cursors);
+    let (mut clip, mut pads, mut cursors, mut gpu) = (clip, pads, cursors, gpu);
     let mut keep = true;
     for e in fx {
         if e.get("sound").is_some_and(Value::is_string) {
@@ -161,6 +163,10 @@ fn apply_effects(
             audio.volume(e);
         } else if let Some(m) = e.get("log") {
             println!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
+        } else if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {
+            if let Some(g) = gpu.as_deref_mut() {
+                g.mesh_effect(e);
+            }
         } else if let Some(t) = e.get("title").and_then(Value::as_str) {
             if let Some(w) = window {
                 w.set_title(t);
@@ -817,7 +823,10 @@ impl App {
         if let Some(v) = fx.iter().rev().find_map(|e| e.get("ime")) {
             self.apply_ime(v);
         }
-        let window = self.win.as_ref().map(|w| w.window.as_ref());
+        let (window, gpu) = match self.win.as_mut() {
+            Some(w) => (Some(w.window.as_ref()), Some(&mut w.gpu)),
+            None => (None, None),
+        };
         // A game catching up after rejoining plays no one-shot sounds (or
         // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
         let fx: Vec<Value> =
@@ -834,7 +843,7 @@ impl App {
         } else {
             fx
         };
-        if !apply_effects(&fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
+        if !apply_effects(gpu, &fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
             // Leave through the event loop, so the end-of-run output (the
             // --profile table) is printed by run_window.
             self.closing = true;
@@ -2705,7 +2714,7 @@ impl Headless {
         host_after(hosts, game, Some(&mut self.gpu), &input, &fx, &places);
         self.frames.set_rate(game.config.tick_rate);
         self.frames.tick(game.tick, started.elapsed().as_secs_f64() * 1000.0, game.ys_time.as_secs_f64() * 1000.0);
-        apply_effects(&fx, None, &mut self.audio, None, None, None);
+        apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None);
         true
     }
 

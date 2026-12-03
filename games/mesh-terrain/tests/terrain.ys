@@ -1,0 +1,17 @@
+# Mesh terrain tests: run with `gay-engine test games/mesh-terrain`.
+
+s0 =: test-init(3)
+fx0 =: engine-split(init(assoc(engine-env "seed" 3))).1
+fx1 =: test-effects(s0 {"pressed" ["space"]})
+hf =: mesh-heightfield("g" [0 1 2 3] 2 1)
+made =: first(fx1)
+
+=>: check(
+  expect("init makes the mesh" count(fx0) 1)
+  expect("under its name" get(first(fx0) "mesh-make") "terrain")
+  expect("a heightfield has a vertex per height" count(get(first(fx0) "positions")) (3 * 24 * 24))
+  expect("and two triangles a square" count(get(first(fx0) "indices")) (6 * 23 * 23))
+  expect("a small heightfield" hf {"mesh-make" "g" "positions" [0 0 0 1 1 0 0 2 1 1 3 1] "indices" [0 2 1 1 2 3]})
+  expect("a hill makes the same name again" get(made "mesh-make") "terrain")
+  expect("the state keeps heights, not vertices" count(get(s0 "heights")) (24 * 24))
+  expect("the view draws it by name" count(filter(fn([c] get(c "mesh")) test-view(s0))) 1))

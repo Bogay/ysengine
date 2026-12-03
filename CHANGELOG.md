@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`mesh-make`: 3D meshes from vertex data at runtime.** `{"mesh-make" "chunk" "positions" [...]
+  "indices" [...]}` (also `normals`, `uvs`, `colors`) uploads a mesh once under a name, replacing
+  any mesh of that name, and `{"mesh" "chunk"}` draws it like a mesh from a file, picking included;
+  `{"mesh-free" "chunk"}` removes it. The vertices are an effect, not state or history, so replays
+  match; a rollback game makes it once the tick is confirmed. Sizes and indices are checked (a new
+  `mesh-verts` input kind, with a fuzz case). Works on the desktop and in the browser; no files to
+  write, no asset reload. `mesh-heightfield` builds one from a grid of heights; `games/mesh-terrain`
+  is the demo (#427).
 - **`bundle.ignore`, `env.platform`, `--help` and the git revision.** A `bundle.ignore` file in the
   game folder (`.gitignore` syntax, nothing ignored by default) leaves files out of `bundle` and
   `bundle --web` (sources, data and scenes included), and the bundle summary says how many files each line removed; the sample games

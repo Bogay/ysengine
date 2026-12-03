@@ -354,3 +354,19 @@ defn ray3-plane(ray point n):
   when-not zero?(den):
     t =: v3-dot(n v3-sub(point get(ray "origin"))) / den
     when (t >= 0): t
+
+# ---- procedural meshes (the `mesh-make` effect)
+
+# The `mesh-make` effect for a grid of heights: heights is a flat list of
+# w * d numbers (row after row along +Z), cell the distance between
+# neighbours. Vertex (i, j) sits at [i*cell, height, j*cell]; each square is
+# two triangles facing up, shaded flat. Return it with the state from init or
+# update, then draw {"mesh" name}:
+#   fx(s mesh-heightfield("hills" hs 16 0.5))
+# Any other mesh is the same effect with your own "positions", "indices" and
+# optionally "normals", "uvs" and "colors" (see the README's 3D section).
+defn mesh-heightfield(name heights w cell):
+  d =: quot(count(heights) w)
+  pos =: for([k range(count(heights))] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
+  idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
+  =>: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "indices" vec(apply(concat idx)))
