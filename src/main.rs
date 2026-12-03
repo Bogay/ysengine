@@ -980,7 +980,9 @@ impl App {
             l.close();
             self.game.lobby = l.env(Some(&room));
         }
-        self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
+        // Init sees no slots online; saves still go to the player's own.
+        let dir = self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves)).dir.clone();
+        self.game.saves = Saves::online(dir);
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
         let net_env = net::net_env(joined.me, players, &joined.start);
         let rollback = rollback_mode(&self.game, &joined.start);
@@ -1006,7 +1008,8 @@ impl App {
         self.net = None;
         self.dev.net = None;
         if let Some(s) = self.offline_saves.take() {
-            self.game.saves = s;
+            let online = std::mem::replace(&mut self.game.saves, s);
+            self.game.saves.back_from_online(online);
         }
         self.game.net = Value::Null;
         self.game.seed = time_seed();
@@ -2457,8 +2460,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         }
         ("replay", None) => bail!("replay needs a recording file"),
         // Online games start from the slots of nobody's disk, so every
-        // machine's init sees the same env.
-        _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::default(), Value::Null, None),
+        // machine's init sees the same env; their saves still go to the
+        // player's own slots.
+        _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::online(Some(saves_dir(&args.dir, bundled))), Value::Null, None),
         // The editor's own slots (its settings) are the user's, not the
         // folder's: they live in the user's data folder.
         _ if edit_root.is_some() => (args.seed.unwrap_or_else(time_seed), editor_saves()?, Value::Null, None),

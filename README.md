@@ -681,7 +681,8 @@ show its own "leave site?" prompt instead.
 
 Save slots go to `<game>/saves/<slot>.json` under `run`, to the player's data folder
 (`~/.local/share/<game>/saves/` on Linux) in a desktop bundle, and to `localStorage` in
-the browser. `run --record` stores the slots the game started with in the
+the browser. Online games start with none (every machine's `init` sees the same), but
+their saves go to the same slots, so the next offline start sees them. `run --record` stores the slots the game started with in the
 recording, and `replay` and `shot` start from those and never write, so replays
 stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
 
