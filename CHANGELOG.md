@@ -18,6 +18,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   rows. 200,000 rows read in about 0.3 s and filter or sort in tens of milliseconds. CSV text
   has a fuzz case (`csv`). See [docs/table.md](docs/table.md).
 
+- **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
+  `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
+  `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
+  and find a text index on screen, so games no longer reach into `ui-impl-fields-*`.
 - **Clearer YS compile errors** ([#357](https://github.com/Bogay/ysengine/issues/357),
   [#415](https://github.com/Bogay/ysengine/issues/415)). `_ =: expr` now binds `_` to ignore a value,
   and a `=>:` block after a `p =: 1` binding compiles (both were "interface conversion ... AssocEx"
