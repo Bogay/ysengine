@@ -9,8 +9,8 @@
 //! - `rot` is [x y z] Euler radians applied as R = Ry * Rx * Rz (yaw,
 //!   pitch, roll), a single number (yaw about +Y), or a quaternion [x y z w].
 
+use crate::node::{Node, fixed, nums};
 use bytemuck::{Pod, Zeroable};
-use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
 #[repr(C)]
@@ -52,7 +52,11 @@ impl MeshData {
             let n = normalize(cross(sub(t[1].0, t[0].0), sub(t[2].0, t[0].0)));
             for (pos, color) in t {
                 self.indices.push(self.verts.len() as u32);
-                self.verts.push(Vertex3 { pos: *pos, normal: n, color: *color });
+                self.verts.push(Vertex3 {
+                    pos: *pos,
+                    normal: n,
+                    color: *color,
+                });
             }
         }
     }
@@ -62,7 +66,9 @@ impl MeshData {
 
 pub type Mat4 = [f32; 16];
 
-pub const IDENTITY: Mat4 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+pub const IDENTITY: Mat4 = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 pub fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -73,7 +79,11 @@ pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 pub fn normalize(a: [f32; 3]) -> [f32; 3] {
@@ -134,26 +144,61 @@ pub fn look_at(eye: [f32; 3], target: [f32; 3], up: [f32; 3]) -> Mat4 {
     let mut s = normalize(cross(f, up));
     if s == [0.0; 3] {
         // Looking straight along `up`: pick any sideways axis.
-        s = normalize(cross(f, if f[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }));
+        s = normalize(cross(
+            f,
+            if f[0].abs() < 0.9 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 0.0, 1.0]
+            },
+        ));
     }
     let u = cross(s, f);
     [
-        s[0], u[0], -f[0], 0.0,
-        s[1], u[1], -f[1], 0.0,
-        s[2], u[2], -f[2], 0.0,
-        -dot(s, eye), -dot(u, eye), dot(f, eye), 1.0,
+        s[0],
+        u[0],
+        -f[0],
+        0.0,
+        s[1],
+        u[1],
+        -f[1],
+        0.0,
+        s[2],
+        u[2],
+        -f[2],
+        0.0,
+        -dot(s, eye),
+        -dot(u, eye),
+        dot(f, eye),
+        1.0,
     ]
 }
 
 /// The rotation matrix of a unit quaternion [x y z w].
 pub fn quat_matrix([x, y, z, w]: [f32; 4]) -> Mat4 {
     let l = (x * x + y * y + z * z + w * w).sqrt();
-    let (x, y, z, w) = if l > 0.0 { (x / l, y / l, z / l, w / l) } else { (0.0, 0.0, 0.0, 1.0) };
+    let (x, y, z, w) = if l > 0.0 {
+        (x / l, y / l, z / l, w / l)
+    } else {
+        (0.0, 0.0, 0.0, 1.0)
+    };
     [
-        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w), 0.0,
-        2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w), 0.0,
-        2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0,
-        0.0, 0.0, 0.0, 1.0,
+        1.0 - 2.0 * (y * y + z * z),
+        2.0 * (x * y + z * w),
+        2.0 * (x * z - y * w),
+        0.0,
+        2.0 * (x * y - z * w),
+        1.0 - 2.0 * (x * x + z * z),
+        2.0 * (y * z + x * w),
+        0.0,
+        2.0 * (x * z + y * w),
+        2.0 * (y * z - x * w),
+        1.0 - 2.0 * (x * x + y * y),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
     ]
 }
 
@@ -162,9 +207,15 @@ pub fn euler_matrix([x, y, z]: [f32; 3]) -> Mat4 {
     let (sx, cx) = x.sin_cos();
     let (sy, cy) = y.sin_cos();
     let (sz, cz) = z.sin_cos();
-    let rx = [1.0, 0.0, 0.0, 0.0, 0.0, cx, sx, 0.0, 0.0, -sx, cx, 0.0, 0.0, 0.0, 0.0, 1.0];
-    let ry = [cy, 0.0, -sy, 0.0, 0.0, 1.0, 0.0, 0.0, sy, 0.0, cy, 0.0, 0.0, 0.0, 0.0, 1.0];
-    let rz = [cz, sz, 0.0, 0.0, -sz, cz, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let rx = [
+        1.0, 0.0, 0.0, 0.0, 0.0, cx, sx, 0.0, 0.0, -sx, cx, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let ry = [
+        cy, 0.0, -sy, 0.0, 0.0, 1.0, 0.0, 0.0, sy, 0.0, cy, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let rz = [
+        cz, sz, 0.0, 0.0, -sz, cz, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
     mul(&ry, &mul(&rx, &rz))
 }
 
@@ -204,7 +255,9 @@ fn vec3<'a, N: Node<'a>>(v: Option<N>) -> Option<[f32; 3]> {
 /// major) if given, else from `pos`, `rot` and `scale`.
 pub fn model_matrix<'a, N: Node<'a>>(cmd: N) -> Result<Mat4, String> {
     if let Some(m) = cmd.get("matrix") {
-        return nums(Some(m)).try_into().map_err(|_| "mesh matrix needs 16 numbers (column major)".to_string());
+        return nums(Some(m))
+            .try_into()
+            .map_err(|_| "mesh matrix needs 16 numbers (column major)".to_string());
     }
     let pos = match cmd.get("pos") {
         None => [0.0; 3],
@@ -216,7 +269,11 @@ pub fn model_matrix<'a, N: Node<'a>>(cmd: N) -> Result<Mat4, String> {
         Some(r) => match nums(Some(r))[..] {
             [x, y, z] => euler_matrix([x, y, z]),
             [x, y, z, w] => quat_matrix([x, y, z, w]),
-            _ => return Err("mesh rot needs a yaw, [x y z] radians or a quaternion [x y z w]".into()),
+            _ => {
+                return Err(
+                    "mesh rot needs a yaw, [x y z] radians or a quaternion [x y z w]".into(),
+                );
+            }
         },
     };
     let scale = match cmd.get("scale") {
@@ -243,7 +300,15 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { pos: [0.0, 2.0, 6.0], target: [0.0; 3], up: [0.0, 1.0, 0.0], fov: 60.0, near: 0.1, far: 1000.0, ortho: None }
+        Camera {
+            pos: [0.0, 2.0, 6.0],
+            target: [0.0; 3],
+            up: [0.0, 1.0, 0.0],
+            fov: 60.0,
+            near: 0.1,
+            far: 1000.0,
+            ortho: None,
+        }
     }
 }
 
@@ -252,7 +317,10 @@ impl Camera {
         let d = Camera::default();
         let get = |k: &str, d: [f32; 3]| match cmd.get(k) {
             None => Ok(d),
-            Some(v) => vec3(Some(v)).ok_or(format!("camera3d {} needs [x y z]", if k == "camera3d" { "position" } else { k })),
+            Some(v) => vec3(Some(v)).ok_or(format!(
+                "camera3d {} needs [x y z]",
+                if k == "camera3d" { "position" } else { k }
+            )),
         };
         let num = |k: &str, d: f32| cmd.get(k).and_then(N::as_f64).map_or(d, |x| x as f32);
         let pos = match cmd.get("camera3d") {
@@ -295,7 +363,11 @@ pub struct Light {
 
 impl Default for Light {
     fn default() -> Self {
-        Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3] }
+        Light {
+            dir: normalize([-0.4, -1.0, -0.3]),
+            color: [1.0; 3],
+            ambient: [0.25; 3],
+        }
     }
 }
 
@@ -324,7 +396,11 @@ pub fn builtin(name: &str) -> Option<MeshData> {
                 let base = m.verts.len() as u32;
                 for (su, sv) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
                     let pos = [0, 1, 2].map(|k| n[k] * 0.5 + u[k] * su + v[k] * sv);
-                    m.verts.push(Vertex3 { pos, normal: n, color: w });
+                    m.verts.push(Vertex3 {
+                        pos,
+                        normal: n,
+                        color: w,
+                    });
                 }
                 m.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
             }
@@ -332,7 +408,11 @@ pub fn builtin(name: &str) -> Option<MeshData> {
         "plane" => {
             // 1 x 1 on the XZ plane, facing +Y.
             for (x, z) in [(-0.5, 0.5), (0.5, 0.5), (0.5, -0.5), (-0.5, -0.5)] {
-                m.verts.push(Vertex3 { pos: [x, 0.0, z], normal: [0.0, 1.0, 0.0], color: w });
+                m.verts.push(Vertex3 {
+                    pos: [x, 0.0, z],
+                    normal: [0.0, 1.0, 0.0],
+                    color: w,
+                });
             }
             m.indices.extend([0, 1, 2, 0, 2, 3]);
         }
@@ -344,7 +424,11 @@ pub fn builtin(name: &str) -> Option<MeshData> {
                 for s in 0..=segs {
                     let th = s as f32 / segs as f32 * std::f32::consts::TAU;
                     let n = [phi.sin() * th.cos(), phi.cos(), -phi.sin() * th.sin()];
-                    m.verts.push(Vertex3 { pos: n.map(|c| c * 0.5), normal: n, color: w });
+                    m.verts.push(Vertex3 {
+                        pos: n.map(|c| c * 0.5),
+                        normal: n,
+                        color: w,
+                    });
                 }
             }
             for r in 0..rings {
@@ -362,7 +446,11 @@ pub fn builtin(name: &str) -> Option<MeshData> {
                 for s in 0..=segs {
                     let th = s as f32 / segs as f32 * std::f32::consts::TAU;
                     let (c, sn) = (th.cos(), -th.sin());
-                    m.verts.push(Vertex3 { pos: [c * 0.5, y, sn * 0.5], normal: n.unwrap_or([c, 0.0, sn]), color: w });
+                    m.verts.push(Vertex3 {
+                        pos: [c * 0.5, y, sn * 0.5],
+                        normal: n.unwrap_or([c, 0.0, sn]),
+                        color: w,
+                    });
                 }
             };
             ring(-0.5, None, &mut m);
@@ -373,7 +461,11 @@ pub fn builtin(name: &str) -> Option<MeshData> {
             }
             for (y, n) in [(0.5f32, 1.0f32), (-0.5, -1.0)] {
                 let centre = m.verts.len() as u32;
-                m.verts.push(Vertex3 { pos: [0.0, y, 0.0], normal: [0.0, n, 0.0], color: w });
+                m.verts.push(Vertex3 {
+                    pos: [0.0, y, 0.0],
+                    normal: [0.0, n, 0.0],
+                    color: w,
+                });
                 ring(y, Some([0.0, n, 0.0]), &mut m);
                 for s in 0..segs {
                     let (a, b) = (centre + 1 + s, centre + 2 + s);
@@ -420,7 +512,10 @@ fn dir_of(file: &str) -> &str {
 /// to (.mtl, .bin) through `read`.
 pub fn load(file: &str, read: Read) -> Result<MeshData, LoadError> {
     let bytes = need(read, file)?;
-    let ext = file.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).unwrap_or_default();
+    let ext = file
+        .rsplit_once('.')
+        .map(|x| x.1.to_ascii_lowercase())
+        .unwrap_or_default();
     let bad = |e: String| LoadError::Bad(format!("assets/{file}: {e}"));
     match ext.as_str() {
         "obj" => {
@@ -452,17 +547,25 @@ fn parse_mtl(text: &str) -> std::collections::HashMap<String, [f32; 4]> {
             }
             Some("Kd") => {
                 let v: Vec<f32> = w.filter_map(|x| x.parse().ok()).collect();
-                if let (Some(c), [r, g, b, ..]) = (cur.as_ref().and_then(|n| out.get_mut(n)), &v[..]) {
+                if let (Some(c), [r, g, b, ..]) =
+                    (cur.as_ref().and_then(|n| out.get_mut(n)), &v[..])
+                {
                     c[..3].copy_from_slice(&[*r, *g, *b]);
                 }
             }
             Some("d") => {
-                if let (Some(c), Some(a)) = (cur.as_ref().and_then(|n| out.get_mut(n)), w.next().and_then(|x| x.parse().ok())) {
+                if let (Some(c), Some(a)) = (
+                    cur.as_ref().and_then(|n| out.get_mut(n)),
+                    w.next().and_then(|x| x.parse().ok()),
+                ) {
                     c[3] = a;
                 }
             }
             Some("Tr") => {
-                if let (Some(c), Some(t)) = (cur.as_ref().and_then(|n| out.get_mut(n)), w.next().and_then(|x| x.parse::<f32>().ok())) {
+                if let (Some(c), Some(t)) = (
+                    cur.as_ref().and_then(|n| out.get_mut(n)),
+                    w.next().and_then(|x| x.parse::<f32>().ok()),
+                ) {
                     c[3] = 1.0 - t;
                 }
             }
@@ -481,23 +584,33 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
     let mut color = [1.0f32; 4];
     let mut m = MeshData::default();
     let mut flat: Vec<[([f32; 3], [f32; 4]); 3]> = Vec::new();
-    let mut shared: std::collections::HashMap<(usize, usize, [u32; 4]), u32> = std::collections::HashMap::new();
+    let mut shared: std::collections::HashMap<(usize, usize, [u32; 4]), u32> =
+        std::collections::HashMap::new();
     for (ln, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("");
         let mut w = line.split_whitespace();
         let bad = |what: &str| LoadError::Bad(format!("line {}: {what}", ln + 1));
         match w.next() {
             Some("v") => {
-                let v: Vec<f32> = w.map(|x| x.parse().map_err(|_| bad("bad number"))).collect::<Result<_, _>>()?;
+                let v: Vec<f32> = w
+                    .map(|x| x.parse().map_err(|_| bad("bad number")))
+                    .collect::<Result<_, _>>()?;
                 match v[..] {
                     [x, y, z] | [x, y, z, _] => pos.push(([x, y, z], [1.0; 4])),
-                    [x, y, z, r, g, b] => pos.push(([x, y, z], [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b), 1.0])),
+                    [x, y, z, r, g, b] => pos.push((
+                        [x, y, z],
+                        [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b), 1.0],
+                    )),
                     _ => return Err(bad("v needs x y z")),
                 }
             }
             Some("vn") => {
-                let v: Vec<f32> = w.map(|x| x.parse().map_err(|_| bad("bad number"))).collect::<Result<_, _>>()?;
-                let [x, y, z] = v[..] else { return Err(bad("vn needs x y z")) };
+                let v: Vec<f32> = w
+                    .map(|x| x.parse().map_err(|_| bad("bad number")))
+                    .collect::<Result<_, _>>()?;
+                let [x, y, z] = v[..] else {
+                    return Err(bad("vn needs x y z"));
+                };
                 normals.push(normalize([x, y, z]));
             }
             Some("mtllib") => {
@@ -530,7 +643,8 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
                             }
                         }
                     };
-                    let p = idx(parts.next(), pos.len())?.ok_or_else(|| bad("face needs vertex indices"))?;
+                    let p = idx(parts.next(), pos.len())?
+                        .ok_or_else(|| bad("face needs vertex indices"))?;
                     let _uv = parts.next();
                     let n = idx(parts.next(), normals.len())?;
                     corners.push((p, n));
@@ -538,7 +652,14 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
                 if corners.len() < 3 {
                     return Err(bad("face needs 3 or more vertices"));
                 }
-                let tint = |c: [f32; 4]| [c[0] * color[0], c[1] * color[1], c[2] * color[2], c[3] * color[3]];
+                let tint = |c: [f32; 4]| {
+                    [
+                        c[0] * color[0],
+                        c[1] * color[1],
+                        c[2] * color[2],
+                        c[3] * color[3],
+                    ]
+                };
                 for i in 1..corners.len() - 1 {
                     let tri = [corners[0], corners[i], corners[i + 1]];
                     if tri.iter().all(|c| c.1.is_some()) {
@@ -546,7 +667,11 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
                             let c = tint(pos[p].1);
                             let key = (p, n.unwrap(), c.map(f32::to_bits));
                             let at = *shared.entry(key).or_insert_with(|| {
-                                m.verts.push(Vertex3 { pos: pos[p].0, normal: normals[n.unwrap()], color: c });
+                                m.verts.push(Vertex3 {
+                                    pos: pos[p].0,
+                                    normal: normals[n.unwrap()],
+                                    color: c,
+                                });
                                 m.verts.len() as u32 - 1
                             });
                             m.indices.push(at);
@@ -602,13 +727,22 @@ struct Gltf {
 
 impl Gltf {
     fn arr(&self, k: &str) -> &[Value] {
-        self.json.get(k).and_then(Value::as_array).map_or(&[], |a| a)
+        self.json
+            .get(k)
+            .and_then(Value::as_array)
+            .map_or(&[], |a| a)
     }
 
     /// Accessor `i` as rows of floats (normalized integers mapped to 0..1 / -1..1).
     fn floats(&self, i: usize) -> Result<Vec<Vec<f32>>, String> {
-        let acc = self.arr("accessors").get(i).ok_or(format!("no accessor {i}"))?;
-        let count = acc.get("count").and_then(Value::as_u64).ok_or("accessor without count")? as usize;
+        let acc = self
+            .arr("accessors")
+            .get(i)
+            .ok_or(format!("no accessor {i}"))?;
+        let count = acc
+            .get("count")
+            .and_then(Value::as_u64)
+            .ok_or("accessor without count")? as usize;
         let n = match acc.get("type").and_then(Value::as_str) {
             Some("SCALAR") => 1,
             Some("VEC2") => 2,
@@ -620,8 +754,14 @@ impl Gltf {
         if acc.get("sparse").is_some() {
             return Err("sparse accessors are not supported".into());
         }
-        let ct = acc.get("componentType").and_then(Value::as_u64).unwrap_or(5126);
-        let norm = acc.get("normalized").and_then(Value::as_bool).unwrap_or(false);
+        let ct = acc
+            .get("componentType")
+            .and_then(Value::as_u64)
+            .unwrap_or(5126);
+        let norm = acc
+            .get("normalized")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let size = match ct {
             5120 | 5121 => 1,
             5122 | 5123 => 2,
@@ -631,23 +771,43 @@ impl Gltf {
         let Some(bv) = acc.get("bufferView").and_then(Value::as_u64) else {
             return Ok(vec![vec![0.0; n]; count]);
         };
-        let view = self.arr("bufferViews").get(bv as usize).ok_or(format!("no bufferView {bv}"))?;
+        let view = self
+            .arr("bufferViews")
+            .get(bv as usize)
+            .ok_or(format!("no bufferView {bv}"))?;
         let buf = view.get("buffer").and_then(Value::as_u64).unwrap_or(0) as usize;
         let data = self.buffers.get(buf).ok_or(format!("no buffer {buf}"))?;
         let start = view.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize
             + acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let stride = view.get("byteStride").and_then(Value::as_u64).map_or(size * n, |s| s as usize);
+        let stride = view
+            .get("byteStride")
+            .and_then(Value::as_u64)
+            .map_or(size * n, |s| s as usize);
         let mut out = Vec::with_capacity(count);
         for r in 0..count {
             let mut row = Vec::with_capacity(n);
             for k in 0..n {
                 let at = start + r * stride + k * size;
-                let b = data.get(at..at + size).ok_or("accessor runs past its buffer")?;
+                let b = data
+                    .get(at..at + size)
+                    .ok_or("accessor runs past its buffer")?;
                 let x = match ct {
-                    5120 => { let v = b[0] as i8 as f32; if norm { (v / 127.0).max(-1.0) } else { v } }
-                    5121 => { let v = b[0] as f32; if norm { v / 255.0 } else { v } }
-                    5122 => { let v = i16::from_le_bytes([b[0], b[1]]) as f32; if norm { (v / 32767.0).max(-1.0) } else { v } }
-                    5123 => { let v = u16::from_le_bytes([b[0], b[1]]) as f32; if norm { v / 65535.0 } else { v } }
+                    5120 => {
+                        let v = b[0] as i8 as f32;
+                        if norm { (v / 127.0).max(-1.0) } else { v }
+                    }
+                    5121 => {
+                        let v = b[0] as f32;
+                        if norm { v / 255.0 } else { v }
+                    }
+                    5122 => {
+                        let v = i16::from_le_bytes([b[0], b[1]]) as f32;
+                        if norm { (v / 32767.0).max(-1.0) } else { v }
+                    }
+                    5123 => {
+                        let v = u16::from_le_bytes([b[0], b[1]]) as f32;
+                        if norm { v / 65535.0 } else { v }
+                    }
                     5125 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32,
                     _ => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
                 };
@@ -679,20 +839,38 @@ impl Gltf {
     fn add_mesh(&self, mi: usize, xf: &Mat4, out: &mut MeshData) -> Result<(), String> {
         let mesh = self.arr("meshes").get(mi).ok_or(format!("no mesh {mi}"))?;
         let nm = normal_matrix(xf);
-        let prims = mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a);
+        let prims = mesh
+            .get("primitives")
+            .and_then(Value::as_array)
+            .map_or(&[][..], |a| a);
         for p in prims {
             if p.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
                 continue; // points and lines are not drawn
             }
-            let attr = |k: &str| p.get("attributes").and_then(|a| a.get(k)).and_then(Value::as_u64);
+            let attr = |k: &str| {
+                p.get("attributes")
+                    .and_then(|a| a.get(k))
+                    .and_then(Value::as_u64)
+            };
             let Some(pi) = attr("POSITION") else { continue };
             let positions = self.floats(pi as usize)?;
-            let normals = attr("NORMAL").map(|i| self.floats(i as usize)).transpose()?;
-            let colors = attr("COLOR_0").map(|i| self.floats(i as usize)).transpose()?;
+            let normals = attr("NORMAL")
+                .map(|i| self.floats(i as usize))
+                .transpose()?;
+            let colors = attr("COLOR_0")
+                .map(|i| self.floats(i as usize))
+                .transpose()?;
             // Rows must be wide enough, and normals/colours cover every position.
-            let fits = |rows: &Vec<Vec<f32>>| rows.len() >= positions.len() && rows.iter().all(|r| r.len() >= 3);
-            if !fits(&positions) || !normals.as_ref().is_none_or(fits) || !colors.as_ref().is_none_or(fits) {
-                return Err("POSITION/NORMAL/COLOR_0 accessors have the wrong type or count".into());
+            let fits = |rows: &Vec<Vec<f32>>| {
+                rows.len() >= positions.len() && rows.iter().all(|r| r.len() >= 3)
+            };
+            if !fits(&positions)
+                || !normals.as_ref().is_none_or(fits)
+                || !colors.as_ref().is_none_or(fits)
+            {
+                return Err(
+                    "POSITION/NORMAL/COLOR_0 accessors have the wrong type or count".into(),
+                );
             }
             let base = p
                 .get("material")
@@ -710,24 +888,42 @@ impl Gltf {
                 return Err("index out of range".into());
             }
             let vert_color = |i: usize| {
-                let c = colors.as_ref().and_then(|c| c.get(i)).map_or([1.0; 4], |r| [r[0], r[1], r[2], *r.get(3).unwrap_or(&1.0)]);
-                [c[0] * base[0], c[1] * base[1], c[2] * base[2], c[3] * base[3]]
+                let c = colors
+                    .as_ref()
+                    .and_then(|c| c.get(i))
+                    .map_or([1.0; 4], |r| [r[0], r[1], r[2], *r.get(3).unwrap_or(&1.0)]);
+                [
+                    c[0] * base[0],
+                    c[1] * base[1],
+                    c[2] * base[2],
+                    c[3] * base[3],
+                ]
             };
-            let world = |i: usize| transform_point(xf, [positions[i][0], positions[i][1], positions[i][2]]);
+            let world =
+                |i: usize| transform_point(xf, [positions[i][0], positions[i][1], positions[i][2]]);
             match &normals {
                 Some(ns) => {
                     let at = out.verts.len() as u32;
                     for i in 0..positions.len() {
                         let n = &ns[i];
-                        let n = normalize([0, 1, 2].map(|k| nm[0][k] * n[0] + nm[1][k] * n[1] + nm[2][k] * n[2]));
-                        out.verts.push(Vertex3 { pos: world(i), normal: n, color: vert_color(i) });
+                        let n = normalize(
+                            [0, 1, 2].map(|k| nm[0][k] * n[0] + nm[1][k] * n[1] + nm[2][k] * n[2]),
+                        );
+                        out.verts.push(Vertex3 {
+                            pos: world(i),
+                            normal: n,
+                            color: vert_color(i),
+                        });
                     }
-                    out.indices.extend(idx.iter().take(idx.len() / 3 * 3).map(|i| at + i));
+                    out.indices
+                        .extend(idx.iter().take(idx.len() / 3 * 3).map(|i| at + i));
                 }
                 None => {
                     let tris: Vec<_> = idx
                         .chunks_exact(3)
-                        .map(|t| [0, 1, 2].map(|k| (world(t[k] as usize), vert_color(t[k] as usize))))
+                        .map(|t| {
+                            [0, 1, 2].map(|k| (world(t[k] as usize), vert_color(t[k] as usize)))
+                        })
                         .collect();
                     out.push_flat(&tris);
                 }
@@ -736,7 +932,13 @@ impl Gltf {
         Ok(())
     }
 
-    fn add_node(&self, ni: usize, parent: &Mat4, out: &mut MeshData, depth: u32) -> Result<(), String> {
+    fn add_node(
+        &self,
+        ni: usize,
+        parent: &Mat4,
+        out: &mut MeshData,
+        depth: u32,
+    ) -> Result<(), String> {
         if depth > 64 {
             return Err("node hierarchy too deep (a cycle?)".into());
         }
@@ -745,7 +947,11 @@ impl Gltf {
         if let Some(mi) = node.get("mesh").and_then(Value::as_u64) {
             self.add_mesh(mi as usize, &xf, out)?;
         }
-        for c in node.get("children").and_then(Value::as_array).map_or(&[][..], |a| a) {
+        for c in node
+            .get("children")
+            .and_then(Value::as_array)
+            .map_or(&[][..], |a| a)
+        {
             if let Some(c) = c.as_u64() {
                 self.add_node(c as usize, &xf, out, depth + 1)?;
             }
@@ -760,11 +966,17 @@ impl Gltf {
 pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadError> {
     let bad = LoadError::Bad;
     let (json, bin): (&[u8], Option<&[u8]>) = if bytes.starts_with(b"glTF") {
-        let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+        let u32_at = |i: usize| {
+            bytes
+                .get(i..i + 4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+        };
         let mut at = 12;
         let (mut json, mut bin) = (None, None);
         while let (Some(len), Some(kind)) = (u32_at(at), u32_at(at + 4)) {
-            let chunk = bytes.get(at + 8..at + 8 + len).ok_or(bad("truncated .glb chunk".into()))?;
+            let chunk = bytes
+                .get(at + 8..at + 8 + len)
+                .ok_or(bad("truncated .glb chunk".into()))?;
             match kind {
                 0x4E4F534A => json = Some(chunk),
                 0x004E4942 => bin = Some(chunk),
@@ -776,16 +988,33 @@ pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadE
     } else {
         (bytes, None)
     };
-    let json: Value = crate::load::load::<crate::load::Json>(json).map_err(|e| bad(format!("bad glTF JSON: {e}")))?.0;
-    if json.get("extensionsRequired").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
-        return Err(bad(format!("needs glTF extensions {}", json["extensionsRequired"])));
+    let json: Value = crate::load::load::<crate::load::Json>(json)
+        .map_err(|e| bad(format!("bad glTF JSON: {e}")))?
+        .0;
+    if json
+        .get("extensionsRequired")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty())
+    {
+        return Err(bad(format!(
+            "needs glTF extensions {}",
+            json["extensionsRequired"]
+        )));
     }
     let mut buffers = Vec::new();
-    for b in json.get("buffers").and_then(Value::as_array).map_or(&[][..], |a| a) {
+    for b in json
+        .get("buffers")
+        .and_then(Value::as_array)
+        .map_or(&[][..], |a| a)
+    {
         let data = match b.get("uri").and_then(Value::as_str) {
-            None => bin.ok_or(bad("buffer without uri outside a .glb".into()))?.to_vec(),
+            None => bin
+                .ok_or(bad("buffer without uri outside a .glb".into()))?
+                .to_vec(),
             Some(uri) if uri.starts_with("data:") => {
-                let (_, data) = uri.split_once(";base64,").ok_or(bad("only base64 data URIs are supported".into()))?;
+                let (_, data) = uri
+                    .split_once(";base64,")
+                    .ok_or(bad("only base64 data URIs are supported".into()))?;
                 base64(data).map_err(bad)?
             }
             Some(uri) => need(read, &format!("{dir}{}", uri.replace("%20", " ")))?,
@@ -797,9 +1026,14 @@ pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadE
     let scene = g.json.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
     match g.arr("scenes").get(scene) {
         Some(s) => {
-            for n in s.get("nodes").and_then(Value::as_array).map_or(&[][..], |a| a) {
+            for n in s
+                .get("nodes")
+                .and_then(Value::as_array)
+                .map_or(&[][..], |a| a)
+            {
                 if let Some(n) = n.as_u64() {
-                    g.add_node(n as usize, &IDENTITY, &mut out, 0).map_err(bad)?;
+                    g.add_node(n as usize, &IDENTITY, &mut out, 0)
+                        .map_err(bad)?;
                 }
             }
         }
@@ -827,12 +1061,25 @@ mod tests {
 
     #[test]
     fn camera_projects_target_to_centre() {
-        let cam = Camera { pos: [3.0, 4.0, 5.0], target: [1.0, 0.0, -1.0], ..Default::default() };
+        let cam = Camera {
+            pos: [3.0, 4.0, 5.0],
+            target: [1.0, 0.0, -1.0],
+            ..Default::default()
+        };
         let vp = cam.view_proj(16.0 / 9.0);
         let c = transform_point(&vp, cam.target);
-        assert!(c[0].abs() < 1e-5 && c[1].abs() < 1e-5 && c[2] > 0.0 && c[2] < 1.0, "{c:?}");
+        assert!(
+            c[0].abs() < 1e-5 && c[1].abs() < 1e-5 && c[2] > 0.0 && c[2] < 1.0,
+            "{c:?}"
+        );
         // Near plane maps to depth 0, far to 1.
-        let cam = Camera { pos: [0.0; 3], target: [0.0, 0.0, -1.0], near: 1.0, far: 10.0, ..Default::default() };
+        let cam = Camera {
+            pos: [0.0; 3],
+            target: [0.0, 0.0, -1.0],
+            near: 1.0,
+            far: 10.0,
+            ..Default::default()
+        };
         let vp = cam.view_proj(1.0);
         assert!((transform_point(&vp, [0.0, 0.0, -1.0])[2]).abs() < 1e-5);
         assert!((transform_point(&vp, [0.0, 0.0, -10.0])[2] - 1.0).abs() < 1e-5);
@@ -847,11 +1094,21 @@ mod tests {
         let a = std::f32::consts::FRAC_PI_2;
         let e = euler_matrix([0.0, a, 0.0]);
         let q = quat_matrix([0.0, (a / 2.0).sin(), 0.0, (a / 2.0).cos()]);
-        assert!(close(transform_point(&e, [1.0, 0.0, 0.0]), [0.0, 0.0, -1.0]));
-        assert!(close(transform_point(&q, [1.0, 0.0, 0.0]), [0.0, 0.0, -1.0]));
+        assert!(close(
+            transform_point(&e, [1.0, 0.0, 0.0]),
+            [0.0, 0.0, -1.0]
+        ));
+        assert!(close(
+            transform_point(&q, [1.0, 0.0, 0.0]),
+            [0.0, 0.0, -1.0]
+        ));
         // A pitch of 90 degrees turns +Y into +Z.
-        assert!(close(transform_point(&euler_matrix([a, 0.0, 0.0]), [0.0, 1.0, 0.0]), [0.0, 0.0, 1.0]));
-        let m = model_matrix(&json!({"mesh": "cube", "pos": [1, 2, 3], "rot": a, "scale": 2})).unwrap();
+        assert!(close(
+            transform_point(&euler_matrix([a, 0.0, 0.0]), [0.0, 1.0, 0.0]),
+            [0.0, 0.0, 1.0]
+        ));
+        let m =
+            model_matrix(&json!({"mesh": "cube", "pos": [1, 2, 3], "rot": a, "scale": 2})).unwrap();
         assert!(close(transform_point(&m, [1.0, 0.0, 0.0]), [1.0, 2.0, 1.0]));
         assert!(model_matrix(&json!({"mesh": "cube", "rot": [1, 2]})).is_err());
     }
@@ -875,11 +1132,20 @@ mod tests {
                 if dot(face, face) < 1e-10 {
                     continue; // sphere poles
                 }
-                assert!(dot(face, a.normal) > 0.0, "{name}: triangle {t:?} winds clockwise");
+                assert!(
+                    dot(face, a.normal) > 0.0,
+                    "{name}: triangle {t:?} winds clockwise"
+                );
             }
             let (lo, hi) = m.bounds();
-            assert!(close(lo, [-0.5, if name == "plane" { 0.0 } else { -0.5 }, -0.5]), "{name} {lo:?}");
-            assert!(close(hi, [0.5, if name == "plane" { 0.0 } else { 0.5 }, 0.5]), "{name} {hi:?}");
+            assert!(
+                close(lo, [-0.5, if name == "plane" { 0.0 } else { -0.5 }, -0.5]),
+                "{name} {lo:?}"
+            );
+            assert!(
+                close(hi, [0.5, if name == "plane" { 0.0 } else { 0.5 }, 0.5]),
+                "{name} {hi:?}"
+            );
         }
     }
 
@@ -896,12 +1162,20 @@ mod tests {
         // The second face had no normals: it gets its face normal.
         assert!(close(m.verts[3].normal, [0.0, 0.0, 1.0]));
         // A quad is fanned into two triangles.
-        let m = parse_obj("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n", "", &mut no_files).unwrap();
+        let m = parse_obj(
+            "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n",
+            "",
+            &mut no_files,
+        )
+        .unwrap();
         assert_eq!(m.indices.len(), 6);
         assert!(parse_obj("f 1 2 3\n", "", &mut no_files).is_err());
         // A .mtl still loading means the mesh is too.
         let mut later = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
-        assert_eq!(parse_obj("mtllib a.mtl\n", "", &mut later), Err(LoadError::Pending("a.mtl".into())));
+        assert_eq!(
+            parse_obj("mtllib a.mtl\n", "", &mut later),
+            Err(LoadError::Pending("a.mtl".into()))
+        );
     }
 
     /// A glTF triangle: positions as floats, u16 indices, in a data URI or a .glb.
@@ -955,14 +1229,19 @@ mod tests {
         const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut enc = String::new();
         for c in bin.chunks(3) {
-            let n = c.iter().enumerate().fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+            let n = c
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
             for k in 0..=c.len() {
                 enc.push(B64[(n >> (18 - 6 * k) & 63) as usize] as char);
             }
             enc.push_str(&"=".repeat(3 - c.len()));
         }
         json["buffers"][0]["uri"] = json!(format!("data:application/octet-stream;base64,{enc}"));
-        check_triangle(&parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut no_files).unwrap());
+        check_triangle(
+            &parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut no_files).unwrap(),
+        );
         // Binary .glb.
         json["buffers"][0].as_object_mut().unwrap().remove("uri");
         let mut j = serde_json::to_vec(&json).unwrap();
@@ -983,7 +1262,10 @@ mod tests {
         glb.extend(0x004E4942u32.to_le_bytes());
         glb.extend(&b);
         check_triangle(&parse_gltf(&glb, "", &mut no_files).unwrap());
-        assert!(matches!(load("x.fbx", &mut |_: &str| Ok(Some(vec![]))), Err(LoadError::Bad(_))));
+        assert!(matches!(
+            load("x.fbx", &mut |_: &str| Ok(Some(vec![]))),
+            Err(LoadError::Bad(_))
+        ));
     }
 
     #[test]
@@ -993,9 +1275,15 @@ mod tests {
         let mut read = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(bin.clone())) };
         // NORMAL pointing at a SCALAR accessor: rows too narrow.
         json["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = json!(1);
-        assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
+        assert!(matches!(
+            parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read),
+            Err(LoadError::Bad(_))
+        ));
         // POSITION as SCALAR.
         json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION": 1});
-        assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
+        assert!(matches!(
+            parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read),
+            Err(LoadError::Bad(_))
+        ));
     }
 }

@@ -113,6 +113,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "lint-config"
+path = "fuzz_targets/lint-config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "plugin-manifest"
 path = "fuzz_targets/plugin-manifest.rs"
 test = false
@@ -178,6 +185,13 @@ bench = false
 [[bin]]
 name = "ldtk"
 path = "fuzz_targets/ldtk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
 test = false
 doc = false
 bench = false

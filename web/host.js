@@ -193,7 +193,7 @@ class HostedGame {
 
   setOverrides(effect, old) {
     const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {} };
-    for (const k of [...SCENE_KINDS, 'input']) {
+    for (const k of [...SCENE_KINDS, 'input', 'edit']) {
       const v = effect[k];
       if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;
       else if (v == null && old?.[k]) out[k] = old[k];
@@ -226,6 +226,7 @@ class HostedGame {
     if (this.debug) s.debug = this.debug;
     if (this.debugValue !== undefined) { s['debug-value'] = this.debugValue; this.debugValue = undefined; }
     if (this.profile !== undefined) { s.profile = this.profile; this.profile = undefined; }
+    if (this.frames !== undefined) { s.frames = this.frames; this.frames = undefined; }
     if (this.profiling) {
       const gpu = this.hosts.parent.gpuMs?.();
       if (gpu !== undefined) s['gpu-ms'] = gpu;
@@ -350,7 +351,7 @@ export class Hosts {
       // go with the old one.
       const again = { ...h.opened };
       const old = h.game?.sceneOverrides ?? {};
-      for (const k of [...SCENE_KINDS, 'input']) again[k] = k in e ? e[k] : old[k] ?? again[k];
+      for (const k of [...SCENE_KINDS, 'input', 'edit']) again[k] = k in e ? e[k] : old[k] ?? again[k];
       const playing = h.playing;
       await this.effect({ ...again, game: 'open', id });
       this.games.get(id).playing = playing;
@@ -444,6 +445,7 @@ export class Hosts {
         const r = await g.profileRequest(e);
         if (r.problem) this.parent.log(`[host] ${r.problem}`);
         if (r.rows) h.profile = r.rows;
+        if (r.frames) h.frames = r.frames;
         break;
       }
       default:

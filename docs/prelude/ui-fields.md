@@ -105,7 +105,21 @@ Several lines of text, with a cursor, a selection and scrolling.
   cursor.
 - `opts`: `"read-only"` (select and copy only), `"placeholder"`, `"pad"` (6),
   `"line-numbers"` (a gutter with each line's number, as the editor's Code
-  tool has).
+  tool has), `"tab"` (a string, `"  "` for two spaces, that Tab inserts
+  instead of moving the focus; shift+tab still moves it), `"auto-indent"`
+  (Enter keeps the indent of the cursor's line) and `"indent-after"` (with
+  `"auto-indent"`: a string such as `":"`; when the text before the cursor
+  ends with it, Enter indents one more `"tab"` step, two spaces by default).
+  Nothing is language-specific unless the game sets `"indent-after"`.
+- **Cursor from game code** (for completions, go to line, popups):
+  `ui-text-area-cursor(ui id)` is `{"cursor" i "anchor" j "top" line}` (indexes
+  into the text it last drew; the selection is anchor..cursor);
+  `ui-text-area-select(ui id a b)` selects `a..b` (anchor `a`, cursor `b`; equal
+  is just a cursor) and scrolls to it; `ui-text-area-point(ui id r index)` is
+  the screen `[x y]` of a text index (top left of its character cell, a line
+  tall), or nil when it is scrolled out of view, with `r` the rect the area is
+  drawn in. A stored cursor is clamped to the text, so a game that swaps the
+  text for another can never leave it past the end.
 
 Only the lines and characters inside the box are drawn, so it needs no clipping.
 

@@ -562,8 +562,13 @@ defn ui-impl-fields-splice(t a b s):
 # for a new line, ctrl+a selects all, ctrl+c / ctrl+x copy and cut (a
 # {"copy" text} effect, see ui-effects), and pasted text (input.paste) goes
 # in. The wheel scrolls (shift+wheel sideways); the view follows the cursor.
-# Tab leaves it. opts: "read-only", "placeholder", "pad" (6), "line-numbers"
-# (a gutter with each line's number). Emits "change" with the new text.
+# Tab leaves it, unless "tab" is a string. opts: "read-only", "placeholder",
+# "pad" (6), "line-numbers" (a gutter with each line's number), "tab" (a
+# string Tab inserts, "  " for two spaces, instead of moving the focus),
+# "auto-indent" (Enter keeps the line's indent), "indent-after" (with
+# "auto-indent": a string, ":" for YS, that a line can end in to indent the
+# next one a "tab" step more). ui-text-area-cursor / -select / -point read
+# and set the cursor from game code. Emits "change" with the new text.
 defn ui-text-area:
   (ui id r value): ui-text-area(ui id r value {})
   (ui id r value opts):
@@ -688,6 +693,21 @@ defn ui-impl-fields-area-mouse(st ui mem g top sx w):
     (get(mem "drag") && w.held): assoc(st "cur" ui-impl-fields-area-hit(t g top sx get(m "x") get(m "y")) "drag" true)
     else: st
 
+# What Enter inserts: "\n", and with "auto-indent" the indent of the cursor's
+# line, plus one more step (the "tab" string, or two spaces) when the text
+# before the cursor ends with the "indent-after" option (":" for YS).
+defn ui-impl-fields-newline(st opts):
+  if get(opts "auto-indent"):
+    then:
+      a =: min(st.cur st.anc)
+      before =: subs(st.text 0 a)
+      line =: last(clojure::string/split(before /\n/ -1))
+      ind =: apply(str take-while(fn([c] ((str(c) == " ") || (str(c) == "\t"))) line))
+      post =: get(opts "indent-after")
+      more =: if((string?(post) && not(empty?(post)) && clojure::string/ends-with?(line post)) get(opts "tab" "  ") "")
+      =>: str("\n" ind more)
+    else: "\n"
+
 # The keys of one update, in a fixed order (inputs that arrive together
 # between two updates all apply).
 defn ui-impl-fields-area-keys(st ui g opts):
@@ -704,7 +724,8 @@ defn ui-impl-fields-area-keys(st ui g opts):
   st =: if((ctrl && key("x")) if(ed ui-impl-fields-cut(st) ui-impl-fields-copy(st)) st)
   st =: if((ed && not(empty?(paste))) ui-impl-fields-put(st paste) st)
   st =: if((ed && not(empty?(typed))) ui-impl-fields-put(st typed) st)
-  st =: if((ed && key("enter") && not(clojure::string/includes?(typed "\n"))) ui-impl-fields-put(st "\n") st)
+  st =: if((ed && key("enter") && not(clojure::string/includes?(typed "\n"))) ui-impl-fields-put(st ui-impl-fields-newline(st opts)) st)
+  st =: if((ed && key("tab") && not(shift) && string?(get(opts "tab"))) ui-impl-fields-put(st get(opts "tab")) st)
   st =: if((ed && key("backspace")) ui-impl-fields-erase(st true) st)
   st =: if((ed && key("delete")) ui-impl-fields-erase(st false) st)
   st =: if(key("left") ui-impl-fields-step(st -1 shift) st)
@@ -736,7 +757,7 @@ defn ui-impl-fields-area-step(ui id r value opts w):
   sx =: if(side clamp((sx + (wheel * 3 * g.lh)) 0 max(0 ((widest - g.inner.2) + 8))) sx)
   wheel =: if(side 0 wheel)
   top =: clamp((top + wheel) 0 max(0 (nl - g.rows)))
-  follow =: (st.cur != cur) || (t2 != value) || get(st "drag")
+  follow =: (st.cur != cur) || (t2 != value) || get(st "drag") || get(mem "follow")
   lc2 =: ui-impl-fields-line-col(ui-impl-fields-starts(lines2) st.cur)
   cx =: nth(ui-impl-fields-xs(nth(lines2 lc2.0) g.to) lc2.1)
   iw =: g.inner.2
@@ -747,7 +768,7 @@ defn ui-impl-fields-area-step(ui id r value opts w):
       (cx < sx): max(0 (cx - (iw / 4)))
       (cx > ((sx + iw) - 2)): (cx - iw) + (iw / 4)
       else: sx
-  mem2 =: hash-map("cur" st.cur "anc" st.anc "top" top "sx" sx "drag" boolean(get(st "drag")))
+  mem2 =: hash-map("cur" st.cur "anc" st.anc "top" top "sx" sx "drag" boolean(get(st "drag")) "t" t2 "n" count(t2) "opts" opts "tab" (string?(get(opts "tab")) && not(get(opts "read-only"))))
   ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
 
 defn ui-impl-fields-area-row(lines starts g a b top sx opts selc tc u ln):
@@ -803,3 +824,40 @@ defn ui-impl-fields-area-draw(ui id r v opts w):
       by =: r.1 + ((r.3 - bh) * (top / (nl - g.rows)))
       ui-impl-draw: ui ui-impl-rect(vector(((r.0 + r.2) - 4) by 3 bh) ui-impl-color(ui "dim"))
     else: ui
+
+# The cursor of area id: {"cursor" i "anchor" j "top" line}, indexes into the
+# text it last drew (clamped to it; 0 and 0 before it first draws), "top" the
+# first line shown. The selection is anchor..cursor, either way round.
+defn ui-text-area-cursor(ui id):
+  mem =: ui-impl-fields-mem(ui id)
+  n =: get(mem "n" 0)
+  cur =: clamp(get(mem "cur" 0) 0 n)
+  =>: hash-map("cursor" cur "anchor" clamp(get(mem "anc" cur) 0 n) "top" get(mem "top" 0))
+
+# Select a..b in area id: the anchor at a and the cursor at b (a == b is just
+# a cursor). Both are clamped to the text, and the view scrolls to the
+# cursor on the next update.
+defn ui-text-area-select(ui id a b):
+  mem =: ui-impl-fields-mem(ui id)
+  n =: get(mem "n")
+  lim =: fn([i] if(n clamp(int(i) 0 n) max(0 int(i))))
+  =>: ui-impl-fields-keep(ui id assoc(mem "cur" lim(b) "anc" lim(a) "drag" false "follow" true))
+
+# Where text index i of area id (drawn in rect r, with the same opts) is on
+# screen: [x y], the top left of that character's cell, one line tall (the
+# font's text-line-height) and as wide as the character. nil when the area
+# has not drawn, or the index is scrolled out of view (so a popup or a
+# squiggle can skip it).
+defn ui-text-area-point(ui id r i):
+  mem =: ui-impl-fields-mem(ui id)
+  t =: get(mem "t")
+  if t:
+    then:
+      g =: ui-impl-fields-area-geom(ui r get(mem "opts" {}))
+      lines =: ui-impl-fields-lines(t)
+      lc =: ui-impl-fields-line-col(ui-impl-fields-starts(lines) clamp(int(i) 0 count(t)))
+      top =: get(mem "top" 0)
+      x =: (g.inner.0 + nth(ui-impl-fields-xs(nth(lines lc.0) g.to) lc.1)) - get(mem "sx" 0)
+      y =: g.inner.1 + ((lc.0 - top) * g.lh)
+      =>: when(((top <= lc.0) && (lc.0 < (top + g.rows)) && (x >= (g.inner.0 - 1)) && (x <= (g.inner.0 + g.inner.2))) vector(x y))
+    else: nil

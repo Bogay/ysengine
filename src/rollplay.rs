@@ -13,7 +13,7 @@
 //! - Effects by `net::fx_class`: `State` ones are part of the frame
 //!   (`Game::advance` applies them); a `OneShot` plays the first time its
 //!   tick runs, never on a re-run, and never while catching up; a `Voice`
-//!   applies on every run, so the last one wins; a `Commit` waits for its
+//!   applies on every run, so the last one wins; a `Commit` (`save`, `http`...) waits for its
 //!   tick to settle and comes from the tick's last run; `Offline` ones are
 //!   dropped.
 //! - A settled tick `u` is recorded, and its state (frame `u + 1`, or the
@@ -215,15 +215,32 @@ mod tests {
             json!({"sound": "engine", "id": "car", "loop": true}),
             json!({"save": {"slot": "a", "data": 1}}),
             json!({"lobby": "leave"}),
+            json!({"http": "post", "url": "https://x", "from": 0}),
             json!({"tick-rate": 30}),
         ];
         let (now, later) = sort_effects(fx.clone(), true);
         assert!(now.contains(&json!({"sound": "hit"})), "{now:?}");
         assert!(now.iter().any(|e| e.get("id").is_some()), "a voice plays: {now:?}");
-        assert_eq!(later, vec![json!({"save": {"slot": "a", "data": 1}}), json!({"lobby": "leave"})]);
+        assert_eq!(
+            later,
+            vec![json!({"save": {"slot": "a", "data": 1}}), json!({"lobby": "leave"}), json!({"http": "post", "url": "https://x", "from": 0})]
+        );
         let (again, _) = sort_effects(fx, false);
         assert!(!again.contains(&json!({"sound": "hit"})), "a re-run plays no one-shot: {again:?}");
         assert!(again.iter().any(|e| e.get("id").is_some()), "but voices follow it: {again:?}");
+    }
+
+    /// An `http` effect waits for its tick to settle and comes out once,
+    /// from the tick's last run, however often the tick was re-simulated.
+    #[test]
+    fn an_http_effect_settles_once() {
+        let mut rp = RollPlay::new(net::Rollback::new(0, 2, 2, 8, &json!({})));
+        let req = |n: u64| json!({"http": "post", "url": "https://x", "body": n});
+        assert!(rp.ran(3, json!({}), vec![req(1)], true, false).is_empty(), "nothing goes out on a guess");
+        assert!(rp.ran(3, json!({}), vec![req(2)], false, false).is_empty(), "nor on a re-run");
+        assert!(rp.ran(4, json!({}), vec![], true, false).is_empty());
+        assert_eq!(rp.settle(3).1, vec![req(2)]);
+        assert!(rp.settle(3).1.is_empty(), "settled once");
     }
 
     #[test]

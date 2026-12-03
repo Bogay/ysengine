@@ -18,6 +18,8 @@ pub fn all() -> &'static [&'static dyn NativePlugin] {
         &gay_yarn::Yarn,
         #[cfg(feature = "markdown")]
         &gay_markdown::Markdown,
+        #[cfg(feature = "table")]
+        &gay_table::Table,
     ]
 }
 
