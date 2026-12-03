@@ -90,6 +90,7 @@ mod vfxstrip;
 mod view;
 mod web_pkgs;
 mod windowfx;
+mod yaml_fns;
 mod yaml_out;
 mod ys;
 mod ysc_backend;

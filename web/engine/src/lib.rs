@@ -47,6 +47,8 @@ mod particles_gpu;
 mod gpu;
 #[path = "../../../src/yaml_out.rs"]
 mod yaml_out;
+#[path = "../../../src/yaml_fns.rs"]
+mod yaml_fns;
 #[path = "../../../src/fs_check.rs"]
 #[allow(dead_code)]
 mod fs_check;

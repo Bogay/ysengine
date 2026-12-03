@@ -124,6 +124,13 @@ impl Instance {
             call_limit_ms: CALL_LIMIT_MS,
         }
     }
+    /// Define a native function under its full name (`ys.v0.yaml/load`),
+    /// for the host's own functions that need code this crate doesn't have.
+    pub fn define_native(&mut self, name: &'static str, f: ysc::eval::NativeFn, min_args: u8) {
+        let v = ysc::value::Value::Fn(std::rc::Rc::new(ysc::eval::Function::Native(name, f, min_args)));
+        self.rt.define(name, v);
+    }
+
 
     /// The time one call (a tick, an init) may run before it stops as an
     /// endless loop; at most [`CALL_LIMIT_MS`].
