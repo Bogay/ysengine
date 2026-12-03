@@ -745,9 +745,9 @@ impl App {
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
         self.game.answer_http(&mut input);
-        if std::mem::take(&mut self.game.assets_written)
-            && let Some(w) = self.win.as_mut() {
-            w.gpu.reload_assets();
+        let written = std::mem::take(&mut self.game.assets_written);
+        if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
+            w.gpu.invalidate_assets(&written);
         }
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
@@ -818,7 +818,7 @@ impl App {
             && self.lobby.is_none()
             && !self.game.has_scene_edit()
             && !self.close_asked
-            && !self.game.assets_written
+            && self.game.assets_written.is_empty()
             && self.game.is_ysc()
     }
 

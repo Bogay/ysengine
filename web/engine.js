@@ -2496,16 +2496,27 @@ export class Game {
       // A hosted game's asset (a scoped name) comes from its own folder. A
       // file fetched before assetsChanged is dropped: it may be the old one.
       const fresh = () => fetching === this.fetching;
+      // A file the game wrote under assets/ (fs effect) is in the page's own
+      // folder, not on the server: look there first (not in serve.py's folder,
+      // where a write is already what HTTP serves).
+      const own = this.folder && this.folder.kind !== 'server' && !file.startsWith('pack://')
+        && !file.startsWith('\u0001') && !file.split('/').includes('..');
+      const written = own ? this.folder.readBytes(['assets', ...file.split('/')]).catch(() => null) : Promise.resolve(null);
       const url = this.hosts.assetUrl(file) ?? this.assetUrl(file);
-      if (!url) {
+      if (!url && !own) {
         this.log(`draw: ${this.packProblem(file)}`);
         renderer.addMissing(file);
         fetching.delete(file);
         continue;
       }
-      fetch(url)
-        .then(async (r) => {
-          const bytes = r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+      written
+        .then(async (mine) => {
+          if (mine) return mine;
+          if (!url) return null;
+          const r = await fetch(url);
+          return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+        })
+        .then(async (bytes) => {
           if (!fresh()) return;
           if (bytes) renderer.addFile(file, bytes); else renderer.addMissing(file);
         })
