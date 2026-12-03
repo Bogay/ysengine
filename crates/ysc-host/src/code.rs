@@ -21,6 +21,10 @@
 //!   known trap: defining `list` breaks code that calls `list`), or, in a
 //!   game, a prelude function.
 //! - `duplicate`: two files of the game define the same name.
+//! - `style` (only when a `lint` request asks with `style`): how the text is
+//!   laid out, not what it means: trailing spaces or tabs, CRLF line ends, a
+//!   missing final newline, blank lines at the end, and lines longer than
+//!   `max-line` characters when it is given. `gay-engine lint` asks for them.
 //!
 //! The desktop (src/files.rs) and the browser (web/engine) both answer the
 //! editor's `{"fs" "code" ...}` requests with [`request`], so both see the
@@ -999,6 +1003,57 @@ fn core_json(name: &str, doc: &str) -> Json {
     }
 }
 
+/// The `style` problems of a file's text: trailing spaces or tabs, CRLF line
+/// ends, a missing final newline, blank lines at the end, and (with
+/// max_line) lines longer than that many characters. They don't change what
+/// the code means; `gay-engine fmt` fixes all but the long lines.
+fn style_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Problem> {
+    let mut out = Vec::new();
+    let p = |line: usize, col: usize, end: usize, msg: String| Problem {
+        file: path.to_string(),
+        line: line as u32,
+        col: col as u32,
+        end: end as u32,
+        severity: "warning",
+        kind: "style",
+        msg,
+    };
+    if text.is_empty() {
+        return out;
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    // The text after the last newline: "" when the file ends with one.
+    let n = if lines.last() == Some(&"") { lines.len() - 1 } else { lines.len() };
+    let mut crlf = false;
+    for (i, raw) in lines[..n].iter().enumerate() {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if line.len() != raw.len() && !crlf {
+            crlf = true;
+            out.push(p(i + 1, 1, 1, "CRLF line ends (\\r\\n); use \\n".to_string()));
+        }
+        let chars = line.chars().count();
+        let kept = line.trim_end_matches([' ', '\t']).chars().count();
+        if kept < chars {
+            out.push(p(i + 1, kept + 1, chars, "trailing whitespace".to_string()));
+        }
+        if let Some(max) = max_line
+            && chars > max
+        {
+            out.push(p(i + 1, max + 1, chars, format!("line is {chars} characters, longer than {max}")));
+        }
+    }
+    if n == lines.len() {
+        let chars = lines[n - 1].chars().count();
+        out.push(p(n, chars + 1, chars + 1, "no newline at the end of the file".to_string()));
+    } else {
+        let blank = lines[..n].iter().rev().take_while(|l| l.trim().is_empty()).count();
+        if blank > 0 && blank < n {
+            out.push(p(n - blank + 1, 1, 1, format!("{blank} blank line{} at the end of the file", if blank == 1 { "" } else { "s" })));
+        }
+    }
+    out
+}
+
 /// Prelude names a game is not meant to call: the modules' internals.
 fn internal(name: &str) -> bool {
     name.contains("-impl-")
@@ -1022,7 +1077,8 @@ pub enum CodeError {
 /// files in load order (with the editor's unsaved text already in), and
 /// `prelude` the engine's prelude. The ops:
 ///
-/// - `lint` (`only`: these files; `defs` true: their definitions too) →
+/// - `lint` (`only`: these files; `defs` true: their definitions too;
+///   `style` true: the [`style_problems`] too, with `max-line`) →
 ///   `{"problems" [{file line col end severity kind msg}] "defs" [{name
 ///   kind file line col sig doc}]}`
 /// - `complete` `prefix` (`file` `line`: for the locals there; `limit`) →
@@ -1049,7 +1105,15 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
                     continue;
                 }
-                problems.extend(p.problems(path, info, false).iter().map(Problem::json));
+                let mut ps = p.problems(path, info, false);
+                if req.get("style").and_then(Json::as_bool) == Some(true)
+                    && let Some((_, text)) = sources.iter().find(|(f, _)| f == path)
+                {
+                    let max = req.get("max-line").and_then(Json::as_u64).map(|n| n as usize);
+                    ps.extend(style_problems(path, text, max));
+                    ps.sort_by_key(|p| (p.line, p.col));
+                }
+                problems.extend(ps.iter().map(Problem::json));
                 if req.get("defs").and_then(Json::as_bool) == Some(true) {
                     defs.extend(info.defs.iter().map(def_json));
                 }
@@ -1287,6 +1351,31 @@ mod tests {
         let k = kinds(&lint(&[("main.ys", main)], PRE));
         assert_eq!(k.len(), 1, "{k:?}");
         assert!(k[0].2.contains("takes 1 or 2 arguments, not 3"), "{k:?}");
+    }
+
+    #[test]
+    fn style_only_when_asked() {
+        let src = vec![("main.ys".to_string(), "defn f(x):  \r\n  x\t\n\n\n".to_string())];
+        let plain = request(&json!({"op": "lint"}), &src, PRE).unwrap();
+        assert!(plain["problems"].as_array().unwrap().iter().all(|p| p["kind"] != "style"), "{plain}");
+        let r = request(&json!({"op": "lint", "style": true, "max-line": 8}), &src, PRE).unwrap();
+        let k = kinds(r["problems"].as_array().unwrap());
+        let style: Vec<(u64, &str)> = k.iter().filter(|(kind, ..)| kind == "style").map(|(_, l, m)| (*l, m.as_str())).collect();
+        assert_eq!(
+            style,
+            vec![
+                (1, "CRLF line ends (\\r\\n); use \\n"),
+                (1, "line is 12 characters, longer than 8"),
+                (1, "trailing whitespace"),
+                (2, "trailing whitespace"),
+                (3, "2 blank lines at the end of the file"),
+            ]
+        );
+        let r = request(&json!({"op": "lint", "style": true}), &[("main.ys".to_string(), "x =: 1\nprintln: x".to_string())], PRE).unwrap();
+        let k = kinds(r["problems"].as_array().unwrap());
+        assert!(k.iter().any(|(kind, line, msg)| kind == "style" && *line == 2 && msg.contains("no newline")), "{k:?}");
+        let clean = request(&json!({"op": "lint", "style": true, "max-line": 80}), &[("main.ys".to_string(), "x =: 1\nprintln: x\n".to_string())], PRE).unwrap();
+        assert!(clean["problems"].as_array().unwrap().is_empty(), "{clean}");
     }
 
     #[test]

@@ -296,6 +296,12 @@ impl Files {
     }
 }
 
+/// Answer a `code` request (crates/ysc-host/src/code.rs) about the game in
+/// root from its files on disk, for `gay-engine lint`.
+pub fn code_answer(root: &Path, r: &Value) -> Result<Value, String> {
+    Files::new(root, Access::Read).code(r)
+}
+
 /// The lint's `shadow` warnings for the game in root, one line each
 /// (`main.ys:12: cell-center replaces the prelude's cell-center`), for `run`,
 /// `test` and `shot` to print at load. A `# shadow-ok` comment right above a

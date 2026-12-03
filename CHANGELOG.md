@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
+  `lsp`'s checks, prints one `file:line:col: severity kind: message` line per problem and exits 1 on
+  an error (on any problem with `--strict`), for CI. It adds `style` warnings: trailing whitespace,
+  CRLF line ends, a missing final newline, blank lines at the end, and lines over `--max-line N`.
+  The editor's `{cmd: lint}` takes `style: true` and `max-line` for the same. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-lint).
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's

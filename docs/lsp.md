@@ -86,6 +86,24 @@ language-servers = ["gay-engine"]
 Any client that starts a command and talks to it over stdio works: run `gay-engine lsp` for files
 ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
 
+## `gay-engine lint`
+
+The same checks from the command line, for CI and scripts, without an editor:
+
+```bash
+gay-engine lint games/pong games/delve      # one line per problem; exit 1 on an error
+gay-engine lint games/pong --strict         # warnings fail too
+gay-engine lint games/pong --max-line 120   # also flag lines longer than 120 characters
+gay-engine lint games/pong --json           # {"dir": ..., "problems": [...]} per game
+```
+
+Each line reads `games/pong/main.ys:12:5: error unknown: unknown name foo`: the file, line and column,
+the severity, the kind and the message. Besides the kinds above (`syntax`, `unknown`, `arity`,
+`unused`, `shadow`, `duplicate`) it reports `style` warnings: trailing spaces or tabs, CRLF line
+ends, a missing final newline, blank lines at the end of a file, and with `--max-line N` lines longer
+than N characters. `--no-style` leaves those out. It checks a game's `main.ys`, `src/*.ys` and
+`plugins/<name>/*.ys`; the editor's `{cmd: lint}` takes `style: true` and `max-line` for the same.
+
 ## Limits
 
 - A syntax error hides the file's other problems until it is fixed, because the file cannot be
