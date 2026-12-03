@@ -11,6 +11,8 @@
 //   - on a phone-sized page with real touch events, the inputs game's
 //     on-screen stick moves the dot and a tap on Drop drops one ring (the
 //     browser's emulated click on the button drops none);
+//   - IME: composition events on the hidden textarea a focused ui-text-field brings reach the
+//     game as input.preedit and input.text, and typing still works;
 //   - the scene editor (web/edit.html#maze) selects on mouse.click with no
 //     hold, in the entity list and in the view, and on a press and release
 //     sent together.
@@ -79,6 +81,51 @@ try {
     }
     return s;
   };
+
+  // ---- IME: composition events reach a focused ui-text-field (widgets game)
+  {
+    const p = await open('play.html#widgets');
+    const ime = () => p.evaluate(() => {
+      const t = document.querySelector('textarea');
+      return t && getComputedStyle(t).display !== 'none' && document.activeElement === t;
+    });
+    // Find the name field (row 3) by clicking down the page until the IME is on.
+    const r = await p.evaluate(() => { const b = document.querySelector('canvas').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; });
+    let on = false;
+    for (let y = 150; y < 300 && !on; y += 8) {
+      await p.mouse.click(r.x + 300 * r.w / 640, r.y + y * r.h / 400);
+      await p.waitForTimeout(150);
+      on = await ime();
+    }
+    check('ime: a focused text field focuses the hidden textarea', on, true);
+    const box = await p.evaluate(() => { const t = document.querySelector('textarea').getBoundingClientRect(); return [t.left, t.top]; });
+    check('ime: the textarea is placed at the field (inside the canvas)', box[0] >= r.x && box[0] <= r.x + r.w && box[1] >= r.y && box[1] <= r.y + r.h, true);
+    const name0 = (await state(p)).name;
+    const comp = (type, data) => p.evaluate(([type, data]) => {
+      document.querySelector('textarea').dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+    }, [type, data]);
+    await comp('compositionstart', '');
+    await comp('compositionupdate', 'ni');
+    await p.waitForTimeout(300);
+    check('ime: composing is not typed yet', (await state(p)).name, name0);
+    await comp('compositionupdate', '\u4f60');
+    await comp('compositionend', '\u4f60\u597d');
+    let s = await until(p, (s) => s.name === name0 + '\u4f60\u597d');
+    check('ime: the committed text is typed into the field', s.name, name0 + '\u4f60\u597d');
+    // Normal typing still works, once per key.
+    await p.keyboard.type('ab');
+    s = await until(p, (s) => s.name === name0 + '\u4f60\u597dab');
+    check('ime: typing keeps working without doubling', s.name, name0 + '\u4f60\u597dab');
+    await p.keyboard.press('Backspace');
+    s = await until(p, (s) => s.name === name0 + '\u4f60\u597da');
+    check('ime: Backspace reaches the field', s.name, name0 + '\u4f60\u597da');
+    // Clicking elsewhere ends the focus: the IME is off and the canvas has the keys again.
+    await p.mouse.click(r.x + 20, r.y + 20);
+    await p.waitForTimeout(300);
+    check('ime: off when the field loses the focus', await ime(), false);
+    check('ime: the canvas has the focus again', await p.evaluate(() => document.activeElement === document.querySelector('canvas')), true);
+    await p.close();
+  }
 
   // ---- the inputs game
   {

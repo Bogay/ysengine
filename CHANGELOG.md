@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Browser IME text** ([#413](https://github.com/Bogay/ysengine/issues/413)): Chinese, Japanese and
+  Korean input methods now work in `ui-text-field` and `ui-text-area` in the browser too. While the
+  `ime` effect is on, a hidden text area at the caret has the focus and its composition becomes
+  `input.preedit`, the committed text `input.text`; typing, shortcuts and game keys work as before.
+  See [input](docs/prelude/input.md).
+
 - **3D: textures on meshes and camera-facing sprites.** `{"mesh" "wall" "texture" "bricks"}` draws
   a PNG asset (named like a sprite; `region` and `filter` work too) over the mesh's uvs, now read
   from glTF `TEXCOORD_0`, OBJ `vt`, `mesh-make`'s `uvs` (`mesh-heightfield` makes them) and the
