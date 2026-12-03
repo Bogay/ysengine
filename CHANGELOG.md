@@ -15,6 +15,44 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (a kinematic lift); a body option `"one-way" "up"` makes a platform solid only from above, for bodies and
   characters. `games/tumble` no longer passes a `step` option the mover never read. See [physics](docs/prelude/physics.md).
 
+- **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
+  flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each
+  tick and YS call on a timeline that Perfetto and `chrome://tracing` open) and `--profile-out
+  out.json` (every function and the call tree as JSON, for scripts and agents). `{cmd: profile,
+  report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
+  [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
+
+- **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
+  `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
+  an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,
+  CRLF line ends, a missing final newline, blank lines at the end, and lines over `--max-line N`.
+  Each problem now names its `rule` (`unknown-name`, `unused-local`, ...), and the editor's
+  `{cmd: lint}` takes `layout: true` and `max-line` for the same. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-lint).
+
+- **Memory profiler.** `--profile` also prints how big the state is, the program's memory
+  (now and its peak) and what time travel keeps, the state's 20 largest parts with their
+  paths (`flow.dist`, `ents[0]  (biggest of 300)`), and a warning when the state keeps
+  growing. F1 shows `mem state 2.8 MB  heap 18 MB  history 40 MB`, and `{cmd: profile}`
+  replies the same numbers as JSON (`memory`, keys in
+  [docs/performance.md](docs/performance.md#for-agents-the-memory-section)).
+
+- **Spikes: each tick's time.** The engine keeps the last 600 ticks' update, YS, frame and GPU
+  times. F1 draws them as a graph with a line at one tick's budget and spikes in red; while F2
+  is paused, `[` and `]` jump to the previous and next spike, marked red on the timeline.
+  `--profile` ends with a `frames:` line (p50/p95/p99/max and the spike ticks), `{cmd: profile}`
+  in `edit --cmd` and `host-frames-of` give the same numbers as JSON (`frames`), and the browser
+  has `game.stats.frames.report()`. See [docs/performance.md](docs/performance.md#spikes-each-ticks-time).
+
+- **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Such maps also take a fraction of the memory (about 4 KB at 32 keys, against 25 KB or more), which helps frame history and rollback. Iteration order is unchanged. docs/performance.md says what is left past 32.
+
+- **`nav-cuts?`** ([#401](https://github.com/Bogay/ysengine/issues/401)): `nav-cuts?(nav cells goals starts opts)`
+  in the nav plugin says whether closing `cells` would cut any of `starts` off from all `goals`
+  (the "can the player build here?" test of a maze game), in one native search that stops once
+  every start is reached, honouring `"diagonal"` and the no-corner-cutting rule as `nav-flow` does.
+  docs/pathfinding.md also covers the diagonal-corner trap of "build off the route" checks and
+  that `nav-step` is nil from a cell with no way out.
+
 - **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
   `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
   (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's

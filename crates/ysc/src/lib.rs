@@ -21,6 +21,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The persistent vector behind `Value::Vec`, for code that names its types.
 pub use imbl;
 pub mod core;
+pub mod census;
 pub mod debug;
 pub mod eval;
 pub mod macros;
@@ -335,6 +336,20 @@ impl Runtime {
         var.value.borrow().retained_bytes(&mut seen)
     }
 
+    /// What a global var (or its atom) holds: counts of each kind of value
+    /// and its `top` largest parts, at most `depth` levels down (see
+    /// [`census::census`]). None when the var is missing.
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<census::Census> {
+        let globals = self.env.globals.borrow();
+        let var = globals.get(name)?;
+        let held = var.value.borrow();
+        let v = match &*held {
+            Value::Atom(a) => a.borrow().clone(),
+            v => v.clone(),
+        };
+        Some(census::census(&v, top, depth))
+    }
+
     /// Approximate heap bytes of the value under `key` in the map held by a
     /// global var (or its atom): on its own, or with `prev` given, only what
     /// it retains on top of the value under `prev` (an earlier version kept
@@ -470,11 +485,53 @@ impl Runtime {
     /// What the profiler counted since it was turned on or last taken, most
     /// self time first; it counts on from zero. Empty when it is off.
     pub fn profile_take(&mut self) -> Vec<profile::ProfileRow> {
+        self.profile_take_all().rows
+    }
+
+    /// Everything the profiler counted since it was turned on or last
+    /// taken: the rows, the call tree and (while tracing) the timeline.
+    pub fn profile_take_all(&mut self) -> profile::Profile {
         let positions = self.env.positions.borrow();
         let files = self.env.files.borrow();
         match self.env.profile.borrow_mut().as_mut() {
             Some(p) => p.take(&positions, &files),
-            None => Vec::new(),
+            None => profile::Profile::default(),
+        }
+    }
+
+    /// While the profiler is on, also record each call on a timeline,
+    /// keeping the last `cap` calls (0 stops). False when the profiler is
+    /// off.
+    pub fn profile_trace(&mut self, cap: usize) -> bool {
+        match self.env.profile.borrow_mut().as_mut() {
+            Some(p) => {
+                p.trace(cap);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Is the profiler recording a timeline?
+    pub fn profile_tracing(&self) -> bool {
+        self.env
+            .profile
+            .borrow()
+            .as_ref()
+            .is_some_and(|p| p.tracing())
+    }
+
+    /// The profiler's clock, in ms (what timeline spans are measured in).
+    pub fn profile_now(&self) -> f64 {
+        eval::profile_now()
+    }
+
+    /// Mark a span on the profiler's timeline (a tick), from `start` (a
+    /// [`Runtime::profile_now`] reading) to now. Nothing unless tracing.
+    pub fn profile_span(&mut self, name: impl Into<String>, start: f64) {
+        let end = eval::profile_now();
+        if let Some(p) = self.env.profile.borrow_mut().as_mut() {
+            p.span(name.into(), start, end);
         }
     }
 
