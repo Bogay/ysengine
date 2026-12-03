@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **ui kit: a nil `"color"` and clicks on empty canvas** ([#364](https://github.com/Bogay/ysengine/issues/364), [#366](https://github.com/Bogay/ysengine/issues/366)):
+  `{"color" nil}` now draws the themed fill like a missing `"color"` in every widget, and a mouse press
+  on empty space keeps the keyboard focus (only a text field or text area loses it), so the first click on the page
+  no longer stops Enter working on a title menu.
+
 - **`run`, `test` and `shot` warn when a game replaces a prelude or clojure.core function**
   ([#405](https://github.com/Bogay/ysengine/issues/405)): a top-level `defn` with such a name
   replaces it for the whole program, so they print the editor lint's `shadow` warnings (file:line)
