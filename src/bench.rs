@@ -25,10 +25,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const USAGE: &str = "usage: gay-engine bench [--rollback] [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute] [--gpu]";
+const USAGE: &str = "usage: gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute] [--gpu]";
 
 struct Opts {
     games: PathBuf,
+    /// `--input FILE` (rollback only): the recording every game is timed on.
+    input: Option<PathBuf>,
     only: Vec<String>,
     baseline: PathBuf,
     update: bool,
@@ -46,6 +48,7 @@ struct Opts {
 fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
     let mut o = Opts {
         games: "games".into(),
+        input: None,
         only: vec![],
         // Each runtime has its own baseline: their floors and costs differ.
         baseline: match crate::ys::runtime() {
@@ -81,6 +84,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
         let mut val = || it.next().with_context(|| format!("{flag} needs a value\n{USAGE}"));
         match flag.as_str() {
             "--games" => o.games = val()?.into(),
+            "--input" => o.input = Some(val()?.into()),
             "--only" => o.only = val()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
             "--baseline" => o.baseline = val()?.into(),
             "--tolerance" => o.tolerance = val()?.trim_end_matches('%').parse::<f64>()? / 100.0,
@@ -140,7 +144,11 @@ impl Measured {
 /// The input a game is benchmarked on: `bench.jsonl`, else `demo.jsonl`,
 /// else nothing (idle ticks).
 /// An online game's recording also gives init its `env.net`.
-fn recording(dir: &Path) -> Result<(Recording, Option<String>)> {
+/// `input`: a recording to use instead of those (`--input`).
+fn recording(dir: &Path, input: Option<&Path>) -> Result<(Recording, Option<String>)> {
+    if let Some(p) = input {
+        return Ok((crate::read_recording(p)?, Some(p.display().to_string())));
+    }
     for name in ["bench.jsonl", "demo.jsonl"] {
         let p = dir.join(name);
         if p.is_file() {
@@ -152,7 +160,7 @@ fn recording(dir: &Path) -> Result<(Recording, Option<String>)> {
 
 /// One run of a game: returns (load ms, median tick ms).
 fn run_game(dir: &Path, o: &Opts, floor: &mut Vec<f64>) -> Result<(f64, f64)> {
-    let (Recording { seed, saves, net, mut inputs, .. }, _) = recording(dir)?;
+    let (Recording { seed, saves, net, mut inputs, .. }, _) = recording(dir, None)?;
     let t = Instant::now();
     let mut game = Game::open_net(dir, seed, saves, net)?;
     let load = ms_since(t);
@@ -379,8 +387,12 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     Ok(ParticleTimes { total: median(&mut total), stages: stages.map(|mut v| median(&mut v)) })
 }
 
-/// The game folders under `root` (folders with a main.ys), sorted.
+/// The game folders (folders with a main.ys) under `root`, sorted; `root`
+/// itself when it is a game folder.
 fn game_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+    if root.join("main.ys").is_file() {
+        return Ok(vec![root.to_path_buf()]);
+    }
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
         .with_context(|| format!("reading {}", root.display()))?
         .flatten()
@@ -530,6 +542,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         return rollback(args.into_iter().filter(|a| a != "--rollback"));
     }
     let o = parse(args.into_iter())?;
+    if o.input.is_some() {
+        bail!("--input needs --rollback\n{USAGE}");
+    }
     let base: Value = match std::fs::read_to_string(&o.baseline) {
         Ok(s) => crate::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
         Err(_) if o.update => json!({}),
@@ -550,7 +565,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     for (g, d) in &dirs {
         if names.iter().any(|n| n.starts_with(&format!("{g}/"))) {
-            let (_, rec) = recording(d)?;
+            let (_, rec) = recording(d, None)?;
             eprintln!("{g}: {}", rec.map(|r| format!("input from {r}")).unwrap_or_else(|| "idle input".into()));
         }
     }
@@ -687,6 +702,9 @@ struct RollbackCost {
 fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
     let o = parse(args)?;
     let dirs = game_dirs(&o.games)?;
+    if dirs.is_empty() {
+        bail!("no game folders (with a main.ys) in {}", o.games.display());
+    }
     println!("ms per tick, median of {} runs x {} ticks; rollback = load + {WINDOW} x (advance + snap) + render", o.runs, o.ticks);
     println!("| game | update (with view) | advance (no view) | snap | of it physics copy | load | render | rollback of {WINDOW} |");
     println!("|---|---:|---:|---:|---:|---:|---:|---:|");
@@ -694,6 +712,9 @@ fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
         let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if !wanted(&o, &name) {
             continue;
+        }
+        if o.input.is_none() && recording(&dir, None).map_or(false, |(_, from)| from.is_none()) {
+            eprintln!("{name}: no bench.jsonl or demo.jsonl (and no --input): timing empty input, which is only the title screen for a game with one");
         }
         let mut runs = Vec::new();
         for _ in 0..o.runs {
@@ -724,7 +745,7 @@ fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
 }
 
 fn rollback_game(dir: &Path, o: &Opts) -> Result<RollbackCost> {
-    let (Recording { seed, saves, net, inputs, .. }, _) = recording(dir)?;
+    let (Recording { seed, saves, net, inputs, .. }, _) = recording(dir, o.input.as_deref())?;
     let mut game = Game::open_net(dir, seed, saves, net)?;
     if let Some(e) = &game.error {
         bail!("{e}");
@@ -851,5 +872,18 @@ mod tests {
         assert!(o.update);
         assert!(wanted(&o, "pong/tick") && wanted(&o, "boundary/view-1000") && !wanted(&o, "snake/tick"));
         assert!(parse(["--runs", "0"].map(String::from).into_iter()).is_err());
+    }
+
+    #[test]
+    fn a_game_folder_or_a_folder_of_games() {
+        let root = std::env::temp_dir().join(format!("bench-dirs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for g in ["a", "b"] {
+            std::fs::create_dir_all(root.join(g)).unwrap();
+            std::fs::write(root.join(g).join("main.ys"), "").unwrap();
+        }
+        assert_eq!(game_dirs(&root).unwrap(), [root.join("a"), root.join("b")]);
+        assert_eq!(game_dirs(&root.join("a")).unwrap(), [root.join("a")]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

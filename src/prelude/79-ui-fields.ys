@@ -177,7 +177,7 @@ defn ui-impl-fields-number-draw(ui id r v opts w):
   pad =: get(opts "pad" 8)
   lw =: if(label (text-width(str(label) to) + pad) 0)
   inner =: vector((r.0 + lw) r.1 (r.2 - lw) r.3)
-  ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui if(w.held "press" if(w.over "hover" "field"))))))
+  ui =: ui-impl-draw(ui ui-impl-rect(r (get(opts "color") || ui-impl-color(ui if(w.held "press" if(w.over "hover" "field"))))))
   ui =: ui-impl-draw(ui ui-impl-fields-outline(ui w r))
   ui =: if(label ui-impl-draw(ui ui-impl-text-in(ui label r opts get(opts "label-color" ui-impl-color(ui "dim")) "left")) ui)
   ui =:
@@ -316,7 +316,7 @@ defn ui-impl-fields-dropdown-draw(ui id r items v opts w):
   open =: get(mem "open")
   n =: count(items)
   label =: vector(r.0 r.1 (r.2 - r.3) r.3)
-  ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-fill-color(ui w))))
+  ui =: ui-impl-draw(ui ui-impl-rect(r (get(opts "color") || ui-impl-fill-color(ui w))))
   ui =: ui-impl-focus-ring(ui r w)
   ui =: if(pos?(n) ui-impl-draw(ui ui-impl-text-in(ui nth(items v) label opts ui-impl-text-color(ui w) "left")) ui)
   ui =: ui-impl-draw(ui ui-impl-fields-arrow(r ui-impl-color(ui if(w.off "dim" "text")) (boolean(open) != boolean(get(opts "above")))))
@@ -577,6 +577,8 @@ defn ui-text-area:
     ui =: ui-impl-set(ui id v)
     ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
     ui =: if(w.over ui-cursor(ui "text") ui)
+    # A click outside drops its focus, like a text field's (see ui-end).
+    ui =: if(w.focused assoc(ui "typing" true) ui)
     ui-impl-fields-area-draw: ui id r v opts w
 
 defn ui-impl-fields-area-geom(ui r opts):
@@ -779,7 +781,7 @@ defn ui-impl-fields-area-draw(ui id r v opts w):
   b =: max(cur anc)
   top =: get(mem "top" 0)
   sx =: get(mem "sx" 0)
-  ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))) ui-impl-fields-outline(ui w r))
+  ui =: ui-impl-draw(ui ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field"))) ui-impl-fields-outline(ui w r))
   selc =: color-alpha(ui-impl-color(ui "focus") 0.35)
   tc =: ui-impl-color(ui if(w.off "dim" "text"))
   row =: partial(ui-impl-fields-area-row lines starts g a b top sx opts selc tc)
