@@ -15,6 +15,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `#function[fn]` (#464). `clojure.math` gains `asin`, `acos`, `sinh`, `cosh`, `tanh`, `cbrt`,
   `hypot`, `expm1`, `log1p`, `signum`, `to-degrees`, `to-radians`, `floor-div` and `floor-mod`
   (#473, #357).
+- **`yaml/load` and `yaml/dump`.** YAML text to data and back in YS code: `yaml/load` parses like
+  `data/*.yaml` (the same fuzzed parser) and fails with a catchable error naming the line, and
+  `yaml/dump` gives the text the `fs` effect's `yaml` writes, so a game's "copy as YAML" matches its
+  saved files (#478).
 - **Rect tests take `[x y w h]` vectors, and stateless rolls.** `point-in-rect?`,
   `circle-rect-hit?` and `hit?` take rects as `{x y w h}` maps or `[x y w h]` vectors (the ui
   kit's form), and points as maps or `[x y]`. `roll-at(seed keys...)` gives a float in [0, 1)

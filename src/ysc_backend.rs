@@ -21,7 +21,9 @@ pub struct Ysc {
 
 impl Ysc {
     pub fn new() -> Ysc {
-        Ysc { rt: RefCell::new(on_big_stack(ysc_host::Instance::new)) }
+        let mut ys = on_big_stack(ysc_host::Instance::new);
+        crate::yaml_fns::install(&mut ys);
+        Ysc { rt: RefCell::new(ys) }
     }
 
     /// `ysc <crate version>`: part of compiled-code keys and the online

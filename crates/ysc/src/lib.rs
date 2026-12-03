@@ -189,6 +189,9 @@ impl Runtime {
             // YS reads `ys.v0.json/load` as a chain of dots, so `json/load`
             // and `json/dump` are the names YS code can write.
             env.aliases.borrow_mut().insert("json".into(), "ys.v0.json".into());
+            // yaml/load and yaml/dump: the engine defines them (src/yaml_fns.rs),
+            // since they use its own YAML parser and writer.
+            env.aliases.borrow_mut().insert("yaml".into(), "ys.v0.yaml".into());
         }
         Runtime {
             env,
