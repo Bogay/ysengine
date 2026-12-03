@@ -730,10 +730,29 @@ impl Input {
         }
     }
 
-    /// Typed text. Control characters (backspace, enter, ctrl+letter) are
-    /// left out; games see those as keys.
+    /// Typed text. Enter stays in it as "\n" (a "\r" or "\r\n" too), so a
+    /// line break keeps its place among the letters typed in the same update
+    /// (#522). Other control characters (backspace, tab, escape) are left
+    /// out; games see those as keys.
     pub fn type_text(&mut self, s: &str) {
-        self.text.extend(s.chars().filter(|c| !c.is_control()));
+        let mut cr = false;
+        for c in s.chars() {
+            match c {
+                '\n' if cr => {}
+                '\r' | '\n' => self.text.push('\n'),
+                c if c.is_control() => {}
+                c => self.text.push(c),
+            }
+            cr = c == '\r';
+        }
+    }
+
+    /// Whether a key press's text is typing, from the modifiers held: Ctrl,
+    /// Alt or Super with a letter is a shortcut, so its text is left out
+    /// (#505). Ctrl and Alt together are AltGr on Windows and type, and so
+    /// does Option on macOS (`option_types`).
+    pub fn types_with(ctrl: bool, alt: bool, sup: bool, option_types: bool) -> bool {
+        !sup && (ctrl == alt || (alt && option_types))
     }
 
     /// Text an IME committed: it reaches the game as typed text, and the
@@ -873,16 +892,28 @@ mod tests {
         i.scroll(0.0, 2.0);
         i.type_text("hé\u{8}");
         i.type_text("!");
+        i.type_text("\r\n\tb\rc\n");
         assert!(i.has_edge());
         let j = i.to_json(0.0, 0);
         assert_eq!(j["mouse"]["wheel"], 3.0);
         assert_eq!(j["pressed"]["wheel-down"], true);
-        assert_eq!(j["text"], "hé!");
+        assert_eq!(j["text"], "hé!\nb\nc\n");
         i.clear_edges();
         assert!(!i.has_edge());
         let j = i.to_json(0.0, 1);
         assert_eq!(j["mouse"]["wheel"], 0.0);
         assert_eq!(j["text"], "");
+    }
+
+    #[test]
+    fn shortcuts_do_not_type() {
+        let t = Input::types_with;
+        assert!(t(false, false, false, false));
+        assert!(!t(true, false, false, false), "ctrl+f");
+        assert!(!t(false, true, false, false), "alt+f");
+        assert!(t(false, true, false, true), "option+e on macOS");
+        assert!(t(true, true, false, false), "AltGr on Windows");
+        assert!(!t(false, false, true, true), "cmd+f");
     }
 
     #[test]

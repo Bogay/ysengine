@@ -67,12 +67,19 @@ in a frame are not on screen and can't be focused.
 - **Slider.** Drag it, scroll the wheel over it, or press left / right while it
   has the focus (held arrow keys repeat). `opts`: `"min"` (0), `"max"` (1) and
   `"step"` (`(max - min) / 20`). Values snap to `min + k * step`.
-- **Text field.** One line. Click it, or move the focus to it, and type;
-  backspace deletes (and repeats when held). It uses `type-into` from the
-  [input](input.md) module and drops tab and other control characters. `opts`:
-  `"max"` (longest length) and `"placeholder"` (dim text while empty and not
-  focused). Enter emits `"submit"` and keeps the focus. When the text is wider than
-  the box, the end of it is shown.
+- **Text field.** One line. Click it, or move the focus to it, and type. It
+  edits like a [text area](ui-fields.md#text-area) on one line: a cursor and a
+  selection, left / right (ctrl: a word at a time; shift selects), home / end,
+  backspace / delete (both repeat when held), ctrl+a, ctrl+c / ctrl+x (a
+  `{"copy" text}` effect) and pasted text (line breaks become spaces). When the
+  focus comes to the field (a click, tab, `ui-focus`, a `ui-modal`'s
+  `"field"`), its whole text is selected, so a prefilled Rename or Save as field
+  is replaced by the first key; a second click places the cursor. Only a fresh
+  ui's first frame skips this, so `ui-new({"focus" id})` starts with the cursor
+  at the end. Tab and other control characters are dropped. `opts`: `"max"`
+  (longest length), `"placeholder"` (dim text while empty and not focused) and
+  `"pad"` (8). Enter emits `"submit"` and keeps the focus. The view scrolls to
+  keep the cursor in the box.
 - **Menu.** A vertical list of items, one row each. An item is a string or a map
   `{"label" "..." "image" sprite "region" name "note" "dimmer second line"
   "disabled" true "rich" true}`: the picture sits at the left (`opts` `"icon-size"`

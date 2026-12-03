@@ -704,15 +704,21 @@ defn mouse-delta(in): vector(get-in(in ["mouse" "dx"] 0) get-in(in ["mouse" "dy"
 # a click; Escape lets it go there).
 defn mouse-locked?(in): boolean(get-in(in ["mouse" "locked"]))
 
-# The text typed since the last update ("" when none).
+# The text typed since the last update ("" when none). Enter is in it as
+# "\n", in its place among the letters; other control keys are not.
 defn typed-text(in): get(in "text") || ""
 
-# Edit a string the way a text box does: backspace (pressed or held down)
-# removes the last character, then the typed text is added.
+# Edit a one-line string the way a text box does: backspace (pressed or
+# held down) removes the last character, then the typed text is added
+# (without line breaks).
 defn type-into(s in):
   back =: get-in(in ["pressed" "backspace"]) || get-in(in ["repeated" "backspace"])
   s =: str(s)
-  str: if(back input-impl-drop-last(s) s) typed-text(in)
+  str: if(back input-impl-drop-last(s) s) input-impl-printable(typed-text(in))
+
+# t without control characters (enter, tab, escape).
+defn input-impl-printable(t):
+  apply str: remove(fn([c] ((int(c) < 32) || (int(c) == 127))) str(t))
 
 # s without its last character (an emoji is one character, two UTF-16 units).
 defn input-impl-drop-last(s):
