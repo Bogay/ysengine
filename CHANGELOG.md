@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint rules you can configure**: every rule has an id and a group (`correctness`, `suspicious`,
+  `layout`, ...) with a default level. A game's `lint.yaml` sets levels per rule, group and path;
+  `# lint: allow(rule)` silences one line or the block under it; `gay-engine lint -D/-W/-A`,
+  `--rules` and `--explain` work on the command line. `run`, `test` and `shot` now print what the
+  `correctness` rules find at load (an unknown name, a wrong number of arguments), not only the
+  `shadow` warnings. See [docs/lint.md](docs/lint.md).
+
 - Fix: `bundle --web` left out `frames.js` (added for the frame history in the profiler), so every
   web export stopped at "loading…". A test now checks that each shipped file's imports ship too.
 - Fix: the editor's JetBrains Mono font is under the SIL Open Font License 1.1, not Apache 2.0;

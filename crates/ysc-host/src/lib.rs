@@ -10,6 +10,7 @@ pub mod debug;
 pub mod format;
 pub mod pack;
 pub mod plugins;
+pub mod rules;
 
 use serde_json::Value as Json;
 use std::collections::{BTreeSet, HashMap, HashSet};

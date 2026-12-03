@@ -40,6 +40,9 @@ use ysc::value::Value;
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
 pub const PRELUDE_FILE: &str = "prelude.ys";
 
+/// The game's lint configuration (crate::rules), where its problems go.
+pub const LINT_FILE: &str = "lint.yaml";
+
 /// Names the engine defines for a game outside the prelude: the plugins
 /// line (`engine-plugins`), the fonts the engine measured, and the driver.
 const ENGINE_NAMES: &[&str] = &["engine-plugins", "engine-fonts"];
@@ -126,8 +129,9 @@ impl Problem {
     }
 
     fn json(&self) -> Json {
+        let group = crate::rules::rule(self.rule()).map_or("", |r| r.group);
         json!({"file": self.file, "line": self.line, "col": self.col, "end": self.end,
-               "severity": self.severity, "kind": self.kind, "rule": self.rule(), "msg": self.msg})
+               "severity": self.severity, "kind": self.kind, "rule": self.rule(), "group": group, "msg": self.msg})
     }
 }
 
@@ -1113,7 +1117,7 @@ pub enum CodeError {
     NoDefinition(String),
     #[error("def-of needs a name")]
     NoName,
-    #[error("code: unknown op {0:?} (lint, complete, def-of, refs, format, prelude)")]
+    #[error("code: unknown op {0:?} (lint, complete, def-of, refs, rules, format, prelude)")]
     UnknownOp(String),
     /// `format` left the text as it was (crate::format).
     #[error("not formatted: {0}")]
@@ -1125,8 +1129,10 @@ pub enum CodeError {
 /// `prelude` the engine's prelude. The ops:
 ///
 /// - `lint` (`only`: these files; `defs` true: their definitions too;
-///   `layout` true: the [`layout_problems`] too, with `max-line`) →
-///   `{"problems" [{file line col end severity kind rule msg}] "defs" [{name
+///   `layout` true: the [`layout_problems`] too, with `max-line`; `config`:
+///   the game's lint.yaml, parsed; `overrides`: {rule-or-group level}, see
+///   [`crate::rules`]) →
+///   `{"problems" [{file line col end severity kind rule group msg}] "defs" [{name
 ///   kind file line col sig doc}]}`
 /// - `complete` `prefix` (`file` `line`: for the locals there; `limit`) →
 ///   `{"items" [{name kind sig doc file line}]}`: locals in scope, then the
@@ -1137,6 +1143,8 @@ pub enum CodeError {
 ///   without the definition) →
 ///   `{"refs" [{file line col end decl}]}`: where the game (and, for a
 ///   prelude definition, the prelude) uses what name means there
+/// - `rules` → `{"groups" [{id level what}] "rules" [{id group kind level
+///   summary explain}]}`: every rule (`gay-engine lint --rules`)
 /// - `format` `text` → `{"text" formatted "changed" bool}`: the text laid
 ///   out by [`crate::format::format`] (`gay-engine fmt`); an error when it
 ///   can't be checked (a syntax error) or would change the code
@@ -1146,6 +1154,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
     let s = |k: &str| req.get(k).and_then(Json::as_str);
     match op {
         "prelude" => Ok(json!({ "text": prelude })),
+        "rules" => Ok(crate::rules::rules_json()),
         "format" => {
             let text = s("text").unwrap_or("");
             let out = crate::format::format(text).map_err(|e| CodeError::Format(e.to_string()))?;
@@ -1154,20 +1163,36 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
         "lint" => {
             let p = Project::new(sources, prelude);
             let only: Option<Vec<&str>> = req.get("only").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).collect());
+            let config = crate::rules::Config::from_json(req.get("config"), req.get("overrides"));
             let mut problems = Vec::new();
+            for msg in &config.problems {
+                let level = config.level(LINT_FILE, "lint-config");
+                if level != crate::rules::Level::Off {
+                    let p = Problem { file: LINT_FILE.to_string(), line: 1, col: 1, end: 1, severity: level.name(), kind: "config", msg: msg.clone(), rule: "lint-config" };
+                    problems.push(p.json());
+                }
+            }
             let mut defs = Vec::new();
             for (path, info) in &p.files {
                 if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
                     continue;
                 }
                 let mut ps = p.problems(path, info, false);
-                if req.get("layout").and_then(Json::as_bool) == Some(true)
-                    && let Some((_, text)) = sources.iter().find(|(f, _)| f == path)
-                {
-                    let max = req.get("max-line").and_then(Json::as_u64).map(|n| n as usize);
+                let text = sources.iter().find(|(f, _)| f == path).map_or("", |(_, t)| t.as_str());
+                if req.get("layout").and_then(Json::as_bool) == Some(true) {
+                    let max = req.get("max-line").or_else(|| config.option("long-line", "max")).and_then(Json::as_u64).map(|n| n as usize);
                     ps.extend(layout_problems(path, text, max));
                     ps.sort_by_key(|p| (p.line, p.col));
                 }
+                // The levels lint.yaml and the command line set, and the
+                // file's `# lint: allow(...)` comments.
+                let allows = crate::rules::Allows::new(text);
+                ps.retain_mut(|q| {
+                    let Some(r) = crate::rules::rule(q.rule()) else { return true };
+                    let level = config.level(path, r.id);
+                    q.severity = level.name();
+                    level != crate::rules::Level::Off && !allows.allows(q.line, r)
+                });
                 problems.extend(ps.iter().map(Problem::json));
                 if req.get("defs").and_then(Json::as_bool) == Some(true) {
                     defs.extend(info.defs.iter().map(def_json));
@@ -1450,6 +1475,27 @@ mod tests {
         let block = "defn f():\n  s =: |\n    two spaces  \n  =>: s   \n";
         let ws: Vec<usize> = layout_problems("a.ys", block, None).iter().map(|p| p.line as usize).collect();
         assert_eq!(ws, vec![4]);
+    }
+
+    #[test]
+    fn lint_yaml_levels_and_allow_comments() {
+        let src = vec![("main.ys".to_string(), "defn f(a):\n  b =: 1\n  c =: 2  # lint: allow(unused-local)\n  =>: nosuch(a)\n".to_string())];
+        let lint = |req: Json| {
+            let r = request(&req, &src, PRE).unwrap();
+            r["problems"].as_array().unwrap().iter().map(|p| (p["rule"].as_str().unwrap().to_string(), p["line"].as_u64().unwrap(), p["severity"].as_str().unwrap().to_string())).collect::<Vec<_>>()
+        };
+        let s = |r: &str, l: u64, sev: &str| (r.to_string(), l, sev.to_string());
+        assert_eq!(lint(json!({"op": "lint"})), vec![s("unused-local", 2, "warning"), s("unknown-name", 4, "error")], "c is allowed by its comment");
+        let cfg = json!({"rules": {"unused-local": "error", "unknown-name": "off"}, "groups": {"nope": "off"}});
+        let got = lint(json!({"op": "lint", "config": cfg}));
+        assert_eq!(got, vec![s("lint-config", 1, "warning"), s("unused-local", 2, "error")]);
+        let r = request(&json!({"op": "lint", "config": cfg}), &src, PRE).unwrap();
+        assert_eq!(r["problems"][0]["file"], "lint.yaml");
+        assert_eq!(r["problems"][1]["group"], "suspicious");
+        let got = lint(json!({"op": "lint", "config": cfg, "overrides": {"correctness": "error", "suspicious": "off"}}));
+        assert_eq!(got, vec![s("lint-config", 1, "error"), s("unknown-name", 4, "error")], "the command line wins");
+        let rules = request(&json!({"op": "rules"}), &[], PRE).unwrap();
+        assert!(rules["rules"].as_array().unwrap().iter().any(|r| r["id"] == "wrong-arity" && r["group"] == "correctness" && r["level"] == "error"));
     }
 
     #[test]

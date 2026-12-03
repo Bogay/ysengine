@@ -1,0 +1,7 @@
+groups: {perf: error, pedantic: off, suspicious: warning}
+rules:
+  unused-local: off
+  long-line: {level: warning, max: 120}
+  my-game/no-raw-draw: error
+paths:
+  "tests/*.ys": {rules: {unused-local: off}, groups: {layout: off}}
