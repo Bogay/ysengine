@@ -17,6 +17,32 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `{cmd: lint}` takes `layout: true` and `max-line` for the same. See
   [docs/lsp.md](docs/lsp.md#gay-engine-lint).
 
+- **Spikes: each tick's time.** The engine keeps the last 600 ticks' update, YS, frame and GPU
+  times. F1 draws them as a graph with a line at one tick's budget and spikes in red; while F2
+  is paused, `[` and `]` jump to the previous and next spike, marked red on the timeline.
+  `--profile` ends with a `frames:` line (p50/p95/p99/max and the spike ticks), `{cmd: profile}`
+  in `edit --cmd` and `host-frames-of` give the same numbers as JSON (`frames`), and the browser
+  has `game.stats.frames.report()`. See [docs/performance.md](docs/performance.md#spikes-each-ticks-time).
+
+- **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Such maps also take a fraction of the memory (about 4 KB at 32 keys, against 25 KB or more), which helps frame history and rollback. Iteration order is unchanged. docs/performance.md says what is left past 32.
+
+- **`nav-cuts?`** ([#401](https://github.com/Bogay/ysengine/issues/401)): `nav-cuts?(nav cells goals starts opts)`
+  in the nav plugin says whether closing `cells` would cut any of `starts` off from all `goals`
+  (the "can the player build here?" test of a maze game), in one native search that stops once
+  every start is reached, honouring `"diagonal"` and the no-corner-cutting rule as `nav-flow` does.
+  docs/pathfinding.md also covers the diagonal-corner trap of "build off the route" checks and
+  that `nav-step` is nil from a cell with no way out.
+
+- **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
+  `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
+  (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's
+  name with the fullwidth `：`. See [yarn](docs/packages/yarn.md).
+
+- **`run --history N`** and the `history` config key set how many states F2 time travel keeps (0 for
+  none). `run --profile` and the F1 overlay show the history's time per update, and the engine
+  now measures how much memory the history holds only every few updates when a measure is dear
+  (big states), counting the last measured growth in between.
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's

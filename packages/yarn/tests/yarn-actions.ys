@@ -1,0 +1,29 @@
+# dlg-update reads the pad, and the game's actions with opts "actions".
+SRC =:: |
+  title: Start
+  ---
+  Mae: One
+  -> A
+    Mae: Chose A
+  -> B
+    Mae: Chose B
+  ===
+
+s0 =: dlg-start(dlg-load(hash-map("seed" 1) hash-map("c" SRC)) "Start")
+o =: hash-map("cps" 0 "click" false)
+defn press(s keys opts): dlg-update(s hash-map("dt" 0 "pressed" into({} map(\(vector(_ true)) keys))) opts)
+defn text-of(s): get(dlg-line(s) "text")
+opts1 =: dlg-status(press(s0 ["pad-a"] o))
+s1 =: press(s0 ["space"] o)
+binds =: hash-map("use" ["e"] "up" ["i"] "down" ["k"])
+ao =: assoc(assoc(o "binds" binds) "actions" hash-map("next" "use" "up" "up" "down" "down"))
+defn sel(s): get(get(s "dlg") "sel")
+
+=>: check(
+  expect("pad A goes on" opts1 "options")
+  expect("pad down moves the selection" sel(press(s1 ["pad-down"] o)) 1)
+  expect("left stick down moves it" sel(press(s1 ["pad-lstick-down"] o)) 1)
+  expect("action key goes on" dlg-status(press(s0 ["e"] ao)) "options")
+  expect("space no longer goes on with actions" text-of(press(s0 ["space"] ao)) "One")
+  expect("action down moves" sel(press(s1 ["k"] ao)) 1)
+  expect("down key ignored with actions" sel(press(s1 ["down"] ao)) 0))

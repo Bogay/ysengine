@@ -63,7 +63,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | Command | What it does |
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
-| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--history N] [--vfx-quality Q]` | Play. `--history N` keeps N states for F2 time travel (default 600, `0` turns it off; the game's `history` config key sets the same). `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
@@ -93,10 +93,13 @@ In a `run` or `replay` window:
 
 - **F1** shows an overlay with FPS, update time, the time spent inside YS, the GPU time
   per frame (where the GPU has timestamp queries; see docs/performance.md), updates per
-  second, the draw-command count and the current state, pretty-printed (PgUp/PgDn scroll it).
+  second, the draw-command count, a graph of the last 600 ticks' times (a line at one
+  tick's budget, spikes in red; see docs/performance.md) and the current state,
+  pretty-printed (PgUp/PgDn scroll it).
 - **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
   or 600 turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back and forward through them (Shift: 10 at
-  a time, Home/End: oldest and newest) and Up/Down scroll the state view. F2 again resumes
+  a time, Home/End: oldest and newest, `[`/`]`: the previous/next spike, marked red on the
+  timeline) and Up/Down scroll the state view. F2 again resumes
   from the state on screen; the states after it are dropped. Pausing, editing `main.ys`
   and resuming is a good way to try a fix on the moment that went wrong.
 
@@ -373,6 +376,7 @@ defn config()::
   plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
   assets: {override: {pack://ui/blue: my-blue}}  # optional: package files replaced by the game's own (docs/plugins.md)
   vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
+  history: 600       # optional: states `run` keeps for F2 time travel, 0 for none (docs/performance.md#time-travel-history)
 ```
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the
