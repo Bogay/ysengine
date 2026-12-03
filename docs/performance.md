@@ -338,6 +338,66 @@ profile: 120 ticks, 0.06 ms in YS functions per tick
   twice per call, which makes small functions look a little slower than they are.
 - libys has no profiler: `--profile` with `--runtime libys` is an error.
 
+## Where the time goes, call by call: `--flame` and `--trace`
+
+The table adds up each function wherever it was called from. Two more views keep the
+calls apart; both come from the same profiler, so they cost what `--profile` costs.
+
+```bash
+gay-engine shot games/outliner --out out/o.png --ticks 120 --flame out/flame.svg
+gay-engine run games/delve --flame out/delve.folded --trace out/delve-trace.json
+```
+
+- **`--flame FILE.svg`** writes a flame graph: every call path (`engine-tick` >
+  `update` > `ui-list` > ...) is a box as wide as its time, the outermost calls at the
+  bottom. Open it in a browser and hover a box for its time per tick, self time and
+  calls. The game's own functions are bright, the prelude's and the engine's pale.
+- **`--flame FILE.folded`** (any name not ending in `.svg`) writes the same tree as
+  collapsed stacks, one line per path with its self time in microseconds
+  (`engine-tick engine;update main.ys:64;move-paddles main.ys:106 864`). speedscope
+  (drop the file on speedscope.app), inferno and `flamegraph.pl` read it.
+- **`--trace FILE.json`** writes a timeline in Chrome's trace event format: one slice
+  per tick (`tick 12`) and one per YS call inside it, each with its `file:line`. Open
+  it at [ui.perfetto.dev](https://ui.perfetto.dev) (or `chrome://tracing`) to find the
+  one slow tick and see what it called. It keeps the last 500,000 calls, so a long run
+  keeps its end; the file says how many it dropped (`otherData.dropped-calls`).
+
+Each of these turns the profiler on, so `--profile` isn't needed with them, and the
+table is printed as well. A full restart (a macro changed) keeps counting, as with
+`--profile`.
+
+## The report for tools and agents
+
+`--profile-out FILE.json` (on `run` and `shot`) writes everything the profiler counted
+as one JSON object, so a script or an agent doesn't have to read the table. Keys are
+kebab-case with the unit in the name, and times are totals over the run (divide by
+`ticks` for per tick):
+
+| Key | Has |
+|---|---|
+| `version` | 1; a key may be added, none removed or changed without a new version |
+| `runtime`, `ticks` | `ysc 0.2.0`; the ticks the profile covers |
+| `ys-ms` | the time in YS functions (all self time) |
+| `functions` | every function, not only the table's 30: `[{name, file, line, calls, total-ms, self-ms}]`, most self time first |
+| `stacks` | the call tree: `[{id, parent, name, file, line, calls, total-ms, self-ms}]`, parents first; `parent` is another node's `id`, null at the top. A recursive call is its own node inside its caller |
+| `gpu` | `{timed, frames, ms-per-frame}`; `timed: false` when the GPU has no timestamp queries; null when nothing was drawn |
+| `frames` | each tick's times, a summary and the spikes ([`frames`](#frames)) |
+| `memory` | the state, heap and history bytes, the state's largest parts and a growth warning ([`memory`](#for-agents-the-memory-section)) |
+
+The file puts the short keys first, so its first lines are the summary, then `frames` and `memory`,
+and each list has one item per line, so `head`, `grep` and line-based tools see whole rows. With `jq`:
+
+```bash
+jq '.functions[:10] | map({name, at: "\(.file):\(.line)", "self-ms"})' out/report.json  # where the time goes
+jq '.ticks as $t | .stacks | sort_by(-."self-ms")[:10] | map({name, id, parent, "self-ms-per-tick": (."self-ms" / $t)})' out/report.json
+```
+
+The editor's command line gives the same report: `gay-engine edit games/pong --cmd
+'{cmd: profile, ticks: 120, report: true}'` replies one JSON line with the rows
+(`profile`), `frames`, `memory`, and the report (`report`, with `gpu: null`: the editor's GPU time is the
+whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
+([host](prelude/host.md)). The browser doesn't make the report yet.
+
 ## What takes the memory
 
 On ysc the profiler also watches the game's memory. While it is on (`--profile`, the F1
@@ -383,8 +443,10 @@ F1 in a `run` window adds `mem state 2.8 MB  heap 521 MB  history 63.9 MB`.
 ### For agents: the `memory` section
 
 `{cmd: profile, ticks: N}` in `gay-engine edit --cmd` replies `memory` beside `profile`
-(the hosted game's numbers; `host-memory-of` in [host](prelude/host.md)). Sizes are in
-bytes, and the keys say so:
+(the hosted game's numbers; `host-memory-of` in [host](prelude/host.md)), and the
+profile report (`run`/`shot --profile-out`, `{cmd: profile, report: true}`; see
+[the report](#the-report-for-tools-and-agents)) has it as `memory`, beside `frames`.
+Sizes are in bytes, and the keys say so:
 
 | key | what |
 | --- | --- |
@@ -482,7 +544,7 @@ names and `null` where something wasn't measured.
 ### `frames`
 
 From `{cmd: profile}` (and `host-frames-of`), `game.stats.frames.report()` in the
-browser, and the profile report:
+browser, and the profile report (`--profile-out`, [the report](#the-report-for-tools-and-agents)):
 
 | key | what |
 |---|---|

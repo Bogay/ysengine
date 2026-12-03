@@ -14,6 +14,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   checked is now an error instead of being ignored, and a name defined in two files is reported on
   both files. See [docs/prelude/fs.md](docs/prelude/fs.md#checking-code).
 
+- **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
+  flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each
+  tick and YS call on a timeline that Perfetto and `chrome://tracing` open) and `--profile-out
+  out.json` (every function and the call tree as JSON, for scripts and agents). `{cmd: profile,
+  report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
+  [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
+
 - **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
   `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
   an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,
