@@ -9,12 +9,22 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+<<<<<<< HEAD
 - **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
   flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each
   tick and YS call on a timeline that Perfetto and `chrome://tracing` open) and `--profile-out
   out.json` (every function and the call tree as JSON, for scripts and agents). `{cmd: profile,
   report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
   [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
+=======
+- **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
+  `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
+  an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,
+  CRLF line ends, a missing final newline, blank lines at the end, and lines over `--max-line N`.
+  Each problem now names its `rule` (`unknown-name`, `unused-local`, ...), and the editor's
+  `{cmd: lint}` takes `layout: true` and `max-line` for the same. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-lint).
+>>>>>>> origin/main
 
 - **Memory profiler.** `--profile` also prints how big the state is, the program's memory
   (now and its peak) and what time travel keeps, the state's 20 largest parts with their
