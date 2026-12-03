@@ -17,6 +17,12 @@ defn engine-step(r):
   =>: out
 
 defn engine-start(env): engine-step(init(env))
+# The engine's start: env arrives as a value (not as source to compile, which
+# costs far more memory than the data once a save slot is large); test
+# helpers read it as engine-env.
+defn engine-start-env(env):
+  intern(quote(main) quote(engine-env) env)
+  engine-start(env)
 defn engine-tick(input):
   edit =: get(input "scene-edit")
   engine-step:
@@ -38,6 +44,9 @@ defn engine-redraw(): engine-step(deref(engine-current))
 # Hot reload after init changed: keep the state, and add the keys a fresh
 # init(env) has that the state lacks, so a new field gets its first value.
 # init's effects are dropped: the game is not starting over.
+defn engine-merge-init-env(env):
+  intern(quote(main) quote(engine-env) env)
+  engine-merge-init(env)
 defn engine-merge-init(env):
   s =: deref(engine-current)
   fresh =: engine-split(init(env)).0
