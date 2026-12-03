@@ -176,7 +176,11 @@ from a player's input, to check what `update` does with it
 ### What a game sees
 
 - `init(env)`: `env.net` is `{"me" n "players" n}`. Online games start with no save
-  slots, so every machine's `env` is the same apart from `me`. On a relay with
+  slots, so every machine's `env` is the same apart from `me`. Their `save` effects
+  still reach each player's own slots once the tick is settled (the game folder's
+  `saves/` under `run --net`, the player's data folder in a bundle, `localStorage` in
+  the browser), so the next offline start sees them in `env.saves`, and so does the
+  lobby when the online game ends. On a relay with
   [accounts](#player-accounts), `env.net.accounts` lists every player's
   `{"id" "name"}` by player number, the same on every machine. When a player sent
   [meta](#player-meta), `env.net.meta` lists every player's by number (`{}` for
