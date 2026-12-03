@@ -93,6 +93,9 @@ pub struct Config {
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
     /// when `--vfx-quality` doesn't say. Only pixels depend on it.
     pub vfx_quality: Option<f64>,
+    /// `history: N`: how many states `run` keeps for time travel (0: none),
+    /// when `--history` doesn't say. None: the engine's default.
+    pub history: Option<usize>,
     /// `netcode: rollback`: online, run ahead on predicted inputs and
     /// re-run ticks when a guess was wrong (ysc, real-time games only);
     /// otherwise lockstep. See docs/multiplayer.md.
@@ -136,6 +139,7 @@ impl Config {
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
+            history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),
             rollback: match v.get("netcode").and_then(Value::as_str) {
                 None | Some("lockstep") => false,
                 Some("rollback") => true,
@@ -317,7 +321,9 @@ pub struct Game {
     /// `--profile` is on (ysc), and the rows a full restart's old runtime
     /// counted, added to the next `profile_take`.
     profiling: bool,
-    profile_kept: Vec<crate::profiler::Row>,
+    profile_kept: Option<crate::profiler::Profile>,
+    /// The tick the profile counts from (since it started or was taken).
+    profile_tick: u64,
     pub config: Config,
     /// What config() returned, as it returned it (start-only keys as the
     /// game started).
@@ -338,6 +344,9 @@ pub struct Game {
     pub history: usize,
     /// Optional byte budget for `engine-kept` on ysc (0: no byte cap).
     pub history_bytes: usize,
+    /// The memory profiler's samples (src/memprof.rs), taken after updates
+    /// while it is on.
+    pub mem: crate::memprof::Watch,
     /// Ids of the kept states, oldest first.
     kept: VecDeque<u64>,
     /// Per kept state, the bytes it retains on top of the one kept before it
@@ -346,6 +355,16 @@ pub struct Game {
     kept_growth: VecDeque<usize>,
     /// Bytes of one whole kept state, re-measured every `BASE_EVERY` keeps.
     kept_base: usize,
+    /// Measure the growth of every Nth keep (adapts to how long a measure took).
+    measure_every: u64,
+    /// Keeps since the last measure, and the growth it found: the estimate for
+    /// the keeps in between.
+    measure_skipped: u64,
+    last_growth: usize,
+    /// What the last update spent on the history in the engine (measuring and
+    /// trimming), and the total since `profile(true)` or start.
+    pub hist_time: Duration,
+    pub hist_total: Duration,
     next_keep: u64,
     pub last_kept: Option<u64>,
     pub view: View,
@@ -546,9 +565,15 @@ impl Game {
             has_state: false,
             history: 0,
             history_bytes: 0,
+            mem: Default::default(),
             kept: VecDeque::new(),
             kept_growth: VecDeque::new(),
             kept_base: 0,
+            measure_every: 1,
+            measure_skipped: 0,
+            last_growth: 0,
+            hist_time: Duration::ZERO,
+            hist_total: Duration::ZERO,
             next_keep: 0,
             last_kept: None,
             view: View::default(),
@@ -561,7 +586,8 @@ impl Game {
             file_defs: HashMap::new(),
             init_shape: None,
             profiling: false,
-            profile_kept: Vec::new(),
+            profile_kept: None,
+            profile_tick: 0,
             tick: 0,
             seed,
             saves,
@@ -1192,12 +1218,14 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_requests.clear();
         self.http.settle();
         let started = self.platform.now();
+        let traced = self.trace_start();
         let r = self
             .ys
             .as_ysc()
             .expect("update_ysc called without ysc backend")
             .call_values(name, &args);
         self.ys_time = self.platform.now().saturating_sub(started);
+        self.trace_tick(traced, "tick");
         let res = self.take_step_ysc(r, "update");
         self.finish_update(res, keep, dt)
     }
@@ -1206,6 +1234,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         match res {
             Ok(fx) => {
                 self.tick += 1;
+                crate::memprof::sample(self, false);
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
@@ -1221,9 +1250,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
                 };
                 if let Some(id) = keep {
+                    let t0 = self.platform.now();
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
                     self.trim_history_to_bytes();
+                    self.hist_time = self.platform.now().saturating_sub(t0);
+                    self.hist_total += self.hist_time;
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
                     }
@@ -1694,9 +1726,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// kept states go with the old one.
     fn reset_runtime(&mut self) -> bool {
         // The profile goes on in the new runtime, keeping what the old one counted.
+        let tracing = self.profile_tracing();
         if self.profiling {
-            let rows = self.profile_take();
-            self.profile_kept = rows;
+            let kept = self.profile_take_all();
+            self.profile_kept = Some(kept);
+            // The new runtime counts its ticks from 0.
+            self.profile_tick = 0;
         }
         // So do the debugger's breakpoints.
         let debug = self.debug_state();
@@ -1714,6 +1749,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.kept.clear();
         self.kept_growth.clear();
         self.kept_base = 0;
+        self.measure_skipped = 0;
+        self.last_growth = 0;
         self.last_kept = None;
         self.state_cache = None;
         self.file_defs.clear();
@@ -1722,6 +1759,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
             && let Some(y) = self.ys.as_ysc()
         {
             y.profile(true);
+            if tracing {
+                y.profile_trace(crate::profiler::TRACE_CALLS);
+            }
         }
         if let Some(bps) = breakpoints {
             self.debug(&json!({"breakpoints": bps}));
@@ -2014,6 +2054,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
         let report = self.physics.tick(dt);
         let started = self.platform.now();
+        let traced = self.trace_start();
         let res: Result<Vec<Value>, YsError> = match self.ys.as_ysc() {
             Some(y) => {
                 let mut yin = match input {
@@ -2058,10 +2099,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
             }
         };
         self.ys_time = self.platform.now().saturating_sub(started);
+        self.trace_tick(traced, "advance");
         match res {
             Ok(fx) => {
                 self.tick += 1;
                 self.state_cache = None;
+                crate::memprof::sample(self, false);
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
@@ -2121,6 +2164,24 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.kept_base + self.kept_growth.iter().skip(1).sum::<usize>()
     }
 
+    /// How many states the time-travel history holds.
+    pub fn kept_count(&self) -> usize {
+        self.kept.len()
+    }
+
+    /// Approximate heap bytes the current state retains (ysc's estimate,
+    /// one walk of the state, no JSON; 0 on libys or before init).
+    pub fn state_bytes(&self) -> usize {
+        self.ys.as_ysc().map_or(0, |y| y.global_retained_bytes("engine-current"))
+    }
+
+    /// Counts of the current state's values and its `top` largest parts
+    /// (src/memprof.rs); None on libys.
+    pub fn state_census(&self, top: usize, depth: usize) -> Option<ysc_host::ysc::census::Census> {
+        let y = self.ys.as_ysc()?;
+        Some(y.global_census("engine-current", top, depth).unwrap_or_default())
+    }
+
     /// Bytes retained by everything in `engine-kept`, walked in full with
     /// shared maps counted once (0 on libys). Slow on big histories: for
     /// tests and checks of the `kept_bytes` estimate.
@@ -2132,21 +2193,42 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// What the state just kept as `id` adds on top of the newest one kept
     /// before it, and every `BASE_EVERY` keeps the size of a whole state.
+    ///
+    /// Walking a big state costs most of a tick, so the growth is measured
+    /// only every `measure_every` keeps: 1 while a measure is cheap, more
+    /// (up to `MAX_EVERY`) as it gets dearer. The keeps in between take the
+    /// last measured growth as their estimate; the next measure corrects the
+    /// running total from then on (`kept_bytes` sums the per-state numbers).
     fn measure_growth(&mut self, id: u64) -> usize {
         const BASE_EVERY: u64 = 64;
+        const MAX_EVERY: u64 = 16;
+        /// A measure dearer than this makes the next ones rarer.
+        const CHEAP: Duration = Duration::from_micros(300);
         if self.history_bytes == 0 {
             return 0;
         }
-        let Some(y) = self.ys.as_ysc() else { return 0 };
         let key = YscValue::Int(id as i64);
-        if self.kept_base == 0 || self.kept.is_empty() || id % BASE_EVERY == 0 {
-            self.kept_base = y.global_entry_bytes("engine-kept", &key, None);
-        }
+        let base_due = self.kept_base == 0 || self.kept.is_empty() || id.is_multiple_of(BASE_EVERY);
         let prev = self.kept.back().map(|&p| YscValue::Int(p as i64));
-        match prev {
+        if prev.is_some() && !base_due && self.measure_skipped + 1 < self.measure_every {
+            self.measure_skipped += 1;
+            return self.last_growth;
+        }
+        let Some(y) = self.ys.as_ysc() else { return 0 };
+        let base = base_due.then(|| y.global_entry_bytes("engine-kept", &key, None));
+        let t1 = self.platform.now();
+        let growth = match prev {
             Some(p) => y.global_entry_bytes("engine-kept", &key, Some(&p)),
             None => 0,
+        };
+        let cost = self.platform.now().saturating_sub(t1);
+        if let Some(b) = base {
+            self.kept_base = b;
         }
+        self.measure_skipped = 0;
+        self.last_growth = growth;
+        self.measure_every = (cost.as_nanos().div_ceil(CHEAP.as_nanos()) as u64).clamp(1, MAX_EVERY);
+        growth
     }
 
     /// Oldest kept state id currently held for time travel.
@@ -2184,14 +2266,36 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.ys.runtime()
     }
 
+    /// Is ysc's profiler on?
+    pub fn profiling(&self) -> bool {
+        self.profiling
+    }
+
+    /// `--profile`'s line on the time-travel history: its share of the
+    /// updates (measuring the kept states' bytes and trimming them).
+    pub fn history_line(&self) -> String {
+        if self.history == 0 {
+            return "history: off".into();
+        }
+        let ms = self.hist_total.as_secs_f64() * 1000.0 / self.tick.max(1) as f64;
+        format!(
+            "history: {ms:.3} ms per update (measuring and trimming), {} states kept, about {} KB",
+            self.kept.len(),
+            self.kept_bytes() / 1024
+        )
+    }
+
     /// Turn ysc's profiler on (from zero) or off. False on libys, which
     /// has none.
     pub fn profile(&mut self, on: bool) -> bool {
-        self.profile_kept.clear();
+        self.profile_kept = None;
+        self.profile_tick = self.tick;
+        self.hist_total = Duration::ZERO;
         match self.ys.as_ysc() {
             Some(y) => {
                 y.profile(on);
                 self.profiling = on;
+                self.mem.set(on);
                 true
             }
             None => false,
@@ -2256,20 +2360,69 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// What the profiler counted since it was turned on or last taken (see
     /// `crate::profiler::Row`), with each place in the game's own files or
     /// the prelude's modules.
+    #[cfg(test)]
     pub fn profile_take(&mut self) -> Vec<crate::profiler::Row> {
+        self.profile_take_all().rows
+    }
+
+    /// Everything the profiler counted since it was turned on or last
+    /// taken: the rows, the call tree and the timeline (see
+    /// `crate::profiler::Profile`), with places in the game's files.
+    pub fn profile_take_all(&mut self) -> crate::profiler::Profile {
         let Some(y) = self.ys.as_ysc() else {
-            return Vec::new();
+            return crate::profiler::Profile::default();
         };
-        let rows = y.profile_take();
-        let rows = crate::profiler::rows(&rows, |file, line| match file {
-            "ys" => self.source_map.map_line(line as i64).map(|(f, l)| (f.to_string(), l as u32)),
+        let all = y.profile_take_all();
+        let mut p = crate::profiler::Profile::from_json(&all, |file, line| match file {
+            "ys" => self
+                .source_map
+                .map_line(line as i64)
+                .map(|(f, l)| (f.to_string(), l as u32)),
             "prelude" => crate::profiler::prelude_place(line),
             _ => None,
         });
-        if self.profile_kept.is_empty() {
-            return rows;
+        // A full restart starts the ticks again from 0.
+        p.ticks = self
+            .tick
+            .checked_sub(self.profile_tick)
+            .unwrap_or(self.tick);
+        self.profile_tick = self.tick;
+        match self.profile_kept.take() {
+            Some(kept) => kept.merge(p),
+            None => p,
         }
-        crate::profiler::merge(std::mem::take(&mut self.profile_kept).into_iter().chain(rows))
+    }
+
+    /// While profiling, also record a timeline of the calls and ticks (the
+    /// last `crate::profiler::TRACE_CALLS` calls), or stop. False when the
+    /// profiler is off.
+    pub fn profile_trace(&mut self, on: bool) -> bool {
+        self.profiling
+            && self
+                .ys
+                .as_ysc()
+                .is_some_and(|y| y.profile_trace(if on { crate::profiler::TRACE_CALLS } else { 0 }))
+    }
+
+    pub fn profile_tracing(&self) -> bool {
+        self.profiling && self.ys.as_ysc().is_some_and(|y| y.profile_tracing())
+    }
+
+    /// The profiler's clock while it records a timeline, for
+    /// [`Game::trace_tick`].
+    fn trace_start(&self) -> Option<f64> {
+        if !self.profiling {
+            return None;
+        }
+        let y = self.ys.as_ysc()?;
+        y.profile_tracing().then(|| y.profile_now())
+    }
+
+    /// Mark the tick that started at `start` on the timeline.
+    fn trace_tick(&self, start: Option<f64>, what: &str) {
+        if let (Some(t0), Some(y)) = (start, self.ys.as_ysc()) {
+            y.profile_span(format!("{what} {}", self.tick + 1), t0);
+        }
     }
 
     /// "libys <path>" or "ysc <version>", for the start-up line.
@@ -3763,6 +3916,19 @@ bx-walk =: \(_ != "#")
     }
 
     #[test]
+    fn history_config_key_and_line() {
+        assert_eq!(Config::from_json(&json!({})).history, None);
+        assert_eq!(Config::from_json(&json!({"history": 0})).history, Some(0));
+        assert_eq!(Config::from_json(&json!({"history": 120})).history, Some(120));
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        assert_eq!(game.history_line(), "history: off");
+        game.history = 3;
+        assert!(game.history_line().starts_with("history: "));
+        assert!(game.history_line().contains("0 states kept"));
+    }
+
+    #[test]
     fn kept_states_for_time_travel_on_ysc() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, kept_states_for_time_travel_body);
     }
@@ -3900,6 +4066,57 @@ defn view(s): vector()
             game.history_bytes = one_bytes / 2;
             game.trim_history_to_bytes();
             assert_eq!(game.kept.len(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn memory_profiler_finds_the_growing_part_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay_memprof_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            // A trail that gains a point every tick, next to a small score.
+            std::fs::write(
+                dir.join("main.ys"),
+                r#"!ys-0
+defn config():: {tick-rate: 60}
+defn init(env): hash-map("trail" vector() "score" 0)
+defn update(s in): assoc(s "trail" conj(s.trail hash-map("x" s.score "y" 1)) "score" inc(s.score))
+defn view(s): vector()
+"#,
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert!(game.profile(true));
+            let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+            for _ in 0..720 {
+                game.update(&input);
+            }
+            assert!(game.error.is_none(), "{:?}", game.error);
+            // One sample a game second.
+            assert_eq!(game.mem.samples.len(), 12);
+            let m = crate::memprof::section(&mut game);
+            assert_eq!(m["runtime"], "ysc");
+            assert_eq!(m["tick"], 720);
+            assert!(m["state-bytes"].as_u64().unwrap() > 720 * 100, "{m}");
+            assert_eq!(m["state-values"]["maps"], 721);
+            assert_eq!(m["largest"][0]["path"], json!(["trail"]));
+            assert_eq!(m["largest"][0]["items"], 720);
+            assert_eq!(m["largest"][0]["kind"], "vector");
+            assert!(m["largest"].as_array().unwrap().iter().any(|p| p["at"] == "trail[0]" && p["of"] == 720), "{m}");
+            assert_eq!(m["growth"]["growing"], true, "{m}");
+            assert!(m["growth"]["warning"].as_str().unwrap().contains("still growing"));
+            let text = crate::memprof::text(&m);
+            assert!(text.contains("memory warning:"), "{text}");
+            assert!(text.contains("trail[0]  (biggest of 720)"), "{text}");
+            // Off: no more samples, and the ones taken stay for the report.
+            game.profile(false);
+            for _ in 0..120 {
+                game.update(&input);
+            }
+            assert_eq!(game.mem.samples.len(), 12);
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
@@ -4559,6 +4776,7 @@ defn view(s): vector()
             let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
             assert!(game.error.is_none(), "{:?}", game.error);
             assert!(game.profile(true));
+            assert!(game.profile_trace(true));
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.tick, 1);
             assert_eq!(game.state()["x"], 1);
@@ -4582,9 +4800,19 @@ defn view(s): vector()
             // --profile stays on in the new runtime and keeps the old one's calls.
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.state()["x"], 10);
-            let rows = game.profile_take();
-            let update = rows.iter().find(|r| r.name == "update").unwrap();
+            assert!(game.profile_tracing(), "the timeline goes on too");
+            let p = game.profile_take_all();
+            let update = p.rows.iter().find(|r| r.name == "update").unwrap();
             assert_eq!((update.file.as_str(), update.calls), ("main.ys", 2));
+            // The call tree adds up across the restart: one update node.
+            let nodes: Vec<_> = p.stacks.iter().filter(|n| n.name == "update").collect();
+            assert_eq!(nodes.len(), 1, "{:?}", p.stacks);
+            assert_eq!(nodes[0].calls, 2);
+            assert_eq!(p.ticks, 2);
+            assert_eq!(
+                p.spans.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(),
+                ["tick 1", "tick 1"]
+            );
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
@@ -4842,6 +5070,20 @@ mod bench {
             assert!(row("clamp").file.starts_with("prelude/"), "{:?}", row("clamp"));
             assert_eq!(row("engine-tick").file, "engine");
             assert!(game.profile_take().is_empty());
+            // The call tree: update under the engine's tick, with its place.
+            assert!(game.profile_trace(true));
+            game.update(&json!({"dt": 1.0 / 60.0}));
+            let p = game.profile_take_all();
+            assert_eq!(p.ticks, 1);
+            let i = p.stacks.iter().position(|n| n.name == "update").unwrap();
+            let parent = p.stacks[i].parent.map(|q| p.stacks[q].name.as_str());
+            assert_eq!((parent, p.stacks[i].line), (Some("engine-tick"), line));
+            assert!(
+                p.folded()
+                    .contains(&format!("engine-tick engine;update main.ys:{line}"))
+            );
+            assert_eq!(p.spans.len(), 1);
+            assert!(p.calls.iter().any(|c| c.0 == i));
         });
     }
 }

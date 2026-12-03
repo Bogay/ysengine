@@ -21,6 +21,10 @@
 //!   known trap: defining `list` breaks code that calls `list`), or, in a
 //!   game, a prelude function.
 //! - `duplicate`: two files of the game define the same name.
+//! - `layout` (only when a `lint` request asks with `layout`): how the text is
+//!   laid out, not what it means: trailing spaces or tabs, CRLF line ends, a
+//!   missing final newline, blank lines at the end, and lines longer than
+//!   `max-line` characters when it is given. `gay-engine lint` asks for them.
 //!
 //! The desktop (src/files.rs) and the browser (web/engine) both answer the
 //! editor's `{"fs" "code" ...}` requests with [`request`], so both see the
@@ -103,12 +107,27 @@ struct Problem {
     severity: &'static str,
     kind: &'static str,
     msg: String,
+    /// The rule's id when the kind doesn't say it alone ("" otherwise).
+    rule: &'static str,
 }
 
 impl Problem {
+    /// The rule that found it: a kebab-case id, the name a lint
+    /// configuration will allow or deny it by. A kind is a group of them.
+    fn rule(&self) -> &'static str {
+        match (self.rule, self.kind) {
+            (r, _) if !r.is_empty() => r,
+            (_, "unknown") => "unknown-name",
+            (_, "arity") => "wrong-arity",
+            (_, "unused") => "unused-local",
+            (_, "duplicate") => "duplicate-def",
+            (_, k) => k,
+        }
+    }
+
     fn json(&self) -> Json {
         json!({"file": self.file, "line": self.line, "col": self.col, "end": self.end,
-               "severity": self.severity, "kind": self.kind, "msg": self.msg})
+               "severity": self.severity, "kind": self.kind, "rule": self.rule(), "msg": self.msg})
     }
 }
 
@@ -260,7 +279,7 @@ impl Walker<'_> {
 
     fn problem(&mut self, line: u32, col: u32, end: u32, severity: &'static str, kind: &'static str, msg: String) {
         let line = self.here(line);
-        self.info.problems.push(Problem { file: self.file.to_string(), line, col, end, severity, kind, msg });
+        self.info.problems.push(Problem { file: self.file.to_string(), line, col, end, severity, kind, msg, rule: "" });
     }
 
     fn local(&mut self, name: &str, is_let: bool) {
@@ -682,6 +701,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
                 // Our line and column are the file's own; go-yaml's text names
                 // a line of the text with its header added.
                 msg: crate::front_message(&e.message, true),
+                rule: "",
             });
             return info;
         }
@@ -706,6 +726,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
             severity: "error",
             kind: "syntax",
             msg,
+            rule: "infix-run-in-args",
         });
     }
     let (forms, lists) = match ysc::reader::read_all_with_offsets(&clj) {
@@ -719,6 +740,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
                 severity: "error",
                 kind: "syntax",
                 msg: format!("{e:?}"),
+                rule: "",
             });
             return info;
         }
@@ -774,6 +796,7 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
             severity: "warning",
             kind: "unused",
             msg: format!("{} is never used", l.name),
+            rule: "",
         })
         .collect();
     info.problems.extend(unused);
@@ -906,6 +929,7 @@ impl Project {
                     severity: "error",
                     kind: "unknown",
                     msg: format!("unknown name {}", r.name),
+                    rule: "",
                 });
                 continue;
             }
@@ -921,25 +945,26 @@ impl Project {
                     severity: "error",
                     kind: "arity",
                     msg: format!("{} takes {}, not {n} ({})", r.name, takes(&d.arities), d.sig),
+                    rule: "",
                 });
             }
         }
         if !is_prelude {
             for d in &info.defs {
                 let end = d.col + d.name.chars().count() as u32 - 1;
-                let p = |kind, msg| Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: "warning", kind, msg };
+                let p = |kind, rule, msg| Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: "warning", kind, msg, rule };
                 // `# shadow-ok` in the comment above marks an intended override.
                 if d.doc.contains("shadow-ok") {
                 } else if is_core(&d.name) && !MACROS.contains(&d.name.as_str()) && !ENTRY_POINTS.contains(&d.name.as_str()) {
-                    out.push(p("shadow", format!("{} replaces clojure.core's {} for all code, the prelude's too", d.name, d.name)));
+                    out.push(p("shadow", "shadow-core", format!("{} replaces clojure.core's {} for all code, the prelude's too", d.name, d.name)));
                 } else if self.prelude.defs.iter().any(|x| x.name == d.name && !x.doc.contains("define its own")) {
-                    out.push(p("shadow", format!("{} replaces the prelude's {}", d.name, d.name)));
+                    out.push(p("shadow", "shadow-prelude", format!("{} replaces the prelude's {}", d.name, d.name)));
                 }
                 if let Some(last) = self.globals.get(&d.name)
                     && last.file != path
                     && last.file != PRELUDE_FILE
                 {
-                    out.push(p("duplicate", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
+                    out.push(p("duplicate", "", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
                 }
             }
         }
@@ -1013,6 +1038,58 @@ fn core_json(name: &str, doc: &str) -> Json {
     }
 }
 
+/// The `layout` problems of a file's text: trailing spaces or tabs, CRLF line
+/// ends, a missing final newline, blank lines at the end, and (with
+/// max_line) lines longer than that many characters. They don't change what
+/// the code means; `gay-engine fmt` fixes all but the long lines.
+fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Problem> {
+    let mut out = Vec::new();
+    let p = |rule: &'static str, line: usize, col: usize, end: usize, msg: String| Problem {
+        file: path.to_string(),
+        line: line as u32,
+        col: col as u32,
+        end: end as u32,
+        severity: "warning",
+        kind: "layout",
+        msg,
+        rule,
+    };
+    if text.is_empty() {
+        return out;
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    // The text after the last newline: "" when the file ends with one.
+    let n = if lines.last() == Some(&"") { lines.len() - 1 } else { lines.len() };
+    let mut crlf = false;
+    for (i, raw) in lines[..n].iter().enumerate() {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if line.len() != raw.len() && !crlf {
+            crlf = true;
+            out.push(p("crlf", i + 1, 1, 1, "CRLF line ends (\\r\\n); use \\n".to_string()));
+        }
+        let chars = line.chars().count();
+        let kept = line.trim_end_matches([' ', '\t']).chars().count();
+        if kept < chars {
+            out.push(p("trailing-whitespace", i + 1, kept + 1, chars, "trailing whitespace".to_string()));
+        }
+        if let Some(max) = max_line
+            && chars > max
+        {
+            out.push(p("long-line", i + 1, max + 1, chars, format!("line is {chars} characters, longer than {max}")));
+        }
+    }
+    if n == lines.len() {
+        let chars = lines[n - 1].chars().count();
+        out.push(p("final-newline", n, chars + 1, chars + 1, "no newline at the end of the file".to_string()));
+    } else {
+        let blank = lines[..n].iter().rev().take_while(|l| l.trim().is_empty()).count();
+        if blank > 0 && blank < n {
+            out.push(p("trailing-blank-lines", n - blank + 1, 1, 1, format!("{blank} blank line{} at the end of the file", if blank == 1 { "" } else { "s" })));
+        }
+    }
+    out
+}
+
 /// Prelude names a game is not meant to call: the modules' internals.
 fn internal(name: &str) -> bool {
     name.contains("-impl-")
@@ -1036,8 +1113,9 @@ pub enum CodeError {
 /// files in load order (with the editor's unsaved text already in), and
 /// `prelude` the engine's prelude. The ops:
 ///
-/// - `lint` (`only`: these files; `defs` true: their definitions too) →
-///   `{"problems" [{file line col end severity kind msg}] "defs" [{name
+/// - `lint` (`only`: these files; `defs` true: their definitions too;
+///   `layout` true: the [`layout_problems`] too, with `max-line`) →
+///   `{"problems" [{file line col end severity kind rule msg}] "defs" [{name
 ///   kind file line col sig doc}]}`
 /// - `complete` `prefix` (`file` `line`: for the locals there; `limit`) →
 ///   `{"items" [{name kind sig doc file line}]}`: locals in scope, then the
@@ -1063,7 +1141,15 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
                     continue;
                 }
-                problems.extend(p.problems(path, info, false).iter().map(Problem::json));
+                let mut ps = p.problems(path, info, false);
+                if req.get("layout").and_then(Json::as_bool) == Some(true)
+                    && let Some((_, text)) = sources.iter().find(|(f, _)| f == path)
+                {
+                    let max = req.get("max-line").and_then(Json::as_u64).map(|n| n as usize);
+                    ps.extend(layout_problems(path, text, max));
+                    ps.sort_by_key(|p| (p.line, p.col));
+                }
+                problems.extend(ps.iter().map(Problem::json));
                 if req.get("defs").and_then(Json::as_bool) == Some(true) {
                     defs.extend(info.defs.iter().map(def_json));
                 }
@@ -1304,6 +1390,45 @@ mod tests {
     }
 
     #[test]
+    fn layout_only_when_asked() {
+        let src = vec![("main.ys".to_string(), "defn f(x):  \r\n  x\t\n\n\n".to_string())];
+        let plain = request(&json!({"op": "lint"}), &src, PRE).unwrap();
+        assert!(plain["problems"].as_array().unwrap().iter().all(|p| p["kind"] != "layout"), "{plain}");
+        let r = request(&json!({"op": "lint", "layout": true, "max-line": 8}), &src, PRE).unwrap();
+        let layout: Vec<(u64, &str, &str)> = r["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["kind"] == "layout")
+            .map(|p| (p["line"].as_u64().unwrap(), p["rule"].as_str().unwrap(), p["msg"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            layout,
+            vec![
+                (1, "crlf", "CRLF line ends (\\r\\n); use \\n"),
+                (1, "long-line", "line is 12 characters, longer than 8"),
+                (1, "trailing-whitespace", "trailing whitespace"),
+                (2, "trailing-whitespace", "trailing whitespace"),
+                (3, "trailing-blank-lines", "2 blank lines at the end of the file"),
+            ]
+        );
+        let r = request(&json!({"op": "lint", "layout": true}), &[("main.ys".to_string(), "x =: 1\nprintln: x".to_string())], PRE).unwrap();
+        let ps = r["problems"].as_array().unwrap();
+        assert!(ps.iter().any(|p| p["rule"] == "final-newline" && p["line"] == 2), "{r}");
+        let clean = request(&json!({"op": "lint", "layout": true, "max-line": 80}), &[("main.ys".to_string(), "x =: 1\nprintln: x\n".to_string())], PRE).unwrap();
+        assert!(clean["problems"].as_array().unwrap().is_empty(), "{clean}");
+    }
+
+    #[test]
+    fn every_problem_names_its_rule() {
+        let src = vec![("main.ys".to_string(), "defn clamp(x): x\ndefn list(x): x\ndefn f(a):\n  b =: 1\n  =>: nosuch(clamp(a 2))\n".to_string())];
+        let r = request(&json!({"op": "lint"}), &src, PRE).unwrap();
+        let mut rules: Vec<&str> = r["problems"].as_array().unwrap().iter().map(|p| p["rule"].as_str().unwrap()).collect();
+        rules.sort();
+        assert_eq!(rules, vec!["shadow-core", "shadow-prelude", "unknown-name", "unused-local", "wrong-arity"], "{r}");
+    }
+
+    #[test]
     fn names_from_other_files_and_shadowing() {
         let main = "!ys-0\ndefn init(env): helper(1)\n";
         let other = "!ys-0\ndefn helper(x): x\ndefn list(x): x\ndefn clamp(x): x\n";
@@ -1338,10 +1463,12 @@ mod tests {
     #[test]
     fn mixed_infix_in_call_arguments_is_flagged_at_its_line() {
         let main = "!ys-0\ndefn view(s):\n  x =: 1\n  y =: vector((x * 2) + (x / 2) 5)\n  =>: y\n";
-        let k = kinds(&lint(&[("main.ys", main)], PRE));
+        let ps = lint(&[("main.ys", main)], PRE);
+        let k = kinds(&ps);
         assert_eq!(k.len(), 1, "{k:?}");
         assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", 4), "{k:?}");
         assert!(k[0].2.contains("`+` follows a parenthesised group"), "{k:?}");
+        assert_eq!(ps[0]["rule"], "infix-run-in-args", "{ps:?}");
     }
 
     #[test]

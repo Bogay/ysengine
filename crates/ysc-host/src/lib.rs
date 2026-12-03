@@ -210,34 +210,96 @@ impl Instance {
     /// A named function's line is the line of its `defn` (the compiled
     /// form's own position is the first line of its body).
     pub fn profile_take(&mut self) -> Json {
+        let mut all = self.profile_take_all();
+        all["functions"].take()
+    }
+
+    /// Everything the profiler counted since it was turned on or last
+    /// taken (see [`ysc::Runtime::profile_take_all`]), as JSON:
+    /// `{"functions": rows as profile_take, "stacks": [{"parent", "name",
+    /// "file", "line", "calls", "total-ms", "self-ms"}], "calls": [[node,
+    /// start-ms, dur-ms]], "spans": [[name, start-ms, dur-ms]], "dropped"}`.
+    /// `parent` and `node` are indexes into `stacks` (parents first).
+    pub fn profile_take_all(&mut self) -> Json {
+        use serde_json::json;
+        let p = self.rt.profile_take_all();
         let mut lines: HashMap<String, HashMap<String, Def>> = HashMap::new();
-        Json::Array(
-            self.rt
-                .profile_take()
-                .into_iter()
-                .map(|r| {
-                    let src = match r.file.as_str() {
-                        "ys" => self.game_src.as_deref(),
-                        "ys-eval" => self.tick_src.as_deref(),
-                        other => self.file_srcs.get(other).map(String::as_str),
-                    };
-                    let defs = lines.entry(r.file.clone()).or_insert_with(|| src.map(defn_lines).unwrap_or_default());
-                    let line = match defs.get(&r.name) {
-                        Some(d) if d.function => d.line as u32,
-                        _ => r.line,
-                    };
-                    serde_json::json!({
-                        "name": r.name, "file": r.file, "line": line, "calls": r.calls,
-                        "total-ms": r.total_ms, "self-ms": r.self_ms,
-                    })
+        let mut line_of = |name: &str, file: &str, line: u32| -> u32 {
+            let src = match file {
+                "ys" => self.game_src.as_deref(),
+                "ys-eval" => self.tick_src.as_deref(),
+                other => self.file_srcs.get(other).map(String::as_str),
+            };
+            let defs = lines
+                .entry(file.to_string())
+                .or_insert_with(|| src.map(defn_lines).unwrap_or_default());
+            match defs.get(name) {
+                Some(d) if d.function => d.line as u32,
+                _ => line,
+            }
+        };
+        let functions: Vec<Json> = p
+            .rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "name": r.name, "file": r.file, "line": line_of(&r.name, &r.file, r.line), "calls": r.calls,
+                    "total-ms": r.total_ms, "self-ms": r.self_ms,
                 })
-                .collect(),
-        )
+            })
+            .collect();
+        let stacks: Vec<Json> = p
+            .stacks
+            .iter()
+            .map(|n| {
+                json!({
+                    "parent": n.parent, "name": n.name, "file": n.file, "line": line_of(&n.name, &n.file, n.line),
+                    "calls": n.calls, "total-ms": n.total_ms, "self-ms": n.self_ms,
+                })
+            })
+            .collect();
+        let calls: Vec<Json> = p
+            .calls
+            .iter()
+            .map(|c| json!([c.node, c.start_ms, c.dur_ms]))
+            .collect();
+        let spans: Vec<Json> = p
+            .spans
+            .iter()
+            .map(|s| json!([s.name, s.start_ms, s.dur_ms]))
+            .collect();
+        json!({"functions": functions, "stacks": stacks, "calls": calls, "spans": spans, "dropped": p.dropped})
+    }
+
+    /// While the profiler is on, record each call on a timeline too,
+    /// keeping the last `cap` (0 stops). False when the profiler is off.
+    pub fn profile_trace(&mut self, cap: usize) -> bool {
+        self.rt.profile_trace(cap)
+    }
+
+    pub fn profile_tracing(&self) -> bool {
+        self.rt.profile_tracing()
+    }
+
+    /// The profiler's clock in ms, for [`Instance::profile_span`].
+    pub fn profile_now(&self) -> f64 {
+        self.rt.profile_now()
+    }
+
+    /// Mark a span (a tick) on the timeline, from `start` to now.
+    pub fn profile_span(&mut self, name: impl Into<String>, start: f64) {
+        self.rt.profile_span(name, start);
     }
 
     /// Approximate heap bytes retained by a global var (or its dereferenced atom).
     pub fn global_retained_bytes(&self, name: &str) -> usize {
         self.rt.global_retained_bytes(name)
+    }
+
+    /// Counts and largest parts of what a global var holds (see
+    /// `ysc::Runtime::global_census`).
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc::census::Census> {
+        self.rt.global_census(name, top, depth)
     }
 
     /// Approximate heap bytes of one entry of a global map, alone or on top of

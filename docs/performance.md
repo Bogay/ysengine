@@ -128,6 +128,20 @@ share most of their structure between ticks, and scrubbing recalls a state by id
 Only the F1 overlay's state view fetches the state, at most 4 times a second while
 the game runs.
 
+### Time-travel history
+
+Keeping states is cheap; knowing how many bytes they hold is not. With the 64 MB cap on the
+history, each update asks YS how many bytes the new state adds on top of the one before it,
+which walks what changed. That is cheap for a small state (`games/swarm`'s 1,000 dots:
+about 0.4 ms per update with trimming) but grows with big states, so the engine measures
+every Nth update, N growing from 1 up to 16 as a measure gets dearer; the updates in
+between count the last measured growth, so the cap still holds.
+
+To see its share, press F1 (`history 600 (0.12 ms)`: states kept and the time per update)
+or use `run --profile`, which ends with `history: X ms per update`. To turn it down or off
+for a game that doesn't need time travel, use `run --history N` (0 for none) or `history: N`
+in `config()`. With no history, F2 has nothing to step back through.
+
 ## Inside YS: what is slow in the browser
 
 `ys.wasm` (YAMLScript 0.3.7) is Glojure, a Clojure interpreter written in Go and
@@ -286,6 +300,18 @@ in Node on the same machine) runs `advance` at 1.0 to 1.3 times these numbers (p
 snake 0.19, sparks 0.28, outliner 1.2 ms), and keeping or loading a frame costs about 0.01 to
 0.02 ms there.
 
+## Map size per entity (ysc)
+
+A ysc map of up to 32 keys is a vector of pairs: a read scans it and an `assoc` of a shared map
+copies it. Past 32 keys it is a hash index plus an ordered tree, built for big maps keyed by id,
+and an `assoc` there costs about three times as much (`cargo run --release -p ysc --example mapbench`
+times both sides; per-entity maps of 10 to 25 keys, common in games, used to fall on the slow
+side at 9). The vector form is also the smaller one: a 32-key map holds about 4 KB and an `assoc`
+copies those 4 KB, where the big form holds 25 to 140 KB for 9 to 32 keys and an `assoc` copies
+about 10 KB of tree nodes (counted with a counting allocator, keyword keys and int values). Keep
+per-entity maps at 32 keys or fewer, and hot fields in a small map of their own when an entity
+has more.
+
 ## Which functions take the time: `--profile`
 
 On ysc, `run --profile` and `shot --profile` count every call of a YS function (each `defn`
@@ -311,6 +337,129 @@ profile: 120 ticks, 0.06 ms in YS functions per tick
 - Off (the default), the profiler costs one flag check per call. On, it reads the clock
   twice per call, which makes small functions look a little slower than they are.
 - libys has no profiler: `--profile` with `--runtime libys` is an error.
+
+## Where the time goes, call by call: `--flame` and `--trace`
+
+The table adds up each function wherever it was called from. Two more views keep the
+calls apart; both come from the same profiler, so they cost what `--profile` costs.
+
+```bash
+gay-engine shot games/outliner --out out/o.png --ticks 120 --flame out/flame.svg
+gay-engine run games/delve --flame out/delve.folded --trace out/delve-trace.json
+```
+
+- **`--flame FILE.svg`** writes a flame graph: every call path (`engine-tick` >
+  `update` > `ui-list` > ...) is a box as wide as its time, the outermost calls at the
+  bottom. Open it in a browser and hover a box for its time per tick, self time and
+  calls. The game's own functions are bright, the prelude's and the engine's pale.
+- **`--flame FILE.folded`** (any name not ending in `.svg`) writes the same tree as
+  collapsed stacks, one line per path with its self time in microseconds
+  (`engine-tick engine;update main.ys:64;move-paddles main.ys:106 864`). speedscope
+  (drop the file on speedscope.app), inferno and `flamegraph.pl` read it.
+- **`--trace FILE.json`** writes a timeline in Chrome's trace event format: one slice
+  per tick (`tick 12`) and one per YS call inside it, each with its `file:line`. Open
+  it at [ui.perfetto.dev](https://ui.perfetto.dev) (or `chrome://tracing`) to find the
+  one slow tick and see what it called. It keeps the last 500,000 calls, so a long run
+  keeps its end; the file says how many it dropped (`otherData.dropped-calls`).
+
+Each of these turns the profiler on, so `--profile` isn't needed with them, and the
+table is printed as well. A full restart (a macro changed) keeps counting, as with
+`--profile`.
+
+## The report for tools and agents
+
+`--profile-out FILE.json` (on `run` and `shot`) writes everything the profiler counted
+as one JSON object, so a script or an agent doesn't have to read the table. Keys are
+kebab-case with the unit in the name, and times are totals over the run (divide by
+`ticks` for per tick):
+
+| Key | Has |
+|---|---|
+| `version` | 1; a key may be added, none removed or changed without a new version |
+| `runtime`, `ticks` | `ysc 0.2.0`; the ticks the profile covers |
+| `ys-ms` | the time in YS functions (all self time) |
+| `functions` | every function, not only the table's 30: `[{name, file, line, calls, total-ms, self-ms}]`, most self time first |
+| `stacks` | the call tree: `[{id, parent, name, file, line, calls, total-ms, self-ms}]`, parents first; `parent` is another node's `id`, null at the top. A recursive call is its own node inside its caller |
+| `gpu` | `{timed, frames, ms-per-frame}`; `timed: false` when the GPU has no timestamp queries; null when nothing was drawn |
+| `frames` | each tick's times, a summary and the spikes ([`frames`](#frames)) |
+| `memory` | the state, heap and history bytes, the state's largest parts and a growth warning ([`memory`](#for-agents-the-memory-section)) |
+
+The file puts the short keys first, so its first lines are the summary, then `frames` and `memory`,
+and each list has one item per line, so `head`, `grep` and line-based tools see whole rows. With `jq`:
+
+```bash
+jq '.functions[:10] | map({name, at: "\(.file):\(.line)", "self-ms"})' out/report.json  # where the time goes
+jq '.ticks as $t | .stacks | sort_by(-."self-ms")[:10] | map({name, id, parent, "self-ms-per-tick": (."self-ms" / $t)})' out/report.json
+```
+
+The editor's command line gives the same report: `gay-engine edit games/pong --cmd
+'{cmd: profile, ticks: 120, report: true}'` replies one JSON line with the rows
+(`profile`), `frames`, `memory`, and the report (`report`, with `gpu: null`: the editor's GPU time is the
+whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
+([host](prelude/host.md)). The browser doesn't make the report yet.
+
+## What takes the memory
+
+On ysc the profiler also watches the game's memory. While it is on (`--profile`, the F1
+overlay, the editor's Profile tab or `{cmd: profile}`), it takes a sample once a game
+second (every `tick-rate` ticks; every tick for a turn-based game): the bytes the state
+retains, found by walking the state (no JSON, about 0.2 ms for a 3 MB state), the bytes
+the whole program holds, and the bytes the time-travel history keeps.
+
+```text
+$ gay-engine shot games/horde --out out/horde.png --ticks 900 --profile
+...
+memory: state 2.8 MB (13517 values), heap 18.5 MB (peak 21.6 MB, limit 1.00 GB)
+     bytes  share kind       items  largest parts of the state
+    1.2 MB  43.0% vector       300  chasers
+  833.6 KB  29.0% vector       202  reach
+  297.5 KB  10.4% map            6  flow
+  148.3 KB   5.2% vector      2304  nav.cost
+    4.0 KB   0.1% vector         2  chasers[0]  (biggest of 300)
+   ...
+```
+
+- **state** is what the current state retains, as ysc counts it: imbl keeps a vector's
+  items in chunks of 64 values (4 KB) even for `[x y]`, and a map has nodes of its own, so
+  small vectors and maps cost more than their items. Parts the state shares with itself
+  count once. **values** counts the maps, vectors, strings (map keys too), numbers, ... in it.
+- **heap** is every byte the program has allocated and not freed (the engine's too), as
+  ysc's counting allocator sees it ([the limit](troubleshooting.md));
+  **peak** is the most it held since the profiler started, and **limit** the game's
+  `memory-limit`. In `edit` it is the hosted game's own process.
+- **history** is what the F2 time-travel history keeps on top of the current state
+  (`run` and `edit` keep up to 600 states or 64 MB; `shot` keeps none).
+- **largest parts** are the state's 20 biggest parts, up to 8 levels down, each with its
+  path (`flow.dist`, `ents[3].pos`). A part counts everything under it, so a key and its
+  biggest child are both listed. The items of a vector, and the entries of a map with more
+  than 32 keys, are usually many things of one kind: the biggest one (three, for a map)
+  stands for the rest, marked `(biggest of N)`.
+- **memory warning**: the state grew in at least 8 of the last 10 samples, by 16 KB and a
+  tenth of its size or more. A game that fills up and then holds steady, or goes up and
+  down, gets no warning. The F1 overlay shows the same as `mem state growing +629 B/tick`.
+
+F1 in a `run` window adds `mem state 2.8 MB  heap 521 MB  history 63.9 MB`.
+
+### For agents: the `memory` section
+
+`{cmd: profile, ticks: N}` in `gay-engine edit --cmd` replies `memory` beside `profile`
+(the hosted game's numbers; `host-memory-of` in [host](prelude/host.md)), and the
+profile report (`run`/`shot --profile-out`, `{cmd: profile, report: true}`; see
+[the report](#the-report-for-tools-and-agents)) has it as `memory`, beside `frames`.
+Sizes are in bytes, and the keys say so:
+
+| key | what |
+| --- | --- |
+| `runtime` | `ysc` (`libys` has no numbers) |
+| `tick` | the tick the numbers are from |
+| `state-bytes` | what the current state retains |
+| `state-values` | `{total maps vectors lists sets strings keywords numbers other}` |
+| `heap-bytes`, `heap-peak-bytes`, `heap-limit-bytes` | the program's allocations now, the most since the profiler started, the limit (`null`: none) |
+| `history-bytes`, `history-states` | what the time-travel history keeps, and how many states |
+| `sample-every-ticks` | ticks between samples |
+| `samples` | `[{tick state-bytes heap-bytes history-bytes}]`, oldest first, up to 600 |
+| `largest` | `[{path at bytes share kind items of}]`, biggest first: `path` is the keys and indexes (`["ents", 3]`), `at` the same as text (`ents[3]`), `share` of the state (0 to 1), `kind` (`map`, `vector`, `string`, ...), `items` (entries, items, or a string's bytes), `of` (null, or N when this item stands for N) |
+| `growth` | `{window-ticks state-bytes-per-tick state-bytes-per-second growing warning}`: `warning` is a sentence, or null |
 
 ## GPU time
 
@@ -357,6 +506,57 @@ cubes/gpu                     5.071
 pong/gpu                      2.060
 sparks/gpu                    1.473
 ```
+
+## Spikes: each tick's time
+
+Averages hide the one slow tick that makes a game stutter. The engine keeps the times of
+the last 600 ticks (the same window F2's time travel keeps states for), one sample per
+tick: `tick-ms` (the whole update), `ys-ms` (the part in YS), and in a window `frame-ms`
+(the longest frame interval while that tick was the newest) and `gpu-ms` (see above;
+it comes back a frame or two late, so it lands on a nearby tick).
+
+A tick is a **spike** when its update took longer than one tick's budget
+(`1000 / tick-rate` ms, 16.7 at 60; `why: "tick"`), or when a frame took longer than
+1.5 budgets and twice the run's median frame (`why: "frame"`: a hitch outside the
+update, such as the GPU or the OS; the "twice the median" part keeps a 30 Hz screen
+from making every frame a spike).
+
+- **F1**: under the numbers, a graph of those ticks, newest at the right: frame time
+  behind, tick time in front, spikes red, a yellow line at the budget (the top is two
+  budgets). The line under it gives the slowest tick and the number of spikes.
+- **F2**: spikes are red marks on the timeline; `[` and `]` jump to the previous and
+  next one, so time travel lands on the state right after the slow tick (the bar says
+  `SPIKE (tick) tick 23.1 ms`). With F1 on, a white line marks it on the graph.
+- **`--profile`**: `run` and `shot` end with
+  `frames: last 120 ticks  tick ms p50 0.05  p95 0.08  p99 0.12  max 0.40 (tick 1)  spikes 0 (budget 16.7 ms)`.
+  `shot` draws no frames between ticks, so it has tick and YS times only.
+- **The editor**: `{cmd: profile, ticks: N}` replies `frames` for those N ticks of the
+  hosted game ([editor.md](editor.md)), and `host-frames-of` gives a hosting game the
+  same ([host](prelude/host.md)).
+- **The browser**: `window.game.stats.frames.report()` gives the same section, and
+  `profileRequest({take: true})` answers `frames` beside `rows`.
+
+## For agents
+
+Everything above that people read as text or pixels is also JSON, with units in the key
+names and `null` where something wasn't measured.
+
+### `frames`
+
+From `{cmd: profile}` (and `host-frames-of`), `game.stats.frames.report()` in the
+browser, and the profile report (`--profile-out`, [the report](#the-report-for-tools-and-agents)):
+
+| key | what |
+|---|---|
+| `budget-ms` | one tick's budget, `1000 / tick-rate` |
+| `spike-frame-ms` | the frame time above which a frame counts as a spike |
+| `count`, `first-tick`, `last-tick` | how many ticks are listed, and which |
+| `summary` | for `tick-ms`, `ys-ms`, `frame-ms`, `gpu-ms`: `{avg, p50, p95, p99, max, max-tick}`, or `null` when none was measured |
+| `spikes` | `[{tick, why, tick-ms, ys-ms, frame-ms, gpu-ms}]`, oldest first; `why` is `"tick"` or `"frame"` |
+| `ticks` | `[{tick, tick-ms, ys-ms, frame-ms, gpu-ms}]`, every kept tick, oldest first |
+
+To look at a spike, replay the run to that tick: `shot <game> --input FILE --ticks T
+--state s.json` saves the state after it.
 
 ## Regression check
 

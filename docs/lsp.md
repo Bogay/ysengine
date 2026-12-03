@@ -86,6 +86,41 @@ language-servers = ["gay-engine"]
 Any client that starts a command and talks to it over stdio works: run `gay-engine lsp` for files
 ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
 
+## `gay-engine lint`
+
+The same checks from the command line, for CI and scripts, without an editor:
+
+```bash
+gay-engine lint games/pong games/delve      # one line per problem; exit 1 on an error
+gay-engine lint games/pong --strict         # warnings fail too
+gay-engine lint games/pong --max-line 120   # also flag lines longer than 120 characters
+gay-engine lint games/pong --json           # {"dir": ..., "problems": [...]} per game
+```
+
+Each line reads `games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
+column, the severity, the rule and the message. The rules:
+
+| Rule | Kind | Severity | What |
+|---|---|---|---|
+| `syntax` | `syntax` | error | the file doesn't compile, or a built-in macro refuses a form |
+| `infix-run-in-args` | `syntax` | error | an operator right after a parenthesised group in a call's arguments, `vector((a * b) + c d)`, which passes the operator as an argument; wrap the whole expression in parentheses |
+| `unknown-name` | `unknown` | error | a name nothing defines |
+| `wrong-arity` | `arity` | error | a call with a number of arguments the function doesn't take |
+| `unused-local` | `unused` | warning | a local (`x =: ...`) nothing reads; `_x` is never flagged |
+| `shadow-core` | `shadow` | warning | a definition that replaces a clojure.core name, for all code |
+| `shadow-prelude` | `shadow` | warning | a game definition that replaces a prelude one (`# shadow-ok` above it silences both) |
+| `duplicate-def` | `duplicate` | warning | two of the game's files define the same name |
+| `trailing-whitespace` | `layout` | warning | spaces or tabs at the end of a line |
+| `crlf` | `layout` | warning | CRLF (`\r\n`) line ends |
+| `final-newline` | `layout` | warning | no newline at the end of the file |
+| `trailing-blank-lines` | `layout` | warning | blank lines at the end of the file |
+| `long-line` | `layout` | warning | a line longer than `--max-line N` (only with it) |
+
+The `layout` rules are the command's own: the editor and the language server leave them out, so
+they don't flag a space while you type. `--no-layout` leaves them out here too. It checks a game's
+`main.ys`, `src/*.ys` and `plugins/<name>/*.ys`; the editor's `{cmd: lint}` takes `layout: true` and
+`max-line` for the same. Each problem's `kind` groups rules; `rule` names the one that found it.
+
 ## Limits
 
 - A syntax error hides the file's other problems until it is fixed, because the file cannot be
