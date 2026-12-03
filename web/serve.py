@@ -202,7 +202,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-            return
         super().do_GET()
 
     def end_headers(self):

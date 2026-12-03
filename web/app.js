@@ -95,7 +95,7 @@ const ABOUT = {
   clipping: 'Group clip: a scrolling list cut to its panel and four 3D thumbnails, each with its own camera. Wheel or arrows scroll; hover to pick.',
   widgets: 'UI widgets: a menu, sliders, toggles, a text field and buttons. Use the mouse, or arrows/tab and enter.',
   outliner: 'UI lists: drag shapes between folders, drag a colour onto the canvas, right click for a menu, Ctrl+Z/Ctrl+Y undo and redo.',
-  studio: 'Hosted games: Tumble, Sprites and Picking, each in its own worker. P plays/pauses Tumble, S steps, K keeps, R recalls; wheel zooms, right click picks.',
+  studio: 'Hosted games: Tumble, Sprites and Picking, each in its own runtime. P plays/pauses Tumble, S steps, K keeps, R recalls; wheel zooms, right click picks.',
   tumble: '2D physics: arrows run, space jumps, click drops a crate or ball, right click blasts, R resets.',
   'ldtk-demo': 'Levels made in LDtk and imported as scenes: arrows/WASD walk, doors need a key or a button, walk off an edge into the next room. Find the gold.',
   'aseprite-demo': 'A sprite drawn in Aseprite and imported as an atlas and clips: left/right run, hold shift to moonwalk, space attacks. The panel and button are 9-patch slices.',

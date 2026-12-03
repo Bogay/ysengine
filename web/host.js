@@ -141,7 +141,7 @@ export function filesProblem(files) {
 class HostedGame {
   constructor(hosts, id, dir) {
     Object.assign(this, { hosts, id, dir });
-    this.game = null;          // a headless engine.js Game in its own worker
+    this.game = null;          // a headless engine.js Game on its own ysc instance
     this.error = null;
     this.playing = false;
     this.acc = 0;
@@ -326,7 +326,7 @@ class HostedGame {
   }
 
   close() {
-    // Ends a stuck worker too (Ys.stop); its pending requests are dropped.
+    // Ends a stuck runtime too (Ysc.stop); its pending requests are dropped.
     const g = this.game;
     this.game = null;
     this.playing = false;
@@ -427,10 +427,10 @@ export class Hosts {
     const h = this.games.get(id);
     if (!h) { this.parent.log(`[host] no hosted game "${id}" (open it first)`); return; }
     this.dirty = true;
-    // New files are a new program: a new worker, as for a stuck game (src/host.rs too).
+    // New files are a new program: a new runtime, as for a stuck game (src/host.rs too).
     const newFiles = e.game === 'restart' && e.files && JSON.stringify(e.files) !== JSON.stringify(h.opened?.files);
     if (e.game === 'restart' && (newFiles || h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
-      // Stuck, or its runtime crashed: a new worker, opened the way it was,
+      // Stuck, or its runtime crashed: a new runtime, opened the way it was,
       // with this restart's scenes (else the ones it had). Its kept states
       // go with the old one.
       const again = { ...h.opened };
