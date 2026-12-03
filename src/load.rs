@@ -63,6 +63,9 @@ input_kinds! {
     Code = "code",
     /// LSP messages from the editor: Content-Length framing and the body.
     Lsp = "lsp",
+    /// `lint.yaml`: the lint's rule levels for a game
+    /// (crates/ysc-host/src/rules.rs checks it).
+    LintConfig = "lint-config",
 
     // ---- Game files (src/scenes.rs, src/save.rs and the assets)
     /// `scenes/<name>.yaml`, read and spawned by the scene prelude.
@@ -246,6 +249,7 @@ impl Fuzzable for Yaml {
         InputKind::Lang,
         InputKind::GameData,
         InputKind::PluginManifest,
+        InputKind::LintConfig,
         InputKind::PackageLock,
         InputKind::Fs,
         InputKind::ServerConfig,
@@ -255,6 +259,16 @@ impl Fuzzable for Yaml {
     fn parse(text: &str) -> Result<Yaml, LoadError> {
         let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).map_err(bad)?;
         yaml_to_json(v).map(Yaml)
+    }
+}
+
+/// A game's `lint.yaml` as the lint takes it (`config` in a lint request,
+/// crates/ysc-host/src/rules.rs): the map, or `{"error" why}` when it
+/// doesn't parse, so the lint reports it and goes on.
+pub fn lint_config(text: &str) -> Value {
+    match load::<Yaml>(text) {
+        Ok(Yaml(v)) => v,
+        Err(e) => json!({ "error": e.0 }),
     }
 }
 

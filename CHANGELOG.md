@@ -17,6 +17,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   colour, with the plain text kept in the draw command's `"label"`. Plain-string menus are unchanged.
   See [ui](docs/prelude/ui.md).
 
+- **Lint rules for YS traps**: eight `correctness` rules catch code that compiles without a word
+  but does something else: `mixed-operators` (`x =: 1 + 2 * 3` is a vector), `operator-in-body`
+  (`fn([c] a && b)`), `nested-fn-literal`, `fn-literal-many-forms` (`\(if(a b c) d)`),
+  `percent-in-fn-literal`, `namespace-slash` (`clojure.string/join(...)`, which used to show as an
+  unknown name `clojure`), `unbounded-iterate` and `core-update`. `gay-engine lint`, the editor and
+  the LSP report them, and `run`, `test` and `shot` print them at load. See [docs/lint.md](docs/lint.md).
+
+- **Lint rules you can configure**: every rule has an id and a group (`correctness`, `suspicious`,
+  `layout`, ...) with a default level. A game's `lint.yaml` sets levels per rule, group and path;
+  `# lint: allow(rule)` silences one line or the block under it; `gay-engine lint -D/-W/-A`,
+  `--rules` and `--explain` work on the command line. `run`, `test` and `shot` now print what the
+  `correctness` rules find at load (an unknown name, a wrong number of arguments), not only the
+  `shadow` warnings. See [docs/lint.md](docs/lint.md).
+
 - Fix: `bundle --web` left out `frames.js` (added for the frame history in the profiler), so every
   web export stopped at "loading…". A test now checks that each shipped file's imports ship too.
 - Fix: the editor's JetBrains Mono font is under the SIL Open Font License 1.1, not Apache 2.0;

@@ -295,6 +295,9 @@ impl Server {
             }
         }
         req["files"] = Value::Object(files);
+        if let Some(root) = &place.root {
+            req = crate::files::with_lint_config(&req, root);
+        }
         code::answer(&req, &disk, crate::game::PRELUDE)
     }
 
@@ -512,7 +515,7 @@ fn diagnostic(text: &str, p: &Value) -> Value {
     let end = n("end").max(col + 1);
     let mut d = json!({
         "range": {"start": {"line": line, "character": to_lsp(l, col)}, "end": {"line": line, "character": to_lsp(l, end)}},
-        "severity": if s("severity") == "error" { 1 } else { 2 },
+        "severity": match s("severity") { "error" => 1, "info" => 3, _ => 2 },
         "code": if s("rule").is_empty() { s("kind") } else { s("rule") },
         "source": "gay-engine",
         "message": s("msg"),
