@@ -18,6 +18,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   arguments (`vector((x * 2) + (w / 2) cy)`, silently four elements) is now an error at the call:
   wrap the whole expression in parentheses.
 
+- **`gay-engine fmt <dir|file.ys>... [--check]`**: removes trailing whitespace (not inside `|`/`>`
+  text blocks), turns CRLF into LF and ends each YS file with one newline, keeping a change only when
+  the file compiles to the same code. `--check` exits 1 when a file would change, for CI. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-fmt).
+
 - **Character mover: contacts, riding and one-way platforms** ([#351](https://github.com/Bogay/ysengine/issues/351)):
   after a `phys-move`, `phys-touching(s id)` gives `{"down" "up" "left" "right"}` (a ceiling hit, walls) and
   `phys-ground(s id)` the id of the body below; the option `"ride" true` moves with that body's velocity
