@@ -677,6 +677,9 @@ struct App {
     ask_close: bool,
     /// The window was asked to close: the next update gets input.close.
     close_asked: bool,
+    /// The window is closing (close requested, or the game's `quit` effect):
+    /// the event loop exits and the surface is left alone.
+    closing: bool,
     /// A resizable game's zoom (the `content-scale` effect): its logical
     /// size is the window over the display's scale factor times this.
     content_scale: f64,
@@ -740,15 +743,19 @@ impl App {
     }
 
     fn tick_once(&mut self, mut input: Value) {
+        // The game quit earlier in this step (a catch-up loop): no more updates.
+        if self.closing {
+            return;
+        }
         let logical = self.logical();
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
-        if std::mem::take(&mut self.game.assets_written)
-            && let Some(w) = self.win.as_mut() {
-            w.gpu.reload_assets();
+        let written = std::mem::take(&mut self.game.assets_written);
+        if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
+            w.gpu.invalidate_assets(&written);
         }
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
@@ -796,7 +803,10 @@ impl App {
             fx
         };
         if !apply_effects(&fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
-            std::process::exit(0);
+            // Leave through the event loop, so the end-of-run output (the
+            // --profile table) is printed by run_window.
+            self.closing = true;
+            return;
         }
         self.input.set_locked(self.cursors.locked());
         // Replays only show what the lobby did.
@@ -820,11 +830,14 @@ impl App {
             && self.lobby.is_none()
             && !self.game.has_scene_edit()
             && !self.close_asked
-            && !self.game.assets_written
+            && self.game.assets_written.is_empty()
             && self.game.is_ysc()
     }
 
     fn tick_local(&mut self, dt: f64) {
+        if self.closing {
+            return;
+        }
         if self.can_fast_tick() {
             if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
                 self.screen = Some((w, h));
@@ -972,6 +985,9 @@ impl App {
     }
 
     fn step(&mut self) {
+        if self.closing {
+            return;
+        }
         let now = Instant::now();
         let elapsed = (now - self.last).as_secs_f64().min(0.25);
         self.last = now;
@@ -1424,6 +1440,9 @@ impl App {
     }
 
     fn redraw(&mut self) {
+        if self.closing {
+            return;
+        }
         let logical = self.logical();
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
@@ -1585,16 +1604,34 @@ impl App {
                     // quit with a `quit` effect.
                     self.close_asked = true;
                 } else {
+                    self.closing = true;
                     el.exit();
                 }
             }
             WindowEvent::Resized(size) => {
-                if let Some(w) = &mut self.win {
-                    w.surface_config.width = size.width.max(1);
-                    w.surface_config.height = size.height.max(1);
+                // A resize arriving while the window goes away (or a
+                // minimized, zero-size one) must not reconfigure the surface.
+                if let Some(w) = &mut self.win
+                    && !self.closing
+                    && size.width > 0
+                    && size.height > 0 {
+                    w.surface_config.width = size.width;
+                    w.surface_config.height = size.height;
+                    // The window may be gone already (destroyed from outside,
+                    // which sends no CloseRequested): a surface that can't be
+                    // configured ends the run instead of panicking.
+                    let scope = w.gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
                     w.surface.configure(&w.gpu.device, &w.surface_config);
+                    if pollster::block_on(scope.pop()).is_some() {
+                        self.closing = true;
+                        return el.exit();
+                    }
                 }
                 self.update_screen();
+            }
+            WindowEvent::Destroyed => {
+                self.closing = true;
+                el.exit();
             }
             WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
@@ -1742,6 +1779,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.closing {
+            return el.exit();
+        }
         // An image cursor the last update asked for (it needs the event loop).
         if let Some(w) = &self.win {
             self.cursors.flush(el, &w.window);
@@ -2090,6 +2130,11 @@ fn main() -> Result<()> {
         (None, Some(l), _) => game::set_player_locales(l),
         (None, None, "run" | "replay" | "edit") => game::set_player_locales(game::system_locales()),
         _ => {}
+    }
+    if matches!(args.cmd.as_str(), "run" | "test" | "shot") {
+        for w in files::shadow_warnings(&args.dir) {
+            eprintln!("warning: {w} (a `# shadow-ok` comment above the definition silences this)");
+        }
     }
     match args.cmd.as_str() {
         "edit" if args.cmds.is_some() => {
@@ -2441,6 +2486,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         mods: Default::default(),
         ask_close: false,
         close_asked: false,
+        closing: false,
         content_scale: 1.0,
         hosts,
         reported_draw: Default::default(),

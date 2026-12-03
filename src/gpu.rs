@@ -248,6 +248,10 @@ pub struct Gpu {
     /// Uploaded meshes, and the id (or why not) for each name asked for.
     meshes: Vec<GpuMesh>,
     mesh_names: HashMap<String, Result<u32, String>>,
+    /// Slots of meshes and sprites whose file was rewritten (`invalidate_assets`):
+    /// the next load of the same name takes the slot over instead of growing.
+    stale_meshes: HashMap<String, u32>,
+    stale_sprites: HashMap<String, u32>,
     /// Physical pixels per logical pixel in the last frame drawn, so picking
     /// lays out TTF text at the size already cached.
     last_scale: f32,
@@ -737,6 +741,8 @@ impl Gpu {
             three: None,
             meshes: Vec::new(),
             mesh_names: HashMap::new(),
+            stale_meshes: HashMap::new(),
+            stale_sprites: HashMap::new(),
             last_scale: 1.0,
             timer: None,
         };
@@ -822,6 +828,73 @@ impl Gpu {
         self.glyphs.clear();
         self.meshes.clear();
         self.mesh_names.clear();
+        self.stale_meshes.clear();
+        self.stale_sprites.clear();
+    }
+
+    /// Forget only what these files (`assets/...`, as a game wrote them) could
+    /// have loaded: a sprite, a sheet's atlas, a font (and every glyph drawn
+    /// with one), a mesh. Any other path (a mesh's .bin or .mtl, a renamed
+    /// folder) drops every mesh and whatever was loaded from inside it as a
+    /// folder. Everything else stays loaded.
+    pub fn invalidate_assets(&mut self, paths: &[String]) {
+        for p in paths {
+            let Some(file) = p.strip_prefix("assets/") else { continue };
+            let lower = file.to_ascii_lowercase();
+            let stem = |ext: &str| file.get(..file.len() - ext.len()).map(str::to_string);
+            if lower.ends_with(".png") {
+                if let Some(name) = stem(".png")
+                    && let Some(Some(id)) = self.by_name.remove(&name)
+                {
+                    self.stale_sprites.insert(name, id);
+                }
+            } else if lower.ends_with(".atlas.json") {
+                if let Some(name) = stem(".atlas.json") {
+                    self.atlases.remove(&name);
+                }
+            } else if lower.ends_with(".ttf") || lower.ends_with(".otf") {
+                if let Some(name) = stem(".ttf") {
+                    self.fonts.remove(&name);
+                }
+                self.glyphs.clear();
+            } else if [".obj", ".glb", ".gltf"].iter().any(|e| lower.ends_with(e)) {
+                let ext = file.rfind('.').map_or("", |i| &file[i..]);
+                let bare = &file[..file.len() - ext.len()];
+                let hit: Vec<String> = self
+                    .mesh_names
+                    .keys()
+                    .filter(|k| {
+                        let k = draw::unscope(k).map_or(k.as_str(), |(_, b)| b);
+                        k == file || k == bare
+                    })
+                    .cloned()
+                    .collect();
+                for k in hit {
+                    if let Some(Ok(id)) = self.mesh_names.remove(&k) {
+                        self.stale_meshes.insert(k, id);
+                    }
+                }
+            } else {
+                // A folder (renamed or deleted): what was loaded from inside it.
+                let inside = format!("{file}/");
+                let sprites: Vec<String> = self.by_name.keys().filter(|k| k.starts_with(&inside)).cloned().collect();
+                for name in sprites {
+                    if let Some(Some(id)) = self.by_name.remove(&name) {
+                        self.stale_sprites.insert(name, id);
+                    }
+                }
+                self.atlases.retain(|k, _| !k.starts_with(&inside));
+                if self.fonts.keys().any(|k| k.starts_with(&inside)) {
+                    self.fonts.retain(|k, _| !k.starts_with(&inside));
+                    self.glyphs.clear();
+                }
+                for (k, r) in self.mesh_names.drain() {
+                    if let Ok(id) = r {
+                        self.stale_meshes.insert(k, id);
+                    }
+                }
+            }
+        }
     }
 
     fn load_font(&mut self, name: &str) -> Option<FontArc> {
@@ -1863,7 +1936,13 @@ impl Textures for Gpu {
                 )
             });
             self.meshes.push(GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds() });
-            (self.meshes.len() - 1) as u32
+            let mut id = (self.meshes.len() - 1) as u32;
+            if let Some(old) = self.stale_meshes.remove(full) {
+                self.meshes.swap(old as usize, id as usize);
+                self.meshes.pop();
+                id = old;
+            }
+            id
         });
         if let Err(e) = &r {
             eprintln!("mesh {e}");
@@ -1881,7 +1960,12 @@ impl Textures for Gpu {
             Ok(None) => return None,
             Ok(Some(bytes)) => match crate::load::load::<crate::load_media::Png>(&bytes) {
                 Ok(crate::load_media::Png(img)) => {
-                    let id = self.add_texture(img.width(), img.height(), &img);
+                    let mut id = self.add_texture(img.width(), img.height(), &img);
+                    if let Some(old) = self.stale_sprites.remove(name) {
+                        self.textures.swap(old as usize, id as usize);
+                        self.textures.pop();
+                        id = old;
+                    }
                     self.textures[id as usize].name = Some(name.to_string());
                     Some(id)
                 }
@@ -2444,5 +2528,45 @@ mod tests {
         assert_eq!(img.get_pixel(48, 16).0, blue, "the clipped scene's cube, in the middle of its rect");
         assert_eq!(img.get_pixel(34, 2).0, white, "its own 2D behind it, over the view's scene");
         assert_eq!(img.get_pixel(30, 16).0, green, "the clipped group draws nothing left of its rect");
+    }
+
+    #[test]
+    fn invalidating_written_assets_reloads_only_those() {
+        use crate::draw::Textures;
+        let dir = std::env::temp_dir().join(format!("gay-engine-inval-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let quad = |s: f32| format!("v -{s} -{s} 0\nv {s} -{s} 0\nv {s} {s} 0\nv -{s} {s} 0\nf 1 2 3 4\n");
+        std::fs::write(dir.join("a.obj"), quad(1.0)).unwrap();
+        std::fs::write(dir.join("b.obj"), quad(1.0)).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let (a, b) = (gpu.mesh("a").unwrap(), gpu.mesh("b").unwrap());
+        let width = |gpu: &mut Gpu, m| gpu.mesh_bounds(m).map(|(lo, hi)| hi[0] - lo[0]).unwrap();
+        assert_eq!((width(&mut gpu, a), width(&mut gpu, b)), (2.0, 2.0));
+        // Both files change on disk; only a was written through the game's fs effect.
+        std::fs::write(dir.join("a.obj"), quad(3.0)).unwrap();
+        std::fs::write(dir.join("b.obj"), quad(3.0)).unwrap();
+        gpu.invalidate_assets(&["assets/a.obj".to_string()]);
+        assert_eq!(gpu.mesh("a").unwrap(), a, "the slot is reused, not grown");
+        assert_eq!(width(&mut gpu, a), 6.0, "the written mesh is read again");
+        let b2 = gpu.mesh("b").unwrap();
+        assert_eq!((b2, width(&mut gpu, b2)), (b, 2.0), "an untouched mesh is not reloaded");
+        assert_eq!(gpu.meshes.len(), 2);
+        // A rewritten sprite keeps its slot; one in a renamed folder is read again.
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        image::RgbaImage::new(1, 1).save(dir.join("s.png")).unwrap();
+        image::RgbaImage::new(1, 1).save(dir.join("d/t.png")).unwrap();
+        let (s, t) = (gpu.sprite("s").unwrap().0, gpu.sprite("d/t").unwrap().0);
+        let count = gpu.textures.len();
+        image::RgbaImage::new(3, 2).save(dir.join("s.png")).unwrap();
+        image::RgbaImage::new(5, 4).save(dir.join("d/t.png")).unwrap();
+        gpu.invalidate_assets(&["assets/s.png".to_string(), "assets/d".to_string()]);
+        assert_eq!(gpu.sprite("s"), Some((s, 3.0, 2.0)));
+        assert_eq!(gpu.sprite("d/t"), Some((t, 5.0, 4.0)));
+        assert_eq!(gpu.textures.len(), count, "no texture slot grows");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

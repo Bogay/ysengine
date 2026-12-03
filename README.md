@@ -169,7 +169,7 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
   module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
-  with `data/*.json` joined into one `data.json`. Any static host works, in current
+  with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current
   browsers. With `--runtime libys` (or `--wasm FILE`) it ships ys.wasm instead; then
   Chrome and Edge 137+ need nothing else, and other browsers need the COOP/COEP headers
   that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
@@ -448,7 +448,12 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 like `"0.1.0"`), plus:
 
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
-- `data`: every `data/<name>.json` in the game folder, `{name: data}`.
+- `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
+  `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
+  kept in the file, and map keys become strings, as in scene files. A bad file is an error the game
+  shows, and so is one name in two files (`cards.json` and `cards.yaml`). Other files in `data/` are
+  left alone. This is where game data that isn't a scene or a prefab belongs; the scene editor
+  keeps unknown top-level keys of a scene file when it saves, but not its comments.
 - `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
   `{name: data}` (see [Scene files](#scene-files)).
 - `edit`: only for the editor game under `gay-engine edit <dir>`: `{"dir" "<dir>"}`,
@@ -525,7 +530,12 @@ them for changes yet.
 ```
 
 Key names: `left right up down space enter escape tab backspace delete home end
-shift ctrl alt`, `a`–`z` and `0`–`9`.
+pageup pagedown insert shift ctrl alt`, `f1`–`f12`, `a`–`z`, `0`–`9` and the punctuation keys
+`, . / - = [ ] ; '`, the backtick and the backslash.
+The engine keeps F1 (overlay), F2 (pause) and F11 (fullscreen) on the
+desktop, so games do not see those there; PageUp/PageDown scroll the overlay while it is open.
+In the browser games see every F key, but F5, F11 and F12 also keep their browser meaning
+(reload, fullscreen, developer tools). Punctuation names the physical key, so Shift+`,` is still `,`.
 
 - **Mouse.** Coordinates are in logical canvas pixels. `down`/`pressed`/`released`
   are the left button. Every button is also a key name, `mouse-left`, `mouse-right`,

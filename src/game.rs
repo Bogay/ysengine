@@ -365,7 +365,7 @@ pub struct Game {
     pub seed: u64,
     /// Save slots, passed to init as env.saves and changed by `save` effects.
     pub saves: Saves,
-    /// `data/*.json`, passed to init as env.data.
+    /// `data/*.json` and `data/*.yaml`, passed to init as env.data.
     pub data: Map<String, Value>,
     /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`,
     /// `tilesets/*.yaml` and `particles/*.yaml`, passed to init as env.scenes,
@@ -426,8 +426,9 @@ pub struct Game {
     /// input's fs.
     fs_events: Map<String, Value>,
     /// An answered `fs` request changed a file under assets/ (the editor
-    /// sliced a sheet): the renderer should forget what it loaded.
-    pub assets_written: bool,
+    /// sliced a sheet, a game wrote a mesh): the renderer should reload
+    /// these (`assets/...` paths).
+    pub assets_written: Vec<String>,
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
@@ -588,7 +589,7 @@ impl Game {
             load_requests: Vec::new(),
             http,
             fs_events: Map::new(),
-            assets_written: false,
+            assets_written: Vec::new(),
             edit: Value::Null,
         };
         Ok(game)
@@ -956,7 +957,6 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.tick = 0;
         self.starts += 1;
         self.drop_all_frames();
-        let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
         self.particle_edits = json!({});
@@ -971,7 +971,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
-        Step { call: Call::Eval(src), kind: StepKind::Init }
+        Step { call: Call::Fn("engine-start-env", vec![self.env()]), kind: StepKind::Init }
     }
 
     /// init's answer: keep the effects it may have.
@@ -1341,10 +1341,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 Value::Object(m) => m,
                 _ => Map::new(),
             };
-            self.assets_written |= reqs.iter().any(|r| {
-                let ok = fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none());
-                ok && crate::files::written_paths(r).iter().any(|p| p.starts_with("assets/"))
-            });
+            for r in &reqs {
+                if fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none()) {
+                    self.assets_written.extend(crate::files::written_paths(r).into_iter().filter(|p| p.starts_with("assets/")));
+                }
+            }
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
             input["fs"] = Value::Object(fs);
@@ -1374,8 +1375,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     }
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
+        self.run_call(&Call::Eval(src.to_string()), what)
+    }
+
+    fn run_call(&mut self, call: &Call, what: &str) -> Result<Vec<Value>, YsError> {
         let started = self.platform.now();
-        let r = self.ys.eval_step(src);
+        let r = self.run(call);
         self.ys_time = self.platform.now().saturating_sub(started);
         self.take_step(r, what)
     }
@@ -1636,8 +1641,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// first value without losing the rest of the state.
     fn redraw_after_reload(&mut self, merge_init: bool) {
         let r = if merge_init {
-            let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-merge-init(engine-env)\n", self.env());
-            self.run_step(&src, "init")
+            self.run_call(&Call::Fn("engine-merge-init-env", vec![self.env()]), "init")
         } else {
             self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
         };
@@ -3775,6 +3779,11 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.state()["n"], 3);
         game.restore(ids[3], 3); // forgotten
         assert!(game.error.as_deref().unwrap_or("").contains("no longer kept"), "{:?}", game.error);
+        // Forgetting returns nil, not the kept map (it would be converted to
+        // JSON on every update once the history is full).
+        let kept = game.kept.front().copied().unwrap();
+        let r = game.eval(&format!("!ys-0\n=>: engine-forget([{}])\n", kept + 1000)).unwrap();
+        assert_eq!(r, Value::Null);
     }
 
     #[test]
@@ -4593,7 +4602,7 @@ defn view(s): vector()
         let mut stepped = Game::open(&dir, 7, Saves::memory(Map::new())).unwrap();
         // Start again through the steps (open already ran init once).
         let step = stepped.begin_start();
-        assert!(matches!(step.call, Call::Eval(_)), "{step:?}");
+        assert!(matches!(&step.call, Call::Fn("engine-start-env", args) if args.len() == 1), "{step:?}");
         let answer = stepped.run(&step.call);
         assert!(stepped.finish(step, answer).is_empty());
         plain.start();

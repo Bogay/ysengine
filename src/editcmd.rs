@@ -50,9 +50,9 @@ impl Runner {
         self.game.answer_fs(&mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
-        if std::mem::take(&mut self.game.assets_written)
-            && let Some(g) = self.gpu.as_mut() {
-            g.reload_assets();
+        let written = std::mem::take(&mut self.game.assets_written);
+        if let Some(g) = self.gpu.as_mut().filter(|_| !written.is_empty()) {
+            g.invalidate_assets(&written);
         }
         let fx = self.game.update(&input);
         host_after(&mut self.hosts, &self.game, self.gpu.as_mut(), &input, &fx, &places);

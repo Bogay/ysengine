@@ -16,6 +16,25 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   or a `ui-block` rect) and `ui-claimed?(ui)` (this frame's press went to a widget), so a click on a HUD needn't also
   reach the game under it. See [save](docs/prelude/save.md) and [ui](docs/prelude/ui.md).
 
+- **Big save slots load fast.** `env` (with the save slots) reaches `init` as data, not as source the
+  engine compiled: a 3 MB slot took about 1 GB and 1.6 s to load, now 280 MB and 0.4 s.
+
+- **ui kit: a nil `"color"` and clicks on empty canvas** ([#364](https://github.com/Bogay/ysengine/issues/364), [#366](https://github.com/Bogay/ysengine/issues/366)):
+  `{"color" nil}` now draws the themed fill like a missing `"color"` in every widget, and a mouse press
+  on empty space keeps the keyboard focus (only a text field or text area loses it), so the first click on the page
+  no longer stops Enter working on a title menu.
+
+- **`run`, `test` and `shot` warn when a game replaces a prelude or clojure.core function**
+  ([#405](https://github.com/Bogay/ysengine/issues/405)): a top-level `defn` with such a name
+  replaces it for the whole program, so they print the editor lint's `shadow` warnings (file:line)
+  to stderr at load. A `# shadow-ok` comment right above the definition silences it for an
+  intended override (the editor lint honors it too).
+
+- **Game data in YAML** ([#399](https://github.com/Bogay/ysengine/issues/399)): `data/<name>.yaml`
+  and `.yml` reach `env.data` like `data/<name>.json` (map keys are strings, as in scenes), in
+  `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
+  `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](README.md#initenv).
+
 - **`bench --rollback` takes one game folder or a folder of them, and `--input FILE`.** It warns when a game has no `bench.jsonl`/`demo.jsonl` and is timed on empty input. `docs/testing.md` now says how `test-step` passes an `http` answer to `update` and how to record input with `run --record` for `shot --input`.
 
 - **`rich-text` remembers its layouts.** `rich-layout` keeps the last 256 layouts by text and
@@ -39,10 +58,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
   laptop, instead of a 480 x 270 window everywhere. A number still works as before.
 
+- **More key names.** `f1`-`f12`, `pageup`, `pagedown`, `insert` and the punctuation keys (`, . / - = [ ] ; '`, backtick, backslash) reach games on the desktop and the web (the engine still keeps F1, F2 and F11 on the desktop; in the browser F5, F11 and F12 keep their browser meaning too). A `phys-set` of `pos` followed by `phys-move` in the same update now moves from the new position instead of losing the set.
+
 - **Fixes**: `net-online?` no longer takes a game state with its own `"players"` vector for an online
   input (it needs `"tick"` and inputs with `"keys"`) ([#417](https://github.com/Bogay/ysengine/issues/417));
   a hosted game whose code fails to load no longer prints "keeping state" every tick, and `host-error`
   still has the real error ([#416](https://github.com/Bogay/ysengine/issues/416)).
+- **Fixes: time-travel trimming, `quit` with `--profile`, closing the window.** `engine-forget` returns nil, so a full
+  history no longer converts the whole kept-states map to JSON every update (#428). A game that quits with `{"quit" true}`
+  now leaves through the event loop, so `run --profile` prints its table (#432). A resize or redraw that arrives while the
+  window closes (or at zero size) no longer reconfigures the surface, which panicked under Xvfb/lavapipe (#369).
+
+- **Writing a file under `assets/` reloads only that file** ([#430](https://github.com/Bogay/ysengine/issues/430)):
+  an `fs` write used to drop every loaded sprite, font and mesh on the desktop; now only the sprite,
+  atlas, font or mesh written is read again. In the browser, the renderer now looks in the page's own
+  folder (memory or picked folder) before fetching `assets/` over HTTP, so a mesh a game writes is seen.
 
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a

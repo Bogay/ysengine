@@ -100,6 +100,21 @@ const names = (m) => Object.keys(m).sort().join(' ');
 }
 
 {
+  // Shift+, is still ',' (by e.code), and its release without Shift matches.
+  const g = newGame();
+  g.keyDown({ ...key('<'), code: 'Comma' });
+  check('shifted punctuation', names(g.takeInput(0).pressed), ',');
+  g.keyUp({ ...key(','), code: 'Comma' });
+  check('shifted punctuation released', [names(g.takeInput(0).keys)], ['']);
+  // F5, F11 and F12 reach the game, but the browser keeps them (reload, fullscreen, dev tools).
+  check('F3 is the game\'s', g.keyDown(key('F3')), true);
+  check('F5 the browser\'s too', [g.keyDown(key('F5')), g.keyUp(key('F5'))], [false, false]);
+  check('F3 and F5 still pressed', names(g.takeInput(0).pressed), 'f3 f5');
+  check('F12 the browser\'s too', g.keyDown(key('F12')), false);
+  check('F12 still pressed', names(g.takeInput(0).pressed), 'f12');
+}
+
+{
   // A held key: one press, repeats while held, the release after the last
   // update that saw it down, nothing left held.
   const g = newGame();
