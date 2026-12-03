@@ -2509,6 +2509,8 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     if edit_root.is_some() {
         // An editor opens games in the folder it edits (game.files.root).
         hosts.root = game.files.root.clone();
+    } else {
+        hosts.game_dir = Some(game.dir.clone());
     }
     let mut app = App {
         game,
@@ -2612,6 +2614,7 @@ impl Headless {
         gpu.vfx_quality = args.vfx_quality.unwrap_or(1.0);
         let size = (game.config.width, game.config.height);
         let mut hosts = host::Hosts::new(game.seed);
+        hosts.game_dir = Some(game.dir.clone());
         hosts.mute = true;
         hosts.wait = true;
         let mut frames = frames::FrameHistory::default();

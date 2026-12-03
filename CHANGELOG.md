@@ -9,6 +9,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Programming games: `host-open` with files in memory, a time limit, and the game's own folder**
+  ([#410](https://github.com/Bogay/ysengine/issues/410),
+  [#411](https://github.com/Bogay/ysengine/issues/411)): `host-open(id dir {"files" {"main.ys" text
+  "src/10-bot.ys" text}})` (and `host-restart` with new `"files"`) runs a hosted game from source
+  text in memory, laid over its folder, which need not exist: a bundle, a static export or an
+  artifact can run the code a player wrote without writing a file. `"time-limit"` (ms, default
+  1000) stops a hosted game's update that runs too long with an error `host-error` shows, instead
+  of freezing the host; a restart with new files runs it afresh. A `host-open` folder now starts
+  from the hosting game's own folder, as its `fs` paths do; one not found there but found in the
+  current directory is still used, with a warning, until 0.3 (`root://games/x` names the current
+  directory on purpose). In the browser `web/serve.py` now serves `sources.json` (and data and
+  scenes) for games nested in a game's folder; the browser has no `"time-limit"` yet, and keeps
+  its 5 s limit. See [host](docs/prelude/host.md).
+
 - **Small vectors are small** ([#429](https://github.com/Bogay/ysengine/issues/429)): on ysc a
   vector of up to 32 items is a plain shared slice, not a 64-item chunk, so `[x y z]` takes about
   300 bytes instead of about 4 KB (10,000 of them: 3 MB, was 42 MB), and states full of positions,

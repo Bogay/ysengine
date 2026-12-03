@@ -9,7 +9,10 @@
 
 # Start game `dir` (relative to the root folder) paused, as `id`. opts may
 # give "scenes" and "prefabs" ({name data}) to use in place of its files of
-# the same names (an editor's unsaved scene), and "seed".
+# the same names (an editor's unsaved scene), "seed", "files" ({path text}:
+# its source in memory, laid over the folder: code a player typed) and
+# "time-limit" (ms an update may take, default 1000). dir is relative to this
+# game's own folder; "root://games/x" to the current directory.
 defn host-open(id dir opts={}):
   merge: opts hash-map("game" "open" "id" id "dir" dir)
 

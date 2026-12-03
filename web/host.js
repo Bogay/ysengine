@@ -165,12 +165,19 @@ class HostedGame {
     this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
+    // Its files in memory (the effect's "files": path -> text) lie over the
+    // folder the page serves; the folder need not exist then.
+    this.game.memFiles = effect.files && typeof effect.files === 'object' ? { ...effect.files } : null;
     this.setOverrides(effect, {});
     try {
       await this.game.init();
-      const r = await fetch(new URL('main.ys', gameUrl));
-      if (!r.ok) throw new Error(`no game at ${this.dir} (main.ys: HTTP ${r.status})`);
-      await this.game.loadNow(await r.text(), { keepState: false });
+      let text = this.game.memFiles?.['main.ys'];
+      if (typeof text !== 'string') {
+        const r = await fetch(new URL('main.ys', gameUrl));
+        if (!r.ok) throw new Error(`no game at ${this.dir} (main.ys: HTTP ${r.status})`);
+        text = await r.text();
+      }
+      await this.game.loadNow(text, { keepState: false });
     } catch (e) {
       this.error = e.message ?? String(e);
     }
@@ -183,9 +190,12 @@ class HostedGame {
     return this.send('reload', async () => {
       const g = this.game;
       if (!g) return;
-      const r = await fetch(new URL('main.ys', g.gameUrl), { cache: 'no-cache' });
-      if (!r.ok) throw new Error(`main.ys: HTTP ${r.status}`);
-      const text = await r.text();
+      let text = g.memFiles?.['main.ys'];
+      if (typeof text !== 'string') {
+        const r = await fetch(new URL('main.ys', g.gameUrl), { cache: 'no-cache' });
+        if (!r.ok) throw new Error(`main.ys: HTTP ${r.status}`);
+        text = await r.text();
+      }
       await g.loadSources();
       await g.load(text, { keepState: true });
     });
@@ -345,13 +355,17 @@ export class Hosts {
     const h = this.games.get(id);
     if (!h) { this.parent.log(`[host] no hosted game "${id}" (open it first)`); return; }
     this.dirty = true;
-    if (e.game === 'restart' && (h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
+    // New files are a new program: a new worker, as for a stuck game (src/host.rs too).
+    const newFiles = e.game === 'restart' && e.files && JSON.stringify(e.files) !== JSON.stringify(h.opened?.files);
+    if (e.game === 'restart' && (newFiles || h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
       // Stuck, or its runtime crashed: a new worker, opened the way it was,
       // with this restart's scenes (else the ones it had). Its kept states
       // go with the old one.
       const again = { ...h.opened };
       const old = h.game?.sceneOverrides ?? {};
       for (const k of [...SCENE_KINDS, 'input', 'edit']) again[k] = k in e ? e[k] : old[k] ?? again[k];
+      if (e.files) again.files = e.files;
+      if (typeof e['time-limit'] === 'number') again['time-limit'] = e['time-limit'];
       const playing = h.playing;
       await this.effect({ ...again, game: 'open', id });
       this.games.get(id).playing = playing;

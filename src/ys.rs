@@ -173,6 +173,14 @@ impl Ys {
         }
     }
 
+    /// Lower the time a step (init, an update) may run, in ms, below the
+    /// default 5 s. ysc only: libys has no time limit to set.
+    pub fn set_step_limit(&self, ms: f64) {
+        if let Backend::Ysc(y) = &self.backend {
+            y.set_step_limit(ms);
+        }
+    }
+
     /// Call a global function with JSON arguments; its value as JSON. On
     /// ysc that skips the compiler and JSON text altogether (and stops after
     /// 5 s, as a step does). On libys it is one small program, as the engine

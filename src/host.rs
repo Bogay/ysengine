@@ -31,6 +31,7 @@
 use crate::draw::{self, HostedView, Placement};
 use crate::host_input::{gather, has_edge, routed, without_edges};
 use crate::game::Game;
+use crate::platform::Overlay;
 use crate::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
@@ -148,12 +149,30 @@ struct Child_ {
     last_reload_check: std::time::Instant,
     /// Each update's times since the profiler was turned on (src/frames.rs).
     frames: crate::frames::FrameHistory,
+    /// The in-memory files an open or restart gave, laid over the folder.
+    files: Overlay<crate::platform::Native>,
+    /// How long one update may run (ms), as the open effect said.
+    time_limit: f64,
+}
+
+/// How long a hosted game's update (or a restart's init) may run unless its
+/// open effect gives a `"time-limit"` (ms): a runaway loop of a player's
+/// program stops with an error the host can see, in a game that updates
+/// 60 times a second. At most ysc's own limit for one step (5 s).
+pub const TIME_LIMIT_MS: f64 = 1000.0;
+
+/// The `"time-limit"` an effect or request gives, in ms (a positive number).
+fn time_limit_of(e: &Value) -> Option<f64> {
+    e.get("time-limit").and_then(Value::as_f64).filter(|ms| *ms > 0.0)
 }
 
 impl Child_ {
     fn new(dir: PathBuf, seed: u64, mute: bool) -> Child_ {
         let audio = if mute { crate::audio::Audio::silent() } else { crate::audio::Audio::open(dir.join("assets")) };
+        let files = Overlay::new(crate::platform::Native, &dir);
         Child_ {
+            files,
+            time_limit: TIME_LIMIT_MS,
             dir,
             seed,
             game: None,
@@ -168,39 +187,77 @@ impl Child_ {
         }
     }
 
+    /// Open the game (its files in memory laid over its folder) with the
+    /// scene `overrides`, replacing the one that runs.
+    fn open_game(&mut self, req: &Value, overrides: Value) {
+        let given = match req.get("files") {
+            Some(f) if !f.is_null() => self.files.set(f).map(drop),
+            _ => Ok(()),
+        };
+        if let Some(ms) = time_limit_of(req) {
+            self.time_limit = ms;
+        }
+        let opened = given.map_err(anyhow::Error::msg).and_then(|()| {
+            Game::open_on(Box::new(self.files.clone()), &self.dir, self.seed, Saves::default(), Value::Null, overrides)
+        });
+        match opened {
+            Ok(mut g) => {
+                g.set_time_limit(self.time_limit);
+                g.history = crate::devtools::HISTORY;
+                g.history_bytes = crate::devtools::HISTORY_BYTES;
+                self.timeline.clear();
+                self.scrubbed_kept = None;
+                // Code that failed to load has no state to keep (and no engine-keep).
+                if g.error.is_none()
+                    && !g.load_failed()
+                    && let Some(id) = g.keep()
+                {
+                    self.timeline.push_back((g.tick, id));
+                }
+                self.game = Some(g);
+                self.failed = None;
+            }
+            Err(e) => self.failed = Some(format!("{e:#}")),
+        }
+    }
+
     fn handle(&mut self, req: &Value) -> Value {
         let op = req.get("op").and_then(Value::as_str).unwrap_or("");
         let mut extra = Map::new();
         match op {
-            "open" => {
-                let overrides = overrides(req, &Value::Null);
-                match Game::open_with(&self.dir, self.seed, Saves::default(), Value::Null, overrides) {
-                    Ok(mut g) => {
-                        g.history = crate::devtools::HISTORY;
-                        g.history_bytes = crate::devtools::HISTORY_BYTES;
-                        self.timeline.clear();
-                        self.scrubbed_kept = None;
-                        // Code that failed to load has no state to keep (and no engine-keep).
-                        if g.error.is_none()
-                            && !g.load_failed()
-                            && let Some(id) = g.keep()
-                        {
-                            self.timeline.push_back((g.tick, id));
-                        }
-                        self.game = Some(g);
-                        self.failed = None;
-                    }
-                    Err(e) => self.failed = Some(format!("{e:#}")),
-                }
-            }
+            "open" => self.open_game(req, overrides(req, &Value::Null)),
             _ if self.game.is_none() => {}
             "restart" => {
                 // A restart runs the code as it is now (an editor saved it),
                 // and a load error stays until the code is fixed.
+                let mut reopen = false;
+                if let Some(f) = req.get("files").filter(|f| !f.is_null()) {
+                    match self.files.set(f) {
+                        Ok(true) => reopen = true,
+                        Ok(false) => {}
+                        Err(e) => {
+                            extra.insert("problem".into(), json!(e));
+                        }
+                    }
+                }
+                if reopen {
+                    // New files are a new program: open it afresh (a hot
+                    // reload would keep the old definitions of code that ran
+                    // into its time limit); its kept states go with the old
+                    // runtime. Its init runs, as a restart's does.
+                    let old = self.game.as_ref().map_or(Value::Null, |g| g.scene_overrides.clone());
+                    self.kept.clear();
+                    self.open_game(req, overrides(req, &old));
+                    return self.reply(extra);
+                }
                 let now = std::time::Instant::now();
                 self.last_reload_check = now.checked_sub(std::time::Duration::from_secs(1)).unwrap_or(now);
                 self.poll_reload(&mut extra);
                 let g = self.game.as_mut().unwrap();
+                if let Some(ms) = time_limit_of(req) {
+                    self.time_limit = ms;
+                    g.set_time_limit(ms);
+                }
                 g.scene_overrides = overrides(req, &g.scene_overrides);
                 if !g.load_failed() {
                     g.error = None;
@@ -481,6 +538,14 @@ fn key(e: &Value) -> String {
 const SLOW: Duration = Duration::from_secs(2);
 const SLOW_OPEN: Duration = Duration::from_secs(30);
 
+/// What an open or restart effect carries to the hosted game's process
+/// besides the scene kinds: its files in memory and its update time limit.
+const CARRIED: [&str; 2] = ["files", "time-limit"];
+
+/// A `dir` starting with this is relative to the root folder (the current
+/// directory under `run`) instead of the hosting game's own folder.
+const ROOT_PREFIX: &str = "root://";
+
 /// The games a game hosts, by the id its effects gave them.
 pub struct Hosts {
     games: BTreeMap<String, Host>,
@@ -488,6 +553,9 @@ pub struct Hosts {
     /// under `gay-engine edit <dir>` (game.files.root), else the current
     /// directory (`run`, `replay`, `shot`).
     pub root: PathBuf,
+    /// The hosting game's own folder, which `dir` in an open effect starts
+    /// from first (`resolve`). None where `root` is all there is (the editor).
+    pub game_dir: Option<PathBuf>,
     /// The hosted games' seed (an open effect may give its own): the
     /// hosting game's, so replays start them the same way.
     pub seed: u64,
@@ -923,6 +991,7 @@ impl Hosts {
         Hosts {
             games: BTreeMap::new(),
             root: PathBuf::from("."),
+            game_dir: None,
             seed,
             mute: false,
             wait: false,
@@ -994,9 +1063,9 @@ impl Hosts {
                 // way it was, with this restart's scenes. Its kept states
                 // go with the old one.
                 let mut again = h.opened.clone();
-                for k in crate::scenes::KINDS {
-                    if let Some(v) = e.get(k) {
-                        again[k] = v.clone();
+                for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
+                    if let Some(v) = e.get(*k) {
+                        again[*k] = v.clone();
                     }
                 }
                 let playing = h.playing;
@@ -1007,9 +1076,12 @@ impl Hosts {
             }
             "restart" => {
                 let mut req = json!({"op": "restart"});
-                for k in crate::scenes::KINDS {
-                    if let Some(v) = e.get(k) {
-                        req[k] = v.clone();
+                for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
+                    if let Some(v) = e.get(*k) {
+                        req[*k] = v.clone();
+                        // The files a restart gives are the ones a stuck
+                        // restart opens again with.
+                        h.opened[*k] = v.clone();
                     }
                 }
                 h.acc = 0.0;
@@ -1088,25 +1160,57 @@ impl Hosts {
         }
     }
 
+    /// Where an open effect's `dir` is: relative to the hosting game's own
+    /// folder (as its `fs` paths are), or with the `root://` prefix to the
+    /// root folder (the current directory under `run`). Until 0.3 a `dir`
+    /// not found in the game's folder but found in the root folder (what
+    /// `dir` was always relative to) is taken from there, with a warning.
+    /// `check`: whether the folder has to exist for that fallback (not for
+    /// a game whose files come in memory).
+    fn resolve(&self, rel: &str, check: bool) -> PathBuf {
+        if let Some(r) = rel.strip_prefix(ROOT_PREFIX) {
+            return self.root.join(r);
+        }
+        let Some(own) = &self.game_dir else { return self.root.join(rel) };
+        let here = own.join(rel);
+        let valid = !rel.is_empty() && !Path::new(rel).is_absolute() && !Path::new(rel).components().any(|c| c.as_os_str() == "..");
+        if !check || !valid || here.is_dir() {
+            return here;
+        }
+        let there = self.root.join(rel);
+        if there.is_dir() {
+            eprintln!(
+                "warning: host-open {rel:?}: no folder {} next to the game; using {} from the current directory instead. \
+                 That fallback goes away in 0.3: move the game's folder under its own, or open \"{ROOT_PREFIX}{rel}\"",
+                here.display(),
+                there.display()
+            );
+            return there;
+        }
+        here
+    }
+
     fn open(&mut self, id: &str, e: &Value) {
         self.dirty = true;
         // Opening an open id again replaces that game.
         self.games.remove(id);
         let rel = e.get("dir").and_then(Value::as_str).unwrap_or("");
-        let mut h = Host::new(self.root.join(rel), self.wait, e.clone());
+        let given = e.get("files").is_some_and(|f| !f.is_null());
+        let mut h = Host::new(self.resolve(rel, !given), self.wait, e.clone());
         if id == "pack" {
             h.error = Some("game open: the id \"pack\" is kept for pack:// addresses; pick another".into());
         } else if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
             h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
         } else {
             let seed = e.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
-            match spawn(&h.dir, seed, self.mute) {
+            let in_memory = e.get("files").and_then(|f| f.get("main.ys")).is_some_and(Value::is_string);
+            match spawn(&h.dir, seed, self.mute, in_memory) {
                 Ok(p) => {
                     h.proc = Some(p);
                     let mut req = json!({"op": "open"});
-                    for k in crate::scenes::KINDS {
-                        if let Some(v) = e.get(k) {
-                            req[k] = v.clone();
+                    for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
+                        if let Some(v) = e.get(*k) {
+                            req[*k] = v.clone();
                         }
                     }
                     // Not waited for (unless `wait`): its view comes when
@@ -1259,8 +1363,8 @@ impl Hosts {
 }
 
 /// Start `gay-engine host <dir>` (this same executable).
-fn spawn(dir: &Path, seed: u64, mute: bool) -> Result<Proc> {
-    if !dir.join("main.ys").is_file() {
+fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool) -> Result<Proc> {
+    if !in_memory && !dir.join("main.ys").is_file() {
         bail!("no game at {} (no main.ys)", dir.display());
     }
     let exe = std::env::current_exe().context("finding the engine's executable")?;
