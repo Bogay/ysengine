@@ -5,7 +5,7 @@ use crate::eval::{
     BoundKind, Flow, Function, R, call, call_mut, def, def_native, def_native_mut, err, ex_info,
     find_var,
 };
-use crate::value::{Lazy, List, Map, Set, Value, fmt_float, pr_str, print};
+use crate::value::{Lazy, List, Map, Set, Value, Vector, fmt_float, pr_str, print};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -591,7 +591,7 @@ fn map_fn(a: &[Value]) -> R<Value> {
 fn mapv_fn(a: &[Value]) -> R<Value> {
     let f = &a[0];
     if a.len() == 2 {
-        let mut out = imbl::Vector::new();
+        let mut out = Vector::new();
         for_each_finite(&a[1], |x| {
             let mut arg = x;
             out.push_back(call_mut(f, std::slice::from_mut(&mut arg))?);
@@ -611,7 +611,7 @@ fn mapv_fn(a: &[Value]) -> R<Value> {
         .map(|c| take_finite(c, limit))
         .collect::<R<_>>()?;
     let n = colls.iter().map(Vec::len).min().unwrap_or(0);
-    let mut out = imbl::Vector::new();
+    let mut out = Vector::new();
     let mut args = Vec::with_capacity(colls.len());
     for i in 0..n {
         args.clear();
@@ -1932,7 +1932,7 @@ pub fn install() {
     native!("vec", |a| Ok(match &a[0] {
         Value::Vec(_) => a[0].clone(),
         x => {
-            let mut v = imbl::Vector::new();
+            let mut v = Vector::new();
             for_each_finite(x, |item| {
                 v.push_back(item);
                 Ok(true)
@@ -2076,7 +2076,7 @@ pub fn install() {
         Ok(seq_out(out))
     });
     native!("filterv", |a| {
-        let mut out = imbl::Vector::new();
+        let mut out = Vector::new();
         for_each_finite(&a[1], |x| {
             if call(&a[0], std::slice::from_ref(&x))?.truthy() {
                 out.push_back(x);

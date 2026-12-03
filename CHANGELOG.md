@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Small vectors are small** ([#429](https://github.com/Bogay/ysengine/issues/429)): on ysc a
+  vector of up to 32 items is a plain shared slice, not a 64-item chunk, so `[x y z]` takes about
+  300 bytes instead of about 4 KB (10,000 of them: 3 MB, was 42 MB), and states full of positions,
+  keys and short lists are smaller and their history lasts longer. Nothing else changes:
+  equality, hash, order and every operation are the same in both forms. Vectors past 32 items
+  are as before, so many vectors of 33 to 64 items still cost a chunk each; see
+  [performance](docs/performance.md#small-vectors).
+
 - **Rich `ui-menu` items and rich labels** ([#393](https://github.com/Bogay/ysengine/issues/393),
   [#390](https://github.com/Bogay/ysengine/issues/390)): a `ui-menu` item may be a map
   `{"label" "image" "note" "disabled"}`, laid out as a row as tall as its content (a picture, a

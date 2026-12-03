@@ -1336,11 +1336,11 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             r
         }
         Expr::VecLit(xs) => {
-            let mut v = imbl::Vector::new();
+            let mut v = Vec::with_capacity(xs.len());
             for x in xs {
-                v.push_back(eval(x, frame, up)?);
+                v.push(eval(x, frame, up)?);
             }
-            Ok(Value::Vec(v))
+            Ok(Value::vec(v))
         }
         Expr::MapLit(kvs) => {
             let mut m = Map::with_capacity(kvs.len());
