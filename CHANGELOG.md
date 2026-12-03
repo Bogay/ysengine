@@ -14,6 +14,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
   `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](README.md#initenv).
 
+- **`rich-text` remembers its layouts.** `rich-layout` keeps the last 256 layouts by text and
+  layout options, so cards, tooltips and the yarn box that draw the same markup every frame are
+  laid out once (28 cards: 28 ms to 3.4 ms an update on ysc, same pixels).
+
+- **yarn: the default box goes on only on a click inside it.** `dlg-update` took a press anywhere
+  on the screen; the new option `"click"` is `"box"` (default), `"screen"` (the old behaviour) or
+  `false`. The docs now say a translated line must repeat its `Name: ` speaker, and describe `"next"`.
+
+- **Built-in plugins no longer warn on 0.2.** `hex`, `procgen`, `yarn` and the editor's plugins said
+  `engine: "0.1"`, so every game using one and every `edit` run printed "was made for GAY Engine 0.1"
+  ([#398](https://github.com/Bogay/ysengine/issues/398)). They say 0.2 now, a test fails when one
+  falls behind, and `scripts/release.sh` bumps them.
+
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
   Before, a 480 x 270 game always gave a 480 x 270 picture.
@@ -21,6 +34,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **`zoom: auto`** in `config` opens the window at the biggest whole zoom that fits the screen, so
   a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
   laptop, instead of a 480 x 270 window everywhere. A number still works as before.
+
+- **Fixes**: `net-online?` no longer takes a game state with its own `"players"` vector for an online
+  input (it needs `"tick"` and inputs with `"keys"`) ([#417](https://github.com/Bogay/ysengine/issues/417));
+  a hosted game whose code fails to load no longer prints "keeping state" every tick, and `host-error`
+  still has the real error ([#416](https://github.com/Bogay/ysengine/issues/416)).
 
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a

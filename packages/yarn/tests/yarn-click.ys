@@ -1,0 +1,21 @@
+# dlg-update goes on with a click in the box only (opts "click").
+CLICKS =:: |
+  title: Start
+  ---
+  Mae: One
+  Mae: Two
+  Mae: Three
+  ===
+
+c0 =: dlg-start(dlg-load(hash-map("seed" 1) hash-map("c" CLICKS)) "Start")
+defn click-at(s x y opts):
+  dlg-update(s hash-map("dt" 0 "screen" hash-map("width" 640 "height" 480) "mouse" hash-map("pressed" true "x" x "y" y)) opts)
+defn text-of(s): get(dlg-line(s) "text")
+copts =: hash-map("cps" 0)
+
+=>: check(
+  expect("a click outside the box stays" text-of(click-at(c0 100 20 copts)) "One")
+  expect("a click in the box goes on" text-of(click-at(c0 100 400 copts)) "Two")
+  expect("click screen goes on anywhere" text-of(click-at(c0 100 20 assoc(copts "click" "screen"))) "Two")
+  expect("click false never goes on" text-of(click-at(c0 100 400 assoc(copts "click" false))) "One")
+  expect("Space still goes on" text-of(dlg-update(c0 hash-map("dt" 0 "pressed" hash-map("space" true)) assoc(copts "click" false))) "Two"))
