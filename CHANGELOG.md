@@ -9,7 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-- **More key names.** `f1`-`f12`, `pageup`, `pagedown`, `insert` and the punctuation keys (`, . / - = [ ] ; '`, backtick, backslash) reach games on the desktop and the web (the engine still keeps F1, F2 and F11 on the desktop). A `phys-set` of `pos` followed by `phys-move` in the same update now moves from the new position instead of losing the set.
+- **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
+  game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
+  Before, a 480 x 270 game always gave a 480 x 270 picture.
+
+- **`zoom: auto`** in `config` opens the window at the biggest whole zoom that fits the screen, so
+  a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
+  laptop, instead of a 480 x 270 window everywhere. A number still works as before.
+
+- **More key names.** `f1`-`f12`, `pageup`, `pagedown`, `insert` and the punctuation keys (`, . / - = [ ] ; '`, backtick, backslash) reach games on the desktop and the web (the engine still keeps F1, F2 and F11 on the desktop; in the browser F5, F11 and F12 keep their browser meaning too). A `phys-set` of `pos` followed by `phys-move` in the same update now moves from the new position instead of losing the set.
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row

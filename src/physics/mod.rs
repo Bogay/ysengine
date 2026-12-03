@@ -319,6 +319,25 @@ mod tests {
     }
 
     #[test]
+    fn a_character_with_an_offset_collider_collides_where_the_collider_is() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 0], "unit": 10}),
+            // The collider hangs 30 below the body, level with the wall; the body itself is clear of it.
+            json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 0], "shape": "box", "size": [10, 20], "offset": [0, 30]}),
+            json!({"physics": "add", "id": "wall", "type": "fixed", "pos": [20, 30], "shape": "box", "size": [10, 10]}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "move", "id": "hero", "by": [30, 0]})]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "set", "id": "hero"})]);
+        let r = report(&mut p, 1.0 / 60.0);
+        let hero = r["bodies"].as_array().unwrap().iter().find(|b| b[0] == "hero").unwrap().clone();
+        assert!((hero[1].as_f64().unwrap() - 10.0).abs() < 0.5, "stops at the wall: {hero}");
+        assert!(hero[2].as_f64().unwrap().abs() < 0.1, "the offset does not creep into the body: {hero}");
+    }
+
+    #[test]
     fn joints_hold_bodies_together() {
         let mut p = Physics::default();
         p.apply(&[

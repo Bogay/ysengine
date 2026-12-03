@@ -1531,6 +1531,37 @@ impl Gpu {
         view: impl IntoIterator<Item = N>,
         overlay: Option<&str>,
     ) -> Result<image::RgbaImage> {
+        self.render_to_image_at(size, size, background, view, overlay)
+    }
+
+    /// Render the `logical` canvas offscreen into an image of `size` pixels,
+    /// as a window of that size would show it: shapes, text and 3D are drawn
+    /// at `size`, sprites are sampled up with the game's filter (`shot --scale`).
+    pub fn render_to_image_at<'v, N: crate::node::Node<'v>>(
+        &mut self,
+        logical: (u32, u32),
+        size: (u32, u32),
+        background: [f32; 4],
+        view: impl IntoIterator<Item = N>,
+        overlay: Option<&str>,
+    ) -> Result<image::RgbaImage> {
+        let limits = self.device.limits();
+        let max = limits.max_texture_dimension_2d;
+        anyhow::ensure!(
+            size.0 <= max && size.1 <= max,
+            "an image of {} x {} is larger than this GPU allows ({max} x {max})",
+            size.0,
+            size.1
+        );
+        // The pixels come back through one buffer, which has its own limit.
+        let row = (size.0 * 4).div_ceil(256) * 256;
+        anyhow::ensure!(
+            row as u64 * size.1 as u64 <= limits.max_buffer_size,
+            "an image of {} x {} is larger than this GPU can read back ({} MiB at most)",
+            size.0,
+            size.1,
+            limits.max_buffer_size >> 20
+        );
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("offscreen"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -1542,13 +1573,19 @@ impl Gpu {
             view_formats: &[],
         });
         let view_tex = tex.create_view(&Default::default());
-        for p in self.render(&view_tex, size, size, background, view, overlay) {
+        // The image's aspect is the canvas's (up to rounding): fill it exactly.
+        let saved = self.scaling;
+        if size != logical {
+            self.scaling = Scaling::Stretch;
+        }
+        let problems = self.render(&view_tex, size, logical, background, view, overlay);
+        self.scaling = saved;
+        for p in problems {
             eprintln!("draw: {p}");
         }
-        let row = (size.0 * 4).div_ceil(256) * 256;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: (row * size.1) as u64,
+            size: row as u64 * size.1 as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -2167,6 +2204,36 @@ mod tests {
         let clipped = serde_json::json!({"group": [{"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1]}], "clip": [4, 0, 4, 4], "blend": "add"});
         let img = gpu.render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], &[red, clipped], None).unwrap();
         assert_eq!((img.get_pixel(1, 1).0, img.get_pixel(6, 1).0), ([255, 0, 0, 255], [255, 255, 0, 255]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn render_to_image_at_draws_bigger() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-scaled-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // A 4 x 2 canvas at 3x: a 1 px wide bar covers 3 image pixels, in any scaling mode.
+        let view = serde_json::json!([{"rect": [1, 0, 1, 2], "color": [1, 0, 0, 1]}]);
+        for scaling in [Scaling::Fit, Scaling::Integer] {
+            gpu.scaling = scaling;
+            let img = gpu.render_to_image_at((4, 2), (12, 6), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            assert_eq!(img.dimensions(), (12, 6));
+            let row: Vec<u8> = (0..12).map(|x| img.get_pixel(x, 3).0[0]).collect();
+            assert_eq!(row, [0, 0, 0, 255, 255, 255, 0, 0, 0, 0, 0, 0], "{scaling:?}");
+            assert_eq!(gpu.scaling, scaling, "the scaling mode is put back");
+        }
+        // A size the canvas doesn't fit by a whole number fills the image all the same.
+        gpu.scaling = Scaling::Integer;
+        let full = serde_json::json!([{"rect": [0, 0, 4, 2], "color": [0, 1, 0, 1]}]);
+        let img = gpu.render_to_image_at((4, 2), (6, 3), [0.0, 0.0, 0.0, 1.0], full.as_array().unwrap(), None).unwrap();
+        assert!(img.pixels().all(|p| p.0 == [0, 255, 0, 255]));
+        // Too big for the GPU's texture or read-back limit: an error, not a panic.
+        let side = gpu.device.limits().max_texture_dimension_2d;
+        assert!(gpu.render_to_image_at((4, 2), (side, side), [0.0; 4], full.as_array().unwrap(), None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

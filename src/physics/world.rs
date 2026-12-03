@@ -620,8 +620,11 @@ impl World {
         let rb = &self.pw.bodies[h];
         let Some(&c) = rb.colliders().first() else { return false };
         let col = &self.pw.colliders[c];
-        // From the body, not the collider: a `set` of `pos` this update moved the body, and the collider only follows at the next step.
-        let (shape, start) = (col.shared_shape().clone(), *rb.position());
+        // From the body, not the collider: a `set` of `pos` this update moved the body, and the collider only follows at
+        // the next step. The collider's own `offset` still applies, and comes off again when the body is placed.
+        let body = *rb.position();
+        let start = col.position_wrt_parent().map_or(body, |local| body * *local);
+        let (shape, offset) = (col.shared_shape().clone(), start.translation - body.translation);
         let n = |k: &str| get(m, k).and_then(num);
         let up = self.up;
         let unit = self.pw.integration_parameters.length_unit;
@@ -715,6 +718,7 @@ impl World {
                 }
             }
         }
+        let pos = pos - offset;
         let rb = &mut self.pw.bodies[h];
         if rb.body_type() == RigidBodyType::KinematicPositionBased {
             rb.set_next_kinematic_translation(pos);

@@ -34,7 +34,14 @@ const KEY_NAMES = {
   F1: 'f1', F2: 'f2', F3: 'f3', F4: 'f4', F5: 'f5', F6: 'f6', F7: 'f7', F8: 'f8', F9: 'f9', F10: 'f10', F11: 'f11', F12: 'f12',
   ',': ',', '.': '.', '/': '/', '-': '-', '=': '=', '[': '[', ']': ']', ';': ';', "'": "'", '`': '`', '\\': '\\',
 };
-export const keyName = (e) => KEY_NAMES[e.key] ??
+// Punctuation by physical key, so Shift+, (e.key '<') is still ',' and its release matches, as on the desktop.
+const CODE_NAMES = {
+  Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+  Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\',
+};
+// Games see these, but the browser keeps them too (reload, fullscreen, dev tools).
+const BROWSER_KEYS = new Set(['F5', 'F11', 'F12']);
+export const keyName = (e) => KEY_NAMES[e.key] ?? CODE_NAMES[e.code] ??
   (/^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : null);
 
 const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back', 'mouse-forward'];
@@ -2258,6 +2265,7 @@ export class Game {
     // Text keeps its place among the held-back key presses (see edge).
     if (typed) this.edge(() => { this.typed += e.key; });
     if (!k) return typed;
+    const browser = BROWSER_KEYS.has(e.key);
     // Ctrl+V / Cmd+V still presses v, but the browser must see the key to
     // send the paste event (see attachInput).
     const paste = k === 'v' && (e.ctrlKey || e.metaKey) && !e.repeat;
@@ -2271,7 +2279,7 @@ export class Game {
       } else if (!this.held[k]) this.pressed[k] = true;
       this.held[k] = true;
     });
-    return !paste;
+    return !paste && !browser;
   }
   /** Clipboard text from Ctrl+V / Cmd+V, for input.paste. */
   paste(text) {
@@ -2285,7 +2293,7 @@ export class Game {
       if (this.held[k]) this.released[k] = true;
       delete this.held[k];
     }, k);
-    return true;
+    return !BROWSER_KEYS.has(e.key);
   }
   mouseMove(e, down) {
     const r = this.canvas.getBoundingClientRect();
