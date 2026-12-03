@@ -16,6 +16,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   replies the same numbers as JSON (`memory`, keys in
   [docs/performance.md](docs/performance.md#for-agents-the-memory-section)).
 
+- **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Such maps also take a fraction of the memory (about 4 KB at 32 keys, against 25 KB or more), which helps frame history and rollback. Iteration order is unchanged. docs/performance.md says what is left past 32.
+
+- **`nav-cuts?`** ([#401](https://github.com/Bogay/ysengine/issues/401)): `nav-cuts?(nav cells goals starts opts)`
+  in the nav plugin says whether closing `cells` would cut any of `starts` off from all `goals`
+  (the "can the player build here?" test of a maze game), in one native search that stops once
+  every start is reached, honouring `"diagonal"` and the no-corner-cutting rule as `nav-flow` does.
+  docs/pathfinding.md also covers the diagonal-corner trap of "build off the route" checks and
+  that `nav-step` is nil from a cell with no way out.
+
 - **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
   `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
   (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's
