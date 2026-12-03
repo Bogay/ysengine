@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`fx` composes, and `fx-split` is public.** `fx(r effect...)` on an fx result adds the effects
+  after its own instead of wrapping it again, so a helper's `fx(...)` can be extended by its caller.
+  `fx-split(r)` gives `[state effects]` (`engine-split` stays as another name for it). An fx result
+  with a key added by hand, or one holding another fx result as its state, now stops with an error
+  that says so, where the state used to be lost silently (#385, #388).
 - **`mesh-make`: 3D meshes from vertex data at runtime.** `{"mesh-make" "chunk" "positions" [...]
   "indices" [...]}` (also `normals`, `uvs`, `colors`) uploads a mesh once under a name, replacing
   any mesh of that name, and `{"mesh" "chunk"}` draws it like a mesh from a file, picking included;
