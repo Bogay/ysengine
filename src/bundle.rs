@@ -45,6 +45,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("http.js", include_str!("../web/http.js")),
     ("codecache.js", include_str!("../web/codecache.js")),
     ("frames.js", include_str!("../web/frames.js")),
+    ("profile.js", include_str!("../web/profile.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];

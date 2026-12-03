@@ -146,8 +146,14 @@ export async function gameSources(folder) {
   for (const e of await names(['src'])) if (!e.dir && e.name.endsWith('.ys')) await read(['src', e.name]);
   for (const p of await names(['plugins'])) {
     if (!p.dir) continue;
-    for (const e of await names(['plugins', p.name])) if (!e.dir && e.name.endsWith('.ys')) await read(['plugins', p.name, e.name]);
+    const files = await names(['plugins', p.name]);
+    for (const e of files) if (!e.dir && e.name.endsWith('.ys')) await read(['plugins', p.name, e.name]);
+    // A plugin's lint rules (crates/ysc-host/src/rules.rs `add_package`).
+    if (files.some((e) => e.name === 'lint.yaml' && !e.dir)) await read(['plugins', p.name, 'lint.yaml']);
+    for (const e of await names(['plugins', p.name, 'lint'])) if (!e.dir && e.name.endsWith('.ys')) await read(['plugins', p.name, 'lint', e.name]);
   }
+  // The game's rule functions (crates/ysc-host/src/rulefns.rs).
+  for (const e of await names(['lint'])) if (!e.dir && e.name.endsWith('.ys')) await read(['lint', e.name]);
   return out;
 }
 

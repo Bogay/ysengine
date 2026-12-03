@@ -264,6 +264,23 @@ mod tests {
     }
 
     #[test]
+    fn rule_functions_lint_as_and_a_plugin_s_rules() {
+        let dir = std::env::temp_dir().join(format!("gay-lint-fns-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("lint")).unwrap();
+        std::fs::create_dir_all(dir.join("plugins/fx")).unwrap();
+        std::fs::write(dir.join("main.ys"), "defmacro defsys [sig & body]: nil\ndefsys tick(s):\n  nosuch(s)\ndefn init(env): vector(1 2 3 4 5 6)\ndefn update(s in): fx-burst(s)\n").unwrap();
+        std::fs::write(dir.join("plugins/fx/05-fx.ys"), "defn fx-burst(s): s\n").unwrap();
+        std::fs::write(dir.join("plugins/fx/lint.yaml"), "custom:\n  - id: no-burst-in-update\n    pattern: fx-burst($$$)\n    inside: defn update\n    message: burst from draw\n").unwrap();
+        std::fs::write(dir.join("lint/rules.ys"), "defn lint-long(form ctx): count(form) > 5\n").unwrap();
+        let yaml = "lint-as: {defsys: defn}\ncustom:\n  - id: g/long\n    pattern: vector($$$)\n    function: lint-long\n    message: a long vector\n";
+        std::fs::write(dir.join("lint.yaml"), yaml).unwrap();
+        let ps = check(&dir, false, None, &serde_json::Map::new()).unwrap();
+        let got: Vec<String> = ps.iter().map(|p| format!("{}:{}", p["line"], p["rule"].as_str().unwrap())).collect();
+        assert_eq!(got, ["3:unknown-name", "4:g/long", "5:fx/no-burst-in-update"], "{ps:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn docs_list_every_rule_and_group() {
         let doc = include_str!("../docs/lint.md");
         for id in rules::RULES.iter().map(|r| r.id).chain(rules::GROUPS.iter().map(|g| g.id)) {
