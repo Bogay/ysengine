@@ -340,6 +340,7 @@ impl Child_ {
                 if req.get("take").and_then(Value::as_bool) == Some(true) {
                     let rows: Vec<Value> = g.profile_take().iter().map(crate::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
+                    extra.insert("memory".into(), crate::memprof::section(g));
                 }
                 if let Some(on) = req.get("on").and_then(Value::as_bool)
                     && !g.profile(on)
@@ -492,6 +493,8 @@ struct Host {
     /// next input.
     debug_value: Option<Value>,
     profile: Option<Value>,
+    /// The memory section that came with the profile rows (src/memprof.rs).
+    memory: Option<Value>,
     /// Its profiler is on: its status carries the GPU's frame time.
     profiling: bool,
     view: Arc<HostedView>,
@@ -610,6 +613,7 @@ impl Host {
             debug: None,
             debug_value: None,
             profile: None,
+            memory: None,
             profiling: false,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
@@ -709,6 +713,9 @@ impl Host {
                             }
                             if let Some(p) = v.get("profile") {
                                 self.profile = Some(p.clone());
+                            }
+                            if let Some(m) = v.get("memory") {
+                                self.memory = Some(m.clone());
                             }
                         }
                         Err(e) => self.error = Some(format!("hosted game: bad reply: {e}")),
@@ -843,6 +850,9 @@ impl Host {
         }
         if let Some(p) = self.profile.take() {
             s["profile"] = p;
+        }
+        if let Some(m) = self.memory.take() {
+            s["memory"] = m;
         }
         if self.profiling
             && let Some(ms) = gpu_ms

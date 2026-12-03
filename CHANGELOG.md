@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Memory profiler.** `--profile` also prints how big the state is, the program's memory
+  (now and its peak) and what time travel keeps, the state's 20 largest parts with their
+  paths (`flow.dist`, `ents[0]  (biggest of 300)`), and a warning when the state keeps
+  growing. F1 shows `mem state 2.8 MB  heap 18 MB  history 40 MB`, and `{cmd: profile}`
+  replies the same numbers as JSON (`memory`, keys in
+  [docs/performance.md](docs/performance.md#for-agents-the-memory-section)).
+
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
   Before, a 480 x 270 game always gave a 480 x 270 picture.

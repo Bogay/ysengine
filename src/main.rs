@@ -71,6 +71,7 @@ mod wt;
 mod physics;
 mod platform;
 mod plugin_manifest;
+mod memprof;
 mod profiler;
 mod save;
 mod save_slot;
@@ -1448,6 +1449,9 @@ impl App {
         let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
+        if self.dev.overlay {
+            self.dev.mem = memprof::overlay(&self.game.mem);
+        }
         w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, self.game.view.nodes(), logical, scale, ui);
         let net_problem = self.net.as_ref().and_then(NetPlay::problem);
         let problems = w.gpu.render(
@@ -2459,6 +2463,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         if let Some(w) = &mut app.win {
             eprintln!("{}", profiler::gpu_line(w.gpu.gpu_time_take(true)));
         }
+        eprint!("{}", memprof::text(&memprof::section(&mut app.game)));
     }
     match app.fatal.take() {
         // A panic was logged by the hook; an error (no window or GPU) is
@@ -2579,6 +2584,7 @@ impl Headless {
         let rows = self.game.profile_take();
         eprint!("{}", profiler::table(&rows, self.game.tick, PROFILE_ROWS));
         eprintln!("{}", profiler::gpu_line(self.gpu.gpu_time_take(true)));
+        eprint!("{}", memprof::text(&memprof::section(&mut self.game)));
     }
 }
 

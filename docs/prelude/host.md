@@ -191,6 +191,10 @@ The scene editor's Code tool is built on these; any game can use them.
   `host-profile-of(in id)` is a list of `{"name" "file" "line" "calls"
   "total-ms" "self-ms"}`, most self time first (see
   [docs/performance.md](../performance.md#which-functions-take-the-time---profile)).
+  The same input's `host-memory-of(in id)` has its memory: state, heap and
+  history bytes, the state's largest parts and a growth warning (the
+  `memory` section in
+  [docs/performance.md](../performance.md#for-agents-the-memory-section)).
   While it is on, `host-gpu-ms-of(in id)` is the GPU time of your window's
   latest frame in ms (the hosted game draws inside it; see
   [docs/performance.md](../performance.md#gpu-time)), `false` when the GPU

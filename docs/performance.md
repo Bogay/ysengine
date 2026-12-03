@@ -299,6 +299,67 @@ profile: 120 ticks, 0.06 ms in YS functions per tick
   twice per call, which makes small functions look a little slower than they are.
 - libys has no profiler: `--profile` with `--runtime libys` is an error.
 
+## What takes the memory
+
+On ysc the profiler also watches the game's memory. While it is on (`--profile`, the F1
+overlay, the editor's Profile tab or `{cmd: profile}`), it takes a sample once a game
+second (every `tick-rate` ticks; every tick for a turn-based game): the bytes the state
+retains, found by walking the state (no JSON, about 0.2 ms for a 3 MB state), the bytes
+the whole program holds, and the bytes the time-travel history keeps.
+
+```text
+$ gay-engine shot games/horde --out out/horde.png --ticks 900 --profile
+...
+memory: state 2.8 MB (13517 values), heap 18.5 MB (peak 21.6 MB, limit 1.00 GB)
+     bytes  share kind       items  largest parts of the state
+    1.2 MB  43.0% vector       300  chasers
+  833.6 KB  29.0% vector       202  reach
+  297.5 KB  10.4% map            6  flow
+  148.3 KB   5.2% vector      2304  nav.cost
+    4.0 KB   0.1% vector         2  chasers[0]  (biggest of 300)
+   ...
+```
+
+- **state** is what the current state retains, as ysc counts it: imbl keeps a vector's
+  items in chunks of 64 values (4 KB) even for `[x y]`, and a map has nodes of its own, so
+  small vectors and maps cost more than their items. Parts the state shares with itself
+  count once. **values** counts the maps, vectors, strings (map keys too), numbers, ... in it.
+- **heap** is every byte the program has allocated and not freed (the engine's too), as
+  ysc's counting allocator sees it ([the limit](troubleshooting.md));
+  **peak** is the most it held since the profiler started, and **limit** the game's
+  `memory-limit`. In `edit` it is the hosted game's own process.
+- **history** is what the F2 time-travel history keeps on top of the current state
+  (`run` and `edit` keep up to 600 states or 64 MB; `shot` keeps none).
+- **largest parts** are the state's 20 biggest parts, up to 8 levels down, each with its
+  path (`flow.dist`, `ents[3].pos`). A part counts everything under it, so a key and its
+  biggest child are both listed. The items of a vector, and the entries of a map with more
+  than 32 keys, are usually many things of one kind: the biggest one (three, for a map)
+  stands for the rest, marked `(biggest of N)`.
+- **memory warning**: the state grew in at least 8 of the last 10 samples, by 16 KB and a
+  tenth of its size or more. A game that fills up and then holds steady, or goes up and
+  down, gets no warning. The F1 overlay shows the same as `mem state growing +629 B/tick`.
+
+F1 in a `run` window adds `mem state 2.8 MB  heap 521 MB  history 63.9 MB`.
+
+### For agents: the `memory` section
+
+`{cmd: profile, ticks: N}` in `gay-engine edit --cmd` replies `memory` beside `profile`
+(the hosted game's numbers; `host-memory-of` in [host](prelude/host.md)), and the profile
+report gets the same section. Sizes are in bytes, and the keys say so:
+
+| key | what |
+| --- | --- |
+| `runtime` | `ysc` (`libys` has no numbers) |
+| `tick` | the tick the numbers are from |
+| `state-bytes` | what the current state retains |
+| `state-values` | `{total maps vectors lists sets strings keywords numbers other}` |
+| `heap-bytes`, `heap-peak-bytes`, `heap-limit-bytes` | the program's allocations now, the most since the profiler started, the limit (`null`: none) |
+| `history-bytes`, `history-states` | what the time-travel history keeps, and how many states |
+| `sample-every-ticks` | ticks between samples |
+| `samples` | `[{tick state-bytes heap-bytes history-bytes}]`, oldest first, up to 600 |
+| `largest` | `[{path at bytes share kind items of}]`, biggest first: `path` is the keys and indexes (`["ents", 3]`), `at` the same as text (`ents[3]`), `share` of the state (0 to 1), `kind` (`map`, `vector`, `string`, ...), `items` (entries, items, or a string's bytes), `of` (null, or N when this item stands for N) |
+| `growth` | `{window-ticks state-bytes-per-tick state-bytes-per-second growing warning}`: `warning` is a sentence, or null |
+
 ## GPU time
 
 Where the GPU can time its own work, the engine measures how long each frame takes on

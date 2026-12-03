@@ -108,6 +108,11 @@ defn host-profile-take(id): hash-map("game" "profile" "id" id "take" true)
 
 defn host-profile-of(in id): get(host-status(in id) "profile")
 
+# With the rows, in the same input: its memory (the report section
+# "memory": state, heap and history bytes, the state's largest parts, and a
+# growth warning; docs/performance.md).
+defn host-memory-of(in id): get(host-status(in id) "memory")
+
 # While its profiler is on: the GPU time of the hosting window's latest
 # frame in ms (the hosted game draws inside that frame), false when the GPU
 # can't time frames (WebGL2, some drivers), nil before the first timed frame.

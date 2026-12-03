@@ -308,6 +308,7 @@ defn ed-cmd-host-step(s in):
   # Answers that come while it waits (each is in one input only).
   w =: if(host-debug-value-of(in GAME) assoc(w "value" host-debug-value-of(in GAME)) w)
   w =: if(host-profile-of(in GAME) assoc(w "rows" host-profile-of(in GAME)) w)
+  w =: if(host-memory-of(in GAME) assoc(w "memory" host-memory-of(in GAME)) w)
   s =: if(n assoc(s "cmd-wait" w) s)
   cond:
     nil?(n): vector(s [])
@@ -322,6 +323,7 @@ defn ed-cmd-host-step(s in):
       m =: merge(get(w "reply" {}) hash-map("debug" (d || {"on" false "paused" false}) "tick" host-tick(in GAME)))
       m =: if(v assoc(m "value" get(v "value")) m)
       m =: if(rows assoc(m "profile" vec(take(lim rows))) m)
+      m =: if(get(w "memory") assoc(m "memory" get(w "memory")) m)
       st =: if(rows assoc-in(st ["prof" "rows"] ed-prof-add({} rows)) st)
       s =: assoc-in(s ["tools" "code"] assoc(st "dbg" d))
       =>: vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c m)))

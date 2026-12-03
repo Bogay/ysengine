@@ -2,7 +2,8 @@
 //!
 //!   F1  toggles an overlay: FPS, tick time, YS call time, GPU time per
 //!       frame (where the GPU has timestamp queries), draw-command
-//!       count, and the current state pretty-printed (PgUp/PgDn scroll it).
+//!       count, memory (state, heap and history bytes, src/memprof.rs), and
+//!       the current state pretty-printed (PgUp/PgDn scroll it).
 //!   F2  pauses. The engine keeps the last HISTORY states; while paused,
 //!       Left/Right step through them (Shift: 10 at a time, Home/End: oldest
 //!       and newest) and Up/Down scroll the state view. F2 again resumes
@@ -66,6 +67,8 @@ pub struct Devtools {
     restores: u64,
     /// A line about online play (rollback's numbers), shown under the stats.
     pub net: Option<String>,
+    /// The memory profiler's lines (src/memprof.rs `overlay`).
+    pub mem: Vec<String>,
 }
 
 fn ema(avg: &mut f64, x: f64) {
@@ -191,6 +194,7 @@ impl Devtools {
                 format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
                 format!("draw {} cmds   history {}", count_commands(view), self.history.len()),
             ];
+            stats.extend(self.mem.iter().cloned());
             stats.extend(self.net.clone());
             let widest = stats.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(34);
             let w = widest as f32 * 8.0 * px;
@@ -387,6 +391,9 @@ impl App {
             KeyCode::F1 => {
                 if down && !repeat {
                     self.dev.overlay = !self.dev.overlay;
+                    // The overlay's memory line samples while it shows.
+                    let on = self.dev.overlay || self.game.profiling();
+                    self.game.mem.set(on);
                 }
                 return true;
             }
