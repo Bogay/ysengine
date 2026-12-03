@@ -203,5 +203,23 @@ const names = (m) => Object.keys(m).sort().join(' ');
   check('integer mode ignores content-scale', g.screen, { width: 1200, height: 720 });
 }
 
+{
+  // IME: composition is input.preedit (a level), a commit is typed text, the ime effect is stored.
+  const g = newGame();
+  g.imePreedit('ni', [2, 2]);
+  check('preedit wakes a turn-based game', g.hasEdge(), true);
+  check('preedit in the input', g.takeInput(0).preedit, { text: 'ni', cursor: [2, 2] });
+  check('preedit is a level', [g.hasEdge(), g.takeInput(0).preedit], [false, { text: 'ni', cursor: [2, 2] }]);
+  g.imePreedit('ni', [2, 2]);
+  check('same preedit is no change', g.hasEdge(), false);
+  g.imeCommit('\u4f60\u597d\n');
+  const i = g.takeInput(0);
+  check('commit is typed text and ends the preedit', [i.text, 'preedit' in i], ['\u4f60\u597d', false]);
+  g.imePreedit('', null);
+  check('ending no preedit changes nothing', g.hasEdge(), false);
+  check('ime effect stores the caret rect', (g.setIme({ x: 1, y: 2, w: 2, h: 16 }), g.ime), { x: 1, y: 2, w: 2, h: 16 });
+  check('ime false clears it', (g.setIme(false), g.ime), null);
+}
+
 console.log(`${cases - failed}/${cases} input checks passed`);
 process.exit(failed ? 1 : 0);

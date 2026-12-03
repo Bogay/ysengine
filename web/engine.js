@@ -102,8 +102,15 @@ const trueMap = (keys) => Object.fromEntries([...keys].map((k) => [k, true]));
 
 /** Route a canvas's keyboard, mouse, wheel and touch events to game() (which may be null). */
 export function attachInput(canvas, game) {
-  canvas.addEventListener('keydown', (e) => { if (game()?.keyDown(e)) e.preventDefault(); });
-  canvas.addEventListener('keyup', (e) => { if (game()?.keyUp(e)) e.preventDefault(); });
+  const keyDown = (e) => {
+    // Keys an IME is handling belong to it (its text arrives as composition events).
+    if (e.isComposing || e.keyCode === 229) return;
+    if (game()?.keyDown(e)) e.preventDefault();
+  };
+  const keyUp = (e) => { if (!e.isComposing && e.keyCode !== 229 && game()?.keyUp(e)) e.preventDefault(); };
+  const pasteIn = (e) => { if (game()?.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); };
+  canvas.addEventListener('keydown', keyDown);
+  canvas.addEventListener('keyup', keyUp);
   canvas.addEventListener('mousemove', (e) => game()?.mouseMove(e));
   canvas.addEventListener('mousedown', (e) => { canvas.focus(); game()?.mouseMove(e, true); e.preventDefault(); });
   canvas.addEventListener('mouseup', (e) => game()?.mouseMove(e, false));
@@ -135,7 +142,66 @@ export function attachInput(canvas, game) {
   window.addEventListener('blur', letGo);
   document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
   // Ctrl+V / Cmd+V: keyDown lets the key through, so the browser pastes here.
-  canvas.addEventListener('paste', (e) => { if (game()?.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); });
+  canvas.addEventListener('paste', pasteIn);
+  attachIme(canvas, game, { keyDown, keyUp, pasteIn, letGo });
+}
+
+/** IME (input method) text: while the game's `ime` effect is on, a hidden
+ *  <textarea> sits at the caret and has the focus, so the browser's IME
+ *  works there. Its composition becomes input.preedit and the text it
+ *  commits becomes input.text; typed keys, shortcuts and paste are forwarded
+ *  to the game as from the canvas (a typed key is prevented, so the textarea
+ *  never types it too). It is created on the first `ime` effect and hidden
+ *  (blurred, the canvas focused again) on `ime false`. */
+function attachIme(canvas, game, h) {
+  let ta = null;
+  const show = (g) => {
+    if (!ta) {
+      ta = document.createElement('textarea');
+      ta.setAttribute('aria-hidden', 'true');
+      ta.autocapitalize = 'off'; ta.autocomplete = 'off'; ta.spellcheck = false;
+      ta.tabIndex = -1;
+      // Transparent and tiny but really there: IMEs place their window by it.
+      ta.style.cssText = 'position:fixed;margin:0;padding:0;border:0;outline:0;resize:none;overflow:hidden;' +
+        'opacity:0;background:transparent;color:transparent;caret-color:transparent;z-index:-1;';
+      ta.addEventListener('keydown', h.keyDown);
+      ta.addEventListener('keyup', h.keyUp);
+      ta.addEventListener('paste', h.pasteIn);
+      ta.addEventListener('blur', h.letGo);
+      ta.addEventListener('compositionstart', () => game()?.imePreedit('', null));
+      ta.addEventListener('compositionupdate', (e) => { const n = [...(e.data ?? '')].length; game()?.imePreedit(e.data ?? '', [n, n]); });
+      ta.addEventListener('compositionend', (e) => { game()?.imeCommit(e.data ?? ''); ta.value = ''; });
+      // Text that arrived without a key we forwarded (a phone's keyboard). Composition text
+      // came through compositionend already, whatever order the browser sends them in
+      // (Safari's input after compositionend says insertFromComposition).
+      ta.addEventListener('input', (e) => {
+        if (!/Composition/.test(e.inputType ?? '') && !e.isComposing && e.data) game()?.imeCommit(e.data, true);
+        if (!e.isComposing) ta.value = '';
+      });
+      document.body.append(ta);
+      // Clicking the canvas takes the focus; give it back while the IME is on.
+      canvas.addEventListener('focus', () => { if (ta.style.display !== 'none') ta.focus({ preventScroll: true }); });
+    }
+    ta.style.display = '';
+    const r = canvas.getBoundingClientRect();
+    const { width: lw, height: lh } = g.logical();
+    const k = r.width / lw, l = r.height / lh;
+    ta.style.left = `${r.left + g.ime.x * k}px`;
+    ta.style.top = `${r.top + g.ime.y * l}px`;
+    ta.style.width = `${Math.max(1, g.ime.w * k)}px`;
+    ta.style.height = `${Math.max(1, g.ime.h * l)}px`;
+    ta.style.fontSize = `${Math.max(1, g.ime.h * l * 0.8)}px`;
+    if (document.activeElement !== ta) ta.focus({ preventScroll: true });
+  };
+  const hide = () => {
+    if (!ta || ta.style.display === 'none') return;
+    ta.style.display = 'none';
+    ta.value = '';
+    game()?.imePreedit('', null);
+    if (document.activeElement === ta || document.activeElement === document.body) canvas.focus({ preventScroll: true });
+  };
+  // Game.setIme calls this with the game, after storing the effect's rect (or null).
+  canvas.imeSync = (g) => (g.ime ? show(g) : hide());
 }
 
 // Physics (src/physics compiled to wasm by scripts/build-web.sh physics),
@@ -304,6 +370,11 @@ export class Game {
     this.held = {}; this.pressed = {}; this.released = {};
     this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
     this.pasted = ''; this.clicks = 0; this.moved = false;
+    this.preedit = null;      // the IME's text being composed, {text, cursor}, until it changes (a level)
+    this.preeditChanged = false;
+    this.ime = null;          // the ime effect's caret rect {x, y, w, h} while a text field has the focus
+    // A new game on the page's canvas starts with the IME off, whatever the last one left on.
+    if (!headless) canvas?.imeSync?.(this);
     this.lastClick = null;    // {b, t, x, y, n}: the last mouse press, for clicks
     this.later = [];          // [apply, key]: input events held for a later update (see edge)
     this.latched = false;     // the next input has events that were held back
@@ -1064,9 +1135,36 @@ export class Game {
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
     if ('cursor' in fx) this.setCursor(fx);
+    if ('ime' in fx) this.setIme(fx.ime);
     if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
     // Like sounds, no rumbles from the past while catching up.
     if ('rumble' in fx && !this.quiet) this.rumble(fx);
+  }
+
+  /** The `ime` effect: {x y w h}, the text caret in canvas pixels, allows the
+   *  IME there (see attachIme); false ends it. */
+  setIme(v) {
+    const n = (k) => (v && typeof v === 'object' && Number.isFinite(v[k]) ? v[k] : null);
+    const rect = n('x') !== null && n('y') !== null && n('w') !== null && n('h') !== null ? { x: n('x'), y: n('y'), w: n('w'), h: n('h') } : null;
+    if (!rect && v !== false && v !== null) this.log(`ime wants {"x" 0 "y" 0 "w" 2 "h" 12} or false, not ${JSON.stringify(v)}`);
+    this.ime = rect;
+    this.canvas.imeSync?.(this);
+  }
+
+  /** IME composition text (input.preedit): `cursor` is [from to] in characters or null;
+   *  empty text ends it. */
+  imePreedit(text, cursor) {
+    const next = text ? { text, cursor } : null;
+    if (JSON.stringify(next) === JSON.stringify(this.preedit)) return;
+    this.preedit = next;
+    this.preeditChanged = true;
+  }
+  /** Text an IME committed: typed text, and the composition is over. `keepPreedit` for
+   *  text that came with no composition. */
+  imeCommit(text, keepPreedit = false) {
+    const t = [...text].filter((c) => c >= ' ' && c !== '\x7f').join('');
+    if (t) this.edge(() => { this.typed += t; });
+    if (!keepPreedit) this.imePreedit('', null);
   }
 
   /** The `content-scale` effect: a resizable game's zoom, 0.5 to 4. Its
@@ -1247,7 +1345,7 @@ export class Game {
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
     return this.latched || Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.typed !== '' || this.pasted !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size) ||
+      this.typed !== '' || this.pasted !== '' || this.preeditChanged || this.resized || [...this.pads.values()].some((p) => p.pressed.size) ||
       [...this.touches.values()].some((t) => t.pressed || t.released);
   }
 
@@ -1288,10 +1386,11 @@ export class Game {
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     if (this.pasted) input.paste = this.pasted;
+    if (this.preedit) input.preedit = { text: this.preedit.text, cursor: this.preedit.cursor };
     const music = this.audio.music();
     if (music) input.music = music;
     this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
-    this.pasted = ''; this.clicks = 0; this.moved = false;
+    this.pasted = ''; this.clicks = 0; this.moved = false; this.preeditChanged = false;
     this.wheelX = 0; this.wheelY = 0; this.mouseDx = 0; this.mouseDy = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
     for (const [id, t] of this.touches) {

@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Browser IME text** ([#413](https://github.com/Bogay/ysengine/issues/413)): Chinese, Japanese and
+  Korean input methods now work in `ui-text-field` and `ui-text-area` in the browser too. While the
+  `ime` effect is on, a hidden text area at the caret has the focus and its composition becomes
+  `input.preedit`, the committed text `input.text`; typing, shortcuts and game keys work as before.
+  See [input](docs/prelude/input.md).
 - **More of Clojure's core on ysc.** `partition-by`, `update-vals`, `update-keys`, `memoize`
   and `clojure.string/replace-first` now exist, and `clojure.string/replace` (and `replace-first`)
   take a function of the match as the replacement, as in Clojure, where it used to insert
