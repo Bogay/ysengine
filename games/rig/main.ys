@@ -91,13 +91,13 @@ defn grab(s in):
     else: s
 
 # Drop every carried gem where it is.
-defn drop(s):
+defn drop-gems(s):
   held =: filter(\(get(_ "parent")) scene-find(s "gem"))
   =>: reduce(fn([acc g] scene-detach(acc g.id)) s held)
 
 defn player(s p):
   s =: if(get(p.pressed "mouse-left") grab(s p) s)
-  s =: if(get(p.pressed "mouse-right") drop(s) s)
+  s =: if(get(p.pressed "mouse-right") drop-gems(s) s)
   =>: if(press?(p "space") fire(s) s)
 
 defn spin(s dt):

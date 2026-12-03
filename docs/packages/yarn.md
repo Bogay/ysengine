@@ -95,6 +95,11 @@ and `dlg-update`:
   `"font"`, `"size"`, `"color"`, `"name-color"`, `"dim-color"`, `"bg"`,
   `"border"`, `"pad"`, `"w"`, `"cps"` (typing speed, 40 a second; 0 shows lines
   at once), and rich-text's `"tags"`, `"icons"` and `"binds"`.
+- `dlg-update` goes on to the next line on a click, Space, Enter or Z.
+  `"click"` says which clicks: `"box"` (the default) only inside the box,
+  `"screen"` anywhere, `false` none (keys only; options still pick with a click).
+  `"next"` is the list of keys (default `["space" "enter" "z"]`) that go on and
+  pick the selected option.
 
 ### Translations
 
@@ -103,6 +108,14 @@ A line with a `#line:<id>` tag is looked up in the game's
 `dialogue/intro.yarn`'s `#line:welcome` is `dialogue.intro.welcome` in
 `lang/es.yaml`. Its `{0}`, `{1}` are the line's `{expressions}` in order. A
 line without one, or a key missing from the table, shows the script's own text.
+
+A translated line replaces the whole line, speaker included, so repeat the
+`Name: ` in it or the line has no speaker (`dlg-line` gives `"speaker" nil` and
+the box shows no name). In YAML the `: ` after the name needs quotes:
+
+```yaml
+dialogue.intro.welcome: 'Mae: ¡Hola, {0}!'
+```
 
 ### Hot reload
 
