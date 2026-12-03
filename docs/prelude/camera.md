@@ -38,6 +38,8 @@ itself, say to cut to another room.
 | `camera-shake-amount(cam)` | How strong the shake is now, 0..1 (trauma squared). |
 | `camera-limits-of(file)` | The bounds `[x0 y0 x1 y1]` of a scene file's tilemap layers (their `x`, `y`, cell `size` and longest row), or nil when it has none. |
 | `camera-shake-defaults` | The `shake` settings used for keys a camera leaves out. |
+| `camera-pan-zoom(cam in w h opts)` | Pans and zooms a canvas with the mouse, as an editor or map view does: dragging with the middle or right button pans, the wheel zooms about the pointer. See below. |
+| `camera-zoom-at(cam w h x y zoom)` | Sets the zoom and keeps the world point under screen point `x`,`y` where it is. |
 
 ```yaml
 defn update(s in):
@@ -52,6 +54,35 @@ defn view(s):
 
 `juice-shake` ([juice](juice.md)) is still there for a shake of the whole
 screen, HUD and all; `camera-shake` moves only what is drawn through the camera.
+
+## Pan and zoom
+
+`camera-pan-zoom` gives a canvas, a map or a level editor the usual mouse
+controls in one call per tick:
+
+```yaml
+defn update(s in):
+  merge s:
+    cam: camera-pan-zoom(s.cam in W H {"area" [0 40 W (H - 40)]})
+```
+
+- A drag with any button in `pan` pans, so the world moves with the pointer at any
+  zoom. A drag must start inside `area`, but goes on when the pointer leaves it;
+  the camera keeps `panning` true meanwhile.
+- The wheel zooms about the pointer (the world point under it stays put), by
+  `step` per notch, within `zoom`. It works only inside `area`.
+
+| Option | Default | What it does |
+|---|---|---|
+| `area` | the screen | `[x y w h]` on the screen where the mouse counts, so a toolbar or panel beside the canvas keeps its clicks and wheel. |
+| `pan` | `["mouse-middle" "mouse-right"]` | The keys whose drag pans. |
+| `space` | false | Space + left drag pans too, as in drawing apps. |
+| `zoom` | `[0.25 8]` | The smallest and largest zoom. |
+| `step` | 1.15 | How much one wheel notch zooms. |
+| `on` | true | false ignores the mouse, say while a dialog is open. |
+
+Draw through it with `camera-view` and turn clicks into world points with
+`camera-to-world`, as for any camera.
 
 ## Scene camera
 

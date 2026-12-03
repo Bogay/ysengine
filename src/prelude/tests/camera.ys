@@ -89,6 +89,21 @@ far-v =: first(get(first(get(scene-camera-view(assoc(s0 "camera" assoc(par-cam "
 end-plain =: first(get(scene-camera-view({} 320 160 [endless]) "group"))
 with-par =:: {"layers": [{"tilemap": "far", "parallax": 0.5, "tile": 16, "rows": ["...."]}, {"tilemap": "near", "tile": 16, "rows": [".."]}]}
 
+# Pan and zoom on a 200 x 100 screen.
+defn pz-in(mouse keys): hash-map("mouse" merge({"x" 0 "y" 0 "wheel" 0 "dx" 0 "dy" 0} mouse) "keys" keys)
+pz-cam =:: {"x": 100, "y": 50, "zoom": 1}
+pz-in1 =: camera-zoom-at(pz-cam 200 100 150 50 2)
+pz-wheel =: camera-pan-zoom(pz-cam pz-in({"x" 150 "y" 25 "wheel" -1} {}) 200 100 {})
+pz-under =: camera-to-world(pz-wheel 200 100 150 25)
+pz-max =: camera-pan-zoom(assoc(pz-cam "zoom" 7.9) pz-in({"x" 100 "y" 50 "wheel" -5} {}) 200 100 {})
+pz-out =: camera-pan-zoom(pz-cam pz-in({"x" 150 "y" 25 "wheel" -1} {}) 200 100 {"area" [0 0 100 100]})
+pz-off =: camera-pan-zoom(pz-cam pz-in({"x" 150 "y" 25 "wheel" -1} {}) 200 100 {"on" false})
+pz-pan =: camera-pan-zoom(assoc(pz-cam "zoom" 2) pz-in({"x" 120 "y" 60 "dx" 20 "dy" -10} {"mouse-middle" true}) 200 100 {})
+pz-left =: camera-pan-zoom(pz-cam pz-in({"x" 120 "y" 60 "dx" 20} {"mouse-left" true}) 200 100 {})
+pz-space =: camera-pan-zoom(pz-cam pz-in({"x" 120 "y" 60 "dx" 20} {"mouse-left" true "space" true}) 200 100 {"space" true})
+pz-outside =: camera-pan-zoom(pz-cam pz-in({"x" 150 "y" 60 "dx" 20} {"mouse-middle" true}) 200 100 {"area" [0 0 100 100]})
+pz-going =: camera-pan-zoom(assoc(pz-cam "panning" true) pz-in({"x" 150 "y" 60 "dx" 20} {"mouse-middle" true}) 200 100 {"area" [0 0 100 100]})
+
 =>: check(
   expect("home is where the camera started" get(s0.camera "home") [160.0 90.0])
   expect("parallax shifts by (1 - p) of the move" first(get(par-v "group")) {"group" [{"rect" [0 0 1 1]}] "x" 75.0 "y" 0.0 "parallax" [0.25 0.25]})
@@ -144,4 +159,16 @@ with-par =:: {"layers": [{"tilemap": "far", "parallax": 0.5, "tile": 16, "rows":
   expect("view is one group" get(viewed "x") (160 - 400.0))
   expect("no camera, plain group" plain {"group" [{"rect" [0 0 1 1]}]})
   near("init without follow uses x and y" xy(placed.camera) [5 6])
-  near("scene-camera-shake" get(quaked.camera "trauma") 0.5))
+  near("scene-camera-shake" get(quaked.camera "trauma") 0.5)
+  near("zoom-at keeps the point" camera-to-world(pz-in1 200 100 150 50) [150 50])
+  near("wheel up zooms in" get(pz-wheel "zoom") 1.15)
+  near("the point under the pointer stays" pz-under [150 25])
+  near("zoom stops at the max" get(pz-max "zoom") 8)
+  expect("no wheel outside the area" get(pz-out "zoom") 1)
+  expect("on false ignores the mouse" get(pz-off "zoom") 1)
+  near("middle drag pans by the screen movement over the zoom" xy(pz-pan) [90 55])
+  expect("panning is kept while the button is held" get(pz-pan "panning") true)
+  near("left drag doesn't pan" xy(pz-left) [100 50])
+  near("space + left pans with space on" xy(pz-space) [80 50])
+  near("a drag can't start outside the area" xy(pz-outside) [100 50])
+  near("a drag that started inside goes on" xy(pz-going) [80 50]))

@@ -75,6 +75,8 @@ client.
 | move along a curve or a path by distance | `curve-*` | [curve](curve.md) |
 | rigid bodies and a platformer character | `phys-*` | [physics](physics.md) |
 | a 2D camera that follows, stays in bounds and shakes | `camera-step`, `camera-shake`, `camera-mouse` | [camera](camera.md) |
+| pan and zoom a canvas, map or editor with the mouse | `camera-pan-zoom`, `camera-zoom-at` | [camera](camera.md#pan-and-zoom) |
+| pan and zoom a canvas, map or editor with the mouse | `camera-pan-zoom`, `camera-zoom-at` | [camera](camera.md#pan-and-zoom) |
 | a 3D camera, vectors and collision | `cam3`, `v3-*` | [3d](3d.md) |
 
 ### Grids, tiles and paths

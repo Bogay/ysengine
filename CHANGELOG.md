@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`camera-pan-zoom` for canvases and editors.** One call per tick pans the camera with a
+  middle or right drag (or space + left drag) and zooms about the pointer with the wheel,
+  within an `area` of the screen and zoom limits. `camera-zoom-at` sets the zoom keeping a
+  screen point fixed.
+
 - **Browser IME text** ([#413](https://github.com/Bogay/ysengine/issues/413)): Chinese, Japanese and
   Korean input methods now work in `ui-text-field` and `ui-text-area` in the browser too. While the
   `ime` effect is on, a hidden text area at the caret has the focus and its composition becomes
