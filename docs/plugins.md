@@ -65,7 +65,7 @@ optional, and a plugin without the file works as before:
 # games/sparks/plugins/trail/plugin.yaml
 name: trail          # the folder's name; anything else is an error
 version: "1.0"       # the plugin's own version, as text
-engine: "0.1"        # the GAY Engine it needs, the same rule as config engine:
+engine: "0.2"        # the GAY Engine it needs, the same rule as config engine:
 kind: ys             # ys (the default): YAMLScript files, as described here;
                      # assets: no code at all, only assets and data (below)
 requires: [math]     # other plugins it needs, by folder name
