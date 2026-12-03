@@ -313,11 +313,16 @@ impl Files {
 /// one and the request doesn't bring its own (crates/ysc-host/src/rules.rs).
 pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     let mut r = r.clone();
-    if r.get("op").and_then(Value::as_str).unwrap_or("lint") == "lint"
+    let lint = r.get("op").and_then(Value::as_str).unwrap_or("lint") == "lint";
+    if lint
         && r.get("config").is_none()
         && let Ok(text) = std::fs::read_to_string(root.join(ysc_host::code::LINT_FILE))
     {
         r["config"] = crate::load::lint_config(&text);
+    }
+    // The keys config() may return, for the unknown-config-key rule.
+    if lint && r.get("config-keys").is_none() {
+        r["config-keys"] = crate::config_keys::KEYS.iter().map(|k| k.name).collect();
     }
     r
 }

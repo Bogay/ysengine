@@ -47,6 +47,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `fn-literal-many-forms` | correctness | `\(if(a b c) d)`: two forms, so the first one's value is called (`((if a b c) d)`), failing when it runs |
 | `percent-in-fn-literal` | correctness | `%` as the argument of `\(...)`: it is the remainder in YS (`\(+ % 2)` is `rem(+ 2)`); write `_` |
 | `namespace-slash` | correctness | `clojure.string/join(...)` is read as `string/join(clojure ...)`; write `clojure::string/join(...)` |
+| `math-interop` | correctness | `Math/sin`, `Math/PI` and other `Math/` host calls: ysc stops the game on them (libys runs them about 100 times slower in the browser); write `clojure::math/sin` (not checked in `defshader`) |
 | `unbounded-iterate` | correctness | `count`, `vec`, `reduce` and the like on `iterate(...)`, which never ends; `take` first |
 | `core-update` | correctness | `update(m :k f)` in a game whose own `update` replaces clojure.core's; write `update-in(m [:k] f)` |
 | `unknown-name` | correctness | a name nothing defines |
@@ -55,6 +56,11 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
 | `duplicate-def` | suspicious | two of the game's files define the same name |
+| `nth-on-seq` | perf | `nth(map(f xs) i)`: `nth` walks a lazy sequence from the start; index a vector instead |
+| `last-on-vector` | perf | `last(mapv(f xs))`: `peek` gives a vector's last item in one step |
+| `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
+| `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
+| `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
 | `trailing-whitespace` | layout | spaces or tabs at the end of a line |
 | `crlf` | layout | CRLF (`\r\n`) line ends |
 | `final-newline` | layout | no newline at the end of the file |
