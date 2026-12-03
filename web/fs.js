@@ -359,6 +359,35 @@ export class HandleFolder extends Folder {
 
 /** Files kept in memory: {path: text}. Folders are implied by the paths
  *  (plus the empty ones mkdir made). What was written can be downloaded. */
+/** A file a web export ships (game/files.json, src/bundle.rs): MemoryFolder
+ * fetches it from `url` on its first read and keeps it. `size` is for list. */
+export class Shipped {
+  constructor(url, size) {
+    this.url = url;
+    this.size = size;
+  }
+
+  async load() {
+    if (!this.loaded) {
+      this.loaded = fetch(this.url).then(async (r) => {
+        if (!r.ok) throw new Error(`${this.url}: ${r.status}`);
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        // Text when it is UTF-8, as fs-read returns it; bytes otherwise.
+        try {
+          return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          return bytes;
+        }
+      });
+      // A failed fetch can be tried again on the next read.
+      this.loaded.catch(() => (this.loaded = null));
+    }
+    return this.loaded;
+  }
+}
+
+const sizeOf = (v) => (v instanceof Shipped ? v.size : v instanceof Uint8Array ? v.length : new TextEncoder().encode(v).length);
+
 export class MemoryFolder extends Folder {
   constructor(files = {}) {
     super();
@@ -385,7 +414,7 @@ export class MemoryFolder extends Folder {
     for (const [k, text] of this.files) {
       if (!k.startsWith(pre)) continue;
       const [name, ...rest] = k.slice(pre.length).split('/');
-      if (!out.has(name)) out.set(name, rest.length ? { name, dir: true, size: 0 } : { name, dir: false, size: new TextEncoder().encode(text).length });
+      if (!out.has(name)) out.set(name, rest.length ? { name, dir: true, size: 0 } : { name, dir: false, size: sizeOf(text) });
     }
     for (const k of this.dirs) {
       if (!k.startsWith(pre)) continue;
@@ -398,7 +427,12 @@ export class MemoryFolder extends Folder {
   async read(parts) {
     const path = parts.join('/');
     if (!this.files.has(path)) throw new NotFound();
-    return this.files.get(path);
+    const v = this.files.get(path);
+    if (!(v instanceof Shipped)) return v;
+    const loaded = await v.load();
+    // Keep it, unless it was written, renamed or removed while it loaded.
+    if (this.files.get(path) === v) this.files.set(path, loaded);
+    return loaded;
   }
 
   async readBytes(parts) {
@@ -456,7 +490,8 @@ export class MemoryFolder extends Folder {
     for (const p of path == null ? [...this.changed] : [path]) {
       if (!this.files.has(p)) continue;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([this.files.get(p)], { type: 'text/plain' }));
+      const v = this.files.get(p);
+      a.href = v instanceof Shipped ? v.url : URL.createObjectURL(new Blob([v], { type: 'text/plain' }));
       a.download = p.split('/').pop();
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);

@@ -30,7 +30,12 @@ are inside the **root**:
   `games/` at `/fs/`, on this machine only); a folder the player picked with the
   File System Access API (`game.useFolder(await HandleFolder.pick())`, Chrome and
   Edge); or else the game's files kept in memory (static hosts, the artifact),
-  where `game.folder.download()` saves what was written.
+  where `game.folder.download()` saves what was written. A `bundle --web`
+  export (and the artifact) ships the game folder as it is, so reads and lists
+  there see the same files and names as `run`: `data/x.yaml` stays
+  `data/x.yaml`, and folders like `decks/` or `seed/` are there. Not `saves/`,
+  `user/`, `tests/`, `out/` or what `bundle.ignore` leaves out. A file is
+  fetched on its first read.
 
 ### The player's folder: `user://`
 
