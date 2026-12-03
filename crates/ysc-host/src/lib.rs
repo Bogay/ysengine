@@ -12,6 +12,7 @@ pub mod format;
 pub mod pack;
 pub mod perf;
 pub mod plugins;
+pub mod rulefns;
 pub mod rules;
 pub mod style;
 pub mod traps;

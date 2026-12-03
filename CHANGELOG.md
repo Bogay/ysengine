@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint rule functions, `lint-as` and package rules**: a custom rule can name a YS function
+  (`function: lint-long-literal`, in the game's `lint/*.ys`) that decides each match, run with
+  YS's core only and a time limit; `lint-as: {defsystem: defn}` has the lint check a game's macro
+  like the form it works like; and a package (a plugin, a built-in package, one from `pkg`) can ship
+  `lint.yaml` and `lint/*.ys`, whose rules are named after it and whose levels the game sets. See
+  [docs/lint.md](docs/lint.md#rule-functions).
+
 - **Custom lint rules in `lint.yaml`**: a game or a downstream project writes its own rules as YS
   patterns, ast-grep style: `pattern: draw-image($IMG $$$)` with `$X`, `$_` and `$$$`
   metavariables, `inside`/`not-inside` (a pattern or `defn NAME`), a `message` that names what
