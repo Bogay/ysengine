@@ -8,6 +8,16 @@
 defn save-effect(data slot='main'):
   =>: hash-map("save" data "slot" slot)
 
+# The effect that asks for a slot as it is now (not as the game started):
+# the next update's input has it in input.load, {slot: data}, nil for an
+# empty slot. Not available in online games.   fx(s load-effect("world"))
+defn load-effect(slot='main'):
+  =>: hash-map("load" slot)
+
+# What a load-effect brought into this update's input, or nil.
+defn loaded-data(in slot='main'):
+  get-in: in vector("load" slot)
+
 # Return the state and save data in one go:   save-game(s {"best" 12})
 defn save-game(state data slot='main'):
   fx: state save-effect(data slot)
