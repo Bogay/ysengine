@@ -52,35 +52,40 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     let rate = game.config.tick_rate;
     let dt = if rate == 0 { 0.0 } else { 1.0 / rate as f64 };
     let prefix = format!("!ys-0\nengine-test-dt =: {}\n{TEST_ASSERT}\n{TEST_GAME}\n", json!(dt));
-    // A blank line stands in for a stripped `!ys` header, so the shifted
-    // line numbers in errors match the test file's lines.
-    let rest = crate::game::strip_header(&body);
-    let blank = if rest.len() < body.len() { "\n" } else { "" };
-    let offset = prefix.lines().count() as i64 + 1;
-    let src = format!("{prefix}{blank}{rest}\n");
+    let result = if game.is_ysc() {
+        // The helpers and the test file load as files of their own, so an
+        // error place names the file it is in: the game's functions keep
+        // their own places (mapped to src/ files below) and the test file's
+        // lines are its own.
+        match game.eval_named(HELPERS, &prefix) {
+            Ok(_) => {
+                // A file without a `!ys` header gets one, a line above its own.
+                let headerless = crate::game::strip_header(&body).len() == body.trim_start_matches('\u{feff}').len();
+                let src = if headerless { format!("!ys-0\n{body}") } else { body.clone() };
+                game.eval_named(&name, &src).map_err(|e| {
+                    let msg = place_ysc_error(&game, &e.0);
+                    if headerless { unshift_lines(&msg, &name) } else { msg }
+                })
+            }
+            Err(e) => Err(format!("test helpers: {e}")),
+        }
+    } else {
+        let offset = prefix.lines().count() as i64 + 1;
+        // A blank line stands in for a stripped `!ys` header, so the shifted
+        // line numbers in errors match the test file's lines.
+        let rest = crate::game::strip_header(&body);
+        let blank = if rest.len() < body.len() { "\n" } else { "" };
+        let src = format!("{prefix}{blank}{rest}\n");
+        game.eval(&src).map_err(|e| place_libys_error(&name, &body, offset, &e.0))
+    };
     Ok(FileResult {
         name: name.clone(),
-        failures: match game.eval(&src) {
+        failures: match result {
             Ok(Value::Array(a)) => {
                 a.iter().map(|m| m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string())).collect()
             }
             Ok(other) => vec![format!("expected the file to end with =>: check(...), got {other}")],
-            Err(e) => {
-                // Runtime errors carry a stack of generated-source positions
-                // that do not help here; keep the message itself.
-                let msg = e.0.split("\n\nGLJ Stack").next().unwrap_or(&e.0).trim_end();
-                let normalized = msg.replace("ys-eval:", "ys:");
-                let test_map = crate::game::SourceMap(vec![(
-                    name.clone(),
-                    offset,
-                    body.lines().count() as i64 + 1,
-                    0,
-                )]);
-                let msg = if normalized.starts_with("ys:") || normalized.contains(" (ys:") {
-                    test_map.fix(&normalized)
-                } else {
-                    fix_lines(msg, offset).trim_start_matches("main.ys: ").to_string()
-                };
+            Err(msg) => {
                 if msg.starts_with("Cannot encode") {
                     // The last value was a definition or a function, not check(...).
                     vec![format!("{msg} (does the file end with =>: check(...)?)")]
@@ -90,6 +95,111 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
             }
         },
     })
+}
+
+/// The name the test helpers load under (ysc's error places name it).
+const HELPERS: &str = "test-helpers";
+
+/// A ysc error from a test: places in the game's functions become its
+/// `src/` files and lines (with the quoted line), places in the test file
+/// already name it, and the helpers' own places are left out, so the report
+/// leads with the innermost frame in a file the author wrote.
+fn place_ysc_error(game: &Game, msg: &str) -> String {
+    let fixed = game.fix_sites(msg);
+    let tag = format!("{HELPERS}:");
+    let mut out: Vec<String> = Vec::new();
+    let mut in_header = false;
+    for (i, line) in fixed.split('\n').enumerate() {
+        if i == 0 && line.starts_with(&tag) {
+            // The error is in a helper itself: no place, just the message.
+            out.push(line.split_once(": ").map_or(line, |(_, m)| m).to_string());
+            in_header = true;
+            continue;
+        }
+        if in_header && is_snippet(line) {
+            continue;
+        }
+        in_header = false;
+        let mut line = line.to_string();
+        while let Some(a) = line.find(&format!(" ({tag}")) {
+            match line[a..].find(')') {
+                Some(b) => line.replace_range(a..a + b + 1, ""),
+                None => break,
+            }
+        }
+        out.push(line);
+    }
+    out.join("\n")
+}
+
+/// A quoted source line or its caret line: `  12 | text`, `     | ^`.
+fn is_snippet(line: &str) -> bool {
+    line.strip_prefix("  ")
+        .is_some_and(|l| l.trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ').starts_with("| "))
+}
+
+/// Undo the header line added above a test file: lines named `<name>:N` and
+/// the quoted line under such a place count from the file's own first line.
+fn unshift_lines(msg: &str, name: &str) -> String {
+    let tag = format!("{name}:");
+    let shift = |s: &str| -> String {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(i) = rest.find(&tag) {
+            out.push_str(&rest[..i + tag.len()]);
+            rest = &rest[i + tag.len()..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            match digits.parse::<i64>() {
+                Ok(n) => {
+                    out.push_str(&(n - 1).max(1).to_string());
+                    rest = &rest[digits.len()..];
+                }
+                Err(_) => {}
+            }
+        }
+        out.push_str(rest);
+        out
+    };
+    let mut out = Vec::new();
+    let mut widths: Option<(usize, usize)> = None;
+    let mut after_place = false;
+    for line in msg.split('\n') {
+        let follows = std::mem::take(&mut after_place);
+        if follows && is_snippet(line) {
+            let l = &line[2..];
+            let digits: String = l.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let (Ok(n), Some(text)) = (digits.parse::<i64>(), l[digits.len()..].strip_prefix(" | ")) {
+                let new = (n - 1).max(1).to_string();
+                widths = Some((digits.len(), new.len()));
+                out.push(format!("  {new} | {text}"));
+                continue;
+            }
+        }
+        if let Some((old, new)) = widths.take()
+            && let Some(text) = line.strip_prefix(&format!("  {} | ", " ".repeat(old)))
+        {
+            out.push(format!("  {} | {text}", " ".repeat(new)));
+            continue;
+        }
+        after_place = line.starts_with(&tag);
+        out.push(shift(line));
+    }
+    out.join("\n")
+}
+
+/// libys's error from the joined helpers and test file: its line numbers
+/// are in the joined text; count them in the test file.
+fn place_libys_error(name: &str, body: &str, offset: i64, err: &str) -> String {
+    // Runtime errors carry a stack of generated-source positions
+    // that do not help here; keep the message itself.
+    let msg = err.split("\n\nGLJ Stack").next().unwrap_or(err).trim_end();
+    let normalized = msg.replace("ys-eval:", "ys:");
+    let test_map = crate::game::SourceMap(vec![(name.to_string(), offset, body.lines().count() as i64 + 1, 0)]);
+    if normalized.starts_with("ys:") || normalized.contains(" (ys:") {
+        test_map.fix(&normalized)
+    } else {
+        fix_lines(msg, offset).trim_start_matches("main.ys: ").to_string()
+    }
 }
 
 /// Run every test file and print a report. Returns true if all passed.
@@ -195,5 +305,42 @@ mod tests {
         assert_eq!(b.failures.len(), 1);
         assert!(b.failures[0].contains("L4") || b.failures[0].contains(":4:"), "{:?}", b.failures);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    /// An error in a game function called from a test, and in the test's own
+    /// code, leads with the file and line of the innermost frame (not a place
+    /// in the generated program or the test helpers), on ysc.
+    #[test]
+    fn errors_lead_with_the_game_or_test_file_on_ysc() {
+        let tmp = std::env::temp_dir().join(format!("gay-engine-test-places-{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("tests")).unwrap();
+        std::fs::create_dir_all(tmp.join("src")).unwrap();
+        let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/snake/main.ys");
+        std::fs::copy(main, tmp.join("main.ys")).unwrap();
+        std::fs::write(
+            tmp.join("src/10-a.ys"),
+            "!ys-0\n\n# a\ndefn pick(k):\n  if((k < 2) (if((k == 0) 1 5)) c0)\ndefn via(k): pick(k)\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.join("tests/a.ys"), "!ys-0\n\n# t\nx =: via(1)\n=>: check(expect(\"x\" x 1))\n").unwrap();
+        std::fs::write(tmp.join("tests/c.ys"), "!ys-0\n\nz =: inc(nil)\n=>: check(expect(\"z\" z 1))\n").unwrap();
+        let (a, c) = crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            (run_file(&tmp, &tmp.join("tests/a.ys")).unwrap(), run_file(&tmp, &tmp.join("tests/c.ys")).unwrap())
+        });
+        let _ = std::fs::remove_dir_all(&tmp);
+        let a = &a.failures[0];
+        assert!(a.starts_with("src/10-a.ys:5:3: "), "{a}");
+        assert!(a.contains("  5 |   if((k < 2)"), "{a}");
+        assert!(a.contains("in via, calling pick (src/10-a.ys:6:"), "{a}");
+        assert!(a.contains("calling via (tests/a.ys:4:6)"), "{a}");
+        assert!(!a.contains("main.ys"), "{a}");
+        let c = &c.failures[0];
+        assert!(c.starts_with("tests/c.ys:3:6: "), "{c}");
+        assert!(c.contains("  3 | z =: inc(nil)"), "{c}");
     }
 }

@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine test` errors name the game's file and line.** An error in game code called from a
+  test led with `main.ys: ys:7:9` and a quoted line of the test helpers; it now leads with the
+  innermost frame in `src/...`, `main.ys` or the test file, with that line quoted, and each
+  `in f, calling g` line has its file:line, as under `run` and `shot`.
+
 - **`zoom: auto`** in `config` opens the window at the biggest whole zoom that fits the screen, so
   a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
   laptop, instead of a 480 x 270 window everywhere. A number still works as before.

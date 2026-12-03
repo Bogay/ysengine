@@ -1679,6 +1679,17 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.ys.eval(src)
     }
 
+    /// `eval` of a whole program under its own file name (ysc only: its
+    /// error places name it, and the game's own places stay as they are).
+    pub fn eval_named(&self, name: &str, src: &str) -> Result<Value, YsError> {
+        self.ys.eval_named(name, src)
+    }
+
+    /// A ysc error's places in the game's joined source, as its files and lines.
+    pub fn fix_sites(&self, msg: &str) -> String {
+        self.source_map.fix_sites(msg)
+    }
+
     /// The current game state. It lives in YS, so this costs a JSON round
     /// trip the first time after each tick; avoid calling it every frame.
     pub fn state(&mut self) -> &Value {
