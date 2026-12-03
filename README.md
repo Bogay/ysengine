@@ -1197,6 +1197,9 @@ players on the same runtime.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
+`gay-engine lint` (and the editor and the LSP) flags the traps below that compile without a word: mixed
+operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([docs/lint.md](docs/lint.md)).
+
 - Use `==` / `!=` / `&&` / `||` infix. Inside `( )` paren forms, `=` and `not=`
   are not valid (`(not= 1 1)` misbehaves).
 - There is no operator precedence. Parenthesize mixed operators: `(a * 2) + 1`.
