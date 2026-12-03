@@ -1,0 +1,7 @@
+name,"quoted, field",n
+"a ""b""",x,1e3
+,,
+﻿not,a,header
+only-one
+"multi
+line",y,-0.5

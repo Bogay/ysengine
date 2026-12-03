@@ -100,19 +100,26 @@ pub fn install(cache: &Path, version: &str, archive: &[u8], expected: &str) -> R
     let dest = version_dir(cache, version);
     let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
-    for (path, bytes) in &files.0 {
-        // Only the two packages; load_archive has already refused unsafe paths.
-        if !path.starts_with("web/engine/pkg/") && !path.starts_with("web/physics/pkg/") {
-            continue;
+    let unpack = || -> Result<()> {
+        for (path, bytes) in &files.0 {
+            // Only the two packages; load_archive has already refused unsafe paths.
+            if !path.starts_with("web/engine/pkg/") && !path.starts_with("web/physics/pkg/") {
+                continue;
+            }
+            let to = tmp.join(path);
+            fs::create_dir_all(to.parent().expect("a file has a folder"))
+                .with_context(|| format!("creating {}", tmp.display()))?;
+            fs::write(&to, bytes).with_context(|| format!("writing {}", to.display()))?;
         }
-        let to = tmp.join(path);
-        fs::create_dir_all(to.parent().expect("a file has a folder"))
-            .with_context(|| format!("creating {}", tmp.display()))?;
-        fs::write(&to, bytes).with_context(|| format!("writing {}", to.display()))?;
+        let _ = fs::remove_dir_all(&dest);
+        fs::rename(&tmp, &dest)
+            .with_context(|| format!("moving {} to {}", tmp.display(), dest.display()))
+    };
+    if let Err(e) = unpack() {
+        // No half-written folder left behind in the cache.
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(e);
     }
-    let _ = fs::remove_dir_all(&dest);
-    fs::rename(&tmp, &dest)
-        .with_context(|| format!("moving {} to {}", tmp.display(), dest.display()))?;
     cached(cache, version).ok_or_else(|| anyhow!("the unpacked web packages are incomplete"))
 }
 

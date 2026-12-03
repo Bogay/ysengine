@@ -349,9 +349,10 @@ Browsers without WebAssembly JSPI need the page cross-origin isolated (the
 `_headers` file turns that on for hosts that read one, such as Cloudflare Pages and Netlify
 (see [cloudflare.md](cloudflare.md)). A plain static server serves the page without them.
 
-Offline, with a development build (a version with a suffix, or a git revision), or with a
-release that has no such file (releases before 0.3.0), `bundle --web` says so and names the
-version. Then build the packages in a checkout of that version (`scripts/build-web.sh engine physics`)
+Offline, with a development build (a version with a suffix), or with a release that has no
+such file (releases before 0.3.0), `bundle --web` says so and names the version. An engine built
+from a commit between releases carries the last release's version number, so it downloads that
+release's packages, which may not match it; build the packages in that checkout instead. Then build the packages in a checkout of that version (`scripts/build-web.sh engine physics`)
 and run `bundle --web` from inside it, or unpack the release's archive into the folder you run
 it from. `GAY_ENGINE_WEB_URL` points the download at a mirror folder holding the same two files.
 
