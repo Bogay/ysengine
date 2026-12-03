@@ -419,7 +419,7 @@ impl Input {
             if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
         };
         let repeated_val = key_map(&self.repeated, keys);
-        // 11 entries, past map::SMALL: from_distinct builds the big form.
+        // 11 entries: from_distinct picks the form by length.
         let mouse_val = YscValue::map(YscMap::from_distinct(vec![
             (keys.x.clone(), YscValue::Float(f64::from(self.mouse.0))),
             (keys.y.clone(), YscValue::Float(f64::from(self.mouse.1))),

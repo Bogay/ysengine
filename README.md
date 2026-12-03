@@ -63,7 +63,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | Command | What it does |
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
-| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--history N] [--vfx-quality Q]` | Play. `--history N` keeps N states for F2 time travel (default 600, `0` turns it off; the game's `history` config key sets the same). `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) and [what takes the memory](docs/performance.md#what-takes-the-memory) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
@@ -72,9 +72,10 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](docs/prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
-| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--scale N] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. The frames are the game's size; `--scale 3` draws them three times as big, as a window that size shows the game (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`). `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
+| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--scale N] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. The frames are the game's size; `--scale 3` draws them three times as big, as a window that size shows the game (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`). `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile) and [the memory](docs/performance.md#what-takes-the-memory). |
 | `gay-engine movie <dir> --input FILE --out DIR\|F.gif\|F.mp4 [--from S] [--to S] [--fps N] [--scale N]` | Headless: play a recording and save it as a movie: PNG frames in DIR (`frame-00000.png`, ...), an animated GIF, or, when `ffmpeg` is on the PATH, a video (`.mp4`, `.webm`, `.mov`, `.mkv`). The replay is exact, in the recording's languages (or `--locale`), so every frame is what the player saw. `--from`/`--to` cut it to that span of game time, in seconds (`--to` is needed without `--input`); `--fps` defaults to the tick rate (30 for a GIF; 2 for a turn-based game, GIF or not, where each update is a frame); `--scale 0.5` halves the size, `2` doubles it with sharp pixels. No sound yet. Desktop only. |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
+| `gay-engine lint <dir>... [--max-line N] [--no-layout] [--strict] [--json]` | Check games' YS without running them, with the [same checks as the editor and `lsp`](docs/lsp.md#gay-engine-lint) plus layout ones (trailing whitespace, line ends, the final newline, lines over `--max-line`). One line per problem; exits 1 on an error (on any problem with `--strict`), for CI. |
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
@@ -92,10 +93,13 @@ In a `run` or `replay` window:
 
 - **F1** shows an overlay with FPS, update time, the time spent inside YS, the GPU time
   per frame (where the GPU has timestamp queries; see docs/performance.md), updates per
-  second, the draw-command count and the current state, pretty-printed (PgUp/PgDn scroll it).
+  second, the draw-command count, a graph of the last 600 ticks' times (a line at one
+  tick's budget, spikes in red; see docs/performance.md) and the current state,
+  pretty-printed (PgUp/PgDn scroll it).
 - **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
   or 600 turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back and forward through them (Shift: 10 at
-  a time, Home/End: oldest and newest) and Up/Down scroll the state view. F2 again resumes
+  a time, Home/End: oldest and newest, `[`/`]`: the previous/next spike, marked red on the
+  timeline) and Up/Down scroll the state view. F2 again resumes
   from the state on screen; the states after it are dropped. Pausing, editing `main.ys`
   and resuming is a good way to try a fix on the moment that went wrong.
 
@@ -372,6 +376,7 @@ defn config()::
   plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
   assets: {override: {pack://ui/blue: my-blue}}  # optional: package files replaced by the game's own (docs/plugins.md)
   vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
+  history: 600       # optional: states `run` keeps for F2 time travel, 0 for none (docs/performance.md#time-travel-history)
 ```
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the

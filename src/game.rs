@@ -93,6 +93,9 @@ pub struct Config {
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
     /// when `--vfx-quality` doesn't say. Only pixels depend on it.
     pub vfx_quality: Option<f64>,
+    /// `history: N`: how many states `run` keeps for time travel (0: none),
+    /// when `--history` doesn't say. None: the engine's default.
+    pub history: Option<usize>,
     /// `netcode: rollback`: online, run ahead on predicted inputs and
     /// re-run ticks when a guess was wrong (ysc, real-time games only);
     /// otherwise lockstep. See docs/multiplayer.md.
@@ -136,6 +139,7 @@ impl Config {
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
+            history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),
             rollback: match v.get("netcode").and_then(Value::as_str) {
                 None | Some("lockstep") => false,
                 Some("rollback") => true,
@@ -338,6 +342,9 @@ pub struct Game {
     pub history: usize,
     /// Optional byte budget for `engine-kept` on ysc (0: no byte cap).
     pub history_bytes: usize,
+    /// The memory profiler's samples (src/memprof.rs), taken after updates
+    /// while it is on.
+    pub mem: crate::memprof::Watch,
     /// Ids of the kept states, oldest first.
     kept: VecDeque<u64>,
     /// Per kept state, the bytes it retains on top of the one kept before it
@@ -346,6 +353,16 @@ pub struct Game {
     kept_growth: VecDeque<usize>,
     /// Bytes of one whole kept state, re-measured every `BASE_EVERY` keeps.
     kept_base: usize,
+    /// Measure the growth of every Nth keep (adapts to how long a measure took).
+    measure_every: u64,
+    /// Keeps since the last measure, and the growth it found: the estimate for
+    /// the keeps in between.
+    measure_skipped: u64,
+    last_growth: usize,
+    /// What the last update spent on the history in the engine (measuring and
+    /// trimming), and the total since `profile(true)` or start.
+    pub hist_time: Duration,
+    pub hist_total: Duration,
     next_keep: u64,
     pub last_kept: Option<u64>,
     pub view: View,
@@ -546,9 +563,15 @@ impl Game {
             has_state: false,
             history: 0,
             history_bytes: 0,
+            mem: Default::default(),
             kept: VecDeque::new(),
             kept_growth: VecDeque::new(),
             kept_base: 0,
+            measure_every: 1,
+            measure_skipped: 0,
+            last_growth: 0,
+            hist_time: Duration::ZERO,
+            hist_total: Duration::ZERO,
             next_keep: 0,
             last_kept: None,
             view: View::default(),
@@ -1206,6 +1229,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         match res {
             Ok(fx) => {
                 self.tick += 1;
+                crate::memprof::sample(self, false);
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
@@ -1221,9 +1245,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
                 };
                 if let Some(id) = keep {
+                    let t0 = self.platform.now();
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
                     self.trim_history_to_bytes();
+                    self.hist_time = self.platform.now().saturating_sub(t0);
+                    self.hist_total += self.hist_time;
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
                     }
@@ -1714,6 +1741,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.kept.clear();
         self.kept_growth.clear();
         self.kept_base = 0;
+        self.measure_skipped = 0;
+        self.last_growth = 0;
         self.last_kept = None;
         self.state_cache = None;
         self.file_defs.clear();
@@ -2062,6 +2091,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             Ok(fx) => {
                 self.tick += 1;
                 self.state_cache = None;
+                crate::memprof::sample(self, false);
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
@@ -2121,6 +2151,24 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.kept_base + self.kept_growth.iter().skip(1).sum::<usize>()
     }
 
+    /// How many states the time-travel history holds.
+    pub fn kept_count(&self) -> usize {
+        self.kept.len()
+    }
+
+    /// Approximate heap bytes the current state retains (ysc's estimate,
+    /// one walk of the state, no JSON; 0 on libys or before init).
+    pub fn state_bytes(&self) -> usize {
+        self.ys.as_ysc().map_or(0, |y| y.global_retained_bytes("engine-current"))
+    }
+
+    /// Counts of the current state's values and its `top` largest parts
+    /// (src/memprof.rs); None on libys.
+    pub fn state_census(&self, top: usize, depth: usize) -> Option<ysc_host::ysc::census::Census> {
+        let y = self.ys.as_ysc()?;
+        Some(y.global_census("engine-current", top, depth).unwrap_or_default())
+    }
+
     /// Bytes retained by everything in `engine-kept`, walked in full with
     /// shared maps counted once (0 on libys). Slow on big histories: for
     /// tests and checks of the `kept_bytes` estimate.
@@ -2132,21 +2180,42 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// What the state just kept as `id` adds on top of the newest one kept
     /// before it, and every `BASE_EVERY` keeps the size of a whole state.
+    ///
+    /// Walking a big state costs most of a tick, so the growth is measured
+    /// only every `measure_every` keeps: 1 while a measure is cheap, more
+    /// (up to `MAX_EVERY`) as it gets dearer. The keeps in between take the
+    /// last measured growth as their estimate; the next measure corrects the
+    /// running total from then on (`kept_bytes` sums the per-state numbers).
     fn measure_growth(&mut self, id: u64) -> usize {
         const BASE_EVERY: u64 = 64;
+        const MAX_EVERY: u64 = 16;
+        /// A measure dearer than this makes the next ones rarer.
+        const CHEAP: Duration = Duration::from_micros(300);
         if self.history_bytes == 0 {
             return 0;
         }
-        let Some(y) = self.ys.as_ysc() else { return 0 };
         let key = YscValue::Int(id as i64);
-        if self.kept_base == 0 || self.kept.is_empty() || id % BASE_EVERY == 0 {
-            self.kept_base = y.global_entry_bytes("engine-kept", &key, None);
-        }
+        let base_due = self.kept_base == 0 || self.kept.is_empty() || id.is_multiple_of(BASE_EVERY);
         let prev = self.kept.back().map(|&p| YscValue::Int(p as i64));
-        match prev {
+        if prev.is_some() && !base_due && self.measure_skipped + 1 < self.measure_every {
+            self.measure_skipped += 1;
+            return self.last_growth;
+        }
+        let Some(y) = self.ys.as_ysc() else { return 0 };
+        let base = base_due.then(|| y.global_entry_bytes("engine-kept", &key, None));
+        let t1 = self.platform.now();
+        let growth = match prev {
             Some(p) => y.global_entry_bytes("engine-kept", &key, Some(&p)),
             None => 0,
+        };
+        let cost = self.platform.now().saturating_sub(t1);
+        if let Some(b) = base {
+            self.kept_base = b;
         }
+        self.measure_skipped = 0;
+        self.last_growth = growth;
+        self.measure_every = (cost.as_nanos().div_ceil(CHEAP.as_nanos()) as u64).clamp(1, MAX_EVERY);
+        growth
     }
 
     /// Oldest kept state id currently held for time travel.
@@ -2184,14 +2253,35 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.ys.runtime()
     }
 
+    /// Is ysc's profiler on?
+    pub fn profiling(&self) -> bool {
+        self.profiling
+    }
+
+    /// `--profile`'s line on the time-travel history: its share of the
+    /// updates (measuring the kept states' bytes and trimming them).
+    pub fn history_line(&self) -> String {
+        if self.history == 0 {
+            return "history: off".into();
+        }
+        let ms = self.hist_total.as_secs_f64() * 1000.0 / self.tick.max(1) as f64;
+        format!(
+            "history: {ms:.3} ms per update (measuring and trimming), {} states kept, about {} KB",
+            self.kept.len(),
+            self.kept_bytes() / 1024
+        )
+    }
+
     /// Turn ysc's profiler on (from zero) or off. False on libys, which
     /// has none.
     pub fn profile(&mut self, on: bool) -> bool {
         self.profile_kept.clear();
+        self.hist_total = Duration::ZERO;
         match self.ys.as_ysc() {
             Some(y) => {
                 y.profile(on);
                 self.profiling = on;
+                self.mem.set(on);
                 true
             }
             None => false,
@@ -3763,6 +3853,19 @@ bx-walk =: \(_ != "#")
     }
 
     #[test]
+    fn history_config_key_and_line() {
+        assert_eq!(Config::from_json(&json!({})).history, None);
+        assert_eq!(Config::from_json(&json!({"history": 0})).history, Some(0));
+        assert_eq!(Config::from_json(&json!({"history": 120})).history, Some(120));
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        assert_eq!(game.history_line(), "history: off");
+        game.history = 3;
+        assert!(game.history_line().starts_with("history: "));
+        assert!(game.history_line().contains("0 states kept"));
+    }
+
+    #[test]
     fn kept_states_for_time_travel_on_ysc() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, kept_states_for_time_travel_body);
     }
@@ -3900,6 +4003,57 @@ defn view(s): vector()
             game.history_bytes = one_bytes / 2;
             game.trim_history_to_bytes();
             assert_eq!(game.kept.len(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn memory_profiler_finds_the_growing_part_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay_memprof_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            // A trail that gains a point every tick, next to a small score.
+            std::fs::write(
+                dir.join("main.ys"),
+                r#"!ys-0
+defn config():: {tick-rate: 60}
+defn init(env): hash-map("trail" vector() "score" 0)
+defn update(s in): assoc(s "trail" conj(s.trail hash-map("x" s.score "y" 1)) "score" inc(s.score))
+defn view(s): vector()
+"#,
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert!(game.profile(true));
+            let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+            for _ in 0..720 {
+                game.update(&input);
+            }
+            assert!(game.error.is_none(), "{:?}", game.error);
+            // One sample a game second.
+            assert_eq!(game.mem.samples.len(), 12);
+            let m = crate::memprof::section(&mut game);
+            assert_eq!(m["runtime"], "ysc");
+            assert_eq!(m["tick"], 720);
+            assert!(m["state-bytes"].as_u64().unwrap() > 720 * 100, "{m}");
+            assert_eq!(m["state-values"]["maps"], 721);
+            assert_eq!(m["largest"][0]["path"], json!(["trail"]));
+            assert_eq!(m["largest"][0]["items"], 720);
+            assert_eq!(m["largest"][0]["kind"], "vector");
+            assert!(m["largest"].as_array().unwrap().iter().any(|p| p["at"] == "trail[0]" && p["of"] == 720), "{m}");
+            assert_eq!(m["growth"]["growing"], true, "{m}");
+            assert!(m["growth"]["warning"].as_str().unwrap().contains("still growing"));
+            let text = crate::memprof::text(&m);
+            assert!(text.contains("memory warning:"), "{text}");
+            assert!(text.contains("trail[0]  (biggest of 720)"), "{text}");
+            // Off: no more samples, and the ones taken stay for the report.
+            game.profile(false);
+            for _ in 0..120 {
+                game.update(&input);
+            }
+            assert_eq!(game.mem.samples.len(), 12);
             let _ = std::fs::remove_dir_all(&dir);
         });
     }

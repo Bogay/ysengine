@@ -21,6 +21,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The persistent vector behind `Value::Vec`, for code that names its types.
 pub use imbl;
 pub mod core;
+pub mod census;
 pub mod debug;
 pub mod eval;
 pub mod macros;
@@ -333,6 +334,20 @@ impl Runtime {
         };
         let mut seen = std::collections::HashSet::new();
         var.value.borrow().retained_bytes(&mut seen)
+    }
+
+    /// What a global var (or its atom) holds: counts of each kind of value
+    /// and its `top` largest parts, at most `depth` levels down (see
+    /// [`census::census`]). None when the var is missing.
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<census::Census> {
+        let globals = self.env.globals.borrow();
+        let var = globals.get(name)?;
+        let held = var.value.borrow();
+        let v = match &*held {
+            Value::Atom(a) => a.borrow().clone(),
+            v => v.clone(),
+        };
+        Some(census::census(&v, top, depth))
     }
 
     /// Approximate heap bytes of the value under `key` in the map held by a

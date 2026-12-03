@@ -481,7 +481,7 @@ fn diagnostics(uri: &str, ds: Vec<Value>) -> Value {
     json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": ds}})
 }
 
-/// One analysis problem ({line col end severity kind msg}, 1-based, end
+/// One analysis problem ({line col end severity kind rule msg}, 1-based, end
 /// inclusive) as an LSP diagnostic in text.
 fn diagnostic(text: &str, p: &Value) -> Value {
     let n = |k: &str| p.get(k).and_then(Value::as_u64).unwrap_or(1) as usize;
@@ -493,7 +493,7 @@ fn diagnostic(text: &str, p: &Value) -> Value {
     let mut d = json!({
         "range": {"start": {"line": line, "character": to_lsp(l, col)}, "end": {"line": line, "character": to_lsp(l, end)}},
         "severity": if s("severity") == "error" { 1 } else { 2 },
-        "code": s("kind"),
+        "code": if s("rule").is_empty() { s("kind") } else { s("rule") },
         "source": "gay-engine",
         "message": s("msg"),
     });
@@ -774,7 +774,7 @@ mod tests {
         assert_eq!(result(&out, 1)["capabilities"]["definitionProvider"], true);
         let diags = out.iter().find(|m| m["method"] == "textDocument/publishDiagnostics").unwrap();
         assert_eq!(diags["params"]["uri"], main);
-        let arity = diags["params"]["diagnostics"].as_array().unwrap().iter().find(|d| d["code"] == "arity").unwrap_or_else(|| panic!("{diags}"));
+        let arity = diags["params"]["diagnostics"].as_array().unwrap().iter().find(|d| d["code"] == "wrong-arity").unwrap_or_else(|| panic!("{diags}"));
         assert_eq!(arity["range"]["start"], json!({"line": 2, "character": 7}), "{arity}");
         let items = result(&out, 2)["items"].as_array().unwrap().clone();
         assert_eq!(items[0]["label"], "helper", "{items:?}");
@@ -860,7 +860,7 @@ mod tests {
         let uri = path_to_uri(&f);
         let out = send(&mut s, &[open(&uri, "!ys-0\ndefn f(x): x\n=>: f(1 2)\n"), at(1, "textDocument/definition", &uri, 2, 5)]);
         let ds = out[0]["params"]["diagnostics"].as_array().unwrap();
-        assert!(ds.iter().any(|d| d["code"] == "arity"), "{ds:?}");
+        assert!(ds.iter().any(|d| d["code"] == "wrong-arity"), "{ds:?}");
         assert_eq!(result(&out, 1)["uri"], uri);
     }
 }
