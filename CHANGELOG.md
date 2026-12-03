@@ -14,6 +14,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   on empty space keeps the keyboard focus (only a text field or text area loses it), so the first click on the page
   no longer stops Enter working on a title menu.
 
+- **`run`, `test` and `shot` warn when a game replaces a prelude or clojure.core function**
+  ([#405](https://github.com/Bogay/ysengine/issues/405)): a top-level `defn` with such a name
+  replaces it for the whole program, so they print the editor lint's `shadow` warnings (file:line)
+  to stderr at load. A `# shadow-ok` comment right above the definition silences it for an
+  intended override (the editor lint honors it too).
+
 - **Game data in YAML** ([#399](https://github.com/Bogay/ysengine/issues/399)): `data/<name>.yaml`
   and `.yml` reach `env.data` like `data/<name>.json` (map keys are strings, as in scenes), in
   `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
