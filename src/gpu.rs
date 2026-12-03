@@ -1655,7 +1655,13 @@ impl Gpu {
         u[24..27].copy_from_slice(&l.ambient);
         // Meshes in order (the depth buffer sorts them), then billboards far
         // to near so their soft edges blend over what is behind.
-        let dist = |d: &draw::Draw3d| d.billboard.map(|b| crate::mesh::sub(b.pos, scene.camera.pos)).map(|v| crate::mesh::dot(v, v));
+        // Distance for a perspective camera; depth along the view for an
+        // orthographic one, where every ray is parallel.
+        let ahead = crate::mesh::sub(scene.camera.target, scene.camera.pos);
+        let ortho = scene.camera.ortho.is_some();
+        let dist = |d: &draw::Draw3d| {
+            d.billboard.map(|b| crate::mesh::sub(b.pos, scene.camera.pos)).map(|v| crate::mesh::dot(v, if ortho { ahead } else { v }))
+        };
         let mut order: Vec<&draw::Draw3d> = scene.draws.iter().filter(|d| d.billboard.is_none()).collect();
         let mut boards: Vec<&draw::Draw3d> = scene.draws.iter().filter(|d| d.billboard.is_some()).collect();
         boards.sort_by(|a, b| dist(b).unwrap().total_cmp(&dist(a).unwrap()));

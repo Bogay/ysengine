@@ -24,6 +24,9 @@ pub struct Vertex3 {
     pub uv: [f32; 2],
 }
 
+/// A corner of a flat-shaded triangle: position, colour, uv.
+type Corner = ([f32; 3], [f32; 4], [f32; 2]);
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshData {
     pub verts: Vec<Vertex3>,
@@ -83,7 +86,7 @@ impl MeshData {
     }
 
     /// Append triangles, giving each its face normal (vertices are not shared).
-    fn push_flat(&mut self, tris: &[[([f32; 3], [f32; 4], [f32; 2]); 3]]) {
+    fn push_flat(&mut self, tris: &[[Corner; 3]]) {
         for t in tris {
             let n = normalize(cross(sub(t[1].0, t[0].0), sub(t[2].0, t[0].0)));
             for (pos, color, uv) in t {
@@ -554,7 +557,7 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
     let mut mats = std::collections::HashMap::new();
     let mut color = [1.0f32; 4];
     let mut m = MeshData::default();
-    let mut flat: Vec<[([f32; 3], [f32; 4], [f32; 2]); 3]> = Vec::new();
+    let mut flat: Vec<[Corner; 3]> = Vec::new();
     let mut shared: std::collections::HashMap<(usize, usize, [u32; 4], [u32; 2]), u32> = std::collections::HashMap::new();
     for (ln, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("");
