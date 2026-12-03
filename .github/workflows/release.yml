@@ -271,6 +271,18 @@ jobs:
           mv out/artifact "dist/$NAME"
           tar czf "dist/$NAME.tar.gz" -C dist "$NAME"
           rm -rf "dist/$NAME"
+      - name: Package the wasm packages for `gay-engine bundle --web`
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # The packages web/build-artifact.sh just built (scripts/build-web.sh engine physics),
+          # as web/engine/pkg and web/physics/pkg, with a .sha256 that `bundle --web` checks.
+          NAME=gay-engine-web-pkg-$VERSION.tar.gz
+          for f in web/engine/pkg/gay_engine_web_bg.wasm web/physics/pkg/gay_physics_web_bg.wasm; do
+            [ -f "$f" ] || { echo "::error::$f was not built"; exit 1; }
+          done
+          tar czf "dist/$NAME" web/engine/pkg web/physics/pkg
+          (cd dist && sha256sum "$NAME" > "$NAME.sha256" && cat "$NAME.sha256")
       - uses: actions/upload-artifact@v4
         with:
           name: build-web
@@ -311,7 +323,8 @@ jobs:
           ---
           Downloads: the engine for Linux (x86_64), macOS (Apple silicon) and Windows (x86_64), each with
           the example games, and the browser REPL bundle (\`-web\`, as web/build-artifact.sh makes it; its server
-          must send the COOP/COEP headers that web/serve.py sends). Checksums are in SHA256SUMS.
+          must send the COOP/COEP headers that web/serve.py sends), and the browser wasm packages
+          (\`-web-pkg-\`, which \`gay-engine bundle --web\` downloads and checks by itself). Checksums are in SHA256SUMS.
           EOF
       - name: Tag v${{ needs.plan.outputs.version }}
         if: needs.plan.outputs.tagged != 'true'

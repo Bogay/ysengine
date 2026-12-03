@@ -132,7 +132,8 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
   what the first run did, so `update` may depend only on the state and its input,
   as lockstep already requires. Engine-side state is in the snapshot (the
   physics world, `tick-rate`, the locale); anything else, such as an answer that
-  came back for an `fs` or `http` request, is off online anyway.
+  came back for an `fs` request, is off online anyway (an `http` request is sent but
+  its answer is not delivered; see below).
 - **Design for guesses.** A guess keeps held keys and drops edges, so a player
   holding a direction is predicted right, and a press (a jump, a serve, a shot)
   shows up a few ticks late and pulls the others' screens back. Games where
@@ -142,8 +143,10 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
   first time a tick runs, and never again on a re-run (a sound from a wrong
   guess is not taken back). Voices (a sound with an `id` or a loop, music,
   volume) follow every run, so the last one wins. Effects that must not happen
-  on a guess (`save`, `lobby`, `copy`, the window and cursor, `quit`) wait
+  on a guess (`save`, `http`, `lobby`, `copy`, the window and cursor, `quit`) wait
   until every machine has every input for the tick, and come from its last run.
+  An `http` effect is sent by one player only (`"from"`, default 0) and its answer
+  is not delivered to the game ([http](prelude/http.md#online-games)).
   `physics`, `tick-rate` and `locale` are part of the snapshot.
 - **The desync check, `--record` and rejoining** see only ticks that ran on real
   inputs (settled ticks). A player who rejoins replays the log without guessing.

@@ -300,7 +300,7 @@ pub fn set_profile_clock(clock: fn() -> f64) {
     PROFILE_CLOCK.with(|c| c.set(Some(clock)));
 }
 
-fn profile_now() -> f64 {
+pub(crate) fn profile_now() -> f64 {
     PROFILE_CLOCK
         .with(|c| c.get())
         .or_else(|| CLOCK.with(|c| c.get()))

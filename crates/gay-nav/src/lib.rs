@@ -75,6 +75,13 @@ static FUNCTIONS: &[NativeFunction] = &[
         f: nav_flow,
     },
     NativeFunction {
+        name: "nav-cuts?",
+        args: "nav cells goals starts opts?",
+        min_args: 4,
+        doc: "Would closing cells (a cell or a list of them) cut any of starts (a cell or a list) off from every goal? Stops as soon as every start is reached. A start that is closed and not a goal counts as cut off, as nav-dist's nil does. Options: \"diagonal\" (square cells; a closed corner is never cut), \"blocked\" (cells left out).",
+        f: nav_cuts,
+    },
+    NativeFunction {
         name: "nav-step",
         args: "flow cell blocked?",
         min_args: 2,
@@ -103,7 +110,7 @@ impl NativePlugin for Nav {
     }
 
     fn description(&self) -> &'static str {
-        "Pathfinding on square and hex grids, in Rust: A* paths, flow fields and reachable cells (nav-grid, nav-path, nav-flow, nav-step, nav-reach)."
+        "Pathfinding on square and hex grids, in Rust: A* paths, flow fields and reachable cells (nav-grid, nav-path, nav-flow, nav-step, nav-reach, nav-cuts?)."
     }
 
     fn functions(&self) -> &'static [NativeFunction] {
@@ -757,6 +764,52 @@ fn nav_flow(a: &[Value]) -> R<Value> {
     ])))
 }
 
+/// Would closing `a[1]` leave a start in `a[3]` with no way to any goal in
+/// `a[2]`? One search from the goals over the grid with those cells closed
+/// (the same steps as `nav-flow`, costs aside), stopping once every start
+/// is reached.
+fn nav_cuts(a: &[Value]) -> R<Value> {
+    const F: &str = "nav-cuts?";
+    let f = field(F, &a[0])?;
+    let o = opts(F, a.get(4), &["diagonal", "blocked"])?;
+    no_diagonal_on_hexes(F, &f, &o)?;
+    let mut blocked = mask(&f, &o.blocked);
+    let mut closed = mask(&f, &cells_of(F, &a[1])?);
+    for (b, c) in blocked.iter_mut().zip(closed.drain(..)) {
+        *b |= c;
+    }
+    let seeds: Vec<usize> = cells_of(F, &a[2])?.into_iter().filter_map(|c| f.index(c)).collect();
+    let mut want = vec![false; f.len()];
+    let mut wanted = 0;
+    for c in cells_of(F, &a[3])? {
+        let Some(i) = f.index(c) else { return Ok(Value::Bool(true)) };
+        if !std::mem::replace(&mut want[i], true) {
+            wanted += 1;
+        }
+    }
+    let open = |v: usize| f.cost[v].is_some() && !blocked[v];
+    let mut seen = vec![false; f.len()];
+    let mut stack = Vec::new();
+    for s in seeds {
+        if !std::mem::replace(&mut seen[s], true) {
+            wanted -= usize::from(want[s]);
+            stack.push(s);
+        }
+    }
+    let mut near = Vec::with_capacity(8);
+    while wanted > 0 {
+        let Some(u) = stack.pop() else { break };
+        f.neighbours(u, o.diagonal, &open, &mut near);
+        for &(v, _) in &near {
+            if !std::mem::replace(&mut seen[v], true) {
+                wanted -= usize::from(want[v]);
+                stack.push(v);
+            }
+        }
+    }
+    Ok(Value::Bool(wanted > 0))
+}
+
 const A_FLOW: &str = "a flow field from nav-flow";
 
 /// A flow field value, read in place (a step looks at a few cells only).
@@ -946,6 +999,51 @@ mod tests {
         assert!(nav_set(&[grid.clone(), cell, Value::Float(-0.5)]).is_err());
         let far = Value::vec(vec![Value::Int(i64::MIN), Value::Int(i64::MIN)]);
         assert!(nav_cost(&[grid, far]).is_ok_and(|v| v.is_nil()));
+    }
+
+    fn grid(rows: &[&str]) -> Value {
+        let rows = Value::vec(rows.iter().map(|r| Value::str(r)).collect());
+        let passable = Value::str(".");
+        nav_grid(&[rows, passable]).ok().expect("a grid")
+    }
+
+    fn cell(x: i64, y: i64) -> Value {
+        Value::vec(vec![Value::Int(x), Value::Int(y)])
+    }
+
+    fn cuts(g: &Value, cells: Vec<Value>, goals: Value, starts: Value, diagonal: bool) -> bool {
+        let o = Value::map(Map::from_distinct(vec![(key("diagonal"), Value::Bool(diagonal))]));
+        let r = nav_cuts(&[g.clone(), Value::vec(cells), goals, starts, o]).ok().expect("nav-cuts?");
+        r.truthy()
+    }
+
+    #[test]
+    fn closing_a_wall_cuts_and_a_gap_does_not() {
+        let g = grid(&["...", "...", "..."]);
+        let col = vec![cell(1, 0), cell(1, 1), cell(1, 2)];
+        assert!(cuts(&g, col.clone(), cell(2, 1), cell(0, 1), false));
+        assert!(!cuts(&g, col[..2].to_vec(), cell(2, 1), cell(0, 1), false));
+        // Two starts: one stays connected, the other is walled off.
+        let starts = Value::vec(vec![cell(2, 0), cell(0, 1)]);
+        assert!(cuts(&g, col, cell(2, 2), starts, false));
+    }
+
+    #[test]
+    fn closing_both_corner_cells_cuts_a_diagonal_step() {
+        // The diagonal step (0,0)-(1,1) is also closed by closing its two corners.
+        let t = grid(&["..", ".."]);
+        let (from, to) = (cell(0, 0), cell(1, 1));
+        assert!(!cuts(&t, vec![cell(1, 0)], to.clone(), from.clone(), true));
+        assert!(cuts(&t, vec![cell(1, 0), cell(0, 1)], to.clone(), from.clone(), true));
+        assert!(cuts(&t, vec![cell(1, 0), cell(0, 1)], to, from, false));
+    }
+
+    #[test]
+    fn a_closed_start_or_one_off_the_grid_is_cut_off() {
+        let g = grid(&["..", ".."]);
+        assert!(cuts(&g, vec![cell(0, 0)], cell(1, 1), cell(0, 0), true));
+        assert!(!cuts(&g, vec![cell(0, 0)], cell(0, 0), cell(0, 0), true));
+        assert!(cuts(&g, vec![], cell(1, 1), cell(5, 5), true));
     }
 
     #[test]

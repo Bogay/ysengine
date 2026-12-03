@@ -63,10 +63,10 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   it. The prelude, compiled before the game, keeps clojure.core's `first`.
 - **Instances** are isolated. The editor and each game it hosts get their
   own `Runtime`. libys has one namespace per process.
-- **Maps** keep insertion order at every size (decision D2). Up to 8 entries
+- **Maps** keep insertion order at every size (decision D2). Up to 32 entries
   a map is a vector of pairs. Past that it is a hash index plus an order
   index, both persistent trees. libys reorders `hash-map` and `into {}`
-  maps past 8 keys. Only code that depends on iteration order can tell.
+  maps past 32 keys. Only code that depends on iteration order can tell.
 - **Vectors** are persistent in two forms nothing can tell apart (equality,
   hash, order and every operation agree). Up to 32 items a vector is one
   shared slice, copied whole by a change: `[x y z]` costs about 300 bytes. Past

@@ -1,0 +1,3 @@
+rules: {no-such: loud}
+groups: 3
+extra: [1]

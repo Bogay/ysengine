@@ -63,6 +63,9 @@ input_kinds! {
     Code = "code",
     /// LSP messages from the editor: Content-Length framing and the body.
     Lsp = "lsp",
+    /// `lint.yaml`: the lint's rule levels for a game
+    /// (crates/ysc-host/src/rules.rs checks it).
+    LintConfig = "lint-config",
 
     // ---- Game files (src/scenes.rs, src/save.rs and the assets)
     /// `scenes/<name>.yaml`, read and spawned by the scene prelude.
@@ -85,6 +88,9 @@ input_kinds! {
     /// yarn native plugin (crates/gay-yarn, `yarn-compile`), and their lines
     /// filled in by `yarn-line` and `yarn-command`.
     Yarn = "yarn",
+    /// CSV (and TSV) text a game reads with `fs` and hands to the table
+    /// native plugin (crates/gay-table, `table-csv`), then queries.
+    Csv = "csv",
     /// `data/<name>.json`, `.yaml` and `.yml`.
     GameData = "game-data",
     /// `assets/<sheet>.atlas.json`: sprite regions.
@@ -243,6 +249,7 @@ impl Fuzzable for Yaml {
         InputKind::Lang,
         InputKind::GameData,
         InputKind::PluginManifest,
+        InputKind::LintConfig,
         InputKind::PackageLock,
         InputKind::Fs,
         InputKind::ServerConfig,
@@ -253,6 +260,65 @@ impl Fuzzable for Yaml {
         let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).map_err(bad)?;
         yaml_to_json(v).map(Yaml)
     }
+}
+
+/// A game's `lint.yaml` as the lint takes it (`config` in a lint request,
+/// crates/ysc-host/src/rules.rs): the map, or `{"error" why}` when it
+/// doesn't parse, so the lint reports it and goes on.
+pub fn lint_config(text: &str) -> Value {
+    match load::<Yaml>(text) {
+        Ok(Yaml(v)) => v,
+        Err(e) => json!({ "error": e.0 }),
+    }
+}
+
+/// The key order of an existing document, which a save keeps (see
+/// `to_yaml_ordered`). Built from the file's text by [`yaml_order`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Order {
+    /// A scalar, or nothing known: the writer's own order.
+    #[default]
+    Leaf,
+    /// A sequence: each item with its `id`, when it has one (an item is
+    /// matched by id, else by position).
+    List(Vec<(Option<String>, Order)>),
+    /// A map: its keys in the file's order.
+    Map(Vec<(String, Order)>),
+}
+
+/// The key order of a YAML text, for a save to keep ([`Order`]);
+/// None when it does not parse. Parsed like any scene file, so it is as
+/// strict about it as the loader.
+pub fn yaml_order(text: &str) -> Option<Order> {
+    use serde_yaml_ng::Value as Y;
+    fn of(v: &Y) -> Order {
+        match v {
+            Y::Mapping(m) => Order::Map(
+                m.iter()
+                    .filter_map(|(k, v)| {
+                        let key = match k {
+                            Y::String(s) => s.clone(),
+                            Y::Number(n) => n.to_string(),
+                            Y::Bool(b) => b.to_string(),
+                            Y::Null => "null".to_string(),
+                            _ => return None,
+                        };
+                        Some((key, of(v)))
+                    })
+                    .collect(),
+            ),
+            Y::Sequence(items) => Order::List(
+                items
+                    .iter()
+                    .map(|i| (i.get("id").and_then(Y::as_str).map(str::to_string), of(i)))
+                    .collect(),
+            ),
+            Y::Tagged(t) => of(&t.value),
+            _ => Order::Leaf,
+        }
+    }
+    let v: Y = serde_yaml_ng::from_str(text).ok()?;
+    Some(of(&v))
 }
 
 fn yaml_to_json(v: serde_yaml_ng::Value) -> Result<Value, LoadError> {

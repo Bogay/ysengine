@@ -41,7 +41,7 @@
 # Closing the window with unsaved work asks Save / Discard / Cancel (the
 # ask-close effect and input.close; in the browser, the page's own prompt).
 # Fonts: Outfit (SIL Open Font License, see assets/outfit-OFL.txt) and
-# JetBrains Mono (Apache-2.0, see assets/mono-LICENSE.txt).
+# JetBrains Mono (OFL-1.1, see assets/mono-LICENSE.txt).
 
 defn config()::
   title: GAY Engine editor

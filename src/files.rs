@@ -239,6 +239,9 @@ impl Files {
                 fs_check::read_answer(bytes, as_.as_deref(), &req.shown)
             }
             Op::Write { text } => {
+                // Over a YAML file that is there, keep its key order.
+                let kept = std::fs::read_to_string(&at).ok().and_then(|old| fs_check::rewrite_over(r, &old));
+                let text = kept.as_ref().unwrap_or(text);
                 write_atomic(&at, text.as_bytes()).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
             }
@@ -284,31 +287,62 @@ impl Files {
     /// with the request's `files` ({path text}: unsaved edits) over them,
     /// analyzed with the prelude (crates/ysc-host/src/code.rs).
     fn code(&self, r: &Value) -> Result<Value, String> {
-        let mut disk: Vec<(String, String)> = code_paths(&self.root)
+        let req = fs_check::check(r, &self.rules())?;
+        // req.at is the folder to check: the game's own, or "root" (checked
+        // by fs_check). Every file goes through `place`, so a symlink out of
+        // the game's (or the user) folder is refused, as for any other read.
+        let dir = self.place(&req.shown, &req.at).map_err(|e| format!("code: root {e}"))?;
+        if !dir.is_dir() {
+            return Err(format!("code: root {:?} is not a folder", req.shown));
+        }
+        let mut disk: Vec<(String, String)> = code_paths(&dir)
             .into_iter()
             .filter_map(|p| {
-                let t = self.resolve(&p).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
+                let at = Target { user: req.at.user, parts: req.at.parts.iter().cloned().chain(p.split('/').map(str::to_string)).collect() };
+                let t = self.place(&p, &at).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
                 Some((p, t))
             })
             .collect();
         crate::game::add_builtin_texts(&mut disk);
-        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
+        let r = with_lint_config(r, &self.root);
+        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
 }
 
-/// The lint's `shadow` warnings for the game in root, one line each
-/// (`main.ys:12: cell-center replaces the prelude's cell-center`), for `run`,
-/// `test` and `shot` to print at load. A `# shadow-ok` comment right above a
-/// definition silences its warning.
-pub fn shadow_warnings(root: &Path) -> Vec<String> {
+/// A lint request with the game's lint.yaml in it (`config`), when root has
+/// one and the request doesn't bring its own (crates/ysc-host/src/rules.rs).
+pub fn with_lint_config(r: &Value, root: &Path) -> Value {
+    let mut r = r.clone();
+    if r.get("op").and_then(Value::as_str).unwrap_or("lint") == "lint"
+        && r.get("config").is_none()
+        && let Ok(text) = std::fs::read_to_string(root.join(ysc_host::code::LINT_FILE))
+    {
+        r["config"] = crate::load::lint_config(&text);
+    }
+    r
+}
+
+/// Answer a `code` request (crates/ysc-host/src/code.rs) about the game in
+/// root from its files on disk, for `gay-engine lint`.
+pub fn code_answer(root: &Path, r: &Value) -> Result<Value, String> {
+    Files::new(root, Access::Read).code(r)
+}
+
+/// What the lint finds at load for `run`, `test` and `shot` to print, one
+/// line each (`warning: main.ys:12: cell-center replaces the prelude's
+/// cell-center [shadow-prelude]`): the `correctness` rules and the
+/// `shadow` ones, at the levels lint.yaml gives them. A `# shadow-ok`
+/// comment right above a definition, or `# lint: allow(rule)`, silences one.
+pub fn load_findings(root: &Path) -> Vec<String> {
     let only = code_paths(root);
     if only.is_empty() {
         return vec![];
     }
     let Ok(a) = Files::new(root, Access::Read).code(&json!({"fs": "code", "op": "lint", "only": only})) else { return vec![] };
     let mut out = Vec::new();
-    for p in a["problems"].as_array().into_iter().flatten().filter(|p| p["kind"] == "shadow") {
-        out.push(format!("{}:{}: {}", p["file"].as_str().unwrap_or(""), p["line"], p["msg"].as_str().unwrap_or("")));
+    for p in a["problems"].as_array().into_iter().flatten().filter(|p| p["kind"] == "shadow" || p["group"] == "correctness") {
+        let s = |k: &str| p[k].as_str().unwrap_or("");
+        out.push(format!("{}: {}:{}: {} [{}]", s("severity"), s("file"), p["line"], s("msg"), s("rule")));
     }
     out
 }
@@ -391,6 +425,65 @@ mod tests {
         assert_eq!((a["def"]["file"].as_str(), a["def"]["line"].as_u64()), (Some("src/10-a.ys"), Some(2)));
     }
 
+    #[test]
+    fn code_root_checks_another_folder_and_refuses_unchecked_files() {
+        let d = tmp("coderoot");
+        std::fs::create_dir_all(d.join("machine/src")).unwrap();
+        std::fs::write(d.join("main.ys"), "!ys-0\ndefn init(env): 1\n").unwrap();
+        std::fs::write(d.join("machine/main.ys"), "!ys-0\ndefn init(env): helper(1)\n").unwrap();
+        std::fs::write(d.join("machine/src/h.ys"), "!ys-0\ndefn helper(x): x\n").unwrap();
+        let mut f = Files::new(&d, Access::Read);
+        let a = ask(&mut f, json!([
+            {"fs": "code", "id": "own", "op": "lint"},
+            {"fs": "code", "id": "sub", "op": "lint", "root": "machine", "files": {"main.ys": "!ys-0\ndefn init(env): helper(1 2)\n"}},
+            {"fs": "code", "id": "def", "op": "def-of", "name": "helper", "root": "machine"},
+            {"fs": "code", "id": "ignored", "op": "lint", "files": {"machine/src/bot.ys": "!ys-0\n"}},
+            {"fs": "code", "id": "nodir", "op": "lint", "root": "nope"},
+        ]));
+        assert_eq!(a["own"]["problems"], json!([]));
+        assert_eq!(a["sub"]["problems"][0]["kind"], "arity", "{a}");
+        assert_eq!(a["def"]["file"], "src/h.ys");
+        assert!(a["ignored"].to_string().contains("machine/src/bot.ys"), "{a}");
+        assert!(a["nodir"].to_string().contains("not a folder"), "{a}");
+    }
+
+    /// A code root, or a source file in it, that leads out of the game's
+    /// folder (`..`, an absolute path, a symlink) is refused or skipped:
+    /// its text never reaches the analysis.
+    #[cfg(unix)]
+    #[test]
+    fn code_root_stays_inside_the_folder() {
+        let d = tmp("coderootesc");
+        let outside = tmp("coderootesc-out");
+        std::fs::create_dir_all(outside.join("src")).unwrap();
+        std::fs::write(outside.join("main.ys"), "!ys-0\ndefn init(env): 1\n").unwrap();
+        std::fs::write(outside.join("src/secret.ys"), "!ys-0\ndefn secret(x): x\n").unwrap();
+        std::fs::create_dir_all(d.join("machine/src")).unwrap();
+        std::fs::write(d.join("machine/main.ys"), "!ys-0\ndefn init(env): 1\n").unwrap();
+        std::os::unix::fs::symlink(outside.join("src/secret.ys"), d.join("machine/src/leak.ys")).unwrap();
+        std::os::unix::fs::symlink(&outside, d.join("out")).unwrap();
+        std::os::unix::fs::symlink(outside.join("src/secret.ys"), d.join("main.ys")).unwrap();
+        let mut f = Files::new(&d, Access::Read);
+        let a = ask(&mut f, json!([
+            {"fs": "code", "id": "leak", "op": "def-of", "name": "secret", "root": "machine"},
+            {"fs": "code", "id": "own", "op": "def-of", "name": "secret"},
+            {"fs": "code", "id": "link", "op": "lint", "root": "out"},
+            {"fs": "code", "id": "up", "op": "lint", "root": "../coderootesc-out"},
+            {"fs": "code", "id": "abs", "op": "lint", "root": outside.to_str().unwrap()},
+            {"fs": "code", "id": "user", "op": "lint", "root": "user://"},
+            {"fs": "code", "id": "num", "op": "lint", "root": 3},
+        ]));
+        assert_eq!(a["leak"], json!({"error": "no definition of secret"}), "{a}");
+        assert_eq!(a["own"], json!({"error": "no definition of secret"}), "{a}");
+        assert!(a["link"]["error"].as_str().unwrap().contains("leaves the folder"), "{a}");
+        assert!(a["up"]["error"].is_string(), "{a}");
+        assert!(a["abs"]["error"].is_string(), "{a}");
+        assert!(a["user"]["error"].as_str().unwrap().contains("no user:// folder"), "{a}");
+        assert!(a["num"]["error"].as_str().unwrap().contains("must be a string"), "{a}");
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&outside).unwrap();
+    }
+
     /// The analysis knows every name the prelude, the games and the editor
     /// use: none of them has an unknown name, a wrong arity or a syntax
     /// error (the problems a false alarm would show up as).
@@ -412,17 +505,23 @@ mod tests {
     }
 
     #[test]
-    fn shadow_warnings_name_file_and_line_and_honor_shadow_ok() {
+    fn load_findings_name_file_and_line_and_honor_shadow_ok_and_lint_yaml() {
         let d = tmp("shadow");
         std::fs::write(
             d.join("main.ys"),
-            "!ys-0\ndefn init(env): 1\ndefn flash(x): x\ndefn take(a b): a\n# shadow-ok: mine\ndefn nearest(a): a\ndefn mine(a): a\n",
+            "!ys-0\ndefn init(env): 1\ndefn flash(x): x\ndefn take(a b): a\n# shadow-ok: mine\ndefn nearest(a): a\ndefn mine(a): a\ndefn f(a): nosuch(a)\ndefn g(a):\n  b =: 1\n  =>: a\n",
         )
         .unwrap();
-        let w = shadow_warnings(&d);
-        assert_eq!(w.len(), 2, "{w:?}");
-        assert!(w[0].starts_with("main.ys:3: flash replaces the prelude's"), "{w:?}");
-        assert!(w[1].starts_with("main.ys:4: take replaces clojure.core's"), "{w:?}");
+        let w = load_findings(&d);
+        assert_eq!(w.len(), 3, "{w:?}");
+        assert!(w[0].starts_with("warning: main.ys:3: flash replaces the prelude's") && w[0].ends_with("[shadow-prelude]"), "{w:?}");
+        assert!(w[1].starts_with("warning: main.ys:4: take replaces clojure.core's"), "{w:?}");
+        assert_eq!(w[2], "error: main.ys:8: unknown name nosuch [unknown-name]", "correctness, not the unused local");
+        std::fs::write(d.join("lint.yaml"), "rules: {unknown-name: off}\ngroups: {suspicious: off}\n").unwrap();
+        assert_eq!(load_findings(&d), Vec::<String>::new());
+        std::fs::write(d.join("lint.yaml"), "rules: [oops\n").unwrap();
+        let w = load_findings(&d);
+        assert!(w[0].starts_with("warning: lint.yaml:1: lint.yaml doesn't parse"), "{w:?}");
     }
 
     #[test]

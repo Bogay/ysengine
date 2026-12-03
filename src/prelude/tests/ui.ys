@@ -67,6 +67,24 @@ ui-t-mstill =: ui-t-frame(ui-t-frame(ui-t-mhover assoc(ui-t-mouse(10 25) "presse
 defn ui-t-mb(u): ui-button(ui-t-mn(u) "back" [0 70 50 20] "Back")
 ui-t-mtab =: ui-t-frame(ui-t-frame(ui-new({"focus" "m"}) {} ui-t-mb) ui-t-key("tab") ui-t-mb)
 
+# Rich menu items: rows of 24 (a string, then a disabled item) and 42 (a note).
+ui-t-items =:: ["A", {"label": "B", "disabled": true}, {"label": "C", "note": "second", "image": "icons"}]
+defn ui-t-rm(u): ui-menu(u "m" [0 0 100 200] ui-t-items)
+ui-t-rm0 =: ui-t-frame(ui-new({"focus" "m"}) {} ui-t-rm)
+ui-t-rm1 =: ui-t-frame(ui-t-rm0 ui-t-key("down") ui-t-rm)
+ui-t-rm2 =: ui-t-frame(ui-t-rm1 ui-t-key("down") ui-t-rm)
+ui-t-rmup =: ui-t-frame(ui-t-rm0 ui-t-key("up") ui-t-rm)
+ui-t-rmoff =: ui-t-frame(ui-new() ui-t-mouse(10 30 "pressed" "released") ui-t-rm)
+ui-t-rmtall =: ui-t-frame(ui-new() ui-t-mouse(10 60 "pressed" "released") ui-t-rm)
+ui-t-rmsel =: ui-t-frame(ui-new({"focus" "m"}) ui-t-key("enter") fn([u] ui-menu(u "m" [0 0 100 200] ui-t-items {"selected" 1})))
+ui-t-rmview =: ui-view(ui-t-rm0)
+defn ui-t-rb(u): ui-button(u "b" ui-t-r "Give [color=red]blood[/color]" {"rich" true})
+ui-t-rb0 =: ui-view(ui-t-frame(ui-new() {} ui-t-rb))
+defn ui-t-rmr(u): ui-menu(u "m" [0 0 100 100] ["Plain" {"label" "Rich [b]x[/b]" "rich" true}])
+ui-t-rmr0 =: ui-view(ui-t-frame(ui-new() {} ui-t-rmr))
+ui-t-rmnone =: ui-t-frame(ui-new({"focus" "m"}) ui-t-key("enter") fn([u] ui-menu(u "m" [0 0 100 100] [])))
+
+
 # Popups: "pop" blocks [0 0 100 40] (over the button "go") for the next frame.
 defn ui-t-pop(u):
   u =: ui-block(u "pop" [0 0 100 40])
@@ -179,6 +197,17 @@ ui-t-reth =: ui-set-theme(ui-t-big {"border" "red"})
   expect("menu hover" ui-value(ui-t-mhover "m") 1)
   expect("menu still mouse keeps keys" ui-value(ui-t-mstill "m") 2)
   expect("tab leaves the menu" ui-t-mtab.focus "back")
+  expect("rich menu down skips the disabled item" [ui-value(ui-t-rm1 "m") ui-value(ui-t-rm2 "m")] [2 0])
+  expect("rich menu up wraps past a disabled item" ui-value(ui-t-rmup "m") 2)
+  expect("clicking a disabled item chooses nothing" [ui-chosen(ui-t-rmoff "m") ui-value(ui-t-rmoff "m")] [nil 0])
+  expect("a tall row is picked by its own height" ui-chosen(ui-t-rmtall "m") 2)
+  expect("a disabled start moves on and cannot be confirmed" [ui-value(ui-t-rmsel "m") ui-chosen(ui-t-rmsel "m")] [2 nil])
+  expect("disabled label is dim" get(first(filter(fn([c] (get(c "text") == "B")) ui-t-rmview)) "color") "#7a8197")
+  expect("note is a dim second line" get(first(filter(fn([c] (get(c "text") == "second")) ui-t-rmview)) "color") "#7a8197")
+  expect("item picture is drawn" get(first(filter(fn([c] (get(c "sprite") == "icons")) ui-t-rmview)) "fit") true)
+  expect("rich button label reads as plain text" get(first(filter(fn([c] contains?(c "group")) ui-t-rb0)) "label") "Give blood")
+  expect("rich menu item is a group, plain one text" [count(filter(fn([c] contains?(c "group")) ui-t-rmr0)) get(first(filter(fn([c] contains?(c "label")) ui-t-rmr0)) "label")] [1 "Rich x"])
+  expect("confirm on an empty menu chooses nothing" ui-chosen(ui-t-rmnone "m") nil)
   expect("menu selected opt" ui-value(ui-t-frame(ui-new() {} fn([u] ui-menu(u "m" [0 0 10 10] ["a" "b"] {"selected" 1}))) "m") 1)
   expect("label" ui-view(ui-label(ui-new() "Hi" 5 6 {"size" 1})) [{"text" "Hi" "x" 5 "y" 6 "size" 1 "color" "#e8eaf0" "align" "left"}])
   expect("font from theme" get(first(ui-view(ui-label(ui-new({"theme" {"font" "outfit"}}) "Hi" 0 0))) "font") "outfit")

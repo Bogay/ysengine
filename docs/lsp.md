@@ -15,6 +15,8 @@ server for YS games. It gives any editor with an LSP client the same checks as t
 - **Find references**: every use of what the name under the cursor means: a local only in its
   scope, a game definition in all the game's files, a prelude definition in the prelude too. Uses in
   strings, comments and `.key`s don't count (a `.name()` call does).
+- **Format document**: the [`gay-engine fmt`](#gay-engine-fmt) layout, as one edit (a file that
+  doesn't compile is refused with the reason).
 
 It speaks LSP over stdin and stdout (`--stdio` is accepted and ignored).
 
@@ -86,6 +88,27 @@ language-servers = ["gay-engine"]
 Any client that starts a command and talks to it over stdio works: run `gay-engine lsp` for files
 ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
 
+## `gay-engine lint`
+
+The same checks from the command line, for CI and scripts, with each rule's level set by the
+game's `lint.yaml`: see [docs/lint.md](lint.md). The server reads `lint.yaml` too.
+
+## `gay-engine fmt`
+
+Lays out YS files without changing what they mean:
+
+```bash
+gay-engine fmt games/pong            # main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys
+gay-engine fmt games/pong/main.ys    # one file
+gay-engine fmt --check games/*       # change nothing; exit 1 when a file would change (for CI)
+```
+
+It fixes what the [`layout` rules](lint.md#rules-and-groups) find, except long lines: trailing spaces and tabs (kept inside
+`|` and `>` block scalars, where they are part of the text), CRLF line ends, and the end of the file
+(one newline, no blank lines after it). Each result is compiled and must give the same code as the
+original, or the file is left as it was and named on stderr; a file that doesn't compile is left
+alone too. It doesn't yet indent, wrap or align code.
+
 ## Limits
 
 - A syntax error hides the file's other problems until it is fixed, because the file cannot be
@@ -94,4 +117,4 @@ ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
 - The first request analyses the prelude (about a quarter of a second); later ones reuse it, and
   only files whose text changed are analysed again.
 - Find references matches names as written, so a name a macro builds can be missed.
-- There is no rename or formatting yet.
+- There is no rename yet.
