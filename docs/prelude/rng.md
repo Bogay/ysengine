@@ -63,6 +63,26 @@ the stream's name, so different names give different numbers. That first seed de
 when the stream is first used; to pin it, put it in the initial state
 (`"seeds" {"fx" 7}`).
 
+## Stateless rolls
+
+Some rolls happen deep inside a loop: a crit for each hit or a drop for each kill, hundreds
+in one update. Passing the state through each of them is awkward. `roll-at(seed keys...)`
+gives a float in [0, 1) from a seed and any numbers or strings, and
+`roll-at?(seed p keys...)` is true with probability `p`. Neither reads or changes the state.
+The same arguments always give the same number on every machine and runtime, so they're
+safe for lockstep and rollback.
+
+```yaml
+crit =: roll-at?(s.seed 0.1 "crit" foe.id in.tick)
+loot =: roll-at(s.seed "drop" foe.id)
+```
+
+Give each kind of roll its own key (`"crit"`, `"drop"`), and include something that
+changes (the tick, a counter), or the same foe gets the same roll every time. Floats count
+to 1/65536 of a unit, so pass the tick rather than the time; a whole float such as `3.0`
+is the same key as `3`. Keywords and booleans count by their text. The mix is a 32-bit integer
+hash (Wellons' lowbias32), with no visible pattern across neighbouring keys.
+
 The names start with `roll-` so they don't clash with Clojure's `shuffle` or a
 game's own `pick`. The same seed always gives the same results, which keeps
 replays and tests deterministic.

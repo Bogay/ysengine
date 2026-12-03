@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Rect tests take `[x y w h]` vectors, and stateless rolls.** `point-in-rect?`,
+  `circle-rect-hit?` and `hit?` take rects as `{x y w h}` maps or `[x y w h]` vectors (the ui
+  kit's form), and points as maps or `[x y]`. `roll-at(seed keys...)` gives a float in [0, 1)
+  from a seed and any numbers or strings, and `roll-at?(seed p keys...)` gives a chance, with no
+  state passed along. They're the same on every machine, for per-hit crits and drops (#392).
 - **3D: textures on meshes and camera-facing sprites.** `{"mesh" "wall" "texture" "bricks"}` draws
   a PNG asset (named like a sprite; `region` and `filter` work too) over the mesh's uvs, now read
   from glTF `TEXCOORD_0`, OBJ `vt`, `mesh-make`'s `uvs` (`mesh-heightfield` makes them) and the
