@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **More of Clojure's core on ysc.** `partition-by`, `update-vals`, `update-keys`, `memoize`
+  and `clojure.string/replace-first` now exist, and `clojure.string/replace` (and `replace-first`)
+  take a function of the match as the replacement, as in Clojure, where it used to insert
+  `#function[fn]` (#464). `clojure.math` gains `asin`, `acos`, `sinh`, `cosh`, `tanh`, `cbrt`,
+  `hypot`, `expm1`, `log1p`, `signum`, `to-degrees`, `to-radians`, `floor-div` and `floor-mod`
+  (#473, #357).
+- **`yaml/load` and `yaml/dump`.** YAML text to data and back in YS code: `yaml/load` parses like
+  `data/*.yaml` (the same fuzzed parser) and fails with a catchable error naming the line, and
+  `yaml/dump` gives the text the `fs` effect's `yaml` writes, so a game's "copy as YAML" matches its
+  saved files (#478).
 - **Clickable links in rich text: `rich-hit`, `rich-rects` and `rich-pieces`**
   ([#510](https://github.com/Bogay/ysengine/issues/510)): `rich-hit(layout x y opts)` gives the
   piece of a `rich-layout` under a point, with its span's keys (`"link"` from `md-parse`, or any

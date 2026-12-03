@@ -100,8 +100,10 @@ impl YsInstance {
         if ysc::mem::limit().is_none() {
             set_memory_limit(0);
         }
+        let mut inner = ysc_host::Instance::new();
+        crate::yaml_fns::install(&mut inner);
         YsInstance {
-            inner: ysc_host::Instance::new(),
+            inner,
             view: Vec::new(),
         }
     }
