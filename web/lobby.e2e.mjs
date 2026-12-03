@@ -1,4 +1,4 @@
-// node web/lobby.e2e.mjs [--runtime libys]: two browser pages meet in a
+// node web/lobby.e2e.mjs: two browser pages meet in a
 // relay's lobby (play.html?relay=..., pong's lobby screen) and play.
 // Needs target/release/gay-engine (it starts `gay-engine serve`),
 // web/engine/pkg (scripts/build-web.sh) and Playwright with Chromium
@@ -24,8 +24,6 @@ const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
 const bin = `${root}target/release/gay-engine`;
 if (!existsSync(bin)) { console.error(`missing ${bin} (cargo build --release)`); process.exit(2); }
-const ri = process.argv.indexOf('--runtime');
-const runtime = ri > 0 ? `&runtime=${process.argv[ri + 1]}` : '';
 
 const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
@@ -53,7 +51,7 @@ try {
   for (let i = 0; i < 2; i++) {
     const page = await browser.newPage();
     page.on('pageerror', (e) => console.log(`  [p${i}] ${e.message}`));
-    await page.goto(`${base}play.html?wt=0${runtime}&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
+    await page.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
     await page.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000 });
     pages.push(page);
   }

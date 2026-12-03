@@ -18,10 +18,9 @@ The pages run on ysc, the engine's own YS runtime (`web/ysc.js`): the prelude lo
 under half a second, ticks take a fraction of a millisecond, and it runs on the page
 with no worker, in any current browser.
 
-ys.wasm (YAMLScript 0.3.7, WASI build) is deprecated (0.2.0 is the last release with it): `scripts/build-web.sh
---libys` fetches it as web/ys.wasm.gz, and `?runtime=libys` on a page (or `<meta
-name="ysweb-runtime" content="libys">`) runs on it. It needs Chrome or Edge 137+, or a
-page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).
+Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worker) with
+`?runtime=libys`; that was removed, and the parameter now only logs a warning.
+`serve.py` sends COOP/COEP headers (`--plain` leaves them out).
 
 ## What you get
 
@@ -99,30 +98,12 @@ using it load.
   checks this; `NODE_PATH=$(npm root -g) node web/input.e2e.mjs` checks it in
   Chromium with Playwright, on the inputs game and the editor (about a minute).
 
-### On libys (`?runtime=libys`)
-
-Until libys is removed, `?runtime=libys` runs the page on ys.wasm, the official WASI
-build of the YAMLScript CLI, in a Web Worker (`ys.js`, `ys-worker.js`, `wasi.js`):
-
-- There is no WASI `libys`, so `ys-worker.js` starts the CLI with a small YS program
-  (`-e`) that reads one request per stdin line, evaluates it and prints one JSON reply.
-  Definitions persist between requests, the same as the `load_ys_to_json` calls in
-  `src/ys.rs`.
-- `wasi.js` is a minimal WASI host with no filesystem. The Go runtime inside ys.wasm
-  reads stdin synchronously, so the host has to block until the page sends the next
-  request: with WebAssembly JSPI it suspends the wasm stack on a Promise, which works on
-  any page; without JSPI it blocks the worker with `Atomics.wait` on a
-  `SharedArrayBuffer`, which needs a cross-origin isolated page (COOP/COEP).
-- ys.wasm is 51 MB, 9 MB gzipped; the worker downloads, gunzips and compiles it as one
-  stream. Compiling even `=>: 1` costs about 15 ms there, and a pong tick 3 to 5 ms.
-
 ## Numbers
 
 On ysc the prelude loads in under half a second, a hot reload is about as fast, and most
 games' ticks take a fraction of a millisecond. With the swarm probe (1000 moving
 entities, headless Chromium on WebGL2 in a cloud container) a step takes about 2 ms and a
-draw about 1.5 ms. [docs/performance.md](../docs/performance.md) has the details and the
-libys numbers.
+draw about 1.5 ms. [docs/performance.md](../docs/performance.md) has the details.
 
 ## Rendering
 
@@ -139,7 +120,7 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web
 scripts/build-web.sh engine                                 # writes web/engine/pkg/ (7.6 MB, 2.3 MB gzipped)
 ```
 
-It is the page's only renderer, on ysc and libys alike: a browser with neither WebGPU
+It is the page's only renderer: a browser with neither WebGPU
 nor WebGL2 (or a page whose `web/engine` isn't built) shows a message saying so
 (`gpu.js` `showNoRenderer`) instead of a game. The REPL log says which renderer is in
 use and, on WebGL2, why WebGPU isn't: the browser has none, offers no adapter (a blocked
@@ -182,8 +163,7 @@ stops with an error.
 ## Hosted games
 
 `host.js` is the browser's `src/host.rs`. A game's `game` effects open other
-games (see `docs/prelude/host.md`), each in its own ysc instance (on libys, in a
-second Web Worker with its own ys.wasm). Each one runs as a headless `Game` (`headless: true`: no canvas, no saves to
+games (see `docs/prelude/host.md`), each in its own ysc instance. Each one runs as a headless `Game` (`headless: true`: no canvas, no saves to
 `localStorage`, no title or fullscreen). Hosted games advance inside the
 hosting game's updates, as on the desktop, and never stall them: each game's
 requests run in a promise chain of its own that the host doesn't wait for, so

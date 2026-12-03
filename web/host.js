@@ -1,6 +1,6 @@
 // Hosted games in the browser: the same contract as src/host.rs. A game's
-// `game` effects open other games, each in a second Web Worker with its own
-// ys.wasm (one YS namespace per runtime, so the games' names can't clash),
+// `game` effects open other games, each in its own ysc instance (one YS
+// namespace per instance, so the games' names can't clash),
 // and its `viewport` draw commands show them. Hosted games advance inside
 // the hosting game's updates by its dt, so they behave the same as on the
 // desktop. The renderer gets their views directly (Renderer.setHosted); the
@@ -141,7 +141,7 @@ export function filesProblem(files) {
 class HostedGame {
   constructor(hosts, id, dir) {
     Object.assign(this, { hosts, id, dir });
-    this.game = null;          // a headless engine.js Game in its own worker
+    this.game = null;          // a headless engine.js Game on its own ysc instance
     this.error = null;
     this.playing = false;
     this.acc = 0;
@@ -225,7 +225,7 @@ class HostedGame {
     }
     let ys;
     try {
-      ys = openYs({ wasmUrl: parent.ys.wasmUrl, runtime: parent.ys.kind });
+      ys = openYs({ wasmUrl: parent.ys.wasmUrl });
     } catch (e) {
       this.error = `starting the hosted game: ${e.message}`;
       return;
@@ -326,7 +326,7 @@ class HostedGame {
   }
 
   close() {
-    // Ends a stuck worker too (Ys.stop); its pending requests are dropped.
+    // Ends a stuck runtime too (Ysc.stop); its pending requests are dropped.
     const g = this.game;
     this.game = null;
     this.playing = false;
@@ -375,8 +375,7 @@ export class Hosts {
    *  (unchanged code reloads too, which is harmless). */
   sourcesChanged() {
     for (const [id, h] of this.games) {
-      // ys.wasm doesn't give memory back: after a few loads the runtime
-      // runs out (4 GB) and exits. Then the game starts again in a new one.
+      // A runtime that died (ys.dead) starts the game again in a new one.
       h.reload().then(() => {
         if (this.games.get(id) === h && h.game?.ys.dead) this.effect({ game: 'restart', id });
       });
@@ -428,10 +427,10 @@ export class Hosts {
     const h = this.games.get(id);
     if (!h) { this.parent.log(`[host] no hosted game "${id}" (open it first)`); return; }
     this.dirty = true;
-    // New files are a new program: a new worker, as for a stuck game (src/host.rs too).
+    // New files are a new program: a new runtime, as for a stuck game (src/host.rs too).
     const newFiles = e.game === 'restart' && e.files && JSON.stringify(e.files) !== JSON.stringify(h.opened?.files);
     if (e.game === 'restart' && (newFiles || h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
-      // Stuck, or its runtime crashed: a new worker, opened the way it was,
+      // Stuck, or its runtime crashed: a new runtime, opened the way it was,
       // with this restart's scenes (else the ones it had). Its kept states
       // go with the old one.
       const again = { ...h.opened };

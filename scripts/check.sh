@@ -12,7 +12,7 @@
 #                               # match and scripts/parity.sh (ysc vs libys)
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
-# Steps that need something missing (libys, node, ys.wasm, Playwright) are
+# Steps that need something missing (libys, node, Playwright) are
 # reported as "skip", not as a failure. The engine no longer runs libys; the
 # parity tools that compare against it (ys-front-parity, parity) run only
 # with --full. The full run takes about 12 minutes in
@@ -344,14 +344,6 @@ if [ $full = 1 ]; then
       step net-rollback env NODE_PATH="$(npm root -g)" node web/net-physics.e2e.mjs --game tumble --peers db --ticks 1200 \
         --netcode rollback --lag 80 --jitter 30
     fi
-  fi
-  # The pages on ys.wasm (?runtime=libys, deprecated, removed in 0.3.0).
-  if [ ! -f web/ys.wasm.gz ]; then
-    skip web-e2e-libys "no web/ys.wasm.gz (scripts/build-web.sh --libys)"
-  elif ! has_playwright; then
-    skip web-e2e-libys "no Playwright"
-  else
-    step web-e2e-libys env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs --runtime libys
   fi
 fi
 

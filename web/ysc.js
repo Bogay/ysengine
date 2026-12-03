@@ -1,6 +1,5 @@
 // The engine's own YS runtime in the browser: ys-front + ysc compiled to wasm
-// (in the engine's module, web/wasm.js). It stands in
-// for the ys.wasm worker (web/ys.js) with the same interface: eval(source)
+// (in the engine's module, web/wasm.js), opened by web/ys.js. eval(source)
 // and call(name, ...args) resolve to {data} or {error}.
 //
 // It runs on the page itself: a tick takes well under a millisecond for most
@@ -39,7 +38,7 @@ export class Ysc {
 
   /** Compile and run YS source in this instance. Calls run one at a time. */
   eval(source) {
-    // ys.wasm read headerless source in code mode; ysc needs the header.
+    // Headerless source is code mode; ysc needs the header.
     const src = /^﻿?!ys/.test(source) ? source : `!ys-0\n${source}`;
     return this.run((i) => i.eval(src));
   }

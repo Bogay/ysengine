@@ -62,11 +62,12 @@ let defaultLogin = null;
 export function setLogin(token) { defaultLogin = token || null; }
 
 // The YS runtime this page runs games on, for the relay's runtime gate:
-// players on different runtimes (libys/ys.wasm vs ysc) can't share a room,
-// since their states would drift apart (src/relay.rs Hello::runtime).
-let runtimeOf = () => 'libys';
+// players on different runtimes (ysc versions, or an old libys client) can't
+// share a room, since their states would drift apart (src/relay.rs
+// Hello::runtime).
+let runtimeOf = () => 'ysc';
 
-/** Say which runtime games here run on: a function returning "libys" or
+/** Say which runtime games here run on: a function returning
  *  "ysc <version>" (web/engine.js sets it from its Ys). */
 export function setRuntime(f) { runtimeOf = f; }
 

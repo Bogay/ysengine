@@ -8,7 +8,7 @@ use anyhow::{bail, Result};
 pub const LICENSE: &str = include_str!("../LICENSE");
 /// Everything this binary is built from: Rust crates and the editor fonts.
 pub const NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.txt"));
-/// Everything a web export ships: the wasm crates, ys.wasm, js-yaml.
+/// Everything a web export ships: the wasm crates and js-yaml.
 pub const WEB_NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/notices-web.txt"));
 /// The same as data (notices.yaml): the native build and the web export.
 /// Games read it as `engine://notices.yaml` (src/fs_check.rs).
