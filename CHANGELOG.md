@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **More of Clojure's core on ysc.** `partition-by`, `update-vals`, `update-keys`, `memoize`
+  and `clojure.string/replace-first` now exist, and `clojure.string/replace` (and `replace-first`)
+  take a function of the match as the replacement, as in Clojure, where it used to insert
+  `#function[fn]` (#464). `clojure.math` gains `asin`, `acos`, `sinh`, `cosh`, `tanh`, `cbrt`,
+  `hypot`, `expm1`, `log1p`, `signum`, `to-degrees`, `to-radians`, `floor-div` and `floor-mod`
+  (#473, #357).
 - **Rect tests take `[x y w h]` vectors, and stateless rolls.** `point-in-rect?`,
   `circle-rect-hit?` and `hit?` take rects as `{x y w h}` maps or `[x y w h]` vectors (the ui
   kit's form), and points as maps or `[x y]`. `roll-at(seed keys...)` gives a float in [0, 1)
