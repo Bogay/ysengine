@@ -387,6 +387,28 @@ mod tests {
         assert_eq!(m["extra"], json!({"a": 1}));
     }
 
+    /// The plugins that ship with the engine are kept at its release line:
+    /// an `engine:` behind it makes every game that uses one print a warning.
+    #[test]
+    fn built_in_plugins_name_this_engine() {
+        let root = env!("CARGO_MANIFEST_DIR");
+        let mut seen = 0;
+        for dir in ["packages", "editor/plugins"] {
+            for entry in std::fs::read_dir(format!("{root}/{dir}")).unwrap() {
+                let path = entry.unwrap().path();
+                let Ok(text) = std::fs::read_to_string(path.join(FILE)) else { continue };
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                let (_, warnings) = check(&name, &parse(&name, &text).unwrap()).unwrap();
+                assert!(
+                    warnings.is_empty(),
+                    "{dir}/{name}/{FILE}: {warnings:?}; bump its `engine:` to the engine's major.minor (scripts/release.sh does this)"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen >= 6, "found only {seen} built-in plugins");
+    }
+
     #[test]
     fn bad_manifests_say_what_is_wrong() {
         let e = |s: &str| check("trail", &yaml(s)).unwrap_err();

@@ -145,8 +145,12 @@ defn update(s in):
 
 Laying text out (parsing, measuring, wrapping) is most of the cost: about a
 millisecond for a few lines of dialogue on ysc, against a tenth of that to draw
-a kept layout. `rich-text` does both every call, which is fine for a few short
-strings.
+a kept layout. `rich-layout` (and so `rich-text`) remembers the last 256 layouts
+it made, by the text and the options that change a layout (`"font"`, `"size"`,
+`"w"`, `"icon-size"`, `"binds"`, `"tags"`, the bold and italic fonts) and
+`rich-tags`: the same text drawn every frame is laid out once. Tags whose
+function returns different markup for the same arguments would be remembered
+too, so keep them pure.
 
 ## Custom tags
 
@@ -213,5 +217,6 @@ little or no change:
   own, `NOTE =: "Note: [color=#8cf]hi[/color]"`, or in a `lang/` file.
 - Effects draw each letter as its own text command, which costs more than a
   plain run. A few hundred letters a frame is fine.
-- A long text laid out every frame adds up: keep the layout (`rich-layout`) in
-  the state and draw it with `rich-draw`.
+- A layout is remembered, but a text that changes every frame (a counter, a
+  typewriter that grows the string) is laid out each time: keep the layout
+  (`rich-layout`) in the state and draw it with `rich-draw` (`"chars"` types it out).

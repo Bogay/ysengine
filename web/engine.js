@@ -2401,7 +2401,7 @@ export class Game {
     }
     if (!this.fonts.size) return;
     const metrics = JSON.stringify(Object.fromEntries(this.fonts));
-    const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\n=>: nil\n`);
+    const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\nreset!: rich-impl-cache {}\n=>: nil\n`);
     if (r.error) this.error = `font metrics: ${r.error}`;
   }
 
