@@ -239,7 +239,18 @@ fn apply_let_bindings(lets: &[(V, V)], rest: &[(V, V)], ctx: &Ctx) -> R<Vec<(V, 
 
 fn construct_side(side: &V, ctx: &Ctx) -> R<V> {
     match side {
-        V::L(items) => Ok(V::L(items.iter().map(|x| construct_node(x, ctx)).collect::<R<_>>()?)),
+        // A nested list is a body `let` already built from a block (`p =: 1`
+        // then `=>:` and a mapping): keep its forms, do not build them again.
+        V::L(items) => {
+            let mut out = Vec::new();
+            for x in items {
+                match x {
+                    V::L(_) => out.extend(flatten(x.clone())),
+                    x => out.push(construct_node(x, ctx)?),
+                }
+            }
+            Ok(V::L(out))
+        }
         v => construct_node(v, ctx),
     }
 }

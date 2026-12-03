@@ -23,14 +23,23 @@
 //! `Mixer`, which the browser runs too; this file plays what it decides with
 //! rodio.
 //!
-//! Audio is output only: nothing here feeds back into `update`, so record,
-//! replay and `shot` stay deterministic. `shot`, `replay` and `run --mute`
+//! The music's position reaches the game as `input.music` ([`Audio::music_state`]),
+//! which the host records with the rest of the input, so replays and `shot`
+//! use the recorded value and stay deterministic. With a device it is read
+//! from the playing track; without one (`--mute`, `replay`, `shot`, no
+//! sound card) it is the update time since the music was set: the sum of
+//! the updates' `dt`, which a track's loop does not wrap (its length is not
+//! read).
+//!
+//! Apart from that, audio is output only: nothing here feeds back into
+//! `update`, so record, replay and `shot` stay deterministic. `shot`, `replay` and `run --mute`
 //! use `Audio::silent()`, which only logs. When there is no output device, or
 //! the engine was built without the `audio` feature, `Audio::open` logs once
 //! and falls back to the same silent mode.
 
 pub use crate::audio_rules::{is_one_shot, is_volume_effect};
 use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, file_names, missing_note};
+use crate::input::MusicState;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -60,6 +69,8 @@ pub struct Audio {
     warned: HashSet<String>,
     /// What the silent mode last logged for music, to log changes only.
     silent_music: Option<String>,
+    /// Without a device: seconds of update time since the music was set.
+    silent_pos: f64,
     /// The game's start count when the voices began (see `game_started`).
     starts: u64,
 }
@@ -74,6 +85,7 @@ impl Audio {
             handles: HashMap::new(),
             warned: HashSet::new(),
             silent_music: None,
+            silent_pos: 0.0,
             starts: 0,
         }
     }
@@ -216,8 +228,30 @@ impl Audio {
             println!("[music] {}", m.track.as_deref().unwrap_or("stop"));
             self.silent_music = m.track;
         }
+        let before = self.mixer.track().map(str::to_string);
         let cmds = self.mixer.music(e);
+        if self.mixer.track() != before.as_deref() {
+            self.silent_pos = 0.0;
+        }
         self.run(cmds);
+    }
+
+    /// The music for the next update's `input.music`: None without music.
+    /// `dt` is that update's, which moves the position of music that plays
+    /// without a device. With a device the position is read from the track.
+    pub fn music_state(&mut self, dt: f64) -> Option<MusicState> {
+        let name = self.mixer.track()?.to_string();
+        if self.out.is_none() {
+            self.silent_pos += dt.max(0.0);
+            return Some(MusicState { name, pos: self.silent_pos, playing: true });
+        }
+        let (pos, playing) = self
+            .mixer
+            .track_key()
+            .and_then(|k| self.handles.get(&k))
+            .and_then(|h| h.position())
+            .unwrap_or((0.0, false));
+        Some(MusicState { name, pos, playing })
     }
 
     /// A `volume` effect: change the levels; the music and voices follow at once.
@@ -253,7 +287,7 @@ mod backend {
     use std::io::Cursor;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
     use std::time::Duration;
 
     type Bytes = Cursor<Arc<[u8]>>;
@@ -315,8 +349,26 @@ mod backend {
         /// A music track: looped and streamed, not decoded whole (a long
         /// track would take a lot of memory decoded), fading in over `fade`.
         pub fn start_music(&mut self, path: &Path, gain: f32, fade: f32) -> Result<Handle> {
-            let src = crate::load::load::<crate::load_media::LoopedSound<Bytes>>(read(path)?)?.0;
-            Ok(self.add(Box::new(src), gain, 1.0, 0.0, fade))
+            let bytes = read(path)?;
+            let src = crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes.clone())?.0;
+            let h = self.add(Box::new(src), gain, 1.0, 0.0, fade);
+            // The length, for the position after the loop: read off the
+            // audio thread, since some formats only tell it by decoding.
+            let ctl = h.0.clone();
+            std::thread::spawn(move || {
+                if let Ok(s) = crate::load::load::<crate::load_media::Sound<Bytes>>(bytes) {
+                    let d = s.0;
+                    let secs = match d.total_duration() {
+                        Some(t) => t.as_secs_f64(),
+                        None => {
+                            let per_sec = f64::from(d.channels().get()) * f64::from(d.sample_rate().get());
+                            d.count() as f64 / per_sec
+                        }
+                    };
+                    put(&ctl.length, secs as f32);
+                }
+            });
+            Ok(h)
         }
 
         fn add(&mut self, src: Box<dyn Source + Send>, gain: f32, pitch: f32, pan: f32, fade: f32) -> Handle {
@@ -340,6 +392,11 @@ mod backend {
         ramp: AtomicU32,
         stop: AtomicBool,
         ended: AtomicBool,
+        /// Frames the source has been asked for, and their rate: the time played.
+        frames: AtomicU64,
+        rate: AtomicU32,
+        /// A track's length in seconds (0 until known), to wrap its position.
+        length: AtomicU32,
     }
 
     fn put(a: &AtomicU32, v: f32) {
@@ -372,6 +429,22 @@ mod backend {
         pub fn ended(&self) -> bool {
             self.0.ended.load(Ordering::Relaxed)
         }
+
+        /// Seconds into the track (after its loops, once its length is
+        /// known) and whether it has begun to play. None if it has ended.
+        pub fn position(&self) -> Option<(f64, bool)> {
+            let c = &self.0;
+            if self.ended() {
+                return None;
+            }
+            let (frames, rate) = (c.frames.load(Ordering::Relaxed), c.rate.load(Ordering::Relaxed));
+            let mut pos = if rate == 0 { 0.0 } else { frames as f64 / f64::from(rate) };
+            let len = f64::from(get(&c.length));
+            if len > 0.0 {
+                pos %= len;
+            }
+            Some((pos, frames > 0))
+        }
     }
 
     /// The shortest ramp: a live change this fast doesn't click.
@@ -389,6 +462,8 @@ mod backend {
         step: f32,
         gains: [f32; 2],
         stopping: bool,
+        /// Frames asked of the input so far (for `Ctl::frames`).
+        frames: u64,
         /// The channel the next sample is for, and the mono sample being upmixed.
         ch: u16,
         mono: Sample,
@@ -397,6 +472,7 @@ mod backend {
 
     impl Steered {
         fn new(input: Box<dyn Source + Send>, ctl: Arc<Ctl>, gain: f32) -> Steered {
+            ctl.rate.store(input.sample_rate().get(), Ordering::Relaxed);
             Steered {
                 input: input.speed(1.0),
                 ctl,
@@ -406,6 +482,7 @@ mod backend {
                 step: 0.0,
                 gains: [1.0, 1.0],
                 stopping: false,
+                frames: 0,
                 ch: 0,
                 mono: 0.0,
                 done: false,
@@ -447,6 +524,8 @@ mod backend {
             }
             let inc = self.in_channels();
             if self.ch == 0 {
+                self.frames += 1;
+                self.ctl.frames.store(self.frames, Ordering::Relaxed);
                 self.read_ctl();
                 if self.gain < self.target {
                     self.gain = (self.gain + self.step).min(self.target);
@@ -592,6 +671,9 @@ mod backend {
         pub fn ended(&self) -> bool {
             match *self {}
         }
+        pub fn position(&self) -> Option<(f64, bool)> {
+            match *self {}
+        }
     }
 }
 
@@ -653,6 +735,22 @@ mod tests {
         assert!(find_file(&dir, "c", "sound").is_err());
         assert!(find_file(&dir, "../a", "sound").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn music_position_without_a_device_follows_update_time() {
+        let mut a = Audio::silent();
+        assert_eq!(a.music_state(0.5), None);
+        a.music(&json!({"music": "theme"}));
+        let at = |a: &mut Audio, dt| a.music_state(dt).map(|m| (m.name, m.pos, m.playing));
+        assert_eq!(at(&mut a, 0.25), Some(("theme".into(), 0.25, true)));
+        assert_eq!(at(&mut a, 0.25), Some(("theme".into(), 0.5, true)));
+        a.music(&json!({"music": "theme", "volume": 0.5})); // the same track plays on
+        assert_eq!(at(&mut a, 0.5), Some(("theme".into(), 1.0, true)));
+        a.music(&json!({"music": "boss", "fade": 1}));
+        assert_eq!(at(&mut a, 0.25), Some(("boss".into(), 0.25, true)));
+        a.music(&json!({"music": null}));
+        assert_eq!(a.music_state(0.25), None);
     }
 
     #[test]
