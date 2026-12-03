@@ -26,6 +26,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use ysc::value::Value;
 
+/// The keys a custom rule can have.
+const KEYS: &[&str] = &["id", "group", "level", "message", "pattern", "inside", "not-inside", "fix"];
+
 /// What `$$$` and `$_` become, so that the front end reads the pattern.
 const REST: &str = "$zzrest";
 const ANY: &str = "$zzany";
@@ -120,8 +123,14 @@ pub fn parse(list: &Json, problems: &mut Vec<String>) -> Vec<Custom> {
             problems.push(format!("custom rule {}: it needs an id (game/rule-name)", i + 1));
             continue;
         };
+        // Unknown keys first, so a misspelt `pattern` is named as such.
+        for k in it.as_object().into_iter().flatten().map(|(k, _)| k) {
+            if !KEYS.contains(&k.as_str()) {
+                problems.push(format!("custom rule {id}: unknown key {k} ({})", KEYS.join(", ")));
+            }
+        }
         let mut bad = |m: String| problems.push(format!("custom rule {id}: {m}"));
-        if !id.contains('/') || crate::rules::rule(&id).is_some() {
+        if !id.split_once('/').is_some_and(|(ns, name)| !ns.is_empty() && !name.is_empty()) || crate::rules::rule(&id).is_some() {
             bad("the id should be namespaced, like my-game/rule-name, so it can't clash with a built-in rule".to_string());
             continue;
         }
@@ -131,7 +140,8 @@ pub fn parse(list: &Json, problems: &mut Vec<String>) -> Vec<Custom> {
         }
         let group = s("group").unwrap_or_else(|| "suspicious".to_string());
         if crate::rules::group(&group).is_none() {
-            bad(format!("no group is called {group}"));
+            let all: Vec<&str> = crate::rules::GROUPS.iter().map(|g| g.id).collect();
+            bad(format!("no group is called {group} ({})", all.join(", ")));
             continue;
         }
         let level = match it.get("level") {
@@ -162,11 +172,6 @@ pub fn parse(list: &Json, problems: &mut Vec<String>) -> Vec<Custom> {
             }
         };
         let (Ok(inside), Ok(not_inside)) = (ctx("inside"), ctx("not-inside")) else { continue };
-        for k in it.as_object().into_iter().flatten().map(|(k, _)| k) {
-            if !["id", "group", "level", "message", "pattern", "inside", "not-inside", "fix"].contains(&k.as_str()) {
-                problems.push(format!("custom rule {id}: unknown key {k} (id, group, level, message, pattern, inside, not-inside, fix)"));
-            }
-        }
         let message = s("message").unwrap_or_else(|| format!("matches {p}"));
         out.push(Custom { id, group, level, message, pattern, inside, not_inside, fix: s("fix") });
     }
@@ -285,11 +290,37 @@ pub fn find(clj: &str, rules: &[Custom]) -> Vec<Found> {
     out
 }
 
-/// The quick fix for a match of rule at line (1-based) of text: the
-/// pattern's call as written on that line or the few below, rewritten by
-/// the rule's fix with each metavariable replaced by the source it matched.
-/// Only a pattern that is a call (`name($A $$$)`) has one.
-pub fn fix_for(text: &str, rule: &Custom, line: u32) -> Option<crate::style::Fix> {
+/// A character a YS name can have.
+fn name_char(c: char) -> bool {
+    c.is_alphanumeric() || "-_?!*<>=/+'".contains(c)
+}
+
+/// Where a match of rule is in text: the first place, at or after line and
+/// col (1-based; where the list holding the match starts), that the
+/// pattern's call name is written, however it is called (`name(`,
+/// `.name(`, `name:`). As (line, col, end), end inclusive, for a pattern
+/// that is a call; None otherwise or when it isn't found nearby.
+pub fn locate(text: &str, rule: &Custom, line: u32, col: u32) -> Option<(u32, u32, u32)> {
+    let Value::List(pl) = &rule.pattern else { return None };
+    let n: Vec<char> = pl.as_slice().first()?.as_sym()?.chars().collect();
+    let lines: Vec<&str> = text.split('\n').collect();
+    for li in line..(line + 6).min(lines.len() as u32 + 1) {
+        let chars: Vec<char> = lines[li as usize - 1].trim_end_matches('\r').chars().collect();
+        let from = if li == line { col.saturating_sub(1) as usize } else { 0 };
+        for i in from..chars.len() {
+            if chars[i..].starts_with(&n) && (i == 0 || !name_char(chars[i - 1])) && chars.get(i + n.len()).is_none_or(|c| !name_char(*c)) {
+                return Some((li, i as u32 + 1, (i + n.len()) as u32));
+            }
+        }
+    }
+    None
+}
+
+/// The quick fix for a match of rule at line and col (1-based) of text: the
+/// pattern's call as written there or after it on that line or the few
+/// below, rewritten by the rule's fix with each metavariable replaced by the
+/// source it matched. Only a pattern that is a call (`name($A $$$)`) has one.
+pub fn fix_for(text: &str, rule: &Custom, line: u32, col: u32) -> Option<crate::style::Fix> {
     let template = rule.fix.as_ref()?;
     let Value::List(pl) = &rule.pattern else { return None };
     let ps = pl.as_slice();
@@ -298,8 +329,9 @@ pub fn fix_for(text: &str, rule: &Custom, line: u32) -> Option<crate::style::Fix
     for li in line..(line + 6).min(lines.len() as u32 + 1) {
         let chars: Vec<char> = lines[li as usize - 1].trim_end_matches('\r').chars().collect();
         let n: Vec<char> = name.chars().collect();
-        for i in 0..chars.len() {
-            if !(chars[i..].starts_with(&n) && chars.get(i + n.len()) == Some(&'(') && (i == 0 || !(chars[i - 1].is_alphanumeric() || "-_?!*<>=/.".contains(chars[i - 1])))) {
+        let from = if li == line { col.saturating_sub(1) as usize } else { 0 };
+        for i in from..chars.len() {
+            if !(chars[i..].starts_with(&n) && chars.get(i + n.len()) == Some(&'(') && (i == 0 || !(name_char(chars[i - 1]) || chars[i - 1] == '.'))) {
                 continue;
             }
             let Some((close, args)) = crate::style::args_at(&chars, i + n.len()) else { continue };
@@ -379,13 +411,14 @@ mod tests {
         let (rs, probs) = rules(json!([
             {"pattern": "f()"},
             {"id": "no-slash", "pattern": "f()"},
+            {"id": "/no-namespace", "pattern": "f()"},
             {"id": "g/bad", "pattern": "f(("},
             {"id": "g/grp", "pattern": "f()", "group": "nope"},
             {"id": "g/ok", "pattern": "f()", "colour": 1},
             {"id": "g/ok", "pattern": "f()"},
         ]));
         assert_eq!(rs.len(), 1, "{probs:?}");
-        assert_eq!(probs.len(), 6, "{probs:?}");
+        assert_eq!(probs.len(), 7, "{probs:?}");
         assert!(probs.iter().any(|p| p.contains("g/bad: the pattern doesn't compile")), "{probs:?}");
         assert!(probs.iter().any(|p| p.contains("unknown key colour")), "{probs:?}");
     }
@@ -394,8 +427,12 @@ mod tests {
     fn a_fix_fills_the_template_from_the_source() {
         let (rs, _) = rules(json!([{"id": "g/sprite", "pattern": "draw-image($IMG $$$)", "fix": "sprite-at($$$ $IMG)"}]));
         let text = "!ys-0\nx =: vector(draw-image(\"hero\" 1 f(2)))\n";
-        let f = fix_for(text, &rs[0], 2).unwrap();
+        let f = fix_for(text, &rs[0], 2, 1).unwrap();
         assert_eq!(crate::style::apply(text, &[f]), "!ys-0\nx =: vector(sprite-at(1 f(2) \"hero\"))\n");
-        assert!(fix_for("!ys-0\nx =: a.draw-image(1)\n", &rs[0], 2).is_none(), "a chained call isn't rewritten");
+        assert!(fix_for("!ys-0\nx =: a.draw-image(1)\n", &rs[0], 2, 1).is_none(), "a chained call isn't rewritten");
+        // Two on a line: each match gets the call at or after where it is.
+        let two = "!ys-0\nx =: vector(draw-image(a) draw-image(b))\n";
+        assert_eq!(locate(two, &rs[0], 2, 1), Some((2, 13, 22)));
+        assert_eq!(fix_for(two, &rs[0], 2, 26).unwrap().text, "sprite-at( b)");
     }
 }
