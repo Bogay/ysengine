@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`bench --rollback` takes one game folder or a folder of them, and `--input FILE`.** It warns when a game has no `bench.jsonl`/`demo.jsonl` and is timed on empty input. `docs/testing.md` now says how `test-step` passes an `http` answer to `update` and how to record input with `run --record` for `shot --input`.
+
 - **`rich-text` remembers its layouts.** `rich-layout` keeps the last 256 layouts by text and
   layout options, so cards, tooltips and the yarn box that draw the same markup every frame are
   laid out once (28 cards: 28 ms to 3.4 ms an update on ysc, same pixels).
