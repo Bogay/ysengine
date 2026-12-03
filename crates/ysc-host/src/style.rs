@@ -57,7 +57,7 @@ fn ys_call(text: &str) -> Option<(&str, Vec<String>)> {
 
 /// From the `(` at open: the index of its `)` and the arguments between,
 /// split at top-level spaces (strings and brackets kept whole).
-fn args_at(chars: &[char], open: usize) -> Option<(usize, Vec<String>)> {
+pub(crate) fn args_at(chars: &[char], open: usize) -> Option<(usize, Vec<String>)> {
     let mut depth = 0i32;
     let mut args = Vec::new();
     let mut cur = String::new();
