@@ -44,7 +44,7 @@ fn tree_depth(len: usize, fanout: usize) -> usize {
 }
 
 /// The most entries a map keeps as a plain vector.
-pub const SMALL: usize = 8;
+pub const SMALL: usize = 32;
 
 type Index = GenericHashMap<Value, u64, BuildFx, RcK>;
 type Order = GenericOrdMap<u64, (Value, Value), RcK>;

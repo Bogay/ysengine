@@ -157,5 +157,30 @@ check('user watch', await uw.poll(game), { u: { changed: ['user://d.json'] } });
 await game.answer([{ fs: 'write', id: 'own', path: 'user://d.json', text: '4' }], uw);
 check('own user writes not reported', await uw.poll(game), null);
 
+// code requests: "root" picks the folder whose YS files reach the analysis,
+// and "files" outside main.ys, src/*.ys, plugins/<name>/*.ys are refused
+// (src/files.rs code_root_checks_another_folder_and_refuses_unchecked_files).
+const code = new MemoryFolder({ 'main.ys': 'own', 'machine/main.ys': 'm', 'machine/src/h.ys': 'h', 'machine/notes.txt': 'n' });
+code.user = new MemoryFolder({ 'prog/main.ys': 'u' });
+code.codeIntel = (r, files) => ({ files: Object.keys(files).sort() });
+a = await code.answer([
+  { fs: 'code', id: 'own', op: 'lint' },
+  { fs: 'code', id: 'sub', op: 'lint', root: 'machine' },
+  { fs: 'code', id: 'user', op: 'lint', root: 'user://prog' },
+  { fs: 'code', id: 'nodir', op: 'lint', root: 'nope' },
+  { fs: 'code', id: 'file', op: 'lint', root: 'main.ys' },
+  { fs: 'code', id: 'up', op: 'lint', root: '../x' },
+  { fs: 'code', id: 'num', op: 'lint', root: 3 },
+  { fs: 'code', id: 'ignored', op: 'lint', files: { 'machine/src/bot.ys': '' } },
+]);
+check('code own', a.own, { files: ['main.ys'] });
+check('code root', a.sub, { files: ['main.ys', 'src/h.ys'] });
+check('code user root', a.user, { files: ['main.ys'] });
+check('code root missing', a.nodir, { error: 'code: root "nope" is not a folder' });
+check('code root a file', a.file, { error: 'code: root "main.ys" is not a folder' });
+check('code root out', /^code: root "\.\.\/x": no empty/.test(a.up.error), true);
+check('code root a number', a.num, { error: 'code: root must be a string, got 3' });
+check('code unchecked files', /machine\/src\/bot\.ys.*not checked/.test(a.ignored.error), true);
+
 console.log(failed ? `${failed} failed` : 'fs: ok');
 process.exit(failed ? 1 : 0);

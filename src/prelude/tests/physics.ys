@@ -8,7 +8,7 @@ in1 =::
     contacts: [["ball", 7]]
     hits: [["down", 7, 10, 18, 0, -1, 16], ["up", null]]
     areas: [["near", ["ball", 7]]]
-    moves: [["ball", true]]
+    moves: [["ball", true, false, false, true, 7]]
 
 s1 =: phys-sync({"seed" 1} in1)
 
@@ -45,6 +45,9 @@ s3 =: phys-sync({} in3)
   expect("miss" phys-hit(s1 "up") nil)
   expect("area" phys-area-hits(s1 "near") ["ball" 7])
   expect("grounded" phys-grounded?(s1 "ball") true)
+  expect("touching" phys-touching(s1 "ball") {"down" true "up" false "left" false "right" true})
+  expect("ground" phys-ground(s1 "ball") 7)
+  expect("no touching without a move" phys-touching(s2 "ball") nil)
   expect("other state kept" s2.seed 1)
   expect("moved" get(phys-body(s2 "ball") "x") 5)
   expect("gone" phys-body(s2 7) nil)

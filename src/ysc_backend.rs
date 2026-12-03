@@ -91,14 +91,37 @@ impl Ysc {
         self.rt.borrow().global_retained_bytes(name)
     }
 
+    /// Counts and largest parts of what a global var holds
+    /// (`ysc::Runtime::global_census`).
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc_host::ysc::census::Census> {
+        self.rt.borrow().global_census(name, top, depth)
+    }
+
     /// Turn the profiler on (from zero) or off (ysc_host::Instance::profile).
     pub fn profile(&self, on: bool) {
         self.rt.borrow_mut().profile(on);
     }
 
-    /// The profile rows counted since it was turned on or last taken.
-    pub fn profile_take(&self) -> Value {
-        self.rt.borrow_mut().profile_take()
+    /// The rows, the call tree and the timeline (ysc_host::Instance::profile_take_all).
+    pub fn profile_take_all(&self) -> Value {
+        self.rt.borrow_mut().profile_take_all()
+    }
+
+    /// Record a timeline too, the last `cap` calls (0 stops).
+    pub fn profile_trace(&self, cap: usize) -> bool {
+        self.rt.borrow_mut().profile_trace(cap)
+    }
+
+    pub fn profile_tracing(&self) -> bool {
+        self.rt.borrow().profile_tracing()
+    }
+
+    pub fn profile_now(&self) -> f64 {
+        self.rt.borrow().profile_now()
+    }
+
+    pub fn profile_span(&self, name: impl Into<String>, start: f64) {
+        self.rt.borrow_mut().profile_span(name, start);
     }
 
     /// Approximate heap bytes of one entry of a global map, alone or on top of
