@@ -768,7 +768,7 @@ defn ui-impl-fields-area-step(ui id r value opts w):
       (cx < sx): max(0 (cx - (iw / 4)))
       (cx > ((sx + iw) - 2)): (cx - iw) + (iw / 4)
       else: sx
-  mem2 =: hash-map("cur" st.cur "anc" st.anc "top" top "sx" sx "drag" boolean(get(st "drag")) "t" t2 "n" count(t2) "opts" opts "tab" string?(get(opts "tab")))
+  mem2 =: hash-map("cur" st.cur "anc" st.anc "top" top "sx" sx "drag" boolean(get(st "drag")) "t" t2 "n" count(t2) "opts" opts "tab" (string?(get(opts "tab")) && not(get(opts "read-only"))))
   ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
 
 defn ui-impl-fields-area-row(lines starts g a b top sx opts selc tc u ln):
