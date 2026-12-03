@@ -27,6 +27,8 @@ pub enum Type {
     /// A whole number, 0 or more.
     Whole,
     Number,
+    /// A number, or `auto`.
+    NumberOrAuto,
     Bool,
     /// A colour: a name or `#rrggbb[aa]`, or a list of numbers.
     Color,
@@ -45,6 +47,7 @@ impl Type {
             Type::Text => v.is_string(),
             Type::Whole => v.as_u64().is_some(),
             Type::Number => v.as_f64().is_some_and(f64::is_finite),
+            Type::NumberOrAuto => v.as_f64().is_some_and(f64::is_finite) || v.as_str() == Some("auto"),
             Type::Bool => v.is_boolean(),
             Type::Color => v.is_string() || v.as_array().is_some_and(|a| a.iter().all(Value::is_number)),
             Type::Names => v.as_array().is_some_and(names),
@@ -58,6 +61,7 @@ impl Type {
             Type::Text => "text",
             Type::Whole => "a whole number",
             Type::Number => "a number",
+            Type::NumberOrAuto => "a number or auto",
             Type::Bool => "true or false",
             Type::Color => "a colour like '#101018'",
             Type::Names => "a list like [a, b]",
@@ -107,7 +111,7 @@ pub const KEYS: &[Key] = &[
     key("filter", Type::Text, "0.2.0", "nearest or linear sprite sampling"),
     key("resizable", Type::Bool, "0.1.0", "the logical size follows the window"),
     key("fullscreen", Type::Bool, "0.1.0", "start in borderless fullscreen"),
-    start_only(key("zoom", Type::Number, "0.1.0", "the window starts at width x height times this")),
+    start_only(key("zoom", Type::NumberOrAuto, "0.1.0", "the window starts at width x height times this; auto: the biggest whole zoom that fits the screen")),
     key("icon", Type::Text, "0.2.0", "assets/<name>.png is the window icon"),
     start_only(key("relay", Type::Text, "0.1.0", "start in this relay's lobby")),
     start_only(key("netcode", Type::Text, "0.2.0", "online: lockstep (default) or rollback (ysc)")),
@@ -299,7 +303,8 @@ mod tests {
     #[test]
     fn wrong_types() {
         assert_eq!(warn(json!({"width": "640"})), vec!["width wants a whole number, got \"640\": using the default"]);
-        assert_eq!(warn(json!({"zoom": "2"})), vec!["zoom wants a number, got \"2\": using the default"]);
+        assert_eq!(warn(json!({"zoom": "2"})), vec!["zoom wants a number or auto, got \"2\": using the default"]);
+        assert!(warn(json!({"zoom": "auto"})).is_empty());
         assert!(warn(json!({"width": -5}))[0].contains("whole number"));
         assert!(warn(json!({"width": 1.5}))[0].contains("whole number"));
         assert!(warn(json!({"fullscreen": "yes"}))[0].contains("true or false"));
