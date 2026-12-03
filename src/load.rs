@@ -97,6 +97,8 @@ input_kinds! {
     Atlas = "atlas",
     /// `.obj` (with `.mtl`), `.gltf` and `.glb` meshes.
     Mesh = "mesh",
+    /// The vertex data of a `mesh-make` effect: flat number vectors.
+    MeshVerts = "mesh-verts",
     /// PNG images: sprites, textures, the window icon and cursors.
     Image = "image",
     /// TTF and OTF fonts.
@@ -382,6 +384,136 @@ impl Fuzzable for Json {
     type Input<'a> = &'a [u8];
     fn parse(bytes: &[u8]) -> Result<Json, LoadError> {
         serde_json::from_slice(bytes).map(Json).map_err(bad)
+    }
+}
+
+/// Most vertices and indices one `mesh-make` takes (a 64 x 64 x 64 voxel
+/// chunk is far under both).
+pub const MESH_MAX_VERTS: usize = 1 << 20;
+pub const MESH_MAX_INDICES: usize = 3 << 20;
+const MESH_NAME_MAX: usize = 128;
+
+/// A `mesh-make` effect: `{"mesh-make" name "positions" [x y z ...]
+/// "normals" [...] "uvs" [u v ...] "colors" [r g b a ...] "indices" [...]}`.
+/// Checked here, since a game builds it from whatever it likes: sizes
+/// agree, numbers are finite, indices are in range, and everything is under
+/// the caps. `normals`, `uvs`, `colors` and `indices` are optional (no
+/// indices: every three vertices are a triangle).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshVerts {
+    pub name: String,
+    pub positions: Vec<f32>,
+    pub normals: Vec<f32>,
+    pub uvs: Vec<f32>,
+    pub colors: Vec<f32>,
+    pub indices: Vec<u32>,
+}
+
+impl Fuzzable for MeshVerts {
+    const KINDS: &'static [InputKind] = &[InputKind::MeshVerts];
+    type Input<'a> = &'a Value;
+    fn parse(e: &Value) -> Result<MeshVerts, LoadError> {
+        let name = match e.get("mesh-make") {
+            Some(Value::String(s)) if !s.is_empty() && s.len() <= MESH_NAME_MAX => s.clone(),
+            other => {
+                let got = other.map_or("nothing".to_string(), |v| v.to_string());
+                return Err(bad(format!("mesh-make wants a name of 1 to {MESH_NAME_MAX} bytes, not {got}")));
+            }
+        };
+        let floats = |key: &str, per: usize| -> Result<Vec<f32>, LoadError> {
+            let a = match e.get(key) {
+                None | Some(Value::Null) => return Ok(Vec::new()),
+                Some(Value::Array(a)) => a,
+                Some(_) => return Err(bad(format!("mesh-make {key} wants a flat list of numbers"))),
+            };
+            if a.len() % per != 0 || a.len() / per > MESH_MAX_VERTS {
+                return Err(bad(format!("mesh-make {key}: {} numbers, want a multiple of {per}, at most {}", a.len(), per * MESH_MAX_VERTS)));
+            }
+            a.iter()
+                .map(|v| match v.as_f64() {
+                    Some(f) if f.is_finite() && f.abs() <= f32::MAX as f64 => Ok(f as f32),
+                    _ => Err(bad(format!("mesh-make {key} wants finite numbers, got {v}"))),
+                })
+                .collect()
+        };
+        let positions = floats("positions", 3)?;
+        let (normals, uvs, colors) = (floats("normals", 3)?, floats("uvs", 2)?, floats("colors", 4)?);
+        let n = positions.len() / 3;
+        if n == 0 {
+            return Err(bad("mesh-make needs positions"));
+        }
+        for (key, got, per) in [("normals", normals.len(), 3), ("uvs", uvs.len(), 2), ("colors", colors.len(), 4)] {
+            if got != 0 && got / per != n {
+                return Err(bad(format!("mesh-make {key} has {} vertices, positions {n}", got / per)));
+            }
+        }
+        let indices = match e.get("indices") {
+            None | Some(Value::Null) => (0..n as u32).collect(),
+            Some(Value::Array(a)) => {
+                if a.len() > MESH_MAX_INDICES {
+                    return Err(bad(format!("mesh-make indices: {} is over the limit of {MESH_MAX_INDICES}", a.len())));
+                }
+                a.iter()
+                    .map(|v| match v.as_u64() {
+                        Some(i) if (i as usize) < n => Ok(i as u32),
+                        _ => Err(bad(format!("mesh-make index {v} is not a whole number below the {n} vertices"))),
+                    })
+                    .collect::<Result<Vec<u32>, _>>()?
+            }
+            Some(_) => return Err(bad("mesh-make indices wants a flat list of whole numbers")),
+        };
+        if indices.len() % 3 != 0 {
+            return Err(bad(format!("mesh-make: {} indices are not whole triangles", indices.len())));
+        }
+        Ok(MeshVerts { name, positions, normals, uvs, colors, indices })
+    }
+}
+
+#[cfg(test)]
+mod mesh_verts_tests {
+    use super::*;
+
+    fn parse(v: Value) -> Result<MeshVerts, LoadError> {
+        load::<MeshVerts>(&v)
+    }
+
+    #[test]
+    fn a_quad_reads_with_defaults() {
+        let q = parse(json!({"mesh-make": "q", "positions": [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], "indices": [0, 1, 2, 0, 2, 3]})).unwrap();
+        assert_eq!((q.name.as_str(), q.indices.len(), q.normals.len()), ("q", 6, 0));
+        // No indices: every three vertices are a triangle.
+        let t = parse(json!({"mesh-make": "t", "positions": [0, 0, 0, 1, 0, 0, 0, 1, 0]})).unwrap();
+        assert_eq!(t.indices, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn bad_data_is_refused() {
+        let p = json!([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+        let bad = |v: Value| parse(v).unwrap_err().0;
+        assert!(bad(json!({"mesh-make": "", "positions": p})).contains("name"));
+        assert!(bad(json!({"mesh-make": 5, "positions": p})).contains("name"));
+        assert!(bad(json!({"mesh-make": "m"})).contains("positions"));
+        assert!(bad(json!({"mesh-make": "m", "positions": [0, 0]})).contains("multiple of 3"));
+        assert!(bad(json!({"mesh-make": "m", "positions": [0, 0, "x"]})).contains("finite"));
+        assert!(bad(json!({"mesh-make": "m", "positions": [0, 0, 1e300]})).contains("finite"));
+        assert!(bad(json!({"mesh-make": "m", "positions": p, "normals": [0, 1, 0]})).contains("normals has 1 vertices"));
+        assert!(bad(json!({"mesh-make": "m", "positions": p, "uvs": [0, 0]})).contains("uvs"));
+        assert!(bad(json!({"mesh-make": "m", "positions": p, "colors": [1, 1, 1]})).contains("multiple of 4"));
+        assert!(bad(json!({"mesh-make": "m", "positions": p, "indices": [0, 1, 3]})).contains("below the 3 vertices"));
+        assert!(bad(json!({"mesh-make": "m", "positions": p, "indices": [0, 1, -1]})).contains("index"));
+        assert!(bad(json!({"mesh-make": "m", "positions": p, "indices": [0, 1]})).contains("whole triangles"));
+        assert!(bad(json!({"mesh-make": "m", "positions": p, "indices": "no"})).contains("indices"));
+    }
+
+    #[test]
+    fn caps_hold() {
+        let many = vec![0; MESH_MAX_INDICES + 3];
+        let p = json!([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+        assert!(parse(json!({"mesh-make": "m", "positions": p, "indices": many})).unwrap_err().0.contains("limit"));
+        let big = vec![0; 3 * (MESH_MAX_VERTS + 1)];
+        assert!(parse(json!({"mesh-make": "m", "positions": big})).unwrap_err().0.contains("at most"));
+        let name = "n".repeat(MESH_NAME_MAX + 1);
+        assert!(parse(json!({"mesh-make": name, "positions": p})).is_err());
     }
 }
 

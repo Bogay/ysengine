@@ -46,6 +46,8 @@ for (const [fx, want] of [
   [{ music: 'theme' }, 'voice'],
   [{ volume: { music: 0.5 } }, 'voice'],
   [{ save: 'slot1', data: {} }, 'commit'],
+  [{ 'mesh-make': 'm', positions: [0, 0, 0] }, 'commit'],
+  [{ 'mesh-free': 'm' }, 'commit'],
   [{ _save: '_x', data: {} }, 'commit'],
   [{ lobby: 'leave' }, 'commit'],
   [{ copy: 'text' }, 'commit'],

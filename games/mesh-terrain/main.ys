@@ -1,0 +1,70 @@
+!ys-0
+
+# MESH TERRAIN: a mesh made at run time. The state holds only the heights
+# (as a voxel game holds its blocks); the vertices are built from them and
+# sent once with the `mesh-make` effect, then drawn by name like a mesh from
+# a file. Press space to raise a hill: the same name is made again, which
+# replaces the mesh.
+#   space   raise a hill at a random spot
+# Uses mesh-heightfield (68-3d.ys).
+
+W =: 640
+H =: 360
+N =: 24
+CELL =: 0.5
+
+defn config()::
+  title: Mesh terrain
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#10182a'
+
+defn base-height(i j): 1.2 * clojure::math/sin(i * 0.5) * clojure::math/cos(j * 0.4)
+
+defn terrain-fx(s): mesh-heightfield("terrain" s.heights N CELL)
+
+defn init(env):
+  s =:: {"heights": [], "t": 0, "hills": 0}
+  s2 =: assoc(s "seed" env.seed "heights" vec(for([j range(N) i range(N)] base-height(i j))))
+  =>: fx(s2 terrain-fx(s2))
+
+defn dist2(x0 x1 z0 z1): ((x0 - x1) * (x0 - x1)) + ((z0 - z1) * (z0 - z1))
+
+# The heights with a hill of height 2 around cell (cx cz).
+defn raise(hs cx cz):
+  bump =: fn([k] (2 * clojure::math/exp(0 - (dist2(rem(k N) cx quot(k N) cz) / 6))))
+  =>: vec(for([k range(count(hs))] (get(hs k) + bump(k))))
+
+defn raise-hill(s):
+  r1 s1 =: roll(s)
+  r2 s2 =: roll(s1)
+  s3 =: assoc(s2 "heights" raise(s.heights floor(r1 * N) floor(r2 * N)) "hills" inc(s2.hills))
+  =>: fx(s3 terrain-fx(s3))
+
+defn update(s in):
+  s2 =: assoc(s "t" (s.t + in.dt))
+  =>: if(get-in(in ["pressed" "space"]) raise-hill(s2) s2)
+
+defn camera(s):
+  mid =: (N * CELL) / 2
+  a =: s.t * 0.4
+  =>: hash-map("camera3d" vector((mid + (9 * clojure::math/sin(a))) 5 (mid + (9 * clojure::math/cos(a)))) "target" vector(mid 0 mid))
+
+defn sky-view()::
+  rect: [0, 0, 640, 360]
+  color: '#1d2b4a'
+
+defn world-view(s)::
+- light3d: [-0.5, -1, -0.3]
+  ambient: '#4a5468'
+- mesh: terrain
+  color: '#6fbf73'
+- text:: str("hills " s.hills "   (space raises a hill)")
+  x: 16
+  y: 14
+  size: 2
+  color: '#ffffff'
+
+defn view(s):
+  vec: concat(vector(sky-view() camera(s)) world-view(s))

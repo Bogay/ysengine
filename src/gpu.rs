@@ -249,6 +249,8 @@ pub struct Gpu {
     /// Slots of meshes and sprites whose file was rewritten (`invalidate_assets`):
     /// the next load of the same name takes the slot over instead of growing.
     stale_meshes: HashMap<String, u32>,
+    /// Names of meshes a game made (`mesh-make`): a file change keeps them.
+    made_meshes: std::collections::HashSet<String>,
     stale_sprites: HashMap<String, u32>,
     /// Physical pixels per logical pixel in the last frame drawn, so picking
     /// lays out TTF text at the size already cached.
@@ -740,6 +742,7 @@ impl Gpu {
             meshes: Vec::new(),
             mesh_names: HashMap::new(),
             stale_meshes: HashMap::new(),
+            made_meshes: Default::default(),
             stale_sprites: HashMap::new(),
             last_scale: 1.0,
             timer: None,
@@ -817,8 +820,22 @@ impl Gpu {
         }
     }
 
-    /// Forget loaded sprites and fonts so changed asset files are picked up.
+    /// Forget loaded sprites and fonts so changed asset files are picked up
+    /// (a code reload, a hosted game mounted again). Meshes the game made
+    /// (`mesh-make`) stay: no file can bring them back, and the game's state
+    /// outlives a reload, so it would not make them again.
     pub fn reload_assets(&mut self) {
+        let made: Vec<(String, GpuMesh)> = self
+            .made_meshes
+            .iter()
+            .filter_map(|n| match self.mesh_names.get(n) {
+                Some(Ok(id)) => {
+                    let empty = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]) };
+                    Some((n.clone(), std::mem::replace(&mut self.meshes[*id as usize], empty)))
+                }
+                _ => None,
+            })
+            .collect();
         self.textures.truncate(GLYPH_TEXTURE as usize + 1);
         self.by_name.clear();
         self.atlases.clear();
@@ -827,7 +844,87 @@ impl Gpu {
         self.meshes.clear();
         self.mesh_names.clear();
         self.stale_meshes.clear();
+        self.made_meshes.clear();
         self.stale_sprites.clear();
+        for (name, gm) in made {
+            self.meshes.push(gm);
+            self.mesh_names.insert(name.clone(), Ok((self.meshes.len() - 1) as u32));
+            self.made_meshes.insert(name);
+        }
+    }
+
+    /// Forget every asset and every made mesh: another game takes over.
+    pub fn clear_assets(&mut self) {
+        self.made_meshes.clear();
+        self.reload_assets();
+    }
+
+    /// A `mesh-make` or `mesh-free` effect (src/load.rs `MeshVerts`): upload
+    /// the mesh under its name, replacing any mesh of that name, or drop it.
+    /// Draw commands find it by name like an asset mesh. Bad data is
+    /// reported and changes nothing.
+    pub fn mesh_effect(&mut self, e: &serde_json::Value) {
+        if let Some(name) = e.get("mesh-free") {
+            match name.as_str() {
+                Some(n) => self.free_mesh(n),
+                None => eprintln!("mesh-free wants a name, not {name}"),
+            }
+            return;
+        }
+        match crate::load::load::<crate::load::MeshVerts>(e) {
+            Ok(v) => self.make_mesh(&v.name, crate::mesh::MeshData::from_verts(&v)),
+            Err(err) => eprintln!("{err}"),
+        }
+    }
+
+    fn upload_mesh(&self, m: &crate::mesh::MeshData) -> GpuMesh {
+        let buffers = (!m.indices.is_empty()).then(|| {
+            (
+                self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("mesh"),
+                    contents: bytemuck::cast_slice(&m.verts),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("mesh"),
+                    contents: bytemuck::cast_slice(&m.indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+            )
+        });
+        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds() }
+    }
+
+    /// Put `m` under `name`: in the slot the name already has (its draws
+    /// keep their id), else in a freed one or a new one.
+    pub fn make_mesh(&mut self, name: &str, m: crate::mesh::MeshData) {
+        let gm = self.upload_mesh(&m);
+        let slot = match self.mesh_names.get(name) {
+            Some(Ok(id)) => Some(*id),
+            _ => self.stale_meshes.remove(name),
+        };
+        let id = match slot {
+            Some(id) => {
+                self.meshes[id as usize] = gm;
+                id
+            }
+            None => {
+                self.meshes.push(gm);
+                (self.meshes.len() - 1) as u32
+            }
+        };
+        self.mesh_names.insert(name.to_string(), Ok(id));
+        self.made_meshes.insert(name.to_string());
+    }
+
+    /// Forget the mesh `name` (any mesh): its buffers go, and a draw of the
+    /// name looks for an asset again.
+    pub fn free_mesh(&mut self, name: &str) {
+        self.made_meshes.remove(name);
+        if let Some(Ok(id)) = self.mesh_names.remove(name) {
+            self.meshes[id as usize] = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]) };
+            self.stale_meshes.insert(name.to_string(), id);
+        }
     }
 
     /// Forget only what these files (`assets/...`, as a game wrote them) could
@@ -861,6 +958,7 @@ impl Gpu {
                 let hit: Vec<String> = self
                     .mesh_names
                     .keys()
+                    .filter(|k| !self.made_meshes.contains(*k))
                     .filter(|k| {
                         let k = draw::unscope(k).map_or(k.as_str(), |(_, b)| b);
                         k == file || k == bare
@@ -886,7 +984,10 @@ impl Gpu {
                     self.fonts.retain(|k, _| !k.starts_with(&inside));
                     self.glyphs.clear();
                 }
-                for (k, r) in self.mesh_names.drain() {
+                let made = &self.made_meshes;
+                let (keep, drop): (Vec<_>, Vec<_>) = self.mesh_names.drain().partition(|(k, _)| made.contains(k));
+                self.mesh_names.extend(keep);
+                for (k, r) in drop {
                     if let Ok(id) = r {
                         self.stale_meshes.insert(k, id);
                     }
@@ -1919,21 +2020,8 @@ impl Textures for Gpu {
             }
         };
         let r = loaded.map(|m| {
-            let buffers = (!m.indices.is_empty()).then(|| {
-                (
-                    self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("mesh"),
-                        contents: bytemuck::cast_slice(&m.verts),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    }),
-                    self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("mesh"),
-                        contents: bytemuck::cast_slice(&m.indices),
-                        usage: wgpu::BufferUsages::INDEX,
-                    }),
-                )
-            });
-            self.meshes.push(GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds() });
+            let gm = self.upload_mesh(&m);
+            self.meshes.push(gm);
             let mut id = (self.meshes.len() - 1) as u32;
             if let Some(old) = self.stale_meshes.remove(full) {
                 self.meshes.swap(old as usize, id as usize);
@@ -2358,6 +2446,58 @@ mod tests {
         assert_eq!(img.get_pixel(1, 1).0, [255, 0, 0, 255]);
         // A plane turned to face the camera, lit head on by the sun: full white.
         assert_eq!(img.get_pixel(16, 16).0, [255, 255, 255, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn made_meshes_draw_by_name_and_replace() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-made-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // A triangle in the XY plane facing the camera, left of the middle, no normals.
+        let tri = |x: f32| {
+            serde_json::json!({"mesh-make": "tri", "positions": [x, -1, 0, x + 3.0, -1, 0, x, 2, 0], "indices": [0, 1, 2]})
+        };
+        let draw = |gpu: &mut Gpu| {
+            let view = serde_json::json!([
+                {"camera3d": [0, 0, 5], "target": [0, 0, 0]},
+                {"mesh": "tri", "color": [0, 1, 0, 1], "unlit": true}
+            ]);
+            gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        // Before it is made, the name is no mesh (and that is remembered).
+        let _ = draw(&mut gpu);
+        gpu.mesh_effect(&tri(-3.0));
+        let id = gpu.mesh("tri").unwrap();
+        assert_eq!(gpu.mesh_bounds(id), Some(([-3.0, -1.0, 0.0], [0.0, 2.0, 0.0])));
+        let img = draw(&mut gpu);
+        assert_eq!(img.get_pixel(10, 16).0, [0, 255, 0, 255], "the made mesh shows");
+        assert_eq!(img.get_pixel(28, 16).0, [0, 0, 0, 255], "and only where it is");
+        // The same name again replaces it, in the same slot.
+        gpu.mesh_effect(&tri(0.0));
+        assert_eq!(gpu.mesh("tri").unwrap(), id);
+        assert_eq!(gpu.meshes.len(), 1, "no new slot");
+        let img = draw(&mut gpu);
+        assert_eq!(img.get_pixel(10, 16).0, [0, 0, 0, 255], "the old triangle is gone");
+        assert_eq!(img.get_pixel(22, 16).0, [0, 255, 0, 255], "the new one shows");
+        // A file change elsewhere (or a reload of another asset) keeps it.
+        gpu.invalidate_assets(&["assets/other".to_string()]);
+        assert_eq!(gpu.mesh("tri").unwrap(), id);
+        // So does a code reload (which forgets every asset), and it still draws.
+        gpu.reload_assets();
+        let id = gpu.mesh("tri").unwrap();
+        assert_eq!(draw(&mut gpu).get_pixel(22, 16).0, [0, 255, 0, 255], "kept over a reload");
+        // Bad data changes nothing; free removes it.
+        gpu.mesh_effect(&serde_json::json!({"mesh-make": "tri", "positions": [0, 0, 0], "indices": [0, 0, 5]}));
+        assert_eq!(gpu.mesh("tri").unwrap(), id);
+        gpu.mesh_effect(&serde_json::json!({"mesh-free": "tri"}));
+        assert!(gpu.mesh("tri").is_err());
+        gpu.mesh_effect(&tri(0.0));
+        assert_eq!(gpu.mesh("tri").unwrap(), id, "a freed slot is reused");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
