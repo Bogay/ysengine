@@ -245,10 +245,14 @@ merge s::
 yaw =: if(mouse-locked?(in) (s.yaw - (mouse-delta(in).0 * 0.006)) s.yaw)
 look =: when(in.pressed.mouse-right input-cursor(if(mouse-locked?(in) "default" "lock")))
 ```
-- `typed-text(in)` is the text typed since the last update, or `""`.
-- `type-into(s in)` edits a string the way a text box does: backspace (pressed,
-  or held down so it repeats) removes the last character, then the typed text is
-  added. Enter is left to the game.
+- `typed-text(in)` is the text typed since the last update, or `""`. Enter is
+  in it as `"\n"`, in its place among the letters typed in the same update (it
+  is also pressed as `enter`); other control keys (backspace, tab, escape) are
+  only keys. A letter typed with Ctrl, Alt or Cmd held is a shortcut and types
+  nothing (AltGr, and Option on a Mac, still type).
+- `type-into(s in)` edits a one-line string the way a text box does: backspace
+  (pressed, or held down so it repeats) removes the last character, then the
+  typed text is added without line breaks. Enter is left to the game.
 
 ```yaml
 name:: if(in.pressed.enter s.name type-into(s.name in))
