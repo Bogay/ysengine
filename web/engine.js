@@ -8,7 +8,7 @@ import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
+import { HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
@@ -1523,7 +1523,7 @@ export class Game {
     if (!this.folder) {
       this.folder = await ServerFolder.probe(this.gameUrl);
       if (!this.folder) {
-        this.folder = new MemoryFolder(this.memoryFiles(await loadEngine()));
+        this.folder = new MemoryFolder(this.memoryFiles(await loadEngine(), await this.shippedFiles()));
         this.log('fs: files are kept in memory here (game.folder.download() saves what was written)');
       }
     }
@@ -1565,16 +1565,18 @@ export class Game {
   /** The game's files as the page has them, for an in-memory folder; data
    *  the page has no text of is written by the engine's writer
    *  (src/yaml_out.rs, through `m`, the engine's module). */
-  memoryFiles(m) {
+  memoryFiles(m, shipped = {}) {
     const toYaml = (v) => m.yamlDump(JSON.stringify(v));
     const toJson = (v) => m.jsonDump(JSON.stringify(v));
     const files = {};
+    // A data file the export ships keeps its own name: data/x.yaml is not also data/x.json (#495).
+    const shippedData = new Set(Object.keys(shipped).filter((f) => /^data\/[^/]+\.(json|ya?ml)$/.test(f)).map((f) => f.slice(5).replace(/\.[^.]+$/, '')));
     for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) {
       const file = this.dataYamlFiles?.[name];
       if (file) files[`data/${file}`] = this.sceneTexts.data[file];
-      else files[`data/${name}.json`] = toJson(d);
+      else if (!shippedData.has(name)) files[`data/${name}.json`] = toJson(d);
     }
     // A package's data file (pack://<pack>/<name>) is in its own folder.
     const names = Object.keys(files);
@@ -1598,7 +1600,32 @@ export class Game {
     else if (Object.keys(this.scenes.input ?? {}).length) files['input.yaml'] = toYaml(this.scenes.input);
     for (const [name, text] of Object.entries(this.scenes.dialogue ?? {})) files[`dialogue/${name}.yarn`] = text;
     for (const [name, text] of Object.entries(this.scenes.story ?? {})) files[`story/${name}.ir.json`] = text;
+    // The files themselves, where the export ships them, in place of the
+    // ones written from parsed data above (and the folders only they have).
+    for (const [name, f] of Object.entries(shipped)) {
+      if (name !== 'main.ys' && !this.sources?.some((s) => s.name === name) && !this.pluginManifests?.some((s) => s.name === name)) files[name] = f;
+    }
     return files;
+  }
+
+  /** The game folder's files that `gay-engine bundle --web` ships, from its
+   *  game/files.json ([path, size] pairs), each fetched on its first read
+   *  (fs.js Shipped). None where there is no files.json (the REPL's games). */
+  async shippedFiles() {
+    try {
+      const r = await fetch(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
+      if (!r.ok) return {};
+      const files = {};
+      for (const [path, size] of await r.json()) {
+        if (typeof path === 'string' && !path.split('/').some((p) => p === '' || p === '.' || p === '..')) {
+          files[path] = new Shipped(new URL(path.split('/').map(encodeURIComponent).join('/'), this.gameUrl), Number(size) || 0);
+        }
+      }
+      return files;
+    } catch (e) {
+      this.log(`files.json: ${e.message}`);
+      return {};
+    }
   }
 
   /** Answer the last update's fs requests as input.fs. The update waits
