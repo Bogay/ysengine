@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Built-in plugins no longer warn on 0.2.** `hex`, `procgen`, `yarn` and the editor's plugins said
+  `engine: "0.1"`, so every game using one and every `edit` run printed "was made for GAY Engine 0.1"
+  ([#398](https://github.com/Bogay/ysengine/issues/398)). They say 0.2 now, a test fails when one
+  falls behind, and `scripts/release.sh` bumps them.
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
