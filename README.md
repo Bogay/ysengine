@@ -530,7 +530,12 @@ them for changes yet.
 ```
 
 Key names: `left right up down space enter escape tab backspace delete home end
-shift ctrl alt`, `a`–`z` and `0`–`9`.
+pageup pagedown insert shift ctrl alt`, `f1`–`f12`, `a`–`z`, `0`–`9` and the punctuation keys
+`, . / - = [ ] ; '`, the backtick and the backslash.
+The engine keeps F1 (overlay), F2 (pause) and F11 (fullscreen) on the
+desktop, so games do not see those there; PageUp/PageDown scroll the overlay while it is open.
+In the browser games see every F key, but F5, F11 and F12 also keep their browser meaning
+(reload, fullscreen, developer tools). Punctuation names the physical key, so Shift+`,` is still `,`.
 
 - **Mouse.** Coordinates are in logical canvas pixels. `down`/`pressed`/`released`
   are the left button. Every button is also a key name, `mouse-left`, `mouse-right`,

@@ -37,6 +37,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
   laptop, instead of a 480 x 270 window everywhere. A number still works as before.
 
+- **More key names.** `f1`-`f12`, `pageup`, `pagedown`, `insert` and the punctuation keys (`, . / - = [ ] ; '`, backtick, backslash) reach games on the desktop and the web (the engine still keeps F1, F2 and F11 on the desktop; in the browser F5, F11 and F12 keep their browser meaning too). A `phys-set` of `pos` followed by `phys-move` in the same update now moves from the new position instead of losing the set.
+
 - **Fixes**: `net-online?` no longer takes a game state with its own `"players"` vector for an online
   input (it needs `"tick"` and inputs with `"keys"`) ([#417](https://github.com/Bogay/ysengine/issues/417));
   a hosted game whose code fails to load no longer prints "keeping state" every tick, and `host-error`
