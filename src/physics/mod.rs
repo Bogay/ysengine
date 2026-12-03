@@ -130,7 +130,8 @@ impl Physics {
     ///  "ended":    [[a, b], ...]             pairs that stopped touching
     ///  "hits":     [[query, body, point.., normal.., distance] or [query, null], ...]
     ///  "areas":    [[query, [body, ...]], ...]
-    ///  "moves":    [[id, grounded], ...]}    characters moved with `move`
+    ///  "moves":    [[id, down, up, left, right, ground], ...]}   characters moved with `move`:
+    ///              what they touch, and the id of the body below (or null)
     /// ```
     ///
     /// Empty lists are left out. None when there is no world.
@@ -335,6 +336,144 @@ mod tests {
         let hero = r["bodies"].as_array().unwrap().iter().find(|b| b[0] == "hero").unwrap().clone();
         assert!((hero[1].as_f64().unwrap() - 10.0).abs() < 0.5, "stops at the wall: {hero}");
         assert!(hero[2].as_f64().unwrap().abs() < 0.1, "the offset does not creep into the body: {hero}");
+    }
+
+    fn body_y(r: &Value, id: &str) -> f64 {
+        r["bodies"].as_array().unwrap().iter().find(|b| b[0] == id).unwrap()[2].as_f64().unwrap()
+    }
+
+    fn body_x(r: &Value, id: &str) -> f64 {
+        r["bodies"].as_array().unwrap().iter().find(|b| b[0] == id).unwrap()[1].as_f64().unwrap()
+    }
+
+    /// The `moves` row of the last tick: [id, down, up, left, right, ground].
+    fn touching(r: &Value) -> Vec<Value> {
+        r["moves"][0].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn a_ceiling_sets_touching_up() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 0], "unit": 10}),
+            json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 0], "shape": "box", "size": [10, 20]}),
+            json!({"physics": "add", "id": "roof", "type": "fixed", "pos": [0, -30], "shape": "box", "size": [60, 10]}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "move", "id": "hero", "by": [0, -5]})]);
+        let t = touching(&report(&mut p, 1.0 / 60.0));
+        assert_eq!(t[1..5], [json!(false), json!(false), json!(false), json!(false)], "in the open: {t:?}");
+        assert_eq!(t[5], Value::Null);
+        p.apply(&[json!({"physics": "move", "id": "hero", "by": [0, -20]})]);
+        let t = touching(&report(&mut p, 1.0 / 60.0));
+        assert_eq!(t[2], json!(true), "head against the roof: {t:?}");
+        assert_eq!(t[1], json!(false), "{t:?}");
+    }
+
+    #[test]
+    fn a_wall_sets_touching_left_or_right() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 0], "unit": 10}),
+            json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 0], "shape": "box", "size": [10, 20]}),
+            json!({"physics": "add", "id": "wall", "type": "fixed", "pos": [30, 0], "shape": "box", "size": [10, 60]}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "move", "id": "hero", "by": [40, 0]})]);
+        let t = touching(&report(&mut p, 1.0 / 60.0));
+        assert_eq!((t[3].clone(), t[4].clone()), (json!(false), json!(true)), "{t:?}");
+    }
+
+    #[test]
+    fn riding_a_kinematic_body_goes_with_it() {
+        let run = |ride: bool| {
+            let mut p = Physics::default();
+            p.apply(&[
+                json!({"physics": "world", "gravity": [0, 100], "unit": 10}),
+                json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 34.99], "shape": "box", "size": [10, 20]}),
+                json!({"physics": "add", "id": "lift", "type": "kinematic", "pos": [0, 50], "vel": [60, 0], "shape": "box", "size": [400, 10]}),
+            ]);
+            report(&mut p, 1.0 / 60.0);
+            let mut last = Value::Null;
+            for _ in 0..30 {
+                p.apply(&[json!({"physics": "move", "id": "hero", "by": [0, 1], "ride": ride})]);
+                let r = report(&mut p, 1.0 / 60.0);
+                last = json!({"t": touching(&r), "x": r["bodies"].as_array().and_then(|b| b.iter().find(|b| b[0] == "hero")).map(|b| b[1].clone())});
+            }
+            p.apply(&[json!({"physics": "set", "id": "hero"})]);
+            let r = report(&mut p, 1.0 / 60.0);
+            (body_x(&r, "hero"), last)
+        };
+        let (still, last) = run(false);
+        assert!(still.abs() < 0.5, "without ride it stays put: {still}");
+        assert_eq!(last["t"][5], json!("lift"), "{last}");
+        let (carried, _) = run(true);
+        assert!(carried > 25.0, "with ride it travels about 30 with the lift: {carried}");
+    }
+
+    #[test]
+    fn one_way_platforms_are_solid_only_from_above() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 100], "unit": 10}),
+            json!({"physics": "add", "id": "plank", "type": "fixed", "pos": [0, 100], "shape": "box", "size": [200, 10], "one-way": "up"}),
+            json!({"physics": "add", "id": "above", "pos": [-50, 60], "shape": "ball", "radius": 5}),
+            json!({"physics": "add", "id": "below", "pos": [50, 140], "vel": [0, -150], "shape": "ball", "radius": 5}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        let (mut high, mut ys) = (f64::MAX, (0.0, 0.0));
+        for _ in 0..240 {
+            let r = report(&mut p, 1.0 / 60.0);
+            if r["bodies"].as_array().is_some_and(|b| b.iter().any(|b| b[0] == "below")) {
+                high = high.min(body_y(&r, "below"));
+                ys.1 = body_y(&r, "below");
+            }
+            if r["bodies"].as_array().is_some_and(|b| b.iter().any(|b| b[0] == "above")) {
+                ys.0 = body_y(&r, "above");
+            }
+        }
+        assert!(high < 90.0, "the ball from below passed up through the plank: {high}");
+        assert!((ys.1 - 90.0).abs() < 1.0, "and landed on top of it: {}", ys.1);
+        assert!((ys.0 - 90.0).abs() < 1.0, "the ball from above rests on it: {}", ys.0);
+    }
+
+    #[test]
+    fn a_character_lands_on_a_one_way_platform_and_jumps_up_through_it() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 100], "unit": 10}),
+            json!({"physics": "add", "id": "plank", "type": "fixed", "pos": [0, 100], "shape": "box", "size": [200, 10], "one-way": "up"}),
+            json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 40], "shape": "box", "size": [10, 20]}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        let mut last = vec![];
+        for _ in 0..60 {
+            p.apply(&[json!({"physics": "move", "id": "hero", "by": [0, 3]})]);
+            last = touching(&report(&mut p, 1.0 / 60.0));
+        }
+        assert_eq!(last[1], json!(true), "stands on the plank: {last:?}");
+        assert_eq!(last[5], json!("plank"));
+        p.apply(&[json!({"physics": "set", "id": "hero"})]);
+        let y = body_y(&report(&mut p, 1.0 / 60.0), "hero");
+        assert!((y - 85.0).abs() < 0.5, "feet on the plank's top (95): {y}");
+        // Up through it from below, and it does not count as a ceiling.
+        p.apply(&[json!({"physics": "set", "id": "hero", "pos": [0, 125]})]);
+        report(&mut p, 1.0 / 60.0);
+        for _ in 0..20 {
+            p.apply(&[json!({"physics": "move", "id": "hero", "by": [0, -3]})]);
+            last = touching(&report(&mut p, 1.0 / 60.0));
+        }
+        assert_eq!(last[2], json!(false), "no ceiling: {last:?}");
+        p.apply(&[json!({"physics": "set", "id": "hero"})]);
+        let y = body_y(&report(&mut p, 1.0 / 60.0), "hero");
+        assert!((y - 65.0).abs() < 0.5, "went up through: {y}");
+    }
+
+    #[test]
+    fn a_bad_one_way_is_an_error() {
+        let mut p = world2();
+        let bad = p.apply(&[json!({"physics": "add", "id": 5, "shape": "box", "size": [4, 4], "one-way": "left"})]);
+        assert!(bad[0].contains("one-way"), "{bad:?}");
     }
 
     #[test]

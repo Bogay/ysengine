@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Character mover: contacts, riding and one-way platforms** ([#351](https://github.com/Bogay/ysengine/issues/351)):
+  after a `phys-move`, `phys-touching(s id)` gives `{"down" "up" "left" "right"}` (a ceiling hit, walls) and
+  `phys-ground(s id)` the id of the body below; the option `"ride" true` moves with that body's velocity
+  (a kinematic lift); a body option `"one-way" "up"` makes a platform solid only from above, for bodies and
+  characters. `games/tumble` no longer passes a `step` option the mover never read. See [physics](docs/prelude/physics.md).
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's

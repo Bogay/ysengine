@@ -28,6 +28,30 @@ impl EventHandler for Events {
     fn handle_soft_body_tear_event(&self, _: &SoftBodySet, _: &SoftBodyTearEvent) {}
 }
 
+/// Collider `user_data` of a one-way platform (see `one-way`).
+const ONE_WAY: u128 = 1;
+
+/// Makes the colliders marked `one-way` solid only from above.
+struct Hooks {
+    up: Vector,
+}
+
+impl PhysicsHooks for Hooks {
+    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        let one_way = |h: ColliderHandle| context.colliders.get(h).filter(|c| c.user_data == ONE_WAY);
+        // The contact normal points out of collider 1: up when it is the platform, down when collider 2 is.
+        let allowed = if let Some(c) = one_way(context.collider1) {
+            c.position().rotation.inverse() * self.up
+        } else if one_way(context.collider2).is_some() {
+            let other = context.colliders.get(context.collider1).map_or(Rotation::IDENTITY, |c| c.position().rotation);
+            other.inverse() * -self.up
+        } else {
+            return;
+        };
+        context.update_as_oneway_platform(allowed, 1.0);
+    }
+}
+
 pub struct World {
     pw: PhysicsWorld,
     /// Which way is up for `move` (characters).
@@ -313,6 +337,13 @@ impl World {
         if let Some(s) = flag(m, "sensor") {
             c = c.sensor(s);
         }
+        match get(m, "one-way") {
+            None | Some(Value::Bool(false)) => {}
+            Some(Value::String(d)) if d == "up" => {
+                c = c.user_data(ONE_WAY).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
+            }
+            Some(v) => return Err(format!("bad one-way {v} (use \"up\")")),
+        }
         let member = layers(get(m, "layers"))?;
         let filter = layers(get(m, "mask"))?;
         if member.is_some() || filter.is_some() {
@@ -469,16 +500,20 @@ impl World {
         let mut grounded = Vec::new();
         for m in &moves {
             if let Ok(h) = self.handle(m) {
-                let g = self.character_move(h, m, dt);
+                let t = self.character_move(h, m, dt);
+                let below = t.ground.and_then(|c| self.id_of_collider(c)).map_or("null".to_string(), |i| i.to_string());
                 grounded.push(Out::row(|o| {
                     o.raw(&m["id"].to_string());
-                    o.raw(if g { "true" } else { "false" });
+                    for b in [t.down, t.up, t.left, t.right] {
+                        o.raw(if b { "true" } else { "false" });
+                    }
+                    o.raw(&below);
                 }));
             }
         }
         if dt > 0.0 {
             self.pw.integration_parameters.dt = dt;
-            self.pw.step_with_events(&(), &events);
+            self.pw.step_with_events(&Hooks { up: self.up }, &events);
         }
         for k in std::mem::take(&mut self.forced) {
             if let Some(rb) = self.pw.bodies.get_mut(RigidBodyHandle::from_raw_parts(k.0, k.1)) {
@@ -609,16 +644,17 @@ impl World {
     }
 
     /// Move a body by `by` this tick, sliding along what it runs into
-    /// (collide and slide). Returns whether it ends standing on a floor: a
-    /// surface less steep than `slope` (radians from flat, default 0.8).
+    /// (collide and slide). Returns what it ends up touching: `down` is
+    /// standing on a floor, a surface less steep than `slope` (radians from
+    /// flat, default 0.8), and `ground` the collider of that floor.
     ///
     /// Rapier has a character controller, but its 2D version measures slope
     /// angles with a sign, so it sticks to walls on one side; this one treats
     /// both dimensions and both sides alike.
-    fn character_move(&mut self, h: RigidBodyHandle, m: &Map<String, Value>, dt: f32) -> bool {
-        let Some(by) = get(m, "by").and_then(dim::vec) else { return false };
+    fn character_move(&mut self, h: RigidBodyHandle, m: &Map<String, Value>, dt: f32) -> Touching {
+        let Some(mut by) = get(m, "by").and_then(dim::vec) else { return Touching::default() };
         let rb = &self.pw.bodies[h];
-        let Some(&c) = rb.colliders().first() else { return false };
+        let Some(&c) = rb.colliders().first() else { return Touching::default() };
         let col = &self.pw.colliders[c];
         // From the body, not the collider: a `set` of `pos` this update moved the body, and the collider only follows at
         // the next step. The collider's own `offset` still applies, and comes off again when the body is placed.
@@ -638,7 +674,19 @@ impl World {
             None => 0.2 * height,
         };
         let cast = |from: Vector, dir: Vector, dist: Real, ignore: &[ColliderHandle]| {
-            let skip = |ch: ColliderHandle, _: &Collider| !ignore.contains(&ch);
+            let at = Pose::from_parts(from, start.rotation);
+            let bottom = {
+                let a = shape.compute_aabb(&at);
+                a.center().dot(up) - a.half_extents().dot(up.abs())
+            };
+            // A one-way platform counts only when moving down onto it from above.
+            let skip = |ch: ColliderHandle, o: &Collider| {
+                !ignore.contains(&ch)
+                    && !(o.user_data == ONE_WAY && (dir.dot(up) >= 0.0 || {
+                        let a = o.compute_aabb();
+                        a.center().dot(up) + a.half_extents().dot(up.abs()) > bottom + 2.0 * skin
+                    }))
+            };
             let filter = QueryFilter::default().exclude_rigid_body(h).exclude_sensors().predicate(&skip);
             let opts = ShapeCastOptions {
                 target_distance: skin,
@@ -646,7 +694,6 @@ impl World {
                 max_time_of_impact: dist,
                 compute_impact_geometry_on_penetration: true,
             };
-            let at = Pose::from_parts(from, start.rotation);
             self.pw.query_pipeline_with_filter(filter).cast_shape(&at, dir, shape.as_ref(), opts)
         };
         // A hit we are not moving into (touching it, moving along or away)
@@ -666,8 +713,16 @@ impl World {
             }
             None
         };
-        let on_floor = |at: Vector| first_hit(at, -up, 2.0 * skin).is_some_and(|(_, _, n)| n.dot(up) >= floor_cos);
-        let was_grounded = on_floor(start.translation);
+        let floor = |at: Vector| first_hit(at, -up, 2.0 * skin).filter(|(_, _, n)| n.dot(up) >= floor_cos).map(|(ch, _, _)| ch);
+        let was_grounded = floor(start.translation);
+        // Riding: the ground moves, so the character goes with it.
+        if matches!(get(m, "ride"), Some(Value::Bool(true)))
+            && let Some(ground) = was_grounded.and_then(|ch| self.pw.colliders.get(ch)?.parent())
+            && let Some(other) = self.pw.bodies.get(ground)
+        {
+            by += other.linvel() * dt;
+        }
+        let was_grounded = was_grounded.is_some();
         let mut pos = start.translation;
         let mut remaining = by;
         let mut grounded = false;
@@ -707,7 +762,16 @@ impl World {
             pos -= up * toi;
             grounded = true;
         }
-        grounded = grounded || on_floor(pos);
+        let ground = floor(pos);
+        grounded = grounded || ground.is_some();
+        let touching = |dir: Vector| first_hit(pos, dir, 2.0 * skin).is_some();
+        let t = Touching {
+            down: grounded,
+            up: touching(up),
+            left: touching(-Vector::X),
+            right: touching(Vector::X),
+            ground,
+        };
         // With "push" (the character's mass), it shoves dynamic bodies it runs into.
         if let Some(mass) = n("push").filter(|m| *m > 0.0) {
             for (ch, normal, left) in pushed {
@@ -726,6 +790,18 @@ impl World {
             rb.set_translation(pos, true);
         }
         self.changed.insert(key(h));
-        grounded
+        t
     }
+}
+
+/// What a moved character ends up touching.
+#[derive(Default)]
+struct Touching {
+    down: bool,
+    up: bool,
+    /// Against a surface on the -x side, or the +x side.
+    left: bool,
+    right: bool,
+    /// The collider it stands on.
+    ground: Option<ColliderHandle>,
 }
