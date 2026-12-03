@@ -338,6 +338,7 @@ export class Game {
     this.fsRequests = [];     // the last update's (or init's) fs effects, answered in the next input
     this.folder = folder;     // where fs effects work (see fs.js); found on first use
     this.watches = new Watches(); // fs watch requests (see fs.js)
+    this.loadRequests = [];   // slots the last update's (or init's) load effects asked for, answered in the next input.load
     this.fsEvents = {};       // watched files that changed, for the next input.fs
     this.lastWatchPoll = 0;
     this.http = new Http();   // http effects (http.js), answered in a later input
@@ -905,6 +906,7 @@ export class Game {
       this.config['tick-rate'] = this.configRate;
     }
     this.fsRequests = [];
+    this.loadRequests = [];
     this.fsEvents = {};
     this.watches.clear();
     this.http.reset();
@@ -999,11 +1001,36 @@ export class Game {
       else if ('pick' in fx && !('sound' in fx)) { if (what === 'update') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
+      // load requests are answered in the next input, from the slots as saved
+      // now (online and hosted games have none: init sees no saves there).
+      else if ('load' in fx) this.loadEffect(fx);
       // http requests go out now; an input after the answer came brings it.
       else if (isHttpEffect(fx)) this.httpEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
     }
+  }
+
+  /** The "load" effect: keep the slot name for the next input's load. */
+  loadEffect(fx) {
+    if (this.net || this.headless) {
+      this.log('load: saves are off in online and hosted games: request dropped');
+    } else if (typeof fx.load === 'string' && /^[A-Za-z0-9_-]+$/.test(fx.load)) {
+      this.loadRequests.push(fx.load);
+    } else {
+      this.log(`load: wants a slot name (letters, digits, - and _), got ${JSON.stringify(fx.load)}`);
+    }
+  }
+
+  /** Answer the last update's load requests as input.load, {slot: data}
+   *  (null for an empty slot), unless the input already has one. */
+  answerLoad(input) {
+    if (!this.loadRequests.length) return;
+    const slots = this.loadRequests;
+    this.loadRequests = [];
+    if (input.load !== undefined) return;
+    const saved = this.saves();
+    input.load = Object.fromEntries(slots.map((n) => [n, saved[n] ?? null]));
   }
 
   /** Send an http effect (http.js; the engine's module checks it). Online games and hosted games drop
@@ -1479,6 +1506,7 @@ export class Game {
     const places = await this.hostBefore(input);
     this.answerPicks(input);
     await this.answerFs(input);
+    this.answerLoad(input);
     this.http.answer(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
@@ -2281,7 +2309,7 @@ export class Game {
       const now = performance.now();
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
-      const fsWaiting = this.fsRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
+      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();

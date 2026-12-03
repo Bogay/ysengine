@@ -63,7 +63,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | Command | What it does |
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
-| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--history N] [--vfx-quality Q]` | Play. `--history N` keeps N states for F2 time travel (default 600, `0` turns it off; the game's `history` config key sets the same). `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
@@ -375,6 +375,7 @@ defn config()::
   plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
   assets: {override: {pack://ui/blue: my-blue}}  # optional: package files replaced by the game's own (docs/plugins.md)
   vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
+  history: 600       # optional: states `run` keeps for F2 time travel, 0 for none (docs/performance.md#time-travel-history)
 ```
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the
@@ -616,6 +617,7 @@ show its own "leave site?" prompt instead.
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
 | `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](#physics) |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it. Slots that start with `_` are kept for the engine and the prelude (`_save` writes those) |
+| `{"load" "world"}` | read a save slot back while running: the next update's `input.load` is `{"world" data}` (`nil` when empty). Off in online games. See [save](docs/prelude/save.md#loading-while-the-game-runs) |
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |

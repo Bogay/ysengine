@@ -93,6 +93,9 @@ pub struct Config {
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
     /// when `--vfx-quality` doesn't say. Only pixels depend on it.
     pub vfx_quality: Option<f64>,
+    /// `history: N`: how many states `run` keeps for time travel (0: none),
+    /// when `--history` doesn't say. None: the engine's default.
+    pub history: Option<usize>,
     /// `netcode: rollback`: online, run ahead on predicted inputs and
     /// re-run ticks when a guess was wrong (ysc, real-time games only);
     /// otherwise lockstep. See docs/multiplayer.md.
@@ -136,6 +139,7 @@ impl Config {
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
+            history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),
             rollback: match v.get("netcode").and_then(Value::as_str) {
                 None | Some("lockstep") => false,
                 Some("rollback") => true,
@@ -346,6 +350,16 @@ pub struct Game {
     kept_growth: VecDeque<usize>,
     /// Bytes of one whole kept state, re-measured every `BASE_EVERY` keeps.
     kept_base: usize,
+    /// Measure the growth of every Nth keep (adapts to how long a measure took).
+    measure_every: u64,
+    /// Keeps since the last measure, and the growth it found: the estimate for
+    /// the keeps in between.
+    measure_skipped: u64,
+    last_growth: usize,
+    /// What the last update spent on the history in the engine (measuring and
+    /// trimming), and the total since `profile(true)` or start.
+    pub hist_time: Duration,
+    pub hist_total: Duration,
     next_keep: u64,
     pub last_kept: Option<u64>,
     pub view: View,
@@ -419,6 +433,9 @@ pub struct Game {
     /// The last update's (or init's) `fs` effects, answered in the next
     /// input as input.fs (see `answer_fs`).
     pub fs_requests: Vec<Value>,
+    /// Slots the last update's (or init's) `load` effects asked for,
+    /// answered in the next input as input.load (see `answer_load`).
+    load_requests: Vec<String>,
     /// Watched files that changed (see Files::poll_watches), for the next
     /// input's fs.
     fs_events: Map<String, Value>,
@@ -546,6 +563,11 @@ impl Game {
             kept: VecDeque::new(),
             kept_growth: VecDeque::new(),
             kept_base: 0,
+            measure_every: 1,
+            measure_skipped: 0,
+            last_growth: 0,
+            hist_time: Duration::ZERO,
+            hist_total: Duration::ZERO,
             next_keep: 0,
             last_kept: None,
             view: View::default(),
@@ -583,6 +605,7 @@ impl Game {
             lang_set: false,
             files: crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user")),
             fs_requests: Vec::new(),
+            load_requests: Vec::new(),
             http,
             fs_events: Map::new(),
             assets_written: Vec::new(),
@@ -963,6 +986,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             self.config.tick_rate = self.config_rate;
         }
         self.fs_requests.clear();
+        self.load_requests.clear();
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
@@ -981,6 +1005,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             // and zoom in init).
             Ok(fx) => {
                 let fx = self.take_fs(fx);
+                let fx = self.take_load(fx);
                 let fx = self.take_http(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
@@ -1203,6 +1228,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
+                let fx = self.take_load(fx);
                 let fx = self.take_http(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
@@ -1214,9 +1240,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
                 };
                 if let Some(id) = keep {
+                    let t0 = self.platform.now();
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
                     self.trim_history_to_bytes();
+                    self.hist_time = self.platform.now().saturating_sub(t0);
+                    self.hist_total += self.hist_time;
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
                     }
@@ -1239,6 +1268,50 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         self.fs_requests = reqs;
         rest
+    }
+
+    /// Keep the `load` effects among fx (`{"load": "slot"}`) for the next
+    /// input; returns the rest. Online they are dropped: every machine
+    /// would have to hold the same slots, and rolled-back ticks must not
+    /// read them.
+    fn take_load(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("load").is_some());
+        if reqs.is_empty() {
+            return rest;
+        }
+        if !self.net.is_null() {
+            eprintln!("[load] saves are off in online games: {} request(s) dropped", reqs.len());
+            return rest;
+        }
+        for r in &reqs {
+            match r.get("load").and_then(Value::as_str).filter(|s| crate::save_slot::valid_slot(s)) {
+                // Once per slot: a hosted game's requests are never answered.
+                Some(slot) => if !self.load_requests.iter().any(|s| s == slot) { self.load_requests.push(slot.to_string()) },
+                None => eprintln!("load: wants a slot name (letters, digits, - and _), got {}", r["load"]),
+            }
+        }
+        rest
+    }
+
+    /// Are `load` requests waiting for the next input?
+    pub fn has_load_requests(&self) -> bool {
+        !self.load_requests.is_empty()
+    }
+
+    /// Answer the waiting `load` requests as input.load, `{slot: data}`
+    /// (nil for an empty slot). It reads the slots in memory, which every
+    /// `save` has already changed, so a replay (which starts from the
+    /// recording's slots and applies its saves in memory) gets the same
+    /// answers; an input that already has load keeps it.
+    pub fn answer_load(&mut self, input: &mut Value) {
+        if self.load_requests.is_empty() || !input.is_object() {
+            return;
+        }
+        let slots = std::mem::take(&mut self.load_requests);
+        if input.get("load").is_none() {
+            let m: Map<String, Value> = slots.into_iter().map(|s| (s.clone(), self.saves.slots.get(&s).cloned().unwrap_or(Value::Null))).collect();
+            input["load"] = Value::Object(m);
+        }
     }
 
     /// Take the `http` effects among fx (src/http.rs); returns the rest.
@@ -1663,6 +1736,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.kept.clear();
         self.kept_growth.clear();
         self.kept_base = 0;
+        self.measure_skipped = 0;
+        self.last_growth = 0;
         self.last_kept = None;
         self.state_cache = None;
         self.file_defs.clear();
@@ -2081,21 +2156,42 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// What the state just kept as `id` adds on top of the newest one kept
     /// before it, and every `BASE_EVERY` keeps the size of a whole state.
+    ///
+    /// Walking a big state costs most of a tick, so the growth is measured
+    /// only every `measure_every` keeps: 1 while a measure is cheap, more
+    /// (up to `MAX_EVERY`) as it gets dearer. The keeps in between take the
+    /// last measured growth as their estimate; the next measure corrects the
+    /// running total from then on (`kept_bytes` sums the per-state numbers).
     fn measure_growth(&mut self, id: u64) -> usize {
         const BASE_EVERY: u64 = 64;
+        const MAX_EVERY: u64 = 16;
+        /// A measure dearer than this makes the next ones rarer.
+        const CHEAP: Duration = Duration::from_micros(300);
         if self.history_bytes == 0 {
             return 0;
         }
-        let Some(y) = self.ys.as_ysc() else { return 0 };
         let key = YscValue::Int(id as i64);
-        if self.kept_base == 0 || self.kept.is_empty() || id % BASE_EVERY == 0 {
-            self.kept_base = y.global_entry_bytes("engine-kept", &key, None);
-        }
+        let base_due = self.kept_base == 0 || self.kept.is_empty() || id.is_multiple_of(BASE_EVERY);
         let prev = self.kept.back().map(|&p| YscValue::Int(p as i64));
-        match prev {
+        if prev.is_some() && !base_due && self.measure_skipped + 1 < self.measure_every {
+            self.measure_skipped += 1;
+            return self.last_growth;
+        }
+        let Some(y) = self.ys.as_ysc() else { return 0 };
+        let base = base_due.then(|| y.global_entry_bytes("engine-kept", &key, None));
+        let t1 = self.platform.now();
+        let growth = match prev {
             Some(p) => y.global_entry_bytes("engine-kept", &key, Some(&p)),
             None => 0,
+        };
+        let cost = self.platform.now().saturating_sub(t1);
+        if let Some(b) = base {
+            self.kept_base = b;
         }
+        self.measure_skipped = 0;
+        self.last_growth = growth;
+        self.measure_every = (cost.as_nanos().div_ceil(CHEAP.as_nanos()) as u64).clamp(1, MAX_EVERY);
+        growth
     }
 
     /// Oldest kept state id currently held for time travel.
@@ -2133,10 +2229,25 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.ys.runtime()
     }
 
+    /// `--profile`'s line on the time-travel history: its share of the
+    /// updates (measuring the kept states' bytes and trimming them).
+    pub fn history_line(&self) -> String {
+        if self.history == 0 {
+            return "history: off".into();
+        }
+        let ms = self.hist_total.as_secs_f64() * 1000.0 / self.tick.max(1) as f64;
+        format!(
+            "history: {ms:.3} ms per update (measuring and trimming), {} states kept, about {} KB",
+            self.kept.len(),
+            self.kept_bytes() / 1024
+        )
+    }
+
     /// Turn ysc's profiler on (from zero) or off. False on libys, which
     /// has none.
     pub fn profile(&mut self, on: bool) -> bool {
         self.profile_kept.clear();
+        self.hist_total = Duration::ZERO;
         match self.ys.as_ysc() {
             Some(y) => {
                 y.profile(on);
@@ -3244,6 +3355,42 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.state()["n"], 3);
     }
 
+    /// A `load` effect is answered in the next input from the slots in
+    /// memory (including what an earlier update saved); online it is dropped.
+    #[test]
+    fn load_effect_is_answered_in_the_next_input_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, load_effect_body);
+    }
+
+    fn load_effect_body() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/loadgame");
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        let input = || json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+        assert!(!game.has_load_requests());
+        let fx = game.update(&input());
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert!(game.has_load_requests(), "fx {fx:?} state {}", game.state());
+        let mut i = input();
+        game.answer_load(&mut i);
+        assert_eq!(i["load"], json!({"world": {"v": 7}, "empty": null}));
+        assert!(!game.has_load_requests());
+        game.update(&i);
+        assert_eq!(game.state()["got"], json!({"world": {"v": 7}, "empty": null}));
+        // A replayed input keeps its recorded answer.
+        game.start();
+        game.update(&input());
+        let mut i = input();
+        i["load"] = json!({"world": "recorded"});
+        game.answer_load(&mut i);
+        assert_eq!(i["load"], json!({"world": "recorded"}));
+        // Online games drop load requests.
+        game.net = json!({"me": 0, "players": 2});
+        game.start();
+        game.update(&input());
+        assert!(!game.has_load_requests());
+    }
+
     /// A `tick-rate` effect changes the rate until the next init, through a
     /// hot reload; config `wake` turns on mouse-move updates.
     #[test]
@@ -3673,6 +3820,19 @@ bx-walk =: \(_ != "#")
             return;
         }
         crate::ys::with_runtime(crate::ys::Runtime::Libys, kept_states_for_time_travel_body);
+    }
+
+    #[test]
+    fn history_config_key_and_line() {
+        assert_eq!(Config::from_json(&json!({})).history, None);
+        assert_eq!(Config::from_json(&json!({"history": 0})).history, Some(0));
+        assert_eq!(Config::from_json(&json!({"history": 120})).history, Some(120));
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        assert_eq!(game.history_line(), "history: off");
+        game.history = 3;
+        assert!(game.history_line().starts_with("history: "));
+        assert!(game.history_line().contains("0 states kept"));
     }
 
     #[test]

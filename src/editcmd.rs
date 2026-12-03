@@ -48,6 +48,7 @@ impl Runner {
         let places = host_before(&mut self.hosts, &mut self.game, self.gpu.as_mut(), &mut input);
         answer_picks(&self.game, self.gpu.as_mut(), self.size, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
+        self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(g) = self.gpu.as_mut().filter(|_| !written.is_empty()) {

@@ -16,6 +16,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   in `edit --cmd` and `host-frames-of` give the same numbers as JSON (`frames`), and the browser
   has `game.stats.frames.report()`. See [docs/performance.md](docs/performance.md#spikes-each-ticks-time).
 
+- **`run --history N`** and the `history` config key set how many states F2 time travel keeps (0 for
+  none). `run --profile` and the F1 overlay show the history's time per update, and the engine
+  now measures how much memory the history holds only every few updates when a measure is dear
+  (big states), counting the last measured growth in between.
+
+- **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
+  [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
+  `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
+  `input.load`. Off in online games. The ui kit gets `ui-over?(ui)` (the mouse is over a widget,
+  or a `ui-block` rect) and `ui-claimed?(ui)` (this frame's press went to a widget), so a click on a HUD needn't also
+  reach the game under it. See [save](docs/prelude/save.md) and [ui](docs/prelude/ui.md).
+
 - **`gay-engine test` errors name the game's file and line.** An error in game code called from a
   test led with `main.ys: ys:7:9` and a quoted line of the test helpers; it now leads with the
   innermost frame in `src/...`, `main.ys` or the test file, with that line quoted, and each

@@ -55,6 +55,7 @@ pub struct Devtools {
     frame_time: f64,
     tick_time: f64,
     ys_time: f64,
+    hist_time: f64,
     /// GPU ms per frame (timestamp queries): None before the first frame,
     /// Some(None) when the GPU can't time frames.
     gpu_time: Option<Option<f64>>,
@@ -95,8 +96,10 @@ impl Devtools {
         self.history.push_back(snap);
     }
 
-    /// An update that left the game at `tick` took `total`, `ys` of it in YS.
-    pub fn timed_tick(&mut self, total: Duration, ys: Duration, tick: u64) {
+    /// An update that left the game at `tick` took `total`, `ys` of it in YS
+    /// and `hist` keeping its state for time travel.
+    pub fn timed_tick(&mut self, total: Duration, ys: Duration, hist: Duration, tick: u64) {
+        ema(&mut self.hist_time, hist.as_secs_f64());
         ema(&mut self.tick_time, total.as_secs_f64());
         ema(&mut self.ys_time, ys.as_secs_f64());
         self.ups_count += 1;
@@ -220,7 +223,7 @@ impl Devtools {
                     None => "gpu  ...".into(),
                 },
                 format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
-                format!("draw {} cmds   history {}", count_commands(view), self.history.len()),
+                format!("draw {} cmds   history {} ({:.2} ms)", count_commands(view), self.history.len(), self.hist_time * 1000.0),
             ];
             stats.extend(self.net.clone());
             let widest = stats.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(34);
@@ -581,7 +584,7 @@ mod tests {
             d.push(snap(t));
             if t > 0 {
                 let ms = if t == 8 || t == 20 { 40.0 } else { 1.0 };
-                d.timed_tick(Duration::from_secs_f64(ms / 1000.0), Duration::ZERO, t);
+                d.timed_tick(Duration::from_secs_f64(ms / 1000.0), Duration::ZERO, Duration::ZERO, t);
             }
         }
         d.pause();

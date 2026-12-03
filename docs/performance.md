@@ -128,6 +128,20 @@ share most of their structure between ticks, and scrubbing recalls a state by id
 Only the F1 overlay's state view fetches the state, at most 4 times a second while
 the game runs.
 
+### Time-travel history
+
+Keeping states is cheap; knowing how many bytes they hold is not. With the 64 MB cap on the
+history, each update asks YS how many bytes the new state adds on top of the one before it,
+which walks what changed. That is cheap for a small state (`games/swarm`'s 1,000 dots:
+about 0.4 ms per update with trimming) but grows with big states, so the engine measures
+every Nth update, N growing from 1 up to 16 as a measure gets dearer; the updates in
+between count the last measured growth, so the cap still holds.
+
+To see its share, press F1 (`history 600 (0.12 ms)`: states kept and the time per update)
+or use `run --profile`, which ends with `history: X ms per update`. To turn it down or off
+for a game that doesn't need time travel, use `run --history N` (0 for none) or `history: N`
+in `config()`. With no history, F2 has nothing to step back through.
+
 ## Inside YS: what is slow in the browser
 
 `ys.wasm` (YAMLScript 0.3.7) is Glojure, a Clojure interpreter written in Go and
