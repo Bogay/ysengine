@@ -190,6 +190,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             lang(d);
         }
         InputKind::Yarn => yarn(data),
+        InputKind::Markdown => markdown(data),
         InputKind::PluginManifest => plugin(data)?,
         InputKind::PackageLock => package_lock(data)?,
         InputKind::PackageArchive => package_archive(data)?,
@@ -420,6 +421,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
         InputKind::Http => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
+        InputKind::Markdown => glob(&["docs", "docs/prelude", "crates/gay-markdown/tests/seeds"], &["md"]),
         InputKind::Recording => glob(&["games/*/"], &["jsonl"]),
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
@@ -623,6 +625,23 @@ fn yarn(data: &[u8]) {
             let _ = native(f)(&[V::str(t), vals, V::str("ru")]);
         }
     }
+}
+
+/// Markdown through the markdown plugin's natives, as a notes app calls
+/// them: parsed, searched for a word of its own, counted and written as
+/// HTML. Errors are fine; a panic or a hang is the finding.
+fn markdown(data: &[u8]) {
+    use ysc_host::ysc::map::Map;
+    use ysc_host::ysc::value::Value as V;
+    let Some(text) = std::str::from_utf8(data).ok() else { return };
+    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the markdown feature")).f;
+    let t = V::str(text);
+    let _ = native("md-parse")(&[t.clone()]);
+    let _ = native("md-words")(&[t.clone()]);
+    let _ = native("md-html")(&[t.clone()]);
+    let query: String = text.chars().take(8).collect();
+    let notes = V::map(Map::from_distinct(vec![(V::str("a"), t.clone()), (V::str(&format!("{query}.md")), V::str("x"))]));
+    let _ = native("md-search")(&[notes, V::str(&query)]);
 }
 
 fn plugin(data: &[u8]) -> Result<(), Finding> {

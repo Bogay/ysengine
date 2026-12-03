@@ -190,6 +190,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "markdown"
+path = "fuzz_targets/markdown.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "aseprite"
 path = "fuzz_targets/aseprite.rs"
 test = false

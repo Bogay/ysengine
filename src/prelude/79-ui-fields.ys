@@ -514,7 +514,7 @@ defn ui-impl-fields-xs(line to):
   size =: text-impl-size(to m)
   ws =:
     if m:
-      then: map(fn([c] (size * get(m.adv str(c) m.missing))) line)
+      then: map(fn([c] (size * text-impl-adv(m c))) line)
       else: repeat(count(line) (size * 8))
   vec: reductions(+ 0 ws)
 

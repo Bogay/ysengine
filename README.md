@@ -1252,6 +1252,7 @@ players on the same runtime.
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
+| [docs/markdown.md](docs/markdown.md) | Markdown with pulldown-cmark, a native plugin (`requires: [markdown]`): blocks of styled spans to draw, search across notes, outline, word counts, HTML export |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |

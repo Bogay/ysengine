@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Markdown native plugin** (`requires: [markdown]`, docs/markdown.md): `md-parse` turns Markdown
+  (CommonMark with GitHub's tables, task lists, strikethrough and alerts, footnotes, `[[wiki links]]` and
+  front matter, parsed by pulldown-cmark) into a flat list of blocks of styled spans, each with its source
+  line, ready for `rich-layout`. `md-search` finds every word of a query across many notes (case and
+  full-width folded, no spaces needed between CJK words) with line, column and snippet per hit;
+  `md-outline`, `md-plain`, `md-words` (CJK characters count as words) and `md-html` for an export.
+
+- **Text areas in a big font place the cursor right.** `ui-text-area` measured every character of a
+  font with more than 1,024 characters (most CJK fonts) that isn't Latin-1 as the missing glyph, so in
+  Chinese or Japanese the cursor, selections, clicks and the right edge drifted, and lines drew past the
+  box. It now measures as `text-width` does.
+
 - **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Such maps also take a fraction of the memory (about 4 KB at 32 keys, against 25 KB or more), which helps frame history and rollback. Iteration order is unchanged. docs/performance.md says what is left past 32.
 
 - **`nav-cuts?`** ([#401](https://github.com/Bogay/ysengine/issues/401)): `nav-cuts?(nav cells goals starts opts)`
