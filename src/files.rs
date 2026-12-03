@@ -301,8 +301,22 @@ impl Files {
             })
             .collect();
         crate::game::add_builtin_texts(&mut disk);
-        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
+        let r = with_lint_config(r, &self.root);
+        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
+}
+
+/// A lint request with the game's lint.yaml in it (`config`), when root has
+/// one and the request doesn't bring its own (crates/ysc-host/src/rules.rs).
+pub fn with_lint_config(r: &Value, root: &Path) -> Value {
+    let mut r = r.clone();
+    if r.get("op").and_then(Value::as_str).unwrap_or("lint") == "lint"
+        && r.get("config").is_none()
+        && let Ok(text) = std::fs::read_to_string(root.join(ysc_host::code::LINT_FILE))
+    {
+        r["config"] = crate::load::lint_config(&text);
+    }
+    r
 }
 
 /// Answer a `code` request (crates/ysc-host/src/code.rs) about the game in
@@ -311,19 +325,21 @@ pub fn code_answer(root: &Path, r: &Value) -> Result<Value, String> {
     Files::new(root, Access::Read).code(r)
 }
 
-/// The lint's `shadow` warnings for the game in root, one line each
-/// (`main.ys:12: cell-center replaces the prelude's cell-center`), for `run`,
-/// `test` and `shot` to print at load. A `# shadow-ok` comment right above a
-/// definition silences its warning.
-pub fn shadow_warnings(root: &Path) -> Vec<String> {
+/// What the lint finds at load for `run`, `test` and `shot` to print, one
+/// line each (`warning: main.ys:12: cell-center replaces the prelude's
+/// cell-center [shadow-prelude]`): the `correctness` rules and the
+/// `shadow` ones, at the levels lint.yaml gives them. A `# shadow-ok`
+/// comment right above a definition, or `# lint: allow(rule)`, silences one.
+pub fn load_findings(root: &Path) -> Vec<String> {
     let only = code_paths(root);
     if only.is_empty() {
         return vec![];
     }
     let Ok(a) = Files::new(root, Access::Read).code(&json!({"fs": "code", "op": "lint", "only": only})) else { return vec![] };
     let mut out = Vec::new();
-    for p in a["problems"].as_array().into_iter().flatten().filter(|p| p["kind"] == "shadow") {
-        out.push(format!("{}:{}: {}", p["file"].as_str().unwrap_or(""), p["line"], p["msg"].as_str().unwrap_or("")));
+    for p in a["problems"].as_array().into_iter().flatten().filter(|p| p["kind"] == "shadow" || p["group"] == "correctness") {
+        let s = |k: &str| p[k].as_str().unwrap_or("");
+        out.push(format!("{}: {}:{}: {} [{}]", s("severity"), s("file"), p["line"], s("msg"), s("rule")));
     }
     out
 }
@@ -486,17 +502,23 @@ mod tests {
     }
 
     #[test]
-    fn shadow_warnings_name_file_and_line_and_honor_shadow_ok() {
+    fn load_findings_name_file_and_line_and_honor_shadow_ok_and_lint_yaml() {
         let d = tmp("shadow");
         std::fs::write(
             d.join("main.ys"),
-            "!ys-0\ndefn init(env): 1\ndefn flash(x): x\ndefn take(a b): a\n# shadow-ok: mine\ndefn nearest(a): a\ndefn mine(a): a\n",
+            "!ys-0\ndefn init(env): 1\ndefn flash(x): x\ndefn take(a b): a\n# shadow-ok: mine\ndefn nearest(a): a\ndefn mine(a): a\ndefn f(a): nosuch(a)\ndefn g(a):\n  b =: 1\n  =>: a\n",
         )
         .unwrap();
-        let w = shadow_warnings(&d);
-        assert_eq!(w.len(), 2, "{w:?}");
-        assert!(w[0].starts_with("main.ys:3: flash replaces the prelude's"), "{w:?}");
-        assert!(w[1].starts_with("main.ys:4: take replaces clojure.core's"), "{w:?}");
+        let w = load_findings(&d);
+        assert_eq!(w.len(), 3, "{w:?}");
+        assert!(w[0].starts_with("warning: main.ys:3: flash replaces the prelude's") && w[0].ends_with("[shadow-prelude]"), "{w:?}");
+        assert!(w[1].starts_with("warning: main.ys:4: take replaces clojure.core's"), "{w:?}");
+        assert_eq!(w[2], "error: main.ys:8: unknown name nosuch [unknown-name]", "correctness, not the unused local");
+        std::fs::write(d.join("lint.yaml"), "rules: {unknown-name: off}\ngroups: {suspicious: off}\n").unwrap();
+        assert_eq!(load_findings(&d), Vec::<String>::new());
+        std::fs::write(d.join("lint.yaml"), "rules: [oops\n").unwrap();
+        let w = load_findings(&d);
+        assert!(w[0].starts_with("warning: lint.yaml:1: lint.yaml doesn't parse"), "{w:?}");
     }
 
     #[test]

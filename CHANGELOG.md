@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint rules you can configure**: every rule has an id and a group (`correctness`, `suspicious`,
+  `layout`, ...) with a default level. A game's `lint.yaml` sets levels per rule, group and path;
+  `# lint: allow(rule)` silences one line or the block under it; `gay-engine lint -D/-W/-A`,
+  `--rules` and `--explain` work on the command line. `run`, `test` and `shot` now print what the
+  `correctness` rules find at load (an unknown name, a wrong number of arguments), not only the
+  `shadow` warnings. See [docs/lint.md](docs/lint.md).
+
 - **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
   `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
   `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor

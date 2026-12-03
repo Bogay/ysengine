@@ -130,7 +130,10 @@ export async function gameSources(folder) {
   const read = async (parts) => {
     try { out[parts.join('/')] = await folder.read(parts); } catch { /* gone meanwhile */ }
   };
-  if ((await names([])).some((e) => e.name === 'main.ys' && !e.dir)) await read(['main.ys']);
+  const top = await names([]);
+  if (top.some((e) => e.name === 'main.ys' && !e.dir)) await read(['main.ys']);
+  // The lint's rule levels (crates/ysc-host/src/rules.rs); web/engine reads it.
+  if (top.some((e) => e.name === 'lint.yaml' && !e.dir)) await read(['lint.yaml']);
   for (const e of await names(['src'])) if (!e.dir && e.name.endsWith('.ys')) await read(['src', e.name]);
   for (const p of await names(['plugins'])) {
     if (!p.dir) continue;

@@ -1,0 +1,538 @@
+//! The lint's rules: their ids, groups and default levels, the game's
+//! `lint.yaml` that changes them, and `# lint: allow(...)` comments.
+//!
+//! A rule has a kebab-case id (`unknown-name`) and a group (`correctness`).
+//! Its level is, first match wins: a command-line override of the rule,
+//! then of its group (`gay-engine lint -D perf`); the game's `lint.yaml`
+//! for the file's path (`paths`), then for all files (`rules`, then
+//! `groups`); the rule's own default. `off` drops it; `info`, `warning` and
+//! `error` are the severity it is reported with. Only errors fail
+//! `gay-engine lint`.
+//!
+//! ```yaml
+//! # lint.yaml, in the game folder
+//! groups: {perf: error, pedantic: off}
+//! rules:
+//!   unused-local: off
+//!   long-line: {level: warning, max: 120}
+//! paths:
+//!   "tests/*.ys": {rules: {unused-local: off}}
+//! ```
+//!
+//! The file reaches [`Config::from_json`] already parsed (src/load.rs reads
+//! it); a request carries it as `config`, and `{"error" why}` when it didn't
+//! parse. What it gets wrong comes back as `lint-config` problems on
+//! `lint.yaml`, and the rest still applies.
+//!
+//! In the code, `# lint: allow(rule-or-group, ...)` at the end of a line
+//! allows those on that line; on a line of its own, on the next line and the
+//! lines indented under it (a whole `defn`, say). See [`Allows`].
+
+use serde_json::{Value as Json, json};
+use std::collections::HashMap;
+
+/// A rule's level: off, or the severity it is reported with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Off,
+    Info,
+    Warning,
+    Error,
+}
+
+impl Level {
+    pub fn parse(s: &str) -> Option<Level> {
+        Some(match s {
+            "off" | "allow" => Level::Off,
+            "info" => Level::Info,
+            "warning" | "warn" => Level::Warning,
+            "error" | "deny" => Level::Error,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Off => "off",
+            Level::Info => "info",
+            Level::Warning => "warning",
+            Level::Error => "error",
+        }
+    }
+}
+
+/// A group of rules and the level its rules start at.
+pub struct Group {
+    pub id: &'static str,
+    pub level: Level,
+    pub what: &'static str,
+}
+
+pub const GROUPS: &[Group] = &[
+    Group { id: "correctness", level: Level::Error, what: "code that is wrong or fails when it runs" },
+    Group { id: "suspicious", level: Level::Warning, what: "code that is most likely a mistake" },
+    Group { id: "style", level: Level::Warning, what: "a simpler or more usual way to write the same thing" },
+    Group { id: "complexity", level: Level::Warning, what: "code that does something simple in a roundabout way" },
+    Group { id: "perf", level: Level::Warning, what: "code that is slow, mostly in the browser" },
+    Group { id: "engine", level: Level::Warning, what: "misuse of the engine's effects, config and prelude" },
+    Group { id: "layout", level: Level::Warning, what: "whitespace and line length (gay-engine lint only; gay-engine fmt fixes most)" },
+    Group { id: "pedantic", level: Level::Off, what: "stricter rules, off unless turned on" },
+];
+
+/// A rule.
+pub struct Rule {
+    pub id: &'static str,
+    pub group: &'static str,
+    /// The problem kind its problems have (the Code tool's grouping).
+    pub kind: &'static str,
+    /// Its level when nothing changes it (its group's, unless set here).
+    pub level: Option<Level>,
+    pub summary: &'static str,
+    /// Why it matters and what to write instead (`--explain`).
+    pub explain: &'static str,
+}
+
+pub const RULES: &[Rule] = &[
+    Rule {
+        id: "syntax",
+        group: "correctness",
+        kind: "syntax",
+        level: None,
+        summary: "the file doesn't compile, or a built-in macro refuses a form",
+        explain: "The YS front end (the same one that loads the game) could not read the file, or a macro such as `for` was given a form it can't take. A syntax error hides the file's other problems until it is fixed.",
+    },
+    Rule {
+        id: "infix-run-in-args",
+        group: "correctness",
+        kind: "syntax",
+        level: None,
+        summary: "an operator right after a parenthesised group in a call's arguments",
+        explain: "`vector((a * b) + (c / 2) d)` passes `+` itself as an argument (four elements here): YS reads infix only when a whole argument is `x op y`. Wrap the whole expression in parentheses: `vector(((a * b) + (c / 2)) d)`.",
+    },
+    Rule {
+        id: "unknown-name",
+        group: "correctness",
+        kind: "unknown",
+        level: None,
+        summary: "a name that nothing defines",
+        explain: "No local, game definition, prelude definition or clojure.core name has this name, so the line fails when it runs (`unknown symbol`). Usually a typo, or a namespace written with `.` instead of `::`: `clojure::string/join`, not `clojure.string/join`.",
+    },
+    Rule {
+        id: "wrong-arity",
+        group: "correctness",
+        kind: "arity",
+        level: None,
+        summary: "a call with a number of arguments the function doesn't take",
+        explain: "The game or the prelude defines the function with other arities, so the call fails when it runs. The message gives the function's signature.",
+    },
+    Rule {
+        id: "unused-local",
+        group: "suspicious",
+        kind: "unused",
+        level: None,
+        summary: "a local (x =: ...) that nothing reads",
+        explain: "The value is worked out and thrown away: a leftover, or a typo in the name where it is used. Name it `_x` (or `_`) when it is there on purpose.",
+    },
+    Rule {
+        id: "shadow-core",
+        group: "suspicious",
+        kind: "shadow",
+        level: None,
+        summary: "a definition that replaces a clojure.core name, for all code",
+        explain: "Defining `list` (say) replaces clojure.core's `list` for the prelude too, which breaks code far away. Rename it; when it is meant, put `# shadow-ok` in the comment above it.",
+    },
+    Rule {
+        id: "shadow-prelude",
+        group: "suspicious",
+        kind: "shadow",
+        level: None,
+        summary: "a game definition that replaces a prelude one",
+        explain: "The prelude's own code calls the game's version from then on. Rename it, or put `# shadow-ok` in the comment above it when the override is meant.",
+    },
+    Rule {
+        id: "duplicate-def",
+        group: "suspicious",
+        kind: "duplicate",
+        level: None,
+        summary: "two of the game's files define the same name",
+        explain: "The file that loads later wins (src/*.ys by name, then main.ys), so one of the two definitions is dead.",
+    },
+    Rule {
+        id: "trailing-whitespace",
+        group: "layout",
+        kind: "layout",
+        level: None,
+        summary: "spaces or tabs at the end of a line",
+        explain: "Invisible, and noise in diffs. `gay-engine fmt` removes them (not inside `|` and `>` text blocks, where they are text).",
+    },
+    Rule {
+        id: "crlf",
+        group: "layout",
+        kind: "layout",
+        level: None,
+        summary: "CRLF (\\r\\n) line ends",
+        explain: "Use LF line ends, as the rest of the engine's files do. `gay-engine fmt` turns them into LF.",
+    },
+    Rule {
+        id: "final-newline",
+        group: "layout",
+        kind: "layout",
+        level: None,
+        summary: "no newline at the end of the file",
+        explain: "Tools that join or append files expect one. `gay-engine fmt` adds it.",
+    },
+    Rule {
+        id: "trailing-blank-lines",
+        group: "layout",
+        kind: "layout",
+        level: None,
+        summary: "blank lines at the end of the file",
+        explain: "`gay-engine fmt` removes them.",
+    },
+    Rule {
+        id: "long-line",
+        group: "layout",
+        kind: "layout",
+        level: None,
+        summary: "a line longer than the limit (only with one)",
+        explain: "Only checked with a limit: `gay-engine lint --max-line N`, or `long-line: {max: N}` in lint.yaml.",
+    },
+    Rule {
+        id: "lint-config",
+        group: "correctness",
+        kind: "config",
+        level: Some(Level::Warning),
+        summary: "lint.yaml names a rule, group or level that doesn't exist",
+        explain: "The rest of lint.yaml still applies. `gay-engine lint --rules` lists the rules and groups.",
+    },
+];
+
+pub fn rule(id: &str) -> Option<&'static Rule> {
+    RULES.iter().find(|r| r.id == id)
+}
+
+pub fn group(id: &str) -> Option<&'static Group> {
+    GROUPS.iter().find(|g| g.id == id)
+}
+
+/// A rule's level before any configuration.
+pub fn default_level(r: &Rule) -> Level {
+    r.level.unwrap_or_else(|| group(r.group).map_or(Level::Warning, |g| g.level))
+}
+
+/// The rules and groups as data (the `rules` code request).
+pub fn rules_json() -> Json {
+    let groups: Vec<Json> = GROUPS.iter().map(|g| json!({"id": g.id, "level": g.level.name(), "what": g.what})).collect();
+    let rules: Vec<Json> = RULES
+        .iter()
+        .map(|r| json!({"id": r.id, "group": r.group, "kind": r.kind, "level": default_level(r).name(), "summary": r.summary, "explain": r.explain}))
+        .collect();
+    json!({"groups": groups, "rules": rules})
+}
+
+/// Levels set by name (a rule's or a group's).
+#[derive(Clone, Debug, Default)]
+struct Levels {
+    rules: HashMap<String, Level>,
+    groups: HashMap<String, Level>,
+}
+
+impl Levels {
+    fn get(&self, r: &Rule) -> Option<Level> {
+        self.rules.get(r.id).or_else(|| self.groups.get(r.group)).copied()
+    }
+}
+
+/// The game's lint.yaml, and command-line overrides, read.
+#[derive(Clone, Debug, Default)]
+pub struct Config {
+    overrides: Levels,
+    all: Levels,
+    /// A rule's options (`long-line: {max: 120}`).
+    options: HashMap<String, Json>,
+    /// Path patterns and what they set, in the file's order.
+    paths: Vec<(String, Levels)>,
+    /// What lint.yaml gets wrong.
+    pub problems: Vec<String>,
+}
+
+impl Config {
+    /// Read lint.yaml's map (`{"error" why}` when it didn't parse) and the
+    /// overrides ({rule-or-group: level}).
+    pub fn from_json(file: Option<&Json>, overrides: Option<&Json>) -> Config {
+        let mut c = Config::default();
+        if let Some(o) = overrides.and_then(Json::as_object) {
+            for (name, l) in o {
+                let mut probs = Vec::new();
+                set(&mut c.overrides, name, l, &mut probs, &mut c.options);
+                c.problems.extend(probs.into_iter().map(|p| format!("command line: {p}")));
+            }
+        }
+        let Some(file) = file else { return c };
+        if let Some(e) = file.get("error").and_then(Json::as_str) {
+            c.problems.push(format!("lint.yaml doesn't parse, so it is ignored: {e}"));
+            return c;
+        }
+        if file.is_null() {
+            return c;
+        }
+        let Some(m) = file.as_object() else {
+            c.problems.push("lint.yaml should be a map (groups, rules, paths)".to_string());
+            return c;
+        };
+        let mut options = HashMap::new();
+        let mut probs = Vec::new();
+        for (k, v) in m {
+            match k.as_str() {
+                "groups" | "rules" => match v.as_object() {
+                    Some(o) => {
+                        for (name, l) in o {
+                            if k == "groups" && rule(name).is_some() {
+                                probs.push(format!("{name} is a rule: put it under rules"));
+                            } else if k == "rules" && group(name).is_some() {
+                                probs.push(format!("{name} is a group: put it under groups"));
+                            }
+                            set(&mut c.all, name, l, &mut probs, &mut options);
+                        }
+                    }
+                    None => probs.push(format!("{k} should be a map of names to levels")),
+                },
+                "paths" => match v.as_object() {
+                    Some(o) => {
+                        for (pat, sub) in o {
+                            let mut lv = Levels::default();
+                            for (sk, sv) in sub.as_object().into_iter().flatten() {
+                                if sk != "rules" && sk != "groups" {
+                                    probs.push(format!("paths.{pat}: unknown key {sk} (rules, groups)"));
+                                    continue;
+                                }
+                                for (name, l) in sv.as_object().into_iter().flatten() {
+                                    let mut ignore = HashMap::new();
+                                    set(&mut lv, name, l, &mut probs, &mut ignore);
+                                }
+                            }
+                            c.paths.push((pat.clone(), lv));
+                        }
+                    }
+                    None => probs.push("paths should be a map of path patterns".to_string()),
+                },
+                other => probs.push(format!("unknown key {other} (groups, rules, paths)")),
+            }
+        }
+        c.options = options.into_iter().chain(std::mem::take(&mut c.options)).collect();
+        c.problems.extend(probs);
+        c
+    }
+
+    /// A rule's level in the file at path.
+    pub fn level(&self, path: &str, id: &str) -> Level {
+        let Some(r) = rule(id) else { return Level::Warning };
+        if let Some(l) = self.overrides.get(r) {
+            return l;
+        }
+        for (pat, lv) in self.paths.iter().rev() {
+            if glob(pat, path)
+                && let Some(l) = lv.get(r)
+            {
+                return l;
+            }
+        }
+        self.all.get(r).unwrap_or_else(|| default_level(r))
+    }
+
+    /// A rule's option (`max` for long-line).
+    pub fn option(&self, id: &str, key: &str) -> Option<&Json> {
+        self.options.get(id)?.get(key)
+    }
+}
+
+/// Set name (a rule or a group) to the level l says: a level's name, or
+/// a map with `level` and the rule's options.
+fn set(lv: &mut Levels, name: &str, l: &Json, probs: &mut Vec<String>, options: &mut HashMap<String, Json>) {
+    let level = match l {
+        Json::String(s) => Level::parse(s),
+        Json::Bool(false) => Some(Level::Off),
+        Json::Object(o) => {
+            if rule(name).is_some() {
+                let opts: serde_json::Map<String, Json> = o.iter().filter(|(k, _)| *k != "level").map(|(k, v)| (k.clone(), v.clone())).collect();
+                if !opts.is_empty() {
+                    options.insert(name.to_string(), Json::Object(opts));
+                }
+            }
+            match o.get("level") {
+                Some(Json::String(s)) => Level::parse(s),
+                None => rule(name).map(default_level),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let Some(level) = level else {
+        probs.push(format!("{name}: {l} is not a level (off, info, warning, error)"));
+        return;
+    };
+    if rule(name).is_some() {
+        lv.rules.insert(name.to_string(), level);
+    } else if group(name).is_some() {
+        lv.groups.insert(name.to_string(), level);
+    } else if name.contains('/') {
+        // A custom rule (game/rule, package/rule): kept for when it exists.
+        lv.rules.insert(name.to_string(), level);
+    } else {
+        probs.push(format!("no rule or group is called {name}"));
+    }
+}
+
+/// Whether path matches pattern, where `*` matches any run of characters
+/// (`/` too) and `?` one.
+pub fn glob(pattern: &str, path: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let s: Vec<char> = path.chars().collect();
+    let (mut i, mut j, mut star, mut mark) = (0, 0, None, 0);
+    while j < s.len() {
+        if i < p.len() && (p[i] == '?' || p[i] == s[j]) {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == '*' {
+            star = Some(i);
+            i += 1;
+            mark = j;
+        } else if let Some(st) = star {
+            i = st + 1;
+            mark += 1;
+            j = mark;
+        } else {
+            return false;
+        }
+    }
+    while i < p.len() && p[i] == '*' {
+        i += 1;
+    }
+    i == p.len()
+}
+
+/// The `# lint: allow(...)` comments of a file: which names (rules or
+/// groups) each line allows.
+pub struct Allows {
+    lines: Vec<Vec<String>>,
+}
+
+impl Allows {
+    pub fn new(text: &str) -> Allows {
+        let src: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
+        let mut lines: Vec<Vec<String>> = vec![Vec::new(); src.len()];
+        let indent = |l: &str| l.len() - l.trim_start_matches(' ').len();
+        for (i, l) in src.iter().enumerate() {
+            let Some(names) = allow_names(l) else { continue };
+            if !l.trim_start().starts_with('#') {
+                lines[i].extend(names);
+                continue;
+            }
+            // On its own line: the next code line and the lines under it.
+            let Some(first) = (i + 1..src.len()).find(|&k| !src[k].trim().is_empty() && !src[k].trim_start().starts_with('#')) else { continue };
+            let base = indent(src[first]);
+            let mut end = first;
+            for (k, s) in src.iter().enumerate().skip(first + 1) {
+                if s.trim().is_empty() || s.trim_start().starts_with('#') || indent(s) > base {
+                    end = k;
+                } else {
+                    break;
+                }
+            }
+            for line in &mut lines[first..=end] {
+                line.extend(names.iter().cloned());
+            }
+        }
+        Allows { lines }
+    }
+
+    /// Whether the rule is allowed on line (1-based).
+    pub fn allows(&self, line: u32, r: &Rule) -> bool {
+        self.lines
+            .get((line as usize).wrapping_sub(1))
+            .is_some_and(|ns| ns.iter().any(|n| n == r.id || n == r.group))
+    }
+}
+
+/// The names in a line's `# lint: allow(a, b)` comment.
+fn allow_names(line: &str) -> Option<Vec<String>> {
+    let at = line.find("# lint: allow(")?;
+    let rest = &line[at + "# lint: allow(".len()..];
+    let close = rest.find(')')?;
+    Some(rest[..close].split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_rule_is_in_a_group_and_unique() {
+        for r in RULES {
+            assert!(group(r.group).is_some(), "{}", r.id);
+            assert_eq!(RULES.iter().filter(|x| x.id == r.id).count(), 1, "{}", r.id);
+            assert!(group(r.id).is_none(), "{} is a group name too", r.id);
+        }
+        assert_eq!(default_level(rule("unknown-name").unwrap()), Level::Error);
+        assert_eq!(default_level(rule("unused-local").unwrap()), Level::Warning);
+        assert_eq!(default_level(rule("lint-config").unwrap()), Level::Warning);
+    }
+
+    #[test]
+    fn levels_from_the_file_paths_and_overrides() {
+        let file = json!({
+            "groups": {"suspicious": "error", "layout": "off"},
+            "rules": {"unused-local": "info", "long-line": {"level": "warning", "max": 100}},
+            "paths": {"tests/*.ys": {"rules": {"unused-local": "off"}}},
+        });
+        let c = Config::from_json(Some(&file), None);
+        assert!(c.problems.is_empty(), "{:?}", c.problems);
+        assert_eq!(c.level("main.ys", "unused-local"), Level::Info, "a rule beats its group");
+        assert_eq!(c.level("tests/a.ys", "unused-local"), Level::Off, "a path beats the rest");
+        assert_eq!(c.level("main.ys", "shadow-core"), Level::Error, "the group's level");
+        assert_eq!(c.level("main.ys", "trailing-whitespace"), Level::Off);
+        assert_eq!(c.level("main.ys", "long-line"), Level::Warning);
+        assert_eq!(c.option("long-line", "max"), Some(&json!(100)));
+        assert_eq!(c.level("main.ys", "unknown-name"), Level::Error, "untouched: the default");
+        let o = Config::from_json(Some(&file), Some(&json!({"suspicious": "warning", "unused-local": "error"})));
+        assert_eq!(o.level("tests/a.ys", "unused-local"), Level::Error, "the command line beats the file");
+        assert_eq!(o.level("main.ys", "shadow-core"), Level::Warning);
+    }
+
+    #[test]
+    fn mistakes_in_the_file_are_reported_and_the_rest_applies() {
+        let file = json!({"rules": {"no-such": "off", "unused-local": "loud", "my-game/x": "error"}, "groups": {"perf": "off"}, "extra": 1});
+        let c = Config::from_json(Some(&file), None);
+        assert_eq!(c.problems.len(), 3, "{:?}", c.problems);
+        assert!(c.problems.iter().any(|p| p.contains("no rule or group is called no-such")));
+        assert!(c.problems.iter().any(|p| p.contains("not a level")));
+        assert!(c.problems.iter().any(|p| p.contains("unknown key extra")));
+        assert_eq!(c.level("main.ys", "unused-local"), Level::Warning);
+        let bad = Config::from_json(Some(&json!({"error": "bad indentation"})), None);
+        assert!(bad.problems[0].contains("doesn't parse"));
+        assert!(Config::from_json(Some(&json!(null)), None).problems.is_empty(), "an empty file");
+    }
+
+    #[test]
+    fn globs() {
+        assert!(glob("tests/*.ys", "tests/a.ys"));
+        assert!(glob("*.ys", "src/a.ys"));
+        assert!(glob("src/?.ys", "src/a.ys"));
+        assert!(!glob("tests/*.ys", "main.ys"));
+        assert!(glob("main.ys", "main.ys"));
+    }
+
+    #[test]
+    fn allow_comments() {
+        let text = "x =: 1  # lint: allow(unused-local)\n# lint: allow(suspicious, layout)\ndefn f():\n  y =: 2\n\n  =>: 3\ndefn g(): 4\n";
+        let a = Allows::new(text);
+        let un = rule("unused-local").unwrap();
+        let tw = rule("trailing-whitespace").unwrap();
+        assert!(a.allows(1, un));
+        assert!(!a.allows(1, tw));
+        assert!(a.allows(4, un), "under the comment's defn, by group");
+        assert!(a.allows(6, tw));
+        assert!(!a.allows(7, un), "the next defn is not");
+        assert!(!a.allows(99, un));
+    }
+}

@@ -123,6 +123,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let _ = big_stack(|| ys.eval_within(src, 20.0));
         }
         InputKind::Code => code(data),
+        InputKind::LintConfig => lint_config(data)?,
         InputKind::Lsp => {
             let mut r = std::io::Cursor::new(data);
             for _ in 0..16 {
@@ -406,6 +407,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
         InputKind::Yarn => glob(&["games/*/dialogue", "crates/gay-yarn/tests/yarn-spinner", "crates/gay-yarn/tests/yarn-spinner/ParseFailures"], &["yarn"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
+        InputKind::LintConfig => glob(&["games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
         InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
         InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
         InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json", "yaml", "yml"]),
@@ -706,6 +708,19 @@ fn code(data: &[u8]) {
         json!({"op": "refs", "name": name, "file": "main.ys", "line": line, "col": at as u32 % 40}),
     ] {
         let _ = big_stack(|| ysc_host::code::request(&req, &sources, PRELUDE));
+    }
+}
+
+/// lint.yaml: read, then a lint of a small game with it. Whatever the file
+/// says, the lint answers (its mistakes are lint-config problems).
+fn lint_config(data: &[u8]) -> Result<(), Finding> {
+    let Ok(text) = std::str::from_utf8(data) else { return Ok(()) };
+    let config = load::lint_config(text);
+    let sources = vec![("main.ys".to_string(), "defn f(a):\n  b =: 1  \n  =>: nosuch(a)\n".to_string())];
+    let req = json!({"op": "lint", "layout": true, "config": config, "overrides": config.get("rules").cloned().unwrap_or(Value::Null)});
+    match big_stack(|| ysc_host::code::request(&req, &sources, PRELUDE)) {
+        Ok(a) if a["problems"].is_array() => Ok(()),
+        other => Err(Finding(format!("lint with this lint.yaml gave no problems list: {other:?}"))),
     }
 }
 

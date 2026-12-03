@@ -1,0 +1,104 @@
+# Lint: checking YS without running it
+
+`gay-engine lint` checks a game's YS the way the scene editor's Code tool and
+[`gay-engine lsp`](lsp.md) do, from the command line, for CI and scripts:
+
+```bash
+gay-engine lint games/pong games/delve      # one line per problem; exit 1 on an error
+gay-engine lint games/pong --strict         # warnings fail too
+gay-engine lint games/pong -D suspicious    # this run: the suspicious group is an error
+gay-engine lint games/pong -A unused-local  # ...and this rule is off
+gay-engine lint games/pong --max-line 120   # also flag lines longer than 120 characters
+gay-engine lint games/pong --json           # {"dir": ..., "problems": [...]} per game
+gay-engine lint --rules                     # every rule and group, with its default level
+gay-engine lint --explain unused-local      # what a rule checks and why
+```
+
+Each line reads `games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
+column, the level, the rule and the message. It checks a game's `main.ys`, `src/*.ys` and
+`plugins/<name>/*.ys`.
+
+`run`, `test` and `shot` print what the `correctness` rules find (and the `shadow` warnings) when
+they load a game, so a name nothing defines shows before the line that uses it runs.
+
+## Rules and groups
+
+Every rule has an id and belongs to a group. A group sets its rules' default level: `off`, `info`,
+`warning` or `error`. Only errors make `gay-engine lint` fail.
+
+| Group | Default | What |
+|---|---|---|
+| `correctness` | error | code that is wrong or fails when it runs |
+| `suspicious` | warning | code that is most likely a mistake |
+| `style` | warning | a simpler or more usual way to write the same thing |
+| `complexity` | warning | code that does something simple in a roundabout way |
+| `perf` | warning | code that is slow, mostly in the browser |
+| `engine` | warning | misuse of the engine's effects, config and prelude |
+| `layout` | warning | whitespace and line length (`gay-engine lint` only; `gay-engine fmt` fixes most) |
+| `pedantic` | off | stricter rules, off unless turned on |
+
+| Rule | Group | What |
+|---|---|---|
+| `syntax` | correctness | the file doesn't compile, or a built-in macro refuses a form |
+| `infix-run-in-args` | correctness | an operator right after a parenthesised group in a call's arguments, `vector((a * b) + c d)`, which passes the operator as an argument |
+| `unknown-name` | correctness | a name nothing defines |
+| `wrong-arity` | correctness | a call with a number of arguments the function doesn't take |
+| `unused-local` | suspicious | a local (`x =: ...`) nothing reads; `_x` is never flagged |
+| `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
+| `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
+| `duplicate-def` | suspicious | two of the game's files define the same name |
+| `trailing-whitespace` | layout | spaces or tabs at the end of a line |
+| `crlf` | layout | CRLF (`\r\n`) line ends |
+| `final-newline` | layout | no newline at the end of the file |
+| `trailing-blank-lines` | layout | blank lines at the end of the file |
+| `long-line` | layout | a line longer than the limit (`--max-line N`, or `max` in lint.yaml) |
+| `lint-config` | correctness (warning) | lint.yaml names a rule, group or level that doesn't exist |
+
+The `layout` rules are the command's own: the editor and the language server leave them out, so
+they don't flag a space while you type (`--no-layout` leaves them out here too). More groups fill
+in as rules are added; `gay-engine lint --rules` is always the full list.
+
+## lint.yaml
+
+A game sets its levels in `lint.yaml` next to `main.ys`. The command, the language server and the
+editor (desktop and browser) all read it.
+
+```yaml
+groups:
+  suspicious: error          # a group's level for all its rules
+  pedantic: warning
+rules:
+  unused-local: off          # a rule's level beats its group's
+  long-line: {level: warning, max: 120}   # with the rule's options
+paths:                       # for some files only; the last matching pattern wins
+  "tests/*.ys":
+    rules: {unused-local: off}
+```
+
+A rule's level is, first match wins: `-D`/`-W`/`-A` on the command line (a rule, then its group),
+the `paths` entry for the file, `rules`, `groups`, and the rule's default. `*` in a path pattern
+matches any characters, `/` too. Names lint.yaml gets wrong are reported as `lint-config` problems
+on `lint.yaml`, and the rest of the file still applies.
+
+## Silencing one place
+
+`# lint: allow(rule-or-group, ...)` at the end of a line allows those on that line. On a line of its
+own it allows them on the next line and the lines indented under it, such as a whole `defn`:
+
+```yaml
+x =: debug-value()   # lint: allow(unused-local)
+
+# lint: allow(suspicious)
+defn update(s in):
+  ...
+```
+
+`# shadow-ok` in the comment above a definition still silences its `shadow-core` and
+`shadow-prelude` warnings.
+
+## For the editor and agents
+
+The editor's `{cmd: lint}` ([editor commands](editor.md#commands-for-agents-and-scripts)) gives the
+same problems as JSON, each with `file`, `line`, `col`, `end`, `severity` (the level), `kind`,
+`rule`, `group` and `msg`; `layout: true` and `max-line` add the layout rules. The Code tool's
+`{"fs" "code" "op" "rules"}` request lists the rules (crates/ysc-host/src/rules.rs).
