@@ -102,7 +102,8 @@ The **Aa** button at the right end of the editor's toolbar opens a menu: **Zoom 
 contrast** and **CJK font**. The editor's own fonts have no CJK characters, so names such
 as `主人公` are drawn with a CJK font the system has (the `font-fallback` effect; in the
 browser, the browser's fonts). **CJK font** steps through the style of that font: Auto
-(the system's language), 简体中文, 繁體中文, 日本語 and 한국어, since Han characters look
+(the `--locale` language, else the system's on Linux and the browser's in the browser, else
+simplified Chinese), 简体中文, 繁體中文, 日本語 and 한국어, since Han characters look
 different in each. A desktop with no CJK font installed (some Linux installs) prints
 `font-fallback: no CJK font is installed` and still shows boxes; installing Noto Sans CJK
 fixes it. The choice is the user's, not the folder's: it is kept in the editor's own

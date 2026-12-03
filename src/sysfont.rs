@@ -7,6 +7,7 @@
 //! "auto" for the player's language.
 
 use crate::fonts;
+use crate::load_media::Face;
 use ab_glyph::FontArc;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -57,34 +58,58 @@ impl Style {
         }
     }
 
-    /// Fonts Windows and macOS ship for the style, best first: (path, face).
-    fn known(self) -> &'static [(&'static str, u32)] {
+    /// Fonts Windows and macOS ship for the style, best first: where, the
+    /// file, and the family of the face to use in a collection ("" for the
+    /// first face).
+    fn known(self) -> &'static [(Dir, &'static str, &'static str)] {
+        use Dir::{Mac, Win};
         match self {
             Style::Hans => &[
-                ("C:\\Windows\\Fonts\\msyh.ttc", 0),
-                ("C:\\Windows\\Fonts\\simsun.ttc", 0),
-                ("/System/Library/Fonts/PingFang.ttc", 0),
-                ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
-                ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+                (Win, "msyh.ttc", "Microsoft YaHei"),
+                (Win, "simsun.ttc", "SimSun"),
+                (Mac, "PingFang.ttc", "PingFang SC"),
+                (Mac, "Hiragino Sans GB.ttc", ""),
+                (Mac, "STHeiti Medium.ttc", ""),
             ],
             Style::Hant => &[
-                ("C:\\Windows\\Fonts\\msjh.ttc", 0),
-                ("C:\\Windows\\Fonts\\mingliu.ttc", 0),
-                ("/System/Library/Fonts/PingFang.ttc", 1),
-                ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+                (Win, "msjh.ttc", "Microsoft JhengHei"),
+                (Win, "mingliu.ttc", "MingLiU"),
+                (Mac, "PingFang.ttc", "PingFang TC"),
+                (Mac, "STHeiti Medium.ttc", ""),
             ],
             Style::Ja => &[
-                ("C:\\Windows\\Fonts\\YuGothM.ttc", 0),
-                ("C:\\Windows\\Fonts\\meiryo.ttc", 0),
-                ("C:\\Windows\\Fonts\\msgothic.ttc", 0),
-                ("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
-                ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+                (Win, "YuGothM.ttc", "Yu Gothic"),
+                (Win, "meiryo.ttc", "Meiryo"),
+                (Win, "msgothic.ttc", "MS Gothic"),
+                (Mac, "ヒラギノ角ゴシック W3.ttc", ""),
+                (Mac, "Hiragino Sans GB.ttc", ""),
             ],
             Style::Ko => &[
-                ("C:\\Windows\\Fonts\\malgun.ttf", 0),
-                ("C:\\Windows\\Fonts\\gulim.ttc", 0),
-                ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
+                (Win, "malgun.ttf", ""),
+                (Win, "gulim.ttc", "Gulim"),
+                (Mac, "AppleSDGothicNeo.ttc", "Apple SD Gothic Neo"),
             ],
+        }
+    }
+}
+
+/// Where a known font lives.
+#[derive(Clone, Copy)]
+enum Dir {
+    /// Windows' Fonts folder, under %SystemRoot% (not always C:\Windows).
+    Win,
+    /// macOS's /System/Library/Fonts.
+    Mac,
+}
+
+impl Dir {
+    fn path(self, file: &str) -> PathBuf {
+        match self {
+            Dir::Win => {
+                let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("WINDIR")).unwrap_or_else(|| "C:\\Windows".into());
+                PathBuf::from(root).join("Fonts").join(file)
+            }
+            Dir::Mac => Path::new("/System/Library/Fonts").join(file),
         }
     }
 }
@@ -116,8 +141,10 @@ pub fn find(style: Style) -> Option<(FontArc, PathBuf)> {
     // for Chinese text.
     let order = [style, Style::Hans, Style::Ja, Style::Hant, Style::Ko];
     for s in order {
-        for (path, index) in fontconfig(s).into_iter().chain(s.known().iter().map(|(p, i)| (PathBuf::from(p), *i))) {
-            if let Some(f) = load(&path, index)
+        let fc = fontconfig(s).map(|(path, i)| (path, Face::Index(i)));
+        let known = s.known().iter().map(|&(dir, file, family)| (dir.path(file), if family.is_empty() { Face::Index(0) } else { Face::Family(family) }));
+        for (path, face) in fc.into_iter().chain(known) {
+            if let Some(f) = load(&path, face)
                 && fonts::has(&f, s.probe())
             {
                 return Some((f, path));
@@ -127,9 +154,9 @@ pub fn find(style: Style) -> Option<(FontArc, PathBuf)> {
     None
 }
 
-fn load(path: &Path, index: u32) -> Option<FontArc> {
+fn load(path: &Path, face: Face) -> Option<FontArc> {
     let bytes = std::fs::read(path).ok()?;
-    crate::load::load::<crate::load_media::FontFace>((bytes, index)).ok().map(|f| f.0)
+    crate::load::load::<crate::load_media::FontFace>((bytes, face)).ok().map(|f| f.0)
 }
 
 /// fontconfig's best sans-serif font for the style (Linux and the BSDs),
@@ -201,6 +228,29 @@ mod tests {
         assert_eq!(parse(&json!(false), &en), Ok(None));
         assert!(parse(&json!("fr"), &en).is_err());
         assert!(parse(&json!(3), &en).is_err());
+    }
+
+    /// A collection's face by family: WenQuanYi Zen Hei's second face is
+    /// "WenQuanYi Zen Hei Mono", whose Latin letters are all half an em
+    /// (the container has it; skipped without).
+    #[test]
+    fn picks_a_face_by_family() {
+        let path = Path::new("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc");
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("no WenQuanYi Zen Hei; skipped");
+            return;
+        };
+        let widths = |face| {
+            let f = crate::load::load::<crate::load_media::FontFace>((bytes.clone(), face)).ok().unwrap().0;
+            "iMW".chars().map(|c| fonts::advance(&f, c)).collect::<Vec<_>>()
+        };
+        let (first, mono) = (widths(Face::Index(0)), widths(Face::Index(1)));
+        assert_ne!(first, mono);
+        assert_eq!(widths(Face::Family("WenQuanYi Zen Hei Mono")), mono);
+        // Exact before prefix; a prefix; no match is face 0.
+        assert_eq!(widths(Face::Family("WenQuanYi Zen Hei")), first);
+        assert_eq!(widths(Face::Family("WenQuanYi Zen Hei M")), mono);
+        assert_eq!(widths(Face::Family("Nope")), first);
     }
 
     /// The container has WenQuanYi Zen Hei (CLAUDE.md); a machine with no

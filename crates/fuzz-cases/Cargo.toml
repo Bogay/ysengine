@@ -23,6 +23,7 @@ gay-particles = { path = "../gay-particles" }
 # What the included engine files need (src/auth.rs, src/mesh.rs, src/fonts.rs,
 # src/load_media.rs), with the engine's versions.
 ab_glyph = "0.2"
+ttf-parser = "0.25"
 base64 = "0.22"
 bytemuck = { version = "1", features = ["derive"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }

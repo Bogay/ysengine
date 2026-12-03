@@ -291,8 +291,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 }
             }
             // A face of a collection, as the editor's font fallback reads one.
-            for index in [0, 1] {
-                if let Ok(load_media::FontFace(f)) = load::<load_media::FontFace>((data.to_vec(), index)) {
+            for face in [load_media::Face::Index(0), load_media::Face::Index(1), load_media::Face::Family("PingFang TC")] {
+                if let Ok(load_media::FontFace(f)) = load::<load_media::FontFace>((data.to_vec(), face)) {
                     let _ = fonts::rasterize_in_cell(&f, '中', 24.0, 1.0);
                 }
             }
