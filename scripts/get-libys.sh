@@ -1,23 +1,22 @@
 #!/usr/bin/env bash
-# Download libys, the stock YAMLScript runtime that `--runtime libys` and the
-# parity checks use (`just libys`). `--runtime libys` is deprecated and leaves
-# the engine in 0.3.0; the parity tools keep using libys as a reference:
+# Download libys, the stock YAMLScript runtime that the parity checks use as
+# a reference (`just libys`). The engine itself no longer runs it (removed in
+# 0.3.0):
 #
 #   scripts/get-libys.sh [VERSION]          # the shared library into ./lib
-#   scripts/get-libys.sh --wasm [VERSION]   # the WASI build into web/ys.wasm.gz, for ?runtime=libys
 #
 # The library comes from the official `yamlscript` Python wheel on PyPI, which
-# bundles libys for Linux x86_64, macOS arm64 and Windows x64. ys.wasm (51 MB;
-# 9 MB gzipped) is the official `ys` CLI release asset on GitHub.
+# bundles libys for Linux x86_64, macOS arm64 and Windows x64.
 #
 # The SHA-256 of each download is pinned below for each known version and
 # platform, and a download that does not match is refused. For another
 # version, pass the checksum yourself:
 #   LIBYS_SHA256=<wheel hex> scripts/get-libys.sh 0.3.8
-#   YS_WASM_SHA256=<archive hex> scripts/get-libys.sh --wasm 0.3.8
 set -euo pipefail
-wasm=0
-if [ "${1:-}" = --wasm ]; then wasm=1; shift; fi
+if [ "${1:-}" = --wasm ]; then
+  echo "--wasm: ys.wasm was removed in gay-engine 0.3.0; pages run on ysc" >&2
+  exit 2
+fi
 VERSION="${1:-0.3.7}"
 cd "$(dirname "$0")/.."
 
@@ -37,26 +36,6 @@ verify() {
 }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-
-if [ $wasm = 1 ]; then
-  # Pinned release archive checksums.
-  case "$VERSION" in
-    0.3.7) pinned=b0cfd64e227b544ccabda9c70ad7d71b3a87af5dc4fa3657a8315e0f5d978be0 ;;
-    *)     pinned= ;;
-  esac
-  want="${YS_WASM_SHA256:-$pinned}"
-  if [ -z "$want" ]; then
-    echo "no pinned checksum for ys.wasm $VERSION; set YS_WASM_SHA256 to the archive's SHA-256" >&2
-    exit 1
-  fi
-  url="https://github.com/yaml/yamlscript/releases/download/$VERSION/ys-$VERSION-wasm-p1.tar.xz"
-  curl -fsSL "$url" -o "$tmp/ys.tar.xz"
-  verify "$tmp/ys.tar.xz" "$want" "$url"
-  tar -xf "$tmp/ys.tar.xz" -C "$tmp"
-  gzip -9 -c "$tmp/ys-$VERSION-wasm-p1/ys.wasm" > web/ys.wasm.gz
-  echo "web/ys.wasm.gz ($VERSION)"
-  exit 0
-fi
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)  tag=manylinux ;;

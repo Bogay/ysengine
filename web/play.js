@@ -1,6 +1,6 @@
 // A player page: one game, no editor or REPL. `gay-engine bundle --web` ships
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
-import { openYs, runtimeName } from './ys.js';
+import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { setLogin } from './net.js';
@@ -37,8 +37,7 @@ function showCrash(what, details) {
   console.error(crashLog);
   say(what, true);
   $('crash-what').textContent = what;
-  // libys's stack of calls is for the log, not the screen.
-  $('crash-details').textContent = details.split('GLJ Stack:')[0].trim();
+  $('crash-details').textContent = details.trim();
   $('crash').hidden = false;
   $('crash-save').focus();
 }
@@ -60,11 +59,10 @@ const errorText = (e) => String(e?.stack ?? e?.message ?? e);
 const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = meta('ysweb-game-name') ?? (location.hash.slice(1) || 'hello');
 const gameUrl = new URL(meta('ysweb-game') ?? `games/${name}/`, root);
-const wasm = meta('ysweb-wasm');
 
 let ys;
 try {
-  ys = openYs({ wasmUrl: wasm && runtimeName() === 'libys' ? new URL(wasm, import.meta.url).href : undefined });
+  ys = openYs();
 } catch (e) {
   say(e.message, true);
   showCrash('The YAMLScript runtime could not start in this browser.', errorText(e));
@@ -76,8 +74,8 @@ ys.onProgress = (got, total) => {
   say(total ? `loading the YAMLScript runtime: ${mb(got)} of ${mb(total)} MB…` : `loading the YAMLScript runtime: ${mb(got)} MB…`);
 };
 
-// The engine's wgpu renderer (shaders and all); ys.wasm keeps downloading
-// meanwhile. A browser with neither WebGPU nor WebGL2 gets a message instead
+// The engine's wgpu renderer (shaders and all); the engine's wasm keeps
+// downloading meanwhile. A browser with neither WebGPU nor WebGL2 gets a message instead
 // of the game.
 let made;
 try {

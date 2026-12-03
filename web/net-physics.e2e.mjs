@@ -1,4 +1,4 @@
-// node web/net-physics.e2e.mjs [--game tumble] [--peers db] [--ticks 5000] [--seed N] [--runtime ysc]
+// node web/net-physics.e2e.mjs [--game tumble] [--peers db] [--ticks 5000] [--seed N]
 //                              [--lag MS] [--jitter MS] [--relay ws://HOST:PORT] [--netcode rollback]
 //
 // Plays a physics game online, two machines in one room, and checks that they
@@ -6,15 +6,13 @@
 // players' state hashes every 60 network ticks, and this waits until every
 // peer has seen the others' hash match its own past --ticks, failing on the
 // first mismatch. scripts/net-physics.sh runs the usual combinations.
-// --runtime ysc runs every peer on ysc, the engine's own YS runtime
-// (GAY_ENGINE_RUNTIME on the desktop, ?runtime=ysc in the browser).
 // --lag and --jitter start the relay with test lag (serve --lag MS --jitter
 // MS): lockstep plays slower, and the machines still agree. Any game works,
 // for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
 // through a relay already running (the Worker under `wrangler dev`, say)
 // instead of starting `gay-engine serve`.
 // --netcode rollback|lockstep plays that way whatever the game's config
-// says (`run --netcode`, play.html?netcode=; rollback is ysc only), and fails
+// says (`run --netcode`, play.html?netcode=), and fails
 // if a peer plays the other way. By rollback the machines guess late inputs,
 // go back when a guess was wrong, and must still agree on every settled tick;
 // with --lag it also checks that rollbacks happened (also for a game whose
@@ -32,8 +30,7 @@
 // computed the same game from it.
 //
 // Needs: target/release/gay-engine; for browser peers web/engine/pkg and
-// web/physics/pkg (scripts/build-web.sh), plus web/ys.wasm.gz with
-// --runtime libys (scripts/get-libys.sh --wasm) and Playwright with Chromium
+// web/physics/pkg (scripts/build-web.sh) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)); for desktop peers Xvfb and xdotool.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -44,15 +41,11 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, runtime: '', lag: 0, jitter: 0, relay: '', netcode: '' };
+const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, lag: 0, jitter: 0, relay: '', netcode: '' };
 for (let a = process.argv.slice(2); a.length;) {
   const k = a.shift().replace(/^--/, '');
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
   opts[k] = typeof opts[k] === 'number' ? Number(a.shift()) : a.shift();
-}
-if (opts.netcode === 'rollback') {
-  opts.runtime ||= 'ysc';
-  if (opts.runtime !== 'ysc') { console.error('--netcode rollback needs --runtime ysc'); process.exit(2); }
 }
 // The check runs every 60 ticks: the first one at or past --ticks.
 const target = Math.ceil(opts.ticks / 60) * 60;
@@ -92,8 +85,6 @@ const lines = (stream, f) => {
 const bin = `${root}target/release/gay-engine`;
 const needs = [[bin, 'cargo build --release']];
 if (opts.peers.includes('b')) {
-  // Both ends run ysc unless --runtime says libys.
-  if (opts.runtime === 'libys') needs.push([`${root}web/ys.wasm.gz`, 'scripts/get-libys.sh --wasm']);
   needs.push([`${root}web/engine/pkg`, 'scripts/build-web.sh engine']);
   needs.push([`${root}web/physics/pkg`, 'scripts/build-web.sh physics']);
 }
@@ -136,7 +127,7 @@ async function browserPeer(n, rand) {
     if (/\[net\]|desync|error/i.test(t)) console.log(`  [p${n} browser] ${t}`);
   });
   page.on('pageerror', (e) => console.log(`  [p${n} browser] ${e.message}`));
-  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2${opts.runtime ? `&runtime=${opts.runtime}` : ''}${opts.netcode ? `&netcode=${opts.netcode}` : ''}#${opts.game}`);
+  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2${opts.netcode ? `&netcode=${opts.netcode}` : ''}#${opts.game}`);
   await page.waitForFunction(() => window.game?.hasState, null, { timeout: 180000 });
   const box = async () => page.locator('canvas').boundingBox();
   await page.click('canvas');   // the keys go to the game
@@ -183,7 +174,7 @@ async function desktopPeer(n, rand) {
   }
   start('Xvfb', [display, '-screen', '0', '1280x720x24', '-nolisten', 'tcp']);
   for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
-  const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1', ...(opts.runtime ? { GAY_ENGINE_RUNTIME: opts.runtime } : {}) };
+  const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1' };
   const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
   const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute', ...netcode], { env });
   const st = { tick: 0, matched: null, desync: null, gone: null, error: null, rollback: null };

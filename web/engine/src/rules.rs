@@ -59,17 +59,10 @@ pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str) 
     Ok(capabilities::check_requires_with(Some(&need), why, "browser", &packages, &[], &native).err().map(|e| e.to_string()))
 }
 
-/// The native plugins in this module (`ysc_host::plugins`), by name: only
-/// ysc runs them, so on `?runtime=libys` the page says why each is missing.
+/// The native plugins in this module (`ysc_host::plugins`), by name.
 #[wasm_bindgen(js_name = nativePlugins)]
 pub fn native_plugins() -> Vec<String> {
     ysc_host::plugins::names().into_iter().map(str::to_string).collect()
-}
-
-/// Why a native plugin is missing on libys, as on the desktop.
-#[wasm_bindgen(js_name = nativeOnLibys)]
-pub fn native_on_libys() -> String {
-    "native plugins run only on ysc, and this game runs on libys".to_string()
 }
 
 /// The slot a `save` or `_save` effect (as JSON) writes, `{"key", "slot"}`

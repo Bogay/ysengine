@@ -18,6 +18,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   effect too. A CJK character a font lacks now measures one em in `text-width` (half for
   halfwidth forms), drawn with the fallback or as the missing glyph, instead of the missing
   glyph's width, so text measures the same whichever font draws it.
+- **More of Clojure's core on ysc.** `partition-by`, `update-vals`, `update-keys`, `memoize`
+  and `clojure.string/replace-first` now exist, and `clojure.string/replace` (and `replace-first`)
+  take a function of the match as the replacement, as in Clojure, where it used to insert
+  `#function[fn]` (#464). `clojure.math` gains `asin`, `acos`, `sinh`, `cosh`, `tanh`, `cbrt`,
+  `hypot`, `expm1`, `log1p`, `signum`, `to-degrees`, `to-radians`, `floor-div` and `floor-mod`
+  (#473, #357).
+- **`yaml/load` and `yaml/dump`.** YAML text to data and back in YS code: `yaml/load` parses like
+  `data/*.yaml` (the same fuzzed parser) and fails with a catchable error naming the line, and
+  `yaml/dump` gives the text the `fs` effect's `yaml` writes, so a game's "copy as YAML" matches its
+  saved files (#478).
 - **Clickable links in rich text: `rich-hit`, `rich-rects` and `rich-pieces`**
   ([#510](https://github.com/Bogay/ysengine/issues/510)): `rich-hit(layout x y opts)` gives the
   piece of a `rich-layout` under a point, with its span's keys (`"link"` from `md-parse`, or any
@@ -61,6 +71,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `fx-split(r)` gives `[state effects]` (`engine-split` stays as another name for it). An fx result
   with a key added by hand, or one holding another fx result as its state, now stops with an error
   that says so, where the state used to be lost silently (#385, #388).
+- **Breaking: the browser's libys is gone too.** Pages run on ysc only: `?runtime=libys` (and the
+  `ysweb-runtime` meta) only log a warning now, and ys.wasm's Web Worker (`web/ys-worker.js`,
+  `web/wasi.js`) and the compiled-Clojure cache (`web/codecache.js`) are removed, so web exports
+  ship three fewer files. `scripts/build-web.sh --libys` and `scripts/get-libys.sh --wasm` are
+  refused, and the e2e scripts lost `--runtime`. Online, every peer hashes every tick, as ysc
+  peers already did. What to change: drop `?runtime=libys` from links and `--libys` from scripts.
 - **`mesh-make`: 3D meshes from vertex data at runtime.** `{"mesh-make" "chunk" "positions" [...]
   "indices" [...]}` (also `normals`, `uvs`, `colors`) uploads a mesh once under a name, replacing
   any mesh of that name, and `{"mesh" "chunk"}` draws it like a mesh from a file, picking included;

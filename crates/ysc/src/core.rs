@@ -1042,6 +1042,41 @@ fn split_lines(s: &str) -> Vec<Value> {
     NL.with(|re| go_split(re, s, -1))
 }
 
+/// clojure.string/replace (limit usize::MAX) and replace-first (limit 1):
+/// match a string or a regex; replace with a string (`$1` for a regex's
+/// groups) or a function of the match (#464), as Clojure's do.
+fn string_replace(a: &[Value], limit: usize) -> R<Value> {
+    let s = to_str(&a[0]);
+    let f = matches!(&a[2], Value::Fn(_)).then(|| a[2].clone());
+    match &a[1] {
+        Value::Regex(re) => {
+            if let Some(f) = f {
+                let mut out = String::with_capacity(s.len());
+                let mut last = 0;
+                for c in re.captures_iter(&s).take(limit) {
+                    let m = c.get(0).unwrap();
+                    out.push_str(&s[last..m.start()]);
+                    out.push_str(&to_str(&call(&f, &[re_groups(&c)])?));
+                    last = m.end();
+                }
+                out.push_str(&s[last..]);
+                Ok(Value::str(&out))
+            } else {
+                let rep = to_str(&a[2]);
+                Ok(Value::str(&re.replacen(&s, limit, rep.as_str())))
+            }
+        }
+        x => {
+            let pat = to_str(x);
+            let rep = match f {
+                Some(f) => to_str(&call(&f, &[Value::str(&pat)])?),
+                None => to_str(&a[2]),
+            };
+            Ok(Value::str(&s.replacen(pat.as_str(), &rep, limit)))
+        }
+    }
+}
+
 fn re_groups(c: &regex::Captures) -> Value {
     if c.len() == 1 {
         Value::str(c.get(0).unwrap().as_str())
@@ -1158,7 +1193,10 @@ pub fn min_args(name: &str) -> u8 {
     match name {
         "-" | "/" | "Integer/parseInt" | "abs" | "add+" | "alter-var-root" | "assoc" | "atom" |
         "bit-not" | "blank?" | "boolean" | "boolean?" | "butlast" | "call" | "char" |
-        "clojure.math/abs" | "clojure.math/atan" | "clojure.math/ceil" | "clojure.math/cos" |
+        "clojure.math/abs" | "clojure.math/acos" | "clojure.math/asin" | "clojure.math/atan" |
+        "clojure.math/cbrt" | "clojure.math/ceil" | "clojure.math/cos" | "clojure.math/cosh" |
+        "clojure.math/expm1" | "clojure.math/log1p" | "clojure.math/signum" | "clojure.math/sinh" |
+        "clojure.math/tanh" | "clojure.math/to-degrees" | "clojure.math/to-radians" | "memoize" |
         "clojure.math/exp" | "clojure.math/floor" | "clojure.math/log" | "clojure.math/log10" |
         "clojure.math/rint" | "clojure.math/round" | "clojure.math/sin" | "clojure.math/sqrt" |
         "clojure.math/tan" | "clojure.string/blank?" | "clojure.string/capitalize" |
@@ -1181,17 +1219,20 @@ pub fn min_args(name: &str) -> u8 {
         "val" | "vals" | "var?" | "vec" | "vector?" | "words" | "ys.v0.json/dump" |
         "ys.v0.json/load" | "zero?" => 1,
         "+map" | "+nth" | "alias" | "apply" | "bit-shift-left" | "bit-shift-right" |
-        "clojure.math/atan2" | "clojure.math/pow" | "clojure.string/ends-with?" |
+        "clojure.math/atan2" | "clojure.math/floor-div" | "clojure.math/floor-mod" |
+        "clojure.math/hypot" | "clojure.math/pow" | "clojure.string/ends-with?" |
         "clojure.string/includes?" | "clojure.string/index-of" | "clojure.string/last-index-of" |
         "clojure.string/split" | "clojure.string/starts-with?" | "compare" | "cons" | "contains?" |
         "drop" | "drop-while" | "every?" | "filter" | "filterv" | "find" | "get" | "get+" |
         "get-in" | "group-by" | "identical?" | "intern" | "interpose" | "iterate" | "keep" |
         "keep-indexed" | "map" | "map-indexed" | "mapcat" | "max-key" | "min-key" | "mod" |
-        "not-any?" | "ns-resolve" | "nth" | "nthnext" | "partition" | "partition-all" | "pow" |
+        "not-any?" | "ns-resolve" | "nth" | "nthnext" | "partition" | "partition-all" |
+        "partition-by" | "pow" |
         "quot" | "re-find" | "re-matches" | "re-seq" | "reduce" | "reductions" | "rem" | "remove" |
         "reset!" | "run!" | "select-keys" | "some" | "sort-by" | "subs" | "subvec" | "swap!" | "take" |
-        "take-last" | "take-while" | "unsigned-bit-shift-right" | "zipmap" => 2,
-        "assoc-in" | "clojure.string/replace" | "reduce-kv" | "tree-seq" | "update" | "update-in" => 3,
+        "take-last" | "take-while" | "unsigned-bit-shift-right" | "update-keys" | "update-vals" |
+        "zipmap" => 2,
+        "assoc-in" | "clojure.string/replace" | "clojure.string/replace-first" | "reduce-kv" | "tree-seq" | "update" | "update-in" => 3,
         _ => 0,
     }
 }
@@ -1515,6 +1556,40 @@ pub fn install() {
         flt(&a[1])?
     ))));
     native!("clojure.math/abs", |a| Ok(Value::Float(flt(&a[0])?.abs())));
+    // The rest of clojure.math that takes and gives doubles (#473).
+    native!("clojure.math/asin", |a| Ok(Value::Float(libm::asin(flt(&a[0])?))));
+    native!("clojure.math/acos", |a| Ok(Value::Float(libm::acos(flt(&a[0])?))));
+    native!("clojure.math/sinh", |a| Ok(Value::Float(libm::sinh(flt(&a[0])?))));
+    native!("clojure.math/cosh", |a| Ok(Value::Float(libm::cosh(flt(&a[0])?))));
+    native!("clojure.math/tanh", |a| Ok(Value::Float(libm::tanh(flt(&a[0])?))));
+    native!("clojure.math/cbrt", |a| Ok(Value::Float(libm::cbrt(flt(&a[0])?))));
+    native!("clojure.math/expm1", |a| Ok(Value::Float(libm::expm1(flt(&a[0])?))));
+    native!("clojure.math/log1p", |a| Ok(Value::Float(libm::log1p(flt(&a[0])?))));
+    native!("clojure.math/hypot", |a| Ok(Value::Float(libm::hypot(
+        flt(&a[0])?,
+        flt(&a[1])?
+    ))));
+    native!("clojure.math/signum", |a| {
+        let x = flt(&a[0])?;
+        Ok(Value::Float(if x == 0.0 || x.is_nan() { x } else { x.signum() }))
+    });
+    native!("clojure.math/to-degrees", |a| Ok(Value::Float(flt(&a[0])?.to_degrees())));
+    native!("clojure.math/to-radians", |a| Ok(Value::Float(flt(&a[0])?.to_radians())));
+    native!("clojure.math/floor-div", |a| {
+        let (x, y) = (int(&a[0])?, int(&a[1])?);
+        if y == 0 {
+            return err("Divide by zero");
+        }
+        Ok(Value::Int(x.wrapping_div(y) - i64::from((x.wrapping_rem(y) != 0) && ((x < 0) != (y < 0)))))
+    });
+    native!("clojure.math/floor-mod", |a| {
+        let (x, y) = (int(&a[0])?, int(&a[1])?);
+        if y == 0 {
+            return err("Divide by zero");
+        }
+        let r = x.wrapping_rem(y);
+        Ok(Value::Int(if r != 0 && ((r < 0) != (y < 0)) { r + y } else { r }))
+    });
     native!("floor", |a| Ok(Value::Float(flt(&a[0])?.floor())));
     native!("round", |a| Ok(Value::Int(
         (flt(&a[0])? + 0.5).floor() as i64
@@ -2462,6 +2537,50 @@ pub fn install() {
         }
         Ok(Value::map(m))
     });
+    native!("partition-by", |a| {
+        let mut out = Vec::new();
+        let mut run: Vec<Value> = Vec::new();
+        let mut key = Value::Nil;
+        for x in seq_vec(&a[1])? {
+            let k = call(&a[0], std::slice::from_ref(&x))?;
+            if !run.is_empty() && k != key {
+                out.push(Value::list(std::mem::take(&mut run)));
+            }
+            key = k;
+            run.push(x);
+        }
+        if !run.is_empty() {
+            out.push(Value::list(run));
+        }
+        Ok(seq_out(out))
+    });
+    native!("update-vals", |a| match &a[0] {
+        Value::Map(m) => {
+            let mut out = Map::default();
+            for (k, v) in m.iter() {
+                out.insert(k.clone(), call(&a[1], std::slice::from_ref(v))?);
+            }
+            Ok(Value::map(out))
+        }
+        Value::Nil => Ok(Value::map(Map::default())),
+        _ => err("update-vals takes a map"),
+    });
+    native!("update-keys", |a| match &a[0] {
+        Value::Map(m) => {
+            let mut out = Map::default();
+            for (k, v) in m.iter() {
+                out.insert(call(&a[1], std::slice::from_ref(k))?, v.clone());
+            }
+            Ok(Value::map(out))
+        }
+        Value::Nil => Ok(Value::map(Map::default())),
+        _ => err("update-keys takes a map"),
+    });
+    native!("memoize", |a| Ok(bound(
+        a[0].clone(),
+        vec![Value::Atom(Rc::new(RefCell::new(Value::map(Map::default()))))],
+        BoundKind::Memo
+    )));
     native!("frequencies", |a| {
         let mut m = Map::default();
         for x in seq_vec(&a[0])? {
@@ -2740,16 +2859,8 @@ pub fn install() {
             }
         }
     });
-    native!("clojure.string/replace", |a| {
-        let s = to_str(&a[0]);
-        match &a[1] {
-            Value::Regex(re) => {
-                let rep = to_str(&a[2]);
-                Ok(Value::str(&re.replace_all(&s, rep.as_str())))
-            }
-            x => Ok(Value::str(&s.replace(&to_str(x), &to_str(&a[2])))),
-        }
-    });
+    native!("clojure.string/replace", |a| string_replace(a, usize::MAX));
+    native!("clojure.string/replace-first", |a| string_replace(a, 1));
     native!("re-pattern", |a| Ok(Value::Regex(regex_of(&a[0])?)));
     native!("re-find", |a| {
         let re = regex_of(&a[0])?;

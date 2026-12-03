@@ -95,6 +95,8 @@ pub enum BoundKind {
     Complement,
     Constantly,
     Fnil,
+    /// memoize: bound[0] is an atom holding {args-vector result}.
+    Memo,
 }
 pub struct Closure {
     pub proto: Rc<FnProto>,
@@ -912,6 +914,23 @@ fn call_bound_mut(
                 }
             }
             call_mut(inner, &mut a)
+        }
+        BoundKind::Memo => {
+            let key = Value::vec(args.to_vec());
+            let Value::Atom(cache) = &bound[0] else {
+                return call_mut(inner, args);
+            };
+            if let Value::Map(m) = &*cache.borrow()
+                && let Some(v) = m.get(&key)
+            {
+                return Ok(v.clone());
+            }
+            let v = call_mut(inner, args)?;
+            let mut slot = cache.borrow_mut();
+            if let Value::Map(m) = &mut *slot {
+                Rc::make_mut(m).insert(key, v.clone());
+            }
+            Ok(v)
         }
     }
 }

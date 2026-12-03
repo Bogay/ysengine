@@ -14,8 +14,8 @@
 # rollback match also fails unless some machine rolled back.
 #
 # Needs a release build, web/engine/pkg and web/physics/pkg
-# (scripts/build-web.sh), Playwright with Chromium, Xvfb and xdotool, and
-# web/ys.wasm.gz with --runtime libys. Extra arguments go to every match.
+# (scripts/build-web.sh), Playwright with Chromium, Xvfb and xdotool. Extra
+# arguments go to every match.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 GAMES=${GAMES:-"tumble dominoes"}

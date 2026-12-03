@@ -14,7 +14,6 @@ import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { rememberWebGpuLost } from './gpu.js';
-import { evalCached } from './codecache.js';
 import { FrameHistory } from './frames.js';
 import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
 
@@ -270,7 +269,7 @@ const SAVE_PREFIX = 'gay-engine:';
 export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
     // The relay keeps players on other YS runtimes out of the room (web/net.js).
-    if (!headless) net.setRuntime(() => (ys.kind === 'ysc' ? ys.version ?? 'ysc' : 'libys'));
+    if (!headless) net.setRuntime(() => ys.version ?? 'ysc');
     // A game with `netcode: rollback` asks rooms for it (src/net.rs, D7).
     if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
@@ -669,7 +668,7 @@ export class Game {
     const t0 = performance.now();
 
     const oldInit = JSON.stringify(this.initShape ?? null);
-    if (keepState && this.hasState && !this.loadFailed && this.ys?.kind === 'ysc' && this.loadedFiles) {
+    if (keepState && this.hasState && !this.loadFailed && this.loadedFiles) {
       const inc = await this.tryIncrementalReload(files);
       if (inc?.reload) {
         // Compile the whole game again below, keeping the state.
@@ -702,12 +701,12 @@ export class Game {
       }
     }
 
-    // The prelude loads first, as its own program, through the compiled
-    // Clojure cache (web/codecache.js); then the plugins line, the game's
-    // files and the driver. The editor's own code is cached too.
+    // The prelude loads first, as its own program under its own name (an
+    // error inside a prelude function names the prelude's line); then the
+    // plugins line, the game's files and the driver.
     const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
     this.langSet = false;   // the prelude's engine-lang starts empty again
-    const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
+    const p = await this.ys.evalFile('prelude', prelude);
     let plugins;
     try {
       plugins = pluginSetup(files, this.pluginManifests ?? []);
@@ -725,7 +724,7 @@ export class Game {
     const joined = rules.Sources.join(first, JSON.stringify(files.map(({ name, text }) => ({ name, text }))));
     const src = `!ys-0\n${pre}${joined.body}${this.driver}\n=>: nil\n`;
     const r = p.error ? { error: `prelude: ${p.error}` }
-      : this.edit ? await evalCached(this.ys, 'editor', src) : await this.ys.eval(src);
+      : await this.ys.eval(src);
     this.stats.loadMs = performance.now() - t0;
     if (r.error) {
       this.error = joined.fixLines(r.error);
@@ -743,7 +742,7 @@ export class Game {
       await this.ys.debug({ places: JSON.parse(joined.places()) });
     }
     this.reported = new Set();   // draw problems: report again after an edit
-    if (this.ys?.kind === 'ysc' && this.ys?.inspectDefs) {
+    if (this.ys?.inspectDefs) {
       this.loadedFiles = new Map(files.map((f) => [f.name, f.text]));
       this.fileDefs = new Map();
       this.initShape = null;
@@ -755,7 +754,6 @@ export class Game {
         }
       }
     }
-    // ysc only: libys keeps no init shape, and its reloads only redraw.
     const mergeInit = this.initShape != null && JSON.stringify(this.initShape) !== oldInit;
     return await this.finishLoad({ keepState, mergeInit });
   }
@@ -789,10 +787,6 @@ export class Game {
       if (wants('clipboard') && !navigator.clipboard) why.clipboard = 'no clipboard API (it needs https)';
     }
     if (wants('audio') && !globalThis.AudioContext) why.audio = 'no Web Audio';
-    // Native plugins (#101) are part of ysc: the libys runtime has none.
-    if (this.ys.kind === 'libys') {
-      for (const n of rules.nativePlugins()) if (wants(n)) why[n] = rules.nativeOnLibys();
-    }
     return why;
   }
 
@@ -1394,7 +1388,7 @@ export class Game {
     // fs "code" requests (the editor's Code tool) are worked out by ysc,
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
-      codeRequest(r, files, this.prelude ?? '', this.ys?.kind === 'ysc' ? this.ys.wasmUrl : undefined);
+      codeRequest(r, files, this.prelude ?? '', this.ys?.wasmUrl);
     if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);
     return this.folder;
   }
@@ -1961,18 +1955,18 @@ export class Game {
         if (n.leaving) await this.backToLobby();
       });
     }
-    // Every HASH_EVERY ticks (every tick on ysc), compare state hashes
+    // Every tick, compare state hashes
     // with the others (unless that tick took the game back to the lobby).
     if (this.net !== n) return true;
     const t = n.lock.next;
     // While the log replays, only the ticks the others still remember.
     const recent = t + net.HASH_EVERY * net.HASHES_KEPT >= n.catchUp;
-    const every = this.ys.kind === 'ysc' ? 1 : net.HASH_EVERY;
+    const every = 1;
     if (net.DesyncCheck.dueEvery(t, every) && !n.desync && !this.error && recent) {
       const r = await this.exclusive(() => this.ys.call('engine-hash', t, net.DesyncCheck.forget(t)));
       if (typeof r.data === 'number') {
-        // On ysc every tick is hashed, sent HASH_BATCH at a time.
-        for (const msg of n.hashes.push(t, r.data, every, every === 1 ? net.HASH_BATCH : 1)) {
+        // Every tick is hashed, sent HASH_BATCH at a time.
+        for (const msg of n.hashes.push(t, r.data, every, net.HASH_BATCH)) {
           if (!n.reconnect) n.client.send(msg);
         }
         const d = n.check.mine(t, r.data);
@@ -1996,7 +1990,7 @@ export class Game {
   /** Does this game ask for rollback netcode? It needs ysc and a tick-rate
    *  (plan D1, D2); otherwise it plays lockstep. */
   rollbackWanted() {
-    return this.netcode() === 'rollback' && this.ys.kind === 'ysc' && (this.configRate ?? this.config['tick-rate']) > 0;
+    return this.netcode() === 'rollback' && (this.configRate ?? this.config['tick-rate']) > 0;
   }
 
   /** The netcode the game asks for: play.html's ?netcode= (for tests), or
