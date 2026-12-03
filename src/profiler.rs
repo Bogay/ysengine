@@ -574,7 +574,8 @@ pub fn report_text(report: &Map<String, Value>) -> String {
     let mut out = String::from("{\n");
     let n = report.len();
     let mut i = 0;
-    for (k, v) in short.into_iter().chain(lists) {
+    let (lists, sections): (Vec<_>, Vec<_>) = lists.into_iter().partition(|(_, v)| v.is_array());
+    for (k, v) in short.into_iter().chain(sections).chain(lists) {
         i += 1;
         let comma = if i < n { "," } else { "" };
         let key = Value::String(k.clone());
