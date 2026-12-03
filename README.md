@@ -1071,7 +1071,7 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 - Textures: a `mesh` draws one image, `texture: grass`, over the mesh's uvs (from glTF, OBJ,
   `mesh-make` or the built-in shapes), multiplied by `color` and lit like any colour; `unlit`
   skips the light. The image is a PNG asset named as for a sprite (`assets/grass.png`), uvs
-  outside 0..1 repeat the edge pixels, and there are no materials, normal maps or second textures.
+  outside 0..1 repeat the edge pixels (with a `region`, they reach into the rest of the sheet), and there are no materials, normal maps or second textures.
   Clear texels (alpha under 1%) are cut out, and the rest blends. A `billboard` is the same on a
   quad that turns to face the camera each frame; it is drawn with the depth test (a wall hides it)
   after the meshes, farthest first, so soft edges blend over what is behind. Billboards do not
