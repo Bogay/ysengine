@@ -55,32 +55,62 @@ pub fn lines(cells: &[Cell], cols: usize) -> Vec<String> {
 }
 
 pub fn value(cells: &[Cell], cursor: Option<Position>, o: &Opts) -> Value {
-    let ints = |f: &dyn Fn(&Cell) -> i64| Value::Vec(cells.iter().map(|c| Value::Int(f(c))).collect());
+    let ints =
+        |f: &dyn Fn(&Cell) -> i64| Value::Vec(cells.iter().map(|c| Value::Int(f(c))).collect());
     Value::map(Map::from_distinct(vec![
         (Value::str("cols"), Value::Int(o.cols as i64)),
         (Value::str("rows"), Value::Int(o.rows as i64)),
-        (Value::str("cell"), Value::vec(vec![Value::Float(o.cell.0), Value::Float(o.cell.1)])),
-        (Value::str("lines"), Value::vec(lines(cells, o.cols as usize).iter().map(|l| Value::str(l)).collect())),
-        (Value::str("fg"), ints(&|c| rgb(c.fg, o.fg, &o.palette) as i64)),
-        (Value::str("bg"), ints(&|c| rgb(c.bg, o.bg, &o.palette) as i64)),
+        (
+            Value::str("cell"),
+            Value::vec(vec![Value::Float(o.cell.0), Value::Float(o.cell.1)]),
+        ),
+        (
+            Value::str("lines"),
+            Value::vec(
+                lines(cells, o.cols as usize)
+                    .iter()
+                    .map(|l| Value::str(l))
+                    .collect(),
+            ),
+        ),
+        (
+            Value::str("fg"),
+            ints(&|c| rgb(c.fg, o.fg, &o.palette) as i64),
+        ),
+        (
+            Value::str("bg"),
+            ints(&|c| rgb(c.bg, o.bg, &o.palette) as i64),
+        ),
         (Value::str("mods"), ints(&|c| c.modifier.bits() as i64)),
         (
             Value::str("cursor"),
-            cursor.map_or(Value::Nil, |p| Value::vec(vec![Value::Int(p.x as i64), Value::Int(p.y as i64)])),
+            cursor.map_or(Value::Nil, |p| {
+                Value::vec(vec![Value::Int(p.x as i64), Value::Int(p.y as i64)])
+            }),
         ),
     ]))
 }
 
 /// A grid value's lines, checked.
 pub fn read_lines(fname: &str, g: &Value) -> R<Vec<String>> {
-    let bad = || err::<Vec<String>>(format!("{fname}: want a grid from tui-buffer, got {}", show(g)));
+    let bad = || {
+        err::<Vec<String>>(format!(
+            "{fname}: want a grid from tui-buffer, got {}",
+            show(g)
+        ))
+    };
     let Value::Map(m) = g else { return bad() };
-    let Some(l) = m.get(&Value::str("lines")) else { return bad() };
+    let Some(l) = m.get(&Value::str("lines")) else {
+        return bad();
+    };
     read::seq(&format!("{fname}: lines"), l)?
         .iter()
         .map(|l| match l {
             Value::Str(s) => Ok(s.to_string()),
-            other => err(format!("{fname}: a grid's lines are strings, got {}", show(other))),
+            other => err(format!(
+                "{fname}: a grid's lines are strings, got {}",
+                show(other)
+            )),
         })
         .collect()
 }

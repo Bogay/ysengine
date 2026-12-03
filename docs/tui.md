@@ -79,6 +79,7 @@ explain how they share space.
 | `chart: [dataset ...]` | a dataset is `{name data marker type style}`: `data` is `[[x y] ...]`, `type` is `scatter` (default), `line` or `bar`, `marker` (below). `x-axis` and `y-axis` are `{title bounds labels style align}`, `bounds` `[low high]`; `legend` (`top-right` (default), `top-left`, `top`, `bottom-right`, `bottom-left`, `bottom`, `left`, `right`, `none`), `style` |
 | `canvas: [shape ...]` | a shape is `{line: [x1 y1 x2 y2]}`, `{rect: [x y w h]}`, `{circle: [x y r]}`, `{points: [[x y] ...]}` or `{label: text, x, y}`, each with a `color`. `x-bounds` and `y-bounds` (`[low high]`, default the area's cells; y goes up), `marker`, `background` (a colour) |
 | `scrollbar: position` | `length` (how many there are to scroll through), `viewport` (how many show), `orientation` (`right` (default), `left`, `bottom`, `top`), `thumb`, `track` (styles), `arrows` (`false` drops the end arrows) |
+| `cells: [row ...]` | a character grid, such as a roguelike map: each row a string, one character a cell (a wide one takes two). `styles` (each row's style indices: a string of `0`-`9`, `a`-`z`, `A`-`Z` for 0 to 61, or a vector of numbers; a missing row or index is 0), `palette` (the styles the indices name), `scroll` (`[row col]`, the first row and character shown), `style` (under it all). See [Maps](#maps) |
 | `block: {...}` | a block alone: a border and titles |
 | `clear: true` | blanks its area |
 
@@ -118,6 +119,28 @@ A **style** is a map of `fg`, `bg`, and `bold`, `italic`, `dim`, `underline`, `r
 light-blue light-magenta light-cyan white`), `reset` (the default), `#rgb` or `#rrggbb`,
 `[r g b]` in 0..1, or `{ansi: 208}` (one of the 256 terminal colours). Terminal colours are
 opaque, so `#rrggbbaa` is an error.
+
+## Maps
+
+A map as a `paragraph` is styled spans built in YS for every cell, joined where
+neighbours look the same. A `cells` node takes the characters and a palette index
+for each instead, and groups the runs itself:
+
+```yaml
+PALETTE =:: [{fg: '#6e5e44'}, {fg: '#9c8a6c'}, {fg: '#ffe08a', bold: true}]
+
+defn map-panel(s)::
+  cells:: s.map          # ['#....#', '#.@..#', ...]
+  styles:: s.map-styles  # ['011110', '010210', ...]
+  palette:: PALETTE
+  scroll:: s.view        # [row col]: a map bigger than its panel
+  block: {borders: all}
+```
+
+Keep the rows in the state and change only the cells that change. On Tallowdeep's
+56 x 22 map, making every row again went from 5.3 ms as spans to 4.6 ms as
+`cells`: the rest is the game's own look-up of each cell, which the node can't do
+for it.
 
 ## Options
 

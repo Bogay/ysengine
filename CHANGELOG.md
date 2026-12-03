@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **tui: a `cells` node for character maps.** `{cells: ['#..#' ...], styles: ['0110' ...],
+  palette: [style ...]}` draws a grid of characters with a palette index for each, grouping
+  runs of one style in Rust, so a roguelike map no longer needs styled spans built in YS.
+  `scroll: [row col]` shows part of a bigger map (#384).
+
 - **Clickable links in rich text: `rich-hit`, `rich-rects` and `rich-pieces`**
   ([#510](https://github.com/Bogay/ysengine/issues/510)): `rich-hit(layout x y opts)` gives the
   piece of a `rich-layout` under a point, with its span's keys (`"link"` from `md-parse`, or any

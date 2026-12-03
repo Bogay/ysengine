@@ -48,12 +48,22 @@ pub fn from_cells(cells: &[Cell], o: &Opts) -> Vec<VCell> {
                 skip -= 1;
                 (String::new(), 0)
             } else {
-                let s = if crate::grid::printable(c.symbol()) == " " { " " } else { c.symbol() };
+                let s = if crate::grid::printable(c.symbol()) == " " {
+                    " "
+                } else {
+                    c.symbol()
+                };
                 let w = width(s);
                 skip = w - 1;
                 (s.to_string(), w as u8)
             };
-            out.push(VCell { sym, width: w, fg: rgb(c.fg, o.fg, &o.palette), bg: rgb(c.bg, o.bg, &o.palette), mods: c.modifier });
+            out.push(VCell {
+                sym,
+                width: w,
+                fg: rgb(c.fg, o.fg, &o.palette),
+                bg: rgb(c.bg, o.bg, &o.palette),
+                mods: c.modifier,
+            });
         }
     }
     out
@@ -70,15 +80,27 @@ pub struct GridIn {
 }
 
 pub fn from_grid(fname: &str, g: &Value) -> R<GridIn> {
-    let bad = |what: &str| err::<GridIn>(format!("{fname}: want a grid from tui-buffer ({what}), got {}", show(g)));
-    let Value::Map(m) = g else { return bad("a map") };
+    let bad = |what: &str| {
+        err::<GridIn>(format!(
+            "{fname}: want a grid from tui-buffer ({what}), got {}",
+            show(g)
+        ))
+    };
+    let Value::Map(m) = g else {
+        return bad("a map");
+    };
     let get = |k: &str| m.get(&Value::str(k));
     let int = |v: Option<&Value>| match v {
         Some(Value::Int(i)) => Some(*i),
         _ => None,
     };
-    let (Some(cols), Some(rows)) = (int(get("cols")), int(get("rows"))) else { return bad("cols and rows") };
-    if !(1..=crate::opts::MAX_SIDE as i64).contains(&cols) || !(1..=crate::opts::MAX_SIDE as i64).contains(&rows) || (cols * rows) as usize > crate::opts::MAX_CELLS {
+    let (Some(cols), Some(rows)) = (int(get("cols")), int(get("rows"))) else {
+        return bad("cols and rows");
+    };
+    if !(1..=crate::opts::MAX_SIDE as i64).contains(&cols)
+        || !(1..=crate::opts::MAX_SIDE as i64).contains(&rows)
+        || (cols * rows) as usize > crate::opts::MAX_CELLS
+    {
         return bad("its size");
     }
     let (cols, rows) = (cols as u16, rows as u16);
@@ -87,7 +109,10 @@ pub fn from_grid(fname: &str, g: &Value) -> R<GridIn> {
         Some(c) => {
             let c = crate::read::seq(&format!("{fname}: cell"), c)?;
             match c.as_slice() {
-                [w, h] => (crate::read::num(&format!("{fname}: cell"), w)?, crate::read::num(&format!("{fname}: cell"), h)?),
+                [w, h] => (
+                    crate::read::num(&format!("{fname}: cell"), w)?,
+                    crate::read::num(&format!("{fname}: cell"), h)?,
+                ),
                 _ => return bad("cell"),
             }
         }
@@ -97,14 +122,25 @@ pub fn from_grid(fname: &str, g: &Value) -> R<GridIn> {
         return bad("cell");
     }
     let ints = |k: &str| -> R<Vec<i64>> {
-        let Some(Value::Vec(v)) = get(k) else { return err(format!("{fname}: want a grid from tui-buffer (its {k}), got {}", show(g))) };
+        let Some(Value::Vec(v)) = get(k) else {
+            return err(format!(
+                "{fname}: want a grid from tui-buffer (its {k}), got {}",
+                show(g)
+            ));
+        };
         if v.len() != n {
-            return err(format!("{fname}: the grid's {k} has {} cells, not {n}", v.len()));
+            return err(format!(
+                "{fname}: the grid's {k} has {} cells, not {n}",
+                v.len()
+            ));
         }
         v.iter()
             .map(|x| match x {
                 Value::Int(i) => Ok(*i),
-                other => err(format!("{fname}: the grid's {k} are numbers, got {}", show(other))),
+                other => err(format!(
+                    "{fname}: the grid's {k} are numbers, got {}",
+                    show(other)
+                )),
             })
             .collect()
     };
@@ -127,28 +163,54 @@ pub fn from_grid(fname: &str, g: &Value) -> R<GridIn> {
         for (c, (sym, w)) in syms.into_iter().enumerate() {
             let i = r * cols as usize + c;
             // A wide character cut off at the end of the row is a space.
-            let (sym, w) = if w == 2 && c + 1 == cols as usize { (" ".to_string(), 1) } else { (sym, w) };
-            cells.push(VCell { sym, width: w, fg: (fg[i] & 0xffffff) as u32, bg: (bg[i] & 0xffffff) as u32, mods: Modifier::from_bits_truncate(mods[i] as u16) });
+            let (sym, w) = if w == 2 && c + 1 == cols as usize {
+                (" ".to_string(), 1)
+            } else {
+                (sym, w)
+            };
+            cells.push(VCell {
+                sym,
+                width: w,
+                fg: (fg[i] & 0xffffff) as u32,
+                bg: (bg[i] & 0xffffff) as u32,
+                mods: Modifier::from_bits_truncate(mods[i] as u16),
+            });
         }
     }
     let cursor = match get("cursor") {
         None | Some(Value::Nil) => None,
         Some(c) => match crate::read::seq(&format!("{fname}: cursor"), c)?.as_slice() {
-            [Value::Int(x), Value::Int(y)] if (0..cols as i64).contains(x) && (0..rows as i64).contains(y) => Some((*x as u16, *y as u16)),
+            [Value::Int(x), Value::Int(y)]
+                if (0..cols as i64).contains(x) && (0..rows as i64).contains(y) =>
+            {
+                Some((*x as u16, *y as u16))
+            }
             _ => None,
         },
     };
-    Ok(GridIn { cols, rows, cell, cells, cursor })
+    Ok(GridIn {
+        cols,
+        rows,
+        cell,
+        cells,
+        cursor,
+    })
 }
 
 // ---------------------------------------------------------------- building
 
 fn hex(c: u32, alpha: u8) -> Value {
-    if alpha == 255 { Value::str(&format!("#{:06x}", c & 0xffffff)) } else { Value::str(&format!("#{:06x}{alpha:02x}", c & 0xffffff)) }
+    if alpha == 255 {
+        Value::str(&format!("#{:06x}", c & 0xffffff))
+    } else {
+        Value::str(&format!("#{:06x}{alpha:02x}", c & 0xffffff))
+    }
 }
 
 fn cmd(pairs: Vec<(&str, Value)>) -> Value {
-    Value::map(Map::from_distinct(pairs.into_iter().map(|(k, v)| (Value::str(k), v)).collect()))
+    Value::map(Map::from_distinct(
+        pairs.into_iter().map(|(k, v)| (Value::str(k), v)).collect(),
+    ))
 }
 
 fn f(x: f64) -> Value {
@@ -206,14 +268,16 @@ impl Shapes {
         let k = f64::to_bits;
         if let Some(i) = self.ends_x.remove(&(k(y), k(h), color, k(x))) {
             let r = &mut self.rects[i].0;
-            self.ends_y.remove(&(k(r[0]), k(r[2]), color, k(r[1] + r[3])));
+            self.ends_y
+                .remove(&(k(r[0]), k(r[2]), color, k(r[1] + r[3])));
             r[2] += w;
             self.ends_x.insert((k(y), k(h), color, k(r[0] + r[2])), i);
             return;
         }
         if let Some(i) = self.ends_y.remove(&(k(x), k(w), color, k(y))) {
             let r = &mut self.rects[i].0;
-            self.ends_x.remove(&(k(r[1]), k(r[3]), color, k(r[0] + r[2])));
+            self.ends_x
+                .remove(&(k(r[1]), k(r[3]), color, k(r[0] + r[2])));
             r[3] += h;
             self.ends_y.insert((k(x), k(w), color, k(r[1] + r[3])), i);
             return;
@@ -234,7 +298,10 @@ impl Shapes {
                 nums.extend(r.map(f));
                 colors.push(names.entry(c).or_insert_with(|| hex(c.0, c.1)).clone());
             }
-            out.push(cmd(vec![("rects", Value::vec(nums)), ("colors", Value::vec(colors))]));
+            out.push(cmd(vec![
+                ("rects", Value::vec(nums)),
+                ("colors", Value::vec(colors)),
+            ]));
         }
         out.extend(self.others);
         out
@@ -269,7 +336,11 @@ const BOX: &str = "\
 
 fn arms(c: u32) -> Option<[u8; 4]> {
     static TABLE: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
-    let t = TABLE.get_or_init(|| BOX.split_whitespace().map(|s| core::array::from_fn(|i| s.as_bytes()[i] - b'0')).collect());
+    let t = TABLE.get_or_init(|| {
+        BOX.split_whitespace()
+            .map(|s| core::array::from_fn(|i| s.as_bytes()[i] - b'0'))
+            .collect()
+    });
     t.get(c.checked_sub(0x2500)? as usize).copied()
 }
 
@@ -301,25 +372,42 @@ fn box_drawing(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
             let pts = (0..=8)
                 .map(|i| {
                     let a = (a0 + i as f64 / 16.0) * core::f64::consts::PI;
-                    Value::vec(vec![f(ox + b.w / 2.0 * a.cos()), f(oy + b.h / 2.0 * a.sin())])
+                    Value::vec(vec![
+                        f(ox + b.w / 2.0 * a.cos()),
+                        f(oy + b.h / 2.0 * a.sin()),
+                    ])
                 })
                 .collect();
-            sh.others.push(cmd(vec![("polyline", Value::vec(pts)), ("width", f(lw)), ("color", hex(color.0, color.1))]));
+            sh.others.push(cmd(vec![
+                ("polyline", Value::vec(pts)),
+                ("width", f(lw)),
+                ("color", hex(color.0, color.1)),
+            ]));
             return true;
         }
         0x2571..=0x2573 => {
             let (x0, y0, x1, y1) = (b.x, b.y, b.x + b.w, b.y + b.h);
             if c != 0x2572 {
-                sh.others.push(cmd(vec![("line", Value::vec(vec![f(x0), f(y1), f(x1), f(y0)])), ("width", f(lw)), ("color", hex(color.0, color.1))]));
+                sh.others.push(cmd(vec![
+                    ("line", Value::vec(vec![f(x0), f(y1), f(x1), f(y0)])),
+                    ("width", f(lw)),
+                    ("color", hex(color.0, color.1)),
+                ]));
             }
             if c != 0x2571 {
-                sh.others.push(cmd(vec![("line", Value::vec(vec![f(x0), f(y0), f(x1), f(y1)])), ("width", f(lw)), ("color", hex(color.0, color.1))]));
+                sh.others.push(cmd(vec![
+                    ("line", Value::vec(vec![f(x0), f(y0), f(x1), f(y1)])),
+                    ("width", f(lw)),
+                    ("color", hex(color.0, color.1)),
+                ]));
             }
             return true;
         }
         _ => {}
     }
-    let Some([u, r, d, l]) = arms(c) else { return false };
+    let Some([u, r, d, l]) = arms(c) else {
+        return false;
+    };
     let thick = |w: u8| match w {
         0 => 0.0,
         2 => 2.0 * lw,
@@ -331,7 +419,11 @@ fn box_drawing(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
         // A dashed line across the cell: `n` dashes with gaps between.
         let horizontal = r > 0;
         let t = thick(r.max(u));
-        let (len, step) = if horizontal { (b.w, b.w / n as f64) } else { (b.h, b.h / n as f64) };
+        let (len, step) = if horizontal {
+            (b.w, b.w / n as f64)
+        } else {
+            (b.h, b.h / n as f64)
+        };
         let gap = (step * 0.35).max(1.0).min(step / 2.0);
         for i in 0..n {
             let a = i as f64 * step + gap / 2.0;
@@ -427,7 +519,15 @@ fn box_drawing(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
 /// A block element (U+2580-259F) or braille (U+2800-28FF) as shapes; false
 /// if it is neither. `fg` is the colour without alpha, `alpha` its alpha.
 fn block_or_braille(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
-    let part = |sh: &mut Shapes, x0: f64, y0: f64, x1: f64, y1: f64| sh.rect(b.x + x0 * b.w, b.y + y0 * b.h, (x1 - x0) * b.w, (y1 - y0) * b.h, color);
+    let part = |sh: &mut Shapes, x0: f64, y0: f64, x1: f64, y1: f64| {
+        sh.rect(
+            b.x + x0 * b.w,
+            b.y + y0 * b.h,
+            (x1 - x0) * b.w,
+            (y1 - y0) * b.h,
+            color,
+        )
+    };
     match c {
         0x2580 => part(sh, 0.0, 0.0, 1.0, 0.5),
         0x2581..=0x2588 => part(sh, 0.0, 1.0 - (c - 0x2580) as f64 / 8.0, 1.0, 1.0),
@@ -442,9 +542,14 @@ fn block_or_braille(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
         0x2595 => part(sh, 0.875, 0.0, 1.0, 1.0),
         0x2596..=0x259f => {
             // Quadrants: upper left, upper right, lower left, lower right.
-            let q: [u8; 10] = [0b0010, 0b0001, 0b1000, 0b1011, 0b1001, 0b1110, 0b1101, 0b0100, 0b0110, 0b0111];
+            let q: [u8; 10] = [
+                0b0010, 0b0001, 0b1000, 0b1011, 0b1001, 0b1110, 0b1101, 0b0100, 0b0110, 0b0111,
+            ];
             let bits = q[(c - 0x2596) as usize];
-            for (i, (x, y)) in [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)].into_iter().enumerate() {
+            for (i, (x, y)) in [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)]
+                .into_iter()
+                .enumerate()
+            {
                 if bits & (0b1000 >> i) != 0 {
                     part(sh, x, y, x + 0.5, y + 0.5);
                 }
@@ -453,7 +558,16 @@ fn block_or_braille(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
         0x2800..=0x28ff => {
             // Braille: dots 1-3 and 7 down the left, 4-6 and 8 down the right.
             let dots = c - 0x2800;
-            let at = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)];
+            let at = [
+                (0, 0),
+                (0, 1),
+                (0, 2),
+                (1, 0),
+                (1, 1),
+                (1, 2),
+                (0, 3),
+                (1, 3),
+            ];
             // Dots on whole pixels, about half their slot, so a gap of at
             // least a pixel stays between them even in small cells (at
             // 8 x 12, fractional dots blur into solid lines).
@@ -461,7 +575,10 @@ fn block_or_braille(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
             let (sw, sv) = ((dw / 2.0).round().max(1.0), (dh / 2.0).round().max(1.0));
             for (bit, (col, row)) in at.into_iter().enumerate() {
                 if dots & (1 << bit) != 0 {
-                    let (x, y) = ((b.x + col as f64 * dw + (dw - sw) / 2.0).round(), (b.y + row as f64 * dh + (dh - sv) / 2.0).round());
+                    let (x, y) = (
+                        (b.x + col as f64 * dw + (dw - sw) / 2.0).round(),
+                        (b.y + row as f64 * dh + (dh - sv) / 2.0).round(),
+                    );
                     sh.rect(x, y, sw, sv, color);
                 }
             }
@@ -493,8 +610,14 @@ fn pixels(c: u32) -> Option<(usize, usize, u8)> {
 /// `c` is none of them.
 fn other_shapes(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
     let poly = |sh: &mut Shapes, pts: &[(f64, f64)]| {
-        let pts = pts.iter().map(|(x, y)| Value::vec(vec![f(b.x + x * b.w), f(b.y + y * b.h)])).collect();
-        sh.others.push(cmd(vec![("poly", Value::vec(pts)), ("color", hex(color.0, color.1))]));
+        let pts = pts
+            .iter()
+            .map(|(x, y)| Value::vec(vec![f(b.x + x * b.w), f(b.y + y * b.h)]))
+            .collect();
+        sh.others.push(cmd(vec![
+            ("poly", Value::vec(pts)),
+            ("color", hex(color.0, color.1)),
+        ]));
     };
     match c {
         0x2022 => {
@@ -530,11 +653,19 @@ fn other_shapes(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
             }
         }
         _ => {
-            let Some((w, h, bits)) = pixels(c) else { return false };
+            let Some((w, h, bits)) = pixels(c) else {
+                return false;
+            };
             let (dw, dh) = (b.w / w as f64, b.h / h as f64);
             for i in 0..w * h {
                 if bits & (1 << i) != 0 {
-                    sh.rect(b.x + (i % w) as f64 * dw, b.y + (i / w) as f64 * dh, dw, dh, color);
+                    sh.rect(
+                        b.x + (i % w) as f64 * dw,
+                        b.y + (i / w) as f64 * dh,
+                        dw,
+                        dh,
+                        color,
+                    );
                 }
             }
         }
@@ -554,11 +685,26 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
     // The bitmap font's glyphs are 8 x 8 times the size, top left; a TTF's
     // line starts at the top of the cell.
     let glyph = 8.0 * o.size;
-    let dy = if bitmap { ((ch - glyph) / 2.0).max(0.0) } else { 0.0 };
+    let dy = if bitmap {
+        ((ch - glyph) / 2.0).max(0.0)
+    } else {
+        0.0
+    };
     // Runs need each character to advance exactly one cell.
     let runs = !o.snap && (!bitmap || (glyph - cw).abs() < 1e-9);
 
-    let mut out = vec![cmd(vec![("rect", Value::vec(vec![f(0.0), f(0.0), f(cols as f64 * cw), f(rows as f64 * ch)])), ("color", hex(o.bg, 255))])];
+    let mut out = vec![cmd(vec![
+        (
+            "rect",
+            Value::vec(vec![
+                f(0.0),
+                f(0.0),
+                f(cols as f64 * cw),
+                f(rows as f64 * ch),
+            ]),
+        ),
+        ("color", hex(o.bg, 255)),
+    ])];
     let mut bg = Shapes::default();
     let mut sh = Shapes::default();
     let mut texts: Vec<Value> = Vec::new();
@@ -566,9 +712,20 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
     // What a cell looks like: its foreground and background after reversed,
     // dim, hidden and blink.
     let look = |c: &VCell| {
-        let (mut fg, bg) = if c.mods.contains(Modifier::REVERSED) { (c.bg, c.fg) } else { (c.fg, c.bg) };
-        let alpha = if c.mods.contains(Modifier::DIM) { 0x80 } else { 0xff };
-        let gone = c.mods.contains(Modifier::HIDDEN) || (blink_off && c.mods.intersects(Modifier::SLOW_BLINK | Modifier::RAPID_BLINK));
+        let (mut fg, bg) = if c.mods.contains(Modifier::REVERSED) {
+            (c.bg, c.fg)
+        } else {
+            (c.fg, c.bg)
+        };
+        let alpha = if c.mods.contains(Modifier::DIM) {
+            0x80
+        } else {
+            0xff
+        };
+        let gone = c.mods.contains(Modifier::HIDDEN)
+            || (blink_off
+                && c.mods
+                    .intersects(Modifier::SLOW_BLINK | Modifier::RAPID_BLINK));
         if gone {
             fg = bg;
         }
@@ -594,9 +751,21 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
         // Text runs: (start column, text, fg, alpha, bold, italic).
         let mut run: Option<(usize, String, u32, u8, bool, bool)> = None;
         let mut spaces = 0;
-        let flush = |run: &mut Option<(usize, String, u32, u8, bool, bool)>, texts: &mut Vec<Value>| {
+        let flush = |run: &mut Option<(usize, String, u32, u8, bool, bool)>,
+                     texts: &mut Vec<Value>| {
             if let Some((c, s, fg, a, bold, italic)) = run.take() {
-                texts.push(text_cmd(&s, c as f64 * cw, y + dy, None, fg, a, bold, italic, o, false));
+                texts.push(text_cmd(
+                    &s,
+                    c as f64 * cw,
+                    y + dy,
+                    None,
+                    fg,
+                    a,
+                    bold,
+                    italic,
+                    o,
+                    false,
+                ));
             }
         };
         for (c, cell) in row.iter().enumerate() {
@@ -606,7 +775,13 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
             let (fg, _, alpha, gone) = look(cell);
             let x = c as f64 * cw;
             let span = if cell.width == 2 { 2.0 * cw } else { cw };
-            let b = Bx { x, y, w: span, h: ch, lw };
+            let b = Bx {
+                x,
+                y,
+                w: span,
+                h: ch,
+                lw,
+            };
             let color = (fg, alpha);
             if !gone {
                 if cell.mods.contains(Modifier::UNDERLINED) {
@@ -626,17 +801,24 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
                 continue;
             }
             if let Some(u) = one
-                && (box_drawing(u, b, color, &mut sh) || block_or_braille(u, b, color, &mut sh) || other_shapes(u, b, color, &mut sh))
+                && (box_drawing(u, b, color, &mut sh)
+                    || block_or_braille(u, b, color, &mut sh)
+                    || other_shapes(u, b, color, &mut sh))
             {
                 flush(&mut run, &mut texts);
                 spaces = 0;
                 continue;
             }
             let ascii = one.is_some_and(|u| (0x21..0x7f).contains(&u));
-            let (bold, italic) = (cell.mods.contains(Modifier::BOLD), cell.mods.contains(Modifier::ITALIC));
+            let (bold, italic) = (
+                cell.mods.contains(Modifier::BOLD),
+                cell.mods.contains(Modifier::ITALIC),
+            );
             if ascii && runs {
                 match &mut run {
-                    Some((_, s, rf, ra, rb, ri)) if (*rf, *ra, *rb, *ri) == (fg, alpha, bold, italic) => {
+                    Some((_, s, rf, ra, rb, ri))
+                        if (*rf, *ra, *rb, *ri) == (fg, alpha, bold, italic) =>
+                    {
                         s.extend(core::iter::repeat_n(' ', spaces));
                         s.push_str(&cell.sym);
                     }
@@ -660,8 +842,23 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
                 sh.rect(bx + bw - lw, by, lw, bh, color);
                 continue;
             }
-            let font = if cell.width == 2 { o.wide_font.as_deref().or(o.font.as_deref()) } else { o.font.as_deref() };
-            texts.push(text_cmd(&cell.sym, x + span / 2.0, y + dy, font, fg, alpha, bold, italic, o, true));
+            let font = if cell.width == 2 {
+                o.wide_font.as_deref().or(o.font.as_deref())
+            } else {
+                o.font.as_deref()
+            };
+            texts.push(text_cmd(
+                &cell.sym,
+                x + span / 2.0,
+                y + dy,
+                font,
+                fg,
+                alpha,
+                bold,
+                italic,
+                o,
+                true,
+            ));
         }
         flush(&mut run, &mut texts);
     }
@@ -675,7 +872,11 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
     {
         let i = cy as usize * cols + cx as usize;
         // The cell the cursor is on, or the wide character it is the second half of.
-        let i = if cells[i].width == 0 && cx > 0 { i - 1 } else { i };
+        let i = if cells[i].width == 0 && cx > 0 {
+            i - 1
+        } else {
+            i
+        };
         let cell = &cells[i];
         let (fg, bg, _, _) = look(cell);
         let (x, y) = ((i % cols) as f64 * cw, cy as f64 * ch);
@@ -689,26 +890,77 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
         out.extend(cur.command());
         if o.cursor == CursorStyle::Block && !cell.sym.trim().is_empty() {
             // The character again, in the background's colour.
-            let font = if cell.width == 2 { o.wide_font.as_deref().or(o.font.as_deref()) } else { o.font.as_deref() };
+            let font = if cell.width == 2 {
+                o.wide_font.as_deref().or(o.font.as_deref())
+            } else {
+                o.font.as_deref()
+            };
             let mut sh = Shapes::default();
-            let b = Bx { x, y, w: span, h: ch, lw };
-            let one = cell.sym.chars().next().map(|c| c as u32).filter(|_| cell.sym.chars().count() == 1);
+            let b = Bx {
+                x,
+                y,
+                w: span,
+                h: ch,
+                lw,
+            };
+            let one = cell
+                .sym
+                .chars()
+                .next()
+                .map(|c| c as u32)
+                .filter(|_| cell.sym.chars().count() == 1);
             let color = (bg, 255);
-            let drawn = one.is_some_and(|u| box_drawing(u, b, color, &mut sh) || block_or_braille(u, b, color, &mut sh) || other_shapes(u, b, color, &mut sh));
+            let drawn = one.is_some_and(|u| {
+                box_drawing(u, b, color, &mut sh)
+                    || block_or_braille(u, b, color, &mut sh)
+                    || other_shapes(u, b, color, &mut sh)
+            });
             if drawn {
                 out.extend(sh.command());
             } else if !(bitmap && !cell.sym.is_ascii()) {
-                out.push(text_cmd(&cell.sym, x + span / 2.0, y + dy, font, bg, 255, false, false, o, true));
+                out.push(text_cmd(
+                    &cell.sym,
+                    x + span / 2.0,
+                    y + dy,
+                    font,
+                    bg,
+                    255,
+                    false,
+                    false,
+                    o,
+                    true,
+                ));
             }
         }
     }
-    let group = cmd(vec![("group", Value::vec(out)), ("x", f(o.x)), ("y", f(o.y))]);
+    let group = cmd(vec![
+        ("group", Value::vec(out)),
+        ("x", f(o.x)),
+        ("y", f(o.y)),
+    ]);
     Value::vec(vec![group])
 }
 
 #[allow(clippy::too_many_arguments)]
-fn text_cmd(s: &str, x: f64, y: f64, font: Option<&str>, fg: u32, alpha: u8, bold: bool, italic: bool, o: &Opts, centred: bool) -> Value {
-    let mut c = vec![("text", Value::str(s)), ("x", f(x)), ("y", f(y)), ("size", f(o.size)), ("color", hex(fg, alpha))];
+fn text_cmd(
+    s: &str,
+    x: f64,
+    y: f64,
+    font: Option<&str>,
+    fg: u32,
+    alpha: u8,
+    bold: bool,
+    italic: bool,
+    o: &Opts,
+    centred: bool,
+) -> Value {
+    let mut c = vec![
+        ("text", Value::str(s)),
+        ("x", f(x)),
+        ("y", f(y)),
+        ("size", f(o.size)),
+        ("color", hex(fg, alpha)),
+    ];
     if let Some(font) = font.or(o.font.as_deref()) {
         c.push(("font", Value::str(font)));
     }
@@ -747,7 +999,13 @@ mod tests {
 
     #[test]
     fn lines_meet_at_the_centre() {
-        let b = Bx { x: 0.0, y: 0.0, w: 8.0, h: 16.0, lw: 1.0 };
+        let b = Bx {
+            x: 0.0,
+            y: 0.0,
+            w: 8.0,
+            h: 16.0,
+            lw: 1.0,
+        };
         let mut sh = Shapes::default();
         let red = (0xff0000, 255);
         assert!(box_drawing(0x250c, b, red, &mut sh)); // ┌
@@ -756,19 +1014,40 @@ mod tests {
         assert_eq!(rects(&sh), vec![[3.5, 7.5, 4.5, 1.0], [3.5, 7.5, 1.0, 8.5]]);
         let mut sh = Shapes::default();
         assert!(box_drawing(0x2550, b, red, &mut sh)); // ═: two lines all the way
-        assert_eq!(rects(&sh), vec![[0.0, 6.5, 5.5, 1.0], [0.0, 8.5, 5.5, 1.0], [2.5, 6.5, 5.5, 1.0], [2.5, 8.5, 5.5, 1.0]]);
+        assert_eq!(
+            rects(&sh),
+            vec![
+                [0.0, 6.5, 5.5, 1.0],
+                [0.0, 8.5, 5.5, 1.0],
+                [2.5, 6.5, 5.5, 1.0],
+                [2.5, 8.5, 5.5, 1.0]
+            ]
+        );
         assert!(!box_drawing('a' as u32, b, red, &mut sh));
     }
 
     #[test]
     fn blocks_and_braille() {
-        let b = Bx { x: 0.0, y: 0.0, w: 8.0, h: 16.0, lw: 1.0 };
+        let b = Bx {
+            x: 0.0,
+            y: 0.0,
+            w: 8.0,
+            h: 16.0,
+            lw: 1.0,
+        };
         let red = (0xff0000, 255);
         let mut sh = Shapes::default();
         assert!(block_or_braille(0x2584, b, red, &mut sh)); // ▄ lower half
         assert!(block_or_braille(0x258c, b, red, &mut sh)); // ▌ left half
         assert!(block_or_braille(0x2588, b, red, &mut sh)); // █
-        assert_eq!(rects(&sh), vec![[0.0, 8.0, 8.0, 8.0], [0.0, 0.0, 4.0, 16.0], [0.0, 0.0, 8.0, 16.0]]);
+        assert_eq!(
+            rects(&sh),
+            vec![
+                [0.0, 8.0, 8.0, 8.0],
+                [0.0, 0.0, 4.0, 16.0],
+                [0.0, 0.0, 8.0, 16.0]
+            ]
+        );
         let mut sh = Shapes::default();
         assert!(block_or_braille(0x2592, b, red, &mut sh)); // ▒ half shade
         assert_eq!(sh.rects[0].1, (0xff0000, 0x7f));
@@ -778,13 +1057,38 @@ mod tests {
         assert!(!block_or_braille('x' as u32, b, red, &mut sh));
         // In a small cell (8 x 12) the dots stay on whole pixels, with gaps.
         let mut sh = Shapes::default();
-        assert!(block_or_braille(0x2847, Bx { x: 0.0, y: 0.0, w: 8.0, h: 12.0, lw: 1.0 }, red, &mut sh)); // ⡇ left column
-        assert_eq!(rects(&sh), vec![[1.0, 1.0, 2.0, 2.0], [1.0, 4.0, 2.0, 2.0], [1.0, 7.0, 2.0, 2.0], [1.0, 10.0, 2.0, 2.0]]);
+        assert!(block_or_braille(
+            0x2847,
+            Bx {
+                x: 0.0,
+                y: 0.0,
+                w: 8.0,
+                h: 12.0,
+                lw: 1.0
+            },
+            red,
+            &mut sh
+        )); // ⡇ left column
+        assert_eq!(
+            rects(&sh),
+            vec![
+                [1.0, 1.0, 2.0, 2.0],
+                [1.0, 4.0, 2.0, 2.0],
+                [1.0, 7.0, 2.0, 2.0],
+                [1.0, 10.0, 2.0, 2.0]
+            ]
+        );
     }
 
     #[test]
     fn sextants_arrows_and_triangles() {
-        let b = Bx { x: 0.0, y: 0.0, w: 8.0, h: 12.0, lw: 1.0 };
+        let b = Bx {
+            x: 0.0,
+            y: 0.0,
+            w: 8.0,
+            h: 12.0,
+            lw: 1.0,
+        };
         let red = (0xff0000, 255);
         let mut sh = Shapes::default();
         assert!(other_shapes(0x1fb00, b, red, &mut sh)); // 🬀: the top left sixth

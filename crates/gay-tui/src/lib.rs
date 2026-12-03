@@ -38,9 +38,9 @@ pub mod widgets;
 use backend::{GayBackend, TuiError};
 use gay_plugin::{NativeFunction, NativePlugin};
 use opts::Opts;
+use ratatui_core::buffer::Cell;
 use ratatui_core::layout::{Position, Rect};
 use ratatui_core::terminal::{Terminal, TerminalOptions, Viewport};
-use ratatui_core::buffer::Cell;
 use ysc::eval::{R, err};
 use ysc::value::Value;
 
@@ -124,7 +124,12 @@ pub fn draw(fname: &str, ui: &Value, o: &Opts) -> R<Drawn> {
     let area = Rect::new(0, 0, o.cols, o.rows);
     let px = |p: f64| p.round().clamp(1.0, u16::MAX as f64) as u16;
     let backend = GayBackend::new(o.cols, o.rows, (px(o.cell.0), px(o.cell.1)));
-    let mut term = match Terminal::with_options(backend, TerminalOptions { viewport: Viewport::Fixed(area) }) {
+    let mut term = match Terminal::with_options(
+        backend,
+        TerminalOptions {
+            viewport: Viewport::Fixed(area),
+        },
+    ) {
         Ok(t) => t,
         Err(e) => return err(e.0),
     };
@@ -144,7 +149,11 @@ pub fn draw(fname: &str, ui: &Value, o: &Opts) -> R<Drawn> {
         return err(format!("{fname}: {}", e.0));
     }
     let b = term.backend_mut();
-    Ok(Drawn { cursor: b.cursor(), cells: std::mem::take(&mut b.cells), out: walker.out })
+    Ok(Drawn {
+        cursor: b.cursor(),
+        cells: std::mem::take(&mut b.cells),
+        out: walker.out,
+    })
 }
 
 fn tui_buffer(a: &[Value]) -> R<Value> {
@@ -159,14 +168,48 @@ fn tui(a: &[Value]) -> R<Value> {
     let o = Opts::read(F, &a[1])?;
     let d = draw(F, &a[0], &o)?;
     let cells = view::from_cells(&d.cells, &o);
-    let cursor = d.cursor.filter(|p| p.x < o.cols && p.y < o.rows).map(|p| (p.x, p.y));
-    let pos = |c: Option<(u16, u16)>| c.map_or(Value::Nil, |(x, y)| Value::vec(vec![Value::Int(x as i64), Value::Int(y as i64)]));
-    let rect = |r: &Rect| Value::vec([r.x, r.y, r.width, r.height].map(|n| Value::Int(n as i64)).to_vec());
+    let cursor = d
+        .cursor
+        .filter(|p| p.x < o.cols && p.y < o.rows)
+        .map(|p| (p.x, p.y));
+    let pos = |c: Option<(u16, u16)>| {
+        c.map_or(Value::Nil, |(x, y)| {
+            Value::vec(vec![Value::Int(x as i64), Value::Int(y as i64)])
+        })
+    };
+    let rect = |r: &Rect| {
+        Value::vec(
+            [r.x, r.y, r.width, r.height]
+                .map(|n| Value::Int(n as i64))
+                .to_vec(),
+        )
+    };
     let map = |pairs: Vec<(Value, Value)>| Value::map(ysc::map::Map::from_distinct(pairs));
-    let areas = map(d.out.areas.iter().map(|(id, r, _)| (id.clone(), rect(r))).collect());
-    let states = map(d.out.states.iter().map(|(id, s)| (id.clone(), map(s.iter().map(|(k, v)| (Value::str(k), v.clone())).collect()))).collect());
+    let areas = map(d
+        .out
+        .areas
+        .iter()
+        .map(|(id, r, _)| (id.clone(), rect(r)))
+        .collect());
+    let states = map(d
+        .out
+        .states
+        .iter()
+        .map(|(id, s)| {
+            (
+                id.clone(),
+                map(s.iter().map(|(k, v)| (Value::str(k), v.clone())).collect()),
+            )
+        })
+        .collect());
     // For tui-hit: [layer id] per area, in the order drawn, and the layers.
-    let hits = Value::vec(d.out.areas.iter().map(|(id, _, l)| Value::vec(vec![Value::Int(*l as i64), id.clone()])).collect());
+    let hits = Value::vec(
+        d.out
+            .areas
+            .iter()
+            .map(|(id, _, l)| Value::vec(vec![Value::Int(*l as i64), id.clone()]))
+            .collect(),
+    );
     let layers = Value::vec(d.out.layers.iter().map(rect).collect());
     Ok(map(vec![
         (Value::str("view"), view::view(&cells, cursor, &o)),
@@ -175,7 +218,10 @@ fn tui(a: &[Value]) -> R<Value> {
         (Value::str("cursor"), pos(cursor)),
         (Value::str("cols"), Value::Int(o.cols as i64)),
         (Value::str("rows"), Value::Int(o.rows as i64)),
-        (Value::str("cell"), Value::vec(vec![Value::Float(o.cell.0), Value::Float(o.cell.1)])),
+        (
+            Value::str("cell"),
+            Value::vec(vec![Value::Float(o.cell.0), Value::Float(o.cell.1)]),
+        ),
         (Value::str("x"), Value::Float(o.x)),
         (Value::str("y"), Value::Float(o.y)),
         (Value::str("hits"), hits),
@@ -190,16 +236,24 @@ fn field<'a>(fname: &str, r: &'a Value, k: &str) -> R<&'a Value> {
             Some(v) => Ok(v),
             None => err(format!("{fname}: want a result of tui, with {k}")),
         },
-        other => err(format!("{fname}: want a result of tui, got {}", read::show(other))),
+        other => err(format!(
+            "{fname}: want a result of tui, got {}",
+            read::show(other)
+        )),
     }
 }
 
 /// `[col row w h]` from a result of `tui`.
 fn rect_of(fname: &str, v: &Value) -> R<Rect> {
-    let n = read::seq(fname, v)?.iter().map(|n| read::cells(fname, n)).collect::<R<Vec<u16>>>()?;
+    let n = read::seq(fname, v)?
+        .iter()
+        .map(|n| read::cells(fname, n))
+        .collect::<R<Vec<u16>>>()?;
     match n.as_slice() {
         [x, y, w, h] => Ok(Rect::new(*x, *y, *w, *h)),
-        _ => err(format!("{fname}: want a result of tui, an area of [col row w h]")),
+        _ => err(format!(
+            "{fname}: want a result of tui, an area of [col row w h]"
+        )),
     }
 }
 
@@ -207,9 +261,14 @@ fn rect_of(fname: &str, v: &Value) -> R<Rect> {
 fn cell_at(fname: &str, r: &Value, x: &Value, y: &Value) -> R<Option<Position>> {
     let n = |k: &str| read::num(&format!("{fname}: r.{k}"), field(fname, r, k)?);
     let cell = read::seq(fname, field(fname, r, "cell")?)?;
-    let [cw, ch] = cell.as_slice() else { return err(format!("{fname}: want a result of tui, with cell [w h]")) };
+    let [cw, ch] = cell.as_slice() else {
+        return err(format!("{fname}: want a result of tui, with cell [w h]"));
+    };
     let (cw, ch) = (read::num(fname, cw)?, read::num(fname, ch)?);
-    let (x, y) = (read::num(&format!("{fname}: x"), x)?, read::num(&format!("{fname}: y"), y)?);
+    let (x, y) = (
+        read::num(&format!("{fname}: x"), x)?,
+        read::num(&format!("{fname}: y"), y)?,
+    );
     let col = ((x - n("x")?) / cw).floor();
     let row = ((y - n("y")?) / ch).floor();
     if !(col >= 0.0 && row >= 0.0 && col < n("cols")? && row < n("rows")?) {
@@ -221,35 +280,64 @@ fn cell_at(fname: &str, r: &Value, x: &Value, y: &Value) -> R<Option<Position>> 
 fn tui_hit(a: &[Value]) -> R<Value> {
     const F: &str = "tui-hit";
     let r = &a[0];
-    let Some(p) = cell_at(F, r, &a[1], &a[2])? else { return Ok(Value::Nil) };
+    let Some(p) = cell_at(F, r, &a[1], &a[2])? else {
+        return Ok(Value::Nil);
+    };
     // The top layer there covers the rest.
-    let layers = read::seq(F, field(F, r, "layers")?)?.iter().map(|l| rect_of(F, l)).collect::<R<Vec<_>>>()?;
+    let layers = read::seq(F, field(F, r, "layers")?)?
+        .iter()
+        .map(|l| rect_of(F, l))
+        .collect::<R<Vec<_>>>()?;
     let top = layers.iter().rposition(|l| l.contains(p)).unwrap_or(0);
-    let Value::Map(areas) = field(F, r, "areas")? else { return err(format!("{F}: want a result of tui")) };
+    let Value::Map(areas) = field(F, r, "areas")? else {
+        return err(format!("{F}: want a result of tui"));
+    };
     let mut ids = vec![];
     for h in read::seq(F, field(F, r, "hits")?)?.iter().rev() {
         let h = read::seq(F, h)?;
-        let [layer, id] = h.as_slice() else { return err(format!("{F}: want a result of tui")) };
-        if read::count(F, layer)? == top && areas.get(id).map(|a| rect_of(F, a)).transpose()?.is_some_and(|a| a.contains(p)) {
+        let [layer, id] = h.as_slice() else {
+            return err(format!("{F}: want a result of tui"));
+        };
+        if read::count(F, layer)? == top
+            && areas
+                .get(id)
+                .map(|a| rect_of(F, a))
+                .transpose()?
+                .is_some_and(|a| a.contains(p))
+        {
             ids.push(id.clone());
         }
     }
     let cell = Value::vec(vec![Value::Int(p.x as i64), Value::Int(p.y as i64)]);
-    Ok(Value::map(ysc::map::Map::from_distinct(vec![(Value::str("cell"), cell), (Value::str("ids"), Value::vec(ids))])))
+    Ok(Value::map(ysc::map::Map::from_distinct(vec![
+        (Value::str("cell"), cell),
+        (Value::str("ids"), Value::vec(ids)),
+    ])))
 }
 
 fn tui_row(a: &[Value]) -> R<Value> {
     const F: &str = "tui-row";
     let r = &a[0];
-    let Value::Map(states) = field(F, r, "states")? else { return err(format!("{F}: want a result of tui")) };
-    let Some(Value::Map(state)) = states.get(&a[1]) else {
-        return err(format!("{F}: no list or table with id {} was drawn", read::show(&a[1])));
+    let Value::Map(states) = field(F, r, "states")? else {
+        return err(format!("{F}: want a result of tui"));
     };
-    let Some(p) = cell_at(F, r, &a[2], &a[3])? else { return Ok(Value::Nil) };
-    let Some(rows) = state.get(&Value::str("rows")) else { return Ok(Value::Nil) };
+    let Some(Value::Map(state)) = states.get(&a[1]) else {
+        return err(format!(
+            "{F}: no list or table with id {} was drawn",
+            read::show(&a[1])
+        ));
+    };
+    let Some(p) = cell_at(F, r, &a[2], &a[3])? else {
+        return Ok(Value::Nil);
+    };
+    let Some(rows) = state.get(&Value::str("rows")) else {
+        return Ok(Value::Nil);
+    };
     for row in read::seq(F, rows)? {
         let row = read::seq(F, &row)?;
-        let [i, rest @ ..] = row.as_slice() else { continue };
+        let [i, rest @ ..] = row.as_slice() else {
+            continue;
+        };
         if rect_of(F, &Value::vec(rest.to_vec()))?.contains(p) {
             return Ok(i.clone());
         }
@@ -261,7 +349,13 @@ fn tui_view(a: &[Value]) -> R<Value> {
     const F: &str = "tui-view";
     let g = view::from_grid(F, &a[0])?;
     let empty = Value::map(ysc::map::Map::from_distinct(vec![]));
-    let o = Opts::read_with(F, a.get(1).filter(|v| !matches!(v, Value::Nil)).unwrap_or(&empty), Some((g.cols, g.rows, g.cell)))?;
+    let o = Opts::read_with(
+        F,
+        a.get(1)
+            .filter(|v| !matches!(v, Value::Nil))
+            .unwrap_or(&empty),
+        Some((g.cols, g.rows, g.cell)),
+    )?;
     Ok(view::view(&g.cells, g.cursor, &o))
 }
 
