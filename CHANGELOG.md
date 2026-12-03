@@ -13,6 +13,30 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
   `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
   and find a text index on screen, so games no longer reach into `ui-impl-fields-*`.
+- **Character mover: contacts, riding and one-way platforms** ([#351](https://github.com/Bogay/ysengine/issues/351)):
+  after a `phys-move`, `phys-touching(s id)` gives `{"down" "up" "left" "right"}` (a ceiling hit, walls) and
+  `phys-ground(s id)` the id of the body below; the option `"ride" true` moves with that body's velocity
+  (a kinematic lift); a body option `"one-way" "up"` makes a platform solid only from above, for bodies and
+  characters. `games/tumble` no longer passes a `step` option the mover never read. See [physics](docs/prelude/physics.md).
+
+- **`fs` `"code"` requests take a `"root"`** (a folder of the game or `user://`) to check another
+  folder's code, such as a hosted game or a player's program. A `"files"` path that would not be
+  checked is now an error instead of being ignored, and a name defined in two files is reported on
+  both files. See [docs/prelude/fs.md](docs/prelude/fs.md#checking-code).
+
+- **`input.music`** ([#426](https://github.com/Bogay/ysengine/issues/426)): while a `music` effect has set a
+  track, every update's input carries `{"name" "waltz" "pos" 3.42 "playing" true}` (seconds into the track after its
+  loop; false while it waits for the browser's first click or has not begun), recorded like the rest of the input so
+  replays and rollback match. Without audio (`--mute`, `shot`, no device) `pos` is the update time since the music was
+  set. See [sound](docs/prelude/sound.md#where-the-music-is) and the input table in the README.
+
+- **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
+  flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each
+  tick and YS call on a timeline that Perfetto and `chrome://tracing` open) and `--profile-out
+  out.json` (every function and the call tree as JSON, for scripts and agents). `{cmd: profile,
+  report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
+  [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
+
 - **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
   `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
   an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,

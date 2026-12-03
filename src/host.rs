@@ -348,10 +348,24 @@ impl Child_ {
             "profile" => {
                 let g = self.game.as_mut().unwrap();
                 if req.get("take").and_then(Value::as_bool) == Some(true) {
-                    let rows: Vec<Value> = g.profile_take().iter().map(crate::profiler::Row::to_json).collect();
+                    let p = g.profile_take_all();
+                    let rows: Vec<Value> =
+                        p.rows.iter().map(crate::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
-                    extra.insert("memory".into(), crate::memprof::section(g));
+                    let memory = crate::memprof::section(g);
+                    extra.insert("memory".into(), memory.clone());
                     extra.insert("frames".into(), self.frames.report());
+                    // The whole report (call tree too) when asked for.
+                    if req.get("report").and_then(Value::as_bool) == Some(true) {
+                        let mut r = crate::profiler::report(crate::profiler::ReportBase {
+                            runtime: g.runtime_name(),
+                            profile: &p,
+                            gpu: None,
+                        });
+                        r.insert("frames".into(), self.frames.report());
+                        r.insert("memory".into(), memory);
+                        extra.insert("profile-report".into(), Value::Object(r));
+                    }
                 }
                 if req.get("on").and_then(Value::as_bool) == Some(true) {
                     self.frames.clear();
@@ -507,6 +521,7 @@ struct Host {
     /// next input.
     debug_value: Option<Value>,
     profile: Option<Value>,
+    profile_report: Option<Value>,
     /// The memory section that came with the profile rows (src/memprof.rs).
     memory: Option<Value>,
     /// The per-tick times that came with the profile take (src/frames.rs).
@@ -629,6 +644,7 @@ impl Host {
             debug: None,
             debug_value: None,
             profile: None,
+            profile_report: None,
             memory: None,
             frames: None,
             profiling: false,
@@ -730,6 +746,9 @@ impl Host {
                             }
                             if let Some(p) = v.get("profile") {
                                 self.profile = Some(p.clone());
+                            }
+                            if let Some(p) = v.get("profile-report") {
+                                self.profile_report = Some(p.clone());
                             }
                             if let Some(m) = v.get("memory") {
                                 self.memory = Some(m.clone());
@@ -870,6 +889,9 @@ impl Host {
         }
         if let Some(p) = self.profile.take() {
             s["profile"] = p;
+        }
+        if let Some(p) = self.profile_report.take() {
+            s["profile-report"] = p;
         }
         if let Some(m) = self.memory.take() {
             s["memory"] = m;

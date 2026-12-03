@@ -44,6 +44,7 @@ export class GameAudio {
     this.closed = false;
     this.wasRunning = false;  // what the rules were last told
     this.buffers = new Map(); // name -> Promise<AudioBuffer|null>
+    this.musicKey = null;     // the key the music track plays under
     this.nodes = new Map();   // key -> { want: {gain, pitch, pan}, src?, gain?, panner? }
   }
 
@@ -118,6 +119,21 @@ export class GameAudio {
   /** Can a sound that has just loaded play? */
   audible() { return running() && this.rules.audible(); }
 
+  /** The music for the next update's input.music: `{name, pos, playing}`
+   *  (pos: seconds into the track, after its loop), or null without music.
+   *  playing is false while the track waits for the first key or click, is
+   *  still loading, or the page's audio is suspended. */
+  music() {
+    const name = this.rules?.track();
+    if (!name) return null;
+    const e = this.musicKey != null ? this.nodes.get(this.musicKey) : null;
+    if (!e?.src || e.startedAt === undefined || e.name !== name) return { name, pos: 0, playing: false };
+    let pos = Math.max(0, ctx.currentTime - e.startedAt);
+    const len = e.src.buffer?.duration;
+    if (len > 0) pos %= len;
+    return { name, pos, playing: running() };
+  }
+
   /** Carry out the rules' commands (JSON text). */
   apply(text) {
     for (const c of JSON.parse(text)) {
@@ -182,8 +198,9 @@ export class GameAudio {
 
   /** A voice or the music: the rules hear when it ends. */
   async start(c) {
-    const entry = { want: { gain: c.gain, pitch: c.pitch, pan: c.pan } };
+    const entry = { want: { gain: c.gain, pitch: c.pitch, pan: c.pan }, name: c.name };
     this.nodes.set(c.key, entry);
+    if (c.music) this.musicKey = c.key;
     const buf = await this.buffer(c);
     if (this.nodes.get(c.key) !== entry) return; // stopped while loading
     if (!buf || !this.audible()) {
@@ -205,6 +222,7 @@ export class GameAudio {
     };
     Object.assign(entry, n);
     n.src.start();
+    entry.startedAt = ctx.currentTime;
   }
 
   set(c) {

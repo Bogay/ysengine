@@ -321,7 +321,9 @@ pub struct Game {
     /// `--profile` is on (ysc), and the rows a full restart's old runtime
     /// counted, added to the next `profile_take`.
     profiling: bool,
-    profile_kept: Vec<crate::profiler::Row>,
+    profile_kept: Option<crate::profiler::Profile>,
+    /// The tick the profile counts from (since it started or was taken).
+    profile_tick: u64,
     pub config: Config,
     /// What config() returned, as it returned it (start-only keys as the
     /// game started).
@@ -584,7 +586,8 @@ impl Game {
             file_defs: HashMap::new(),
             init_shape: None,
             profiling: false,
-            profile_kept: Vec::new(),
+            profile_kept: None,
+            profile_tick: 0,
             tick: 0,
             seed,
             saves,
@@ -1215,12 +1218,14 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_requests.clear();
         self.http.settle();
         let started = self.platform.now();
+        let traced = self.trace_start();
         let r = self
             .ys
             .as_ysc()
             .expect("update_ysc called without ysc backend")
             .call_values(name, &args);
         self.ys_time = self.platform.now().saturating_sub(started);
+        self.trace_tick(traced, "tick");
         let res = self.take_step_ysc(r, "update");
         self.finish_update(res, keep, dt)
     }
@@ -1721,9 +1726,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// kept states go with the old one.
     fn reset_runtime(&mut self) -> bool {
         // The profile goes on in the new runtime, keeping what the old one counted.
+        let tracing = self.profile_tracing();
         if self.profiling {
-            let rows = self.profile_take();
-            self.profile_kept = rows;
+            let kept = self.profile_take_all();
+            self.profile_kept = Some(kept);
+            // The new runtime counts its ticks from 0.
+            self.profile_tick = 0;
         }
         // So do the debugger's breakpoints.
         let debug = self.debug_state();
@@ -1751,6 +1759,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
             && let Some(y) = self.ys.as_ysc()
         {
             y.profile(true);
+            if tracing {
+                y.profile_trace(crate::profiler::TRACE_CALLS);
+            }
         }
         if let Some(bps) = breakpoints {
             self.debug(&json!({"breakpoints": bps}));
@@ -2043,6 +2054,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
         let report = self.physics.tick(dt);
         let started = self.platform.now();
+        let traced = self.trace_start();
         let res: Result<Vec<Value>, YsError> = match self.ys.as_ysc() {
             Some(y) => {
                 let mut yin = match input {
@@ -2087,6 +2099,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             }
         };
         self.ys_time = self.platform.now().saturating_sub(started);
+        self.trace_tick(traced, "advance");
         match res {
             Ok(fx) => {
                 self.tick += 1;
@@ -2275,7 +2288,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Turn ysc's profiler on (from zero) or off. False on libys, which
     /// has none.
     pub fn profile(&mut self, on: bool) -> bool {
-        self.profile_kept.clear();
+        self.profile_kept = None;
+        self.profile_tick = self.tick;
         self.hist_total = Duration::ZERO;
         match self.ys.as_ysc() {
             Some(y) => {
@@ -2346,20 +2360,69 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// What the profiler counted since it was turned on or last taken (see
     /// `crate::profiler::Row`), with each place in the game's own files or
     /// the prelude's modules.
+    #[cfg(test)]
     pub fn profile_take(&mut self) -> Vec<crate::profiler::Row> {
+        self.profile_take_all().rows
+    }
+
+    /// Everything the profiler counted since it was turned on or last
+    /// taken: the rows, the call tree and the timeline (see
+    /// `crate::profiler::Profile`), with places in the game's files.
+    pub fn profile_take_all(&mut self) -> crate::profiler::Profile {
         let Some(y) = self.ys.as_ysc() else {
-            return Vec::new();
+            return crate::profiler::Profile::default();
         };
-        let rows = y.profile_take();
-        let rows = crate::profiler::rows(&rows, |file, line| match file {
-            "ys" => self.source_map.map_line(line as i64).map(|(f, l)| (f.to_string(), l as u32)),
+        let all = y.profile_take_all();
+        let mut p = crate::profiler::Profile::from_json(&all, |file, line| match file {
+            "ys" => self
+                .source_map
+                .map_line(line as i64)
+                .map(|(f, l)| (f.to_string(), l as u32)),
             "prelude" => crate::profiler::prelude_place(line),
             _ => None,
         });
-        if self.profile_kept.is_empty() {
-            return rows;
+        // A full restart starts the ticks again from 0.
+        p.ticks = self
+            .tick
+            .checked_sub(self.profile_tick)
+            .unwrap_or(self.tick);
+        self.profile_tick = self.tick;
+        match self.profile_kept.take() {
+            Some(kept) => kept.merge(p),
+            None => p,
         }
-        crate::profiler::merge(std::mem::take(&mut self.profile_kept).into_iter().chain(rows))
+    }
+
+    /// While profiling, also record a timeline of the calls and ticks (the
+    /// last `crate::profiler::TRACE_CALLS` calls), or stop. False when the
+    /// profiler is off.
+    pub fn profile_trace(&mut self, on: bool) -> bool {
+        self.profiling
+            && self
+                .ys
+                .as_ysc()
+                .is_some_and(|y| y.profile_trace(if on { crate::profiler::TRACE_CALLS } else { 0 }))
+    }
+
+    pub fn profile_tracing(&self) -> bool {
+        self.profiling && self.ys.as_ysc().is_some_and(|y| y.profile_tracing())
+    }
+
+    /// The profiler's clock while it records a timeline, for
+    /// [`Game::trace_tick`].
+    fn trace_start(&self) -> Option<f64> {
+        if !self.profiling {
+            return None;
+        }
+        let y = self.ys.as_ysc()?;
+        y.profile_tracing().then(|| y.profile_now())
+    }
+
+    /// Mark the tick that started at `start` on the timeline.
+    fn trace_tick(&self, start: Option<f64>, what: &str) {
+        if let (Some(t0), Some(y)) = (start, self.ys.as_ysc()) {
+            y.profile_span(format!("{what} {}", self.tick + 1), t0);
+        }
     }
 
     /// "libys <path>" or "ysc <version>", for the start-up line.
@@ -3531,6 +3594,58 @@ bx-walk =: \(_ != "#")
                 // config() behind that asks for spatial in the next test's game.
                 game.eval("!ys-0\ndefn config():: {}\n=>: nil\n").unwrap();
             });
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `input.music` reaches the game from a live `Input` (ysc's fast path)
+    /// and from recorded JSON, and a recording replays the same values.
+    #[test]
+    fn input_music_advances_and_replays() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, input_music_body);
+    }
+
+    fn input_music_body() {
+        let dir = std::env::temp_dir().join(format!("gay-input-music-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\n\
+             defn config()::\n  tick-rate: 10\n\
+             defn init(env): hash-map(\"m\" nil)\n\
+             defn update(s in): assoc(s \"m\" get(in \"music\"))\n\
+             defn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let open = || Game::open(&dir, 1, Saves::default()).unwrap();
+        let (mut live, mut replay) = (open(), open());
+        assert!(live.error.is_none(), "{:?}", live.error);
+        let mut audio = crate::audio::Audio::silent();
+        let mut input = Input::default();
+        let mut recorded = Vec::new();
+        let mut seen = Vec::new();
+        for tick in 0..6u64 {
+            if tick == 1 {
+                audio.music(&json!({"music": "waltz"}));
+            }
+            if tick == 4 {
+                audio.music(&json!({"music": "boss"}));
+            }
+            input.music = audio.music_state(0.5);
+            recorded.push(input.to_json(0.5, live.tick));
+            live.update_input(&input, 0.5);
+            seen.push(live.state()["m"].clone());
+        }
+        // No audio device: the position is the update time since the music was set.
+        assert_eq!(seen[0], Value::Null, "no music, no field");
+        assert_eq!(seen[1]["name"], "waltz");
+        assert_eq!(seen[1]["pos"], 0.5);
+        assert_eq!(seen[2]["pos"], 1.0);
+        assert_eq!(seen[3]["pos"], 1.5);
+        assert_eq!((seen[4]["name"].clone(), seen[4]["pos"].clone()), (json!("boss"), json!(0.5)), "a new track starts over");
+        assert_eq!(seen[5]["playing"], true);
+        // The recording is what the game saw; replaying it, with no audio at all, gives the same values.
+        for (i, inp) in recorded.iter().enumerate() {
+            replay.update(inp);
+            assert_eq!(replay.state()["m"], seen[i], "update {i}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -4713,6 +4828,7 @@ defn view(s): vector()
             let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
             assert!(game.error.is_none(), "{:?}", game.error);
             assert!(game.profile(true));
+            assert!(game.profile_trace(true));
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.tick, 1);
             assert_eq!(game.state()["x"], 1);
@@ -4736,9 +4852,19 @@ defn view(s): vector()
             // --profile stays on in the new runtime and keeps the old one's calls.
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.state()["x"], 10);
-            let rows = game.profile_take();
-            let update = rows.iter().find(|r| r.name == "update").unwrap();
+            assert!(game.profile_tracing(), "the timeline goes on too");
+            let p = game.profile_take_all();
+            let update = p.rows.iter().find(|r| r.name == "update").unwrap();
             assert_eq!((update.file.as_str(), update.calls), ("main.ys", 2));
+            // The call tree adds up across the restart: one update node.
+            let nodes: Vec<_> = p.stacks.iter().filter(|n| n.name == "update").collect();
+            assert_eq!(nodes.len(), 1, "{:?}", p.stacks);
+            assert_eq!(nodes[0].calls, 2);
+            assert_eq!(p.ticks, 2);
+            assert_eq!(
+                p.spans.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(),
+                ["tick 1", "tick 1"]
+            );
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
@@ -4996,6 +5122,20 @@ mod bench {
             assert!(row("clamp").file.starts_with("prelude/"), "{:?}", row("clamp"));
             assert_eq!(row("engine-tick").file, "engine");
             assert!(game.profile_take().is_empty());
+            // The call tree: update under the engine's tick, with its place.
+            assert!(game.profile_trace(true));
+            game.update(&json!({"dt": 1.0 / 60.0}));
+            let p = game.profile_take_all();
+            assert_eq!(p.ticks, 1);
+            let i = p.stacks.iter().position(|n| n.name == "update").unwrap();
+            let parent = p.stacks[i].parent.map(|q| p.stacks[q].name.as_str());
+            assert_eq!((parent, p.stacks[i].line), (Some("engine-tick"), line));
+            assert!(
+                p.folded()
+                    .contains(&format!("engine-tick engine;update main.ys:{line}"))
+            );
+            assert_eq!(p.spans.len(), 1);
+            assert!(p.calls.iter().any(|c| c.0 == i));
         });
     }
 }
