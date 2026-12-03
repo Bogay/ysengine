@@ -11,7 +11,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 - **Lint rule functions, `lint-as` and package rules**: a custom rule can name a YS function
   (`function: lint-long-literal`, in the game's `lint/*.ys`) that decides each match, run with
-  YS's core only and a time limit; `lint-as: {defsystem: defn}` has the lint check a game's macro
+  YS's core only, a time limit per call and per lint, and a memory budget; `lint-as: {defsystem: defn}` has the lint check a game's macro
   like the form it works like; and a package (a plugin, a built-in package, one from `pkg`) can ship
   `lint.yaml` and `lint/*.ys`, whose rules are named after it and whose levels the game sets. See
   [docs/lint.md](docs/lint.md#rule-functions).

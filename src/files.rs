@@ -325,6 +325,9 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     if lint && r.get("lint-files").is_none() {
         r["lint-files"] = rule_files(&root.join("lint"), "lint");
     }
+    // The browser's game core reads no disk: web/engine/src/runtime.rs
+    // passes the plugins' lint files itself.
+    #[cfg(not(target_arch = "wasm32"))]
     if lint && r.get("packages").is_none() {
         let mut pk = serde_json::Map::new();
         for (name, dir) in crate::packs::all(&crate::platform::Native, root) {

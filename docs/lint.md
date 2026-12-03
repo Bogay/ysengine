@@ -175,8 +175,10 @@ The function gets the form (the code as it compiles, as data: lists, symbols and
 `first(form)` is the called name) and `ctx`, a map with `file`, `defn` (the top-level function the
 form is in) and `binds` (the pattern's metavariables). It returns `false` or `nil` for no problem,
 `true` for the rule's message, or a string for a message of its own. Rule files run in a runtime of
-their own, with YS's core only (no engine, files or network), and each call has a time limit
-(a quarter of a second). A rule that fails or runs too long is turned off for that run and
+their own, with YS's core only (no engine, files or network; `say` and `println` go nowhere). Each
+call has a time limit (a quarter of a second) and may keep up to 256 MB, and one rule's calls have
+two seconds in all per run, since the editor and the LSP lint as you type. A rule that fails or
+runs too long is turned off for that run and
 reported as a `lint-config` problem, as is a rule file that doesn't load. `lint/` is not game code:
 the game never loads it.
 
@@ -192,7 +194,7 @@ lint-as:
 ```
 
 The forms it can name: `defn`, `defn-`, `def`, `fn`, `let`, `when`, `do`, `loop`, `for` and
-`doseq`.
+`doseq`. Those forms themselves can't be renamed (`let: do` is refused).
 
 ### Rules that come with a package
 

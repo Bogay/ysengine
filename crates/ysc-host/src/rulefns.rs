@@ -31,12 +31,44 @@ use ysc::value::Value;
 
 /// How long one call of a rule function may take, in ms.
 const CALL_MS: f64 = 250.0;
+/// How long one rule's calls may take in all, in one lint, in ms: the LSP
+/// and the editor lint as you type, so a rule just under [`CALL_MS`] that is
+/// asked about every form can't hold them up for seconds.
+const RULE_MS: f64 = 2000.0;
+/// How much memory one call may allocate and keep, in bytes: lint runs in
+/// the editor beside the game, so a runaway rule fails alone rather than
+/// taking the game's memory limit.
+const CALL_BYTES: usize = 256 << 20;
+
+/// Run f under the time limit ms and the memory budget [`CALL_BYTES`].
+fn limited<T>(ms: f64, f: impl FnOnce() -> T) -> T {
+    // A thread that has a budget already (an isolate's) keeps its own.
+    let own = ysc::mem::thread_budget().is_none();
+    if own {
+        ysc::mem::set_thread_budget(Some(CALL_BYTES));
+    }
+    let out = ysc::eval::with_time_limit(ms, f);
+    if own {
+        ysc::mem::set_thread_budget(None);
+    }
+    out
+}
+
+/// An error's first line and where it happened, not the whole trace (a
+/// rule that recursed too deeply has a thousand lines of it).
+fn short(e: &str) -> String {
+    e.lines().take(2).collect::<Vec<_>>().join("\n")
+}
 
 /// The rule files' runtimes, by owner ("" for the game, else the package).
 pub struct Runner {
     rts: HashMap<String, ysc::Runtime>,
     /// Rules that failed (turned off for this lint).
     failed: HashSet<String>,
+    /// Each rule's calls so far, in ms ([`RULE_MS`]).
+    spent: HashMap<String, f64>,
+    /// [`RULE_MS`] (less in tests).
+    rule_ms: f64,
     /// What went wrong: a rule file that doesn't load, a rule that fails.
     pub problems: Vec<String>,
 }
@@ -44,7 +76,7 @@ pub struct Runner {
 impl Runner {
     /// Load each owner's rule files ((path, text), YS) into its runtime.
     pub fn new(files: &[(String, Vec<(String, String)>)]) -> Runner {
-        let mut r = Runner { rts: HashMap::new(), failed: HashSet::new(), problems: Vec::new() };
+        let mut r = Runner { rts: HashMap::new(), failed: HashSet::new(), spent: HashMap::new(), rule_ms: RULE_MS, problems: Vec::new() };
         for (owner, fs) in files {
             if fs.is_empty() {
                 continue;
@@ -54,7 +86,7 @@ impl Runner {
                 let src: std::borrow::Cow<str> = if text.trim_start_matches('\u{feff}').starts_with("!ys") { text.into() } else { format!("!ys-0\n{text}").into() };
                 let loaded = ys_front::compile(&src)
                     .map_err(|e| crate::front_message(&e.message, true))
-                    .and_then(|clj| ysc::eval::with_time_limit(CALL_MS * 4.0, || rt.load_named(path, &clj)).map(|_| ()).map_err(|e| e.to_string()));
+                    .and_then(|clj| limited(CALL_MS * 4.0, || rt.load_named(path, &clj)).map(|_| ()).map_err(|e| short(&e.to_string())));
                 if let Err(e) = loaded {
                     r.problems.push(format!("{path}: the rule file doesn't load, so its rules are off: {e}"));
                 }
@@ -86,14 +118,23 @@ impl Runner {
         let kv: Vec<Value> = binds.iter().flat_map(|(k, v)| [Value::str(k), v.clone()]).collect();
         let bmap = rt.call("hash-map", &kv).unwrap_or(Value::Nil);
         let ctx = rt.call("hash-map", &[Value::str("file"), Value::str(file), Value::str("defn"), Value::str(defn), Value::str("binds"), bmap]).unwrap_or(Value::Nil);
-        let answer = ysc::eval::with_time_limit(CALL_MS, || rt.call(f, &[form.clone(), ctx]));
+        let spent = self.spent.get(&rule.id).copied().unwrap_or(0.0);
+        let start = ysc::eval::clock_ms();
+        let answer = limited(CALL_MS.min(self.rule_ms - spent), || rt.call(f, &[form.clone(), ctx]));
+        let took = start.zip(ysc::eval::clock_ms()).map_or(0.0, |(a, b)| b - a);
+        self.spent.insert(rule.id.clone(), spent + took);
+        if answer.is_err() && spent + took >= self.rule_ms {
+            self.failed.insert(rule.id.clone());
+            self.problems.push(format!("custom rule {}: {f} took over {} ms in all on this lint, so it is off for now", rule.id, self.rule_ms));
+            return None;
+        }
         match &answer {
             Ok(Value::Nil | Value::Bool(false)) => None,
             Ok(Value::Str(s)) => Some(Some(s.to_string())),
             Ok(_) => Some(None),
             Err(e) => {
                 self.failed.insert(rule.id.clone());
-                self.problems.push(format!("custom rule {}: {f} failed, so the rule is off for now: {e}", rule.id));
+                self.problems.push(format!("custom rule {}: {f} failed, so the rule is off for now: {}", rule.id, short(&e.to_string())));
                 None
             }
         }
@@ -150,5 +191,32 @@ mod tests {
         assert_eq!(runner.problems.len(), 3, "each said once: {p}");
         let bad = Runner::new(&[(String::new(), vec![("lint/bad.ys".to_string(), "defn f(: 1".to_string())])]);
         assert!(bad.problems[0].starts_with("lint/bad.ys: the rule file doesn't load"), "{:?}", bad.problems);
+    }
+
+    #[test]
+    fn a_slow_rule_has_a_budget_for_the_whole_lint() {
+        // Each call is under the per-call limit, but asked about every form
+        // they add up: the rule is turned off once they pass RULE_MS.
+        let rs = rules(json!([{"id": "g/slow", "function": "lint-slow"}]));
+        let busy = "defn lint-slow(form ctx):\n  loop [i 0]:\n    if i < 20000: recur(i + 1) false\n";
+        let mut runner = Runner::new(&[(String::new(), vec![("lint/r.ys".to_string(), busy.to_string())])]);
+        runner.rule_ms = 100.0;
+        let code: String = (0..400).map(|i| format!("x{i} =: inc({i})\n")).collect();
+        let t = std::time::Instant::now();
+        assert!(run(&code, &rs, &mut runner).is_empty());
+        let p = runner.problems.join("\n");
+        assert!(p.contains("took over 100 ms in all"), "{p}");
+        assert!(t.elapsed().as_secs_f64() < 1.0, "stopped near the budget: {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_runaway_allocation_fails_the_rule_alone() {
+        let rs = rules(json!([{"id": "g/big", "function": "lint-big"}]));
+        let file = "defn lint-big(form ctx): count(vec(range(100000000)))\n";
+        let mut runner = Runner::new(&[(String::new(), vec![("lint/r.ys".to_string(), file.to_string())])]);
+        assert!(run("x =: inc(1)", &rs, &mut runner).is_empty());
+        let p = runner.problems.join("\n");
+        assert!(p.contains("g/big: lint-big failed") && p.contains("MB"), "{p}");
+        assert!(ysc::mem::thread_budget().is_none(), "the budget is the call's only");
     }
 }

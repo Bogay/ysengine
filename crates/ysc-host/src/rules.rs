@@ -463,6 +463,11 @@ fn read_lint_as(v: &Json, into: &mut HashMap<String, String>, probs: &mut Vec<St
         return;
     };
     for (name, to) in m {
+        // A package's lint.yaml can't make `defn` or `let` read as another form.
+        if LINT_AS_FORMS.contains(&name.as_str()) {
+            probs.push(format!("lint-as.{name}: {name} is a built-in form, not a macro"));
+            continue;
+        }
         match to.as_str() {
             Some(t) if LINT_AS_FORMS.contains(&t) => {
                 if !(keep && into.contains_key(name)) {
@@ -729,6 +734,20 @@ fn allow_names(line: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lint_as_names_macros_and_the_game_s_wins() {
+        let mut c = Config::from_json(Some(&json!({"lint-as": {"defsystem": "defn", "let": "do", "mine": "class"}})), None);
+        assert_eq!(c.lint_as.get("defsystem").map(String::as_str), Some("defn"));
+        assert!(!c.lint_as.contains_key("let") && !c.lint_as.contains_key("mine"), "{:?}", c.lint_as);
+        assert!(c.problems.iter().any(|p| p.contains("let is a built-in form")), "{:?}", c.problems);
+        c.problems.clear();
+        c.add_package("ecs", &json!({"lint-as": {"defsystem": "fn", "defn": "fn", "query": "for"}}));
+        assert_eq!(c.lint_as.get("defsystem").map(String::as_str), Some("defn"), "the game's own");
+        assert_eq!(c.lint_as.get("query").map(String::as_str), Some("for"));
+        assert!(!c.lint_as.contains_key("defn"));
+        assert!(c.problems.iter().any(|p| p.starts_with("package ecs: lint-as.defn")), "{:?}", c.problems);
+    }
 
     #[test]
     fn every_rule_is_in_a_group_and_unique() {

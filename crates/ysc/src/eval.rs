@@ -999,6 +999,11 @@ pub fn set_clock(clock: fn() -> f64) {
     CLOCK.with(|c| c.set(Some(clock)));
 }
 
+/// The time limit's clock (`set_clock`) now, in ms; None without one.
+pub fn clock_ms() -> Option<f64> {
+    CLOCK.with(|c| c.get()).map(|clock| clock())
+}
+
 /// Run `f` with a time limit: code still running after `ms` stops with an
 /// error that `try` can't catch, so an endless loop can't freeze the engine
 /// or the browser tab. Without a clock there is no time limit. Code run
