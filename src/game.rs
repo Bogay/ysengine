@@ -93,6 +93,9 @@ pub struct Config {
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
     /// when `--vfx-quality` doesn't say. Only pixels depend on it.
     pub vfx_quality: Option<f64>,
+    /// `history: N`: how many states `run` keeps for time travel (0: none),
+    /// when `--history` doesn't say. None: the engine's default.
+    pub history: Option<usize>,
     /// `netcode: rollback`: online, run ahead on predicted inputs and
     /// re-run ticks when a guess was wrong (ysc, real-time games only);
     /// otherwise lockstep. See docs/multiplayer.md.
@@ -136,6 +139,7 @@ impl Config {
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
+            history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),
             rollback: match v.get("netcode").and_then(Value::as_str) {
                 None | Some("lockstep") => false,
                 Some("rollback") => true,
@@ -349,6 +353,16 @@ pub struct Game {
     kept_growth: VecDeque<usize>,
     /// Bytes of one whole kept state, re-measured every `BASE_EVERY` keeps.
     kept_base: usize,
+    /// Measure the growth of every Nth keep (adapts to how long a measure took).
+    measure_every: u64,
+    /// Keeps since the last measure, and the growth it found: the estimate for
+    /// the keeps in between.
+    measure_skipped: u64,
+    last_growth: usize,
+    /// What the last update spent on the history in the engine (measuring and
+    /// trimming), and the total since `profile(true)` or start.
+    pub hist_time: Duration,
+    pub hist_total: Duration,
     next_keep: u64,
     pub last_kept: Option<u64>,
     pub view: View,
@@ -553,6 +567,11 @@ impl Game {
             kept: VecDeque::new(),
             kept_growth: VecDeque::new(),
             kept_base: 0,
+            measure_every: 1,
+            measure_skipped: 0,
+            last_growth: 0,
+            hist_time: Duration::ZERO,
+            hist_total: Duration::ZERO,
             next_keep: 0,
             last_kept: None,
             view: View::default(),
@@ -1226,9 +1245,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
                 };
                 if let Some(id) = keep {
+                    let t0 = self.platform.now();
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
                     self.trim_history_to_bytes();
+                    self.hist_time = self.platform.now().saturating_sub(t0);
+                    self.hist_total += self.hist_time;
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
                     }
@@ -1719,6 +1741,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.kept.clear();
         self.kept_growth.clear();
         self.kept_base = 0;
+        self.measure_skipped = 0;
+        self.last_growth = 0;
         self.last_kept = None;
         self.state_cache = None;
         self.file_defs.clear();
@@ -2156,21 +2180,42 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// What the state just kept as `id` adds on top of the newest one kept
     /// before it, and every `BASE_EVERY` keeps the size of a whole state.
+    ///
+    /// Walking a big state costs most of a tick, so the growth is measured
+    /// only every `measure_every` keeps: 1 while a measure is cheap, more
+    /// (up to `MAX_EVERY`) as it gets dearer. The keeps in between take the
+    /// last measured growth as their estimate; the next measure corrects the
+    /// running total from then on (`kept_bytes` sums the per-state numbers).
     fn measure_growth(&mut self, id: u64) -> usize {
         const BASE_EVERY: u64 = 64;
+        const MAX_EVERY: u64 = 16;
+        /// A measure dearer than this makes the next ones rarer.
+        const CHEAP: Duration = Duration::from_micros(300);
         if self.history_bytes == 0 {
             return 0;
         }
-        let Some(y) = self.ys.as_ysc() else { return 0 };
         let key = YscValue::Int(id as i64);
-        if self.kept_base == 0 || self.kept.is_empty() || id % BASE_EVERY == 0 {
-            self.kept_base = y.global_entry_bytes("engine-kept", &key, None);
-        }
+        let base_due = self.kept_base == 0 || self.kept.is_empty() || id.is_multiple_of(BASE_EVERY);
         let prev = self.kept.back().map(|&p| YscValue::Int(p as i64));
-        match prev {
+        if prev.is_some() && !base_due && self.measure_skipped + 1 < self.measure_every {
+            self.measure_skipped += 1;
+            return self.last_growth;
+        }
+        let Some(y) = self.ys.as_ysc() else { return 0 };
+        let base = base_due.then(|| y.global_entry_bytes("engine-kept", &key, None));
+        let t1 = self.platform.now();
+        let growth = match prev {
             Some(p) => y.global_entry_bytes("engine-kept", &key, Some(&p)),
             None => 0,
+        };
+        let cost = self.platform.now().saturating_sub(t1);
+        if let Some(b) = base {
+            self.kept_base = b;
         }
+        self.measure_skipped = 0;
+        self.last_growth = growth;
+        self.measure_every = (cost.as_nanos().div_ceil(CHEAP.as_nanos()) as u64).clamp(1, MAX_EVERY);
+        growth
     }
 
     /// Oldest kept state id currently held for time travel.
@@ -2213,10 +2258,25 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.profiling
     }
 
+    /// `--profile`'s line on the time-travel history: its share of the
+    /// updates (measuring the kept states' bytes and trimming them).
+    pub fn history_line(&self) -> String {
+        if self.history == 0 {
+            return "history: off".into();
+        }
+        let ms = self.hist_total.as_secs_f64() * 1000.0 / self.tick.max(1) as f64;
+        format!(
+            "history: {ms:.3} ms per update (measuring and trimming), {} states kept, about {} KB",
+            self.kept.len(),
+            self.kept_bytes() / 1024
+        )
+    }
+
     /// Turn ysc's profiler on (from zero) or off. False on libys, which
     /// has none.
     pub fn profile(&mut self, on: bool) -> bool {
         self.profile_kept.clear();
+        self.hist_total = Duration::ZERO;
         match self.ys.as_ysc() {
             Some(y) => {
                 y.profile(on);
@@ -3790,6 +3850,19 @@ bx-walk =: \(_ != "#")
             return;
         }
         crate::ys::with_runtime(crate::ys::Runtime::Libys, kept_states_for_time_travel_body);
+    }
+
+    #[test]
+    fn history_config_key_and_line() {
+        assert_eq!(Config::from_json(&json!({})).history, None);
+        assert_eq!(Config::from_json(&json!({"history": 0})).history, Some(0));
+        assert_eq!(Config::from_json(&json!({"history": 120})).history, Some(120));
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        assert_eq!(game.history_line(), "history: off");
+        game.history = 3;
+        assert!(game.history_line().starts_with("history: "));
+        assert!(game.history_line().contains("0 states kept"));
     }
 
     #[test]
