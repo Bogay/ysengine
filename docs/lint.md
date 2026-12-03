@@ -78,7 +78,9 @@ paths:                       # for some files only; the last matching pattern wi
 A rule's level is, first match wins: `-D`/`-W`/`-A` on the command line (a rule, then its group),
 the `paths` entry for the file, `rules`, `groups`, and the rule's default. `*` in a path pattern
 matches any characters, `/` too. Names lint.yaml gets wrong are reported as `lint-config` problems
-on `lint.yaml`, and the rest of the file still applies.
+on `lint.yaml`, and the rest of the file still applies. A name with a `/` in it (`my-game/no-debug-draw`,
+`some-package/rule`) is taken as a custom rule's and not checked, so a game can already set levels for
+the rules it or its packages will define. Options (`max`) go under the top-level `rules` only.
 
 ## Silencing one place
 

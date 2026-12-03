@@ -307,8 +307,11 @@ impl Config {
                                     continue;
                                 }
                                 for (name, l) in sv.as_object().into_iter().flatten() {
-                                    let mut ignore = HashMap::new();
-                                    set(&mut lv, name, l, &mut probs, &mut ignore);
+                                    let mut opts = HashMap::new();
+                                    set(&mut lv, name, l, &mut probs, &mut opts);
+                                    if !opts.is_empty() {
+                                        probs.push(format!("paths.{pat}: {name}'s options only apply under the top-level rules, so they are ignored here"));
+                                    }
                                 }
                             }
                             c.paths.push((pat.clone(), lv));
@@ -511,6 +514,9 @@ mod tests {
         let bad = Config::from_json(Some(&json!({"error": "bad indentation"})), None);
         assert!(bad.problems[0].contains("doesn't parse"));
         assert!(Config::from_json(Some(&json!(null)), None).problems.is_empty(), "an empty file");
+        let opts = Config::from_json(Some(&json!({"paths": {"a.ys": {"rules": {"long-line": {"max": 80}}}}})), None);
+        assert!(opts.problems.iter().any(|p| p.contains("options only apply")), "{:?}", opts.problems);
+        assert_eq!(opts.option("long-line", "max"), None);
     }
 
     #[test]
