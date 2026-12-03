@@ -15,6 +15,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   to stderr at load. A `# shadow-ok` comment right above the definition silences it for an
   intended override (the editor lint honors it too).
 
+- **Game data in YAML** ([#399](https://github.com/Bogay/ysengine/issues/399)): `data/<name>.yaml`
+  and `.yml` reach `env.data` like `data/<name>.json` (map keys are strings, as in scenes), in
+  `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
+  `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](README.md#initenv).
+
+- **`bench --rollback` takes one game folder or a folder of them, and `--input FILE`.** It warns when a game has no `bench.jsonl`/`demo.jsonl` and is timed on empty input. `docs/testing.md` now says how `test-step` passes an `http` answer to `update` and how to record input with `run --record` for `shot --input`.
+
 - **`rich-text` remembers its layouts.** `rich-layout` keeps the last 256 layouts by text and
   layout options, so cards, tooltips and the yarn box that draw the same markup every frame are
   laid out once (28 cards: 28 ms to 3.4 ms an update on ysc, same pixels).
