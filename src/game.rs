@@ -73,6 +73,9 @@ pub struct Config {
     pub resizable: bool,
     /// The window starts at width x height times this.
     pub zoom: f64,
+    /// `zoom: auto`: the window starts at the biggest whole zoom that fits
+    /// the screen (`zoom` is then 1, for when the screen isn't known).
+    pub zoom_auto: bool,
     /// The relay whose lobby the game starts in (`--relay` wins).
     pub relay: Option<String>,
     /// `wake: [mouse-move]`: a turn-based game also updates when the mouse
@@ -127,6 +130,7 @@ impl Config {
             },
             resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
+            zoom_auto: v.get("zoom").and_then(Value::as_str) == Some("auto"),
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake"), warn).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
