@@ -2479,11 +2479,12 @@ export class Game {
       if (!e.repeat) this.setFullscreen('toggle');
       return true;
     }
-    // Typed text: one character, not a shortcut.
-    const typed = [...e.key].length === 1 && !e.ctrlKey && !e.metaKey;
+    // Typed text: one character (Enter is "\n", #522), not a shortcut (#505).
+    const text = e.key === 'Enter' ? '\n' : e.key;
+    const typed = [...text].length === 1 && typesWith(e);
     const k = keyName(e);
     // Text keeps its place among the held-back key presses (see edge).
-    if (typed) this.edge(() => { this.typed += e.key; });
+    if (typed) this.edge(() => { this.typed += text; });
     if (!k) return typed;
     const browser = BROWSER_KEYS.has(e.key);
     // Ctrl+V / Cmd+V still presses v, but the browser must see the key to
@@ -2830,6 +2831,17 @@ export function mergeSourceNames(listed, memory) {
     || (a.startsWith('src/') === b.startsWith('src/') ? 0 : a.startsWith('src/') ? -1 : 1)
     || (a < b ? -1 : a > b ? 1 : 0));
   return [...code, ...all.filter(isManifest)];
+}
+
+const OPTION_TYPES = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
+
+/** Whether a key press types, from the modifiers held, as src/input.rs
+ *  types_with: Ctrl, Alt or Meta with a letter is a shortcut (#505), but
+ *  AltGr (Ctrl and Alt together on Windows) and Option on macOS type. */
+export function typesWith(e, optionTypes = OPTION_TYPES) {
+  if (e.metaKey) return false;
+  if (e.getModifierState?.('AltGraph')) return true;
+  return e.ctrlKey === e.altKey || (e.altKey && optionTypes);
 }
 
 /** The game's plugins from its source files and manifests ({name, text}),

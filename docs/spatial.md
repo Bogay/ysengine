@@ -1,9 +1,9 @@
 # The spatial hash
 
-`spatial` is a [native plugin](plugins.md#native-plugins): three functions, written in
+`spatial` is a [native plugin](plugins.md#native-plugins): four functions, written in
 Rust and built into the engine, that find which entities are near a point and which pairs
 are near each other without checking every entity against every other
-([#319](https://github.com/Bogay/ysengine/issues/319)). `games/swarm` uses it.
+([#319](https://github.com/Bogay/ysengine/issues/319)), and push a crowd apart. `games/swarm` uses it.
 
 ```yaml
 defn config():
@@ -21,6 +21,7 @@ defn update(s in):
 | `spatial-grid(ents cell)` | the grid of `ents` in square cells of side `cell`. An entity is a map with `x` and `y`, a map with `pos` `[x y]`, or a vector `[x y]`, as for the prelude's `nearest` and `within`. |
 | `grid-near(g x y r)` | the indexes (into `ents`) of the entities within `r` of `[x y]`, lowest first. None for a negative `r`. |
 | `grid-pairs(g r)` | every pair `[i j]` with `i < j` of entities within `r` of each other, sorted. `r` defaults to the cell size. |
+| `grid-separate(g r opts)` | for each entity, the push `[dx dy]` that moves it away from the others within `r`: half the overlap `r - d` from each, along the line between them. Options: `share` (instead of half), `nudge` (two at one spot move this far apart along x, the lower index left; default `r / 16`), `every` `[n k]` (only entities whose index is `k` mod `n` move, so `[2 rem(tick 2)]` moves half the crowd each tick; the rest get `[0 0]`). |
 
 "Within" is `dx*dx + dy*dy <= r*r`, in floats, so an entity exactly `r` away counts.
 
@@ -36,6 +37,21 @@ describes the entities as they were when it was built.
 **The lists are the same everywhere.** The same entities give the same lists in the same
 order on every machine and in the browser, so lockstep and rollback peers agree tick for
 tick. Indexes, not entities, keep the lists small: `get(ents i)` gets one back.
+
+## Keeping a crowd apart
+
+`grid-separate` does the "push away from the ones I stand on" step that RTS units, swarms
+and crowds need every tick, in one call. The game adds each push, checking walls itself:
+
+```yaml
+defn separate(s us):
+  pushes =: grid-separate(spatial-grid(us 7) 7 {"every" [2 rem(s.tick 2)]})
+  =>: mapv(\(push-unit s _1 _2) us pushes)    # moves the unit by the push unless a wall is there
+```
+
+Saltmarch's 400-unit battle spent 3.3 ms a tick on this in YS, 1.9 ms with
+`grid-separate` (most of the rest is its own wall checks); at 800 units, 7.4 ms
+went to 3.6 ms.
 
 ## The grid
 

@@ -1,7 +1,7 @@
 // node web/input.test.mjs: the browser's input gathering (Game in
 // web/engine.js) gives a press quicker than an update its own update with
 // the button down, and quick repeated presses one update each.
-import { Game } from './engine.js';
+import { Game, typesWith } from './engine.js';
 
 let failed = 0, cases = 0;
 const check = (what, got, want) => {
@@ -73,6 +73,26 @@ const names = (m) => Object.keys(m).sort().join(' ');
     return [i.text, names(i.pressed), names(i.keys)];
   });
   check('text and keys in order', seen, [['a', 'a', 'a'], ['', 'backspace', 'backspace'], ['b', 'b', 'b'], ['', '', '']]);
+}
+{
+  // Enter is typed text too, so it keeps its place among the letters (#522).
+  const g = newGame();
+  g.keyDown(key('a')); g.keyDown(key('Enter')); g.keyDown(key('b'));
+  const i = g.takeInput(0);
+  check('enter types a line break in order', [i.text, names(i.pressed)], ['a\nb', 'a b enter']);
+}
+{
+  // Ctrl, Alt or Meta with a letter is a shortcut, not typing (#505).
+  const g = newGame();
+  g.keyDown({ ...key('f'), ctrlKey: true }); g.keyDown({ ...key('s'), metaKey: true }); g.keyDown({ ...key('x'), altKey: true });
+  g.keyDown({ ...key('Enter'), ctrlKey: true });
+  const i = g.takeInput(0);
+  check('shortcuts type nothing but still press', [i.text, names(i.pressed)], ['', 'enter f s x']);
+  const mod = (o) => ({ ctrlKey: false, altKey: false, metaKey: false, ...o });
+  check('AltGr types', typesWith(mod({ ctrlKey: true, altKey: true }), false), true);
+  check('AltGr by its own state types', typesWith({ ...mod({ altKey: true }), getModifierState: (k) => k === 'AltGraph' }, false), true);
+  check('Option types on macOS', typesWith(mod({ altKey: true }), true), true);
+  check('Alt does not elsewhere', typesWith(mod({ altKey: true }), false), false);
 }
 {
   // Keys held together are not held back: a down, b down, a up, b up.
