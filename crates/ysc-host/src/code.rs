@@ -685,6 +685,25 @@ fn doc_above(lines: &[Vec<char>], i: usize) -> String {
     out.join("\n")
 }
 
+/// The first line from line on (1-based, up to the next top-level form)
+/// whose code has ` a ` and then ` b `, and the column of a.
+fn find_ops(lines: &[Vec<char>], line: u32, a: &str, b: &str) -> Option<(u32, u32)> {
+    let (a, b) = (format!(" {a} "), format!(" {b} "));
+    for li in line..(line + 40).min(lines.len() as u32 + 1) {
+        let l = lines.get(li as usize - 1)?;
+        if li > line && l.first().is_some_and(|c| !c.is_whitespace() && *c != '#') {
+            break;
+        }
+        let code: String = l[..code_end(l)].iter().collect();
+        if let Some(i) = code.find(&a)
+            && code[i + a.len() - 1..].contains(&b)
+        {
+            return Some((li, code[..i + 1].chars().count() as u32 + 1));
+        }
+    }
+    None
+}
+
 fn analyze_file(path: &str, text: &str) -> FileInfo {
     let headed = text.trim_start_matches('\u{feff}').starts_with("!ys");
     let src: std::borrow::Cow<str> = if headed { text.into() } else { format!("!ys-0\n{text}").into() };
@@ -731,6 +750,24 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
             kind: "syntax",
             msg,
             rule: "infix-run-in-args",
+        });
+    }
+    for t in crate::traps::find(&clj) {
+        let (mut line, mut col) = spans.get(&t.off).copied().unwrap_or((1 + shift, 1));
+        if let Some((a, b)) = &t.ops
+            && let Some(at) = find_ops(&lines, line, a, b)
+        {
+            (line, col) = at;
+        }
+        info.problems.push(Problem {
+            file: path.to_string(),
+            line: line.saturating_sub(shift).max(1),
+            col,
+            end: col,
+            severity: "error",
+            kind: "trap",
+            msg: t.msg,
+            rule: t.rule,
         });
     }
     let (forms, lists) = match ysc::reader::read_all_with_offsets(&clj) {
@@ -925,6 +962,11 @@ impl Project {
             }
             let end = r.col + r.name.chars().count() as u32 - 1;
             if !self.known(&r.name) {
+                // `clojure.string/join(...)` calls string/join on `clojure`:
+                // namespace-slash says so better.
+                if info.problems.iter().any(|p| p.rule == "namespace-slash" && p.line == r.line) {
+                    continue;
+                }
                 out.push(Problem {
                     file: path.to_string(),
                     line: r.line,
@@ -948,8 +990,15 @@ impl Project {
                     end,
                     severity: "error",
                     kind: "arity",
-                    msg: format!("{} takes {}, not {n} ({})", r.name, takes(&d.arities), d.sig),
-                    rule: "",
+                    msg: if r.name == "update" && is_core("update") && d.file != PRELUDE_FILE {
+                        format!(
+                            "update here is the game's update ({}), which replaces clojure.core's for all code; to change a key write update-in(m [k] f), or assoc",
+                            d.sig
+                        )
+                    } else {
+                        format!("{} takes {}, not {n} ({})", r.name, takes(&d.arities), d.sig)
+                    },
+                    rule: if r.name == "update" && is_core("update") && d.file != PRELUDE_FILE { "core-update" } else { "" },
                 });
             }
         }
@@ -1558,6 +1607,19 @@ mod tests {
         assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", 4), "{k:?}");
         assert!(k[0].2.contains("`+` follows a parenthesised group"), "{k:?}");
         assert_eq!(ps[0]["rule"], "infix-run-in-args", "{ps:?}");
+    }
+
+    #[test]
+    fn traps_are_flagged_at_their_line() {
+        let main = "!ys-0\ndefn update(s in):\n  m =: update(s :a inc)\n  =>: m\ndefn draw(s):\n  x =: clojure.string/join(\", \" s)\n  y =: x + 1 * 2\n  =>: vector(x y)\n";
+        let ps = lint(&[("main.ys", main)], PRE);
+        let got: Vec<(String, u64)> = ps.iter().map(|p| (p["rule"].as_str().unwrap().to_string(), p["line"].as_u64().unwrap())).collect();
+        assert_eq!(
+            got,
+            [("core-update".to_string(), 3), ("namespace-slash".to_string(), 6), ("mixed-operators".to_string(), 7)],
+            "the namespace-slash one has no unknown-name beside it: {ps:?}"
+        );
+        assert!(ps.iter().all(|p| p["group"] == "correctness" && p["severity"] == "error"), "{ps:?}");
     }
 
     #[test]

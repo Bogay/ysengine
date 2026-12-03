@@ -21,6 +21,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   Chinese or Japanese the cursor, selections, clicks and the right edge drifted, and lines drew past the
   box. It now measures as `text-width` does.
 
+- **Lint rules for YS traps**: eight `correctness` rules catch code that compiles without a word
+  but does something else: `mixed-operators` (`x =: 1 + 2 * 3` is a vector), `operator-in-body`
+  (`fn([c] a && b)`), `nested-fn-literal`, `fn-literal-many-forms` (`\(if(a b c) d)`),
+  `percent-in-fn-literal`, `namespace-slash` (`clojure.string/join(...)`, which used to show as an
+  unknown name `clojure`), `unbounded-iterate` and `core-update`. `gay-engine lint`, the editor and
+  the LSP report them, and `run`, `test` and `shot` print them at load. See [docs/lint.md](docs/lint.md).
+
 - **Lint rules you can configure**: every rule has an id and a group (`correctness`, `suspicious`,
   `layout`, ...) with a default level. A game's `lint.yaml` sets levels per rule, group and path;
   `# lint: allow(rule)` silences one line or the block under it; `gay-engine lint -D/-W/-A`,
