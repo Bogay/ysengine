@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The browser catches up when a page falls behind** ([#475](https://github.com/Bogay/ysengine/issues/475)).
+  The page ran one tick per frame, so a slow page slowed the game (and a music game's tempo). It now keeps up
+  like the desktop: up to 5 ticks in a row, then one render, dropping time only when that isn't enough.
+
 - **Characters ride rising platforms without sinking** ([#548](https://github.com/Bogay/ysengine/issues/548)).
   A `character` whose `phys-move` pressed it down onto a rising `kinematic` lift (the docs' "stay pressed to
   the floor") sank through it, even with `ride: true`. `ride` now adds the lift's motion after the move, so the
