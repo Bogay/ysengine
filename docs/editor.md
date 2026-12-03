@@ -530,6 +530,11 @@ ctrl+s saves the code, not the scene). The game then reloads it: while it
 plays it keeps its state, as under `gay-engine run`; in edit mode it starts
 again from the scene with the new code. A YS error in the saved code shows
 under **Game error** and the game stays stopped until the file is fixed.
+**Format** (or shift+alt+f in the code) lays the file out as
+[`gay-engine fmt`](lsp.md#gay-engine-fmt) does (trailing whitespace, line
+ends, the end of the file). The result is an unsaved edit; a file that
+doesn't compile, or that formatting would change, is left alone and the panel
+says why.
 
 The tool also checks the code as you type, without running it. The engine
 reads the game's `main.ys`, `src/*.ys` and plugins (with your unsaved text)
@@ -731,14 +736,14 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
-| `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
+| `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`; see [docs/lsp.md](lsp.md#gay-engine-lint)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay-engine lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
 | `{cmd: def-of, name: clamp}` | where a name is defined: `file` (`prelude.ys` for the prelude's), `line`, `col`, `kind` (`defn`, `def`, `macro`, `local`, `core`), `sig` and `doc`. With `file` and `line`, a local in scope there comes first |
 | `{cmd: refs, name: clamp}` | where what a name means is used: `refs`, each with `file`, `line`, `col`, `end` and `decl` (true at the definition itself). With `file` and `line`, a local in scope there is the one looked for; the prelude is searched too for a prelude definition. `decl: false` leaves the definition out. `col` (1-based) picks the name on a line like `x =: x + 1`. Not in strings, comments or `.key`s (a `.name(` call counts) |
 | `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40) |
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
 | `{cmd: aseprite-info, file: aseprite/hero.json}` / `{cmd: aseprite-import, file: ..., dry-run: true}` | Aseprite sprite-sheet exports to an atlas and clips, from the `aseprite-import` plugin: see [Aseprite](aseprite.md#commands) |
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
-| `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30). The Profile tab shows them |
+| `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30), and `frames`, each of those ticks' times with a summary and the spikes ([performance.md, For agents](performance.md#for-agents)), and `memory`, the game's memory (state, heap and history bytes, the state's largest parts, a growth warning; [the keys](performance.md#for-agents-the-memory-section)). The Profile tab shows the rows. `report: true` also replies `report`, every function, the call tree, `frames` and `memory`, as `run --profile-out` writes it ([performance](performance.md#the-report-for-tools-and-agents)) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 
 The `anim-*` commands edit timeline clips (`animations/<name>.yaml`, see
@@ -778,10 +783,41 @@ copy.
 
 ## What saving does
 
-The scene is written with the engine's YAML writer: keys sorted with `id`
-first, short lists on one line, the same bytes every time. Comments in a
-hand-written file are not kept, and its keys are put in that order, so the
-first save of a hand-written scene is a bigger diff than later ones.
+The scene is written with the engine's YAML writer: short lists on one line,
+the same bytes every time. A file that is already there keeps its key order
+(top level and nested maps; entities are matched by `id`), so saving a
+hand-written scene changes only what you edited. Keys the file didn't have
+(a new entity's, say) go after the others, sorted with `id` and `name` first,
+and a new file is written in that order. Comments in a hand-written file are
+not kept: the first save drops them.
+
+## What the game knows in the editor
+
+In the view the editor runs the game's `init` for each change, so a game that
+starts on a menu shows its title screen while you edit `scenes/level2.yaml`.
+`env.edit` tells `init` which scene file is open (it is absent when the game
+runs on its own, under `run` or in a page, and before a scene is open):
+
+```
+{"scene" "scenes/level2.yaml"}
+```
+
+It changes when you open another scene or rename the open one, and the game
+starts again with it. A game can start in that scene:
+
+```yaml
+defn init(env):
+  if get(env "edit"):
+    then: start-level(scene-name(get(env.edit "scene")))
+    else: title-screen(env)
+```
+
+Here `scene-name` is the game's own function from file path to the name its
+`start-level` loads (`scenes/level2.yaml` to `level2`). Playing in the editor
+(Play) keeps the state, as under `run`. `env.edit` is read-only data: keep
+game code that depends on it small, so what the editor shows is what the
+player gets. (The editor itself, as a game, gets a different `env.edit`:
+`{"dir" ...}`, its folder.)
 
 ## Files changed elsewhere
 

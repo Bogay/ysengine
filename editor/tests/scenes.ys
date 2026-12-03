@@ -36,6 +36,12 @@ dirty =: assoc(g2 "hist" undo-do(g2.hist {"entities" []} "Delete a" {}))
 ask =: ed-pick-scene(dirty "town")
 saved =: test-update(assoc(ask.0 "after-save" get(ask.0 "scene-op")) {"fs" {"save" {"ok" true}}})
 
+# env.edit: the scene file open in the editor goes to the game on every restart,
+# and a scene switch (the same path as an edit) sends the other scene's.
+town =: ed-start-scene(g2 "town" doc)
+env-edit =: get(ed-host-opts(g2) "edit")
+env-town =: get(ed-host-opts(town) "edit")
+
 # Each kind of row under the scene list draws.
 rows =: map(\(test-step(assoc(g2 "scene-op" _) {})) [{"op" "new" "text" "x"} {"op" "rename" "text" "level"} {"op" "delete"} {"op" "switch" "to" "town"} nil])
 card =: test-step(e1 {})
@@ -59,6 +65,9 @@ card =: test-step(e1 {})
   expect("rename renames the file" map(\(vector(get(_ "path") get(_ "to"))) fs-of(ren.1 "rename")) [["scenes/level.yaml" "scenes/start.yaml"]])
   expect("rename - the list and the open scene" vector(ren.0.scene map(\(get(_ "name")) ren.0.scenes)) ["start" ["start" "town"]])
   expect("rename - the game restarts on it" map(\(get(_ "game")) games(ren.1)) ["restart" "step"])
+  expect("env.edit names the open scene file" env-edit {"scene" "scenes/level.yaml"})
+  expect("and follows a scene switch" env-town {"scene" "scenes/town.yaml"})
+  expect("a rename restarts the game with the new file" get(first(games(ren.1)) "edit") {"scene" "scenes/start.yaml"})
   expect("a failed rename goes back" vector(ren-fail.scene map(\(get(_ "name")) ren-fail.scenes)) ["level" ["level" "town"]])
   expect("delete deletes the file and opens the next" vector(paths(del.1 "delete") paths(del.1 "read")) [["scenes/level.yaml"] ["scenes/town.yaml"]])
   expect("opening another scene with changes asks first" get(ask.0 "scene-op") {"op" "switch" "to" "town"})

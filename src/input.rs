@@ -42,6 +42,7 @@ pub struct YscKeyCache {
     pub touches: YscValue,
     pub screen: YscValue,
     pub paste: YscValue,
+    pub music: YscValue,
     pub physics: YscValue,
     pub view: YscValue,
     pub fx: YscValue,
@@ -82,6 +83,7 @@ impl Default for YscKeyCache {
             touches: YscValue::str("touches"),
             screen: YscValue::str("screen"),
             paste: YscValue::str("paste"),
+            music: YscValue::str("music"),
             physics: YscValue::str("physics"),
             view: YscValue::str("view"),
             fx: YscValue::str("fx"),
@@ -316,6 +318,8 @@ pub struct Input {
     pub moved: bool,
     /// Clipboard text pasted (Ctrl+V / Cmd+V) since the last update.
     pub paste: String,
+    /// The music now (input.music), set by the host before each update.
+    pub music: Option<MusicState>,
     /// input.mouse.clicks: 1, 2 or 3 when a mouse button was pressed since
     /// the last update (a single, double or triple click), else 0.
     pub clicks: u8,
@@ -327,6 +331,23 @@ pub struct Input {
     touch_ids: BTreeMap<u64, u32>,
     /// The small id of the touch that drives the mouse, while it is down.
     mouse_touch: Option<u32>,
+}
+
+/// The music as a game sees it: `input.music` is `{"name" "pos" "playing"}`,
+/// or absent when no music is set. `pos` is seconds into the track, after
+/// its loop; `playing` is false while the track waits (autoplay, a muted
+/// engine) or has not made a sound yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MusicState {
+    pub name: String,
+    pub pos: f64,
+    pub playing: bool,
+}
+
+impl MusicState {
+    pub fn to_json(&self) -> Value {
+        json!({"name": self.name, "pos": self.pos, "playing": self.playing})
+    }
 }
 
 impl Input {
@@ -371,6 +392,9 @@ impl Input {
         }
         if !self.paste.is_empty() {
             v["paste"] = json!(self.paste);
+        }
+        if let Some(m) = &self.music {
+            v["music"] = m.to_json();
         }
         v
     }
@@ -419,7 +443,7 @@ impl Input {
             if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
         };
         let repeated_val = key_map(&self.repeated, keys);
-        // 11 entries, past map::SMALL: from_distinct builds the big form.
+        // 11 entries: from_distinct picks the form by length.
         let mouse_val = YscValue::map(YscMap::from_distinct(vec![
             (keys.x.clone(), YscValue::Float(f64::from(self.mouse.0))),
             (keys.y.clone(), YscValue::Float(f64::from(self.mouse.1))),
@@ -482,6 +506,16 @@ impl Input {
         }
         if !self.paste.is_empty() {
             m.insert(keys.paste.clone(), YscValue::str(&self.paste));
+        }
+        if let Some(mu) = &self.music {
+            m.insert(
+                keys.music.clone(),
+                YscValue::map(YscMap::from_distinct_small(vec![
+                    (keys.name.clone(), YscValue::str(&mu.name)),
+                    (YscValue::str("pos"), YscValue::Float(mu.pos)),
+                    (YscValue::str("playing"), YscValue::Bool(mu.playing)),
+                ])),
+            );
         }
         m
     }
@@ -932,6 +966,17 @@ mod tests {
         assert_eq!(ids, [json!(0), json!(1)]);
         i.touch(42, "end", 50.0, 60.0, now);
         assert_eq!(i.to_json(0.0, 7)["touches"][1]["released"], true);
+    }
+
+    #[test]
+    fn music_is_input_only_when_set() {
+        let mut i = Input::default();
+        assert!(i.to_json(0.0, 0).get("music").is_none());
+        i.music = Some(MusicState { name: "waltz".into(), pos: 3.5, playing: true });
+        assert_eq!(i.to_json(0.0, 0)["music"], json!({"name": "waltz", "pos": 3.5, "playing": true}));
+        let ysc = i.to_ysc(0.0, 0, &mut YscKeyCache::default());
+        let j = ysc_host::ysc::value::to_json(&YscValue::map(ysc));
+        assert_eq!(j["music"], i.to_json(0.0, 0)["music"]);
     }
 
     #[test]

@@ -195,6 +195,9 @@ or `repeat` with a huge count, or state that gains items every tick and never dr
 `try` can't catch this either. A game that really needs more sets `memory-limit` (in MB)
 in its `config`. On the desktop the limit counts the whole engine process (an editor's
 hosted games run in their own); in the browser the page and the games it hosts share it.
+To see which part of the state grows, run it with `--profile` (or press F1): it lists the
+state's largest parts and warns when the state keeps growing
+([what takes the memory](performance.md#what-takes-the-memory)).
 
 **`stack overflow: ...`**
 

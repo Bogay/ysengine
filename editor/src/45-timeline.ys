@@ -140,7 +140,8 @@ defn ed-host-opts(s):
   # The Input tool's input.yaml as edited, too (56-input.ys).
   fx =: nth(sh 3)
   if sh.0:
-    then: merge(hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1 "tilesets" sh.2 "particles" get(fx "particles") "vfx" get(fx "vfx")) ed-input-host-opts(s))
+    # "edit" is the game's env.edit: the scene file open in the editor.
+    then: merge(hash-map("scenes" hash-map(s.scene sh.0) "edit" hash-map("scene" ed-scene-path(s s.scene)) "animations" sh.1 "tilesets" sh.2 "particles" get(fx "particles") "vfx" get(fx "vfx")) ed-input-host-opts(s))
     else: merge(hash-map("animations" sh.1 "tilesets" sh.2 "particles" get(fx "particles") "vfx" get(fx "vfx")) ed-input-host-opts(s))
 
 # ---- the panel's place: a strip across the bottom of the view

@@ -103,6 +103,15 @@ without running anything:
 | `"def-of"` `"name"` (`"file"` `"line"`) | `{"name" "kind" "file" "line" "col" "sig" "doc"}` |
 | `"prelude"` | `{"text" s}`, the prelude `"prelude.ys"` lines refer to |
 
+`"root"` (a folder of the game, or `user://...`) checks that folder instead of the game's own,
+for a hosted game, a mod or a player's program: its `main.ys`, `src/*.ys` and `plugins/` are the
+files, and `"files"` paths are relative to it. Like any other path it stays inside the game's
+folder (or `user://`): a root that leads out through a symlink is refused, and a source file that
+does is skipped. A `"files"` path that would not be checked (not `main.ys`, `src/*.ys` or
+`plugins/<name>/*.ys`) is an error, not silently ignored. A name defined in two files is reported
+on both: the earlier file's problem says the later one wins, the later one's says it replaces the
+earlier (`"only"` keeps either).
+
 The desktop and the browser give the same answers (crates/ysc-host/src/code.rs).
 
 ## Watching files
@@ -141,7 +150,9 @@ entities:
 ```
 
 - Block style, two-space indent; a list under a key is not indented.
-- Keys sorted, except that `id` and then `name` come first.
+- Keys sorted, except that `id` and then `name` come first. Writing over a
+  YAML file that is already there keeps that file's key order instead (list
+  items matched by `id`, else by place); keys it didn't have go after, sorted.
 - A list or map of at most 8 plain values goes on one line (`[1, 2]`, `{a: 1}`).
 - Strings are quoted only when they would read back as something else
   (`'yes'`, `'12'`, `'#fff'`, `''`).
@@ -149,7 +160,8 @@ entities:
   (`2.0` is written `2`): the browser can't tell the two apart.
 - Comments are not kept: files the editor writes are its own.
 
-`"json"` writes are indented JSON with the same key order and numbers.
+`"json"` writes are indented JSON with the same numbers and the sorted key
+order (a JSON file's own order is not kept).
 
 ## Helpers
 
