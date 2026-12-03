@@ -90,7 +90,7 @@ version, so a file can stay readable across many engine releases.
 | plugin manifests (`plugins/<name>/plugin.yaml`, see [plugins](plugins.md#the-manifest)) | 1 (2 reads the same) | an optional top-level `format:` key |
 | recordings (`run --record`, read by `replay` and `shot`) | 1 | `"format"` in the header line |
 | save slots (`saves/<slot>.json`) | the game's own | see [Save data](#save-data) |
-| `data/*.json` | the game's own | the engine doesn't look inside |
+| `data/*.json`, `data/*.yaml` | the game's own | the engine doesn't look inside |
 
 These data files share one number (`gay-engine --version` prints it), so a kind whose
 meaning didn't change reads its newer number exactly as its older one.

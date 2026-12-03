@@ -365,7 +365,7 @@ pub struct Game {
     pub seed: u64,
     /// Save slots, passed to init as env.saves and changed by `save` effects.
     pub saves: Saves,
-    /// `data/*.json`, passed to init as env.data.
+    /// `data/*.json` and `data/*.yaml`, passed to init as env.data.
     pub data: Map<String, Value>,
     /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`,
     /// `tilesets/*.yaml` and `particles/*.yaml`, passed to init as env.scenes,
@@ -891,7 +891,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             eprintln!("{p}");
         }
         if metrics.as_object().is_some_and(|m| !m.is_empty())
-            && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\n=>: nil\n")) {
+            && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\nreset!: rich-impl-cache {{}}\n=>: nil\n")) {
             self.error = Some(format!("font metrics: {e}"));
         }
     }
