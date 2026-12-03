@@ -18,8 +18,9 @@
 /// (compiled-code keys, the online version gate).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The persistent vector behind `Value::Vec`, for code that names its types.
+/// imbl, the persistent trees behind big vectors and maps.
 pub use imbl;
+pub use vector::Vector;
 pub mod core;
 pub mod debug;
 pub mod eval;
@@ -30,6 +31,7 @@ pub mod profile;
 pub mod reader;
 mod unicode_names;
 pub mod value;
+pub mod vector;
 #[cfg(feature = "web")]
 pub mod web;
 

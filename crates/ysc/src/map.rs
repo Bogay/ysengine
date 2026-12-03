@@ -664,7 +664,7 @@ mod tests {
         for i in 0..5000 {
             big.insert(int(i), entity(i));
         }
-        let vec: imbl::Vector<Value> = (0..5000).map(entity).collect();
+        let vec: crate::vector::Vector = (0..5000).map(entity).collect();
         let old = Value::map(big.clone());
         let old_vec = Value::Vec(vec.clone());
         let whole = old.retained_bytes(&mut HashSet::new());
