@@ -2088,6 +2088,11 @@ fn main() -> Result<()> {
         (None, None, "run" | "replay" | "edit") => game::set_player_locales(game::system_locales()),
         _ => {}
     }
+    if matches!(args.cmd.as_str(), "run" | "test" | "shot") {
+        for w in files::shadow_warnings(&args.dir) {
+            eprintln!("warning: {w} (a `# shadow-ok` comment above the definition silences this)");
+        }
+    }
     match args.cmd.as_str() {
         "edit" if args.cmds.is_some() => {
             let root = edit_root(&args)?;
