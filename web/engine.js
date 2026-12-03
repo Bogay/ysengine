@@ -30,8 +30,18 @@ const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   ' ': 'space', Enter: 'enter', Escape: 'escape', Tab: 'tab', Backspace: 'backspace',
   Shift: 'shift', Control: 'ctrl', Alt: 'alt', Delete: 'delete', Home: 'home', End: 'end',
+  PageUp: 'pageup', PageDown: 'pagedown', Insert: 'insert',
+  F1: 'f1', F2: 'f2', F3: 'f3', F4: 'f4', F5: 'f5', F6: 'f6', F7: 'f7', F8: 'f8', F9: 'f9', F10: 'f10', F11: 'f11', F12: 'f12',
+  ',': ',', '.': '.', '/': '/', '-': '-', '=': '=', '[': '[', ']': ']', ';': ';', "'": "'", '`': '`', '\\': '\\',
 };
-export const keyName = (e) => KEY_NAMES[e.key] ??
+// Punctuation by physical key, so Shift+, (e.key '<') is still ',' and its release matches, as on the desktop.
+const CODE_NAMES = {
+  Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+  Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\',
+};
+// Games see these, but the browser keeps them too (reload, fullscreen, dev tools).
+const BROWSER_KEYS = new Set(['F5', 'F11', 'F12']);
+export const keyName = (e) => KEY_NAMES[e.key] ?? CODE_NAMES[e.code] ??
   (/^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : null);
 
 const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back', 'mouse-forward'];
@@ -336,6 +346,7 @@ export class Game {
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
     await Promise.all([this.loadData(), this.loadScenes(), this.loadSources()]);
+    this.joinDataYaml();
   }
 
   /**
@@ -401,6 +412,30 @@ export class Game {
       this.sources = [];
       this.pluginManifests = [];
       this.log(`sources.json: ${e.message}`);
+    }
+  }
+
+  /** data/*.yaml and .yml (the texts in scenes.json, by file name) join env.data beside
+   *  data/*.json, as src/save.rs read_data reads them; a name in two files is an error. */
+  joinDataYaml() {
+    this.dataYamlFiles = {};   // name -> its file, for memoryFiles
+    try {
+      for (const [file, text] of Object.entries(this.sceneTexts?.data ?? {})) {
+        const name = file.replace(/\.ya?ml$/, '');
+        if (name in this.data) {
+          const first = this.dataYamlFiles[name] ?? `${name}.json`;
+          throw new Error(`data/${first} and data/${file} both give data "${name}": keep one`);
+        }
+        try {
+          this.data[name] = loadYaml(text) ?? null;
+        } catch (e) {
+          throw new Error(`data/${file}: ${e.message}`);
+        }
+        this.dataYamlFiles[name] = file;
+      }
+    } catch (e) {
+      this.sceneError = `[data] ${e.message}`;
+      this.log(`data: ${e.message}`);
     }
   }
 
@@ -1348,7 +1383,11 @@ export class Game {
     const files = {};
     for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
-    for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
+    for (const [name, d] of Object.entries(this.data ?? {})) {
+      const file = this.dataYamlFiles?.[name];
+      if (file) files[`data/${file}`] = this.sceneTexts.data[file];
+      else files[`data/${name}.json`] = toJson(d);
+    }
     // A package's data file (pack://<pack>/<name>) is in its own folder.
     const names = Object.keys(files);
     const where = (kind, name) => {
@@ -2255,6 +2294,7 @@ export class Game {
     // Text keeps its place among the held-back key presses (see edge).
     if (typed) this.edge(() => { this.typed += e.key; });
     if (!k) return typed;
+    const browser = BROWSER_KEYS.has(e.key);
     // Ctrl+V / Cmd+V still presses v, but the browser must see the key to
     // send the paste event (see attachInput).
     const paste = k === 'v' && (e.ctrlKey || e.metaKey) && !e.repeat;
@@ -2268,7 +2308,7 @@ export class Game {
       } else if (!this.held[k]) this.pressed[k] = true;
       this.held[k] = true;
     });
-    return !paste;
+    return !paste && !browser;
   }
   /** Clipboard text from Ctrl+V / Cmd+V, for input.paste. */
   paste(text) {
@@ -2282,7 +2322,7 @@ export class Game {
       if (this.held[k]) this.released[k] = true;
       delete this.held[k];
     }, k);
-    return true;
+    return !BROWSER_KEYS.has(e.key);
   }
   mouseMove(e, down) {
     const r = this.canvas.getBoundingClientRect();
@@ -2401,7 +2441,7 @@ export class Game {
     }
     if (!this.fonts.size) return;
     const metrics = JSON.stringify(Object.fromEntries(this.fonts));
-    const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\n=>: nil\n`);
+    const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\nreset!: rich-impl-cache {}\n=>: nil\n`);
     if (r.error) this.error = `font metrics: ${r.error}`;
   }
 
@@ -2496,16 +2536,27 @@ export class Game {
       // A hosted game's asset (a scoped name) comes from its own folder. A
       // file fetched before assetsChanged is dropped: it may be the old one.
       const fresh = () => fetching === this.fetching;
+      // A file the game wrote under assets/ (fs effect) is in the page's own
+      // folder, not on the server: look there first (not in serve.py's folder,
+      // where a write is already what HTTP serves).
+      const own = this.folder && this.folder.kind !== 'server' && !file.startsWith('pack://')
+        && !file.startsWith('\u0001') && !file.split('/').includes('..');
+      const written = own ? this.folder.readBytes(['assets', ...file.split('/')]).catch(() => null) : Promise.resolve(null);
       const url = this.hosts.assetUrl(file) ?? this.assetUrl(file);
-      if (!url) {
+      if (!url && !own) {
         this.log(`draw: ${this.packProblem(file)}`);
         renderer.addMissing(file);
         fetching.delete(file);
         continue;
       }
-      fetch(url)
-        .then(async (r) => {
-          const bytes = r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+      written
+        .then(async (mine) => {
+          if (mine) return mine;
+          if (!url) return null;
+          const r = await fetch(url);
+          return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+        })
+        .then(async (bytes) => {
           if (!fresh()) return;
           if (bytes) renderer.addFile(file, bytes); else renderer.addMissing(file);
         })

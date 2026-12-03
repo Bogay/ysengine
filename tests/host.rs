@@ -229,3 +229,34 @@ fn debug_and_profile(rt: &str) {
 fn hosted_game_debugger_and_profiler_on_ysc() {
     debug_and_profile("ysc");
 }
+
+/// A hosted game whose code fails to load: host-error has the real error and
+/// the host does not try to keep a state that was never made.
+#[test]
+fn a_hosted_game_that_fails_to_load_is_quiet_and_reports_its_error() {
+    let dir = std::env::temp_dir().join(format!("gay-host-broken-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("broken")).unwrap();
+    std::fs::write(dir.join("broken/main.ys"), "defn init(env):\n  {\"a\": [1\n").unwrap();
+    std::fs::write(
+        dir.join("main.ys"),
+        "defn init(env):\n  fx({} host-open(\"b\" \"broken\") host-play(\"b\"))\n\n\
+         defn update(s in):\n  assoc: s \"err\" host-error(in \"b\")\n\n\
+         defn view(s):\n  vector:\n    hash-map(\"rect\" [0 0 10 10] \"color\" \"#fff\")\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        .current_dir(&dir)
+        .env("GAY_ENGINE_RUNTIME", "ysc")
+        .args(["shot", ".", "--ticks", "30", "--out"])
+        .arg(dir.join("shot.png"))
+        .arg("--state")
+        .arg(dir.join("state.json"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(!err.contains("keeping state"), "{err}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(state["err"].as_str().unwrap_or("").contains("load error"), "{state}");
+}

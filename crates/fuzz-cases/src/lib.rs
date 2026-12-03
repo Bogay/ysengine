@@ -408,7 +408,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
         InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
         InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
-        InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json"]),
+        InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json", "yaml", "yml"]),
         InputKind::Save => glob(&["games/*/saves"], &["json"]),
         InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
         InputKind::Mesh => glob(&["games/*/assets", "src/testdata"], &["obj", "gltf", "glb"]),

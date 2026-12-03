@@ -365,7 +365,7 @@ pub struct Game {
     pub seed: u64,
     /// Save slots, passed to init as env.saves and changed by `save` effects.
     pub saves: Saves,
-    /// `data/*.json`, passed to init as env.data.
+    /// `data/*.json` and `data/*.yaml`, passed to init as env.data.
     pub data: Map<String, Value>,
     /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`,
     /// `tilesets/*.yaml` and `particles/*.yaml`, passed to init as env.scenes,
@@ -423,8 +423,9 @@ pub struct Game {
     /// input's fs.
     fs_events: Map<String, Value>,
     /// An answered `fs` request changed a file under assets/ (the editor
-    /// sliced a sheet): the renderer should forget what it loaded.
-    pub assets_written: bool,
+    /// sliced a sheet, a game wrote a mesh): the renderer should reload
+    /// these (`assets/...` paths).
+    pub assets_written: Vec<String>,
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
@@ -584,7 +585,7 @@ impl Game {
             fs_requests: Vec::new(),
             http,
             fs_events: Map::new(),
-            assets_written: false,
+            assets_written: Vec::new(),
             edit: Value::Null,
         };
         Ok(game)
@@ -891,7 +892,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             eprintln!("{p}");
         }
         if metrics.as_object().is_some_and(|m| !m.is_empty())
-            && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\n=>: nil\n")) {
+            && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\nreset!: rich-impl-cache {{}}\n=>: nil\n")) {
             self.error = Some(format!("font metrics: {e}"));
         }
     }
@@ -1290,10 +1291,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 Value::Object(m) => m,
                 _ => Map::new(),
             };
-            self.assets_written |= reqs.iter().any(|r| {
-                let ok = fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none());
-                ok && crate::files::written_paths(r).iter().any(|p| p.starts_with("assets/"))
-            });
+            for r in &reqs {
+                if fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none()) {
+                    self.assets_written.extend(crate::files::written_paths(r).into_iter().filter(|p| p.starts_with("assets/")));
+                }
+            }
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
             input["fs"] = Value::Object(fs);
@@ -3688,6 +3690,11 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.state()["n"], 3);
         game.restore(ids[3], 3); // forgotten
         assert!(game.error.as_deref().unwrap_or("").contains("no longer kept"), "{:?}", game.error);
+        // Forgetting returns nil, not the kept map (it would be converted to
+        // JSON on every update once the history is full).
+        let kept = game.kept.front().copied().unwrap();
+        let r = game.eval(&format!("!ys-0\n=>: engine-forget([{}])\n", kept + 1000)).unwrap();
+        assert_eq!(r, Value::Null);
     }
 
     #[test]

@@ -11,6 +11,10 @@ quiet =: test-step(settings {"mouse" {"x" 60 "y" 160 "pressed" true "released" t
 named =: test-run(settings [{"mouse" {"x" 300 "y" 200 "pressed" true "released" true}}, {"pressed" ["backspace"]}, {"text" "!x"}])
 # Back (y 222..252) goes to the title.
 back =: test-step(settings {"mouse" {"x" 100 "y" 240 "pressed" true "released" true}})
+# A click on empty canvas keeps the menu's focus, so enter still works.
+empty =: test-run(s0 [{"mouse" {"x" 700 "y" 20 "pressed" true "released" true}}, {"pressed" ["down"]}, {"pressed" ["enter"]}])
+# A nil "color" draws the themed fill, like a missing one.
+nilbtn =: ui-view(ui-button(ui-begin(ui-new({}) {}) "b" [0 0 50 20] "x" {"color" nil}))
 # Clicking Quit (the last of five 28 px rows from y 112) quits.
 quit =: test-effects(s0 {"mouse" {"x" 300 "y" 240 "pressed" true "released" true}})
 # Accessibility: up twice from Play reaches it; right raises the text size,
@@ -38,6 +42,8 @@ tabbed =: test-step(layout {"pressed" ["right"]})
   expect("music toggles off" quiet.music false)
   expect("name edits" named.name "Playe!x")
   expect("back to the title" back.page "title")
+  expect("empty click keeps focus" empty.page "settings")
+  expect("nil color draws the themed fill" boolean(get(first(nilbtn) "color")) true)
   expect("quit" quit [{"quit" true}])
   expect("layout page" layout.page "layout")
   expect("accessibility page" [access.page access.ui.focus] ["access" "text-size"])

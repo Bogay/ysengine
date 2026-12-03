@@ -77,8 +77,10 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
 | `{"fs" "code" "id" i "op" o ...}` | the game's YS checked without running it (see below) |
 
-A write, rename or delete under `assets/` makes the engine load sprites and
-atlases again (the editor's slicer saves an atlas and the game shows it).
+A write, rename or delete under `assets/` makes the engine load that file
+again: the sprite, atlas, font or mesh it holds (the editor's slicer saves an
+atlas and the game shows it; a game writes a mesh and draws it). Everything
+else stays loaded.
 
 Any failure answers `{"error" "message"}` instead. Several requests can go out
 in one update; they run in order, and a later one with the same id wins.
