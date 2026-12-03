@@ -172,9 +172,11 @@ function attachIme(canvas, game, h) {
       ta.addEventListener('compositionstart', () => game()?.imePreedit('', null));
       ta.addEventListener('compositionupdate', (e) => { const n = [...(e.data ?? '')].length; game()?.imePreedit(e.data ?? '', [n, n]); });
       ta.addEventListener('compositionend', (e) => { game()?.imeCommit(e.data ?? ''); ta.value = ''; });
-      // Text that arrived without a key we forwarded (a phone's keyboard).
+      // Text that arrived without a key we forwarded (a phone's keyboard). Composition text
+      // came through compositionend already, whatever order the browser sends them in
+      // (Safari's input after compositionend says insertFromComposition).
       ta.addEventListener('input', (e) => {
-        if (e.inputType !== 'insertCompositionText' && !e.isComposing && e.data) game()?.imeCommit(e.data, true);
+        if (!/Composition/.test(e.inputType ?? '') && !e.isComposing && e.data) game()?.imeCommit(e.data, true);
         if (!e.isComposing) ta.value = '';
       });
       document.body.append(ta);
@@ -372,6 +374,8 @@ export class Game {
     this.preedit = null;      // the IME's text being composed, {text, cursor}, until it changes (a level)
     this.preeditChanged = false;
     this.ime = null;          // the ime effect's caret rect {x, y, w, h} while a text field has the focus
+    // A new game on the page's canvas starts with the IME off, whatever the last one left on.
+    if (!headless) canvas?.imeSync?.(this);
     this.lastClick = null;    // {b, t, x, y, n}: the last mouse press, for clicks
     this.later = [];          // [apply, key]: input events held for a later update (see edge)
     this.latched = false;     // the next input has events that were held back
