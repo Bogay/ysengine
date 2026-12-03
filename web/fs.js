@@ -357,8 +357,6 @@ export class HandleFolder extends Folder {
   }
 }
 
-/** Files kept in memory: {path: text}. Folders are implied by the paths
- *  (plus the empty ones mkdir made). What was written can be downloaded. */
 /** A file a web export ships (game/files.json, src/bundle.rs): MemoryFolder
  * fetches it from `url` on its first read and keeps it. `size` is for list. */
 export class Shipped {
@@ -388,6 +386,8 @@ export class Shipped {
 
 const sizeOf = (v) => (v instanceof Shipped ? v.size : v instanceof Uint8Array ? v.length : new TextEncoder().encode(v).length);
 
+/** Files kept in memory: {path: text}. Folders are implied by the paths
+ *  (plus the empty ones mkdir made). What was written can be downloaded. */
 export class MemoryFolder extends Folder {
   constructor(files = {}) {
     super();
