@@ -1,6 +1,6 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback]] [--relay URL] [--locale CODE] [--vfx-quality Q]
+//!   gay-engine run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
@@ -1946,6 +1946,9 @@ struct Args {
     netcode: Option<bool>,
     /// `run --relay URL`: start in that relay's lobby.
     relay: Option<String>,
+    /// `run --name N` and `--meta JSON`: what this player tells the others
+    /// in their hello (env.net.meta; `--name` is its "name").
+    meta: serde_json::Map<String, Value>,
     /// `edit --editor DIR`: run the editor game from DIR instead of the
     /// one built into the binary.
     editor: Option<PathBuf>,
@@ -1984,7 +1987,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
     let usage = USAGE;
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -2028,6 +2031,15 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--saves" => a.saves = Some(val()?.into()),
             "--net" => a.net = Some(val()?),
             "--relay" => a.relay = Some(val()?),
+            "--name" => {
+                a.meta.insert("name".into(), json!(val()?));
+                relay::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--name: {e}"))?;
+            }
+            "--meta" => {
+                let m = load::load::<load::Json>(val()?.as_bytes()).map_err(|e| anyhow::anyhow!("--meta wants a JSON map: {e}"))?.0;
+                a.meta.extend(relay::check_meta(Some(&m)).map_err(|e| anyhow::anyhow!("--meta: {e}"))?);
+                relay::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--meta: {e}"))?;
+            }
             "--editor" => a.editor = Some(val()?.into()),
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
             "--players" => a.players = val()?.parse()?,
@@ -2204,7 +2216,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -2498,7 +2510,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         let secrets = net::Secrets::for_room(url, &game.config.title);
         let wants = wanted_rollback(&game, true);
         let delay = args.delay.unwrap_or(if wants.is_some() { net::ROLLBACK_DELAY } else { net::DEFAULT_DELAY });
-        let joined = net::join_with(url, &game.config.title, args.players, delay, wants.is_some(), &secrets.all())?;
+        let joined = net::join_with(url, &game.config.title, args.players, delay, wants.is_some(), &secrets.all(), &args.meta)?;
         let rollback = rollback_mode(&game, &joined.start);
         game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
@@ -2521,6 +2533,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     let lobby = relay.map(|r| {
         let mut l = net::Lobby::new(&r, &game.config.title);
         l.rollback = wanted_rollback(&game, true).is_some();
+        l.meta = args.meta.clone();
         l
     });
     if let Some(l) = &lobby {
@@ -2676,7 +2689,7 @@ impl Headless {
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
     pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
-        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
         Headless::open(&a)
     }
 
