@@ -193,7 +193,7 @@ defn ed-assets-shape(l):
   color =: get(l "color" "#8fb6ff")
   rect =: get(l "rect")
   circ =: get(l "circle")
-  poly =: get(l "poly")
+  poly =: when(sequential?(get(l "poly")) ed-look-pairs(get(l "poly")))
   cond:
     (vector?(rect) && (count(rect) == 2)):
       n =: (max(rect.0 rect.1 1) * 1.25)
