@@ -1240,8 +1240,10 @@ impl App {
             if !turns || players.iter().any(net::has_edge) {
                 let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
                 self.quiet = catching;
+                self.game.catching_up = catching;
                 self.tick_once(inp);
                 self.quiet = false;
+                self.game.catching_up = false;
             }
             // Every HASH_EVERY ticks (every tick on ysc), compare state hashes
             // with the others (unless that tick took the game back to the lobby). While the
@@ -1404,6 +1406,7 @@ impl App {
             let next = rp.r.next;
             let ack = rp.ack();
             let (input, commits) = rp.settle(u);
+            let catching = u + np.sync.delay() < np.catch_up;
             if let (Some(f), Some(i)) = (&mut self.record, &input) {
                 let _ = writeln!(f, "{i}");
             }
@@ -1430,7 +1433,9 @@ impl App {
             }
             gone.push(u);
             if !commits.is_empty() {
+                self.game.catching_up = catching;
                 let fx = self.game.commit_saves(commits);
+                self.game.catching_up = false;
                 self.finish_tick(fx);
             }
         }

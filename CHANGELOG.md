@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`http` in online games** ([#373](https://github.com/Bogay/ysengine/issues/373)): lockstep and
+  rollback games may send `http` effects now. The request is a settled effect, like `save`: it
+  goes out once the tick is confirmed by every player (never on a guess or a re-run, nor while a
+  rejoining player replays the log), and only from the player in `"from"` (default 0), so a
+  finished match is posted once. The answer is not delivered online (it would desync the game).
+  Offline games are unchanged; the browser still drops online requests. See [http](docs/prelude/http.md#online-games).
+
 - **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
   `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
   (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's

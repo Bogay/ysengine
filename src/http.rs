@@ -23,9 +23,13 @@
 //! Determinism: the answers are part of the input, so `--record` writes them
 //! and `replay`, `shot`, `movie` and `test` play them back without touching the
 //! network. Only an interactive `run` (or a desktop bundle) sends requests
-//! ([`Http::live`]). Online games drop http effects: each machine would get a
-//! different answer at a different tick. Hosted games (src/host.rs) don't send
-//! them either.
+//! ([`Http::live`]). Hosted games (src/host.rs) don't send them.
+//!
+//! Online games (lockstep and rollback) send a request once its tick is
+//! settled (confirmed by every player), as `save` is applied, and only from
+//! one machine: the player in `"from"` (default 0). The answer is not
+//! delivered: each machine would get a different one at a different tick, so
+//! putting it in the input would desync the game ([`Http::send_unanswered`]).
 
 use serde_json::{json, Map, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -277,6 +281,10 @@ pub struct Http {
     now: Map<String, Value>,
     /// Answers that came back, for the next input.
     ready: Map<String, Value>,
+    /// Online requests: sent, never answered (see `send_unanswered`).
+    unanswered: Vec<Request>,
+    /// How many of those are still out.
+    unanswered_out: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     out: usize,
     /// A restart (init again) forgets requests from before it.
     generation: u64,
@@ -289,7 +297,7 @@ pub struct Http {
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), out: 0, generation: 0, tx, rx, transport: default_transport() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, transport: default_transport() }
     }
 }
 
@@ -298,6 +306,7 @@ impl Http {
     pub fn reset(&mut self) {
         self.generation += 1;
         self.queued.clear();
+        self.unanswered.clear();
         self.now.clear();
         self.ready.clear();
     }
@@ -313,7 +322,8 @@ impl Http {
     }
 
     /// Take the `http` effects out of fx: check each, and queue it or note
-    /// its answer. Returns the other effects. Online, they are dropped.
+    /// its answer. Returns the other effects. Online, they are dropped here
+    /// (`Game::take_http` sends them from a settled tick instead).
     pub fn take(&mut self, fx: Vec<Value>, allow: &[String], online: bool) -> Vec<Value> {
         let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_effect);
         if reqs.is_empty() {
@@ -335,9 +345,33 @@ impl Http {
         rest
     }
 
+    /// Online: check an `http` effect of a settled tick and send it, with
+    /// nobody told the answer (a refused request is only logged). The caller
+    /// has chosen the one machine that sends.
+    pub fn send_unanswered(&mut self, e: &Value, allow: &[String]) {
+        match check(e, allow) {
+            Ok(r) => self.unanswered.push(r),
+            Err(a) => eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or("")),
+        }
+        self.pump();
+    }
+
     /// Send the queued requests (when live), and collect the answers that
     /// came back.
     pub fn pump(&mut self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        for r in std::mem::take(&mut self.unanswered) {
+            let Some(transport) = self.transport.as_ref().filter(|_| self.live) else { continue };
+            if self.unanswered_out.load(Relaxed) >= MAX_IN_FLIGHT {
+                eprintln!("[http] {}: more than {MAX_IN_FLIGHT} requests out at once", r.id);
+                continue;
+            }
+            self.unanswered_out.fetch_add(1, Relaxed);
+            let out = self.unanswered_out.clone();
+            transport.send(r, Box::new(move |_| {
+                out.fetch_sub(1, Relaxed);
+            }));
+        }
         for r in std::mem::take(&mut self.queued) {
             if !self.live {
                 // A replay, shot or test: the recording answers it, if anything.
