@@ -9,7 +9,7 @@
 # inside lang/ strings as it is, and tr fills {placeholders} first.
 
 # The game's own tags, by name, for every rich-text call (opts "tags" adds
-# more for one call). Define it in main.ys to fill it:
+# more for one call). A game can define its own in main.ys to fill it:
 #   rich-tags =:
 #     hash-map:
 #       "hero" "[color=gold][b]Ana[/b][/color]"     # a string: [hero] becomes this
