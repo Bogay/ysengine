@@ -61,6 +61,16 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
 | `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
+| `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |
+| `when-for-if-nil` | style | `if(c x nil)` → `when(c x)` (fix); off by default, since an explicit `nil` often reads better in a value |
+| `vec-of-map` | style | `vec(map(...))` → `mapv(...)`, `vec(filter(...))` → `filterv(...)` (fix) |
+| `get-in` | style | `get(get(m a) b)` → `get-in(m [a b])` (fix) |
+| `seq-for-not-empty` | style | `not(empty?(x))` → `seq(x)` as a test |
+| `empty-for-count-zero` | style | `count(x) == 0` → `empty?(x)`, which doesn't walk a lazy sequence to its end |
+| `single-do` | complexity | a `do` around one form (fix) |
+| `redundant-str` | complexity | `str("text")` → `"text"` (fix) |
+| `reduce-conj` | complexity | `reduce(conj acc xs)` → `into(acc xs)` (fix) |
+| `nested-when` | complexity | `when(a when(b x))` → one `when` with `a && b` |
 | `trailing-whitespace` | layout | spaces or tabs at the end of a line |
 | `crlf` | layout | CRLF (`\r\n`) line ends |
 | `final-newline` | layout | no newline at the end of the file |
@@ -71,6 +81,16 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 The `layout` rules are the command's own: the editor and the language server leave them out, so
 they don't flag a space while you type (`--no-layout` leaves them out here too). More groups fill
 in as rules are added; `gay-engine lint --rules` is always the full list.
+
+## Fixes
+
+Rules marked (fix) above come with a rewrite of the call as written, offered when the call is on
+one line. `gay-engine lint --fix` makes them and then reports what is left; the LSP offers each as
+a quick fix (code action) on its problem. A fix is offered and made only when the file compiles
+to the same code once that rewrite is allowed for, so a fix never changes what the game does.
+Spellings the fix can't find (a chained `xs.map(f).vec()`, an `if` written as a block) are still
+reported. In the lint's JSON a fixable problem has `fix: {line, col, end, text}`: the columns
+`col` to `end` (1-based, `end` not included) of `line` become `text`.
 
 ## lint.yaml
 

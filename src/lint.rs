@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use ysc_host::rules;
 
-const USAGE: &str = "usage: gay-engine lint <game-dir>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json]
+const USAGE: &str = "usage: gay-engine lint <game-dir>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json] [--fix]
        gay-engine lint --rules | --explain RULE
   Check each game's main.ys, src/*.ys and plugins/<name>/*.ys without running them,
   with the rule levels in the game's lint.yaml.
@@ -19,6 +19,8 @@ const USAGE: &str = "usage: gay-engine lint <game-dir>... [-D|-W|-A RULE-OR-GROU
   --max-line N   also flag lines longer than N characters
   --no-layout    only the code checks, not the layout ones
   --strict       warnings fail too
+  --fix          rewrite what the style and complexity rules can fix (only where the
+                 file compiles to the same code), then report what is left
   --json         one JSON object per game ({dir, problems}) instead
   --rules        list the rules and groups with their default levels
   --explain RULE what a rule checks and why
@@ -26,7 +28,7 @@ const USAGE: &str = "usage: gay-engine lint <game-dir>... [-D|-W|-A RULE-OR-GROU
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut dirs: Vec<PathBuf> = Vec::new();
-    let (mut max_line, mut layout, mut strict, mut as_json) = (None, true, false, false);
+    let (mut max_line, mut layout, mut strict, mut as_json, mut fix) = (None, true, false, false, false);
     let mut overrides = serde_json::Map::new();
     let mut args = args.peekable();
     while let Some(a) = args.next() {
@@ -64,6 +66,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             "--no-layout" => layout = false,
             "--strict" => strict = true,
             "--json" => as_json = true,
+            "--fix" => fix = true,
             s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
             _ => dirs.push(PathBuf::from(a)),
         }
@@ -73,6 +76,12 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     let (mut errors, mut warnings) = (0, 0);
     for dir in &dirs {
+        if fix {
+            let n = fix_game(dir, layout, max_line, &overrides)?;
+            if n > 0 {
+                eprintln!("{}: fixed {n} problem{}", dir.display(), if n == 1 { "" } else { "s" });
+            }
+        }
         let problems = check(dir, layout, max_line, &overrides)?;
         for p in &problems {
             if p["severity"] == "error" {
@@ -113,6 +122,40 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
     }
     let a = crate::files::code_answer(dir, &req).map_err(anyhow::Error::msg)?;
     Ok(a["problems"].as_array().cloned().unwrap_or_default())
+}
+
+/// `--fix`: make the fixes the lint offers, file by file, until none are
+/// left (each round can uncover another, `vec(map(...))` in a `do`). A file
+/// is written only when it still means the same (style.rs `same_meaning`).
+fn fix_game(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: &serde_json::Map<String, Value>) -> Result<usize> {
+    let mut done = 0;
+    for _ in 0..5 {
+        let problems = check(dir, layout, max_line, overrides)?;
+        let mut by_file: std::collections::BTreeMap<String, Vec<ysc_host::style::Fix>> = Default::default();
+        for p in &problems {
+            let f = &p["fix"];
+            if let (Some(file), Some(line), Some(col), Some(end), Some(text)) = (p["file"].as_str(), f["line"].as_u64(), f["col"].as_u64(), f["end"].as_u64(), f["text"].as_str()) {
+                by_file.entry(file.to_string()).or_default().push(ysc_host::style::Fix { line: line as u32, col: col as u32, end: end as u32, text: text.to_string() });
+            }
+        }
+        let mut round = 0;
+        for (file, fixes) in by_file {
+            let path = dir.join(&file);
+            let old = std::fs::read_to_string(&path)?;
+            let new = ysc_host::style::apply(&old, &fixes);
+            if new != old && ysc_host::style::same_meaning(&old, &new) {
+                let tmp = path.with_extension("ys.fix-tmp");
+                std::fs::write(&tmp, &new)?;
+                std::fs::rename(&tmp, &path)?;
+                round += fixes.len();
+            }
+        }
+        if round == 0 {
+            break;
+        }
+        done += round;
+    }
+    Ok(done)
 }
 
 /// `--rules`: the groups, then each rule with its group and default level.
@@ -178,6 +221,21 @@ mod tests {
         assert!(list_rules().contains("unknown-name           correctness  error"));
         assert!(explain("unused-local").unwrap().contains("# lint: allow(unused-local)"));
         assert!(explain("nope").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fix_rewrites_and_keeps_the_meaning() {
+        let dir = std::env::temp_dir().join(format!("gay-lint-fix-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = "defn init(env): 0\ndefn view(s):\n  xs =: vec(map(inc s))\n  =>: vector(first(xs) str(\"a\") if(s true false))\n";
+        std::fs::write(dir.join("main.ys"), main).unwrap();
+        let none = serde_json::Map::new();
+        let n = fix_game(&dir, true, None, &none).unwrap();
+        let got = std::fs::read_to_string(dir.join("main.ys")).unwrap();
+        assert_eq!(got, "defn init(env): 0\ndefn view(s):\n  xs =: mapv(inc s)\n  =>: vector(first(xs) \"a\" boolean(s))\n");
+        assert_eq!(n, 3);
+        assert!(check(&dir, true, None, &none).unwrap().iter().all(|p| p["group"] != "style" && p["group"] != "complexity"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

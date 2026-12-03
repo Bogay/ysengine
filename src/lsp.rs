@@ -163,6 +163,7 @@ impl Server {
                     "referencesProvider": true,
                     "hoverProvider": true,
                     "documentFormattingProvider": true,
+                    "codeActionProvider": {"codeActionKinds": ["quickfix"]},
                 },
                 "serverInfo": {"name": "gay-engine", "version": crate::version::VERSION},
             }),
@@ -176,6 +177,7 @@ impl Server {
             "textDocument/hover" => self.hover(p).unwrap_or(Value::Null),
             "textDocument/signatureHelp" => self.signature_help(p).unwrap_or(Value::Null),
             "textDocument/formatting" => self.formatting(p)?,
+            "textDocument/codeAction" => code_actions(p),
             other => return Err((-32601, format!("unknown method {other}"))),
         })
     }
@@ -523,7 +525,38 @@ fn diagnostic(text: &str, p: &Value) -> Value {
     if s("kind") == "unused" {
         d["tags"] = json!([1]); // Unnecessary: editors fade it
     }
+    // A fix the lint offers (style.rs): kept on the diagnostic as an edit, so
+    // a code action can hand it back without asking again.
+    let f = &p["fix"];
+    if let (Some(fl), Some(fc), Some(fe), Some(t)) = (f["line"].as_u64(), f["col"].as_u64(), f["end"].as_u64(), f["text"].as_str()) {
+        let fl = (fl as usize).saturating_sub(1);
+        let lt = line_of(text, fl);
+        let range = json!({"start": {"line": fl, "character": to_lsp(lt, (fc as usize).saturating_sub(1))}, "end": {"line": fl, "character": to_lsp(lt, (fe as usize).saturating_sub(1))}});
+        d["data"] = json!({"fix": {"range": range, "newText": t}});
+    }
     d
+}
+
+/// `textDocument/codeAction`: a quick fix for each diagnostic in the
+/// request that carries one (see [`diagnostic`]).
+fn code_actions(p: &Value) -> Value {
+    let Some(uri) = p.pointer("/textDocument/uri").and_then(Value::as_str) else { return json!([]) };
+    let ds = p.pointer("/context/diagnostics").and_then(Value::as_array).cloned().unwrap_or_default();
+    let actions: Vec<Value> = ds
+        .iter()
+        .filter_map(|d| {
+            let edit = d.pointer("/data/fix")?.clone();
+            let code = d.get("code").and_then(Value::as_str).unwrap_or("lint");
+            Some(json!({
+                "title": format!("Fix: {} ({code})", edit["newText"].as_str().unwrap_or("")),
+                "kind": "quickfix",
+                "diagnostics": [d],
+                "isPreferred": true,
+                "edit": {"changes": {uri: [edit]}},
+            }))
+        })
+        .collect();
+    Value::Array(actions)
 }
 
 fn completion_kind(kind: &str) -> u32 {
@@ -748,6 +781,20 @@ mod tests {
         assert!(read_message(&mut r).unwrap().is_none());
         let mut bad = std::io::BufReader::new(&b"Content-Length: 3\r\nContent-Type: x\r\n\r\n{x}"[..]);
         assert!(read_message(&mut bad).unwrap().unwrap().is_err());
+    }
+
+    #[test]
+    fn a_fixable_problem_has_a_quick_fix() {
+        let text = "defn view(s): vec(map(inc s))\n";
+        let p = json!({"file": "main.ys", "line": 1, "col": 15, "end": 15, "severity": "warning", "kind": "style", "rule": "vec-of-map", "msg": "m",
+                       "fix": {"line": 1, "col": 15, "end": 30, "text": "mapv(inc s)"}});
+        let d = diagnostic(text, &p);
+        assert_eq!(d["data"]["fix"]["range"], json!({"start": {"line": 0, "character": 14}, "end": {"line": 0, "character": 29}}));
+        let a = code_actions(&json!({"textDocument": {"uri": "file:///g/main.ys"}, "context": {"diagnostics": [d, diagnostic(text, &json!({"line": 1, "msg": "x"}))]}}));
+        let a = a.as_array().unwrap();
+        assert_eq!(a.len(), 1, "{a:?}");
+        assert_eq!(a[0]["kind"], "quickfix");
+        assert_eq!(a[0]["edit"]["changes"]["file:///g/main.ys"][0]["newText"], "mapv(inc s)");
     }
 
     #[test]
