@@ -306,8 +306,9 @@ building, no window, no GPU, no sound, and the browser.
   collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
-  (`mesh-heightfield`), drawn by name under an orbiting camera; space raises a hill and makes
-  the same name again, which replaces the mesh.
+  (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera, with
+  `billboard` trees standing on it; space raises a hill and makes the same name again, which
+  replaces the mesh.
 - **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
 - **`games/hexes`**: the optional [hex package](docs/packages/hex.md) on a small walled map:
@@ -1051,7 +1052,8 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 |---|---|
 | `camera3d: [x y z]` | `target` (default `[0 0 0]`), `up` (default `[0 1 0]`), `fov` (vertical, degrees, default 60), `near` (0.1), `far` (1000), `ortho` (orthographic, showing this many world units vertically). Default camera: at `[0 2 6]` looking at the origin. |
 | `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
-| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. |
+| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite. |
+| `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
 
 - Space is right-handed with +Y up, and the camera looks down its -Z. `rot: [x y z]` is
   applied as yaw (y), then pitch (x), then roll (z): `R = Ry * Rx * Rz`. The prelude's
@@ -1061,10 +1063,19 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   (on XZ, facing +Y) and `cylinder` (along Y). These names win over files of the same name.
 - Files: glTF 2.0 (`.glb`, or `.gltf` with embedded data or `.bin` files beside it) draws
   the default scene with its node transforms and each material's base colour and vertex
-  colours; textures, skins and animations are not drawn yet. Wavefront `.obj` uses `v`/`vn`/`f`
-  and the diffuse colour (`Kd`, `d`) from its `.mtl`. `mesh: ship` tries `ship.glb`,
+  colours; a file's own textures, skins and animations are not drawn (a `mesh` command's
+  `texture` is). Wavefront `.obj` uses `v`/`vt`/`vn`/`f` and the diffuse colour (`Kd`, `d`) from
+  its `.mtl`. glTF `TEXCOORD_0` and OBJ `vt` are the uvs, with v running down like image rows. `mesh: ship` tries `ship.glb`,
   `ship.gltf`, then `ship.obj`; `mesh: ship.obj` names one file. Faces without normals are
   shaded flat. Both sides of every triangle are drawn.
+- Textures: a `mesh` draws one image, `texture: grass`, over the mesh's uvs (from glTF, OBJ,
+  `mesh-make` or the built-in shapes), multiplied by `color` and lit like any colour; `unlit`
+  skips the light. The image is a PNG asset named as for a sprite (`assets/grass.png`), uvs
+  outside 0..1 repeat the edge pixels (with a `region`, they reach into the rest of the sheet), and there are no materials, normal maps or second textures.
+  Clear texels (alpha under 1%) are cut out, and the rest blends. A `billboard` is the same on a
+  quad that turns to face the camera each frame; it is drawn with the depth test (a wall hides it)
+  after the meshes, farthest first, so soft edges blend over what is behind. Billboards do not
+  have `id`s for picking yet.
 - Lighting is per pixel: `color * (ambient + sun * max(0, n . -dir))`, in linear colour.
   Alpha in `color` blends, but transparent meshes are not sorted, so draw them last.
 - 2D commands before the first 3D command (`camera3d`, `light3d` or `mesh`) draw behind
@@ -1091,7 +1102,7 @@ does. `{"mesh-free" name}` drops it.
   indices: [0, 1, 2]                         # three per triangle; none: every 3 vertices
   normals: [...]                             # optional, x y z per vertex; else flat normals
   colors: [...]                              # optional, r g b a per vertex (0 to 1, sRGB)
-  uvs: [...]                                 # optional, u v per vertex (checked; textures come later)
+  uvs: [...]                                 # optional, u v per vertex, v down like image rows (draw with `texture`)
 ```
 
 - The vertex data is an effect, not state: it is not in the game's state or its history, and

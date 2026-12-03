@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D: textures on meshes and camera-facing sprites.** `{"mesh" "wall" "texture" "bricks"}` draws
+  a PNG asset (named like a sprite; `region` and `filter` work too) over the mesh's uvs, now read
+  from glTF `TEXCOORD_0`, OBJ `vt`, `mesh-make`'s `uvs` (`mesh-heightfield` makes them) and the
+  built-in shapes; it is lit like a colour, or `unlit`. `{"billboard" "tree" "pos" [x y z] "w" 1.2}`
+  draws an image or atlas region at a 3D point that faces the camera (`lock: y` keeps it upright,
+  `pivot`, `color`, `unlit`, `flip-x`), with the depth test, after the meshes and farthest first;
+  clear texels are cut out and the rest blends. Desktop, WebGPU and WebGL2. `games/mesh-terrain`
+  shows both (#402).
 - **`http` effects trust the system's certificates** ([#491](https://github.com/Bogay/ysengine/issues/491)):
   on the desktop, https requests used only Mozilla's bundled roots, so behind a TLS-inspecting
   proxy (companies, schools, some cloud containers) every request failed with `invalid peer
