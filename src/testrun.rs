@@ -150,12 +150,9 @@ fn unshift_lines(msg: &str, name: &str) -> String {
             out.push_str(&rest[..i + tag.len()]);
             rest = &rest[i + tag.len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            match digits.parse::<i64>() {
-                Ok(n) => {
-                    out.push_str(&(n - 1).max(1).to_string());
-                    rest = &rest[digits.len()..];
-                }
-                Err(_) => {}
+            if let Ok(n) = digits.parse::<i64>() {
+                out.push_str(&(n - 1).max(1).to_string());
+                rest = &rest[digits.len()..];
             }
         }
         out.push_str(rest);
