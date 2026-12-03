@@ -443,43 +443,6 @@ defn ui-impl-tail(text width to):
     then: text
     else: ui-impl-tail(subs(text 1) width to)
 
-# A one-line text box over value (a string). Click it, or move the focus to
-# it, and type; backspace deletes. opts: "max" (longest length),
-# "placeholder" (dim text shown while empty). Emits "change" with the new
-# text, and "submit" when enter is pressed while it has the focus.
-defn ui-text-field:
-  (ui id r value): ui-text-field(ui id r value {})
-  (ui id r value opts):
-    res =: ui-impl-widget(ui id "text" r opts)
-    ui =: res.0
-    w =: res.1
-    in =: ui-impl-in(ui)
-    old =: str(value)
-    typed =:
-      if w.focused:
-        then: type-into(old assoc(in "text" ui-impl-printable(typed-text(in))))
-        else: old
-    v =: if(get(opts "max") subs(typed 0 min(count(typed) get(opts "max"))) typed)
-    ui =: ui-impl-set(ui id v)
-    ui =: if((v != old) ui-impl-emit(ui id "change" v) ui)
-    ui =: if((w.keys && ui-impl-key?(ui "enter")) ui-impl-emit(ui id "submit" v) ui)
-    to =: ui-impl-text-opts(ui opts)
-    blink =: w.focused && even?(int(clojure::math/floor(double(get(ui "t" 0) * 2))))
-    pad =: get(opts "pad" 8)
-    pre =: if(w.focused input-preedit(in) "")
-    shown =: ui-impl-tail(str(v pre if((blink && empty?(pre)) "_" " ")) (r.2 - (2 * pad)) to)
-    cx =: r.0 + pad + text-width(subs(shown 0 (count(shown) - 1)) to)
-    ui =: if(w.focused ui-impl-ime(ui cx r.1 r.3) ui)
-    hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
-    ui =: ui-impl-draw(ui
-      ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field")))
-      ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
-    ui =: ui-impl-draw(ui ui-impl-text-in(ui if(hint hint shown) r opts ui-impl-color(ui if((hint || w.off) "dim" "text")) "left"))
-    # Underline the IME's text (it ends at the caret), as ui-text-area does.
-    px =: max((r.0 + pad) (cx - text-width(pre to)))
-    py =: (r.1 + ((r.3 + text-height(shown to)) / 2)) - 1
-    if empty?(pre): ui ui-impl-draw(ui ui-impl-rect(vector(px py (cx - px) 1) ui-impl-color(ui "text")))
-
 # A vertical list of items in rect r, one row each. An item is a string or a
 # map {"label" "..." "image" sprite "region" name "note" "dimmer second line"
 # "disabled" true "rich" true}. The highlight follows the mouse and, while the

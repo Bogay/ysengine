@@ -17,6 +17,25 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   they cut a tick by about a quarter: 400 units from 13.8 to 10.2 ms, 800 from 27.3 to 19.8 ms
   (#419).
 
+- **Text input from the app examples.**
+  - **Enter keeps its place** ([#522](https://github.com/Bogay/ysengine/issues/522)): `input.text`
+    now holds Enter as `"\n"`, so Enter and a letter typed in the same update reach a
+    `ui-text-area` in the right order (it used to put the letter first), with auto-indent. A game
+    that appends `typed-text` to a one-line string should drop `"\n"`; `type-into` and
+    `ui-text-field` already do.
+  - **Shortcuts don't type** ([#505](https://github.com/Bogay/ysengine/issues/505)): a letter
+    pressed with Ctrl, Alt or Cmd held no longer reaches `input.text`, so Ctrl+F in a focused field
+    doesn't add an "f" (it did on X11). AltGr, and Option on a Mac, still type.
+  - **`ui-text-field` has a cursor and a selection**
+    ([#481](https://github.com/Bogay/ysengine/issues/481)): click, drag, double click, left /
+    right, home / end, ctrl+a, copy, cut and paste, as in `ui-text-area`. The focus arriving at the
+    field selects all its text, so a prefilled Rename or Save as field (`ui-modal`'s `"field"`) is
+    replaced by typing. The caret is now a bar, not an underscore.
+  - **`ui-text-area` `"wrap"`** ([#506](https://github.com/Bogay/ysengine/issues/506)) soft-wraps
+    long lines at the box's width (at spaces and between CJK characters), with up / down and home
+    / end by row and line numbers per source line. Both text widgets also get ctrl+left / right by
+    word, and the area ctrl+home / end.
+
 - **`tilemap-colliders` turns solid tiles into physics bodies** ([#352](https://github.com/Bogay/ysengine/issues/352)).
   `tilemap-colliders(grid size solid opts)` gives `phys-add` effects for fixed boxes: runs of
   solid cells on a row join, and so do runs with the same columns on the rows below, so a wall

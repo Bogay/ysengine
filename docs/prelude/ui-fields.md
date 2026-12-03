@@ -98,8 +98,10 @@ Several lines of text, with a cursor, a selection and scrolling.
 - **Mouse:** a press places the cursor, a drag or shift-press selects, a double
   click selects a word and a triple click a line (with the engine's
   `input.mouse.clicks`). The wheel scrolls, and shift+wheel scrolls sideways.
-- **Keys:** arrows (shift selects), home / end, backspace / delete, enter for a
-  new line, ctrl+a selects all, ctrl+c and ctrl+x copy and cut with a
+- **Keys:** arrows (shift selects; ctrl+left / right go a word at a time),
+  home / end (ctrl+home / end: the start and end of the text), backspace /
+  delete, enter for a new line (in its place among the letters typed in the
+  same update), ctrl+a selects all, ctrl+c and ctrl+x copy and cut with a
   `{"copy" text}` effect (see `ui-effects`), and pasted text (`input.paste`) is
   inserted. Up / down stay in the area; tab leaves it. The view follows the
   cursor.
@@ -111,9 +113,16 @@ Several lines of text, with a cursor, a selection and scrolling.
   `"auto-indent"`: a string such as `":"`; when the text before the cursor
   ends with it, Enter indents one more `"tab"` step, two spaces by default).
   Nothing is language-specific unless the game sets `"indent-after"`.
+- `"wrap" true` soft-wraps long lines at the box's width, for prose: at spaces,
+  and between Chinese and Japanese characters as `text-wrap` does (a word too
+  long for a row breaks where it must). Up / down and home / end then go by row,
+  `"line-numbers"` still count source lines (a number on each line's first row),
+  and there is no sideways scroll. The text isn't changed: the rows are only how
+  it is shown.
 - **Cursor from game code** (for completions, go to line, popups):
-  `ui-text-area-cursor(ui id)` is `{"cursor" i "anchor" j "top" line}` (indexes
-  into the text it last drew; the selection is anchor..cursor);
+  `ui-text-area-cursor(ui id)` is `{"cursor" i "anchor" j "top" row}` (indexes
+  into the text it last drew; the selection is anchor..cursor; `top` is the
+  first row shown, a line unless the area wraps);
   `ui-text-area-select(ui id a b)` selects `a..b` (anchor `a`, cursor `b`; equal
   is just a cursor) and scrolls to it; `ui-text-area-point(ui id r index)` is
   the screen `[x y]` of a text index (top left of its character cell, a line

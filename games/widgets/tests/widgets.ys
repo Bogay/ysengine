@@ -7,8 +7,8 @@ settings =: test-run(s0 [{"pressed" ["down"]}, {"pressed" ["enter"]}])
 louder =: test-run(settings [{"pressed" ["right"]}, {"pressed" ["right"]}])
 # Click the Music toggle (40..240 x 146..176).
 quiet =: test-step(settings {"mouse" {"x" 60 "y" 160 "pressed" true "released" true}})
-# Click the name field (y 184..214), then type.
-named =: test-run(settings [{"mouse" {"x" 300 "y" 200 "pressed" true "released" true}}, {"pressed" ["backspace"]}, {"text" "!x"}])
+# Click the name field (y 184..214): it selects all, end goes to the end, then type.
+named =: test-run(settings [{"mouse" {"x" 300 "y" 200 "pressed" true "released" true}}, {"pressed" ["end"]}, {"pressed" ["backspace"]}, {"text" "!x"}])
 # Back (y 222..252) goes to the title.
 back =: test-step(settings {"mouse" {"x" 100 "y" 240 "pressed" true "released" true}})
 # A click on empty canvas keeps the menu's focus, so enter still works.
