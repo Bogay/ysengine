@@ -101,7 +101,8 @@ defn ui-impl-start(ui):
 defn ui-end(ui):
   m =: ui-impl-mouse(ui)
   in-popup =: ui-impl-in-block?(get(ui "blocks") get(m "x") get(m "y"))
-  ui =: if((get(m "pressed") && not(get(ui "claimed") || in-popup)) assoc(ui "focus" nil) ui)
+  editing =: boolean(some(fn([e] ((first(e) == get(ui "focus")) && (second(e) == "text"))) get(ui "next-order")))
+  ui =: if((get(m "pressed") && editing && not(get(ui "claimed") || in-popup)) assoc(ui "focus" nil) ui)
   ui =: if(get(m "down") ui dissoc(assoc(ui "active" nil) "drag"))
   ui =: assoc(ui "order" get(ui "next-order") "blocks" get(ui "next-blocks") "last-mouse" vector(get(m "x") get(m "y")))
   cur =: get(ui "next-cursor") || "default"
@@ -325,7 +326,7 @@ defn ui-button:
     w =: res.1
     clicked =: w.click || (w.keys && ui-impl-hit?(ui "confirm"))
     ui =: if(clicked ui-impl-emit(ui id "click" true) ui)
-    fill =: if(contains?(opts "color") ui-impl-rect(r get(opts "color")) ui-impl-skin(ui "button-sprite" r ui-impl-fill-color(ui w) ui-impl-state(w)))
+    fill =: if(get(opts "color") ui-impl-rect(r get(opts "color")) ui-impl-skin(ui "button-sprite" r ui-impl-fill-color(ui w) ui-impl-state(w)))
     ui =: ui-impl-draw(ui fill)
     ui =: ui-impl-border(ui r w)
     ui =: ui-impl-focus-ring(ui r w)
@@ -346,7 +347,7 @@ defn ui-toggle:
     ui =: if(flip ui-impl-emit(ui id "change" v) ui)
     b =: r.3 - 8
     box =: vector((r.0 + 4) (r.1 + 4) b b)
-    ui =: ui-impl-draw(ui ui-impl-rect(box get(opts "color" ui-impl-fill-color(ui w))))
+    ui =: ui-impl-draw(ui ui-impl-rect(box (get(opts "color") || ui-impl-fill-color(ui w))))
     ui =: ui-impl-border(ui box w)
     check =: ui-impl-rect(vector((box.0 + 4) (box.1 + 4) (b - 8) (b - 8)) ui-impl-color(ui "accent"))
     ui =: if(v ui-impl-draw(ui check) ui)
@@ -393,7 +394,7 @@ defn ui-slider:
     ui =: ui-impl-draw(ui
       ui-impl-rect(vector(r.0 ty r.2 th) ui-impl-color(ui "press"))
       ui-impl-rect(vector(r.0 ty (kx - r.0) th) ui-impl-color(ui if(w.off "dim" "accent")))
-      ui-impl-rect(vector(kx r.1 kw r.3) get(opts "color" ui-impl-color(ui if(w.off "dim" if((w.held || w.over) "text" "bg"))))))
+      ui-impl-rect(vector(kx r.1 kw r.3) (get(opts "color") || ui-impl-color(ui if(w.off "dim" if((w.held || w.over) "text" "bg"))))))
     ui =: ui-impl-border(ui vector(kx r.1 kw r.3) w)
     ui-impl-focus-ring: ui r w
 
@@ -433,7 +434,7 @@ defn ui-text-field:
     shown =: ui-impl-tail(str(v if(blink "_" " ")) (r.2 - (2 * pad)) to)
     hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
     ui =: ui-impl-draw(ui
-      ui-impl-rect(r get(opts "color" ui-impl-color(ui "field")))
+      ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field")))
       ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
     ui-impl-draw: ui ui-impl-text-in(ui if(hint hint shown) r opts ui-impl-color(ui if((hint || w.off) "dim" "text")) "left")
 
@@ -487,7 +488,7 @@ defn ui-impl-menu-row(r rh items sel w opts u i):
 defn ui-label:
   (ui text x y): ui-label(ui text x y {})
   (ui text x y opts):
-    t =: ui-impl-text(ui text x y opts ui-theme-color(ui get(opts "color" "text")) get(opts "align" "left"))
+    t =: ui-impl-text(ui text x y opts ui-theme-color(ui (get(opts "color") || "text")) get(opts "align" "left"))
     sh =: get(opts "shadow" ui-impl-color(ui "label-shadow"))
     ol =: get(opts "outline")
     t =: if(sh assoc(t "shadow" sh) t)

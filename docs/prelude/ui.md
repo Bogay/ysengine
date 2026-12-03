@@ -120,7 +120,7 @@ Tab moves the focus forward and shift-tab back, always. A focused menu keeps
 up / down for its rows, so tab leaves it (so do an open dropdown and a text area
 from [ui fields](ui-fields.md): any widget registered with the kind `"menu"`). With no focus, the first `next` focuses
 the first widget and the first `prev` the last one. Clicking a widget focuses it;
-clicking outside every widget drops the focus. The key press that moves the focus
+clicking outside every widget keeps the focus, except on a text field, which loses it (so typing stops). The key press that moves the focus
 is not also given to the widget that receives it. The focus order is the call
 order of the previous frame, so it follows your layout without any setup.
 
