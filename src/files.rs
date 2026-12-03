@@ -296,6 +296,23 @@ impl Files {
     }
 }
 
+/// The lint's `shadow` warnings for the game in root, one line each
+/// (`main.ys:12: cell-center replaces the prelude's cell-center`), for `run`,
+/// `test` and `shot` to print at load. A `# shadow-ok` comment right above a
+/// definition silences its warning.
+pub fn shadow_warnings(root: &Path) -> Vec<String> {
+    let only = code_paths(root);
+    if only.is_empty() {
+        return vec![];
+    }
+    let Ok(a) = Files::new(root, Access::Read).code(&json!({"fs": "code", "op": "lint", "only": only})) else { return vec![] };
+    let mut out = Vec::new();
+    for p in a["problems"].as_array().into_iter().flatten().filter(|p| p["kind"] == "shadow") {
+        out.push(format!("{}:{}: {}", p["file"].as_str().unwrap_or(""), p["line"], p["msg"].as_str().unwrap_or("")));
+    }
+    out
+}
+
 /// The game's YS files under root, relative to it: main.ys, src/*.ys and
 /// plugins/<name>/*.ys (the files `code` requests read; `gay-engine lsp`
 /// reads the same).
@@ -392,6 +409,20 @@ mod tests {
             let a = crate::ysc_backend::on_big_stack(|| f.code(&json!({"fs": "code", "op": "lint"}))).unwrap();
             assert_eq!(errors(&a), Vec::<String>::new(), "{}", d.display());
         }
+    }
+
+    #[test]
+    fn shadow_warnings_name_file_and_line_and_honor_shadow_ok() {
+        let d = tmp("shadow");
+        std::fs::write(
+            d.join("main.ys"),
+            "!ys-0\ndefn init(env): 1\ndefn flash(x): x\ndefn take(a b): a\n# shadow-ok: mine\ndefn nearest(a): a\ndefn mine(a): a\n",
+        )
+        .unwrap();
+        let w = shadow_warnings(&d);
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[0].starts_with("main.ys:3: flash replaces the prelude's"), "{w:?}");
+        assert!(w[1].starts_with("main.ys:4: take replaces clojure.core's"), "{w:?}");
     }
 
     #[test]

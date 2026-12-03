@@ -266,6 +266,19 @@ the physics world), going back to one (`load`), drawing once (`render`), and a w
 | inspector | 0.904 | 0.89 | 0.038 | 0 | 0.012 | 0.039 | 7.6 |
 | outliner | 0.929 | 0.988 | 0.042 | 0 | 0.012 | 0.048 | 8.4 |
 
+```bash
+gay-engine bench --rollback                              # every game folder in games/
+gay-engine bench --rollback --games ../examples          # every game folder in that directory
+gay-engine bench --rollback --games ../examples/gloamwell --input match.jsonl
+```
+
+`--games DIR` (default `games`) is either a folder of game folders or one game folder (one with a
+`main.ys`); `--only NAME,..` picks games by name. No baseline file is read or written. Each game is
+timed on its `bench.jsonl`, else its `demo.jsonl`, else, with a warning, on empty input: for a game
+with a title screen that is the title, which is much cheaper than a match. `--input FILE` times
+every game on that recording (a `run --record` file, see [testing](testing.md#input-recordings-run---record-shot---input))
+instead, so record a stretch of real play and pass it.
+
 Every game in `games/` rolls back 8 ticks in under 9 ms, about half a 60 Hz frame. Skipping
 `view` is most of the saving for games with a big view (maze, sparks, typeset); the UI games
 (inspector, outliner) spend their tick in `update` itself. The browser's ysc (wasm, measured
@@ -411,7 +424,7 @@ scripts/perf.sh --runtime ysc        # the same on ysc, against perf/baseline-ys
   driver and calls `init`.
 - `<game>/tick`: one `update` call as `shot` makes it, input in and view and effects
   out. The input is the game's `bench.jsonl` if it has one, else its `demo.jsonl`
-  (a `run --record` file), else empty input. Add a `bench.jsonl` to a game to measure
+  (a `run --record` file), else empty input (`bench --rollback` warns about that). Add a `bench.jsonl` to a game to measure
   it while something happens, not idle.
 - `boundary/state-1000` and `boundary/view-1000`: the "kept in YS" columns of the
   table above at 1000 entities, without and with a view of 1000 rects.

@@ -177,7 +177,11 @@ impl Child_ {
                         g.history_bytes = crate::devtools::HISTORY_BYTES;
                         self.timeline.clear();
                         self.scrubbed_kept = None;
-                        if let Some(id) = g.keep() {
+                        // Code that failed to load has no state to keep (and no engine-keep).
+                        if g.error.is_none()
+                            && !g.load_failed()
+                            && let Some(id) = g.keep()
+                        {
                             self.timeline.push_back((g.tick, id));
                         }
                         self.game = Some(g);

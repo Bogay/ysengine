@@ -60,7 +60,7 @@ defn view(s):
   region =: anim-region(s.animations s.anim)
   vec:
     concat:
-      ui-view(s region)
+      panel-view(s region)
       vector(hash-map("rect" vector(0 FLOOR W (H - FLOOR)) "color" "#262c48"))
       vector(hash-map("rect" vector(0 FLOOR W 1) "color" "#3b4470"))
       hero-view(s region)
@@ -74,7 +74,7 @@ defn hero-view(s region)::
 
 # The panel and the button: one small slice each, stretched to any size with
 # their corners kept (the regions carry the slice).
-defn ui-view(s region)::
+defn panel-view(s region)::
 - sprite: ui
   region: panel
   x: 8
