@@ -492,4 +492,4 @@ defn avg-impl-draw-end(a opts):
   topt =: avg-impl-text-opts(a opts)
   e =: get(get(a "suspend") "ending")
   title =: get(get(opts "endings" {}) e) || e
-  =>: vector(hash-map("rect" vector(0 0 get(scr "width" 640) get(scr "height" 480)) "color" "#00000099") merge(topt hash-map("text" "The End" "x" (get(scr "width" 640) / 2) "y" (get(scr "height" 480) * 0.38) "align" "center" "w" nil "size" (get(topt "size") * 2))) merge(topt hash-map("text" str(title || "") "x" (get(scr "width" 640) / 2) "y" ((get(scr "height" 480) * 0.38) + (get(topt "size") * 2) + 16) "align" "center" "w" nil "color" get(opts "name-color" "#e9c46a"))))
+  =>: vector(hash-map("rect" vector(0 0 get(scr "width" 640) get(scr "height" 480)) "color" "#000000d0") merge(topt hash-map("text" "The End" "x" (get(scr "width" 640) / 2) "y" (get(scr "height" 480) * 0.38) "align" "center" "w" nil "size" (get(topt "size") * 2))) merge(topt hash-map("text" str(title || "") "x" (get(scr "width" 640) / 2) "y" ((get(scr "height" 480) * 0.38) + (get(topt "size") * 2) + 16) "align" "center" "w" nil "color" get(opts "name-color" "#e9c46a"))))
