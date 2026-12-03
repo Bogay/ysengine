@@ -27,6 +27,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
     long lines at the box's width (at spaces and between CJK characters), with up / down and home
     / end by row and line numbers per source line. Both text widgets also get ctrl+left / right by
     word, and the area ctrl+home / end.
+- **tui: a `cells` node for character maps.** `{cells: ['#..#' ...], styles: ['0110' ...],
+  palette: [style ...]}` draws a grid of characters with a palette index for each, grouping
+  runs of one style in Rust, so a roguelike map no longer needs styled spans built in YS.
+  `scroll: [row col]` shows part of a bigger map (#384).
+
+- **`camera-pan-zoom` for canvases and editors.** One call per tick pans the camera with a
+  middle or right drag (or space + left drag) and zooms about the pointer with the wheel,
+  within an `area` of the screen and zoom limits. `camera-zoom-at` sets the zoom keeping a
+  screen point fixed.
 
 - **The editor shows CJK text** ([#249](https://github.com/Bogay/ysengine/issues/249)). Its own
   fonts have no CJK characters, so entity ids such as `主人公` were boxes. A new `font-fallback`
@@ -37,6 +46,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   effect too. A CJK character a font lacks now measures one em in `text-width` (half for
   halfwidth forms), drawn with the fallback or as the missing glyph, instead of the missing
   glyph's width, so text measures the same whichever font draws it.
+
 - **Browser IME text** ([#413](https://github.com/Bogay/ysengine/issues/413)): Chinese, Japanese and
   Korean input methods now work in `ui-text-field` and `ui-text-area` in the browser too. While the
   `ime` effect is on, a hidden text area at the caret has the focus and its composition becomes

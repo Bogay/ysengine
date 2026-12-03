@@ -205,6 +205,7 @@ fn node() -> impl Strategy<Value = Json> {
         Just("chart"),
         Just("canvas"),
         Just("scrollbar"),
+        Just("cells"),
     ];
     let leaf = (kinds, txt.clone(), prop::option::of(block.clone()), prop::option::of(area.clone()), num.clone(), num.clone())
         .prop_map(|(k, t, b, a, n1, n2)| {
@@ -266,6 +267,12 @@ fn node() -> impl Strategy<Value = Json> {
                 "canvas" => {
                     m.insert("canvas".into(), json!([{"line": [n1.clone(), 0, 1e9, n2.clone()]}, {"circle": [0, 0, n1.clone()]}, {"rect": [n2.clone(), 0, 1e9, n1.clone()]}, {"points": [[n1.clone(), n2.clone()]]}, {"label": t, "x": n1, "y": n2}]));
                     m.insert("marker".into(), json!("sextant"));
+                }
+                "cells" => {
+                    m.insert("cells".into(), json!([t.clone(), "#.@", t]));
+                    m.insert("styles".into(), json!(["01", [n1.clone(), 0, 1], null]));
+                    m.insert("palette".into(), json!([{"fg": "red"}, {"bold": true}, {}, {}]));
+                    m.insert("scroll".into(), json!([n2, n1]));
                 }
                 "scrollbar" => {
                     m.insert("scrollbar".into(), n1);

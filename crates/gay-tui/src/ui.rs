@@ -44,7 +44,7 @@ impl Out {
     }
 }
 
-const KINDS: [&str; 15] = [
+const KINDS: [&str; 16] = [
     "rows",
     "cols",
     "paragraph",
@@ -60,6 +60,7 @@ const KINDS: [&str; 15] = [
     "chart",
     "canvas",
     "scrollbar",
+    "cells",
 ];
 const COMMON: [&str; 3] = ["id", "area", "block"];
 
@@ -330,6 +331,13 @@ impl Walker {
 
 /// A paragraph's `scroll`: a row, or `[row col]`; (0, 0) without one.
 fn paragraph_scroll(fields: &Fields, path: &str) -> R<(u16, u16)> {
+    scroll_of(fields, &format!("{path}.scroll"))
+}
+
+/// A node's `scroll` (paragraph, cells): a row, or `[row col]`; (0, 0)
+/// without one. `scroll_path` is the field's path, for errors.
+pub(crate) fn scroll_of(fields: &Fields, scroll_path: &str) -> R<(u16, u16)> {
+    let path = scroll_path.strip_suffix(".scroll").unwrap_or(scroll_path);
     let at = |k: &str| format!("{path}.{k}");
     Ok(match fields.get("scroll") {
         None => (0, 0),
