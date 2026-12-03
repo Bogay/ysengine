@@ -44,6 +44,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("fs.js", include_str!("../web/fs.js")),
     ("http.js", include_str!("../web/http.js")),
     ("codecache.js", include_str!("../web/codecache.js")),
+    ("frames.js", include_str!("../web/frames.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];
@@ -776,5 +777,26 @@ mod tests {
         let exe_entry = format!("{top}/{}", exe.file_name().unwrap().to_str().unwrap());
         assert_eq!(z.by_name(&exe_entry).unwrap().unix_mode().map(|m| m & 0o777), Some(0o755));
         let _ = fs::remove_file(&out);
+    }
+
+    /// Every module a shipped file imports by a relative path ships too
+    /// (frames.js was left out once, and every web export stopped at
+    /// "loading…"). The wasm packages come from their own folders.
+    #[test]
+    fn web_files_ship_what_they_import() {
+        let shipped: Vec<&str> = WEB_FILES.iter().map(|(n, _)| *n).collect();
+        for (file, text) in WEB_FILES {
+            for quote in ['\'', '"'] {
+                for pat in [format!("from {quote}./"), format!("import({quote}./")] {
+                    for (i, _) in text.match_indices(&pat) {
+                        let rest = &text[i + pat.len()..];
+                        let Some(end) = rest.find(quote) else { continue };
+                        let dep = &rest[..end];
+                        if dep.contains("/pkg/") { continue }
+                        assert!(shipped.contains(&dep), "{file} imports ./{dep}, which WEB_FILES doesn't ship");
+                    }
+                }
+            }
+        }
     }
 }

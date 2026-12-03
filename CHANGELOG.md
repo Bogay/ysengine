@@ -17,6 +17,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   colour, with the plain text kept in the draw command's `"label"`. Plain-string menus are unchanged.
   See [ui](docs/prelude/ui.md).
 
+- Fix: `bundle --web` left out `frames.js` (added for the frame history in the profiler), so every
+  web export stopped at "loading…". A test now checks that each shipped file's imports ship too.
+- Fix: the editor's JetBrains Mono font is under the SIL Open Font License 1.1, not Apache 2.0;
+  `editor/assets/mono-LICENSE.txt` (and the notices built from it) now say so.
 - **`http` in online games** ([#373](https://github.com/Bogay/ysengine/issues/373)): lockstep and
   rollback games may send `http` effects now. The request is a settled effect, like `save`: it
   goes out once the tick is confirmed by every player (never on a guess or a re-run, nor while a
