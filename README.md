@@ -550,7 +550,7 @@ them for changes yet.
            "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
- "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing (desktop), see Text
+ "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing, see Text
  "close": true,                     // only when the window was closed after an ask-close effect
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
  "pads": [],                        // connected gamepads, see below
@@ -591,7 +591,7 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   until the IME changes it, is recorded like the rest of the input, and is not shared online. The
   IME is off until the game asks for it with the `ime` effect; `ui-text-field` and `ui-text-area` do
   that while they have the focus, draw the preedit at the caret and put the candidate window by it.
-  The browser has no IME support yet (pasting works).
+  The browser does the same through a hidden text area at the caret while the `ime` effect is on.
 - **Music.** `input.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a `music` effect
   has set a track, and absent otherwise: `pos` is the seconds into the track (after its loop),
   `playing` is false while the track waits (the browser's first click or key press) or has
@@ -672,7 +672,7 @@ show its own "leave site?" prompt instead.
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list); the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
-| `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | desktop: allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
+| `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
 | `{"quit" true}` | exit |
 | `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
 
@@ -1162,7 +1162,9 @@ defn view(s):
 ### Prelude helpers
 
 Every game gets the prelude modules in `src/prelude/` (see its README for how
-modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/):
+modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/), and
+[the prelude by task](docs/prelude/README.md) lists what to use for common jobs (a toast, undo,
+a timer as text, steering) before you write your own:
 
 - [core](docs/prelude/core.md): `fx`, `roll`, `clamp`, `hit?`
 - [coll](docs/prelude/coll.md): list chores: `where`, `find-index`, `find-first`, `remove-at`, `insert-at`, `update-at`, `update-where`, `push-capped`, `index-by`, `sum-by`, `min-by`, `max-by`, `nearest`, `within`
@@ -1338,7 +1340,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Build errors, no window or GPU, no sound, browser problems, game errors |
 | [docs/editor.md](docs/editor.md) | The scene editor: tools, scene and prefab files, commands for agents |
 | [docs/accessibility.md](docs/accessibility.md) | Text size, high contrast, zoom and key rebinding for players (and the editor's own) |
-| [docs/prelude/](docs/prelude/core.md) | The prelude's helpers, one page per module (`gay-engine doc` makes them browsable) |
+| [docs/prelude/](docs/prelude/README.md) | The prelude's helpers, by task and one page per module (`gay-engine doc` makes them browsable) |
 | [docs/animation.md](docs/animation.md) | Sprite animation clips and the timeline |
 | [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
