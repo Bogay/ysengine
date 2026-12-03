@@ -108,6 +108,11 @@ defn host-profile-take(id): hash-map("game" "profile" "id" id "take" true)
 
 defn host-profile-of(in id): get(host-status(in id) "profile")
 
+# With the rows, in the same input: its memory (the report section
+# "memory": state, heap and history bytes, the state's largest parts, and a
+# growth warning; docs/performance.md).
+defn host-memory-of(in id): get(host-status(in id) "memory")
+
 # With host-profile-of: each update's times since the profiler was turned
 # on ({"budget-ms" "summary" "spikes" "ticks"}; src/frames.rs).
 defn host-frames-of(in id): get(host-status(in id) "frames")

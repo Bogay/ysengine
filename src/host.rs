@@ -350,6 +350,7 @@ impl Child_ {
                 if req.get("take").and_then(Value::as_bool) == Some(true) {
                     let rows: Vec<Value> = g.profile_take().iter().map(crate::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
+                    extra.insert("memory".into(), crate::memprof::section(g));
                     extra.insert("frames".into(), self.frames.report());
                 }
                 if req.get("on").and_then(Value::as_bool) == Some(true) {
@@ -506,6 +507,8 @@ struct Host {
     /// next input.
     debug_value: Option<Value>,
     profile: Option<Value>,
+    /// The memory section that came with the profile rows (src/memprof.rs).
+    memory: Option<Value>,
     /// The per-tick times that came with the profile take (src/frames.rs).
     frames: Option<Value>,
     /// Its profiler is on: its status carries the GPU's frame time.
@@ -626,6 +629,7 @@ impl Host {
             debug: None,
             debug_value: None,
             profile: None,
+            memory: None,
             frames: None,
             profiling: false,
             view: Arc::new(HostedView::default()),
@@ -726,6 +730,9 @@ impl Host {
                             }
                             if let Some(p) = v.get("profile") {
                                 self.profile = Some(p.clone());
+                            }
+                            if let Some(m) = v.get("memory") {
+                                self.memory = Some(m.clone());
                             }
                             if let Some(f) = v.get("frames") {
                                 self.frames = Some(f.clone());
@@ -863,6 +870,9 @@ impl Host {
         }
         if let Some(p) = self.profile.take() {
             s["profile"] = p;
+        }
+        if let Some(m) = self.memory.take() {
+            s["memory"] = m;
         }
         if let Some(f) = self.frames.take() {
             s["frames"] = f;
