@@ -1159,7 +1159,9 @@ defn view(s):
 ### Prelude helpers
 
 Every game gets the prelude modules in `src/prelude/` (see its README for how
-modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/):
+modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/), and
+[the prelude by task](docs/prelude/README.md) lists what to use for common jobs (a toast, undo,
+a timer as text, steering) before you write your own:
 
 - [core](docs/prelude/core.md): `fx`, `roll`, `clamp`, `hit?`
 - [coll](docs/prelude/coll.md): list chores: `where`, `find-index`, `find-first`, `remove-at`, `insert-at`, `update-at`, `update-where`, `push-capped`, `index-by`, `sum-by`, `min-by`, `max-by`, `nearest`, `within`
@@ -1335,7 +1337,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Build errors, no window or GPU, no sound, browser problems, game errors |
 | [docs/editor.md](docs/editor.md) | The scene editor: tools, scene and prefab files, commands for agents |
 | [docs/accessibility.md](docs/accessibility.md) | Text size, high contrast, zoom and key rebinding for players (and the editor's own) |
-| [docs/prelude/](docs/prelude/core.md) | The prelude's helpers, one page per module (`gay-engine doc` makes them browsable) |
+| [docs/prelude/](docs/prelude/README.md) | The prelude's helpers, by task and one page per module (`gay-engine doc` makes them browsable) |
 | [docs/animation.md](docs/animation.md) | Sprite animation clips and the timeline |
 | [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
