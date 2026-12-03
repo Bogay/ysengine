@@ -15,6 +15,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   like the form it works like; and a package (a plugin, a built-in package, one from `pkg`) can ship
   `lint.yaml` and `lint/*.ys`, whose rules are named after it and whose levels the game sets. See
   [docs/lint.md](docs/lint.md#rule-functions).
+- **Profile views in the editor and the browser.** The editor's Profile tab shows the profile as a
+  table, a flame graph (click a box to go to the function), each tick's time with its spikes, and
+  the game's memory; `{cmd: profile, view: flame}` picks the view for a shot. In the browser REPL,
+  `:profile` and `:profile stop` save the report, a flame graph for speedscope and a Perfetto trace,
+  and hosted games give `host-profile-report-of` there too. See [docs/editor.md](docs/editor.md#debug-and-profile).
+
 - **Desktop IME text** ([#413](https://github.com/Bogay/ysengine/issues/413), the browser is still
   to come): Chinese, Japanese and Korean input methods now work in `ui-text-field` and `ui-text-area`
   on the desktop. Committed text arrives in `input.text`; the text still being composed is

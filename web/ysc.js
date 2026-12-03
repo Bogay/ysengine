@@ -98,6 +98,16 @@ export class Ysc {
     return this.run((i) => `{"ok":${i.profile_take()}}`);
   }
 
+  /** The rows, the call tree and the timeline (ysc_host::Instance::profile_take_all). */
+  profileTakeAll() {
+    return this.run((i) => `{"ok":${i.profile_take_all()}}`);
+  }
+
+  /** Record each call on a timeline too, the last cap calls (0 stops). */
+  profileTrace(cap) {
+    return this.run((i) => `{"ok":${i.profile_trace(cap)}}`);
+  }
+
   /** The debugger (crates/ysc-host/src/debug.rs): each answers its state. */
   debug(cfg) {
     return this.run((i) => `{"ok":${i.debug(JSON.stringify(cfg))}}`);
