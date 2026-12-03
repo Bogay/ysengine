@@ -3,14 +3,14 @@
 ysc runs the Clojure that YS compiles to. It reads the forms, compiles each
 one into a tree of slot-resolved expressions and runs the tree. The same Rust
 builds natively, for the desktop engine, and as wasm, for the browser, so the
-two run a game bit for bit alike. It replaces libys (desktop) and ys.wasm
-(browser). The design is in the project's `ys-compiler/design.md`. This
+two run a game bit for bit alike. It replaced libys (desktop) and ys.wasm
+(browser), which 0.3.0 removed. The design is in the project's `ys-compiler/design.md`. This
 crate is PR 1 of that plan.
 
-Status: the engine's default runtime, on the desktop (src/ysc_backend.rs) and
+Status: the engine's only runtime, on the desktop (src/ysc_backend.rs) and
 in the browser (web/engine), with the Rust YS front end (`crates/ys-front`)
-compiling the YS. `--runtime libys` keeps libys, deprecated, until 0.3.0.
-`scripts/parity.sh` still compiles through libys, so both runtimes run the
+compiling the YS. `scripts/parity.sh`, an optional dev tool, still compiles
+through libys (fetched by `scripts/get-libys.sh`), so both runtimes run the
 very same Clojure.
 
 ```

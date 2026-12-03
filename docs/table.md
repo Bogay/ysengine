@@ -130,7 +130,5 @@ again only when the query changes, and draw from the state.
   order, and the maths is the same everywhere, so lockstep peers, replays and the browser
   agree.
 - **Unknown option keys are errors**, so a misspelled `"seperator"` doesn't go unnoticed.
-- **ysc only**, as for every native plugin: a game on `--runtime libys` that asks for it
-  stops with a message that says so.
 - CSV text is outside input: the fuzz case `csv` (crates/fuzz-cases) reads it, queries,
   summarises and writes it back.

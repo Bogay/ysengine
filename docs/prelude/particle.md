@@ -93,6 +93,6 @@ defn view(s):
 
 Each particle is a vector `[x y vx vy age life]`. The whole state crosses
 the engine's JSON boundary every tick, and that is where nearly all the time
-goes: about 0.1 ms per live particle per tick with libys 0.3.7, against
+goes: about 0.1 ms per live particle per tick (measured on libys 0.3.7, before 0.3.0), against
 0.001 ms for the stepping itself. A few hundred live particles across all
 emitters fit in a 60 Hz tick; use `max` to keep it there.

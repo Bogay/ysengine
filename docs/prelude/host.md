@@ -17,9 +17,8 @@ defn view(s):
 
 The hosted game is an ordinary game folder, run as it is: its own `init`,
 `update` and `view`, its own assets, shaders, physics and sounds. It runs in a
-process of its own (`gay-engine host <dir>`), because libys has one YAMLScript
-namespace per process, so the two games' names can't clash. In the browser it
-runs in a second worker with its own ys.wasm. Its draw commands go straight to
+process of its own (`gay-engine host <dir>`), so the two games' names can't
+clash. In the browser it runs in its own ysc instance. Its draw commands go straight to
 the renderer: they never pass through your game's YS.
 
 ## Effects
@@ -174,7 +173,7 @@ game can't host games itself.
 
 ## Debugger and profiler (ysc)
 
-On ysc (the default runtime) a host can debug and profile the game it hosts.
+A host can debug and profile the game it hosts.
 The scene editor's Code tool is built on these; any game can use them.
 
 - `host-debug(id opts)` turns its debugger on or changes it. opts:
@@ -220,7 +219,7 @@ The scene editor's Code tool is built on these; any game can use them.
   The same input's `host-frames-of(in id)` has each update's times since the
   profiler was turned on: the `frames` section of the profile report
   (`"ticks"` `[{"tick" "tick-ms" "ys-ms"}]`, `"summary"`, `"spikes"`; see
-  [docs/performance.md](../performance.md#for-agents)). It works on libys too.
+  [docs/performance.md](../performance.md#for-agents)).
   `host-profile-take(id true)` also asks for the whole report (the call tree
   too): `host-profile-report-of(in id)`, the same object `run --profile-out`
   writes ([docs/performance.md](../performance.md#the-report-for-tools-and-agents);
@@ -232,8 +231,7 @@ The scene editor's Code tool is built on these; any game can use them.
 
 Both are off until asked for, and while off they cost only a flag check per
 call. While the debugger is on
-the hosted game runs a few times slower (it tracks every call). On libys they
-answer with a `problem` and do nothing.
+the hosted game runs a few times slower (it tracks every call).
 
 ## Determinism
 

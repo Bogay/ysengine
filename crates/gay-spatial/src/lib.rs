@@ -13,7 +13,7 @@
 //! cells and the same float maths, so they give identical lists, in the same
 //! sorted order on every machine (lockstep and rollback peers agree tick for
 //! tick). `crates/ysc-host/tests/spatial.rs` checks the two against each
-//! other. A game on libys can copy `reference.ys` into a plugin instead.
+//! other. A game can copy `reference.ys` into a plugin instead, to read or change it.
 //!
 //! Entity `i` (a map with `x` and `y`, a map with `pos` `[x y]`, or a
 //! vector `[x y]`, as for the prelude's `nearest` and `within`) is in cell

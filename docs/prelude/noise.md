@@ -32,5 +32,4 @@ give unrelated patterns.
 
 Cost: one `noise2` is about 10 µs on the desktop (ysc), so a 64x48 `noise-grid` with 4
 octaves (about 12,000 samples) takes about 0.13 s. Make maps once, when a level starts,
-and sample a few values per tick for wobble or wind; the old libys runtime is about 30
-times slower.
+and sample a few values per tick for wobble or wind.

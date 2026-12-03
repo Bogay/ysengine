@@ -1,12 +1,14 @@
 # Performance at the YS boundary
 
-The engine and the game talk through `libys` (desktop) or `ys.wasm` (browser).
-Both only take YS source or JSON in and give JSON back, so whatever crosses
-the boundary is encoded and parsed every tick.
+Games run on ysc, the engine's own YS runtime ([On ysc](#on-ysc-the-engines-own-runtime)).
+Until 0.3.0 the engine also ran them on `libys` (desktop) or `ys.wasm` (browser), which
+only take YS source or JSON in and give JSON back, so whatever crossed the boundary
+was encoded and parsed every tick. The sections measured on libys or ys.wasm say so
+and are kept as history: they explain choices in the prelude and the engine.
 
 ## What it costs
 
-`cargo test --release boundary_bench -- --ignored --nocapture` runs a game whose
+*Measured on libys, before 0.3.0.* A bench test (`boundary_bench`, removed with libys) ran a game whose
 state holds `n` entities (6-key maps) and whose `update` only bumps a counter.
 Milliseconds per tick, Linux x86_64 in a cloud container, libys 0.3.7:
 
@@ -144,6 +146,8 @@ in `config()`. With no history, F2 has nothing to step back through.
 
 ## Inside YS: what is slow in the browser
 
+*Measured on ys.wasm and libys, before 0.3.0.*
+
 `ys.wasm` (YAMLScript 0.3.7) is Glojure, a Clojure interpreter written in Go and
 built for WASI, so game code is interpreted. Desktop libys 0.3.7 is the same
 interpreter compiled natively. Most operations cost 3 to 7 times more in the
@@ -181,39 +185,16 @@ dotimes [_ 1000]: clojure::math/sin(1)
 =>: (System/nanoTime() - t0) / 1000000.0   # µs per call
 ```
 
-## Load time: the compiled prelude cache
+## Load time
 
-Every game starts by loading the prelude (`src/prelude/*.ys`, about 260 KB of YS). As
-YS that took about 3 s on the desktop and about 19 s in the browser, on every start and
-every hot reload: about 60% turning YS into Clojure, the rest in libys's eval. So the
-engine keeps the compiled Clojure and loads that instead (`src/codecache.rs`,
-`web/codecache.js`), which takes about 0.3 s on the desktop and 3 to 5 s in the browser.
-The editor's own code (about 310 KB) is cached the same way; a game's own code is small
-and isn't.
-
-- The key is a SHA-256 of the YS version and the source, so a prelude change or a new
-  libys simply misses and compiles again. A miss compiles first and evaluates the
-  Clojure, which is still faster than the plain load.
-- Desktop files go in the user's cache folder (`~/.cache/gay-engine`,
-  `~/Library/Caches/gay-engine`, `%LOCALAPPDATA%\gay-engine`), four per label at most.
-  `GAY_ENGINE_CACHE=DIR` puts them elsewhere; `GAY_ENGINE_CACHE=off` turns the cache off
-  and loads the YS as before.
-- The browser keeps them in IndexedDB. `bundle --web` and the published REPL also ship
-  `src/prelude.clj` (`gay-engine prelude-clj FILE`), so even a first visit skips the
-  compile. Its first line holds the key; a stale file is ignored.
-- If loading cached or freshly compiled Clojure fails, the engine falls back to the
-  plain load, so load errors read exactly as before.
-- The loader reads the Clojure and evaluates one top-level form at a time, unmapping a
-  name that YS's namespace refers to before it is redefined (the prelude's `exit`), as
-  libys's own eval does, so no "already refers to" warning is printed.
-
-Measured numbers and the per-module costs are in the PR that added the cache. The UI kit
-(`78-ui`, `79-ui-*`) is about half the prelude; loading modules only for games that use
-them would save a further ~0.15 s on the desktop.
+On libys, loading the prelude (`src/prelude/*.ys`, about 260 KB of YS) took about 3 s on
+the desktop and about 19 s in the browser, so until 0.3.0 the engine kept the compiled
+Clojure in a cache (`src/codecache.rs`, `web/codecache.js`, `gay-engine prelude-clj`). ysc
+compiles the prelude in well under a second, so 0.3.0 removed the cache with libys.
 
 ## On ysc, the engine's own runtime
 
-ysc (`--runtime ysc`, see [crates/ysc](../crates/ysc/README.md)) runs YS in the engine's
+ysc (see [crates/ysc](../crates/ysc/README.md)) runs YS in the engine's
 process, so none of the costs above apply in the same way:
 
 - **No compile per tick.** Ticks call the driver's `engine-tick` (or `engine-tick-keep`
@@ -373,7 +354,6 @@ profile: 120 ticks, 0.06 ms in YS functions per tick
   `engine` is the engine's own YS (the driver).
 - Off (the default), the profiler costs one flag check per call. On, it reads the clock
   twice per call, which makes small functions look a little slower than they are.
-- libys has no profiler: `--profile` with `--runtime libys` is an error.
 
 ## Where the time goes, call by call: `--flame` and `--trace`
 
@@ -493,7 +473,7 @@ Sizes are in bytes, and the keys say so:
 
 | key | what |
 | --- | --- |
-| `runtime` | `ysc` (`libys` has no numbers) |
+| `runtime` | `ysc` |
 | `tick` | the tick the numbers are from |
 | `state-bytes` | what the current state retains |
 | `state-values` | `{total maps vectors lists sets strings keywords numbers other}` |
@@ -606,14 +586,13 @@ To look at a spike, replay the run to that tick: `shot <game> --input FILE --tic
 ```bash
 scripts/perf.sh                      # build in release mode, then gay-engine bench
 scripts/perf.sh --only pong,boundary # only cases whose name contains one of these
-scripts/perf.sh --update             # re-measure and rewrite perf/baseline.json
-scripts/perf.sh --runtime ysc        # the same on ysc, against perf/baseline-ysc.json
+scripts/perf.sh --update             # re-measure and rewrite perf/baseline-ysc.json
 ```
 
 `gay-engine bench` runs headless (no window, no GPU) and measures these cases:
 
 - `<game>/load`: `Game::open` for every folder in `games/` with a `main.ys`, which
-  loads the prelude (from the compiled cache once warm), compiles the game and the
+  loads the prelude, compiles the game and the
   driver and calls `init`.
 - `<game>/tick`: one `update` call as `shot` makes it, input in and view and effects
   out. The input is the game's `bench.jsonl` if it has one, else its `demo.jsonl`
@@ -628,7 +607,7 @@ scripts/perf.sh --runtime ysc        # the same on ysc, against perf/baseline-ys
 - With `--gpu`, also each game's GPU time per frame, for information only (see
   [GPU time](#gpu-time)).
 
-It compares them with `perf/baseline.json` and exits 1 if any case is more than the
+It compares them with `perf/baseline-ysc.json` and exits 1 if any case is more than the
 tolerance (25% by default, `--tolerance PCT`) slower. A new game is reported as `new`
 and does not fail. A case more than the tolerance faster is reported as `faster`; run
 `--update` to lock that in. After an intended slowdown, run `--update` too and commit
@@ -639,8 +618,8 @@ the new baseline with the change that caused it.
 Tick times differ a lot from one machine to the next, so the check does not compare
 milliseconds by default:
 
-- **Relative to a floor.** Almost all of a tick is spent inside libys. Each run also
-  times the cheapest libys call there is (`=>: 1`, about 3 ms, the floor), and every
+- **Relative to a floor.** Each run also
+  times the cheapest YS call there is (`=>: 1`, the floor), and every
   case is stored and compared as a multiple of it (`x_floor` in the baseline). A
   machine that is twice as fast makes both twice as fast, so the ratio stays. The
   milliseconds are kept in the baseline for reference; `--absolute` compares them
@@ -654,17 +633,13 @@ milliseconds by default:
 
 In a cloud container, back-to-back runs stayed within about 10% of each other per
 case (`load` up to about 17%), which is why the default tolerance is 25%. On a laptop,
-plug it in and close busy programs first. A fixed cost per tick limits how much a
-change in game code shows: `pong/tick` is about 1.8 floors, of which 1 is the floor
-itself, so a game's own update has to get noticeably slower to cross 25%. The
+plug it in and close busy programs first. The
 `boundary/view-1000` case is the most sensitive to engine-side changes.
 
-The baseline in the repository was written in a cloud container (Linux x86_64,
-libys 0.3.7) with `--runs 5`. Updating libys changes the floor and the ratios, so
-rewrite the baseline when you do.
-
-On ysc the floor is tiny (about 0.02 ms), so `x_floor` ratios are large and the
-floor's own noise shows in them; `perf/baseline-ysc.json` was written the same way.
+The baseline in the repository was written in a cloud container (Linux x86_64) with
+`--runs 5`. The floor is tiny (about 0.02 ms), so `x_floor` ratios are large and the
+floor's own noise shows in them. (On libys, before 0.3.0, the floor was about 3 ms and
+`perf/baseline.json` held its numbers.)
 A change to the runtime itself (crates/ysc) is what moves these numbers.
 
 ## Memory over a long run (soak test)
@@ -719,7 +694,7 @@ What is left is about 1 KB a tick that the YS compiler keeps when it builds the
 
 ### On ysc
 
-Running `scripts/soak.py --runtime ysc --minutes 8 --editor maze` (8-minute run,
+Running `scripts/soak.py --minutes 8 --editor maze` (8-minute run,
 120 s warm-up, 32 MB / 5% budget) confirmed the libys leak is gone on ysc:
 
 - `relay`: `69.2 -> 47.5 MB` (`-21.7 MB`, trend `-164.3 MB/h`), 0 bot errors
@@ -740,12 +715,11 @@ and drags for 8 minutes now levels off at about 300 MB (about 215 kept states)
 instead of about 600 MB; idle, or with no history, it stays near 205 MB.
 
 The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `src/ys.rs`,
-`ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) remain in place until
-libys is removed.
+`ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) went with libys in 0.3.0.
 
 #### An hour, desktop and browser
 
-`scripts/soak.py --runtime ysc --minutes 60 --editor maze` (4-core cloud container,
+`scripts/soak.py --minutes 60 --editor maze` (4-core cloud container,
 lavapipe, 2026-11-23):
 
 | process | after warm-up | at 60 min | trend |

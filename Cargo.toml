@@ -49,7 +49,7 @@ webpki-roots = "1"
 time = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 wgpu = "30"
-# The engine's own YS runtime (`--runtime ysc`): the Rust YS front end
+# The engine's own YS runtime (ysc): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/ysc/README.md).
 ysc-host = { path = "crates/ysc-host" }
 # Cosmetic particles worked out in closed form at draw time (src/draw.rs).

@@ -1,5 +1,5 @@
 # Tests for 12-det.ys. The exact sums below are what both the desktop engine
-# (libys) and the browser (ys.wasm) compute: if one of them changes, a mixed
+# and the browser compute (and what libys and ys.wasm computed): if one of them changes, a mixed
 # desktop/browser online game would drift apart.
 
 det-t-xs =: map(\((_1 * 0.37) - 37) range(0 200))

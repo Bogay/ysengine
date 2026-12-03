@@ -2995,8 +2995,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `Math/sin` and friends cost ~170 µs per use in the browser's ys.wasm,
-    /// ~80 times `clojure::math/sin` (docs/performance.md). Shader bodies
+    /// `Math/sin` and friends are host interop, which ysc refuses. Shader bodies
     /// are translated to WGSL, not run, so 90-shader.ys may name them.
     #[test]
     fn prelude_avoids_math_class() {

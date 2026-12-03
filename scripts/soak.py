@@ -36,12 +36,8 @@ N targets at a time) for the length of the run, a longer pass than the
 30 s one in `scripts/check.sh --full`. A crash fails the soak and is kept
 in fuzz/regressions/ (see fuzz/README.md). It needs nightly and cargo-fuzz.
 
---runtime libys runs every game on libys instead of ysc, the engine's own
-runtime (GAY_ENGINE_RUNTIME; hosted games inherit it).
-
 Logs and the report go to out/soak/. Exits 1 on a failure, 2 if it could
-not start. Needs Xvfb and xdotool (not with --no-windows), and ./lib/libys
-on libys.
+not start. Needs Xvfb and xdotool (not with --no-windows).
 """
 
 import argparse
@@ -490,7 +486,6 @@ def main():
     ap.add_argument("--online", default="pong", help="game played online by two windows ('' for none)")
     ap.add_argument("--solo", default="tumble", help="game played alone in a window ('' for none)")
     ap.add_argument("--editor", default="", help="also run the scene editor on a copy of this game")
-    ap.add_argument("--runtime", default="", help="YS runtime for the games: ysc or libys (default: the engine's)")
     ap.add_argument("--no-windows", action="store_true", help="no game windows: the relay and bots only")
     ap.add_argument("--budget-mb", type=float, default=32)
     ap.add_argument("--budget-pct", type=float, default=5)
@@ -503,15 +498,6 @@ def main():
     seed = args.seed if args.seed is not None else random.randrange(1 << 30)
     if args.no_windows:
         args.online = args.solo = args.editor = ""
-    if args.runtime:
-        os.environ["GAY_ENGINE_RUNTIME"] = args.runtime
-
-    lib = os.path.join(ROOT, "lib")
-    has_libys = os.path.isdir(lib) and any(f.startswith("libys.") for f in os.listdir(lib))
-    on_libys = os.environ.get("GAY_ENGINE_RUNTIME") == "libys"
-    if on_libys and not has_libys and not os.environ.get("YS_LIBYS"):
-        if args.online or args.solo or args.editor:
-            sys.exit("no libys in ./lib: run scripts/get-libys.sh first (or use --no-windows)")
     for tool in (["Xvfb", "xdotool"] if args.online or args.solo or args.editor else []):
         if not shutil.which(tool):
             sys.exit(f"{tool} is missing (apt-get install xvfb xdotool), or use --no-windows")

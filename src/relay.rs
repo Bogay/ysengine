@@ -437,8 +437,8 @@ impl Room {
         seed: impl FnOnce() -> u64,
         secret: impl FnOnce() -> String,
     ) -> Result<Seated, Value> {
-        // A player coming back on another runtime (say, restarted with
-        // another --runtime) can't take their seat back: they would desync.
+        // A player coming back on another runtime (say, restarted on
+        // another engine version) can't take their seat back: they would desync.
         if !hello.rejoin.is_empty() && self.runtime != hello.runtime {
             return Err(self.other_runtime(name, hello));
         }
@@ -515,7 +515,7 @@ impl Room {
     fn other_runtime(&self, name: &str, hello: &Hello) -> Value {
         error(format!(
             "room {name} plays on the {} YS runtime and your engine runs {}; everyone in a room \
-             needs the same one (desktop: --runtime, browser: ?runtime=)",
+             needs the same one (the same gay-engine version)",
             self.runtime, hello.runtime
         ))
     }
@@ -997,7 +997,7 @@ mod tests {
         room.seat("r", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
         let refused = room.seat("r", &on(None), || 1, secret).unwrap_err();
         let msg = refused["message"].as_str().unwrap();
-        assert!(msg.contains("ysc 0.1.0") && msg.contains("libys") && msg.contains("--runtime"), "{msg}");
+        assert!(msg.contains("ysc 0.1.0") && msg.contains("libys") && msg.contains("gay-engine version"), "{msg}");
         let third = room.seat("r", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
         // Coming back on another runtime does not take the seat back.
         let mut back = on(None);

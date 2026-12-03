@@ -47,7 +47,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `fn-literal-many-forms` | correctness | `\(if(a b c) d)`: two forms, so the first one's value is called (`((if a b c) d)`), failing when it runs |
 | `percent-in-fn-literal` | correctness | `%` as the argument of `\(...)`: it is the remainder in YS (`\(+ % 2)` is `rem(+ 2)`); write `_` |
 | `namespace-slash` | correctness | `clojure.string/join(...)` is read as `string/join(clojure ...)`; write `clojure::string/join(...)` |
-| `math-interop` | correctness | `Math/sin`, `Math/PI` and other `Math/` host calls: ysc stops the game on them (libys runs them about 100 times slower in the browser); write `clojure::math/sin` (not checked in `defshader`) |
+| `math-interop` | correctness | `Math/sin`, `Math/PI` and other `Math/` host calls: ysc stops the game on them (host interop); write `clojure::math/sin` (not checked in `defshader`) |
 | `unbounded-iterate` | correctness | `count`, `vec`, `reduce` and the like on `iterate(...)`, which never ends; `take` first |
 | `core-update` | correctness | `update(m :k f)` in a game whose own `update` replaces clojure.core's; write `update-in(m [:k] f)` |
 | `unknown-name` | correctness | a name nothing defines |

@@ -91,12 +91,10 @@ and roll back like the rest of the state, and YS can read them. A cell's slot is
 | `"dist"` | each cell's cost to the goal, or nil |
 | `"next"` | each cell's next slot toward the goal, or nil |
 
-## On libys
+## In YS
 
-Native plugins run only on ysc, the default runtime. On `--runtime libys` a game that asks for
-`nav` stops and says so. The prelude's `tilemap-path`, `tilemap-flow`, `flow-step`,
-`grid-path` and the hex package's `hex-path` do the same searches in YS, more slowly, on
-every runtime.
+The prelude's `tilemap-path`, `tilemap-flow`, `flow-step`, `grid-path` and the hex
+package's `hex-path` do the same searches in YS, more slowly, without the plugin.
 
 ## Speed
 

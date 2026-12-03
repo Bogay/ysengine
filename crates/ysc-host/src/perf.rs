@@ -53,7 +53,7 @@ impl Finder<'_> {
                 self.push(
                     off,
                     "math-interop",
-                    format!("`{s}` is host interop, which ysc doesn't run (\"host interop is not supported\"), and libys runs about 100 times slower in the browser; {instead}"),
+                    format!("`{s}` is host interop, which ysc doesn't run (\"host interop is not supported\"); {instead}"),
                 );
             }
             Value::List(l) => {

@@ -48,7 +48,7 @@ defn particle-impl-stops(v):
 
 # Called for every particle on every frame, so it uses add/sub/mul and
 # explicit indexes: the + - * operators and mapv with a fn cost several
-# times more, most of all in the browser's ys.wasm (docs/performance.md).
+# times more (docs/performance.md).
 defn particle-impl-mix(a b f):
   if sequential?(a):
     if (count(a) == 4):

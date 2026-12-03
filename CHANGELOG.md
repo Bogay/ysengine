@@ -52,6 +52,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `fx-split(r)` gives `[state effects]` (`engine-split` stays as another name for it). An fx result
   with a key added by hand, or one holding another fx result as its state, now stops with an error
   that says so, where the state used to be lost silently (#385, #388).
+- **libys leaves the docs and tools; the prelude's `System/exit` block is gone** ([#158](https://github.com/Bogay/ysengine/issues/158)).
+  ysc makes host interop (`System/...`, `.method`, `new`, `import`) a compile error, so the
+  prelude's libys-only `System/` alias goes; `exit` still stops a game with an error.
+  `scripts/perf.sh` and `scripts/soak.py` lost `--runtime`, a relay's refusal for a runtime
+  mismatch now asks for the same gay-engine version, and README, CLAUDE.md, CONTRIBUTING, the
+  verify skill and docs/*.md describe ysc only (numbers measured on libys are marked as such).
+  `scripts/parity.sh` and the ys-front parity check stay as optional dev tools that fetch libys
+  themselves (`scripts/get-libys.sh`).
 - **Breaking: the browser's libys is gone too.** Pages run on ysc only: `?runtime=libys` (and the
   `ysweb-runtime` meta) only log a warning now, and ys.wasm's Web Worker (`web/ys-worker.js`,
   `web/wasi.js`) and the compiled-Clojure cache (`web/codecache.js`) are removed, so web exports
