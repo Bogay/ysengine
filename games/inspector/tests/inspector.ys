@@ -21,6 +21,7 @@ copy =: test-effects(test-run(s0 [click(600 340), {"pressed" ["a"] "keys" {"ctrl
   expect("typed scale" scaled.entity.scale 2.25)
   expect("dropdown" shaped.entity.shape 2)
   expect("colour" white.entity.color "#ffffff")
-  expect("cursor effect when over the notes" hover [{"cursor" "text"}])
+  expect("cursor effect when over the notes" filter(fn([e] contains?(e "cursor")) hover) [{"cursor" "text"}])
+  expect("ime at the notes' caret" count(filter(fn([e] map?(get(e "ime"))) hover)) 1)
   expect("copy" filter(fn([e] contains?(e "copy")) copy) [{"copy" "A crate the player can push.\nTry ctrl+a, then type."}])
   truthy("draws" pos? count(test-view(shaped))))

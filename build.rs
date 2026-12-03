@@ -12,6 +12,38 @@ fn main() {
     prelude::write(&root, true);
     editor_files();
     notices::write();
+    git_rev(&root);
+}
+
+/// `GAY_ENGINE_GIT_REV`: the short commit this was built from, for `--version`.
+/// Empty when the source is not a git checkout (a crate from crates.io) or git is missing.
+fn git_rev(root: &Path) {
+    let git = root.join(".git");
+    if git.is_dir() {
+        // HEAD names the branch; a commit changes the branch's ref, not HEAD.
+        println!("cargo:rerun-if-changed={}", git.join("HEAD").display());
+        if let Some(r) = std::fs::read_to_string(git.join("HEAD")).ok().and_then(|h| h.strip_prefix("ref: ").map(|r| r.trim().to_string())) {
+            for p in [git.join(&r), git.join("packed-refs")] {
+                if p.exists() {
+                    println!("cargo:rerun-if-changed={}", p.display());
+                }
+            }
+        }
+    }
+    let rev = if git.exists() {
+        std::process::Command::new("git")
+            .args(["rev-parse", "--short=7", "HEAD"])
+            .current_dir(root)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    println!("cargo:rustc-env=GAY_ENGINE_GIT_REV={rev}");
 }
 
 #[path = "build/notices.rs"]

@@ -815,6 +815,13 @@ defn ui-impl-fields-area-draw(ui id r v opts w):
   shown =: (top <= lc.0) && (lc.0 < (top + g.rows)) && (0 <= cx) && (cx <= in.2)
   caret =: ui-impl-rect(vector(((in.0 + cx) - 1) (in.1 + ((lc.0 - top) * g.lh)) 2 g.lh) tc)
   ui =: if((w.focused && shown && ui-impl-fields-blink?(ui)) ui-impl-draw(ui caret) ui)
+  pre =: if((w.focused && shown && not(get(opts "read-only"))) input-preedit(ui-impl-in(ui)) "")
+  ui =: if((w.focused && shown && not(get(opts "read-only"))) ui-impl-ime(ui (in.0 + cx) (in.1 + ((lc.0 - top) * g.lh)) g.lh) ui)
+  # The IME's text goes at the caret, over what follows it on the line.
+  px =: in.0 + cx
+  py =: in.1 + ((lc.0 - top) * g.lh)
+  pw =: text-width(pre g.to)
+  ui =: if(not(empty?(pre)) ui-impl-draw(ui ui-impl-rect(vector(px py pw g.lh) (get(opts "color") || ui-impl-color(ui "field"))) ui-impl-text(ui pre px py opts tc "left") ui-impl-rect(vector(px ((py + g.lh) - 1) pw 1) tc)) ui)
   hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
   ui =: if(hint ui-impl-draw(ui ui-impl-text(ui hint in.0 in.1 opts ui-impl-color(ui "dim") "left")) ui)
   nl =: count(lines)

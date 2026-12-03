@@ -31,6 +31,21 @@ pub enum Cursor {
     Lock,
 }
 
+/// Read an `ime` effect's value: the text caret's `x y w h` in canvas
+/// pixels (the candidate window goes by it) to allow the IME there, or
+/// `None` for `false` / `null` (no text widget has the focus).
+pub fn parse_ime(v: &Value) -> Result<Option<[f64; 4]>, String> {
+    let n = |k: &str| v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
+    match v {
+        Value::Bool(false) | Value::Null => Ok(None),
+        Value::Object(_) => match (n("x"), n("y"), n("w"), n("h")) {
+            (Some(x), Some(y), Some(w), Some(h)) => Ok(Some([x, y, w, h])),
+            _ => Err(format!("ime {v} needs numbers x, y, w and h")),
+        },
+        _ => Err(format!("unknown ime {v} (use {{\"x\" 0 \"y\" 0 \"w\" 2 \"h\" 12}} or false)")),
+    }
+}
+
 /// Read a `cursor` effect's value.
 pub fn parse_cursor(v: &Value) -> Result<Cursor, String> {
     let bad = || format!("unknown cursor {v} (use none, lock, {SHAPES}, or {{\"image\" name \"hot\" [x y]}})");
@@ -219,5 +234,13 @@ mod tests {
         assert!(window_icon(&dir, "dot").is_some());
         assert!(window_icon(&dir, "missing").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ime_effect_values() {
+        use serde_json::json;
+        assert_eq!(parse_ime(&json!(false)), Ok(None));
+        assert_eq!(parse_ime(&json!({"x": 1, "y": 2.5, "w": 2, "h": 12})), Ok(Some([1.0, 2.5, 2.0, 12.0])));
+        assert!(parse_ime(&json!({"x": 1})).is_err() && parse_ime(&json!("on")).is_err());
     }
 }

@@ -4,6 +4,12 @@
 s0 =:: {"seed": 42}
 r1 =: roll(s0)
 r2 =: roll(s0)
+inner =: fx({"a" 1} {"log" "x"})
+outer =: fx(inner {"sound" "coin"} {"log" "y"})
+twice =: fx(fx(outer) {"log" "z"})
+defn core-fx-error(r):
+  try fx-split(r):
+    catch e: subs(ex-message(e) 0 9)
 
 =>: check(
   expect("clamp low" clamp(-1 0 10) 0)
@@ -15,4 +21,12 @@ r2 =: roll(s0)
   expect("roll advances the seed" (r1.1.seed != 42) true)
   expect("roll in [0,1)" ((r1.0 >= 0) && (r1.0 < 1)) true)
   expect("fx" fx({"a" 1} {"log" "x"}) {"__state" {"a" 1} "__fx" [{"log" "x"}]})
+  expect("fx of an fx result adds its effects in order" outer {"__state" {"a" 1} "__fx" [{"log" "x"} {"sound" "coin"} {"log" "y"}]})
+  expect("fx of fx keeps every effect" get(twice "__fx") [{"log" "x"} {"sound" "coin"} {"log" "y"} {"log" "z"}])
+  expect("fx of a plain state with no effects" fx({"a" 1}) {"__state" {"a" 1} "__fx" []})
+  expect("fx-split of an fx result" fx-split(outer) [{"a" 1} [{"log" "x"} {"sound" "coin"} {"log" "y"}]])
+  expect("fx-split of a plain state" fx-split({"a" 1}) [{"a" 1} []])
+  expect("engine-split is fx-split" engine-split(inner) fx-split(inner))
+  expect("a key added to an fx result stops" core-fx-error(assoc(inner "a" 2)) "a key (a)")
+  expect("an fx result inside another stops" core-fx-error(hash-map("__state" inner "__fx" [])) "an fx res")
   near("near tolerates rounding" (0.1 + 0.2) 0.3))

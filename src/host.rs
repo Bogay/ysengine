@@ -1,8 +1,8 @@
 //! Hosted games: a game (an editor, a launcher) runs another game beside
 //! itself and shows it with the `viewport` draw command.
 //!
-//! libys keeps one YS namespace per process, so a hosted game runs in its
-//! own process: `gay-engine host <dir>` holds a `Game` and answers JSON lines
+//! A hosted game runs in its own process (so a crash or an endless loop in
+//! it leaves its host running): `gay-engine host <dir>` holds a `Game` and answers JSON lines
 //! on stdin/stdout, one reply per request (`serve_child`). The engine that
 //! hosts it (`Hosts`) drives it from the `game` effects of its own game:
 //!
@@ -135,7 +135,7 @@ struct Child_ {
     dir: PathBuf,
     seed: u64,
     game: Option<Game>,
-    /// Why there is no game (main.ys missing, libys missing).
+    /// Why there is no game (main.ys missing, a load error).
     failed: Option<String>,
     audio: crate::audio::Audio,
     /// Kept states: name -> (id in YS, tick, physics).
@@ -294,7 +294,7 @@ impl Child_ {
                     let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts);
-                    crate::apply_effects(&fx, None, &mut self.audio, None, None, None);
+                    crate::apply_effects(None, &fx, None, &mut self.audio, None, None, None);
                     if let Some(id) = g.last_kept
                         && self.timeline.back().map(|(t, _)| *t) != Some(g.tick)
                     {
@@ -415,7 +415,7 @@ impl Child_ {
                     // The whole report (call tree too) when asked for.
                     if req.get("report").and_then(Value::as_bool) == Some(true) {
                         let mut r = crate::profiler::report(crate::profiler::ReportBase {
-                            runtime: g.runtime_name(),
+                            runtime: g.runtime_version(),
                             profile: &p,
                             gpu: None,
                         });
@@ -427,10 +427,8 @@ impl Child_ {
                 if req.get("on").and_then(Value::as_bool) == Some(true) {
                     self.frames.clear();
                 }
-                if let Some(on) = req.get("on").and_then(Value::as_bool)
-                    && !g.profile(on)
-                {
-                    extra.insert("problem".into(), json!("the profiler needs the ysc runtime"));
+                if let Some(on) = req.get("on").and_then(Value::as_bool) {
+                    g.profile(on);
                 }
             }
             other => {
@@ -754,7 +752,7 @@ impl Host {
     }
 
     /// How long before its viewport says it is not answering: opening a
-    /// game (starting libys, loading its YS) can take seconds by itself.
+    /// game (loading its YS and assets) can take seconds by itself.
     fn patience(&self) -> Duration {
         match self.sent.front() {
             Some((op, _)) if op == "open" => SLOW_OPEN,

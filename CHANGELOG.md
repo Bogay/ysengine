@@ -14,6 +14,69 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   proxy (companies, schools, some cloud containers) every request failed with `invalid peer
   certificate: UnknownIssuer`. They now use the system's store, and `SSL_CERT_FILE` and
   `SSL_CERT_DIR` when set, as curl and git do. See [http](docs/prelude/http.md#certificates).
+- **Breaking: libys is gone from the engine** ([#157](https://github.com/Bogay/ysengine/issues/157)).
+  Deprecated in 0.2.0, as promised: games run on ysc, the engine's own YS runtime, and nothing
+  else. `--runtime libys` and `GAY_ENGINE_RUNTIME=libys` stop with an error that says so (`--runtime
+  ysc` is still accepted and changes nothing); `bundle --libys FILE` and `bundle --web --wasm FILE`
+  are refused, and bundles no longer write a `runtime` file. `gay-engine prelude-clj` and the
+  compiled-Clojure cache it fed (`src/codecache.rs`) are removed, and so is the libys perf
+  baseline (`perf/baseline.json`; `bench` compares with `perf/baseline-ysc.json`). `--profile`, the
+  debugger and rollback no longer have a "needs ysc" case. What to change: drop `--runtime libys`
+  and `--libys`/`--wasm` from scripts; a game that used host interop (`System/...`, `.method`) on
+  libys has to do without it, as on ysc in 0.2. The relay still turns away 0.1 and 0.2 clients
+  that play on libys, and a recording made on libys replays with the usual runtime warning.
+- **`fx` composes, and `fx-split` is public.** `fx(r effect...)` on an fx result adds the effects
+  after its own instead of wrapping it again, so a helper's `fx(...)` can be extended by its caller.
+  `fx-split(r)` gives `[state effects]` (`engine-split` stays as another name for it). An fx result
+  with a key added by hand, or one holding another fx result as its state, now stops with an error
+  that says so, where the state used to be lost silently (#385, #388).
+- **`mesh-make`: 3D meshes from vertex data at runtime.** `{"mesh-make" "chunk" "positions" [...]
+  "indices" [...]}` (also `normals`, `uvs`, `colors`) uploads a mesh once under a name, replacing
+  any mesh of that name, and `{"mesh" "chunk"}` draws it like a mesh from a file, picking included;
+  `{"mesh-free" "chunk"}` removes it. The vertices are an effect, not state or history, so replays
+  match; a rollback game makes it once the tick is confirmed. Sizes and indices are checked (a new
+  `mesh-verts` input kind, with a fuzz case). Works on the desktop and in the browser; no files to
+  write, no asset reload. `mesh-heightfield` builds one from a grid of heights; `games/mesh-terrain`
+  is the demo (#427).
+- **`bundle.ignore`, `env.platform`, `--help` and the git revision.** A `bundle.ignore` file in the
+  game folder (`.gitignore` syntax, nothing ignored by default) leaves files out of `bundle` and
+  `bundle --web` (sources, data and scenes included), and the bundle summary says how many files each line removed; the sample games
+  with tests list `tests/` in one. `init` gets `env.platform`, `"desktop"` or `"web"` (the engine
+  binary, tests and replays included, says `"desktop"`). `gay-engine --help` prints the usage and exits 0, and `--version` adds the
+  git revision when built from a checkout (#359, #430). Not done: extra draws inside the lit pass.
+- **Lint rules that come with native plugins**: a native plugin crate can ship lint rules in Rust
+  (`NativePlugin::rules`, a `NativeRule` with a YS pattern and a check), named after the plugin and
+  set in lint.yaml like any rule. First ones: `tui/duplicate-id` (two nodes of one ui with the same
+  id), `table/unknown-option` (an options key a table function doesn't take) and `yarn/bad-script`
+  (a Yarn script in the code that doesn't compile). `lint --rules` and `--explain` list them.
+- **Lint rule functions, `lint-as` and package rules**: a custom rule can name a YS function
+  (`function: lint-long-literal`, in the game's `lint/*.ys`) that decides each match, run with
+  YS's core only, a time limit per call and per lint, and a memory budget; `lint-as: {defsystem: defn}` has the lint check a game's macro
+  like the form it works like; and a package (a plugin, a built-in package, one from `pkg`) can ship
+  `lint.yaml` and `lint/*.ys`, whose rules are named after it and whose levels the game sets. See
+  [docs/lint.md](docs/lint.md#rule-functions).
+- **Profile views in the editor and the browser.** The editor's Profile tab shows the profile as a
+  table, a flame graph (click a box to go to the function), each tick's time with its spikes, and
+  the game's memory; `{cmd: profile, view: flame}` picks the view for a shot. In the browser REPL,
+  `:profile` and `:profile stop` save the report, a flame graph for speedscope and a Perfetto trace,
+  and hosted games give `host-profile-report-of` there too. See [docs/editor.md](docs/editor.md#debug-and-profile).
+- **The licence list ships with the engine** ([#422](https://github.com/Bogay/ysengine/issues/422)):
+  after `cargo install --git`, `gay-engine licenses` and bundles had no Rust crate list, because the
+  build ran `cargo metadata`, which fails when the wasm-only crates were never downloaded. The list now
+  lives in a generated, checked-in `notices.yaml` (a release regenerates it with `scripts/notices.sh`);
+  builds only render it. `gay-engine licenses --yaml` prints it, `bundle` and `bundle --web` add
+  `THIRD_PARTY_NOTICES.yaml` next to the `.txt`, and games can read it with
+  `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}` (run, bundles and the web). See
+  [fs](docs/prelude/fs.md#the-engines-own-files-engine). `save.md` now says `env.data` takes
+  `data/*.yaml` too.
+
+- **Desktop IME text** ([#413](https://github.com/Bogay/ysengine/issues/413), the browser is still
+  to come): Chinese, Japanese and Korean input methods now work in `ui-text-field` and `ui-text-area`
+  on the desktop. Committed text arrives in `input.text`; the text still being composed is
+  `input.preedit` (`{"text" "cursor" [from to]}`, `input-preedit(in)`), drawn at the caret by the
+  widgets, and the new `{"ime" {"x" "y" "w" "h"}}` effect allows the IME and places its candidate
+  window (the widgets send it while focused). The preedit is not shared online. See
+  [input](docs/prelude/input.md).
 
 - **Programming games: `host-open` with files in memory, a time limit, and the game's own folder**
   ([#410](https://github.com/Bogay/ysengine/issues/410),

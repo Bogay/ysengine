@@ -1,13 +1,15 @@
 //! `gay-engine bundle`: package one game so it runs without the repo.
 //!
-//!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--libys FILE]
-//!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE] [--allow-missing]
+//!   gay-engine bundle <game-dir> --out DIR|FILE.zip
+//!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]
+//!
+//! The game's `bundle.ignore` (gitignore syntax, see [`Ignore`]) leaves files out
+//! of both; the summary says how many each line removed.
 //!
 //! The desktop bundle holds this binary and the game in `game/`. Started with
 //! no arguments, the binary runs `game/` next to it (see [`bundled_game`]),
 //! so the bundle starts with a double click. Games run on ysc, which is in
-//! the binary; on libys (`--runtime libys`, or `--libys FILE`) the bundle
-//! also holds libys in `lib/` and a `runtime` file that says to use it.
+//! the binary.
 //!
 //! The web export is a static site: `index.html` (web/play.html), the browser
 //! engine, its wasm module (web/engine: ysc and the wgpu renderer), the
@@ -18,9 +20,7 @@
 //! release are downloaded and cached (src/web_pkgs.rs). Every export needs
 //! the engine's module, which draws it; a game that uses physics is refused
 //! when the physics is not built, unless `--allow-missing` says to bundle it
-//! anyway. On
-//! libys (`--runtime libys`, or `--wasm FILE`) the export ships ys.wasm and
-//! runs on it instead.
+//! anyway.
 
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -45,6 +45,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("http.js", include_str!("../web/http.js")),
     ("codecache.js", include_str!("../web/codecache.js")),
     ("frames.js", include_str!("../web/frames.js")),
+    ("profile.js", include_str!("../web/profile.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];
@@ -77,46 +78,30 @@ pub fn is_bundled_game(dir: &Path) -> bool {
     canon(dir) == canon(&game)
 }
 
-/// The runtime a desktop bundle was made for: its `runtime` file, written
-/// when the bundle ships libys. None means the default (ysc).
-pub fn bundled_runtime() -> Option<crate::ys::Runtime> {
-    let f = std::env::current_exe().ok()?.parent()?.join("runtime");
-    crate::ys::Runtime::parse(fs::read_to_string(f).ok()?.trim())
-}
-
-/// Whether this bundle ships libys: asked for with `--libys`/`--wasm FILE`,
-/// or the engine runs on it (`--runtime libys`).
-fn ships_libys(given: bool) -> bool {
-    given || crate::ys::runtime() == crate::ys::Runtime::Libys
-}
-
 struct Opts {
     game: PathBuf,
     out: PathBuf,
     web: bool,
-    libys: Option<PathBuf>,
-    wasm: Option<PathBuf>,
     allow_missing: bool,
 }
 
-const USAGE: &str = "usage:\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--libys FILE]\n  gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE] [--allow-missing]";
+const USAGE: &str = "usage:\n  gay-engine bundle <game-dir> --out DIR|FILE.zip\n  gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]";
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     let game = PathBuf::from(args.next().context(USAGE)?);
-    let (mut out, mut web, mut libys, mut wasm, mut allow_missing) = (None, false, None, None, false);
+    let (mut out, mut web, mut allow_missing) = (None, false, false);
     while let Some(flag) = args.next() {
         let mut val = || args.next().map(PathBuf::from).with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--out" => out = Some(val()?),
             "--web" => web = true,
-            "--libys" => libys = Some(val()?),
-            "--wasm" => wasm = Some(val()?),
+            "--libys" | "--wasm" => bail!("bundle {flag}: libys and ys.wasm were removed in gay-engine 0.3.0; bundles run on ysc, which is in the binary"),
             "--allow-missing" => allow_missing = true,
             other => bail!("unknown argument {other}\n{USAGE}"),
         }
     }
     let out = out.with_context(|| format!("bundle needs --out\n{USAGE}"))?;
-    Ok(Opts { game, out, web, libys, wasm, allow_missing })
+    Ok(Opts { game, out, web, allow_missing })
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
@@ -126,7 +111,18 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     let name = game_name(&o.game);
     let mut sink = Sink::open(&o.out)?;
-    let built = if o.web { web(&o, &name, &mut sink) } else { desktop(&o, &name, &mut sink) };
+    let mut ignore = Ignore::load(&o.game);
+    if ignore.matches(Path::new("main.ys"), false).is_some() {
+        bail!("{IGNORE_FILE} leaves out main.ys, so the bundle could not start");
+    }
+    let built = if o.web {
+        // The web export reads the game's sources, scenes and data itself, so
+        // it reads them from a copy with bundle.ignore applied: it leaves out
+        // the same files as the desktop bundle, .ys files and data included.
+        Staged::new(&o.game, &o.out, &mut ignore).and_then(|staged| web(&o, &staged.0, &name, &mut sink))
+    } else {
+        desktop(&o, &name, &mut sink, &mut ignore)
+    };
     let n = sink.count;
     // finish (or drop) closes the zip before a failed one is removed.
     let done = match built {
@@ -142,6 +138,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         return Err(e);
     }
     println!("bundled {name} ({}, {n} files) into {}", if o.web { "web" } else { "desktop" }, o.out.display());
+    for line in ignore.summary() {
+        println!("{line}");
+    }
     Ok(())
 }
 
@@ -152,46 +151,19 @@ fn game_name(dir: &Path) -> String {
 
 //------------------------------------------------------------------ desktop
 
-fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
+fn desktop(o: &Opts, name: &str, sink: &mut Sink, ignore: &mut Ignore) -> Result<()> {
     let exe = std::env::current_exe().context("finding the gay-engine binary")?;
     let exe_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay-engine").to_string();
     sink.file(&exe_name, &fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?, true)?;
 
-    let lib_name = if ships_libys(o.libys.is_some()) {
-        crate::ys::warn_libys_deprecated();
-        let libys = match &o.libys {
-            Some(p) => p.clone(),
-            None => crate::ys::find_libys().context(
-                "could not find libys to bundle. Run scripts/get-libys.sh, or pass --libys FILE",
-            )?,
-        };
-        let lib_name = libys.file_name().and_then(|n| n.to_str()).context("bad libys path")?.to_string();
-        let bytes = fs::read(&libys).with_context(|| format!("reading {}", libys.display()))?;
-        sink.file(&format!("lib/{lib_name}"), &bytes, true)?;
-        sink.file("runtime", b"libys\n", false)?;
-        Some(lib_name)
-    } else {
-        None
-    };
-
-    copy_tree(&o.game, "game", sink, &|rel| {
-        // Save slots and user:// files belong to whoever plays; don't ship
-        // the author's.
-        !["saves", "user"].iter().any(|d| rel == Path::new(d) || rel.starts_with(d))
-    })?;
+    copy_tree(&o.game, "game", sink, &ships, Some((ignore, Path::new(""))))?;
     // The built-in packages it requires: their code is in the binary, their
     // assets and data files go beside the game (src/packs.rs looks there).
     for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
         if !dir.starts_with(&o.game) {
-            copy_tree(&dir, &format!("game/packages/{name}"), sink, &|rel| !rel.starts_with("tests"))?;
+            copy_tree(&dir, &format!("game/packages/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;
         }
     }
-    let runtime = match &lib_name {
-        Some(lib) => format!(
-            "The game runs on libys, in lib/{lib}; keep it, and the file runtime, next to the binary.\n"
-        ),
-        None => String::new(),
-    };
     // Bundles keep saves under this name in the player's data folder.
     sink.file("name", format!("{name}\n").as_bytes(), false)?;
     let saves = if cfg!(windows) {
@@ -207,20 +179,55 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
          With no arguments it runs the game in game/. Saves go to your user data\n\
          folder ({saves}), and files the game keeps for you to user/ beside\n\
          saves/; the game prints the exact path when it starts.\n\n\
-         {runtime}\
          {exe_name} run game --record FILE records a session, and\n\
          {exe_name} replay game FILE plays one back.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
-         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt.\n"
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::NOTICES.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::NOTICES_YAML.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
+}
+
+/// Which of the game folder's files a bundle takes before bundle.ignore:
+/// save slots and user:// files belong to whoever plays, so not the
+/// author's, and bundle.ignore is for the author too.
+fn ships(rel: &Path) -> bool {
+    rel != Path::new(IGNORE_FILE) && !["saves", "user"].iter().any(|d| rel.starts_with(d))
 }
 
 //---------------------------------------------------------------------- web
 
-fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
+/// A copy of the game folder in the temp folder, with what [`ships`] and
+/// bundle.ignore leave out left out; removed when dropped.
+struct Staged(PathBuf);
+
+impl Staged {
+    fn new(game: &Path, out: &Path, ignore: &mut Ignore) -> Result<Staged> {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gay-bundle-stage-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let staged = Staged(dir.join(game_name(game)));
+        let mut sink = Sink::open(&staged.0)?;
+        // The bundle itself, when --out is inside the game folder.
+        let out = out.canonicalize().ok().zip(game.canonicalize().ok()).and_then(|(o, g)| o.strip_prefix(g).ok().map(Path::to_path_buf));
+        copy_tree(game, ".", &mut sink, &|rel| ships(rel) && out.as_deref() != Some(rel), Some((ignore, Path::new(""))))?;
+        Ok(staged)
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if let Some(p) = self.0.parent() {
+            let _ = fs::remove_dir_all(p);
+        }
+    }
+}
+
+/// The web export of `game` (the staged copy; `o.game` is the original).
+fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     // Check the wasm packages before anything else, so a game that needs one
     // that is not built fails at once instead of exporting a page that can't
     // draw or stops at its first physics call. The engine's module draws
@@ -234,25 +241,10 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
             Err(e) => bail!("web/engine/pkg is not built: run scripts/build-web.sh (every web export needs it to draw)\n{e:#}"),
         },
     };
-    let scenes = crate::scenes::Scenes::read(&crate::platform::Native, &o.game)?;
-    let uses = Uses::of(&o.game, &scenes)?;
+    let scenes = crate::scenes::Scenes::read(&crate::platform::Native, game)?;
+    let uses = Uses::of(game, &scenes)?;
     check_packages(name, &uses, physics_pkg.is_some(), o.allow_missing)?;
 
-    let libys = ships_libys(o.wasm.is_some());
-    if libys {
-        crate::ys::warn_libys_deprecated();
-        let wasm = match &o.wasm {
-            Some(p) => p.clone(),
-            None => find_wasm().context(
-                "could not find web/ys.wasm.gz. Run scripts/get-libys.sh --wasm, or pass --wasm FILE \
-                 (ys.wasm, gzipped or not)",
-            )?,
-        };
-        let bytes = fs::read(&wasm).with_context(|| format!("reading {}", wasm.display()))?;
-        // Under a .wasm name so hosts that only serve web types still serve it;
-        // the worker gunzips it when it starts with the gzip header.
-        sink.file("ys-gz.wasm", &bytes, false)?;
-    }
     // The engine's module: ysc and the wgpu renderer.
     for f in ["gay_engine_web.js", "gay_engine_web_bg.wasm"] {
         let p = engine_pkg.join(f);
@@ -271,15 +263,10 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     }
 
     // Same names as web/build-artifact.sh, but the metas point at this layout.
-    let runtime_metas = if libys {
-        "<meta name=\"ysweb-wasm\" content=\"ys-gz.wasm\">\n<meta name=\"ysweb-runtime\" content=\"libys\">\n"
-    } else {
-        ""
-    };
     let metas = format!(
         "<meta name=\"ysweb-root\" content=\"./\">\n\
          <meta name=\"ysweb-game\" content=\"game/\">\n\
-         <meta name=\"ysweb-game-name\" content=\"{}\">\n{runtime_metas}",
+         <meta name=\"ysweb-game-name\" content=\"{}\">\n",
         html_escape(name)
     );
     let html = PLAY_HTML
@@ -289,18 +276,9 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         sink.file(file, text.as_bytes(), false)?;
     }
     sink.file("src/prelude.ys", crate::game::PRELUDE.as_bytes(), false)?;
-    // On ys.wasm, the compiled prelude, so the page skips the ~10 s compile
-    // on a first visit (src/codecache.rs). Without libys the page compiles
-    // it. ysc compiles the prelude in well under a second and needs none.
-    if libys {
-        match crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).map_err(|e| e.to_string()).and_then(|ys| crate::codecache::shipped_prelude(&ys).map_err(|e| e.0)) {
-            Ok(clj) => sink.file("src/prelude.clj", clj.as_bytes(), false)?,
-            Err(e) => eprintln!("bundle: no compiled prelude ({e}); the page compiles it on first load"),
-        }
-    }
     sink.file("src/driver.ys", crate::game::DRIVER.as_bytes(), false)?;
 
-    sink.file("game/main.ys", &fs::read(o.game.join("main.ys"))?, false)?;
+    sink.file("game/main.ys", &fs::read(game.join("main.ys"))?, false)?;
     // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
     // can't list a folder, so sources.json says which, in load order, and
     // then the plugins' manifests (plugins/<name>/plugin.yaml).
@@ -308,13 +286,13 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // among them as packages/<name>/<file>, their manifests after the
     // plugins'.
     let mut names = Vec::new();
-    let (texts, packages) = crate::game::game_texts(&crate::platform::Native, &o.game)?;
+    let (texts, packages) = crate::game::game_texts(&crate::platform::Native, game)?;
     for (name, text) in texts.iter().filter(|(n, _)| n != "main.ys") {
         sink.file(&format!("game/{name}"), text.as_bytes(), false)?;
         names.push(name.clone());
     }
-    for p in crate::game::plugin_manifests(&crate::platform::Native, &o.game) {
-        let rel = p.strip_prefix(&o.game).unwrap_or(&p);
+    for p in crate::game::plugin_manifests(&crate::platform::Native, game) {
+        let rel = p.strip_prefix(game).unwrap_or(&p);
         let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
         names.push(name);
@@ -327,20 +305,20 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         }
     }
     sink.file("game/sources.json", serde_json::to_string(&names)?.as_bytes(), false)?;
-    if o.game.join("assets").is_dir() {
-        copy_tree(&o.game.join("assets"), "game/assets", sink, &|_| true)?;
+    if game.join("assets").is_dir() {
+        copy_tree(&game.join("assets"), "game/assets", sink, &|_| true, None)?;
     }
     // Each package's assets/, where the page looks for pack://<name>/<path>
     // (web/engine.js assetUrl); their data files are in scenes.json.
-    for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
-        let rel = if dir.starts_with(o.game.join("plugins")) { format!("plugins/{name}") } else { format!("packages/{name}") };
+    for (name, dir) in crate::packs::all(&crate::platform::Native, game) {
+        let rel = if dir.starts_with(game.join("plugins")) { format!("plugins/{name}") } else { format!("packages/{name}") };
         if dir.join("assets").is_dir() {
-            copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true)?;
+            copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true, None)?;
         }
     }
     // The browser can't list a folder, so data/*.json and data/*.yaml go as one data.json,
     // the way web/serve.py serves it.
-    let data = crate::save::read_data(&crate::platform::Native, &o.game)?;
+    let data = crate::save::read_data(&crate::platform::Native, game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
     // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
     if !scenes.is_empty() {
@@ -354,24 +332,18 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         b"/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n",
         false,
     )?;
-    let runtime = if libys {
-        "Chrome and Edge 137+ need nothing else. Other browsers need the page served\n\
-         with the headers in _headers (Netlify and Cloudflare Pages apply that file).\n\
-         The first load downloads the YAMLScript runtime, ys-gz.wasm (about 9 MB).\n"
-    } else {
-        "It runs in current browsers; no special headers are needed.\n"
-    };
     let readme = format!(
         "{name}, made with GAY Engine: a static web export.\n\n\
          Put this folder on any static web host and open index.html.\n\
          Opening the file straight from disk does not work: it has to be served.\n\
          To try it locally: python3 -m http.server, then http://localhost:8000/\n\n\
-         {runtime}\n\
+         It runs in current browsers; no special headers are needed.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
-         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt.\n"
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::WEB_NOTICES.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::WEB_NOTICES_YAML.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -463,11 +435,6 @@ fn search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// web/ys.wasm.gz in one of the [`search_dirs`].
-fn find_wasm() -> Option<PathBuf> {
-    search_dirs().into_iter().map(|d| d.join("web/ys.wasm.gz")).find(|p| p.is_file())
-}
-
 /// web/engine/pkg (the engine's built wasm module) in one of the [`search_dirs`].
 fn find_engine_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/engine/pkg")).find(|p| p.join("gay_engine_web_bg.wasm").is_file())
@@ -481,8 +448,17 @@ fn find_physics_pkg() -> Option<PathBuf> {
 //--------------------------------------------------------------------- files
 
 /// Copy every file under `src` to `dest/` in the bundle, skipping dotfiles
-/// and anything `keep` rejects (it gets the path relative to `src`).
-fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
+/// and anything `keep` rejects (it gets the path relative to `src`). With
+/// `ignore`, also what the game's bundle.ignore removes: `src` is at the
+/// given path under the game folder, and the files each line removed are
+/// counted.
+fn copy_tree(
+    src: &Path,
+    dest: &str,
+    sink: &mut Sink,
+    keep: &dyn Fn(&Path) -> bool,
+    mut ignore: Option<(&mut Ignore, &Path)>,
+) -> Result<()> {
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
         let dir = src.join(&rel);
@@ -499,7 +475,14 @@ fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bo
                 continue;
             }
             let ty = e.file_type()?;
-            if ty.is_dir() {
+            let is_dir = ty.is_dir() || (!ty.is_file() && e.path().is_dir());
+            if let Some((ign, base)) = ignore.as_mut()
+                && let Some(line) = ign.matches(&base.join(&r), is_dir)
+            {
+                ign.counts[line] += if is_dir { count_files(&e.path()) } else { 1 };
+                continue;
+            }
+            if is_dir {
                 stack.push(r);
             } else if ty.is_file() || e.path().is_file() {
                 let to = format!("{dest}/{}", r.to_string_lossy().replace('\\', "/"));
@@ -510,11 +493,162 @@ fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bo
     Ok(())
 }
 
+/// How many files `dir` holds, the ones copy_tree would skip anyway
+/// (dotfiles) not counted.
+fn count_files(dir: &Path) -> usize {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    rd.filter_map(|e| e.ok())
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| if e.path().is_dir() { count_files(&e.path()) } else { 1 })
+        .sum()
+}
+
+/// The game's `bundle.ignore`: lines in `.gitignore` syntax for files the
+/// bundle leaves out (desktop and web). Nothing is ignored by default.
+/// Supported: `#` comments, `!` to take a match back, `/` at the start or in
+/// the middle (anchors the pattern to the game folder), `/` at the end (folders
+/// only), `*`, `?`, `[abc]`, `**` and `\` escapes. The last line that matches
+/// wins; as in git, a file in a left-out folder can't be taken back.
+#[derive(Default)]
+struct Ignore {
+    rules: Vec<Rule>,
+    /// Per rule: the files it removed.
+    counts: Vec<usize>,
+}
+
+struct Rule {
+    text: String,
+    negate: bool,
+    dir_only: bool,
+    anchored: bool,
+    segs: Vec<String>,
+}
+
+/// The file name in a game folder; it is for the author, not the player.
+const IGNORE_FILE: &str = "bundle.ignore";
+
+impl Ignore {
+    fn load(game: &Path) -> Ignore {
+        let text = fs::read_to_string(game.join(IGNORE_FILE)).unwrap_or_default();
+        Ignore::parse(&text)
+    }
+
+    fn parse(text: &str) -> Ignore {
+        let mut rules = Vec::new();
+        for raw in text.lines() {
+            // Trailing spaces go, except one written as `\ `.
+            let line = raw.trim_end_matches(['\r', ' ', '\t']);
+            let line = if raw[line.len()..].starts_with(' ') && line.ends_with('\\') && !line.ends_with("\\\\") {
+                &raw[..line.len() + 1]
+            } else {
+                line
+            };
+            if line.trim().is_empty() || line.starts_with('#') {
+                continue;
+            }
+            // `\!` and `\#` start a name with those; glob() takes the `\`.
+            let (negate, pat) = match line.strip_prefix('!') {
+                Some(p) => (true, p),
+                None => (false, line),
+            };
+            let (dir_only, pat) = match pat.strip_suffix('/') {
+                Some(p) => (true, p),
+                None => (false, pat),
+            };
+            let anchored = pat.contains('/');
+            let segs: Vec<String> = pat.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect();
+            if segs.is_empty() {
+                continue;
+            }
+            rules.push(Rule { text: raw.trim().to_string(), negate, dir_only, anchored, segs });
+        }
+        let counts = vec![0; rules.len()];
+        Ignore { rules, counts }
+    }
+
+    /// The line that removes `rel` (a path under the game folder), if any.
+    fn matches(&self, rel: &Path, is_dir: bool) -> Option<usize> {
+        let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let mut hit = None;
+        for (i, r) in self.rules.iter().enumerate() {
+            if r.dir_only && !is_dir {
+                continue;
+            }
+            let ok = if r.anchored {
+                seg_match(&r.segs, &parts)
+            } else {
+                parts.last().is_some_and(|n| glob(r.segs[0].as_bytes(), n.as_bytes()))
+            };
+            if ok {
+                hit = if r.negate { None } else { Some(i) };
+            }
+        }
+        hit
+    }
+
+    /// A line per rule: what it removed.
+    fn summary(&self) -> Vec<String> {
+        self.rules
+            .iter()
+            .zip(&self.counts)
+            .filter(|(r, _)| !r.negate)
+            .map(|(r, n)| format!("  {IGNORE_FILE}: {} removed {n} file{}", r.text, if *n == 1 { "" } else { "s" }))
+            .collect()
+    }
+}
+
+/// Path segments against pattern segments, `**` standing for any number of folders.
+fn seg_match(pat: &[String], path: &[String]) -> bool {
+    match pat.split_first() {
+        None => path.is_empty(),
+        Some((p, rest)) if p == "**" => {
+            // A trailing `**` means everything inside, not the folder itself.
+            if rest.is_empty() { !path.is_empty() } else { (0..=path.len()).any(|k| seg_match(rest, &path[k..])) }
+        }
+        Some((p, rest)) => path.split_first().is_some_and(|(n, tail)| glob(p.as_bytes(), n.as_bytes()) && seg_match(rest, tail)),
+    }
+}
+
+/// One name against `*`, `?`, `[abc]`/`[a-z]`/`[!a]` and `\\` escapes.
+fn glob(p: &[u8], s: &[u8]) -> bool {
+    match p.split_first() {
+        None => s.is_empty(),
+        // `\x` is x itself, `*` or `?` or `[` too.
+        Some((b'\\', rest)) if !rest.is_empty() => s.split_first().is_some_and(|(d, t)| rest[0] == *d && glob(&rest[1..], t)),
+        Some((b'*', rest)) => (0..=s.len()).any(|k| glob(rest, &s[k..])),
+        Some((b'?', rest)) => s.split_first().is_some_and(|(_, t)| glob(rest, t)),
+        Some((b'[', rest)) => {
+            let Some(end) = rest.iter().skip(1).position(|&c| c == b']').map(|e| e + 1) else {
+                return s.first() == Some(&b'[') && glob(rest, &s[1..]);
+            };
+            let (set, after) = (&rest[..end], &rest[end + 1..]);
+            let Some((c, t)) = s.split_first() else { return false };
+            let (neg, set) = match set.first() {
+                Some(b'!' | b'^') => (true, &set[1..]),
+                _ => (false, set),
+            };
+            let mut found = false;
+            let mut i = 0;
+            while i < set.len() {
+                if i + 2 < set.len() && set[i + 1] == b'-' {
+                    found |= (set[i]..=set[i + 2]).contains(c);
+                    i += 3;
+                } else {
+                    found |= set[i] == *c;
+                    i += 1;
+                }
+            }
+            found != neg && glob(after, t)
+        }
+        Some((c, rest)) => s.split_first().is_some_and(|(d, t)| c == d && glob(rest, t)),
+    }
+}
+
 /// Where the bundle goes: a new folder, or a .zip with one top-level folder
 /// named after the zip.
 enum Out {
     Dir(PathBuf),
-    Zip(zip::ZipWriter<fs::File>, String),
+    Zip(Box<zip::ZipWriter<fs::File>>, String),
 }
 
 struct Sink {
@@ -532,7 +666,7 @@ impl Sink {
             }
             let file = fs::File::create(path).with_context(|| format!("creating {}", path.display()))?;
             let top = path.file_stem().and_then(|s| s.to_str()).unwrap_or("game").to_string();
-            Out::Zip(zip::ZipWriter::new(file), top)
+            Out::Zip(Box::new(zip::ZipWriter::new(file)), top)
         } else {
             // Never write into a folder that has other things in it, so stale
             // files from an older bundle can't end up in a new one.
@@ -622,13 +756,10 @@ mod tests {
 
     #[test]
     fn web_export_to_folder() {
-        // It compiles the prelude with libys when there is one.
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g = sample_game("web");
-        let wasm = tmp("ys.wasm.gz");
-        fs::write(&wasm, [0x1f, 0x8b, 0]).unwrap();
         let out = tmp("web");
-        let made = run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]));
+        let made = run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]));
         // Every web export needs the engine's module, which draws it.
         if find_engine_pkg().is_none() {
             let e = made.unwrap_err().to_string();
@@ -637,14 +768,11 @@ mod tests {
             return;
         }
         made.unwrap();
-        for f in ["index.html", "play.js", "engine.js", "engine/pkg/gay_engine_web_bg.wasm", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
+        for f in ["index.html", "play.js", "engine.js", "engine/pkg/gay_engine_web_bg.wasm", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "src/prelude.ys", "src/driver.ys",
                   "game/main.ys", "game/src/util.ys", "game/plugins/trail/05-trail.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }
-        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_ok() {
-            let clj = fs::read_to_string(out.join("src/prelude.clj")).unwrap();
-            assert!(clj.starts_with(";; gay-engine-clj "), "{}", &clj[..80]);
-        }
+        assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
         let names: Vec<String> = serde_json::from_str(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
         assert_eq!(names, ["plugins/trail/05-trail.ys", "src/util.ys", "plugins/trail/plugin.yaml"]);
         assert!(out.join("game/plugins/trail/plugin.yaml").is_file());
@@ -657,22 +785,24 @@ mod tests {
         assert_eq!(scenes["input"]["actions"]["jump"], serde_json::json!(["space", "pad-a"]));
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(html.contains(r#"<meta name="ysweb-game" content="game/">"#));
-        // --wasm makes it a ys.wasm export.
-        assert!(html.contains(r#"<meta name="ysweb-runtime" content="libys">"#));
+        assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
         // A second bundle into the same, now non-empty, folder is refused.
-        assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()])).is_err());
+        assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).is_err());
         let _ = fs::remove_dir_all(&out);
     }
 
     #[test]
-    fn bundles_run_on_ysc_without_libys() {
+    fn bundles_run_on_ysc() {
         // Desktop: the binary alone (ysc is in it), no lib/ and no runtime file.
         let g = sample_game("ysc-desktop");
         let out = tmp("ysc-desktop-out");
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]))).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         assert!(out.join("game/main.ys").is_file());
         assert!(!out.join("lib").exists() && !out.join("runtime").exists());
         assert!(!fs::read_to_string(out.join("README.txt")).unwrap().contains("libys"));
+        // Both notices files, from the same data.
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::NOTICES);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::NOTICES_YAML);
         let _ = fs::remove_dir_all(&out);
         // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
         if find_engine_pkg().is_none() {
@@ -680,13 +810,12 @@ mod tests {
             return;
         }
         let out = tmp("ysc-web-out");
-        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
-            run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]))
-        })
-        .unwrap();
+        run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).unwrap();
         assert!(out.join("engine/pkg/gay_engine_web_bg.wasm").is_file());
         assert!(out.join("wasm.js").is_file());
         assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::WEB_NOTICES);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::WEB_NOTICES_YAML);
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
         let _ = fs::remove_dir_all(&out);
@@ -738,12 +867,10 @@ mod tests {
 
     #[test]
     fn out_inside_the_game_folder() {
-        let lib = tmp("inside-libys.so");
-        fs::write(&lib, b"x").unwrap();
         for (tag, out) in [("in-dir", "dist"), ("in-zip", "dist.zip")] {
             let g = sample_game(tag);
             let out = g.join(out);
-            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--libys", lib.to_str().unwrap()])).unwrap();
+            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
             if out.is_dir() {
                 assert!(!out.join("game/dist").exists());
             } else {
@@ -756,22 +883,27 @@ mod tests {
     }
 
     #[test]
+    fn libys_flags_say_it_is_gone() {
+        for flag in ["--libys", "--wasm"] {
+            let e = parse(args(&["g", "--out", "o", flag, "f"])).err().unwrap().to_string();
+            assert!(e.contains("removed in gay-engine 0.3.0"), "{e}");
+        }
+    }
+
+    #[test]
     fn desktop_bundle_to_zip() {
         let g = sample_game("zip");
-        let lib = tmp("libys.so.0.0.0");
-        fs::write(&lib, b"not really libys").unwrap();
         let out = tmp("bundle.zip");
         let out = out.with_file_name(format!("{}.zip", out.file_name().unwrap().to_str().unwrap()));
-        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--libys", lib.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         let mut z = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
         let top = out.file_stem().unwrap().to_str().unwrap();
         let names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
-        let lib_entry = format!("{top}/lib/{}", lib.file_name().unwrap().to_str().unwrap());
-        for n in [lib_entry.as_str(), &format!("{top}/game/main.ys"), &format!("{top}/game/assets/sub/a.png"),
-                  &format!("{top}/game/data/level.json"), &format!("{top}/game/input.yaml"), &format!("{top}/README.txt"),
-                  &format!("{top}/runtime")] {
+        for n in [&format!("{top}/game/main.ys"), &format!("{top}/game/assets/sub/a.png"),
+                  &format!("{top}/game/data/level.json"), &format!("{top}/game/input.yaml"), &format!("{top}/README.txt")] {
             assert!(names.iter().any(|x| x == n), "missing {n} in {names:?}");
         }
+        assert!(!names.iter().any(|n| n.contains("/lib/") || n.ends_with("/runtime")), "{names:?}");
         assert!(!names.iter().any(|n| n.contains("/saves/") || n.contains("/user/") || n.contains(".hidden")), "{names:?}");
         let exe = std::env::current_exe().unwrap();
         let exe_entry = format!("{top}/{}", exe.file_name().unwrap().to_str().unwrap());
@@ -798,5 +930,115 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn ignore_matches_like_gitignore() {
+        let ig = Ignore::parse("# c\ntests/\n/demos\n*.aseprite\nassets/gen/**\n!keep.aseprite\nsrc/*/old\n");
+        let m = |p: &str, d: bool| ig.matches(Path::new(p), d).is_some();
+        assert!(m("tests", true) && !m("tests", false) && m("sub/tests", true));
+        assert!(m("demos", true) && !m("sub/demos", true));
+        assert!(m("a/b.aseprite", false) && !m("keep.aseprite", false) && !m("b.png", false));
+        assert!(m("assets/gen/x.obj", false) && m("assets/gen/deep/x.obj", false) && !m("assets/gen", true));
+        assert!(m("src/a/old", true) && !m("src/old", true) && !m("src/a/b/old", true));
+        assert_eq!(ig.matches(Path::new("tests"), true), Some(0));
+        assert!(Ignore::default().matches(Path::new("tests"), true).is_none());
+    }
+
+    #[test]
+    fn ignore_edge_cases_like_gitignore() {
+        let m = |rules: &str, p: &str, d: bool| Ignore::parse(rules).matches(Path::new(p), d).is_some();
+        // Negation: the last matching line wins, either way.
+        assert!(!m("*.ys\n!keep.ys", "src/keep.ys", false) && m("*.ys\n!keep.ys", "src/a.ys", false));
+        assert!(m("*.ys\n!keep.ys\nkeep.ys", "keep.ys", false));
+        assert!(!m("!tests/", "tests", true));
+        // Anchors: a leading or middle slash ties it to the game folder.
+        assert!(m("/notes.md", "notes.md", false) && !m("/notes.md", "docs/notes.md", false));
+        assert!(m("notes.md", "docs/notes.md", false));
+        assert!(m("docs/raw", "docs/raw", true) && !m("docs/raw", "x/docs/raw", true));
+        // `**`: leading (any depth), middle (zero or more folders), trailing (inside only).
+        assert!(m("**/raw", "raw", true) && m("**/raw", "a/b/raw", false));
+        assert!(m("a/**/b", "a/b", false) && m("a/**/b", "a/x/y/b", false) && !m("a/**/b", "x/a/b", false));
+        assert!(m("a/**", "a/x", false) && !m("a/**", "a", true));
+        // `*` never crosses a slash.
+        assert!(m("src/*.ys", "src/a.ys", false) && !m("src/*.ys", "src/sub/a.ys", false));
+        // Trailing slash: folders only; without one, either.
+        assert!(!m("build/", "build", false) && m("build", "build", false) && m("build", "build", true));
+        // Classes and `?`.
+        assert!(m("v[0-9].png", "v3.png", false) && !m("v[!0-9].png", "v3.png", false) && m("?.txt", "a.txt", false));
+        // Escapes: `\#`, `\!`, `\*`, and a kept trailing space.
+        assert!(m("\\#notes", "#notes", false) && m("\\!wow", "!wow", false));
+        assert!(m("a\\*b", "a*b", false) && !m("a\\*b", "axb", false));
+        assert!(m("odd\\ ", "odd ", false) && !m("odd\\ ", "odd", false) && m("plain   ", "plain", false));
+        // Comments, blank lines and CRLF.
+        assert!(Ignore::parse("# tests/\n\n   \n").rules.is_empty());
+        assert!(m("tests/\r\n", "tests", true));
+    }
+
+    #[test]
+    fn web_export_honours_bundle_ignore() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if find_engine_pkg().is_none() {
+            eprintln!("web/engine/pkg not built; skipping");
+            return;
+        }
+        let g = sample_game("ignore-web");
+        fs::write(g.join("src/debug.ys"), "!ys-0\n").unwrap();
+        fs::write(g.join("data/secret.json"), r#"{"n": 2}"#).unwrap();
+        fs::write(g.join("assets/sub/big.psd"), "x").unwrap();
+        fs::create_dir_all(g.join("tests")).unwrap();
+        fs::write(g.join("tests/a.ys"), "x").unwrap();
+        fs::write(g.join(IGNORE_FILE), "tests/\nsrc/debug.ys\ndata/secret.json\n*.psd\n").unwrap();
+        let out = tmp("ignore-web-out");
+        run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).unwrap();
+        let names = crate::load::trusted_json(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
+        assert!(names.as_array().unwrap().contains(&"src/util.ys".into()) && !names.to_string().contains("debug"), "{names}");
+        assert!(!out.join("game/src/debug.ys").exists() && !out.join("game/assets/sub/big.psd").exists());
+        assert!(out.join("game/assets/sub/a.png").is_file());
+        let data = crate::load::trusted_json(&fs::read_to_string(out.join("game/data.json")).unwrap()).unwrap();
+        assert_eq!(data["level"]["n"], 1);
+        assert!(data.get("secret").is_none(), "{data}");
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn ignoring_main_ys_is_an_error() {
+        let g = sample_game("ignore-main");
+        fs::write(g.join(IGNORE_FILE), "*.ys\n").unwrap();
+        let e = run(args(&[g.to_str().unwrap(), "--out", tmp("ignore-main-out").to_str().unwrap()])).unwrap_err();
+        assert!(e.to_string().contains("main.ys"), "{e}");
+    }
+
+    #[test]
+    fn ignore_leaves_files_out_and_counts_them() {
+        let g = sample_game("ignore");
+        fs::create_dir_all(g.join("tests/deep")).unwrap();
+        fs::write(g.join("tests/a.ys"), "x").unwrap();
+        fs::write(g.join("tests/deep/b.ys"), "x").unwrap();
+        fs::write(g.join("assets/sub/big.psd"), "x").unwrap();
+        fs::write(g.join(IGNORE_FILE), "tests/\n*.psd\nnothing-here\n").unwrap();
+        let out = tmp("ignore-out");
+        let mut ig = Ignore::load(&g);
+        let mut sink = Sink::open(&out).unwrap();
+        copy_tree(&g, "game", &mut sink, &|rel| rel != Path::new(IGNORE_FILE), Some((&mut ig, Path::new("")))).unwrap();
+        assert!(out.join("game/main.ys").is_file() && out.join("game/assets/sub/a.png").is_file());
+        assert!(!out.join("game/tests").exists() && !out.join("game/assets/sub/big.psd").exists());
+        assert!(!out.join("game").join(IGNORE_FILE).exists());
+        assert_eq!(ig.counts, [2, 1, 0]);
+        let summary = ig.summary();
+        assert_eq!(summary[0], "  bundle.ignore: tests/ removed 2 files");
+        assert!(summary[1].ends_with("*.psd removed 1 file"), "{}", summary[1]);
+        assert!(summary[2].ends_with("removed 0 files"));
+    }
+
+    #[test]
+    fn desktop_bundle_honours_bundle_ignore() {
+        let g = sample_game("ignore-desktop");
+        fs::create_dir_all(g.join("tests")).unwrap();
+        fs::write(g.join("tests/a.ys"), "x").unwrap();
+        fs::write(g.join(IGNORE_FILE), "tests/\n").unwrap();
+        let out = tmp("ignore-desktop-out");
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        assert!(out.join("game/main.ys").is_file() && !out.join("game/tests").exists());
     }
 }

@@ -328,6 +328,10 @@ The desktop bundle holds the engine and the game: unzip it and run `gay-engine` 
 plays the game next to it). The web bundle is a folder of static files that any web host
 can serve. See [Sharing a game](../README.md#sharing-a-game).
 
+A bundle holds everything in the game's folder, including `tests/`. To leave it out, make a
+`bundle.ignore` file next to `main.ys` with the line `tests/` (more lines, in `.gitignore`
+syntax, for source art or demos); `bundle` then prints how many files each line removed.
+
 ### A game in its own repository
 
 `bundle --web` works from any folder, with no engine checkout and no wasm toolchain. It looks

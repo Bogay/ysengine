@@ -53,6 +53,10 @@ artifact:
 
 # --- release ---------------------------------------------------------------------
 
+# Regenerate notices.yaml, the third-party license list builds and bundles ship (--check: fail when stale)
+notices *args:
+    scripts/notices.sh {{args}}
+
 # Prepare a release commit (checks, CHANGELOG, versions, REPL bundle; never tags): just release minor --dry-run
 release *args:
     scripts/release.sh {{args}}

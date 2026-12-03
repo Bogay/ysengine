@@ -53,6 +53,16 @@ several players or replaced by an update, so writes, renames and deletes there
 answer an error, and only `user://` paths take them. Reads work everywhere.
 `bundle` leaves `user/` out, as it does `saves/`.
 
+### The engine's own files: `engine://`
+
+`engine://notices.yaml` is the engine's list of third-party software and
+licenses (what `gay-engine licenses --yaml` prints), for a credits screen. It
+is built into the engine, so a `read` works in `run`, `replay`, `shot`, bundles
+and the browser alike, with `"as" "yaml"` giving the data
+(`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}] "other" [...]} "web" {...}}`;
+a crate's `files` name its license texts by `text` id) or as text. It takes
+no other operation, and no other `engine://` file exists.
+
 `rename` keeps a file in its folder: both paths are under `user://`, or neither.
 Watches work on `user://` paths too, and report changes under those names.
 

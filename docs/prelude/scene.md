@@ -117,7 +117,7 @@ A simple game needs no view code for what the scene holds:
 defn init(env):
   s =: hash-map("seed" env.seed "scene" "play")
   world =: phys-world({"gravity" [0 900] "unit" 32})
-  r =: engine-split(scene-spawn(s scene-file(env "level1")))
+  r =: fx-split(scene-spawn(s scene-file(env "level1")))
   apply fx: r.0 world r.1           # the world first, then the bodies
 
 defn update(s in): phys-sync(s in)

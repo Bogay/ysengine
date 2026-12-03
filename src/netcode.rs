@@ -61,6 +61,7 @@ pub fn player_input(mut input: Value) -> Value {
         m.remove("dt");
         m.remove("tick");
         m.remove("music"); // each machine's own audio: not shared
+        m.remove("preedit"); // each machine's own IME: only what it commits (text) is shared
     }
     canon(input)
 }
@@ -917,7 +918,7 @@ mod tests {
         let last = b.flush().unwrap();
         assert_eq!(last, json!({"type": "hash", "tick": 30, "hash": 90}), "a lone hash is the old message");
         assert_eq!(b.flush(), None);
-        // libys: every 60 ticks, one at a time, as before.
+        // Every 60 ticks, one at a time (0.2 clients on libys hashed so).
         assert_eq!(b.push(60, 1, HASH_EVERY, 1), vec![json!({"type": "hash", "tick": 60, "hash": 1})]);
         // Batches from players compare like single hashes.
         let mut c = DesyncCheck::default();
@@ -1071,9 +1072,10 @@ mod tests {
     fn player_input_leaves_out_the_music() {
         let p = player_input(json!({
             "dt": 0.1, "tick": 3, "keys": ["a"],
-            "music": {"name": "waltz", "pos": 1.5, "playing": true}
+            "music": {"name": "waltz", "pos": 1.5, "playing": true},
+            "preedit": {"text": "ni", "cursor": null}
         }));
-        assert!(p.get("music").is_none() && p.get("dt").is_none() && p.get("tick").is_none());
+        assert!(p.get("preedit").is_none() && p.get("music").is_none() && p.get("dt").is_none() && p.get("tick").is_none());
         assert_eq!(p["keys"], json!(["a"]));
     }
 

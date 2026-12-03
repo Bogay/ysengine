@@ -32,21 +32,10 @@ fn native_missing(name: &str) -> Option<String> {
 /// Check config `requires:` against this desktop engine. `loaded` are the
 /// plugins the game loaded (built-in packages and its own `plugins/<name>/`,
 /// which stands in for the built-in of that name), `builtin` all the
-/// built-in packages this engine has, `native` its native plugins, which
-/// only ysc runs (`on_ysc`: does the game?).
-pub fn check_requires(need: Option<&Value>, loaded: &[String], builtin: &[&str], native: &[&str], on_ysc: bool) -> Result<()> {
-    let missing = |name: &str| {
-        if native.contains(&name) {
-            return (!on_ysc).then(native_on_libys);
-        }
-        native_missing(name)
-    };
+/// built-in packages this engine has, `native` its native plugins.
+pub fn check_requires(need: Option<&Value>, loaded: &[String], builtin: &[&str], native: &[&str]) -> Result<()> {
+    let missing = |name: &str| if native.contains(&name) { None } else { native_missing(name) };
     check_requires_with(need, missing, "engine", loaded, builtin, native)
-}
-
-/// Why a native plugin is missing on libys.
-pub fn native_on_libys() -> String {
-    "native plugins run only on ysc, and this game runs on libys".to_string()
 }
 
 /// `missing(name)` says why a known capability or native plugin is missing,
@@ -125,7 +114,7 @@ mod tests {
         assert!(check(json!([1])).unwrap_err().to_string().contains("want capability names"));
         // The desktop engine built with its default features has them all.
         if cfg!(all(feature = "audio", feature = "gamepad", feature = "clipboard")) {
-            assert!(check_requires(Some(&json!(ALL)), &[], &[], &[], true).is_ok());
+            assert!(check_requires(Some(&json!(ALL)), &[], &[], &[]).is_ok());
         }
     }
 
@@ -142,11 +131,9 @@ mod tests {
 
     #[test]
     fn requires_names_native_plugins() {
-        let check = |v: Value, on_ysc| check_requires(Some(&v), &[], &[], &["spatial"], on_ysc);
-        assert!(check(json!(["physics", "spatial"]), true).is_ok());
-        let e = check(json!(["spatial"]), false).unwrap_err().to_string();
-        assert!(e.contains("spatial (native plugins run only on ysc"), "{e}");
-        let e = check(json!(["teleport"]), true).unwrap_err().to_string();
+        let check = |v: Value| check_requires(Some(&v), &[], &[], &["spatial"]);
+        assert!(check(json!(["physics", "spatial"])).is_ok());
+        let e = check(json!(["teleport"])).unwrap_err().to_string();
         assert!(e.contains(", spatial"), "{e}");
     }
 

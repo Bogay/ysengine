@@ -198,6 +198,7 @@ impl Files {
         let path = req.path.as_str();
         let at = match &req.op {
             Op::Code => return self.code(r),
+            Op::Engine { as_ } => return fs_check::engine_answer(as_.as_deref(), &req.shown),
             // pkg fetches with git and HTTP: the desktop's (the browser's
             // game core has neither).
             #[cfg(not(target_arch = "wasm32"))]
@@ -277,7 +278,7 @@ impl Files {
                 std::fs::create_dir_all(&at).map_err(|e| io("mkdir", e))?;
                 Ok(json!({ "ok": true }))
             }
-            Op::Code | Op::Pkg | Op::Watch { .. } => unreachable!("answered above"),
+            Op::Code | Op::Pkg | Op::Watch { .. } | Op::Engine { .. } => unreachable!("answered above"),
         }
     }
 }
@@ -320,11 +321,39 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     {
         r["config"] = crate::load::lint_config(&text);
     }
+    // The game's rule functions (lint/*.ys), and its packages' lint.yaml and
+    // rule files (crates/ysc-host/src/rulefns.rs, rules.rs `add_package`).
+    if lint && r.get("lint-files").is_none() {
+        r["lint-files"] = rule_files(&root.join("lint"), "lint");
+    }
+    // The browser's game core reads no disk: web/engine/src/runtime.rs
+    // passes the plugins' lint files itself.
+    #[cfg(not(target_arch = "wasm32"))]
+    if lint && r.get("packages").is_none() {
+        let mut pk = serde_json::Map::new();
+        for (name, dir) in crate::packs::all(&crate::platform::Native, root) {
+            let config = std::fs::read_to_string(dir.join(ysc_host::code::LINT_FILE)).ok().map(|t| crate::load::lint_config(&t));
+            let files = rule_files(&dir.join("lint"), &format!("{name}/lint"));
+            if config.is_some() || files.as_array().is_some_and(|a| !a.is_empty()) {
+                pk.insert(name, serde_json::json!({"config": config, "files": files}));
+            }
+        }
+        r["packages"] = Value::Object(pk);
+    }
     // The keys config() may return, for the unknown-config-key rule.
     if lint && r.get("config-keys").is_none() {
         r["config-keys"] = crate::config_keys::KEYS.iter().map(|k| k.name).collect();
     }
     r
+}
+
+/// The `.ys` files in dir as `[[shown/name, text] ...]`, by name.
+fn rule_files(dir: &Path, shown: &str) -> Value {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).filter(|n| n.ends_with(".ys")).collect())
+        .unwrap_or_default();
+    names.sort();
+    names.into_iter().filter_map(|n| Some(serde_json::json!([format!("{shown}/{n}"), std::fs::read_to_string(dir.join(&n)).ok()?]))).collect()
 }
 
 /// Answer a `code` request (crates/ysc-host/src/code.rs) about the game in
@@ -717,6 +746,27 @@ mod tests {
 
     /// user:// paths are in the user folder, which appears with the first
     /// write; a bundle's own folder takes no writes, user:// still does.
+    #[test]
+    fn engine_notices_are_readable_everywhere_and_never_writable() {
+        let root = tmp("engine");
+        std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
+        // Read-only places (replay, shot, test) and bundles read it too, with no user:// folder.
+        for access in [Access::Write, Access::Read] {
+            let mut f = Files::new(&root, access);
+            let a = ask(&mut f, json!([
+                {"fs": "read", "id": "yaml", "path": "engine://notices.yaml", "as": "yaml"},
+                {"fs": "read", "id": "text", "path": "engine://notices.yaml"},
+                {"fs": "write", "id": "w", "path": "engine://notices.yaml", "text": "x"},
+                {"fs": "list", "id": "l", "path": "engine://"},
+            ]));
+            assert!(a["yaml"]["data"]["native"]["crates"][0]["name"].is_string(), "{}", &a["yaml"].to_string()[..80]);
+            assert!(a["yaml"]["data"]["web"]["crates"].as_array().unwrap().len() > 10);
+            assert!(a["text"]["text"].as_str().unwrap().starts_with("# Third-party notices"));
+            assert!(a["w"]["error"].as_str().unwrap().contains("read-only"), "{a}");
+            assert!(a["l"]["error"].is_string(), "{a}");
+        }
+    }
+
     #[test]
     fn user_paths_go_to_the_user_folder() {
         let root = tmp("user");

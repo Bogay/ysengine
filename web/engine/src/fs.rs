@@ -34,6 +34,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
     let (op, extra) = match &req.op {
         Op::List => ("list", json!({})),
         Op::Read { as_ } => ("read", json!({ "as": as_ })),
+        Op::Engine { as_ } => ("engine", json!({ "as": as_ })),
         Op::Write { text } => ("write", json!({ "text": text })),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
         Op::Delete => ("delete", json!({})),
@@ -66,6 +67,16 @@ pub fn fs_written(request: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = fsRead)]
 pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>) -> String {
     match fs_check::read_answer(bytes, as_.as_deref(), shown) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e }).to_string(),
+    }
+}
+
+/// A read of an engine file (`engine://notices.yaml`): `{"text"}`, `{"data"}`
+/// or `{"error"}`, from the module's own copy.
+#[wasm_bindgen(js_name = fsEngine)]
+pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
+    match fs_check::engine_answer(as_.as_deref(), shown) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }

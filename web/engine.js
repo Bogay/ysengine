@@ -15,6 +15,7 @@ import { loadEngine, loadedEngine } from './wasm.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { evalCached } from './codecache.js';
 import { FrameHistory } from './frames.js';
+import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
 
 // The engine's rules for versions, file formats, config requires:, joined
 // sources and their errors, and save slots are src/ code in the engine's wasm
@@ -199,6 +200,7 @@ export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
+  if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
   const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
   return audio || 'commit';
 }
@@ -877,7 +879,7 @@ export class Game {
   // What init(env) sees.
   initEnv(seed = this.seed ?? 1) {
     const env = {
-      seed: seed % 2147483648, engine: rules.engineVersion(), width: this.config.width, height: this.config.height,
+      seed: seed % 2147483648, engine: rules.engineVersion(), platform: 'web', width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
       scenes: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.scenes, ...this.sceneOverrides?.scenes }),
@@ -1056,6 +1058,7 @@ export class Game {
     // A hosted game can't retitle, save to, quit or fullscreen its host's
     // page, or change its clipboard or cursor.
     if (this.headless) return;
+    if ('mesh-make' in fx || 'mesh-free' in fx) this.renderer?.meshEffect(JSON.stringify(fx));
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx || '_save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
@@ -1481,7 +1484,7 @@ export class Game {
    *  games'), so changed files are fetched again. */
   assetsChanged() {
     this.fetching = new Set();
-    this.renderer?.clearAssets();
+    this.renderer?.reloadAssets();
   }
 
   /** Look at the watched files (about once a second): changes wait for
@@ -1585,16 +1588,45 @@ export class Game {
   }
 
   /** ysc's profiler: {on} turns it on or off, {take} answers the rows
-   *  (places in the runtime's files, as ysc-host gives them) and frames,
-   *  each update's times since it was turned on (web/frames.js). */
-  async profileRequest({ on, take } = {}) {
+   *  (places in the game's files) and frames, each update's times since it
+   *  was turned on (web/frames.js); with {report: true} also the report
+   *  (call tree too, web/profile.js), and with {trace} it records (or
+   *  stops recording) a timeline. */
+  async profileRequest({ on, take, report, trace } = {}) {
     const frames = take ? this.stats.frames.report() : undefined;
-    if (on === true) this.stats.frames.clear();
+    if (on === true) { this.stats.frames.clear(); this.profileTick = this.tick; }
     if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
-    let rows;
-    if (take) rows = (await this.ys.profileTake()).data ?? [];
+    let profile;
+    if (take) {
+      const all = this.ys.profileTakeAll
+        ? (await this.ys.profileTakeAll()).data
+        : { functions: (await this.ys.profileTake()).data };
+      profile = makeProfile(all, (file, line) => this.profilePlace({ file, line }));
+      profile.ticks = Math.max(0, this.tick - (this.profileTick ?? 0));
+      this.profileTick = this.tick;
+    }
     if (typeof on === 'boolean') await this.ys.profile(on);
-    return { rows: rows?.map((r) => this.profilePlace(r)), frames };
+    if (typeof trace === 'boolean' && this.ys.profileTrace) await this.ys.profileTrace(trace ? TRACE_CALLS : 0);
+    const out = { rows: profile?.rows, frames, profile };
+    if (take && report) {
+      const gpu = this.stats.gpuMs != null ? { timed: true, 'ms-per-frame': this.stats.gpuMs } : null;
+      out.report = makeReport({ runtime: 'ysc (browser)', profile, gpu, frames });
+    }
+    return out;
+  }
+
+  /** Start the profiler, with a timeline (the REPL's :profile). */
+  profileStart() {
+    return this.profileRequest({ on: true, trace: true });
+  }
+
+  /** Stop it and answer its files, as the desktop's --profile-out, --flame
+   *  x.folded and --trace write them: {report, folded, trace}. */
+  async profileStop() {
+    const r = await this.profileRequest({ take: true, report: true, on: false });
+    if (r.problem) return r;
+    const title = this.config.title ?? 'GAY Engine';
+    return { report: r.report, folded: folded(r.profile), trace: traceJson(r.profile, title) };
   }
 
   /** A profile row with its place in the game's files (src/profiler.rs). */

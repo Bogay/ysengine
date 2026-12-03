@@ -5,7 +5,7 @@
 //! packages, as `web/engine/pkg/...` and `web/physics/pkg/...`) and a
 //! `.sha256` file to each GitHub release. [`fetch`] downloads the one for this
 //! engine's version, checks its SHA-256, unpacks it into the user cache
-//! (`<cache>/web/<version>/`, see [`crate::codecache::dir`]) and returns the
+//! (`<cache>/web/<version>/`, see [`crate::cache::dir`]) and returns the
 //! two folders; the next export finds them there without the network. The
 //! archive is read by src/load_archive.rs like any package archive.
 
@@ -50,8 +50,8 @@ fn version_dir(cache: &Path, version: &str) -> PathBuf {
 /// The cache folder: `GAY_ENGINE_CACHE` or the user's cache folder; with the
 /// cache turned off (`GAY_ENGINE_CACHE=off`) a temp folder.
 fn cache_root() -> PathBuf {
-    match crate::codecache::dir() {
-        Some(d) if !crate::codecache::disabled() => d,
+    match crate::cache::dir() {
+        Some(d) if !crate::cache::disabled() => d,
         _ => std::env::temp_dir().join("gay-engine"),
     }
 }

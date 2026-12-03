@@ -91,6 +91,7 @@ const ABOUT = {
   sparks: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain.',
   pixels: 'Window options: a 160x90 scene at integer zoom with a CRT post shader. Arrows move, C toggles the CRT.',
   cubes: 'Real 3D: meshes, a camera and lights. Arrows/WASD walk, Q/E turn the camera, click a gem to zap it.',
+  'mesh-terrain': 'A 3D mesh made at run time with the mesh-make effect: space raises a hill, which makes the same mesh again.',
   picking: 'Draw ids and the pick effect: move the mouse to see which ids are under it, topmost first; click to select.',
   lines: 'Concave polygons and thick polylines with joints, caps and a color per point. Hover a shape: picking follows the shape, not its hull.',
   clipping: 'Group clip: a scrolling list cut to its panel and four 3D thumbnails, each with its own camera. Wheel or arrows scroll; hover to pick.',
@@ -158,7 +159,19 @@ define (defn view(s):: ...) takes effect on the next frame.
   S             the current game state
   :set EXPR     make EXPR the new state, e.g.  :set assoc(S "hp" 99)
   :restart      call init again      :pause  toggle the update loop
-  :mute         toggle sound and music`;
+  :mute         toggle sound and music
+  :profile      start the profiler; :profile stop saves profile.json (the
+                report), flame.folded (speedscope.app) and trace.json
+                (ui.perfetto.dev)`;
+
+/** Hand the viewer a file to save. */
+function save(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text]));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 async function repl(text) {
   print(text, 'q');
@@ -166,6 +179,18 @@ async function repl(text) {
   if (cmd === ':help') return print(HELP, 'log');
   if (cmd === ':restart') { await game.start(); return print('restarted', 'log'); }
   if (cmd === ':mute') { muted = !muted; game.audio.setMuted(muted); return print(muted ? 'muted' : 'sound on', 'log'); }
+  if (cmd === ':profile') {
+    const r = await game.profileStart();
+    return print(r.problem ?? 'profiling - :profile stop saves the files', r.problem ? 'err' : 'log');
+  }
+  if (cmd === ':profile stop') {
+    const r = await game.profileStop();
+    if (r.problem) return print(r.problem, 'err');
+    save('profile.json', JSON.stringify(r.report, null, 2));
+    save('flame.folded', r.folded);
+    save('trace.json', JSON.stringify(r.trace));
+    return print(`saved profile.json, flame.folded and trace.json (${r.report.ticks} ticks, ${r.report['ys-ms'].toFixed(2)} ms in YS)`, 'log');
+  }
   if (cmd === ':pause') { game.paused = !game.paused; return print(game.paused ? 'paused' : 'running', 'log'); }
   const set = cmd.startsWith(':set ');
   // A one-line input with no YAML "key: value" in it is an expression.

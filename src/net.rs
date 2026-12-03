@@ -175,7 +175,10 @@ pub enum FxClass {
     /// a rejoining player catches up.
     Voice,
     /// Anything that must not happen on a guess (`save`, `http`, `lobby`, `copy`,
-    /// the window and cursor, `quit`, and effects rollback doesn't know):
+    /// the window and cursor, `quit`, `mesh-make` and `mesh-free`, and effects
+    /// rollback doesn't know). A mesh made on a guess would stay drawn when the
+    /// real run of the tick makes none, since a game makes a mesh only when it
+    /// changes; waiting costs a few ticks of lag instead:
     /// carried out once every machine has confirmed the tick, from its last run.
     Commit,
     /// Off in online games anyway (`fs`, `load`, hosted `game`s, picks).
@@ -1535,12 +1538,15 @@ mod tests {
             (json!({"_save": "_x", "data": {}}), Commit),
             (json!({"lobby": "leave"}), Commit),
             (json!({"http": "post", "url": "https://x", "from": 0}), Commit),
+            (json!({"mesh-make": "m", "positions": [0, 0, 0]}), Commit),
+            (json!({"mesh-free": "m"}), Commit),
             (json!({"copy": "text"}), Commit),
             (json!({"ask-close": true}), Commit),
             (json!({"content-scale": 2}), Commit),
             (json!({"title": "t"}), Commit),
             (json!({"fullscreen": true}), Commit),
             (json!({"cursor": "none"}), Commit),
+            (json!({"ime": false}), Commit),
             (json!({"quit": true}), Commit),
             (json!({"something-new": 1}), Commit),
             (json!({"fs": "read", "path": "a"}), Offline),

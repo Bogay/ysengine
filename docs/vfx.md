@@ -132,7 +132,7 @@ events:
 ```yaml
 defn init(env):
   s =: vfx-init(hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations) env)
-  =>: engine-split(scene-spawn(s scene-file(s "main"))).0
+  =>: fx-split(scene-spawn(s scene-file(s "main"))).0
 
 defn update(s in):
   r =: scene-animate(juice-tick(s in.dt) in.dt)   # plays the clip events' effects

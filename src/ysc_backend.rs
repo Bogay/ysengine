@@ -1,7 +1,7 @@
-//! The ysc runtime (crates/ysc) behind the same `eval(YS) -> JSON` call the
-//! engine makes on libys, through crates/ysc-host (shared with the browser,
-//! web/engine). Each `Ys` gets its own instance, so games (and the games an
-//! editor hosts) never see each other's names, which libys can't do.
+//! The ysc runtime (crates/ysc) behind the engine's `eval(YS) -> JSON` call,
+//! through crates/ysc-host (shared with the browser, web/engine). Each `Ys`
+//! gets its own instance, so games (and the games an editor hosts) never see
+//! each other's names.
 //!
 //! See the project's `ys-compiler/design.md`, and `--runtime` in the README.
 
@@ -178,7 +178,7 @@ mod tests {
     fn evaluates_ys_to_json() {
         let ys = Ysc::new();
         assert_eq!(ys.eval("!ys-0\ndefn add(a b): a + b\n=>: add(40 2)\n").unwrap(), serde_json::json!(42));
-        // Definitions stay for later calls, as with libys.
+        // Definitions stay for later calls.
         assert_eq!(ys.eval("!ys-0\n=>: add(1 2)\n").unwrap(), serde_json::json!(3));
     }
 

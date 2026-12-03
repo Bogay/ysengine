@@ -1,7 +1,7 @@
 //! A game's view as the engine keeps it: the draw commands as the YS runtime
-//! made them. On ysc that is the runtime's own value, read in place by the
-//! renderer through [`Node`]; there is no JSON in between (ysc perf F1).
-//! On libys, and wherever a view comes as JSON, it is JSON.
+//! made them: ysc's own value, read in place by the renderer through
+//! [`Node`], with no JSON in between (ysc perf F1). Wherever a view comes as
+//! JSON (a hosted game), it is JSON.
 
 use crate::node::Node;
 use serde_json::Value;

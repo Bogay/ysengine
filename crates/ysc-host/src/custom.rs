@@ -27,7 +27,7 @@ use std::rc::Rc;
 use ysc::value::Value;
 
 /// The keys a custom rule can have.
-const KEYS: &[&str] = &["id", "group", "level", "message", "pattern", "inside", "not-inside", "fix"];
+const KEYS: &[&str] = &["id", "group", "level", "message", "pattern", "function", "inside", "not-inside", "fix"];
 
 /// What `$$$` and `$_` become, so that the front end reads the pattern.
 const REST: &str = "$zzrest";
@@ -49,7 +49,16 @@ pub struct Custom {
     /// Its level when nothing else sets it (`level:`, else the group's).
     pub level: Option<crate::rules::Level>,
     pub message: String,
-    pattern: Value,
+    /// What it matches; none: every call (a `function` rule decides).
+    pattern: Option<Value>,
+    /// A YS rule function (`lint/*.ys`, rulefns.rs) that decides each match.
+    pub function: Option<String>,
+    /// The package whose lint.yaml it came from, or the native plugin
+    /// (none: the game's).
+    pub owner: Option<String>,
+    /// A native plugin's check (gay-plugin `NativeRule`), which decides
+    /// each match in place of a rule function.
+    pub native: Option<NativeCheck>,
     inside: Option<Within>,
     not_inside: Option<Within>,
     pub fix: Option<String>,
@@ -62,6 +71,34 @@ pub struct Found {
     pub rule: usize,
     pub msg: String,
     pub binds: HashMap<String, Value>,
+    /// What to point at (a native rule's `LintHit::near`).
+    pub near: Option<(String, usize)>,
+}
+
+/// A native rule's check.
+pub type NativeCheck = fn(&Value, &gay_plugin::LintCtx) -> Option<gay_plugin::LintHit>;
+
+/// A native plugin's rule as a custom rule: id `plugin/id`, owned by the
+/// plugin. A pattern that doesn't compile is a bug in the plugin.
+pub fn native(plugin: &str, r: &gay_plugin::NativeRule) -> Result<Custom, String> {
+    let id = format!("{plugin}/{}", r.id);
+    if crate::rules::group(r.group).is_none() {
+        return Err(format!("{id}: no group is called {}", r.group));
+    }
+    let pattern = if r.pattern.is_empty() { None } else { Some(compile(r.pattern).map_err(|e| format!("{id}: the pattern doesn't compile: {e}"))?) };
+    Ok(Custom {
+        id,
+        group: r.group.to_string(),
+        level: None,
+        message: r.summary.to_string(),
+        pattern,
+        function: None,
+        owner: Some(plugin.to_string()),
+        native: Some(r.check),
+        inside: None,
+        not_inside: None,
+        fix: None,
+    })
 }
 
 /// pattern's `$$$` and `$_` spelled so the front end reads them.
@@ -112,6 +149,12 @@ fn within(text: &str) -> Result<Within, String> {
 /// lint.yaml's `custom` list: the rules, and what is wrong with any that
 /// can't be read (each skipped).
 pub fn parse(list: &Json, problems: &mut Vec<String>) -> Vec<Custom> {
+    parse_for(list, problems, None)
+}
+
+/// [`parse`] for a package's lint.yaml (owner): its ids are `owner/...`,
+/// and a bare id gets that prefix.
+pub fn parse_for(list: &Json, problems: &mut Vec<String>, owner: Option<&str>) -> Vec<Custom> {
     let Some(items) = list.as_array() else {
         problems.push("custom should be a list of rules".to_string());
         return Vec::new();
@@ -119,10 +162,18 @@ pub fn parse(list: &Json, problems: &mut Vec<String>) -> Vec<Custom> {
     let mut out: Vec<Custom> = Vec::new();
     for (i, it) in items.iter().enumerate() {
         let s = |k: &str| it.get(k).and_then(Json::as_str).map(str::to_string);
-        let Some(id) = s("id") else {
+        let Some(mut id) = s("id") else {
             problems.push(format!("custom rule {}: it needs an id (game/rule-name)", i + 1));
             continue;
         };
+        if let Some(o) = owner {
+            if !id.contains('/') {
+                id = format!("{o}/{id}");
+            } else if !id.starts_with(&format!("{o}/")) {
+                problems.push(format!("custom rule {id}: a package's rules are named {o}/..., so it is skipped"));
+                continue;
+            }
+        }
         // Unknown keys first, so a misspelt `pattern` is named as such.
         for k in it.as_object().into_iter().flatten().map(|(k, _)| k) {
             if !KEYS.contains(&k.as_str()) {
@@ -154,15 +205,25 @@ pub fn parse(list: &Json, problems: &mut Vec<String>) -> Vec<Custom> {
                 }
             },
         };
-        let Some(p) = s("pattern") else {
-            bad("it needs a pattern".to_string());
+        let function = s("function");
+        if function.as_ref().is_some_and(|f| f.is_empty() || !f.chars().all(name_char)) {
+            bad(format!("function {} is not a YS name", function.as_deref().unwrap_or("")));
             continue;
-        };
-        let pattern = match compile(&p) {
-            Ok(v) => v,
-            Err(e) => {
-                bad(format!("the pattern doesn't compile: {e}"));
-                continue;
+        }
+        let p = s("pattern").unwrap_or_default();
+        if p.is_empty() && function.is_none() {
+            bad("it needs a pattern, a function, or both".to_string());
+            continue;
+        }
+        let pattern = if p.is_empty() {
+            None
+        } else {
+            match compile(&p) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    bad(format!("the pattern doesn't compile: {e}"));
+                    continue;
+                }
             }
         };
         let mut ctx = |k: &str| -> Result<Option<Within>, ()> {
@@ -172,8 +233,8 @@ pub fn parse(list: &Json, problems: &mut Vec<String>) -> Vec<Custom> {
             }
         };
         let (Ok(inside), Ok(not_inside)) = (ctx("inside"), ctx("not-inside")) else { continue };
-        let message = s("message").unwrap_or_else(|| format!("matches {p}"));
-        out.push(Custom { id, group, level, message, pattern, inside, not_inside, fix: s("fix") });
+        let message = s("message").unwrap_or_else(|| if p.is_empty() { id.clone() } else { format!("matches {p}") });
+        out.push(Custom { id, group, level, message, pattern, function, owner: owner.map(str::to_string), native: None, inside, not_inside, fix: s("fix") });
     }
     out
 }
@@ -242,6 +303,17 @@ fn is_within(w: &Within, v: &Value) -> bool {
 
 /// The matches of rules in clj.
 pub fn find(clj: &str, rules: &[Custom]) -> Vec<Found> {
+    find_with(clj, "", rules, &mut |_, _, _, _| Some(None))
+}
+
+/// What a rule function says about a match: no problem (None), the rule's
+/// message (Some(None)), or its own (Some(Some(msg))). It is given the rule,
+/// the form, the metavariables and the top-level `defn` the form is in.
+pub type Decide<'a> = dyn FnMut(&Custom, &Value, &HashMap<String, Value>, &str) -> Option<Option<String>> + 'a;
+
+/// [`find`], asking decide about the matches of rules with a `function`
+/// and native rules' checks about theirs; file is the file clj is.
+pub fn find_with(clj: &str, file: &str, rules: &[Custom], decide: &mut Decide) -> Vec<Found> {
     if rules.is_empty() {
         return Vec::new();
     }
@@ -249,27 +321,52 @@ pub fn find(clj: &str, rules: &[Custom]) -> Vec<Found> {
     let at: HashMap<usize, usize> = lists.into_iter().collect();
     let mut out = Vec::new();
     let mut stack: Vec<Value> = Vec::new();
-    fn walk(v: &Value, off: usize, at: &HashMap<usize, usize>, rules: &[Custom], stack: &mut Vec<Value>, out: &mut Vec<Found>) {
+    #[allow(clippy::too_many_arguments)]
+    fn walk(v: &Value, off: usize, at: &HashMap<usize, usize>, file: &str, rules: &[Custom], stack: &mut Vec<Value>, out: &mut Vec<Found>, decide: &mut Decide) {
         let off = match v {
             Value::List(l) => at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(off),
             _ => off,
         };
         for (i, r) in rules.iter().enumerate() {
             let mut binds = HashMap::new();
-            if !matches(&r.pattern, v, &mut binds) {
+            let hit = match &r.pattern {
+                Some(p) => matches(p, v, &mut binds),
+                // A native rule with no pattern sees every form.
+                None => r.native.is_some() || matches!(v, Value::List(_)),
+            };
+            if !hit {
                 continue;
             }
             if r.inside.as_ref().is_some_and(|w| !stack.iter().any(|a| is_within(w, a))) || r.not_inside.as_ref().is_some_and(|w| stack.iter().any(|a| is_within(w, a))) {
                 continue;
             }
-            let mut msg = r.message.clone();
+            let mut near = None;
+            let own = if let Some(check) = r.native {
+                let defn = stack.first().and_then(top_defn).unwrap_or_default();
+                match check(v, &gay_plugin::LintCtx { file, defn: &defn, binds: &binds }) {
+                    None => continue,
+                    Some(h) => {
+                        near = h.near;
+                        Some(h.message)
+                    }
+                }
+            } else if r.function.is_some() {
+                let defn = stack.first().and_then(top_defn).unwrap_or_default();
+                match decide(r, v, &binds, &defn) {
+                    None => continue,
+                    Some(m) => m,
+                }
+            } else {
+                None
+            };
+            let mut msg = own.unwrap_or_else(|| r.message.clone());
             let mut names: Vec<&String> = binds.keys().collect();
             // `$AB` before `$A`.
             names.sort_by_key(|n| std::cmp::Reverse(n.len()));
             for n in names {
                 msg = msg.replace(n.as_str(), &ysc::value::pr_str(&binds[n]));
             }
-            out.push(Found { off, rule: i, msg, binds });
+            out.push(Found { off, rule: i, msg, binds, near });
         }
         let kids: Vec<Value> = match v {
             Value::List(l) => l.as_slice().to_vec(),
@@ -280,19 +377,54 @@ pub fn find(clj: &str, rules: &[Custom]) -> Vec<Found> {
         };
         stack.push(v.clone());
         for k in &kids {
-            walk(k, off, at, rules, stack, out);
+            walk(k, off, at, file, rules, stack, out, decide);
         }
         stack.pop();
     }
     for f in &forms {
-        walk(f, 0, &at, rules, &mut stack, &mut out);
+        walk(f, 0, &at, file, rules, &mut stack, &mut out, decide);
     }
     out
+}
+
+/// The name a top-level form defines with `defn` (inside `(+++ ...)` too).
+fn top_defn(v: &Value) -> Option<String> {
+    let Value::List(l) = v else { return None };
+    let xs = l.as_slice();
+    match xs.first().and_then(Value::as_sym)? {
+        "defn" | "defn-" => xs.get(1).and_then(Value::as_sym).map(str::to_string),
+        "+++" | "do" => xs.iter().skip(1).find_map(top_defn),
+        _ => None,
+    }
 }
 
 /// A character a YS name can have.
 fn name_char(c: char) -> bool {
     c.is_alphanumeric() || "-_?!*<>=/+'".contains(c)
+}
+
+/// Where needle is written in text, at or after line and col (1-based),
+/// skipping the first `skip` times: (line, col, end), end inclusive.
+pub fn locate_text(text: &str, needle: &str, skip: usize, line: u32, col: u32) -> Option<(u32, u32, u32)> {
+    let n: Vec<char> = needle.chars().collect();
+    if n.is_empty() {
+        return None;
+    }
+    let mut left = skip;
+    for (li, l) in text.split('\n').enumerate().skip(line.saturating_sub(1) as usize) {
+        let li = li as u32 + 1;
+        let chars: Vec<char> = l.trim_end_matches('\r').chars().collect();
+        let from = if li == line { col.saturating_sub(1) as usize } else { 0 };
+        for i in from..chars.len() {
+            if chars[i..].starts_with(&n) {
+                if left == 0 {
+                    return Some((li, i as u32 + 1, (i + n.len()) as u32));
+                }
+                left -= 1;
+            }
+        }
+    }
+    None
 }
 
 /// Where a match of rule is in text: the first place, at or after line and
@@ -301,7 +433,7 @@ fn name_char(c: char) -> bool {
 /// `.name(`, `name:`). As (line, col, end), end inclusive, for a pattern
 /// that is a call; None otherwise or when it isn't found nearby.
 pub fn locate(text: &str, rule: &Custom, line: u32, col: u32) -> Option<(u32, u32, u32)> {
-    let Value::List(pl) = &rule.pattern else { return None };
+    let Some(Value::List(pl)) = &rule.pattern else { return None };
     let n: Vec<char> = pl.as_slice().first()?.as_sym()?.chars().collect();
     let lines: Vec<&str> = text.split('\n').collect();
     for li in line..(line + 6).min(lines.len() as u32 + 1) {
@@ -322,7 +454,7 @@ pub fn locate(text: &str, rule: &Custom, line: u32, col: u32) -> Option<(u32, u3
 /// source it matched. Only a pattern that is a call (`name($A $$$)`) has one.
 pub fn fix_for(text: &str, rule: &Custom, line: u32, col: u32) -> Option<crate::style::Fix> {
     let template = rule.fix.as_ref()?;
-    let Value::List(pl) = &rule.pattern else { return None };
+    let Some(Value::List(pl)) = &rule.pattern else { return None };
     let ps = pl.as_slice();
     let name = ps.first()?.as_sym()?.to_string();
     let lines: Vec<&str> = text.split('\n').collect();

@@ -79,9 +79,9 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine lint <dir>... [-D\|-W\|-A RULE] [--max-line N] [--no-layout] [--strict] [--json]` | Check games' YS without running them, with the same checks as the editor and `lsp` plus layout ones (trailing whitespace, line ends, the final newline, lines over `--max-line`), at the levels in the game's `lint.yaml`. One line per problem; exits 1 on an error (on any problem with `--strict`), for CI. `--rules` lists the rules, `--explain RULE` describes one. See [docs/lint.md](docs/lint.md). |
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
-| `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
+| `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline-ysc.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
 | `gay-engine bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](docs/performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
-| `gay-engine licenses [--self \| --web]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
+| `gay-engine licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
 On ysc, when `init` changed, the keys a fresh `init(env)` returns that the state lacks are added to it,
@@ -165,6 +165,22 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 
 `--out` is a new folder, or a `.zip` holding one folder of the same name.
 
+A bundle takes every file in the game's folder except dotfiles, `saves/` and `user/`. To leave
+more out (`tests/`, source art, demos), list it in `bundle.ignore` in the game folder, one
+pattern per line in `.gitignore` syntax (`#` comments, `!` to take a match back, `/` at the end
+for folders only, `/` at the start or in the middle to anchor it to the game folder, `*`, `?`,
+`**`, `[a-z]`, `\` to escape). It applies to `bundle` and `bundle --web` (the web export leaves out
+ignored `.ys`, data and scene files too, as the desktop one does), there is no default list, and `bundle` prints
+how many files each line removed, so a pattern that matches nothing shows up as 0:
+
+```
+tests/
+aseprite/
+assets/generated/**
+```
+
+`bundle.ignore` itself is not shipped. The `games/` samples that have tests list `tests/`.
+
 - **Desktop**: the `gay-engine` binary and the game in `game/` (without `saves/`); ysc is
   in the binary. Started with no arguments, the binary runs the `game/` next to it, so a
   double-click plays it. Its saves go to the player's data folder (see
@@ -184,8 +200,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   not bundled when the physics is missing, rather than exported without it;
   `--allow-missing` bundles it anyway.
 
-Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTICES.txt`
-(see [Third-party notices](#third-party-notices)).
+Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
+list as data in `THIRD_PARTY_NOTICES.yaml` (see [Third-party notices](#third-party-notices)).
 
 ### When something goes wrong
 
@@ -289,6 +305,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
   collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
+- **`games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
+  (`mesh-heightfield`), drawn by name under an orbiting camera; space raises a hill and makes
+  the same name again, which replaces the mesh.
 - **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
 - **`games/hexes`**: the optional [hex package](docs/packages/hex.md) on a small walled map:
@@ -388,7 +407,7 @@ when the game starts: changing them during a hot reload warns that a restart is 
 `engine` makes a game fail with a clear error on an engine older than it needs
 (`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a
 newer release line, which may have changed what it uses. `gay-engine --version` prints
-the running version, and `init` sees it as `env.engine`. What each release promises is in
+the running version, and `init` sees it as `env.engine` (and `env.platform` is `"desktop"` or `"web"`). What each release promises is in
 [docs/stability.md](docs/stability.md).
 
 `requires` lists what the game can't run without. The engine checks it before the game
@@ -530,6 +549,7 @@ them for changes yet.
            "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
+ "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing (desktop), see Text
  "close": true,                     // only when the window was closed after an ask-close effect
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
  "pads": [],                        // connected gamepads, see below
@@ -564,6 +584,13 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   is held down its repeats show up in `repeated` (and in `text`).
   The prelude's `type-into(s in)` edits a string with both. Ctrl+V (Cmd+V on a Mac)
   puts the clipboard's text in `paste` and still presses `v`; the `copy` effect writes it.
+  **IME (desktop).** Text an input method commits (Chinese, Japanese, Korean) arrives in `text` like
+  typed text. What it is still composing is `preedit`, `{"text" "..." "cursor" [from to]}` (`cursor`
+  is the cursor or selection as character indexes, or nil), present only while composing; it stays
+  until the IME changes it, is recorded like the rest of the input, and is not shared online. The
+  IME is off until the game asks for it with the `ime` effect; `ui-text-field` and `ui-text-area` do
+  that while they have the focus, draw the preedit at the caret and put the candidate window by it.
+  The browser has no IME support yet (pasting works).
 - **Music.** `input.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a `music` effect
   has set a track, and absent otherwise: `pos` is the seconds into the track (after its loop),
   `playing` is false while the track waits (the browser's first click or key press) or has
@@ -635,13 +662,15 @@ show its own "leave site?" prompt instead.
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
+| `{"mesh-make" "chunk" "positions" [x y z ...] "indices" [...]}` | make a 3D mesh from vertex data and draw it by name afterwards (also `normals`, `uvs`, `colors`; `{"mesh-free" "chunk"}` removes it). See [Meshes made at run time](#meshes-made-at-run-time) |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
 | `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
-| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://`; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list); the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
+| `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | desktop: allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
 | `{"quit" true}` | exit |
 | `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
 
@@ -1049,6 +1078,41 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   views in one frame work.
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2, as on the desktop.
 
+#### Meshes made at run time
+
+A voxel chunk or a generated terrain is built in YS, so the `mesh-make` effect uploads it
+once under a name; `{"mesh" name}` then draws it like a mesh from a file (picking bounds
+included). The same name again replaces the mesh, which is how a chunk changes when a block
+does. `{"mesh-free" name}` drops it.
+
+```yaml
+- mesh-make: chunk_3_-2                      # the name; 1 to 128 bytes
+  positions: [0, 0, 0,  1, 0, 0,  1, 1, 0]   # x y z per vertex, flat
+  indices: [0, 1, 2]                         # three per triangle; none: every 3 vertices
+  normals: [...]                             # optional, x y z per vertex; else flat normals
+  colors: [...]                              # optional, r g b a per vertex (0 to 1, sRGB)
+  uvs: [...]                                 # optional, u v per vertex (checked; textures come later)
+```
+
+- The vertex data is an effect, not state: it is not in the game's state or its history, and
+  replays, `shot` and `test` make the same meshes because they run the same updates. Keep
+  the data you rebuild it from (heights, blocks) in the state, and return the effect from
+  `init` or `update`. `mesh-heightfield(name heights w cell)` ([3d module](docs/prelude/3d.md))
+  makes the effect for a grid of heights; `games/mesh-terrain` uses it.
+- Checked as outside input: lengths must agree (`positions` and `normals` multiples of 3,
+  `uvs` of 2, `colors` of 4, each for the same vertex count), numbers finite, every index
+  below the vertex count, whole triangles, at most 1,048,576 vertices and 3,145,728
+  indices. Bad data is reported and the old mesh stays.
+- Without `normals` each triangle is shaded flat and its vertices are not shared, so
+  `indices` give the same triangles but the mesh uploads one vertex per index.
+- Online, a rollback game makes the mesh once the tick is confirmed (as with `save`), from
+  the tick's last run, so a guessed tick never leaves a wrong mesh drawn; the mesh shows up
+  a few ticks after the state that made it.
+- A made mesh survives changed asset files and code reloads (the state, which made it,
+  survives them too). In the browser it goes when another game replaces this one.
+  Hosted games (`game` effect) cannot make meshes yet. Rewinding with time travel does not
+  rewind the mesh (it is renderer state, not game state).
+
 ### Physics
 
 Rigid bodies with [Rapier](https://rapier.rs), in 2D or 3D: boxes, balls, capsules, polygons
@@ -1303,17 +1367,22 @@ Third-party code keeps its own license:
 
 ### Third-party notices
 
-The engine carries its own notices. At build time `build/notices.rs` reads `cargo metadata`
-(offline, for the target and features being built) and lists every crate in the binary with its
-license and the license files the crate ships, each text printed once. Crates that ship no
-license file get the standard text from `licenses/`. The list also covers libys and the editor's
-fonts. A second list covers a web export: the `web/engine` and `web/physics` wasm crates,
-`ys.wasm` and js-yaml.
+The engine carries its own notices, in `notices.yaml` at the repo root: one entry per crate or
+asset with its name, version, SPDX license, repository and the license files the crate ships (each
+text once, in `texts`). Crates that ship no license file get the standard text from `licenses/`.
+The `native` list is the binary's crates, libys and the editor's fonts; the `web` list is a web
+export's: the `web/engine` and `web/physics` wasm crates, `ys.wasm` and js-yaml. The file is
+generated at release time (`scripts/notices.sh`, run by `scripts/release.sh`; `--check` fails when it
+is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
+from it (`build/notices.rs`).
 
 - `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
-  and `--self` GAY Engine's own license.
-- `gay-engine bundle` puts `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt` in every bundle,
-  desktop or web.
+  and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
+  web export's part).
+- `gay-engine bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
+  in every bundle, desktop or web.
+- A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
+  `run`, bundles and the browser (see [fs](docs/prelude/fs.md#the-engines-own-files-engine)).
 
 A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games
 credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `games/ldtk-demo`, LDtk's
