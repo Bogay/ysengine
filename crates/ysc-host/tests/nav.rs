@@ -45,6 +45,12 @@ defn ref-flow-cells(flow cells blocked):
 
 defn nav-flow-cells(flow cells blocked):
   mapv: \(vector(nav-dist(flow _) nav-step(flow _) nav-step(flow _ blocked))) cells
+
+# What nav-cuts? answers natively: close the cells, make the flow, read each start.
+defn ref-cuts(nav cells goals starts opts):
+  flow =: nav-flow(nav-set(nav cells nil) goals opts)
+  ss =: if(number?(first(starts)) [starts] starts)
+  =>: not(empty?(filter(\(nil?(nav-dist(flow _))) ss)))
 "#;
 
 fn call(i: &mut Instance, f: &str, args: &[Value]) -> Value {
@@ -138,6 +144,34 @@ fn square_paths_and_flows_match_the_prelude() {
         }
     }
     assert!(paths > 300, "only {paths} paths found: the grids are too closed to test much");
+}
+
+#[test]
+fn nav_cuts_matches_closing_the_cells_and_reading_the_flow() {
+    let mut i = runtime();
+    let mut r = rng(11);
+    let (mut cut, mut kept) = (0, 0);
+    for case in 0..200 {
+        let (w, h) = (1 + r(20), 1 + r(14));
+        let walls = r(35);
+        let g = grid(&mut r, w, h, walls);
+        let nav = call(&mut i, "nav-grid", &[v(g), v(json!([".", "~"])), v(json!({}))]);
+        let cell = |r: &mut dyn FnMut(u64) -> u64| json!([r(w + 2) as i64 - 1, r(h + 2) as i64 - 1]);
+        let list = |r: &mut dyn FnMut(u64) -> u64, n: u64| Json::Array((0..n).map(|_| cell(r)).collect());
+        for diagonal in [false, true] {
+            let cells = if r(2) == 0 { { let n = 1 + r(10); list(&mut r, n) } } else { cell(&mut r) };
+            let goals = { let n = 1 + r(3); list(&mut r, n) };
+            let starts = if r(2) == 0 { { let n = 1 + r(4); list(&mut r, n) } } else { cell(&mut r) };
+            let nb = r(4);
+            let opts = json!({"diagonal": diagonal, "blocked": list(&mut r, nb)});
+            let args = [nav.clone(), v(cells.clone()), v(goals.clone()), v(starts.clone()), v(opts)];
+            let a = call(&mut i, "nav-cuts?", &args);
+            let b = call(&mut i, "ref-cuts", &args);
+            same(&format!("case {case} close {cells} goals {goals} starts {starts} diagonal {diagonal}"), &a, &b);
+            if a.truthy() { cut += 1 } else { kept += 1 }
+        }
+    }
+    assert!(cut > 40 && kept > 40, "{cut} cut, {kept} kept: the cases are too one-sided");
 }
 
 #[test]

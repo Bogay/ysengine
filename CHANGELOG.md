@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`nav-cuts?`** ([#401](https://github.com/Bogay/ysengine/issues/401)): `nav-cuts?(nav cells goals starts opts)`
+  in the nav plugin says whether closing `cells` would cut any of `starts` off from all `goals`
+  (the "can the player build here?" test of a maze game), in one native search that stops once
+  every start is reached, honouring `"diagonal"` and the no-corner-cutting rule as `nav-flow` does.
+  docs/pathfinding.md also covers the diagonal-corner trap of "build off the route" checks and
+  that `nav-step` is nil from a cell with no way out.
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
