@@ -300,6 +300,18 @@ in Node on the same machine) runs `advance` at 1.0 to 1.3 times these numbers (p
 snake 0.19, sparks 0.28, outliner 1.2 ms), and keeping or loading a frame costs about 0.01 to
 0.02 ms there.
 
+## Map size per entity (ysc)
+
+A ysc map of up to 32 keys is a vector of pairs: a read scans it and an `assoc` of a shared map
+copies it. Past 32 keys it is a hash index plus an ordered tree, built for big maps keyed by id,
+and an `assoc` there costs about three times as much (`cargo run --release -p ysc --example mapbench`
+times both sides; per-entity maps of 10 to 25 keys, common in games, used to fall on the slow
+side at 9). The vector form is also the smaller one: a 32-key map holds about 4 KB and an `assoc`
+copies those 4 KB, where the big form holds 25 to 140 KB for 9 to 32 keys and an `assoc` copies
+about 10 KB of tree nodes (counted with a counting allocator, keyword keys and int values). Keep
+per-entity maps at 32 keys or fewer, and hot fields in a small map of their own when an entity
+has more.
+
 ## Which functions take the time: `--profile`
 
 On ysc, `run --profile` and `shot --profile` count every call of a YS function (each `defn`
