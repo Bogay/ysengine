@@ -15,6 +15,27 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   rejoining player replays the log), and only from the player in `"from"` (default 0), so a
   finished match is posted once. The answer is not delivered online (it would desync the game).
   Offline games are unchanged; the browser still drops online requests. See [http](docs/prelude/http.md#online-games).
+
+- **`env.edit` in the scene editor, and saves keep key order** ([#354](https://github.com/Bogay/ysengine/issues/354)):
+  when the editor runs your game (`gay-engine edit` and the browser editor), `init` gets
+  `env.edit = {"scene" "scenes/level2.yaml"}`, the scene file open in the editor (absent
+  otherwise), so a game that starts on a menu can start in that scene; it changes when you switch
+  or rename scenes. Saving over an existing scene file now keeps its key order instead of sorting
+  (new keys go after, comments still drop). See [the editor](docs/editor.md#what-the-game-knows-in-the-editor).
+
+- **Format YS in your editor**: `gay-engine lsp` answers *Format Document* with the
+  [`gay-engine fmt`](docs/lsp.md#gay-engine-fmt) layout, and the scene editor's Code tool has a
+  **Format** button (shift+alt+f in the code), desktop and browser. The result is an unsaved edit.
+
+- **`table`, a native plugin for data** (`requires: [table]`): `table-csv` reads CSV or TSV text
+  (the csv crate: quotes, line breaks in fields, any separator) into a table whose columns are
+  typed number, bool, date or text; `table-of` makes one from records, rows or columns (a JSON
+  or YAML file). `table-query` filters (`= != < <= > >= contains starts ends empty in`),
+  searches and sorts it into an index vector, and `table-page`, `table-stats`, `table-group`,
+  `table-hist`, `table-xy` and `table-csv-out` page, summarise, group, bin, plot and write the
+  rows. 200,000 rows read in about 0.3 s and filter or sort in tens of milliseconds. CSV text
+  has a fuzz case (`csv`). See [docs/table.md](docs/table.md).
+
 - **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
   `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
   `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
