@@ -98,8 +98,11 @@ and `dlg-update`:
 - `dlg-update` goes on to the next line on a click, Space, Enter or Z.
   `"click"` says which clicks: `"box"` (the default) only inside the box,
   `"screen"` anywhere, `false` none (keys only; options still pick with a click).
-  `"next"` is the list of keys (default `["space" "enter" "z"]`) that go on and
-  pick the selected option.
+  `"next"` is the list of keys (default `["space" "enter" "z" "pad-a"]`) that go on and
+  pick the selected option. Up/Down (or W/S, the d-pad, the left stick) move between options.
+  To follow the game's own input actions (and so a player's rebinds), pass
+  `"actions" {"next" "use" "up" "up" "down" "down"}` with the game's binding map as
+  `"binds"`; a role you leave out keeps its keys.
 
 ### Translations
 
@@ -111,7 +114,8 @@ line without one, or a key missing from the table, shows the script's own text.
 
 A translated line replaces the whole line, speaker included, so repeat the
 `Name: ` in it or the line has no speaker (`dlg-line` gives `"speaker" nil` and
-the box shows no name). In YAML the `: ` after the name needs quotes:
+the box shows no name). The name may end in `:` or the fullwidth `：`, so
+`雀兒：早安！` has the speaker `雀兒`. In YAML a `: ` after the name needs quotes:
 
 ```yaml
 dialogue.intro.welcome: 'Mae: ¡Hola, {0}!'

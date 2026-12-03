@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
+  `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
+  (with `"binds"`) reads the game's own actions, so rebinds work. A translated line may end the speaker's
+  name with the fullwidth `：`. See [yarn](docs/packages/yarn.md).
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
