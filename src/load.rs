@@ -258,6 +258,55 @@ impl Fuzzable for Yaml {
     }
 }
 
+/// The key order of an existing document, which a save keeps (see
+/// `to_yaml_ordered`). Built from the file's text by [`yaml_order`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Order {
+    /// A scalar, or nothing known: the writer's own order.
+    #[default]
+    Leaf,
+    /// A sequence: each item with its `id`, when it has one (an item is
+    /// matched by id, else by position).
+    List(Vec<(Option<String>, Order)>),
+    /// A map: its keys in the file's order.
+    Map(Vec<(String, Order)>),
+}
+
+/// The key order of a YAML text, for a save to keep ([`Order`]);
+/// None when it does not parse. Parsed like any scene file, so it is as
+/// strict about it as the loader.
+pub fn yaml_order(text: &str) -> Option<Order> {
+    use serde_yaml_ng::Value as Y;
+    fn of(v: &Y) -> Order {
+        match v {
+            Y::Mapping(m) => Order::Map(
+                m.iter()
+                    .filter_map(|(k, v)| {
+                        let key = match k {
+                            Y::String(s) => s.clone(),
+                            Y::Number(n) => n.to_string(),
+                            Y::Bool(b) => b.to_string(),
+                            Y::Null => "null".to_string(),
+                            _ => return None,
+                        };
+                        Some((key, of(v)))
+                    })
+                    .collect(),
+            ),
+            Y::Sequence(items) => Order::List(
+                items
+                    .iter()
+                    .map(|i| (i.get("id").and_then(Y::as_str).map(str::to_string), of(i)))
+                    .collect(),
+            ),
+            Y::Tagged(t) => of(&t.value),
+            _ => Order::Leaf,
+        }
+    }
+    let v: Y = serde_yaml_ng::from_str(text).ok()?;
+    Some(of(&v))
+}
+
 fn yaml_to_json(v: serde_yaml_ng::Value) -> Result<Value, LoadError> {
     use serde_yaml_ng::Value as Y;
     Ok(match v {

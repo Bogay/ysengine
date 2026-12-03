@@ -100,9 +100,16 @@ export class Folder {
       }
       case 'read':
         return JSON.parse(m.fsRead(req.as ?? undefined, req.shown, await io('read', () => f.readBytes(parts))));
-      case 'write':
-        await io('write', () => f.write(parts, req.text));
+      case 'write': {
+        // Over a YAML file that is there, keep its key order (fs_check.rs `rewrite_over`).
+        let text = req.text;
+        if (r.yaml != null && r.text == null) {
+          const old = await f.read(parts).catch(() => null);
+          if (old != null) text = m.fsRewrite(JSON.stringify(r), old) ?? text;
+        }
+        await io('write', () => f.write(parts, text));
         return { ok: true };
+      }
       case 'rename':
         if (await f.exists(req.to.parts)) throw new Error(req.clash);
         if (!await f.exists(parts)) throw new Error(m.fsIoError('rename', req.shown, true, ''));
