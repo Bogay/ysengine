@@ -1376,8 +1376,10 @@ fn table_stats(a: &[Value]) -> R<Value> {
     let max = present.iter().copied().max_by(|a, b| compare(a, b));
     out.push(("min", min.cloned().unwrap_or(Value::Nil)));
     out.push(("max", max.cloned().unwrap_or(Value::Nil)));
-    if t.kinds[c] == Kind::Number && !present.is_empty() {
-        let mut xs: Vec<f64> = present.iter().filter_map(|v| number(v)).collect();
+    // A number column's figures. A table edited by hand (assoc on its data)
+    // can hold text in a number column: only the numbers count.
+    let mut xs: Vec<f64> = present.iter().filter_map(|v| number(v)).collect();
+    if t.kinds[c] == Kind::Number && !xs.is_empty() {
         let n = xs.len() as f64;
         let sum: f64 = xs.iter().sum();
         let mean = sum / n;
@@ -2011,6 +2013,22 @@ mod tests {
             &table_csv_out(&[t.clone(), Value::Nil]).ok().unwrap(),
         ));
         assert_eq!(pr_str(get(&back, "data")), pr_str(get(&t, "data")));
+    }
+
+    #[test]
+    fn stats_of_a_number_column_edited_to_text() {
+        // A game set a cell of a number column to text: no panic, no NaN.
+        let t = csv("n\n1\n2\n");
+        let Value::Map(m) = &t else { unreachable!() };
+        let mut m = (**m).clone();
+        m.insert(
+            s("data"),
+            Value::vec(vec![Value::vec(vec![s("x"), s("y")])]),
+        );
+        let st = table_stats(&[Value::map(m), s("n")]).ok().unwrap();
+        assert_eq!(get(&st, "count"), &Value::Int(2));
+        let Value::Map(st) = &st else { unreachable!() };
+        assert!(st.get(&s("mean")).is_none());
     }
 
     #[test]
