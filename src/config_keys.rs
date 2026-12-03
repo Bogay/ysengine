@@ -38,6 +38,8 @@ pub enum Type {
     NameOrNames,
     /// A map of names to anything.
     Map,
+    /// `fonts`: names, or maps like `{name: mono, fallback: [huninn]}`.
+    Fonts,
 }
 
 impl Type {
@@ -53,6 +55,16 @@ impl Type {
             Type::Names => v.as_array().is_some_and(names),
             Type::NameOrNames => v.is_string() || v.as_array().is_some_and(names),
             Type::Map => v.is_object(),
+            Type::Fonts => v.as_array().is_some_and(|a| {
+                a.iter().all(|e| {
+                    e.is_string()
+                        || e.as_object().is_some_and(|m| {
+                            m.get("name").is_some_and(Value::is_string)
+                                && m.get("fallback").is_none_or(|f| f.as_array().is_some_and(names))
+                                && m.keys().all(|k| k == "name" || k == "fallback")
+                        })
+                })
+            }),
         }
     }
 
@@ -67,6 +79,7 @@ impl Type {
             Type::Names => "a list like [a, b]",
             Type::NameOrNames => "a name or a list of names",
             Type::Map => "a map like {trail: {length: 16}}",
+            Type::Fonts => "a list like [outfit, {name: mono, fallback: [huninn]}]",
         }
     }
 }
@@ -106,7 +119,7 @@ pub const KEYS: &[Key] = &[
     key("tick-rate", Type::Whole, "0.1.0", "updates per second (60); 0 is turn-based"),
     key("wake", Type::Names, "0.1.0", "what else wakes a turn-based game: mouse-move, resize"),
     key("background", Type::Color, "0.1.0", "the clear colour"),
-    key("fonts", Type::Names, "0.1.0", "TTF fonts the browser loads"),
+    key("fonts", Type::Fonts, "0.1.0", "TTF fonts the browser loads, and each one's fallback fonts"),
     key("scale", Type::Text, "0.1.0", "fit, integer or stretch"),
     key("filter", Type::Text, "0.2.0", "nearest or linear sprite sampling"),
     key("resizable", Type::Bool, "0.1.0", "the logical size follows the window"),
@@ -310,6 +323,9 @@ mod tests {
         assert!(warn(json!({"width": 1.5}))[0].contains("whole number"));
         assert!(warn(json!({"fullscreen": "yes"}))[0].contains("true or false"));
         assert!(warn(json!({"fonts": "outfit"}))[0].contains("a list like"));
+        assert!(warn(json!({"fonts": ["outfit", {"name": "mono", "fallback": ["huninn"]}, {"name": "x"}]})).is_empty());
+        assert!(warn(json!({"fonts": [{"name": "mono", "fallbak": ["huninn"]}]}))[0].contains("fallback: [huninn]"));
+        assert!(warn(json!({"fonts": [{"fallback": ["huninn"]}]}))[0].contains("a list like"));
         assert!(warn(json!({"http": [1]}))[0].contains("a name or a list"));
         assert!(warn(json!({"background": {"r": 1}}))[0].contains("colour"));
         assert_eq!(warn(json!([1, 2])), vec!["config() should return a map of settings, not [1,2]"]);

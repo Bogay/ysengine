@@ -380,7 +380,7 @@ defn config()::
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
   wake: [mouse-move] # optional: a turn-based game also updates when the mouse moves
   background: '#101018'
-  fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
+  fonts: [outfit]    # optional: TTF fonts the browser should load, and fallbacks (see Text and fonts)
   # Window options, all optional:
   scale: fit         # fit (default) | integer | stretch, see below
   filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
@@ -895,6 +895,12 @@ Text uses the built-in 8px bitmap font unless the command names a font:
 - Any TTF or OTF file in the game's `assets/` folder is a font, named by its file name.
   A CJK character the font lacks takes one em and draws as the missing glyph, or with an
   installed font after a `font-fallback` effect (see Effects).
+- **Fallback fonts.** An entry of the config's `fonts` list can name a font's fallbacks:
+  `fonts: [huninn, {name: mono, fallback: [huninn, noto-kr]}]`. A character `mono` lacks
+  then comes from the first of those fonts that has it, with that font's advance, on
+  `mono`'s baseline, and `text-width` measures it the same way. So `綠茶` in a monospace
+  code span draws in the CJK font, and the rest of the span stays monospace. A character
+  none of them has falls back as above. The browser loads the fallback fonts too.
   Glyphs are rasterized on first use at the window's real pixel size, so text stays sharp
   when the window is scaled.
 - Lines are the font's line height apart. Kerning and ligatures are not applied, so widths

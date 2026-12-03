@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Fallback fonts** ([#507](https://github.com/Bogay/ysengine/issues/507)). An entry of the config's `fonts`
+  list can be `{name: mono, fallback: [huninn, noto-kr]}`: a character `mono` lacks is drawn with the first of
+  those fonts that has it, and `text-width` measures it that way, on the desktop and in the browser (which loads
+  the fallback fonts too). Mixed-script text such as CJK in a monospace code span keeps its own font for the rest.
+
 - **The browser catches up when a page falls behind** ([#475](https://github.com/Bogay/ysengine/issues/475)).
   The page ran one tick per frame, so a slow page slowed the game (and a music game's tempo). It now keeps up
   like the desktop: up to 5 ticks in a row, then one render, dropping time only when that isn't enough.
