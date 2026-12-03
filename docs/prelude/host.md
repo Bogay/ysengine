@@ -191,6 +191,10 @@ The scene editor's Code tool is built on these; any game can use them.
   `host-profile-of(in id)` is a list of `{"name" "file" "line" "calls"
   "total-ms" "self-ms"}`, most self time first (see
   [docs/performance.md](../performance.md#which-functions-take-the-time---profile)).
+  The same input's `host-frames-of(in id)` has each update's times since the
+  profiler was turned on: the `frames` section of the profile report
+  (`"ticks"` `[{"tick" "tick-ms" "ys-ms"}]`, `"summary"`, `"spikes"`; see
+  [docs/performance.md](../performance.md#for-agents)). It works on libys too.
   `host-profile-take(id true)` also asks for the whole report (the call tree
   too): `host-profile-report-of(in id)`, the same object `run --profile-out`
   writes ([docs/performance.md](../performance.md#the-report-for-tools-and-agents);

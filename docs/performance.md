@@ -300,6 +300,18 @@ in Node on the same machine) runs `advance` at 1.0 to 1.3 times these numbers (p
 snake 0.19, sparks 0.28, outliner 1.2 ms), and keeping or loading a frame costs about 0.01 to
 0.02 ms there.
 
+## Map size per entity (ysc)
+
+A ysc map of up to 32 keys is a vector of pairs: a read scans it and an `assoc` of a shared map
+copies it. Past 32 keys it is a hash index plus an ordered tree, built for big maps keyed by id,
+and an `assoc` there costs about three times as much (`cargo run --release -p ysc --example mapbench`
+times both sides; per-entity maps of 10 to 25 keys, common in games, used to fall on the slow
+side at 9). The vector form is also the smaller one: a 32-key map holds about 4 KB and an `assoc`
+copies those 4 KB, where the big form holds 25 to 140 KB for 9 to 32 keys and an `assoc` copies
+about 10 KB of tree nodes (counted with a counting allocator, keyword keys and int values). Keep
+per-entity maps at 32 keys or fewer, and hot fields in a small map of their own when an entity
+has more.
+
 ## Which functions take the time: `--profile`
 
 On ysc, `run --profile` and `shot --profile` count every call of a YS function (each `defn`
@@ -369,9 +381,10 @@ kebab-case with the unit in the name, and times are totals over the run (divide 
 | `functions` | every function, not only the table's 30: `[{name, file, line, calls, total-ms, self-ms}]`, most self time first |
 | `stacks` | the call tree: `[{id, parent, name, file, line, calls, total-ms, self-ms}]`, parents first; `parent` is another node's `id`, null at the top. A recursive call is its own node inside its caller |
 | `gpu` | `{timed, frames, ms-per-frame}`; `timed: false` when the GPU has no timestamp queries; null when nothing was drawn |
+| `frames` | each tick's times, a summary and the spikes ([`frames`](#frames)) |
 
-The file puts the short keys first, so its first lines are the summary, and each list
-has one item per line, so `head`, `grep` and line-based tools see whole rows. With `jq`:
+The file puts the short keys first, so its first lines are the summary, then `frames`,
+and each list has one item per line, so `head`, `grep` and line-based tools see whole rows. With `jq`:
 
 ```bash
 jq '.functions[:10] | map({name, at: "\(.file):\(.line)", "self-ms"})' out/report.json  # where the time goes
@@ -380,7 +393,7 @@ jq '.ticks as $t | .stacks | sort_by(-."self-ms")[:10] | map({name, id, parent, 
 
 The editor's command line gives the same report: `gay-engine edit games/pong --cmd
 '{cmd: profile, ticks: 120, report: true}'` replies one JSON line with the rows
-(`profile`) and the report (`report`, with `gpu: null`: the editor's GPU time is the
+(`profile`), `frames`, and the report (`report`, with `gpu: null`: the editor's GPU time is the
 whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
 ([host](prelude/host.md)). The browser doesn't make the report yet.
 
@@ -429,6 +442,57 @@ cubes/gpu                     5.071
 pong/gpu                      2.060
 sparks/gpu                    1.473
 ```
+
+## Spikes: each tick's time
+
+Averages hide the one slow tick that makes a game stutter. The engine keeps the times of
+the last 600 ticks (the same window F2's time travel keeps states for), one sample per
+tick: `tick-ms` (the whole update), `ys-ms` (the part in YS), and in a window `frame-ms`
+(the longest frame interval while that tick was the newest) and `gpu-ms` (see above;
+it comes back a frame or two late, so it lands on a nearby tick).
+
+A tick is a **spike** when its update took longer than one tick's budget
+(`1000 / tick-rate` ms, 16.7 at 60; `why: "tick"`), or when a frame took longer than
+1.5 budgets and twice the run's median frame (`why: "frame"`: a hitch outside the
+update, such as the GPU or the OS; the "twice the median" part keeps a 30 Hz screen
+from making every frame a spike).
+
+- **F1**: under the numbers, a graph of those ticks, newest at the right: frame time
+  behind, tick time in front, spikes red, a yellow line at the budget (the top is two
+  budgets). The line under it gives the slowest tick and the number of spikes.
+- **F2**: spikes are red marks on the timeline; `[` and `]` jump to the previous and
+  next one, so time travel lands on the state right after the slow tick (the bar says
+  `SPIKE (tick) tick 23.1 ms`). With F1 on, a white line marks it on the graph.
+- **`--profile`**: `run` and `shot` end with
+  `frames: last 120 ticks  tick ms p50 0.05  p95 0.08  p99 0.12  max 0.40 (tick 1)  spikes 0 (budget 16.7 ms)`.
+  `shot` draws no frames between ticks, so it has tick and YS times only.
+- **The editor**: `{cmd: profile, ticks: N}` replies `frames` for those N ticks of the
+  hosted game ([editor.md](editor.md)), and `host-frames-of` gives a hosting game the
+  same ([host](prelude/host.md)).
+- **The browser**: `window.game.stats.frames.report()` gives the same section, and
+  `profileRequest({take: true})` answers `frames` beside `rows`.
+
+## For agents
+
+Everything above that people read as text or pixels is also JSON, with units in the key
+names and `null` where something wasn't measured.
+
+### `frames`
+
+From `{cmd: profile}` (and `host-frames-of`), `game.stats.frames.report()` in the
+browser, and the profile report:
+
+| key | what |
+|---|---|
+| `budget-ms` | one tick's budget, `1000 / tick-rate` |
+| `spike-frame-ms` | the frame time above which a frame counts as a spike |
+| `count`, `first-tick`, `last-tick` | how many ticks are listed, and which |
+| `summary` | for `tick-ms`, `ys-ms`, `frame-ms`, `gpu-ms`: `{avg, p50, p95, p99, max, max-tick}`, or `null` when none was measured |
+| `spikes` | `[{tick, why, tick-ms, ys-ms, frame-ms, gpu-ms}]`, oldest first; `why` is `"tick"` or `"frame"` |
+| `ticks` | `[{tick, tick-ms, ys-ms, frame-ms, gpu-ms}]`, every kept tick, oldest first |
+
+To look at a spike, replay the run to that tick: `shot <game> --input FILE --ticks T
+--state s.json` saves the state after it.
 
 ## Regression check
 

@@ -41,7 +41,8 @@ off-code =:: {dbg: {on: true, breakpoints: [{file: main.ys, line: 3, at: 5}, {fi
 # {cmd: profile}: on, play, take, off; the rows come back and fill the tab.
 rows =:: [{name: update, file: main.ys, line: 10, calls: 60, total-ms: 3.0, self-ms: 1.0}, {name: move, file: main.ys, line: 30, calls: 60, total-ms: 2.0, self-ms: 2.0}]
 prof =: test-update(s2 {"cmd" {"cmd" "profile" "ticks" 60}})
-p1 =: test-update(prof.0 {"games" {"game" {"status" "ok" "tick" 60 "profile" rows}}})
+frames =:: {budget-ms: 16.667, count: 60, spikes: [{tick: 12, why: tick, tick-ms: 20.5}], ticks: []}
+p1 =: test-update(prof.0 {"games" {"game" {"status" "ok" "tick" 60 "profile" rows "frames" frames}}})
 p2 =: test-update(p1.0 {"games" {"game" {"status" "ok" "tick" 60}}})
 p3 =: test-update(p2.0 {"games" {"game" {"status" "ok" "tick" 60}}})
 prof-answer =: first(replies(p3.1))
@@ -72,6 +73,7 @@ rep-answer =: first(replies(r3.1))
     map(\(vector(get(_ "game") get(_ "on") get(_ "ticks") get(_ "take"))) of-game(prof.1))
     [["profile" true nil nil] ["step" nil 60 nil] ["profile" nil nil true] ["profile" false nil nil]])
   expect("its reply has the rows" map(\(get(_ "name")) get(prof-answer "profile")) ["update" "move"])
+  expect("and each tick's times" get-in(prof-answer ["frames" "spikes" 0 "tick"]) 12)
   expect("the Profile tab shows them, most self time first" map(\(get(_ "name")) ed-prof-sorted(assoc(st "tab" 2))) ["move" "update"])
   expect("a plain profile asks for no report" get(nth(of-game(prof.1) 2) "report") false)
   expect("report true asks the game for it" get(nth(of-game(profr.1) 2) "report") true)

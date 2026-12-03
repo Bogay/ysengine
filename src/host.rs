@@ -146,6 +146,8 @@ struct Child_ {
     scrubbed_kept: Option<u64>,
     next_keep: u64,
     last_reload_check: std::time::Instant,
+    /// Each update's times since the profiler was turned on (src/frames.rs).
+    frames: crate::frames::FrameHistory,
 }
 
 impl Child_ {
@@ -162,6 +164,7 @@ impl Child_ {
             scrubbed_kept: None,
             next_keep: KEEP_IDS,
             last_reload_check: std::time::Instant::now(),
+            frames: Default::default(),
         }
     }
 
@@ -227,7 +230,10 @@ impl Child_ {
                     // A tick-rate effect may change the rate between updates.
                     let dt = if g.config.tick_rate == 0 { 0.0 } else { 1.0 / g.config.tick_rate as f64 };
                     crate::fill_input(&mut input, dt, g.tick);
+                    let started = std::time::Instant::now();
                     let fx = g.update(&input);
+                    self.frames.set_rate(g.config.tick_rate);
+                    self.frames.tick(g.tick, started.elapsed().as_secs_f64() * 1000.0, g.ys_time.as_secs_f64() * 1000.0);
                     let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts);
@@ -346,15 +352,20 @@ impl Child_ {
                     let rows: Vec<Value> =
                         p.rows.iter().map(crate::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
+                    extra.insert("frames".into(), self.frames.report());
                     // The whole report (call tree too) when asked for.
                     if req.get("report").and_then(Value::as_bool) == Some(true) {
-                        let r = crate::profiler::report(crate::profiler::ReportBase {
+                        let mut r = crate::profiler::report(crate::profiler::ReportBase {
                             runtime: g.runtime_name(),
                             profile: &p,
                             gpu: None,
                         });
+                        r.insert("frames".into(), self.frames.report());
                         extra.insert("profile-report".into(), Value::Object(r));
                     }
+                }
+                if req.get("on").and_then(Value::as_bool) == Some(true) {
+                    self.frames.clear();
                 }
                 if let Some(on) = req.get("on").and_then(Value::as_bool)
                     && !g.profile(on)
@@ -508,6 +519,8 @@ struct Host {
     debug_value: Option<Value>,
     profile: Option<Value>,
     profile_report: Option<Value>,
+    /// The per-tick times that came with the profile take (src/frames.rs).
+    frames: Option<Value>,
     /// Its profiler is on: its status carries the GPU's frame time.
     profiling: bool,
     view: Arc<HostedView>,
@@ -627,6 +640,7 @@ impl Host {
             debug_value: None,
             profile: None,
             profile_report: None,
+            frames: None,
             profiling: false,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
@@ -729,6 +743,9 @@ impl Host {
                             }
                             if let Some(p) = v.get("profile-report") {
                                 self.profile_report = Some(p.clone());
+                            }
+                            if let Some(f) = v.get("frames") {
+                                self.frames = Some(f.clone());
                             }
                         }
                         Err(e) => self.error = Some(format!("hosted game: bad reply: {e}")),
@@ -866,6 +883,9 @@ impl Host {
         }
         if let Some(p) = self.profile_report.take() {
             s["profile-report"] = p;
+        }
+        if let Some(f) = self.frames.take() {
+            s["frames"] = f;
         }
         if self.profiling
             && let Some(ms) = gpu_ms

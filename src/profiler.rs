@@ -562,11 +562,15 @@ pub fn write_files(
 }
 
 /// The report as `--profile-out` writes it: the short keys first (`version`,
-/// `ticks`, `gpu` ...), so the head of the file is the summary, then each
-/// list with one item per line, so `head`, `grep` and line-based tools see
+/// `ticks`, `gpu` ...), so the head of the file is the summary, then the
+/// big sections (`frames`) pretty-printed and each list with one item per line, so `head`, `grep` and line-based tools see
 /// whole rows.
 pub fn report_text(report: &Map<String, Value>) -> String {
-    let (lists, short): (Vec<_>, Vec<_>) = report.iter().partition(|(_, v)| v.is_array());
+    // Short: fits a line (a sum, `gpu`); a section such as `frames` comes
+    // after them, pretty-printed.
+    let (lists, short): (Vec<_>, Vec<_>) = report
+        .iter()
+        .partition(|(_, v)| v.is_array() || v.to_string().len() > 200);
     let mut out = String::from("{\n");
     let n = report.len();
     let mut i = 0;
@@ -582,6 +586,10 @@ pub fn report_text(report: &Map<String, Value>) -> String {
                     let _ = writeln!(out, "  {item}{c}");
                 }
                 let _ = writeln!(out, "]{comma}");
+            }
+            _ if v.to_string().len() > 200 => {
+                let text = serde_json::to_string_pretty(v).unwrap_or_default();
+                let _ = writeln!(out, "{key}: {text}{comma}");
             }
             _ => {
                 let _ = writeln!(out, "{key}: {v}{comma}");
@@ -830,6 +838,12 @@ mod tests {
         assert_eq!(lines[1], "\"gpu\": {\"timed\":false},", "{text}");
         assert!(lines[2..6].iter().all(|l| !l.contains('[')), "{text}");
         assert!(lines.iter().any(|l| l.starts_with("  {") && l.contains("\"name\":\"hit\"")), "{text}");
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), Value::Object(r.clone()));
+        // A big section goes after the summary.
+        let mut r = r;
+        r.insert("frames".into(), json!({"ticks": vec![json!({"tick": 1, "tick-ms": 0.5}); 20]}));
+        let text = report_text(&r);
+        assert!(text.find("\"version\"").unwrap() < text.find("\"frames\"").unwrap(), "{text}");
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), Value::Object(r));
     }
 
