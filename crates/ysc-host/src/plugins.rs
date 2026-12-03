@@ -3,7 +3,7 @@
 //! it is made. A game asks for one by name in config `requires:`, which
 //! checks this build (and runtime) has it. See `gay-plugin` for the trait.
 
-pub use gay_plugin::{NativeFunction, NativePlugin};
+pub use gay_plugin::{LintCtx, LintHit, NativeFunction, NativePlugin, NativeRule};
 
 /// Every native plugin in this build, by name.
 pub fn all() -> &'static [&'static dyn NativePlugin] {
@@ -44,4 +44,14 @@ pub fn function(name: &str) -> Option<&'static NativeFunction> {
 /// A plugin function's signature as the editor shows one: `grid-near(g x y r)`.
 pub fn signature(f: &NativeFunction) -> String {
     format!("{}({})", f.name, f.args)
+}
+
+/// Every plugin's lint rules, with their full ids (`yarn/bad-script`).
+pub fn rules() -> Vec<(String, &'static NativeRule)> {
+    all().iter().flat_map(|p| p.rules().iter().map(move |r| (format!("{}/{}", p.name(), r.id), r))).collect()
+}
+
+/// The plugin rule with this full id.
+pub fn rule(id: &str) -> Option<&'static NativeRule> {
+    rules().into_iter().find(|(i, _)| i == id).map(|(_, r)| r)
 }

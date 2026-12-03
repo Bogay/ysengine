@@ -22,10 +22,12 @@
 
 pub mod compile;
 pub mod expr;
+pub mod lint;
 pub mod parse;
 pub mod text;
 
 use gay_plugin::{NativeFunction, NativePlugin};
+
 use std::fmt;
 use ysc::eval::{R, err};
 use ysc::map::Map;
@@ -140,6 +142,10 @@ impl NativePlugin for Yarn {
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
+    }
+
+    fn rules(&self) -> &'static [gay_plugin::NativeRule] {
+        lint::RULES
     }
 }
 

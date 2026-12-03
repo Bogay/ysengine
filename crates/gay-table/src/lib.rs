@@ -40,6 +40,8 @@
 //! so lockstep peers, replays and the browser agree.
 
 use gay_plugin::{NativeFunction, NativePlugin};
+
+pub mod lint;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use ysc::eval::{R, err};
@@ -148,6 +150,35 @@ impl NativePlugin for Table {
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
     }
+
+    fn rules(&self) -> &'static [gay_plugin::NativeRule] {
+        lint::RULES
+    }
+}
+
+/// The functions that take an options map: which argument (from 0) and
+/// the keys it may have. Also read by the lint rule `table/unknown-option`.
+pub const OPTIONS: &[(&str, usize, &[&str])] = &[
+    ("table-csv", 1, &["sep", "header", "limit"]),
+    (
+        "table-query",
+        1,
+        &["where", "search", "sort", "rows", "limit"],
+    ),
+    (
+        "table-group",
+        3,
+        &["value", "agg", "sort", "limit", "prefix"],
+    ),
+    ("table-hist", 3, &["bins", "min", "max"]),
+    ("table-xy", 4, &["max", "sort"]),
+];
+
+fn options_of(f: &str) -> &'static [&'static str] {
+    OPTIONS
+        .iter()
+        .find(|(n, ..)| *n == f)
+        .map_or(&[], |(_, _, k)| k)
 }
 
 // ---------------------------------------------------------------- types
@@ -773,7 +804,7 @@ pub fn table_of_fields(rows: Vec<csv::StringRecord>, header: bool) -> Value {
 fn table_csv(a: &[Value]) -> R<Value> {
     const F: &str = "table-csv";
     let text = text_arg(F, "the CSV", &a[0])?;
-    let o = opts(F, a.get(1), &["sep", "header", "limit"])?;
+    let o = opts(F, a.get(1), options_of("table-csv"))?;
     let sep = match opt_str(F, o, "sep")? {
         None => sniff(text),
         Some("\\t" | "tab") => b'\t',
@@ -1161,7 +1192,7 @@ fn sorts(f: &str, t: &T, s: &Value) -> R<Vec<(usize, bool)>> {
 fn table_query(a: &[Value]) -> R<Value> {
     const F: &str = "table-query";
     let t = table(F, &a[0])?;
-    let o = opts(F, a.get(1), &["where", "search", "sort", "rows", "limit"])?;
+    let o = opts(F, a.get(1), options_of("table-query"))?;
     let mut rows = t.rows_of(F, opt(o, "rows"))?;
     let filters: Vec<Filter> = match opt(o, "where") {
         None => vec![],
@@ -1448,7 +1479,7 @@ fn table_group(a: &[Value]) -> R<Value> {
     let t = table(F, &a[0])?;
     let rows = t.rows_of(F, a.get(1))?;
     let by = t.col(F, &a[2])?;
-    let o = opts(F, a.get(3), &["value", "agg", "sort", "limit", "prefix"])?;
+    let o = opts(F, a.get(3), options_of("table-group"))?;
     let agg = agg_of(F, opt_str(F, o, "agg")?)?;
     let value = match opt(o, "value") {
         Some(v) => Some(t.col(F, v)?),
@@ -1582,7 +1613,7 @@ fn table_hist(a: &[Value]) -> R<Value> {
     let c = t.col(F, &a[1])?;
     number_column(F, &t, c)?;
     let rows = t.rows_of(F, a.get(2))?;
-    let o = opts(F, a.get(3), &["bins", "min", "max"])?;
+    let o = opts(F, a.get(3), options_of("table-hist"))?;
     let bins = opt_int(F, o, "bins", 20, 1)?.min(10_000) as usize;
     let vals = t.values(c);
     let xs: Vec<f64> = rows.iter().filter_map(|&r| number(vals[r])).collect();
@@ -1647,7 +1678,7 @@ fn table_xy(a: &[Value]) -> R<Value> {
     let (x, y) = (t.col(F, &a[2])?, t.col(F, &a[3])?);
     number_column(F, &t, x)?;
     number_column(F, &t, y)?;
-    let o = opts(F, a.get(4), &["max", "sort"])?;
+    let o = opts(F, a.get(4), options_of("table-xy"))?;
     let most = opt_int(F, o, "max", 5000, 1)? as usize;
     let (xv, yv) = (t.values(x), t.values(y));
     let mut pts: Vec<(f64, f64, usize)> = rows

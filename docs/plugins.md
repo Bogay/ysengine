@@ -526,6 +526,12 @@ plugins, above). Make `crates/gay-<name>/` and:
 3. Test it in its crate, and against a YS reference if it has one
    (`crates/ysc-host/tests/spatial.rs`; `crates/ysc-host/tests/nav.rs` loads the
    prelude and a built-in package to test against those).
+4. Optionally, give it lint rules for mistakes in calls to its functions:
+   `rules` returns `NativeRule`s, each an id (named `<plugin>/<id>` in the lint),
+   a group, a pattern in YS saying which forms to look at (empty: every form),
+   a summary, an explanation, and a `fn(&Value, &LintCtx) -> Option<LintHit>`
+   that checks one match. `crates/gay-yarn/src/lint.rs` is the example; see
+   [lint.md](lint.md#rules-that-come-with-a-native-plugin).
 
 Keep each function pure and deterministic: no clocks, files or randomness of
 its own, the same float maths everywhere, lists in a fixed order. A function

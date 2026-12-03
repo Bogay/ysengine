@@ -28,6 +28,7 @@
 
 pub mod backend;
 pub mod grid;
+pub mod lint;
 pub mod opts;
 pub mod read;
 pub mod ui;
@@ -102,6 +103,10 @@ impl NativePlugin for Tui {
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
+    }
+
+    fn rules(&self) -> &'static [gay_plugin::NativeRule] {
+        lint::RULES
     }
 }
 

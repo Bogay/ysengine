@@ -207,6 +207,27 @@ the game sets their levels like any rule's (`rules: {fx/no-burst: off}`, `groups
 game rule of the same id replaces the package's, and the game's `lint-as` comes before the
 package's. In the browser, a game's own plugins bring their rules; built-in packages don't yet.
 
+### Rules that come with a native plugin
+
+A native plugin (a Rust crate compiled into the engine, such as `tui`, `table` or `yarn`; see
+[plugins.md](plugins.md#native-plugins)) can ship rules written in Rust, for mistakes in calls to
+its own functions that a pattern can't see. They are named after the plugin, run wherever the lint
+runs (CLI, LSP, editor, browser) for a game that calls the plugin's functions (not names the game
+defines itself), and a game sets their levels like any rule's; `--rules` lists
+them and `--explain` explains them. Today's:
+
+| Rule | Group | Finds |
+|---|---|---|
+| `tui/duplicate-id` | correctness | two nodes of one ui written with the same `id` (drawing it stops with an error) |
+| `table/unknown-option` | correctness | an options map written in a `table-query`, `table-csv`, `table-group`, `table-hist` or `table-xy` call with a key the function doesn't take |
+| `yarn/bad-script` | correctness | a Yarn script in a string passed to `yarn-compile` that doesn't compile, with the Yarn error |
+
+A plugin's rule implements `gay_plugin::NativeRule`: a pattern in YS (as `custom:` writes one, or
+empty for every form) picks the forms, and a Rust function looks at each one, as the Clojure it
+compiles to (a YS mapping is `(% k v ...)`; `gay_plugin::lint_map` reads either kind of map). It
+returns the problem's message and, if the call's name isn't the place to point at, the text to
+point at.
+
 ## Silencing one place
 
 `# lint: allow(rule-or-group, ...)` at the end of a line allows those on that line. On a line of its

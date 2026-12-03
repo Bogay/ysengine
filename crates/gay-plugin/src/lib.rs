@@ -23,6 +23,7 @@
 //! another implementation of this trait that installs functions calling
 //! into its component, without the engine's side changing.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 pub use ysc;
 use ysc::eval::{Function, NativeFn};
@@ -58,6 +59,12 @@ pub trait NativePlugin: Sync {
     /// Its functions.
     fn functions(&self) -> &'static [NativeFunction];
 
+    /// Its lint rules: checks of the code that calls its functions, which
+    /// `gay-engine lint`, the LSP and the editor run with the built-in ones.
+    fn rules(&self) -> &'static [NativeRule] {
+        &[]
+    }
+
     /// Put its functions into a runtime. They go in with the runtime's
     /// own natives (clojure.core), not the game's names: a game that
     /// defines a function of the same name replaces it for itself, and a
@@ -73,4 +80,91 @@ pub trait NativePlugin: Sync {
 pub fn define(rt: &mut ysc::Runtime, f: &NativeFunction) {
     let v = Value::Fn(Rc::new(Function::Native(f.name, f.f, f.min_args)));
     rt.define(&format!("clojure.core/{}", f.name), v);
+}
+
+/// A lint rule a native plugin ships, for mistakes in calls to its own
+/// functions that a YS pattern rule (a game's lint.yaml `custom:`) can't
+/// see, such as a Yarn script in a string that doesn't compile. Its id is
+/// the plugin's name, a slash and `id` (`yarn/bad-script`); a game sets its
+/// level in lint.yaml and silences it with `# lint: allow(...)` like any
+/// rule.
+pub struct NativeRule {
+    /// Kebab-case, without the plugin's name: `bad-script`.
+    pub id: &'static str,
+    /// One of the lint's groups: `correctness` (a mistake that fails when
+    /// it runs), `suspicious`, `style`, `complexity`, `perf`, `engine` or
+    /// `pedantic`. Its default level is the group's.
+    pub group: &'static str,
+    /// Which forms to check, in YS, as a lint.yaml pattern: `yarn-compile($$$)`,
+    /// with `$X`, `$_` and `$$$`. Empty: every form (lists, vectors, maps,
+    /// strings and so on), for a check that finds its own.
+    pub pattern: &'static str,
+    /// One line on what it finds (`--rules`).
+    pub summary: &'static str,
+    /// Why it matters and what to write instead (`--explain`).
+    pub explain: &'static str,
+    /// Look at one match: the form as the Clojure the code compiles to
+    /// reads (a call is a list headed by its name's symbol; a YS mapping
+    /// is a map with string keys). A problem, or None.
+    pub check: fn(&Value, &LintCtx) -> Option<LintHit>,
+}
+
+/// Where a match is, for [`NativeRule::check`].
+pub struct LintCtx<'a> {
+    /// The game file (`main.ys`, `src/ui.ys`).
+    pub file: &'a str,
+    /// The top-level function the form is in, or "".
+    pub defn: &'a str,
+    /// The pattern's metavariables (`$X`), as forms.
+    pub binds: &'a HashMap<String, Value>,
+}
+
+/// A problem a native rule found.
+pub struct LintHit {
+    pub message: String,
+    /// Text to point at, when the call's name isn't the place: the first
+    /// time it is written at or after the start of the form, skipping this
+    /// many. None: the call's name (or the form's start).
+    pub near: Option<(String, usize)>,
+}
+
+impl LintHit {
+    pub fn new(message: impl Into<String>) -> LintHit {
+        LintHit {
+            message: message.into(),
+            near: None,
+        }
+    }
+}
+
+/// A map as the code writes it, for a lint check: a literal map, or a YS
+/// mapping in code, which compiles to `(% k v ...)` (or `(hash-map ...)`).
+/// Its (key, value) pairs; None for anything else.
+pub fn lint_map(v: &Value) -> Option<Vec<(Value, Value)>> {
+    match v {
+        Value::Map(m) => Some(m.iter().map(|(k, x)| (k.clone(), x.clone())).collect()),
+        Value::List(l) => {
+            let xs = l.as_slice();
+            if !matches!(xs.first().and_then(Value::as_sym), Some("%" | "hash-map"))
+                || xs.len() % 2 == 0
+            {
+                return None;
+            }
+            Some(
+                xs[1..]
+                    .chunks(2)
+                    .map(|c| (c[0].clone(), c[1].clone()))
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// The value of key (a string or keyword) in a [`lint_map`].
+pub fn lint_get<'a>(pairs: &'a [(Value, Value)], key: &str) -> Option<&'a Value> {
+    pairs
+        .iter()
+        .find(|(k, _)| matches!(k, Value::Str(s) | Value::Kw(s) if &**s == key))
+        .map(|(_, v)| v)
 }
