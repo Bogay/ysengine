@@ -277,6 +277,52 @@ fn batch_nums<'a, N: Node<'a>>(v: N, per: usize, what: &str) -> Result<Vec<f32>,
     a.map(|x| x.as_f64().map(|x| x as f32).ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))).collect()
 }
 
+/// The points of a flat list `[x0 y0 x1 y1 ...]` (a list whose first item
+/// is a number): None for any other list. One vector for a whole shape, where
+/// `[[x y] ...]` costs one per point.
+fn flat_points<'a, N: Node<'a>>(v: N, what: &str) -> Option<Result<Vec<[f32; 2]>, String>> {
+    v.items()?.next()?.as_f64()?;
+    let n = v.len()?;
+    if n % 2 != 0 {
+        return Some(Err(format!("{what} needs x y pairs of numbers, got {n} numbers")));
+    }
+    Some(batch_nums(v, 2, what).map(|a| a.chunks_exact(2).map(|q| [q[0], q[1]]).collect()))
+}
+
+/// A `poly`'s points: flat, or `[[x y] ...]` (skipping what isn't a point).
+fn poly_points<'a, N: Node<'a>>(v: N) -> Result<Vec<[f32; 2]>, String> {
+    match flat_points(v, "poly") {
+        Some(r) => r,
+        None => Ok(v.items().into_iter().flatten().filter_map(|q| fixed(Some(q))).collect()),
+    }
+}
+
+/// A `polyline`'s points: flat, or `[[x y] ...]`, every one a point.
+fn line_points<'a, N: Node<'a>>(v: N, what: &str) -> Result<Vec<[f32; 2]>, String> {
+    if let Some(r) = flat_points(v, what) {
+        return r;
+    }
+    let Some(items) = v.items() else { return Err(format!("{what} needs [x0 y0 x1 y1 ...] or [[x y] ...]")) };
+    items.map(|q| fixed(Some(q)).ok_or_else(|| format!("{what}: {} is not [x y]", q.to_json()))).collect()
+}
+
+/// A polyline's `joint`, `cap` and `closed`.
+fn line_style<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<(Joint, Cap, bool), String> {
+    let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+        None | Some(Some("miter")) => Joint::Miter,
+        Some(Some("round")) => Joint::Round,
+        Some(Some("bevel")) => Joint::Bevel,
+        Some(_) => return Err(format!("{what} joint is miter, round or bevel, not {}", cmd.get("joint").unwrap().to_json())),
+    };
+    let cap = match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+        None | Some(Some("butt")) => Cap::Butt,
+        Some(Some("square")) => Cap::Square,
+        Some(Some("round")) => Cap::Round,
+        Some(_) => return Err(format!("{what} cap is butt, square or round, not {}", cmd.get("cap").unwrap().to_json())),
+    };
+    Ok((joint, cap, cmd.get("closed").and_then(N::as_bool).unwrap_or(false)))
+}
+
 /// A batch command's `colors`: one color per item, or None to use `color`.
 fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
     let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else { return Ok(None) };
@@ -685,10 +731,10 @@ impl<'a> Builder<'a> {
     /// poly's inside too), for picking; empty for anything else.
     fn pick_tris<'v, N: Node<'v>>(&self, cmd: N, (nb, nv, _): (usize, usize, usize)) -> Vec<[[f32; 2]; 3]> {
         // The same test as `shape`'s: the first of these keys a command has.
-        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "line", "poly", "polyline"]
+        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "line", "poly", "polyline", "polylines"]
             .into_iter()
             .find(|&k| cmd.get(k).is_some_and(|v| k != "line" || v.is_list()));
-        if !matches!(first, Some("poly" | "polyline")) {
+        if !matches!(first, Some("poly" | "polyline" | "polylines")) {
             return Vec::new();
         }
         let poly = cmd.get("poly").filter(|_| first == Some("poly"));
@@ -697,10 +743,10 @@ impl<'a> Builder<'a> {
             let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
             tris.extend(b.verts[from..].chunks_exact(3).map(|t| [t[0].pos, t[1].pos, t[2].pos]));
         }
-        if let Some(p) = poly.and_then(N::items)
+        if let Some(Ok(pts)) = poly.filter(|p| p.is_list()).map(poly_points)
             && !cmd.get("fill").and_then(N::as_bool).unwrap_or(true)
         {
-            let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).map(|q| apply(self.xf, q)).collect();
+            let pts: Vec<[f32; 2]> = pts.into_iter().map(|q| apply(self.xf, q)).collect();
             tris.extend(triangulate(&pts).into_iter().map(|[a, b, c]| [pts[a], pts[b], pts[c]]));
         }
         tris
@@ -1716,14 +1762,11 @@ impl<'a> Builder<'a> {
             // (A number is the outline width of a `poly`, below.)
             let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };
             self.line([x1, y1], [x2, y2], num(cmd, "width", 2.0), color);
-        } else if let Some(p) = cmd.get("poly").and_then(N::items) {
-            let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).collect();
+        } else if let Some(p) = cmd.get("poly").filter(|p| p.is_list()) {
+            let pts = poly_points(p)?;
             self.polygon(&pts, fill, lw, color);
         } else if let Some(p) = cmd.get("polyline") {
-            let Some(items) = p.items() else { return Err("polyline needs [[x y] ...]".into()) };
-            let pts = items
-                .map(|q| fixed(Some(q)).ok_or_else(|| format!("polyline: {} is not [x y]", q.to_json())))
-                .collect::<Result<Vec<[f32; 2]>, _>>()?;
+            let pts = line_points(p, "polyline")?;
             let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
                 None => vec![color; pts.len()],
                 Some(cs) => {
@@ -1734,20 +1777,29 @@ impl<'a> Builder<'a> {
                     cs.map(|c| parse_color(c).ok_or_else(|| format!("polyline: bad color {}", c.to_json()))).collect::<Result<_, _>>()?
                 }
             };
-            let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
-                None | Some(Some("miter")) => Joint::Miter,
-                Some(Some("round")) => Joint::Round,
-                Some(Some("bevel")) => Joint::Bevel,
-                Some(_) => return Err(format!("polyline joint is miter, round or bevel, not {}", cmd.get("joint").unwrap().to_json())),
-            };
-            let cap = match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
-                None | Some(Some("butt")) => Cap::Butt,
-                Some(Some("square")) => Cap::Square,
-                Some(Some("round")) => Cap::Round,
-                Some(_) => return Err(format!("polyline cap is butt, square or round, not {}", cmd.get("cap").unwrap().to_json())),
-            };
-            let closed = cmd.get("closed").and_then(N::as_bool).unwrap_or(false);
+            let (joint, cap, closed) = line_style(cmd, "polyline")?;
             self.polyline(&pts, &colors, num(cmd, "width", 2.0), joint, cap, closed);
+        } else if let Some(ls) = cmd.get("polylines") {
+            // Many lines of one style in one command, each its own list of
+            // points (flat or pairs), each in its own `colors` entry if given.
+            let Some(items) = ls.items() else { return Err("polylines needs a list of point lists".into()) };
+            let lines = items.map(|l| line_points(l, "polylines")).collect::<Result<Vec<_>, _>>()?;
+            let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
+                None => None,
+                Some(cs) => {
+                    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err("polylines: colors needs a list".into()) };
+                    if len != lines.len() {
+                        return Err(format!("polylines: {} lines but {len} colors", lines.len()));
+                    }
+                    Some(cs.map(|c| parse_color(c).ok_or_else(|| format!("polylines: bad color {}", c.to_json()))).collect::<Result<Vec<_>, _>>()?)
+                }
+            };
+            let (joint, cap, closed) = line_style(cmd, "polylines")?;
+            let width = num(cmd, "width", 2.0);
+            for (i, pts) in lines.iter().enumerate() {
+                let c = colors.as_ref().map_or(color, |cs| cs[i]);
+                self.polyline(pts, &vec![c; pts.len()], width, joint, cap, closed);
+            }
         } else if let Some(t) = cmd.get("text") {
             let s = match t.as_str() {
                 Some(s) => s.to_string(),
@@ -3315,6 +3367,52 @@ mod tests {
     }
 
     #[test]
+    fn flat_point_lists() {
+        let verts = |cmds: &[Value]| {
+            let mut t = NoTex;
+            let mut b = Builder::new(&mut t);
+            for c in cmds {
+                b.command(c).unwrap();
+            }
+            b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.color))).collect::<Vec<_>>()
+        };
+        // A flat list draws the same as its pairs.
+        let star = json!([[0, 0], [10, 0], [10, 10], [5, 4], [0, 10]]);
+        let flat = json!([0, 0, 10, 0, 10, 10, 5, 4, 0, 10]);
+        for extra in [json!({}), json!({"fill": false, "line": 3})] {
+            let with = |pts: &Value| {
+                let mut c = extra.clone();
+                c["poly"] = pts.clone();
+                c
+            };
+            assert_eq!(verts(&[with(&star)]), verts(&[with(&flat)]));
+        }
+        let style = json!({"width": 3, "joint": "round", "cap": "square", "colors": ["red", "blue", "#0f0", "white", "black"]});
+        let line = |pts: &Value| {
+            let mut c = style.clone();
+            c["polyline"] = pts.clone();
+            c
+        };
+        assert_eq!(verts(&[line(&star)]), verts(&[line(&flat)]));
+        // polylines: one command for many lines of one style, a color each.
+        let many = verts(&[json!({"polylines": [[0, 0, 10, 0], [[0, 5], [10, 5], [10, 9]]], "width": 2, "closed": true, "colors": ["red", "blue"]})]);
+        let each = verts(&[
+            json!({"polyline": [0, 0, 10, 0], "width": 2, "closed": true, "color": "red"}),
+            json!({"polyline": [[0, 5], [10, 5], [10, 9]], "width": 2, "closed": true, "color": "blue"}),
+        ]);
+        assert_eq!(many, each);
+        assert!(verts(&[json!({"polylines": []})]).is_empty());
+        let err = |c: Value| Builder::new(&mut NoTex).command(&c).unwrap_err();
+        assert!(err(json!({"poly": [0, 0, 10, 0, 10]})).contains("poly needs x y pairs of numbers, got 5 numbers"));
+        assert!(err(json!({"polyline": [0, 0, 1]})).contains("got 3 numbers"));
+        assert!(err(json!({"polyline": [0, 0, "a", 1]})).contains("\"a\" is not a number"));
+        assert!(err(json!({"polylines": [[0, 0, 1, 1]], "colors": ["red", "blue"]})).contains("1 lines but 2 colors"));
+        assert!(err(json!({"polylines": [[0, 0, 1]]})).contains("polylines needs x y pairs"));
+        assert!(err(json!({"polylines": [[0, 0, 1, 1]], "cap": "x"})).contains("polylines cap is"));
+        assert!(err(json!({"polylines": 4})).contains("polylines needs a list"));
+    }
+
+    #[test]
     fn pick_concave_polys_and_polylines() {
         let mut t = NoTex;
         let view = json!([
@@ -3337,6 +3435,17 @@ mod tests {
         // Through a group transform.
         assert_eq!(picks_of(&mut t, view.clone(), [155.0, 95.0]), ["moved", "back"]);
         assert_eq!(picks_of(&mut t, view.clone(), [180.0, 95.0]), ["back"]);
+        // Flat point lists pick the same, and a polylines batch by its strokes.
+        let flat = json!([
+            {"rect": [0, 0, 200, 100], "id": "back"},
+            {"poly": [40, 0, 70, 0, 70, 10, 50, 10, 50, 30, 40, 30], "fill": false, "line": 2, "id": "hollow"},
+            {"polylines": [[100, 10, 100, 50, 140, 50, 140, 10], [[160, 10], [190, 10]]], "width": 6, "id": "us"},
+        ]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [45.0, 20.0]), ["hollow", "back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [60.0, 20.0]), ["back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [101.0, 30.0]), ["us", "back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [120.0, 30.0]), ["back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [175.0, 11.0]), ["us", "back"]);
     }
 
     #[test]

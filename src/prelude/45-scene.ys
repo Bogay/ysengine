@@ -1316,6 +1316,13 @@ defn scene-impl-xform(p x y rot sx sy):
   py =: nth(p 1) * sy
   vector: (x + ((px * c) - (py * n))) (y + ((px * n) + (py * c)))
 
+# A poly or polyline look's points moved onto the entity: [[x y] ...], or a
+# flat [x0 y0 x1 y1 ...] kept flat.
+defn scene-impl-pts(pts x y r sx sy):
+  if number?(first(pts)):
+    vec(mapcat(\(scene-impl-xform(_ x y r sx sy)) partition(2 pts)))
+    vec(map(\(scene-impl-xform(_ x y r sx sy)) pts))
+
 defn scene-impl-cmd(look pos rot scale id):
   base =: assoc(reduce(fn([m k] if(nil?(get(m k)) dissoc(m k) m)) dissoc(look "z") keys(look)) "id" id)
   x =: nth(pos 0)
@@ -1328,8 +1335,8 @@ defn scene-impl-cmd(look pos rot scale id):
     some?(get(look "mesh")): merge(base hash-map("pos" pos "rot" rot "scale" scale))
     some?(get(look "rect")): scene-impl-rect(base x y r sx sy)
     some?(get(look "circle")): assoc(base "circle" vector(x y (get(look "circle") * sx)))
-    some?(get(look "poly")): assoc(base "poly" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "poly"))))
-    some?(get(look "polyline")): assoc(base "polyline" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "polyline"))))
+    some?(get(look "poly")): assoc(base "poly" scene-impl-pts(get(look "poly") x y r sx sy))
+    some?(get(look "polyline")): assoc(base "polyline" scene-impl-pts(get(look "polyline") x y r sx sy))
     some?(get(look "line")): scene-impl-line(base x y r sx sy)
     some?(get(look "sprite")): scene-impl-sprite(base x y r sx sy)
     some?(get(look "text")): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
