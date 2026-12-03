@@ -7,7 +7,7 @@
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
-//!   gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
+//!   gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
 //!   gay-engine test <game-dir> [NAME]
@@ -1467,6 +1467,14 @@ impl App {
     }
 }
 
+/// `zoom: auto`: the biggest whole zoom at which a `canvas` sized window
+/// fits a `screen` (both in logical pixels), leaving room for the window's
+/// frame and the desktop's bars; at least 1.
+fn auto_zoom(canvas: (u32, u32), screen: (f64, f64)) -> f64 {
+    let fit = (screen.0 * 0.9 / canvas.0.max(1) as f64).min(screen.1 * 0.85 / canvas.1.max(1) as f64);
+    if fit.is_finite() { fit.floor().max(1.0) } else { 1.0 }
+}
+
 /// What to say when no window can be opened.
 const NO_DISPLAY: &str = "could not open a window (on Linux: is a desktop running, with DISPLAY or WAYLAND_DISPLAY set?)";
 
@@ -1478,9 +1486,16 @@ impl App {
     /// Open the window and set up the GPU, with readable errors.
     fn open_window(&mut self, el: &ActiveEventLoop) -> Result<()> {
         let cfg = &self.game.config;
+        let zoom = match el.primary_monitor().or_else(|| el.available_monitors().next()) {
+            Some(m) if cfg.zoom_auto => {
+                let (size, k) = (m.size(), m.scale_factor().max(0.01));
+                auto_zoom((cfg.width, cfg.height), (size.width as f64 / k, size.height as f64 / k))
+            }
+            _ => cfg.zoom,
+        };
         let attrs = Window::default_attributes()
             .with_title(&cfg.title)
-            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * cfg.zoom, cfg.height as f64 * cfg.zoom))
+            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * zoom, cfg.height as f64 * zoom))
             .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
             .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
         self.cfg_fullscreen = cfg.fullscreen;
@@ -1850,7 +1865,7 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
@@ -1897,7 +1912,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--from" if a.cmd == "movie" => a.movie.from = Some(val()?.parse()?),
             "--to" if a.cmd == "movie" => a.movie.to = Some(val()?.parse()?),
             "--fps" if a.cmd == "movie" => a.movie.fps = Some(val()?.parse()?),
-            "--scale" if a.cmd == "movie" => a.movie.scale = Some(val()?.parse()?),
+            "--scale" if a.cmd == "movie" || a.cmd == "shot" => a.movie.scale = Some(val()?.parse()?),
             "--vfx-quality" => {
                 let q: f64 = val()?.parse().context("--vfx-quality needs a number from 0 to 1")?;
                 anyhow::ensure!((0.0..=1.0).contains(&q), "--vfx-quality needs a number from 0 to 1, got {q}");
@@ -2543,6 +2558,12 @@ impl Headless {
 
     /// The game's picture now, at its logical size.
     pub fn render(&mut self) -> Result<image::RgbaImage> {
+        self.render_scaled(1.0)
+    }
+
+    /// The game's picture now, drawn at `scale` times its logical size as a
+    /// window that big would show it (`shot --scale`).
+    pub fn render_scaled(&mut self, scale: f64) -> Result<image::RgbaImage> {
         if self.hosts.used {
             self.hosts.sync(&mut self.gpu);
         }
@@ -2553,7 +2574,9 @@ impl Headless {
         self.gpu.time = self.game.time();
         self.gpu.linear = self.game.config.linear;
         let game = &self.game;
-        self.gpu.render_to_image(self.size, game.config.background, game.view.nodes(), game.error.as_deref())
+        let px = |n: u32| ((n as f64 * scale).round() as u32).max(1);
+        let out = (px(self.size.0), px(self.size.1));
+        self.gpu.render_to_image_at(self.size, out, game.config.background, game.view.nodes(), game.error.as_deref())
     }
 
     /// `--profile`'s table, after the run.
@@ -2567,10 +2590,12 @@ impl Headless {
 /// Headless: run the game on recorded (or empty) input and save PNG frames.
 fn shot(args: Args) -> Result<()> {
     let out = args.out.clone().context("shot needs --out FILE.png")?;
+    let scale = args.movie.scale.unwrap_or(1.0);
+    anyhow::ensure!(scale > 0.0 && scale.is_finite(), "--scale must be above 0");
     let mut h = Headless::open(&args)?;
     let ticks = args.ticks.unwrap_or(h.left() as u64);
     let save = |h: &mut Headless, path: &Path| -> Result<()> {
-        h.render()?.save(path)?;
+        h.render_scaled(scale)?.save(path)?;
         println!("saved {} (tick {})", path.display(), h.game.tick);
         Ok(())
     };
@@ -2618,6 +2643,18 @@ const PROFILE_ROWS: usize = 30;
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    #[test]
+    fn auto_zoom_fits_the_screen() {
+        // 480 x 270 on a 1920 x 1080 screen: 3 (1440 x 810); 4 would be 1080 tall.
+        assert_eq!(auto_zoom((480, 270), (1920.0, 1080.0)), 3.0);
+        // The same game on a 1440 x 900 laptop (a 2880 x 1800 display at 2x): 2.
+        assert_eq!(auto_zoom((480, 270), (1440.0, 900.0)), 2.0);
+        assert_eq!(auto_zoom((320, 180), (3840.0, 2160.0)), 10.0);
+        // Never below 1, even when the game is bigger than the screen.
+        assert_eq!(auto_zoom((1280, 720), (1024.0, 600.0)), 1.0);
+        assert_eq!(auto_zoom((0, 0), (0.0, 0.0)), 1.0);
+    }
 
     /// After a drop, rollback asks the relay's log from the first tick it
     /// lacks someone's input for, not from the next tick it runs: the
