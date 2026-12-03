@@ -6,6 +6,7 @@
 //! errors alike.
 
 pub mod code;
+pub mod custom;
 pub mod debug;
 pub mod format;
 pub mod pack;

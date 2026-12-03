@@ -24,6 +24,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   scenes) for games nested in a game's folder, and `"files"` takes code files only. See
   [host](docs/prelude/host.md).
 
+- **Custom lint rules in `lint.yaml`**: a game or a downstream project writes its own rules as YS
+  patterns, ast-grep style: `pattern: draw-image($IMG $$$)` with `$X`, `$_` and `$$$`
+  metavariables, `inside`/`not-inside` (a pattern or `defn NAME`), a `message` that names what
+  matched, a group and level, and a `fix` template the LSP offers as a quick fix. Patterns match
+  the compiled code, so every way of writing a call is caught. They run in `gay-engine lint`, the
+  LSP and the editor, and take levels, `-D` and `# lint: allow` like built-in rules. See
+  [docs/lint.md](docs/lint.md#custom-rules).
+
 - **Style and complexity lint rules, `gay-engine lint --fix` and quick fixes**: ten rules for a
   simpler spelling of the same thing (`bool-if`, `vec-of-map`, `get-in`, `seq-for-not-empty`,
   `empty-for-count-zero`, `when-for-if-nil` (off by default), `single-do`, `redundant-str`,

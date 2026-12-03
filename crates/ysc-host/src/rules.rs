@@ -430,8 +430,8 @@ struct Levels {
 }
 
 impl Levels {
-    fn get(&self, r: &Rule) -> Option<Level> {
-        self.rules.get(r.id).or_else(|| self.groups.get(r.group)).copied()
+    fn get(&self, id: &str, group: &str) -> Option<Level> {
+        self.rules.get(id).or_else(|| self.groups.get(group)).copied()
     }
 }
 
@@ -446,6 +446,8 @@ pub struct Config {
     paths: Vec<(String, Levels)>,
     /// What lint.yaml gets wrong.
     pub problems: Vec<String>,
+    /// lint.yaml's `custom` rules (custom.rs).
+    pub custom: Vec<crate::custom::Custom>,
 }
 
 impl Config {
@@ -469,7 +471,7 @@ impl Config {
             return c;
         }
         let Some(m) = file.as_object() else {
-            c.problems.push("lint.yaml should be a map (groups, rules, paths)".to_string());
+            c.problems.push("lint.yaml should be a map (groups, rules, paths, custom)".to_string());
             return c;
         };
         let mut options = HashMap::new();
@@ -511,7 +513,8 @@ impl Config {
                     }
                     None => probs.push("paths should be a map of path patterns".to_string()),
                 },
-                other => probs.push(format!("unknown key {other} (groups, rules, paths)")),
+                "custom" => c.custom = crate::custom::parse(v, &mut probs),
+                other => probs.push(format!("unknown key {other} (groups, rules, paths, custom)")),
             }
         }
         c.options = options.into_iter().chain(std::mem::take(&mut c.options)).collect();
@@ -521,18 +524,27 @@ impl Config {
 
     /// A rule's level in the file at path.
     pub fn level(&self, path: &str, id: &str) -> Level {
-        let Some(r) = rule(id) else { return Level::Warning };
-        if let Some(l) = self.overrides.get(r) {
+        let (group, default) = match (rule(id), self.custom(id)) {
+            (Some(r), _) => (r.group, default_level(r)),
+            (None, Some(c)) => (c.group.as_str(), c.level.unwrap_or_else(|| group(&c.group).map_or(Level::Warning, |g| g.level))),
+            _ => return Level::Warning,
+        };
+        if let Some(l) = self.overrides.get(id, group) {
             return l;
         }
         for (pat, lv) in self.paths.iter().rev() {
             if glob(pat, path)
-                && let Some(l) = lv.get(r)
+                && let Some(l) = lv.get(id, group)
             {
                 return l;
             }
         }
-        self.all.get(r).unwrap_or_else(|| default_level(r))
+        self.all.get(id, group).unwrap_or(default)
+    }
+
+    /// The custom rule called id.
+    pub fn custom(&self, id: &str) -> Option<&crate::custom::Custom> {
+        self.custom.iter().find(|c| c.id == id)
     }
 
     /// A rule's option (`max` for long-line).
@@ -643,9 +655,14 @@ impl Allows {
 
     /// Whether the rule is allowed on line (1-based).
     pub fn allows(&self, line: u32, r: &Rule) -> bool {
+        self.allows_id(line, r.id, r.group)
+    }
+
+    /// Whether the rule id in group is allowed on line (a custom rule's).
+    pub fn allows_id(&self, line: u32, id: &str, group: &str) -> bool {
         self.lines
             .get((line as usize).wrapping_sub(1))
-            .is_some_and(|ns| ns.iter().any(|n| n == r.id || n == r.group))
+            .is_some_and(|ns| ns.iter().any(|n| n == id || n == group))
     }
 }
 
