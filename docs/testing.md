@@ -67,8 +67,46 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-net-run(state ticks)` | the state after one online update per entry of `ticks` |
 | `test-net-guess(opts)` | the guess `netcode: rollback` makes for a player whose input has not arrived (held keys stay, edges go), as opts: `test-net-step(s [{} test-net-guess({"pressed" ["space"]})])` |
 
+Any other key in `opts` goes into the input as given, so an answer to an `http` request
+comes in the way the engine delivers it (see [http](prelude/http.md)):
+`test-step(s {"http" {"top" {"ok" true "status" 200 "body" [...]}}})` passes it to `update`
+as `input.http`, and `{"ok" false "status" 0 "error" "connection refused"}` is a failed
+request. `games/leaderboard/tests/board.ys` does this. A `shot --input` recording keeps
+the answers it recorded the same way (a replay never sends requests, and `shot` runs
+faster than real time, so a live answer would not arrive).
+
 Write `{}` for "no input": `test-step(s {})`. In YS code mode a bare `{}` as a
 whole value is read as YAML, so use `hash-map()` there.
 
 See `games/snake/tests/` and `games/pong/tests/` for examples. `cargo test`
 runs them too.
+
+## Input recordings: `run --record`, `shot --input`
+
+Movement and collisions need the physics world, which `gay-engine test` does not have, so check
+them by replaying an input recording and reading the final state. To record one, play in a window:
+
+```bash
+gay-engine run games/sprout --record out/jump.jsonl   # play, close the window
+gay-engine shot games/sprout --input out/jump.jsonl --out out/jump.png --state out/jump.json
+```
+
+`shot` plays every recorded input (`--ticks N` stops sooner), saves the last frame and, with
+`--state`, the final state as JSON, so a script can compare it with what it expects. `replay`
+shows the same recording in a window, and `movie` makes a GIF or video of it.
+
+A recording is a jsonl file: the first line is a header with the `seed` (it may also carry
+`saves`, `net`, `scenes`, `runtime`, `locales`), and each further line is one tick's input
+map, the one `update` gets (see [`update(state input)`](../README.md#updatestate-input)). Numbers and keys not written are filled in
+(`dt`, `tick`), so a hand-written recording can be short:
+
+```text
+{"seed": 7}
+{"keys": {"right": true, "space": true}, "pressed": {"right": true, "space": true}}
+{"keys": {"right": true}}
+{"keys": {"right": true}}
+```
+
+`keys` holds the keys held that tick, `pressed` and `released` the ones that changed, and
+`mouse`, `text`, `pads` and `http` work as in `test-input`. A script can write "60 ticks of
+right plus space" as 60 such lines.
