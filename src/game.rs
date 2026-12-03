@@ -2109,7 +2109,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             return 0;
         }
         let key = YscValue::Int(id as i64);
-        let base_due = self.kept_base == 0 || self.kept.is_empty() || id % BASE_EVERY == 0;
+        let base_due = self.kept_base == 0 || self.kept.is_empty() || id.is_multiple_of(BASE_EVERY);
         let prev = self.kept.back().map(|&p| YscValue::Int(p as i64));
         if prev.is_some() && !base_due && self.measure_skipped + 1 < self.measure_every {
             self.measure_skipped += 1;
