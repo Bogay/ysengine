@@ -154,8 +154,6 @@ pub fn screen_text(msg: &str, log: Option<&Path>) -> String {
 /// A bundled game's screen for a YS error: for players, not the developer
 /// overlay ("fix the code and save").
 pub fn player_error_text(err: &str, log: Option<&Path>) -> String {
-    // libys's stack of calls is for the log, not the screen.
-    let err = err.split("GLJ Stack:").next().unwrap_or(err);
     let mut t = format!("[stopped] The game hit an error and can't go on.\n\n{}\n\n", first_lines(err, 6));
     if let Some(p) = log {
         t += &format!("The details are in {}\nSending that file to the game's maker helps them fix it.\n\n", p.display());
@@ -189,8 +187,8 @@ mod tests {
         assert!(s.starts_with("[crash] "), "{s}");
         assert!(s.contains("line 6\n...\n") && !s.contains("line 7"), "{s}");
         assert!(s.contains("/tmp/crash.log"), "{s}");
-        let p = player_error_text("update(): boom\n\n\nGLJ Stack:\n(die \"boom\")", None);
-        assert!(!p.contains("GLJ") && p.contains("boom\n\nPress Esc"), "{p}");
+        let p = player_error_text("update(): boom", None);
+        assert!(p.contains("boom\n\nPress Esc"), "{p}");
         assert!(p.starts_with("[stopped] ") && p.contains("update(): boom") && p.ends_with("to quit."), "{p}");
         assert_eq!(payload_text(&"x"), "x");
         assert_eq!(payload_text(&String::from("y")), "y");

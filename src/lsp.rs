@@ -71,7 +71,7 @@ fn prelude_copy() -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     crate::game::PRELUDE.hash(&mut h);
-    let base = crate::codecache::dir().filter(|_| !crate::codecache::disabled()).unwrap_or_else(std::env::temp_dir);
+    let base = crate::cache::dir().filter(|_| !crate::cache::disabled()).unwrap_or_else(std::env::temp_dir);
     let dir = base.join(format!("prelude-{:016x}", h.finish()));
     let file = dir.join(code::PRELUDE_FILE);
     if std::fs::read_to_string(&file).ok().as_deref() != Some(crate::game::PRELUDE) {

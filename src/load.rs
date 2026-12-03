@@ -11,7 +11,7 @@
 //! font decoding) are `disallowed_methods` in clippy.toml: this file and
 //! src/load_media.rs (images, fonts, sounds) are the only places allowed to
 //! call them, so `scripts/check.sh --full` fails on a parser called anywhere
-//! else. JSON the engine wrote itself (the physics report, libys answers, the
+//! else. JSON the engine wrote itself (the physics report, the
 //! editor's own child process) goes through [`trusted_json`], which says so
 //! and is not fuzzed.
 //!
@@ -227,7 +227,7 @@ fn bad(e: impl fmt::Display) -> LoadError {
     LoadError(e.to_string())
 }
 
-/// JSON this engine wrote itself (the physics report, libys's answers, the
+/// JSON this engine wrote itself (the physics report, the
 /// lines between the editor and its own child engine, a bench baseline):
 /// not outside input, so not fuzzed.
 pub fn trusted_json(text: &str) -> serde_json::Result<Value> {
