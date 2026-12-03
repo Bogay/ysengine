@@ -3699,6 +3699,11 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.state()["n"], 3);
         game.restore(ids[3], 3); // forgotten
         assert!(game.error.as_deref().unwrap_or("").contains("no longer kept"), "{:?}", game.error);
+        // Forgetting returns nil, not the kept map (it would be converted to
+        // JSON on every update once the history is full).
+        let kept = game.kept.front().copied().unwrap();
+        let r = game.eval(&format!("!ys-0\n=>: engine-forget([{}])\n", kept + 1000)).unwrap();
+        assert_eq!(r, Value::Null);
     }
 
     #[test]

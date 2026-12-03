@@ -67,8 +67,11 @@ defn engine-keep(id old out):
 # with a history): engine-keep(id old engine-tick(input)) as one call.
 defn engine-tick-keep(input id old): engine-keep(id old engine-tick(input))
 
+# Returns nil, not swap!'s result (the whole kept map, which the engine would
+# convert to JSON on every update once the history is full).
 defn engine-forget(ids):
   swap! engine-kept: \(apply(dissoc _1 ids))
+  =>: nil
 
 defn engine-recall(id):
   kept =: deref(engine-kept)
