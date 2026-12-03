@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`run` no longer warns "no mesh" for meshes `init` makes** ([#551](https://github.com/Bogay/ysengine/issues/551)).
+  A window now applies init's `mesh-make` effects when it opens, so the first frame (drawn before the first
+  update in a turn-based game) finds them.
+
 - **Crowds: `grid-separate` (spatial) and `nav-move` (nav).** `grid-separate(g r opts)` gives
   every entity's push away from the ones within `r` in one call (`share`, `nudge`, and `every
   [n k]` to move part of the crowd each tick). `nav-move(nav flow x y step opts)` takes one
