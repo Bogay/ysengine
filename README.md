@@ -530,6 +530,7 @@ them for changes yet.
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
  "close": true,                     // only when the window was closed after an ask-close effect
+ "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
  "pads": [],                        // connected gamepads, see below
  "touches": []}                     // fingers on the screen, see below
 ```
@@ -562,6 +563,17 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   is held down its repeats show up in `repeated` (and in `text`).
   The prelude's `type-into(s in)` edits a string with both. Ctrl+V (Cmd+V on a Mac)
   puts the clipboard's text in `paste` and still presses `v`; the `copy` effect writes it.
+- **Music.** `input.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a `music` effect
+  has set a track, and absent otherwise: `pos` is the seconds into the track (after its loop),
+  `playing` is false while the track waits (the browser's first click or key press) or has
+  not begun. A crossfade reports the new track from its start. It is recorded with the rest of the
+  input, so `--record`, replays and rollback get the same values (a replay uses the recorded
+  one, not the live audio). Where the engine has no audio (`--mute`, `replay`, `shot`, no
+  audio device, a build without the `audio` feature) `pos` is the update time since the music
+  was set (the sum of the updates' `dt`, with `playing` true and no loop wrap), so a turn-based
+  game with `dt` 0 sees 0. On a device the desktop reads it from the playing track (what the audio
+  thread has taken, a few milliseconds ahead of the speakers) and the browser from the
+  AudioContext clock. Not part of online input: each machine hears its own. See [sound](docs/prelude/sound.md#where-the-music-is).
 - **Gamepads.** `gilrs` on the desktop and the Gamepad API in the browser. Each pad is
   `{"id" 0 "name" "..." "buttons" {...} "pressed" {...} "released" {...} "axes" {...}}`.
   Buttons use the browser's standard layout: `a b x y` (bottom, right, left, top),

@@ -32,7 +32,7 @@ const param = () => ({
 const started = [];
 const node = (extra) => ({ connect(n) { return n; }, ...extra });
 globalThis.AudioContext = class {
-  constructor() { this.state = 'suspended'; this.currentTime = 10; this.destination = node({}); }
+  constructor() { globalThis.fakeCtx = this; this.state = 'suspended'; this.currentTime = 10; this.destination = node({}); }
   resume() { this.state = 'running'; return Promise.resolve(); }
   createBufferSource() {
     const src = node({ playbackRate: param(), loop: false, stopped: null });
@@ -42,7 +42,7 @@ globalThis.AudioContext = class {
   }
   createGain() { return node({ gain: param() }); }
   createStereoPanner() { return node({ pan: param() }); }
-  decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength }); }
+  decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength, duration: 2 }); }
 };
 // The engine's module from disk; game assets: every name but "gone" is there.
 const fetched = [];
@@ -69,8 +69,13 @@ a.effect({ sound: 'hit' }); // a one-shot is dropped
 a.effect({ sound: 'hit', id: 'h' }); // so is a one-shot voice
 await settle();
 check('nothing plays before a key press', started.length === 0 && fetched.length === 0);
+check('input.music waits with playing false', same(a.music(), { name: 'theme', pos: 0, playing: false }));
 a.unlock();
 await settle();
+check('input.music plays from 0 after the key press', same(a.music(), { name: 'theme', pos: 0, playing: true }));
+fakeCtx.currentTime = 12.5;
+check('input.music is the clock since the start, after the loop', same(a.music(), { name: 'theme', pos: 0.5, playing: true }));
+fakeCtx.currentTime = 10;
 check('a key press starts the music and the loop', started.length === 2 && started.every((s) => s.loop));
 check('only their files are fetched', same(fetched.sort(), ['/assets/rain.wav', '/assets/theme.wav']));
 
@@ -123,6 +128,9 @@ check('unmute starts it again', a.nodes.size === 1 && started.at(-1).loop);
 a.effect({ 'sound-stop': [1] });
 a.effect({ 'sound-stop': [1] });
 check('a bad effect is noted once', logs.filter((l) => l.includes('bad sound-stop')).length === 1);
+
+a.effect({ music: null });
+check('no music, no input.music', a.music() === null);
 
 a.close();
 a.effect({ music: 'theme' });
