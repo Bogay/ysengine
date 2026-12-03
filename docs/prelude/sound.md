@@ -126,6 +126,21 @@ defn update(s in):
 page can use `ui-slider` from the [ui](ui.md) module instead. Muted runs, `shot`
 and `replay` print `[volume] master 1 music 0 sound 1` when the levels change.
 
+## Where the music is
+
+`in.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a track is set (`play-music`), and
+absent otherwise. `pos` is seconds into the track, after its loop, so a game can time things to the beat (the seconds to the next beat
+of a `bpm` track are `60/bpm - mod(pos, 60/bpm)`).
+
+`playing` is false while the track has not started: the browser waits for the first click or key press, and a
+file may still be loading. The field is recorded in the input like a key press, so replays and rollback see the
+same values. With no audio (`--mute`, `replay`, `shot`, no output device, or a build without the `audio` feature)
+`pos` counts the updates' `dt` since the music was set and does not wrap at the loop (the track is not read).
+On the desktop with a device `pos` is read from the track as the audio thread plays it, which is slightly ahead of
+what comes out of the speakers (the device's buffer). The web build uses the AudioContext's clock. A track
+that crossfades in reports its own `pos`, from 0 at the start of the fade. Online games leave it out of the
+shared input.
+
 ## Where sound plays
 
 | | Sound |

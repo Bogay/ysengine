@@ -1287,6 +1287,8 @@ export class Game {
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     if (this.pasted) input.paste = this.pasted;
+    const music = this.audio.music();
+    if (music) input.music = music;
     this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
     this.pasted = ''; this.clicks = 0; this.moved = false;
     this.wheelX = 0; this.wheelY = 0; this.mouseDx = 0; this.mouseDy = 0;

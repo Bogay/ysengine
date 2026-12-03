@@ -60,6 +60,7 @@ pub fn player_input(mut input: Value) -> Value {
     if let Value::Object(m) = &mut input {
         m.remove("dt");
         m.remove("tick");
+        m.remove("music"); // each machine's own audio: not shared
     }
     canon(input)
 }

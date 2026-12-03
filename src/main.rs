@@ -838,6 +838,7 @@ impl App {
         if self.closing {
             return;
         }
+        self.input.music = self.audio.music_state(dt);
         if self.can_fast_tick() {
             if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
                 self.screen = Some((w, h));
@@ -2587,6 +2588,14 @@ impl Headless {
         // The rate may change (a tick-rate effect); recorded inputs carry their dt.
         let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
         fill_input(&mut input, dt, game.tick);
+        // Recorded input keeps the music it was recorded with; older
+        // recordings and hand-written input get the update-time position.
+        let music = self.audio.music_state(dt);
+        if let (Some(m), Some(o)) = (music, input.as_object_mut())
+            && !o.contains_key("music")
+        {
+            o.insert("music".into(), m.to_json());
+        }
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
         game.answer_fs(&mut input);
