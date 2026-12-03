@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`http` in online games** ([#373](https://github.com/Bogay/ysengine/issues/373)): lockstep and
+  rollback games may send `http` effects now. The request is a settled effect, like `save`: it
+  goes out once the tick is confirmed by every player (never on a guess or a re-run, nor while a
+  rejoining player replays the log), and only from the player in `"from"` (default 0), so a
+  finished match is posted once. The answer is not delivered online (it would desync the game).
+  Offline games are unchanged; the browser still drops online requests. See [http](docs/prelude/http.md#online-games).
+
 - **`bundle --web` without an engine checkout** ([#355](https://github.com/Bogay/ysengine/issues/355)):
   releases carry `gay-engine-web-pkg-<version>.tar.gz` (the browser wasm packages) and its `.sha256`;
   when `web/engine/pkg` is not found, `bundle --web` downloads the one for the engine's version,
