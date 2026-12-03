@@ -1,5 +1,5 @@
 // node web/input.e2e.mjs: quick clicks and key taps in a real browser.
-// Needs web/ys.wasm.gz (scripts/get-libys.sh --wasm) and Playwright with
+// Needs web/engine/pkg (scripts/build-web.sh) and Playwright with
 // Chromium (preinstalled in cloud sessions; run with NODE_PATH=$(npm root -g)).
 // It starts web/serve.py on a free port and checks that:
 //   - the inputs game gets every one of several key taps sent together
@@ -17,8 +17,6 @@
 //     hold, in the entity list and in the view, and on a press and release
 //     sent together.
 // The editor part takes about a minute while the hosted game opens.
-// `--runtime ysc` runs the pages on the engine's own YS runtime (web/ysc.js;
-// needs web/engine/pkg from scripts/build-web.sh) instead of ys.wasm.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -34,10 +32,7 @@ const freePort = () => new Promise((ok) => {
 const port = await freePort();
 const server = spawn('python3', ['web/serve.py', String(port)], { cwd: root, stdio: 'ignore' });
 const base = `http://localhost:${port}/web/`;
-const ri = process.argv.indexOf('--runtime');
-const runtime = ri > 0 ? process.argv[ri + 1] : null;
-// page.html#x -> page.html?runtime=R#x
-const url = (page) => base + (runtime ? page.replace(/^([^#]*)/, `$1?runtime=${runtime}`) : page);
+const url = (page) => base + page;
 
 let failed = 0, cases = 0;
 const check = (what, got, want) => {

@@ -23,6 +23,11 @@ rm-plain =: roll-int(rm-s0 1 6)
 
 defn rm-in-circle?(p): ((((p.0 - 5) * (p.0 - 5)) + ((p.1 - 5) * (p.1 - 5))) <= 9.000001)
 
+ra-rolls =: mapv(\(roll-at(7 "drop" _)) range(2000))
+ra-mean =: reduce(+ ra-rolls) / 2000
+defn ra-unit?(x): (x >= 0) && (x < 1)
+ra-hits =: count(filter(\(roll-at?(7 0.25 "crit" _)) range(2000)))
+
 =>: check(
   expect("weighted never picks weight 0" get(rm-wf "b") nil)
   truthy("weighted favours the heavy one" \(_ > 2) (get(rm-wf "c") / get(rm-wf "a")))
@@ -46,4 +51,18 @@ defn rm-in-circle?(p): ((((p.0 - 5) * (p.0 - 5)) + ((p.1 - 5) * (p.1 - 5))) <= 9
   truthy("stream moves on" \(_ != get(rm-st.1.seeds "loot")) get(rm-st2.1.seeds "loot"))
   expect("stream repeatable" roll-on(rm-s0 "loot" roll-int 1 6) rm-st)
   truthy("streams differ by name" \(_ != get(second(roll-on(rm-s0 "fx" roll)) "seeds")) rm-st.1.seeds)
-  expect("main rolls unaffected" roll-int(rm-st2.1 1 6).0 rm-plain.0))
+  expect("main rolls unaffected" roll-int(rm-st2.1 1 6).0 rm-plain.0)
+  expect("roll-at is pure" roll-at(42 "crit" 7 120) roll-at(42 "crit" 7 120))
+  near("roll-at pinned (same on every runtime)" roll-at(42 "crit" 7 120) 0.48919059708714485)
+  near("roll-at of a seed alone" roll-at(42) 0.5661213824059814)
+  near("roll-at takes negative seeds and floats" roll-at(-5 "drop" 1.5) 0.1650337816681713)
+  expect("roll-at in [0, 1)" every?(ra-unit? ra-rolls) true)
+  truthy("roll-at spreads evenly" \((_ > 0.47) && (_ < 0.53)) ra-mean)
+  truthy("roll-at? about p of the time" \((_ > 440) && (_ < 560)) ra-hits)
+  truthy("keys change the roll" \(_ != roll-at(42 "crit" 7 121)) roll-at(42 "crit" 7 120))
+  near("roll-at of zeros is not zero" roll-at(0 0) 0.8394251372665167)
+  near("roll-at of wide and negative integers" roll-at(1 9007199254740993 -4294967297) 0.07484793826006353)
+  truthy("seeds 0 and -1 differ" \(_ != roll-at(-1)) roll-at(0))
+  expect("a whole float is its integer" roll-at(1 1.0) roll-at(1 1))
+  expect("keywords are keys" roll-at(1 :crit) roll-at(1 ":crit"))
+  expect("roll-at? 0 never, 1 always" [roll-at?(1 0 "x") roll-at?(1 1 "x")] [false true]))

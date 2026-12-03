@@ -127,3 +127,52 @@ defn roll-on(state stream f & args):
 defn rng-impl-stream-seed(seed name):
   h =: reduce(\(mod(((_1 * 31) + int(_2)) 2147483648)) 7 seq(str(name)))
   =>: mod((h + (seed * 2654435)) 2147483648)
+
+# ---- stateless rolls: the same arguments always give the same number
+# For many rolls deep inside a loop (a crit per hit, a drop per kill) where
+# passing the state along is awkward. roll-at mixes a seed with any numbers
+# or strings (an entity's id, the tick, a cell) into a float in [0, 1). It
+# reads and changes no state, so give each kind of roll its own key
+# ("crit", "drop") and something that changes (the tick) or it repeats. The
+# result is the same on every machine and runtime, so it is safe for
+# lockstep and rollback. Floats are taken to 1/65536 of a unit.
+#   crit =: roll-at?(s.seed 0.1 "crit" foe.id in.tick)
+defn roll-at(seed & keys):
+  h =: reduce(rng-impl-at-step rng-impl-at-step(0 seed) keys)
+  =>: rng-impl-mix(h) / 4294967296.0
+
+# True with probability p (0 never, 1 always), from roll-at(seed keys...).
+defn roll-at?(seed p & keys): apply(roll-at seed keys) < p
+
+# Adding an odd constant first keeps 0 from mixing to 0 (lowbias32(0) is 0),
+# so roll-at(0 0) is not 0 and zero seeds and keys roll like any others.
+defn rng-impl-at-step(h k):
+  rng-impl-mix: bit-xor(bit-and((h + 2654435769) 4294967295) rng-impl-key(k))
+
+# A key as a whole number below 2^32: strings by their characters, floats
+# to 1/65536 (a whole float such as 3.0 is the same key as 3), wide and
+# negative integers with their high bits mixed in, and anything else
+# (keywords, booleans) by its str.
+defn rng-impl-key(k):
+  cond:
+    string?(k): reduce(\(bit-and(((_1 * 31) + int(_2)) 4294967295)) 7 seq(k))
+    nil?(k): 0
+    integer?(k): bit-xor(bit-and(k 4294967295) rng-impl-mix(bit-and(bit-shift-right(k 32) 4294967295)))
+    number?(k): rng-impl-float-key(long(floor(k * 65536)))
+    else: rng-impl-key(str(k))
+
+defn rng-impl-float-key(f):
+  rng-impl-key: if(zero?(bit-and(f 65535)) bit-shift-right(f 16) f)
+
+# x * k mod 2^32 without overflowing 64 bits.
+defn rng-impl-mul32(x k):
+  hi =: bit-and((x * bit-shift-right(k 16)) 65535)
+  =>: bit-and(((hi * 65536) + (x * bit-and(k 65535))) 4294967295)
+
+# A 32-bit integer hash with good mixing (Chris Wellons' lowbias32).
+defn rng-impl-mix(x):
+  x =: bit-xor(x bit-shift-right(x 16))
+  x =: rng-impl-mul32(x 2146121005)
+  x =: bit-xor(x bit-shift-right(x 15))
+  x =: rng-impl-mul32(x 2221713035)
+  =>: bit-xor(x bit-shift-right(x 16))

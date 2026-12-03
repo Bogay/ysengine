@@ -36,7 +36,8 @@ defn view(s):
   over `ui-theme`), `"binds"` (merged over `ui-binds`) and `"focus"`, the id that
   has the keyboard focus at the start (handy for a menu you drive with keys).
 - `ui-begin(ui in)` starts a frame with this update's input and moves the focus.
-- Each widget takes the ui, an id, a rect `[x y w h]` and its value, and returns
+- Each widget takes the ui, an id, a rect `[x y w h]` (test a point against one with
+  [`point-in-rect?`](collide.md)) and its value, and returns
   the ui. The id is any string; keep it the same from frame to frame and unique
   within a frame.
 - `ui-end(ui)` finishes the frame. Call it before you store the ui.

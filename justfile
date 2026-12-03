@@ -39,7 +39,7 @@ edit game *args: build
 
 # --- browser --------------------------------------------------------------------
 
-# Build the browser's wasm packages: just web [engine|physics] [--libys] [--no-install]
+# Build the browser's wasm packages: just web [engine|physics] [--no-install]
 web *args:
     scripts/build-web.sh {{args}}
 
@@ -117,7 +117,7 @@ server-test app="backend/hello":
 
 # --- libys (deprecated; the parity tools keep it) -----------------------------
 
-# Download libys into ./lib (--wasm: web/ys.wasm.gz), checked against pinned SHA-256s
+# Download libys into ./lib (for the parity tools), checked against pinned SHA-256s
 libys *args:
     scripts/get-libys.sh {{args}}
 

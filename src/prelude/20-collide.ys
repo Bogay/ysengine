@@ -1,18 +1,27 @@
 # ---- collide: point, rect and circle tests ----
-# Rects are maps with "x" "y" "w" "h" (like hit?), circles have "x" "y" "r"
-# (the center and radius), and points have "x" "y". Edges that only touch
+# Rects are maps with "x" "y" "w" "h" (like hit?) or [x y w h] vectors (like
+# the ui kit's rects), circles have "x" "y" "r" (the center and radius), and
+# points are maps with "x" "y" or [x y] vectors. Edges that only touch
 # do not count as a hit, the same as hit?, except that a point on a rect's
 # top or left edge is inside it (so a grid of rects covers every point once).
 
-# Is point p inside rect r?
+# Is point p inside rect r?   point-in-rect?([mx my] [10 10 80 20])
 defn point-in-rect?(p r):
-  (p.x >= r.x) && (p.x < (r.x + r.w)) &&
-    (p.y >= r.y) && (p.y < (r.y + r.h))
+  px py =: collide-impl-pt(p)
+  x y w h =: collide-impl-rect(r)
+  =>: (px >= x) && (px < (x + w)) && (py >= y) && (py < (y + h))
+
+# [x y] of a point given as a map or a vector.
+defn collide-impl-pt(p): if(map?(p) vector(p.x p.y) p)
+
+# [x y w h] of a rect given as a map or a vector.
+defn collide-impl-rect(r): if(map?(r) vector(r.x r.y r.w r.h) r)
 
 # Is point p inside circle c?
 defn point-in-circle?(p c):
-  dx =: p.x - c.x
-  dy =: p.y - c.y
+  px py =: collide-impl-pt(p)
+  dx =: px - c.x
+  dy =: py - c.y
   =>: ((dx * dx) + (dy * dy)) < (c.r * c.r)
 
 # Do circles a and b overlap?
@@ -24,6 +33,7 @@ defn circles-hit?(a b):
 
 # Does circle c overlap rect r? Uses the point of r nearest to c's center.
 defn circle-rect-hit?(c r):
-  dx =: c.x - clamp(c.x r.x (r.x + r.w))
-  dy =: c.y - clamp(c.y r.y (r.y + r.h))
+  x y w h =: collide-impl-rect(r)
+  dx =: c.x - clamp(c.x x (x + w))
+  dy =: c.y - clamp(c.y y (y + h))
   =>: ((dx * dx) + (dy * dy)) < (c.r * c.r)

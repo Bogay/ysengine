@@ -109,6 +109,29 @@ rich-test-draw =: check(
   expect("rainbow colours each letter" count(distinct(map(\(get(_1 "color")) get(rich-text("[rainbow]abc" {"tags" {"rainbow" rich-rainbow}}) "group")))) 3)
   expect("id" get(rich-text("a" {"id" "box"}) "id") "box"))
 
+# Finding links: spans with a key rich text doesn't know.
+rich-test-links =: rich-layout([{"text" "a "} {"text" "ab" "link" "x"} {"text" " b"}] rich-test-tf)
+rich-test-two =: rich-layout([{"text" "aa" "link" "1"} {"text" "bb" "link" "2"} {"text" "a"}] rich-test-tf)
+rich-test-wrapped =: rich-layout([{"text" "ab ab" "link" "x"}] assoc(rich-test-tf "w" 15))
+
+rich-test-hit =: check(
+  near("the piece under a point keeps its span's keys" rich-hit(rich-test-links 10 5) {"text" "ab" "link" "x" "x" 7.5 "y" 0 "w" 12.5 "h" 12.5 "line" 0 "n" 2})
+  expect("text outside a link" get(rich-hit(rich-test-links 3 5) "link") nil)
+  expect("the space after a word" get(rich-hit(rich-test-links 21 5) "text") " b")
+  expect("nothing below the text" rich-hit(rich-test-links 10 13) nil)
+  expect("nothing left of it" rich-hit(rich-test-links -1 5) nil)
+  expect("placed with x and y" get(rich-hit(rich-test-links 110 55 {"x" 100 "y" 50}) "link") "x")
+  expect("placed with align" get(rich-hit(rich-test-links 100 5 {"x" 100 "align" "center"}) "link") "x")
+  expect("the second line" get(rich-hit(rich-test-wrapped 5 15) "line") 1)
+  expect("an icon" get(rich-hit(rich-layout("a[icon coin]" {"size" 1}) 9 1) "icon") "coin")
+  expect("neighbouring links in one look stay apart" mapv(\(get(_1 "link")) rich-pieces(rich-test-two)) ["1" "2" nil])
+  near("rects of a key" rich-rects(rich-test-two "link") [[0 0 10 12.5] [10 0 15 12.5]])
+  near("rects of a value" rich-rects(rich-test-two {"link" "2"}) [[10 0 15 12.5]])
+  near("rects by a function" rich-rects(rich-test-two \(get(_1 "link") == "1")) [[0 0 10 12.5]])
+  near("a link over two lines has a rect on each" rich-rects(rich-test-wrapped "link") [[0 0 12.5 12.5] [0 12.5 12.5 12.5]])
+  near("rects placed with opts" rich-rects(rich-test-two {"link" "1"} {"x" 5 "y" 6}) [[5 6 10 12.5]])
+  expect("still one command per run" count(get(rich-draw(rich-test-two rich-test-tf) "group")) 3))
+
 # Markup in a string table, with a placeholder tr fills first.
 rich-test-lang-before =: engine-lang
 engine-lang =: lang-impl-load(hash-map("files" {"en" {"hi" "Hi [b]{name}[/b]!"}} "want" ["en"] "fallback" "en"))
@@ -129,6 +152,7 @@ engine-fonts =: rich-test-fonts-before
   expect("rich-tags from main.ys" rich-test-global "I am Ana.")
   rich-test-layout
   rich-test-draw
+  rich-test-hit
   expect("a cached layout is the one rich-impl-layout makes" rich-test-c1 rich-test-c5)
   expect("and the same again" rich-test-c2 rich-test-c1)
   truthy("a layout depends on w" \(_ != rich-test-c1) rich-test-c3)
