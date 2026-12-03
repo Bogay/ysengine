@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine fmt <dir|file.ys>... [--check]`**: removes trailing whitespace (not inside `|`/`>`
+  text blocks), turns CRLF into LF and ends each YS file with one newline, keeping a change only when
+  the file compiles to the same code. `--check` exits 1 when a file would change, for CI. See
+  [docs/lsp.md](docs/lsp.md#gay-engine-fmt).
+
 - **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
   `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
   an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,
