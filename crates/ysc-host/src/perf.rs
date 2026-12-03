@@ -265,10 +265,11 @@ mod tests {
         assert_eq!(rules("x =: Math/PI"), ["math-interop"]);
         assert!(find(&clj("x =: Math/sin(1)"))[0].msg.contains("clojure::math/sin"));
         assert!(find(&clj("x =: Math/PI"))[0].msg.contains("clojure::math/PI"));
-        // Only names ysc has: core max for Math/max, none for toRadians.
+        // Only names ysc has: core max for Math/max, none for ulp.
         assert!(find(&clj("x =: Math/max(1 2)"))[0].msg.contains("write `max`"));
         assert!(find(&clj("x =: Math/abs(-1)"))[0].msg.contains("write `clojure::math/abs`"));
-        assert!(find(&clj("x =: Math/toRadians(1)"))[0].msg.contains("no direct replacement"));
+        assert!(find(&clj("x =: Math/toRadians(1)"))[0].msg.contains("write `clojure::math/to-radians`"));
+        assert!(find(&clj("x =: Math/ulp(1.0)"))[0].msg.contains("no direct replacement"));
         assert_eq!(rules("x =: nth(map(inc xs) 3)"), ["nth-on-seq"]);
         assert_eq!(rules("x =: last(mapv(inc xs))"), ["last-on-vector"]);
         assert_eq!(rules("x =: reduce(fn([acc x] concat(acc [x])) [] xs)"), ["concat-in-reduce"]);

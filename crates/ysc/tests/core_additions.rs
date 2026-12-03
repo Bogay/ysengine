@@ -73,4 +73,6 @@ fn the_rest_of_clojure_math() {
     near(&mut rt, "(clojure.math/to-radians 180)", std::f64::consts::PI);
     same(&mut rt, "[(clojure.math/floor-div -7 2) (clojure.math/floor-mod -7 2) (clojure.math/floor-mod 7 -2)]", "[-4 1 -1]");
     assert!(rt.load("(clojure.math/floor-div 1 0)").is_err());
+    // Long/MIN_VALUE by -1 overflows to itself, as in Java, without a panic.
+    same(&mut rt, "(let [m (- -9223372036854775807 1)] [(= m (clojure.math/floor-div m -1)) (clojure.math/floor-mod m -1)])", "[true 0]");
 }

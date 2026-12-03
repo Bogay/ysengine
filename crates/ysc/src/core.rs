@@ -1580,7 +1580,7 @@ pub fn install() {
         if y == 0 {
             return err("Divide by zero");
         }
-        Ok(Value::Int(x.wrapping_div(y) - i64::from((x % y != 0) && ((x < 0) != (y < 0)))))
+        Ok(Value::Int(x.wrapping_div(y) - i64::from((x.wrapping_rem(y) != 0) && ((x < 0) != (y < 0)))))
     });
     native!("clojure.math/floor-mod", |a| {
         let (x, y) = (int(&a[0])?, int(&a[1])?);
