@@ -91,6 +91,7 @@ client.
 | a path, a flow field, a waypoint graph | `tilemap-path`, `path-*`, `graph-path` | [tilemap](tilemap.md) (and path) |
 | fast paths and flow fields for many units | `nav-*` (config `requires: [nav]`) | [docs/pathfinding.md](../pathfinding.md) |
 | who is near whom, for many entities | `spatial-grid`, `grid-near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
+| keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/packages/hex.md](../packages/hex.md) |
 | generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/packages/procgen.md](../packages/procgen.md) |
 
