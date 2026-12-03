@@ -54,6 +54,12 @@ ui-t-tf2 =: ui-t-frame(ui-new({"focus" "name"}) {"text" "xyz" "pressed" {"enter"
 ui-t-tfout =: ui-t-frame(ui-new({"focus" "name"}) ui-t-mouse(300 300 "pressed" "released") ui-t-tf("ab"))
 ui-t-tf3 =: ui-t-frame(ui-new({"focus" "name"}) {"pressed" {"backspace" true}} ui-t-tf("abc"))
 
+# IME: a focused text field allows it at its caret and shows the preedit; unfocused, it is turned off again.
+ui-t-ime0 =: ui-t-frame(ui-new({"focus" "name"}) {"preedit" {"text" "ni" "cursor" nil}} ui-t-tf("ab"))
+ui-t-ime1 =: ui-t-frame(ui-t-ime0 {"preedit" {"text" "ni" "cursor" nil}} ui-t-tf("ab"))
+ui-t-ime2 =: ui-t-frame(ui-t-frame(ui-t-ime1 ui-t-mouse(300 300 "pressed" "released") ui-t-tf("ab")) {} ui-t-tf("ab"))
+ui-t-area0 =: ui-t-frame(ui-new({"focus" "ta"}) {"preedit" {"text" "ni" "cursor" nil}} fn([u] ui-text-area(u "ta" [0 0 200 80] "ab")))
+
 # Menu: three rows of 20px at y 0..60.
 defn ui-t-mn(u): ui-menu(u "m" [0 0 100 60] ["Play" "Options" "Quit"])
 ui-t-shady =: ui-new({"theme" {"label-shadow" [1 2 "black"]}})
@@ -230,4 +236,9 @@ ui-t-reth =: ui-set-theme(ui-t-big {"border" "red"})
   expect("cursor effect" ui-effects(ui-t-c1) [{"cursor" "text"}])
   expect("cursor unchanged" ui-effects(ui-t-c2) [])
   expect("cursor back to default" ui-effects(ui-t-c3) [{"cursor" "default"}])
+  expect("ime allowed at the caret" mapv(\(get(_ "ime")) ui-effects(ui-t-ime0)) [{"x" 92 "y" 20 "w" 2 "h" 30}])
+  expect("ime unchanged while the caret stays" ui-effects(ui-t-ime1) [])
+  expect("ime off when the focus is lost" ui-effects(ui-t-ime2) [{"ime" false}])
+  expect("a text area allows it too" count(ui-effects(ui-t-area0)) 1)
+  expect("input-preedit" [input-preedit({"preedit" {"text" "ni" "cursor" [0 1]}}) input-preedit({}) input-preedit-cursor({"preedit" {"text" "ni" "cursor" [0 1]}})] ["ni" "" [0 1]])
   expect("ui-effect" ui-effects(ui-effect(ui-new() {"copy" "x"})) [{"copy" "x"}]))

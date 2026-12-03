@@ -110,7 +110,10 @@ defn ui-end(ui):
   ui =: assoc(ui "order" get(ui "next-order") "blocks" get(ui "next-blocks") "last-mouse" vector(get(m "x") get(m "y")))
   cur =: get(ui "next-cursor") || "default"
   ui =: if((cur == get(ui "cursor" "default")) ui ui-effect(assoc(ui "cursor" cur) hash-map("cursor" cur)))
-  dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "claimed" "navved" "typing"
+  # The IME is allowed while a text widget has the focus, its candidate window by the caret.
+  ime =: get(ui "next-ime") || false
+  ui =: if((ime == get(ui "ime" false)) ui ui-effect(assoc(ui "ime" ime) hash-map("ime" ime)))
+  dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "next-ime" "claimed" "navved" "typing"
 
 # The draw commands of the last frame, to add to view: the widgets in the
 # order they were called, then the overlays (open popups) on top.
@@ -426,6 +429,10 @@ defn ui-slider:
     ui =: ui-impl-border(ui vector(kx r.1 kw r.3) w)
     ui-impl-focus-ring: ui r w
 
+# A text widget with the focus has its caret at canvas (x, y), h tall:
+# ui-end turns it into an {"ime" {...}} effect (see input.preedit).
+defn ui-impl-ime(ui x y h): assoc(ui "next-ime" hash-map("x" round(x) "y" round(y) "w" 2 "h" round(h)))
+
 # Typed text without control characters (tab, enter, escape).
 defn ui-impl-printable(t):
   apply str: remove(fn([c] ((int(c) < 32) || (int(c) == 127))) str(t))
@@ -459,7 +466,9 @@ defn ui-text-field:
     to =: ui-impl-text-opts(ui opts)
     blink =: w.focused && even?(int(clojure::math/floor(double(get(ui "t" 0) * 2))))
     pad =: get(opts "pad" 8)
-    shown =: ui-impl-tail(str(v if(blink "_" " ")) (r.2 - (2 * pad)) to)
+    pre =: if(w.focused input-preedit(in) "")
+    shown =: ui-impl-tail(str(v pre if((blink && empty?(pre)) "_" " ")) (r.2 - (2 * pad)) to)
+    ui =: if(w.focused ui-impl-ime(ui (r.0 + pad + text-width(subs(shown 0 (count(shown) - 1)) to)) r.1 r.3) ui)
     hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
     ui =: ui-impl-draw(ui
       ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field")))
