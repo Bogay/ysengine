@@ -60,8 +60,9 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
         match game.eval_named(HELPERS, &prefix) {
             Ok(_) => {
                 // A file without a `!ys` header gets one, a line above its own.
-                let headerless = crate::game::strip_header(&body).len() == body.trim_start_matches('\u{feff}').len();
-                let src = if headerless { format!("!ys-0\n{body}") } else { body.clone() };
+                let text = body.trim_start_matches('\u{feff}');
+                let headerless = crate::game::strip_header(text).len() == text.len();
+                let src = if headerless { format!("!ys-0\n{text}") } else { text.to_string() };
                 game.eval_named(&name, &src).map_err(|e| {
                     let msg = place_ysc_error(&game, &e.0);
                     if headerless { unshift_lines(&msg, &name) } else { msg }
@@ -295,8 +296,12 @@ mod tests {
     fn failures_and_errors(label: &str) {
         let tmp = std::env::temp_dir().join(format!("gay-engine-test-{}-{label}", std::process::id()));
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
-        let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/snake/main.ys");
-        std::fs::copy(main, tmp.join("main.ys")).unwrap();
+        // update calls into src/, so test-step reaches the game through the helpers.
+        std::fs::write(
+            tmp.join("main.ys"),
+            "!ys-0\ndefn init(env): -{\"k\" 1}\ndefn update(s in): -[via(s.k) []]\ndefn view(s): -[]\n",
+        )
+        .unwrap();
         std::fs::write(tmp.join("tests/a.ys"), "=>: check(expect(\"one\" 1 2) expect(\"two\" 2 2))\n").unwrap();
         std::fs::write(tmp.join("tests/b.ys"), "!ys-0\n\nx =: 1\n  y: [\n").unwrap();
         let a = run_file(&tmp, &tmp.join("tests/a.ys")).unwrap();
@@ -320,8 +325,12 @@ mod place_tests {
         let tmp = std::env::temp_dir().join(format!("gay-engine-test-places-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         std::fs::create_dir_all(tmp.join("src")).unwrap();
-        let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/snake/main.ys");
-        std::fs::copy(main, tmp.join("main.ys")).unwrap();
+        // update calls into src/, so test-step reaches the game through the helpers.
+        std::fs::write(
+            tmp.join("main.ys"),
+            "!ys-0\ndefn init(env): -{\"k\" 1}\ndefn update(s in): -[via(s.k) []]\ndefn view(s): -[]\n",
+        )
+        .unwrap();
         std::fs::write(
             tmp.join("src/10-a.ys"),
             "!ys-0\n\n# a\ndefn pick(k):\n  if((k < 2) (if((k == 0) 1 5)) c0)\ndefn via(k): pick(k)\n",
@@ -329,8 +338,12 @@ mod place_tests {
         .unwrap();
         std::fs::write(tmp.join("tests/a.ys"), "!ys-0\n\n# t\nx =: via(1)\n=>: check(expect(\"x\" x 1))\n").unwrap();
         std::fs::write(tmp.join("tests/c.ys"), "!ys-0\n\nz =: inc(nil)\n=>: check(expect(\"z\" z 1))\n").unwrap();
-        let (a, c) = crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
-            (run_file(&tmp, &tmp.join("tests/a.ys")).unwrap(), run_file(&tmp, &tmp.join("tests/c.ys")).unwrap())
+        // No `!ys` header (and a BOM): its lines still count from the file's first line.
+        std::fs::write(tmp.join("tests/s.ys"), "\u{feff}s0 =: test-init(1)\ns1 =: test-step(s0 {})\n=>: check(expect(\"s\" 1 1))\n")
+            .unwrap();
+        let (a, c, s) = crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let run = |f: &str| run_file(&tmp, &tmp.join(f)).unwrap();
+            (run("tests/a.ys"), run("tests/c.ys"), run("tests/s.ys"))
         });
         let _ = std::fs::remove_dir_all(&tmp);
         let a = &a.failures[0];
@@ -342,5 +355,13 @@ mod place_tests {
         let c = &c.failures[0];
         assert!(c.starts_with("tests/c.ys:3:6: "), "{c}");
         assert!(c.contains("  3 | z =: inc(nil)"), "{c}");
+        // #421: through test-step, the helpers' frames carry no place and the
+        // report leads with the game's line.
+        let s = &s.failures[0];
+        assert!(s.starts_with("src/10-a.ys:5:3: "), "{s}");
+        assert!(s.contains("  5 |   if((k < 2)"), "{s}");
+        assert!(s.contains("in update, calling via (main.ys:3:"), "{s}");
+        assert!(s.contains("calling test-step (tests/s.ys:2:"), "{s}");
+        assert!(!s.contains("test-helpers"), "{s}");
     }
 }
