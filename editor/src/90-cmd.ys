@@ -765,7 +765,7 @@ defn ed-cmd-view(s c):
       =>: ed-cmd-ok(p c hash-map("view" get(p "cam")))
 
 # The game's code, checked or searched without running it (55-code-intel.ys,
-# crates/ysc-host/src/code.rs): lint (only: [files], defs: true) ->
+# crates/ysc-host/src/code.rs): lint (only: [files], defs: true, layout: true, max-line) ->
 # problems (and the definitions);
 # def-of name (file, line: a local there) -> where it is defined; refs
 # name (file, line, col; decl false) -> where it is used; complete
@@ -774,7 +774,7 @@ defn ed-cmd-code(s c op keys):
   m =: merge(select-keys(c keys) hash-map("files" ed-ci-files(get-in(s ["tools" "code"] {}))))
   =>: vector(assoc(s "cmd-wait" hash-map("fs" "cmd-code" "cmd" c "take" true)) vector(ed-ci-req("cmd-code" op m)))
 
-defn ed-cmd-lint(s c): ed-cmd-code(s c "lint" ["only" "defs"])
+defn ed-cmd-lint(s c): ed-cmd-code(s c "lint" ["only" "defs" "layout" "max-line"])
 defn ed-cmd-complete(s c): ed-cmd-code(s c "complete" ["prefix" "file" "line" "limit"])
 defn ed-cmd-def-of(s c):
   if get(c "name"): ed-cmd-code(s c "def-of" ["name" "file" "line"]) ed-cmd-fail(s c "def-of needs name")

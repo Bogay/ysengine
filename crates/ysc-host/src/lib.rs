@@ -240,6 +240,12 @@ impl Instance {
         self.rt.global_retained_bytes(name)
     }
 
+    /// Counts and largest parts of what a global var holds (see
+    /// `ysc::Runtime::global_census`).
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc::census::Census> {
+        self.rt.global_census(name, top, depth)
+    }
+
     /// Approximate heap bytes of one entry of a global map, alone or on top of
     /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
     pub fn global_entry_bytes(&self, name: &str, key: &ysc::value::Value, prev: Option<&ysc::value::Value>) -> usize {

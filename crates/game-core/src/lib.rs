@@ -37,6 +37,8 @@ pub mod input;
 mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
+#[path = "../../../src/memprof.rs"]
+mod memprof;
 #[path = "../../../src/mesh.rs"]
 mod mesh;
 #[path = "../../../src/node.rs"]
