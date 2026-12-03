@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
+  `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
+  (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's
+  name with the fullwidth `：`. See [yarn](docs/packages/yarn.md).
+
 - **`run --history N`** and the `history` config key set how many states F2 time travel keeps (0 for
   none). `run --profile` and the F1 overlay show the history's time per update, and the engine
   now measures how much memory the history holds only every few updates when a measure is dear
