@@ -530,6 +530,11 @@ ctrl+s saves the code, not the scene). The game then reloads it: while it
 plays it keeps its state, as under `gay-engine run`; in edit mode it starts
 again from the scene with the new code. A YS error in the saved code shows
 under **Game error** and the game stays stopped until the file is fixed.
+**Format** (or shift+alt+f in the code) lays the file out as
+[`gay-engine fmt`](lsp.md#gay-engine-fmt) does (trailing whitespace, line
+ends, the end of the file). The result is an unsaved edit; a file that
+doesn't compile, or that formatting would change, is left alone and the panel
+says why.
 
 The tool also checks the code as you type, without running it. The engine
 reads the game's `main.ys`, `src/*.ys` and plugins (with your unsaved text)

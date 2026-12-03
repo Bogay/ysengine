@@ -16,6 +16,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   or rename scenes. Saving over an existing scene file now keeps its key order instead of sorting
   (new keys go after, comments still drop). See [the editor](docs/editor.md#what-the-game-knows-in-the-editor).
 
+- **Format YS in your editor**: `gay-engine lsp` answers *Format Document* with the
+  [`gay-engine fmt`](docs/lsp.md#gay-engine-fmt) layout, and the scene editor's Code tool has a
+  **Format** button (shift+alt+f in the code), desktop and browser. The result is an unsaved edit.
+
 - **`table`, a native plugin for data** (`requires: [table]`): `table-csv` reads CSV or TSV text
   (the csv crate: quotes, line breaks in fields, any separator) into a table whose columns are
   typed number, bool, date or text; `table-of` makes one from records, rows or columns (a JSON
