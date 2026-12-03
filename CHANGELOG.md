@@ -13,6 +13,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
   `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
   and find a text index on screen, so games no longer reach into `ui-impl-fields-*`.
+- **Clearer YS compile errors** ([#357](https://github.com/Bogay/ysengine/issues/357),
+  [#415](https://github.com/Bogay/ysengine/issues/415)). `_ =: expr` now binds `_` to ignore a value,
+  and a `=>:` block after a `p =: 1` binding compiles (both were "interface conversion ... AssocEx"
+  with no line). A `": "` inside a plain scalar (`str("Tools: " n)`) says so in a hint and names the
+  line of your own file (also in the Code tool's lint, which was a line off for files without a `!ys`
+  header), not a line of the joined source. A parenthesised group followed by an operator in a call's
+  arguments (`vector((x * 2) + (w / 2) cy)`, silently four elements) is now an error at the call:
+  wrap the whole expression in parentheses.
+
 - **`gay-engine fmt <dir|file.ys>... [--check]`**: removes trailing whitespace (not inside `|`/`>`
   text blocks), turns CRLF into LF and ends each YS file with one newline, keeping a change only when
   the file compiles to the same code. `--check` exits 1 when a file would change, for CI. See
