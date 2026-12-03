@@ -166,7 +166,7 @@ uf-t-wheel =: uf-frame(ui-new() hash-map("mouse" {"x" 10 "y" 10 "wheel" 3}) uf-t
   expect("area shift selects" ui-value(uf-t-sel "ta") "aZ")
   expect("area copy" ui-effects(uf-t-all) [{"copy" "one\ntwo"}])
   expect("area cut" ui-value(uf-t-cut "ta") "")
-  expect("area cut copies" ui-effects(uf-t-cut) [{"copy" "one\ntwo"}])
+  expect("area cut copies" filter(\(contains?(_ "copy")) ui-effects(uf-t-cut)) [{"copy" "one\ntwo"}])
   expect("area paste" ui-value(uf-t-paste "ta") "abxy\nz")
   expect("area up keeps the column" ui-value(uf-t-up "ta") "ab!cd\nef")
   expect("area home" ui-value(uf-t-home "ta") "ab\n!cd")

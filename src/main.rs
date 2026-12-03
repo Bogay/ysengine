@@ -199,6 +199,7 @@ fn apply_effects(
             || e.get("_save").is_some()
             || e.get("lobby").is_some()
             || e.get("ask-close").is_some()
+            || e.get("ime").is_some()
             || e.get("content-scale").is_some()
             || host::Hosts::is_effect(e)
         {
@@ -734,6 +735,27 @@ impl App {
         Some(((p.x as f32 - vx) / vw * logical.0 as f32, (p.y as f32 - vy) / vh * logical.1 as f32))
     }
 
+    /// The `ime` effect: allow the IME while a text widget has the focus,
+    /// with its candidate window by the caret (canvas pixels to the window's).
+    fn apply_ime(&mut self, v: &Value) {
+        let Some(w) = &self.win else { return };
+        match windowfx::parse_ime(v) {
+            Ok(None) => w.window.set_ime_allowed(false),
+            Ok(Some([x, y, cw, ch])) => {
+                let logical = self.logical();
+                let size = (w.surface_config.width, w.surface_config.height);
+                let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
+                let (kx, ky) = (f64::from(vw) / logical.0 as f64, f64::from(vh) / logical.1 as f64);
+                w.window.set_ime_allowed(true);
+                w.window.set_ime_cursor_area(
+                    winit::dpi::PhysicalPosition::new(f64::from(vx) + x * kx, f64::from(vy) + y * ky),
+                    winit::dpi::PhysicalSize::new((cw * kx).max(1.0), (ch * ky).max(1.0)),
+                );
+            }
+            Err(m) => eprintln!("{m}"),
+        }
+    }
+
     /// Recompute the window's logical size (resizable games), so the next
     /// update sees it.
     fn update_screen(&mut self) {
@@ -791,6 +813,9 @@ impl App {
                 Ok(_) => {}
                 Err(m) => eprintln!("{m}"),
             }
+        }
+        if let Some(v) = fx.iter().rev().find_map(|e| e.get("ime")) {
+            self.apply_ime(v);
         }
         let window = self.win.as_ref().map(|w| w.window.as_ref());
         // A game catching up after rejoining plays no one-shot sounds (or
@@ -1711,6 +1736,12 @@ impl App {
                     }
                 }
             }
+            WindowEvent::Ime(ime) => match ime {
+                winit::event::Ime::Commit(t) => self.input.ime_commit(&t),
+                winit::event::Ime::Preedit(t, c) => self.input.ime_preedit(&t, c),
+                winit::event::Ime::Disabled => self.input.ime_preedit("", None),
+                winit::event::Ime::Enabled => {}
+            },
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some((x, y)) = self.to_canvas(position) {
                     self.input.move_mouse(x, y);
