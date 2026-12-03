@@ -261,6 +261,28 @@ defn ui-impl-text-in(ui text r opts color align):
       else: r.0 + pad
   ui-impl-text: ui text x y opts color align
 
+# Rich text (docs/prelude/rich.md) for a widget's label: the theme's font and
+# size, wrapped to w pixels, with the markup's own colours over color. The
+# group carries "label", the text without its tags, for anything that reads
+# labels.
+defn ui-impl-rich-opts(ui opts w):
+  merge: select-keys(opts ["binds" "icons" "tags" "icon-size" "bold-font" "italic-font" "bold-italic-font"]) ui-impl-text-opts(ui opts) hash-map("w" w "t" get(ui "t" 0))
+
+defn ui-impl-rich-cmd(ui label x y w opts color align):
+  o =: ui-impl-rich-opts(ui opts w)
+  assoc: rich-text(str(label) merge(o hash-map("x" x "y" y "color" color "align" align))) "label" rich-plain(str(label) o)
+
+# The label of a widget drawn in rect r, as plain text or, with opts "rich",
+# as rich text, centered vertically.
+defn ui-impl-label-in(ui label r opts color align):
+  if get(opts "rich"):
+    then:
+      pad =: get(opts "pad" 8)
+      w =: max(1 (r.2 - (2 * pad)))
+      h =: get(rich-size(str(label) ui-impl-rich-opts(ui opts w)) 1)
+      ui-impl-rich-cmd: ui label (r.0 + pad) (r.1 + ((r.3 - h) / 2)) w opts color align
+    else: ui-impl-text-in(ui label r opts color align)
+
 defn ui-impl-rect(r color)::
   rect:: r
   color:: color
@@ -336,7 +358,7 @@ defn ui-button:
     ui =: ui-impl-draw(ui fill)
     ui =: ui-impl-border(ui r w)
     ui =: ui-impl-focus-ring(ui r w)
-    ui-impl-draw: ui ui-impl-text-in(ui label r opts ui-impl-text-color(ui w) "center")
+    ui-impl-draw: ui ui-impl-label-in(ui label r opts ui-impl-text-color(ui w) "center")
 
 # A checkbox with a label. value is true or false; clicking, confirm,
 # left or right flips it and emits "change".
@@ -444,22 +466,33 @@ defn ui-text-field:
       ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
     ui-impl-draw: ui ui-impl-text-in(ui if(hint hint shown) r opts ui-impl-color(ui if((hint || w.off) "dim" "text")) "left")
 
-# A vertical list of items (strings) in rect r, one row each. The highlight
-# follows the mouse and, while the menu has the focus, up / down (it wraps;
-# tab leaves the menu). A click or confirm emits "choose" with the index.
-# opts: "selected" (the starting highlight, 0), "align" ("left" or "center").
+# A vertical list of items in rect r, one row each. An item is a string or a
+# map {"label" "..." "image" sprite "region" name "note" "dimmer second line"
+# "disabled" true "rich" true}. The highlight follows the mouse and, while the
+# menu has the focus, up / down (it wraps, skipping disabled items; tab leaves
+# the menu). A click or confirm emits "choose" with the index; a disabled item
+# is drawn dim and can't be highlighted by the mouse or chosen.
+# With only strings the rect's height is split evenly between the rows; with a
+# map (or opts "rich") each row is as tall as its content, from the top.
+# opts: "selected" (the starting highlight, 0), "align" ("left" or "center"),
+# "rich" (lay every label out as rich text; an item's own "rich" wins) and
+# "icon-size" (the picture's side).
 defn ui-menu:
   (ui id r items): ui-menu(ui id r items {})
   (ui id r items opts):
     n =: count(items)
-    rh =: if(pos?(n) (r.3 / n) r.3)
+    rows =: ui-impl-menu-rows(ui r items opts)
+    tops =: rows.0
+    offs =: mapv(ui-impl-menu-off? items)
     res =: ui-impl-widget(ui id "menu" r opts)
     ui =: res.0
     w =: res.1
     m =: ui-impl-mouse(ui)
     old =: get-in(ui ["mem" id "sel"] get(opts "selected" 0))
     moved =: (get(ui "last-mouse") != vector(get(m "x") get(m "y")))
-    under =: when(w.over int(clojure::math/floor(double((get(m "y") - r.1) / rh))))
+    my =: get(m "y")
+    under =: when((w.over && (my < last(tops))) count(filter(fn([t] (t <= my)) rest(butlast(tops)))))
+    hover =: when((under && not(nth(offs under))) under)
     dir =:
       if w.keys:
         then: (if(ui-impl-hit?(ui "next") 1 0) - if(ui-impl-hit?(ui "prev") 1 0))
@@ -467,24 +500,99 @@ defn ui-menu:
     sel =:
       cond:
         zero?(n): 0
-        (under && (moved || get(m "pressed"))): clamp(under 0 (n - 1))
-        not(zero?(dir)): mod((old + dir) n)
-        else: clamp(old 0 (n - 1))
+        (hover && (moved || get(m "pressed"))): clamp(hover 0 (n - 1))
+        not(zero?(dir)): ui-impl-menu-step(offs mod(old n) dir n)
+        else: ui-impl-menu-step(offs clamp(old 0 (n - 1)) 0 n)
     ui =: assoc-in(ui ["mem" id "sel"] sel)
     ui =: ui-impl-set(ui id sel)
     ui =: if((sel != old) ui-impl-emit(ui id "change" sel) ui)
-    chose =: pos?(n) && (w.click || (w.keys && ui-impl-hit?(ui "confirm")))
+    picked =: pos?(n) && ((w.click && (hover == sel)) || (w.keys && ui-impl-hit?(ui "confirm") && not(nth(offs clamp(old 0 (n - 1))))))
+    chose =: picked && not(nth(offs sel))
     ui =: if(chose ui-impl-emit(ui id "choose" sel) ui)
     ui =: ui-impl-focus-ring(ui r w)
-    ui =: reduce(partial(ui-impl-menu-row r rh items sel w opts) ui range(n))
+    ui =: reduce(partial(ui-impl-menu-row r tops rows.1 items offs sel w opts) ui range(n))
     ui-impl-border: ui r w
 
-defn ui-impl-menu-row(r rh items sel w opts u i):
-  row =: vector(r.0 (r.1 + (i * rh)) r.2 rh)
+defn ui-impl-menu-item(item): if(map?(item) item hash-map("label" item))
+
+defn ui-impl-menu-off?(item): boolean(map?(item) && get(item "disabled"))
+
+defn ui-impl-menu-rich?(item opts): boolean(get(ui-impl-menu-item(item) "rich" get(opts "rich")))
+
+# The next enabled row from i, i + dir, ... (wrapping); i itself when there is
+# none. With dir 0, i stays when it is enabled and else the next one is taken.
+defn ui-impl-menu-step(offs i dir n):
+  if (zero?(dir) && not(nth(offs i))):
+    then: i
+    else: ui-impl-menu-seek(offs i if(zero?(dir) 1 dir) n 0)
+
+defn ui-impl-menu-seek(offs i d n k):
+  j =: mod((i + d) n)
+  cond:
+    (k >= n): i
+    not(nth(offs j)): j
+    else: ui-impl-menu-seek(offs j d n (k + 1))
+
+# [tops info]: the top of each row and the bottom of the last (n + 1 numbers),
+# and, for menus with rich rows, each row's metrics.
+defn ui-impl-menu-rows(ui r items opts):
+  n =: count(items)
+  fancy =: boolean(get(opts "rich") || some(fn([x] map?(x)) items))
+  to =: ui-impl-text-opts(ui opts)
+  pad =: get(opts "pad" 8)
+  lh =: text-height("Ag" to)
+  info =: if(fancy mapv(partial(ui-impl-menu-metrics ui opts to pad lh r) items) vector())
+  hs =:
+    if fancy:
+      then: mapv(\(get(_1 "h")) info)
+      else: vec(repeat(n if(pos?(n) (r.3 / n) r.3)))
+  tops =: reduce(fn([acc h] conj(acc (last(acc) + h))) vector(r.1) hs)
+  =>: vector(tops info)
+
+defn ui-impl-menu-metrics(ui opts to pad lh r item):
+  it =: ui-impl-menu-item(item)
+  note =: get(it "note")
+  auto =: max(16 if(note ((2 * lh) + 2) lh))
+  side =: if(get(it "image") (get(it "icon-size" get(opts "icon-size")) || auto) 0)
+  tw =: max(1 (r.2 - (2 * pad) - if(pos?(side) (side + 6) 0)))
+  label =: str(get(it "label" ""))
+  lbl =: if(ui-impl-menu-rich?(item opts) get(rich-size(label ui-impl-rich-opts(ui opts tw)) 1) text-height(label to))
+  nh =: if(note (text-height(str(note) to) + 2) 0)
+  =>: hash-map("h" (max((lbl + nh) side) + 8) "lbl" lbl "nh" nh "side" side "tw" tw)
+
+defn ui-impl-menu-row(r tops info items offs sel w opts u i):
+  item =: nth(items i)
+  it =: ui-impl-menu-item(item)
+  y =: nth(tops i)
+  row =: vector(r.0 y r.2 (nth(tops (i + 1)) - y))
   on =: (i == sel)
+  off =: w.off || nth(offs i)
   hl =: ui-impl-rect(row ui-impl-color(u if((w.focused || w.over) "hover" "bg")))
-  u =: if(on ui-impl-draw(u hl) u)
-  ui-impl-draw: u ui-impl-text-in(u nth(items i) row opts ui-impl-color(u if(w.off "dim" if(on "accent" "text"))) get(opts "align" "left"))
+  u =: if((on && not(off)) ui-impl-draw(u hl) u)
+  color =: ui-impl-color(u if(off "dim" if(on "accent" "text")))
+  align =: get(opts "align" "left")
+  rich =: ui-impl-menu-rich?(item opts)
+  if (empty?(info) && not(rich)):
+    then: ui-impl-draw(u ui-impl-text-in(u get(it "label" "") row opts color align))
+    else:
+      m =: nth(info i)
+      pad =: get(opts "pad" 8)
+      side =: m.side
+      x0 =: r.0 + pad + if(pos?(side) (side + 6) 0)
+      tw =: m.tw
+      ty =: row.1 + ((row.3 - m.lbl - m.nh) / 2)
+      x =:
+        cond:
+          (align == "center"): x0 + (tw / 2)
+          (align == "right"): x0 + tw
+          else: x0
+      pic =: merge(select-keys(it ["region"]) hash-map("sprite" get(it "image") "x" (r.0 + pad) "y" (row.1 + ((row.3 - side) / 2)) "w" side "h" side "fit" true "color" if(off "#ffffff80" "#ffffff")))
+      u =: if(pos?(side) ui-impl-draw(u pic) u)
+      label =: str(get(it "label" ""))
+      u =: ui-impl-draw(u if(rich ui-impl-rich-cmd(u label x0 ty tw opts color align) ui-impl-text(u label x ty opts color align)))
+      if get(it "note"):
+        then: ui-impl-draw(u ui-impl-text(u str(get(it "note")) x (ty + m.lbl + 2) opts ui-impl-color(u "dim") align))
+        else: u
 
 # Text at x, y (top left, or the anchor of opts "align"). opts: "color",
 # "font", "size", "align", "outline" ([width color]) and "shadow" ([dx dy
