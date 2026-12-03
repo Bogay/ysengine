@@ -84,6 +84,25 @@ defn step-player(p dt grid):
   if p.hit-y: assoc(p "vy" 0) p
 ```
 
+### Physics bodies for the solid tiles
+
+- `tilemap-colliders(grid size solid [opts])`: fixed [physics](physics.md) bodies for
+  the solid tiles, as a vector of `phys-add` effects. Each row's runs of solid cells
+  become one box, and a run with the same columns on the rows below joins it, so a
+  wall is one body. Options: `"origin"` `[x y]`, `"id"` (the ids' prefix, default
+  `"tile"`, giving `"tile-COL-ROW"` for a box's top left cell), `"top"` `{tile h}`
+  (those tiles are a box `h` high at the top of the cell, for planks and ledges;
+  neighbours with the same `h` join into one), and any body keys (`"friction"`,
+  `"restitution"`, ...), given to every body.
+
+```yaml
+defn start-level(s):
+  ground =: scene-path-layer(s "ground")      # its grid, cell size, x and y
+  bodies =: tilemap-colliders(ground.grid ground.size ["grass" "dirt" "stone"]
+    {"origin" [get(ground "x" 0) get(ground "y" 0)] "top" {"plank" 6} "friction" 0})
+  apply fx: s phys-world({"gravity" [0 900]}) bodies
+```
+
 ## Paths
 
 - `tilemap-path(grid from to passable)`: the shortest path between two cells

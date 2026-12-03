@@ -5,6 +5,11 @@ tilemap-t-walk =: \(_ != "#")
 tilemap-t-box =:: {"x": 45, "y": 45, "w": 20, "h": 20}
 tilemap-t-open =: tilemap-parse("....\n....\n....\n")
 
+# Colliders: a 2-wide wall 3 high is one body, a floor run another, planks thin at the top.
+tc-grid =: tilemap-parse(str("##..\n" "##..\n" "##=-\n" "#####"))
+tc =: tilemap-colliders(tc-grid 10 "#" {"top" {"=" 2 "-" 2} "friction" 0 "origin" [100 0]})
+tc-plain =: tilemap-colliders([["#" "." "#"]] [8 4] "#")
+
 =>: check(
   expect("parse rows" tilemap-rows(tilemap-t-g) 5)
   expect("parse cols" tilemap-cols(tilemap-t-g) 5)
@@ -57,4 +62,10 @@ tilemap-t-open =: tilemap-parse("....\n....\n....\n")
   expect("move with origin up" get(tilemap-move({"x" 145 "y" 185 "w" 20 "h" 20} 0 -400 tilemap-t-g 40 "#" {"origin" [100 100]}) "y") 140)
   expect("free move with origin keeps exact sums" get(tilemap-move({"x" 145.3 "y" 145 "w" 20 "h" 20} 0.1 0 tilemap-t-g 40 "#" [100 100]) "x") (145.3 + 0.1))
   expect("view maps tiles" tilemap-view([["#" "."]] {"sheet" "s" "tile" 8 "tiles" {"#" 3}})
-    {"tilemap" [[3 nil]] "sheet" "s" "tile" 8}))
+    {"tilemap" [[3 nil]] "sheet" "s" "tile" 8})
+  expect("colliders - count" count(tc) 3)
+  expect("colliders - the wall is one box" first(tc)
+    {"physics" "add" "id" "tile-0-0" "type" "fixed" "shape" "box" "pos" [110 15] "size" [20 30] "friction" 0})
+  expect("colliders - planks sit at the top" select-keys(second(tc) ["id" "pos" "size"]) {"id" "tile-2-2" "pos" [130 21] "size" [20 2]})
+  expect("colliders - the floor" select-keys(nth(tc 2) ["id" "pos" "size"]) {"id" "tile-0-3" "pos" [125 35] "size" [50 10]})
+  expect("colliders - runs split at gaps" mapv(\(get(_ "pos")) tc-plain) [[4 2] [20 2]]))

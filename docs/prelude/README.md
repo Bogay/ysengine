@@ -86,6 +86,7 @@ client.
 | match-3 runs, falling blocks, rotating pieces | `grid-runs`, `grid-drop`, `grid-rotate` | [grid](grid.md) |
 | field of view on a grid | `grid-fov` | [grid](grid.md) |
 | tilemaps with solid tiles | `tilemap-*` | [tilemap](tilemap.md) |
+| physics bodies for a tilemap's solid tiles | `tilemap-colliders` | [tilemap](tilemap.md#physics-bodies-for-the-solid-tiles) |
 | autotiling (edges and corners from terrain names) | `terrain-*` | [terrain](terrain.md) |
 | a path, a flow field, a waypoint graph | `tilemap-path`, `path-*`, `graph-path` | [tilemap](tilemap.md) (and path) |
 | fast paths and flow fields for many units | `nav-*` (config `requires: [nav]`) | [docs/pathfinding.md](../pathfinding.md) |

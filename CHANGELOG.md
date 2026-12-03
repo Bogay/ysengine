@@ -27,6 +27,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
     long lines at the box's width (at spaces and between CJK characters), with up / down and home
     / end by row and line numbers per source line. Both text widgets also get ctrl+left / right by
     word, and the area ctrl+home / end.
+- **`tilemap-colliders` turns solid tiles into physics bodies** ([#352](https://github.com/Bogay/ysengine/issues/352)).
+  `tilemap-colliders(grid size solid opts)` gives `phys-add` effects for fixed boxes: runs of
+  solid cells on a row join, and so do runs with the same columns on the rows below, so a wall
+  is one body. `"top" {"plank" 6}` makes thin boxes at the top of the cell, and body keys such
+  as `"friction"` go to every body.
+
 - **tui: a `cells` node for character maps.** `{cells: ['#..#' ...], styles: ['0110' ...],
   palette: [style ...]}` draws a grid of characters with a palette index for each, grouping
   runs of one style in Rust, so a roguelike map no longer needs styled spans built in YS.
