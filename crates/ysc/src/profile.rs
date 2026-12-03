@@ -274,9 +274,18 @@ impl Profiler {
                         .total_cmp(&b.start_ms)
                         .then(b.dur_ms.total_cmp(&a.dur_ms))
                 });
+                // Once calls were dropped, the ticks before the first one
+                // kept would show empty.
+                let from = match (t.dropped, calls.first()) {
+                    (0, _) | (_, None) => f64::NEG_INFINITY,
+                    (_, Some(c)) => c.start_ms,
+                };
                 (
                     calls,
-                    t.spans.drain(..).collect(),
+                    t.spans
+                        .drain(..)
+                        .filter(|s| s.start_ms + s.dur_ms >= from)
+                        .collect(),
                     std::mem::take(&mut t.dropped),
                 )
             }

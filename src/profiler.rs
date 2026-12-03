@@ -187,8 +187,17 @@ impl Profile {
             dropped: v["dropped"].as_u64().unwrap_or(0),
             ticks: 0,
         };
-        // Two runtime places can land on one place in the game's files.
-        p.add_stacks(stacks, &mut HashMap::new());
+        // Two runtime places can land on one place in the game's files
+        // (code loaded again, as a hot reload does), so the timeline's
+        // calls move with their nodes.
+        let moved = p.add_stacks(stacks, &mut HashMap::new());
+        p.calls.retain_mut(|c| match moved.get(c.0) {
+            Some(&m) => {
+                c.0 = m;
+                true
+            }
+            None => false,
+        });
         p.rows = rows;
         p
     }
@@ -393,10 +402,15 @@ impl Profile {
         let t0 = if t0.is_finite() { t0 } else { 0.0 };
         let us = |ms: f64| ((ms - t0) * 1000.0 * 1000.0).round() / 1000.0;
         let dur = |ms: f64| (ms * 1000.0 * 1000.0).round() / 1000.0;
-        let mut slices: Vec<(f64, f64, Value)> =
+        // (start, length, depth: ticks -1 and calls from 0, event)
+        let mut slices: Vec<(f64, f64, i64, Value)> =
             Vec::with_capacity(self.calls.len() + self.spans.len());
         for (name, start, d) in &self.spans {
-            slices.push((*start, *d, json!({"name": name, "cat": "tick", "ph": "X", "ts": us(*start), "dur": dur(*d), "pid": 1, "tid": 1})));
+            slices.push((*start, *d, -1, json!({"name": name, "cat": "tick", "ph": "X", "ts": us(*start), "dur": dur(*d), "pid": 1, "tid": 1})));
+        }
+        let mut depth = vec![0i64; self.stacks.len()];
+        for (i, n) in self.stacks.iter().enumerate() {
+            depth[i] = n.parent.map_or(0, |p| depth[p] + 1);
         }
         for &(i, start, d) in &self.calls {
             let Some(n) = self.stacks.get(i) else {
@@ -410,16 +424,22 @@ impl Profile {
             slices.push((
                 start,
                 d,
+                depth[i],
                 json!({"name": n.name, "cat": "ys", "ph": "X", "ts": us(start), "dur": dur(d), "pid": 1, "tid": 1, "args": {"at": at}}),
             ));
         }
-        // Outer slices before the ones inside them.
-        slices.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        // Outer slices before the ones inside them (a call as long as its
+        // caller on a coarse clock: the shallower first).
+        slices.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then(b.1.total_cmp(&a.1))
+                .then(a.2.cmp(&b.2))
+        });
         let mut events = vec![
             json!({"name": "process_name", "ph": "M", "pid": 1, "args": {"name": title}}),
             json!({"name": "thread_name", "ph": "M", "pid": 1, "tid": 1, "args": {"name": "YS"}}),
         ];
-        events.extend(slices.into_iter().map(|s| s.2));
+        events.extend(slices.into_iter().map(|s| s.3));
         json!({"traceEvents": events, "displayTimeUnit": "ms", "otherData": {"dropped-calls": self.dropped}})
     }
 }
@@ -507,11 +527,13 @@ pub fn write_files(
         std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
     };
     if let Some(f) = &opts.out {
-        write(f, &serde_json::to_string_pretty(report)?)?;
+        write(f, &report_text(report))?;
         eprintln!("profile report: {}", f.display());
     }
     if let Some(f) = &opts.flame {
-        let folded = f.extension().is_some_and(|e| e != "svg");
+        let folded = f
+            .extension()
+            .is_some_and(|e| !e.eq_ignore_ascii_case("svg"));
         let text = if folded {
             p.folded()
         } else {
@@ -537,6 +559,37 @@ pub fn write_files(
         );
     }
     Ok(())
+}
+
+/// The report as `--profile-out` writes it: the short keys first (`version`,
+/// `ticks`, `gpu` ...), so the head of the file is the summary, then each
+/// list with one item per line, so `head`, `grep` and line-based tools see
+/// whole rows.
+pub fn report_text(report: &Map<String, Value>) -> String {
+    let (lists, short): (Vec<_>, Vec<_>) = report.iter().partition(|(_, v)| v.is_array());
+    let mut out = String::from("{\n");
+    let n = report.len();
+    let mut i = 0;
+    for (k, v) in short.into_iter().chain(lists) {
+        i += 1;
+        let comma = if i < n { "," } else { "" };
+        let key = Value::String(k.clone());
+        match v.as_array() {
+            Some(items) if !items.is_empty() => {
+                let _ = writeln!(out, "{key}: [");
+                for (j, item) in items.iter().enumerate() {
+                    let c = if j + 1 < items.len() { "," } else { "" };
+                    let _ = writeln!(out, "  {item}{c}");
+                }
+                let _ = writeln!(out, "]{comma}");
+            }
+            _ => {
+                let _ = writeln!(out, "{key}: {v}{comma}");
+            }
+        }
+    }
+    out.push_str("}\n");
+    out
 }
 
 fn esc(s: &str) -> String {
@@ -733,6 +786,24 @@ mod tests {
     }
 
     #[test]
+    fn calls_follow_nodes_that_land_on_one_place() {
+        // update loaded twice (a hot reload): two runtime nodes, one place.
+        let v = json!({
+            "stacks": [
+                {"parent": null, "name": "update", "file": "ys", "line": 12, "calls": 1, "total-ms": 1.0, "self-ms": 0.5},
+                {"parent": null, "name": "update", "file": "ys", "line": 30, "calls": 1, "total-ms": 1.0, "self-ms": 0.5},
+                {"parent": 1, "name": "hit", "file": "ys", "line": 40, "calls": 1, "total-ms": 0.5, "self-ms": 0.5},
+            ],
+            "calls": [[0, 1.0, 1.0], [1, 5.0, 1.0], [2, 5.2, 0.5]],
+        });
+        let p = Profile::from_json(&v, |_, _| Some(("main.ys".to_string(), 12)));
+        assert_eq!(p.stacks.len(), 2);
+        assert_eq!(p.stacks[1].name, "hit");
+        let names: Vec<&str> = p.calls.iter().map(|c| p.stacks[c.0].name.as_str()).collect();
+        assert_eq!(names, ["update", "update", "hit"]);
+    }
+
+    #[test]
     fn report_has_every_function_and_the_tree() {
         let p = sample();
         let r = report(ReportBase {
@@ -753,6 +824,13 @@ mod tests {
             gpu: Some(None),
         });
         assert_eq!(r["gpu"], json!({"timed": false}));
+        // The file: the summary first, one function per line, and still JSON.
+        let text = report_text(&r);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[1], "\"gpu\": {\"timed\":false},", "{text}");
+        assert!(lines[2..6].iter().all(|l| !l.contains('[')), "{text}");
+        assert!(lines.iter().any(|l| l.starts_with("  {") && l.contains("\"name\":\"hit\"")), "{text}");
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), Value::Object(r));
     }
 
     #[test]

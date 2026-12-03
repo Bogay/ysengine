@@ -356,6 +356,14 @@ kebab-case with the unit in the name, and times are totals over the run (divide 
 | `stacks` | the call tree: `[{id, parent, name, file, line, calls, total-ms, self-ms}]`, parents first; `parent` is another node's `id`, null at the top. A recursive call is its own node inside its caller |
 | `gpu` | `{timed, frames, ms-per-frame}`; `timed: false` when the GPU has no timestamp queries; null when nothing was drawn |
 
+The file puts the short keys first, so its first lines are the summary, and each list
+has one item per line, so `head`, `grep` and line-based tools see whole rows. With `jq`:
+
+```bash
+jq '.functions[:10] | map({name, at: "\(.file):\(.line)", "self-ms"})' out/report.json  # where the time goes
+jq '.ticks as $t | .stacks | sort_by(-."self-ms")[:10] | map({name, id, parent, "self-ms-per-tick": (."self-ms" / $t)})' out/report.json
+```
+
 The editor's command line gives the same report: `gay-engine edit games/pong --cmd
 '{cmd: profile, ticks: 120, report: true}'` replies one JSON line with the rows
 (`profile`) and the report (`report`, with `gpu: null`: the editor's GPU time is the
