@@ -1,0 +1,42 @@
+# The Workshop: run with `gay-engine test games/avg-tutorial`.
+
+space =:: {"pressed": ["space"]}
+# Show the whole line, then go on.
+next =: \(test-step(test-step(_ space) space))
+nexts =: \(nth(iterate(next _1) _2))
+text =: \(get(avg-suspend(_) "text"))
+
+s0 =: test-init(1)
+typing =: test-idle(s0 10)
+hub =: nexts(s0 4)
+# 5: "Talking to the engine", three lines, then the dice.
+engine =: nexts(test-step(hub {"pressed" ["5"]}) 3)
+rolling =: test-step(engine space)
+shown =: test-idle(rolling 60)
+rolled =: test-idle(shown 80)
+cancelled =: test-step(engine {"pressed" ["escape"]})
+# 6: "Leave the workshop" (the quiz is hidden), Ada's last line, the end.
+left =: next(test-step(hub {"pressed" ["6"]}))
+again =: test-step(left {"pressed" ["r"]})
+# The story rebuilt with Ada's first line reworded: the line keeps its op
+# id, so the game stays on it and shows the new words.
+first-line =: next(s0)
+ir =: get(get(s0 "avg") "ir")
+edited =: test-edit(first-line {"story" {"tutorial" clojure::string/replace(ir "Welcome! I'm Ada." "Hello! I'm Ada.")}})
+
+=>: check(
+  expect("starts with the narration" text(s0) "A small workshop. Scripts are pinned to every wall.")
+  expect("on the workshop's background" get(avg-stage(s0) "bg") "workshop")
+  near("types 45 letters a second" get(get(typing "avg") "shown") 7.5)
+  expect("Ada speaks" vector(get(avg-suspend(first-line) "name") get(avg-suspend(first-line) "mood")) ["ada" "happy"])
+  expect("the hub's line fills in a variable" text(nexts(s0 3)) "What would you like to learn? You've finished 0 of 5 lessons.")
+  expect("the hub's choice hides the quiz" get(avg-suspend(hub) "options") ["Writing dialogue" "Making choices" "Remembering things" "Catching plot holes" "Talking to the engine" "Leave the workshop"])
+  expect("the dice is the game's mode" vector(avg-status(engine) get(avg-mode(engine) "mode")) ["mode" "dice"])
+  truthy("a roll from the game's seed" \(contains?(set(range(1 7)) _)) get(get(rolling "dice") "face"))
+  expect("the roll reaches the story" avg-var(rolled "dice") if((get(get(rolling "dice") "face") >= 4) "high" "low"))
+  expect("and Ada answers it" avg-status(rolled) "line")
+  expect("a cancelled roll asks again" vector(avg-var(cancelled "dice") avg-status(cancelled)) ["none" "mode"])
+  expect("leaving is an ending" vector(avg-done?(left) avg-ending(left)) [true "dropout"])
+  expect("R starts again" text(again) "A small workshop. Scripts are pinned to every wall.")
+  expect("a rebuilt story shows the new words" text(edited) "Hello! I'm Ada. I'll show you how stories are written here.")
+  expect("with nothing to warn about" avg-warnings(edited) []))

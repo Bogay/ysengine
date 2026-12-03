@@ -1,0 +1,2420 @@
+{
+  "ir_version": "1.1-poc",
+  "script_id": "tutorial",
+  "content_hash": "fc66d2b5d2da33eef85923b186d0ae4b",
+  "vars": {
+    "dice": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "none",
+          "low",
+          "high"
+        ]
+      },
+      "init": "none",
+      "external": true
+    },
+    "lessons": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 5
+      },
+      "init": 0
+    },
+    "mood": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "curious",
+          "confused"
+        ]
+      },
+      "init": "curious"
+    },
+    "score": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 3
+      },
+      "init": 0
+    },
+    "seen_choices": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "seen_contracts": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "seen_engine": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "seen_text": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "seen_vars": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    }
+  },
+  "ops": [
+    {
+      "op": "scene_begin",
+      "name": "start",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "workshop",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "Laeb5abc50d2b",
+      "plain": "A small workshop. Scripts are pinned to every wall.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A small workshop. Scripts are pinned to every wall."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": "happy",
+      "line_id": "Lff86676ea61f",
+      "plain": "Welcome! I'm Ada. I'll show you how stories are written here.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Welcome! I'm Ada. I'll show you how stories are written here."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Ldb5640948ea9",
+      "plain": "Everything you see is a Typst document. When it's built for the game, each line becomes data the engine plays.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Everything you see is a Typst document. When it's built for the game, each line becomes data the engine plays."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "hub",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "start"
+    },
+    {
+      "op": "scene_begin",
+      "name": "hub",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lc3b0905a70a1",
+      "plain": "What would you like to learn? You've finished {lessons} of 5 lessons.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "What would you like to learn? You've finished "
+          },
+          {
+            "t": "var",
+            "name": "lessons"
+          },
+          {
+            "t": "text",
+            "s": " of 5 lessons."
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Writing dialogue"
+              }
+            ]
+          },
+          "to": "text",
+          "when": null,
+          "line_id": "Lf47802bf54dd",
+          "plain": "Writing dialogue"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Making choices"
+              }
+            ]
+          },
+          "to": "choices",
+          "when": null,
+          "line_id": "L20f8309efbb7",
+          "plain": "Making choices"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Remembering things"
+              }
+            ]
+          },
+          "to": "vars",
+          "when": null,
+          "line_id": "L9b6d3c0568f3",
+          "plain": "Remembering things"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Catching plot holes"
+              }
+            ]
+          },
+          "to": "contracts",
+          "when": null,
+          "line_id": "L69f17ef25d1d",
+          "plain": "Catching plot holes"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Talking to the engine"
+              }
+            ]
+          },
+          "to": "engine",
+          "when": null,
+          "line_id": "Leadf8192adf0",
+          "plain": "Talking to the engine"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "I'm ready for the quiz"
+              }
+            ]
+          },
+          "to": "quiz",
+          "when": [
+            ">=",
+            [
+              "var",
+              "lessons"
+            ],
+            3
+          ],
+          "line_id": "L2f0f9b82714e",
+          "plain": "I'm ready for the quiz"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Leave the workshop"
+              }
+            ]
+          },
+          "to": "leave",
+          "when": null,
+          "line_id": "L8337e4afe416",
+          "plain": "Leave the workshop"
+        }
+      ],
+      "op_id": "Cbf458bdd8d18"
+    },
+    {
+      "op": "scene_end",
+      "name": "hub"
+    },
+    {
+      "op": "scene_begin",
+      "name": "text",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lfe23bd6c86a9",
+      "plain": "A line of dialogue is #say(\"ada\")[...]. Narration, with no speaker, is #narrate[...].",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A line of dialogue is "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#say(\"ada\")[...]"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ". Narration, with no speaker, is "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#narrate[...]"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "."
+          }
+        ]
+      }
+    },
+    {
+      "op": "narrate",
+      "line_id": "La59f472725ee",
+      "plain": "Like this. Nobody is speaking right now.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Like this. Nobody is speaking right now."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": "excited",
+      "line_id": "L8b5efaa5f5de",
+      "plain": "Text can be bold or italic, and effects can be shaky or very quiet.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Text can be "
+          },
+          {
+            "t": "style",
+            "k": "bold",
+            "c": [
+              {
+                "t": "text",
+                "s": "bold"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " or "
+          },
+          {
+            "t": "style",
+            "k": "italic",
+            "c": [
+              {
+                "t": "text",
+                "s": "italic"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ", and effects can be "
+          },
+          {
+            "t": "fx",
+            "k": "shake",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "shaky"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " or "
+          },
+          {
+            "t": "fx",
+            "k": "whisper",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "very quiet"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Ld63e5e780cd1",
+      "plain": "You can pause mid-line…  like that.\n And break a line in two.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You can pause mid-line… "
+          },
+          {
+            "t": "pause",
+            "ms": 400
+          },
+          {
+            "t": "text",
+            "s": " like that."
+          },
+          {
+            "t": "br"
+          },
+          {
+            "t": "text",
+            "s": " And break a line in two."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L3f016ece604b",
+      "plain": "The engine never sees Typst markup. It gets a small, fixed text format, so a Typst upgrade can't break the game.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The engine never sees Typst markup. It gets a small, fixed text format, so a Typst upgrade can't break the game."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "@counted:1",
+      "when": [
+        "var",
+        "seen_text"
+      ]
+    },
+    {
+      "op": "set",
+      "var": "seen_text",
+      "expr": true
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<",
+        [
+          "var",
+          "lessons"
+        ],
+        5
+      ]
+    },
+    {
+      "op": "set",
+      "var": "lessons",
+      "expr": [
+        "+",
+        [
+          "var",
+          "lessons"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "@counted:1"
+    },
+    {
+      "op": "jump",
+      "target": "hub",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "text"
+    },
+    {
+      "op": "scene_begin",
+      "name": "choices",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lc090ea83fd55",
+      "plain": "A choice is a list of options. Each option jumps to a label.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A choice is a list of options. Each option jumps to a label."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "La3bd7e494bfb",
+      "plain": "Pick a door. The third one only shows up if you've done the variables lesson.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Pick a door. The third one only shows up if you've done the variables lesson."
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "The left door"
+              }
+            ]
+          },
+          "to": "choices.left",
+          "when": null,
+          "line_id": "L3fcb7b1a3e0d",
+          "plain": "The left door"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "The right door"
+              }
+            ]
+          },
+          "to": "choices.right",
+          "when": null,
+          "line_id": "L350bd677b88b",
+          "plain": "The right door"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "The hidden door"
+              }
+            ]
+          },
+          "to": "choices.hidden",
+          "when": [
+            "var",
+            "seen_vars"
+          ],
+          "line_id": "La84e6857c5de",
+          "plain": "The hidden door"
+        }
+      ],
+      "op_id": "C99347c915d4f"
+    },
+    {
+      "op": "label",
+      "name": "choices.left"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L50b3d51119e8",
+      "plain": "The left door opens onto a broom cupboard.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The left door opens onto a broom cupboard."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "choices.after",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "choices.right"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L03b9575ebf82",
+      "plain": "The right door opens onto a slightly larger broom cupboard.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The right door opens onto a slightly larger broom cupboard."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "choices.after",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "choices.hidden"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": "happy",
+      "line_id": "L6fae9ea28dfc",
+      "plain": "You found it! That option was guarded by when: v(\"seen_vars\").",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You found it! That option was guarded by "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "when: v(\"seen_vars\")"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "."
+          }
+        ]
+      }
+    },
+    {
+      "op": "label",
+      "name": "choices.after"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L0d97dde8a202",
+      "plain": "Choices can also change state. How do you feel so far?",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Choices can also change state. How do you feel so far?"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Curious!"
+              }
+            ]
+          },
+          "to": "choices.curious",
+          "when": null,
+          "line_id": "L0e7712efe2a7",
+          "plain": "Curious!"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "A bit confused"
+              }
+            ]
+          },
+          "to": "choices.confused",
+          "when": null,
+          "line_id": "L0679ea505bd5",
+          "plain": "A bit confused"
+        }
+      ],
+      "op_id": "C874565a92f93"
+    },
+    {
+      "op": "label",
+      "name": "choices.curious"
+    },
+    {
+      "op": "set",
+      "var": "mood",
+      "expr": "curious"
+    },
+    {
+      "op": "jump",
+      "target": "choices.done",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "choices.confused"
+    },
+    {
+      "op": "set",
+      "var": "mood",
+      "expr": "confused"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L71fcdd638497",
+      "plain": "That's fine. The quiz only needs three lessons, and you can repeat any of them.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "That's fine. The quiz only needs three lessons, and you can repeat any of them."
+          }
+        ]
+      }
+    },
+    {
+      "op": "label",
+      "name": "choices.done"
+    },
+    {
+      "op": "jump",
+      "target": "@counted:2",
+      "when": [
+        "var",
+        "seen_choices"
+      ]
+    },
+    {
+      "op": "set",
+      "var": "seen_choices",
+      "expr": true
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<",
+        [
+          "var",
+          "lessons"
+        ],
+        5
+      ]
+    },
+    {
+      "op": "set",
+      "var": "lessons",
+      "expr": [
+        "+",
+        [
+          "var",
+          "lessons"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "@counted:2"
+    },
+    {
+      "op": "jump",
+      "target": "hub",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "choices"
+    },
+    {
+      "op": "scene_begin",
+      "name": "vars",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lc7e37c0fa53f",
+      "plain": "Variables are declared once, at the top, with a type: #declare(\"lessons\", t-int(0, 5), 0).",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Variables are declared once, at the top, with a type: "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#declare(\"lessons\", t-int(0, 5), 0)"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L4dc56dbcd2d3",
+      "plain": "Integers need bounds. That's what lets the build check every path through the story.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Integers need bounds. That's what lets the build check every path through the story."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Leb7bd2d01ca2",
+      "plain": "Right now lessons is {lessons}. Let me check something about you.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Right now "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "lessons"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " is "
+          },
+          {
+            "t": "var",
+            "name": "lessons"
+          },
+          {
+            "t": "text",
+            "s": ". Let me check something about you."
+          }
+        ]
+      }
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "mood"
+        ],
+        "confused"
+      ],
+      "then": "vars.reassure",
+      "else": "vars.onward"
+    },
+    {
+      "op": "label",
+      "name": "vars.reassure"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L807770a44f75",
+      "plain": "Earlier you said you were confused. #branch just read that and brought you here.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Earlier you said you were confused. "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#branch"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " just read that and brought you here."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "vars.end",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "vars.onward"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L713fb740020f",
+      "plain": "#branch just read your mood. Either you were curious, or you haven't told me yet.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#branch"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " just read your mood. Either you were curious, or you haven't told me yet."
+          }
+        ]
+      }
+    },
+    {
+      "op": "label",
+      "name": "vars.end"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L13af0523ef39",
+      "plain": "One rule: #if in Typst is decided when the script is built. To decide while the game runs, use #branch, #jump(when:) or a choice.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "One rule: "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#if"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " in Typst is decided when the script is built. To decide while the game runs, use "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#branch"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ", "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#jump(when:)"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " or a choice."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lb5fbfd2e8ee5",
+      "plain": "If you slip, avgc lint-typ (run by every make target) points at the line: a Typst if, not or == on v(...) is always that mistake.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "If you slip, "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "avgc lint-typ"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " (run by every "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "make"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " target) points at the line: a Typst "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "if"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ", "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "not"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " or "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "=="
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " on "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "v(...)"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " is always that mistake."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "@counted:3",
+      "when": [
+        "var",
+        "seen_vars"
+      ]
+    },
+    {
+      "op": "set",
+      "var": "seen_vars",
+      "expr": true
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<",
+        [
+          "var",
+          "lessons"
+        ],
+        5
+      ]
+    },
+    {
+      "op": "set",
+      "var": "lessons",
+      "expr": [
+        "+",
+        [
+          "var",
+          "lessons"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "@counted:3"
+    },
+    {
+      "op": "jump",
+      "target": "hub",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "vars"
+    },
+    {
+      "op": "scene_begin",
+      "name": "contracts",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L74f4c2053f1b",
+      "plain": "A scene can state what must already be true when it starts: requires. It can also promise what is true when you leave it: ensures.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A scene can state what must already be true when it starts: "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "requires"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ". It can also promise what is true when you leave it: "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "ensures"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lcc3ade493d86",
+      "plain": "avgc verify checks every path through the story against them. If one is broken, it prints the exact choices that break it.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "avgc verify"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " checks every path through the story against them. If one is broken, it prints the exact choices that break it."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Le1d09cea4957",
+      "plain": "Behind this door is a scene that requires you to have done the dialogue lesson.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Behind this door is a scene that "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "requires"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " you to have done the dialogue lesson."
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Open the sealed note"
+              }
+            ]
+          },
+          "to": "sealed",
+          "when": [
+            "var",
+            "seen_text"
+          ],
+          "line_id": "L52e4c7366c1b",
+          "plain": "Open the sealed note"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Not yet"
+              }
+            ]
+          },
+          "to": "contracts.after",
+          "when": null,
+          "line_id": "L95c20dd98238",
+          "plain": "Not yet"
+        }
+      ],
+      "op_id": "Cfd8741a8db78"
+    },
+    {
+      "op": "label",
+      "name": "contracts.after"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L3d9051ae0c6d",
+      "plain": "Try deleting the when: from \"Open the sealed note\" and run make tutorial. The verifier will show you the path.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Try deleting the "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "when:"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " from \"Open the sealed note\" and run "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "make tutorial"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ". The verifier will show you the path."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "@counted:4",
+      "when": [
+        "var",
+        "seen_contracts"
+      ]
+    },
+    {
+      "op": "set",
+      "var": "seen_contracts",
+      "expr": true
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<",
+        [
+          "var",
+          "lessons"
+        ],
+        5
+      ]
+    },
+    {
+      "op": "set",
+      "var": "lessons",
+      "expr": [
+        "+",
+        [
+          "var",
+          "lessons"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "@counted:4"
+    },
+    {
+      "op": "jump",
+      "target": "hub",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "contracts"
+    },
+    {
+      "op": "scene_begin",
+      "name": "sealed",
+      "requires": [
+        "==",
+        [
+          "var",
+          "seen_text"
+        ],
+        true
+      ],
+      "ensures": null
+    },
+    {
+      "op": "narrate",
+      "line_id": "L61c5f718575a",
+      "plain": "The note reads: “Everything that reaches this scene has finished the dialogue lesson.”",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The note reads: “Everything that reaches this scene has finished the dialogue lesson.”"
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": "happy",
+      "line_id": "L9eaa82e55091",
+      "plain": "This scene's requires is checked on every edge that enters it. Here it holds.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "This scene's "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "requires"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " is checked on every edge that enters it. Here it holds."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "contracts.after",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "sealed"
+    },
+    {
+      "op": "scene_begin",
+      "name": "engine",
+      "requires": null,
+      "ensures": [
+        "!=",
+        [
+          "var",
+          "dice"
+        ],
+        "none"
+      ]
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L28abe605558e",
+      "plain": "Some things only the game engine knows: a minigame result, a timer, the player's name.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Some things only the game engine knows: a minigame result, a timer, the player's name."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lfc8be334164c",
+      "plain": "Those are #external variables. The engine writes them at #await-input, and the script can only read them.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Those are "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#external"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " variables. The engine writes them at "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#await-input"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ", and the script can only read them."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lacb427835940",
+      "plain": "Let's roll a die. The engine decides.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Let's roll a die. The engine decides."
+          }
+        ]
+      }
+    },
+    {
+      "op": "label",
+      "name": "engine.roll"
+    },
+    {
+      "op": "stage",
+      "kind": "dice",
+      "args": {},
+      "wait": true,
+      "op_id": "W2b580860e2d3"
+    },
+    {
+      "op": "input",
+      "var": "dice",
+      "op_id": "Iaf7e4ced38b0"
+    },
+    {
+      "op": "jump",
+      "target": "engine.roll",
+      "when": [
+        "==",
+        [
+          "var",
+          "dice"
+        ],
+        "none"
+      ]
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "dice"
+        ],
+        "high"
+      ],
+      "then": "engine.high",
+      "else": "engine.low"
+    },
+    {
+      "op": "label",
+      "name": "engine.high"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": "excited",
+      "line_id": "L8971ec4d90e6",
+      "plain": "A high roll! Lucky you.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A high roll! Lucky you."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "engine.end",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "engine.low"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lfe8825b6592c",
+      "plain": "A low roll. Better luck next time.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A low roll. Better luck next time."
+          }
+        ]
+      }
+    },
+    {
+      "op": "label",
+      "name": "engine.end"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "La6c5dfa5bc04",
+      "plain": "The verifier doesn't know what the engine will roll, so it checks every possible value.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The verifier doesn't know what the engine will roll, so it checks every possible value."
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "@counted:5",
+      "when": [
+        "var",
+        "seen_engine"
+      ]
+    },
+    {
+      "op": "set",
+      "var": "seen_engine",
+      "expr": true
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<",
+        [
+          "var",
+          "lessons"
+        ],
+        5
+      ]
+    },
+    {
+      "op": "set",
+      "var": "lessons",
+      "expr": [
+        "+",
+        [
+          "var",
+          "lessons"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "@counted:5"
+    },
+    {
+      "op": "jump",
+      "target": "hub",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "engine"
+    },
+    {
+      "op": "scene_begin",
+      "name": "quiz",
+      "requires": [
+        ">=",
+        [
+          "var",
+          "lessons"
+        ],
+        3
+      ],
+      "ensures": [
+        "<=",
+        [
+          "var",
+          "score"
+        ],
+        3
+      ]
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L27b994ffa700",
+      "plain": "Three questions. No pressure.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Three questions. No pressure."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L66f82108a79f",
+      "plain": "One: which command shows a line of dialogue?",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "One: which command shows a line of dialogue?"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "style",
+                "k": "code",
+                "c": [
+                  {
+                    "t": "text",
+                    "s": "#say"
+                  }
+                ]
+              }
+            ]
+          },
+          "to": "quiz.q1.right",
+          "when": null,
+          "line_id": "L21b0063a6c26",
+          "plain": "#say"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "style",
+                "k": "code",
+                "c": [
+                  {
+                    "t": "text",
+                    "s": "#print"
+                  }
+                ]
+              }
+            ]
+          },
+          "to": "quiz.q1.wrong",
+          "when": null,
+          "line_id": "L61b9267d6bf1",
+          "plain": "#print"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "style",
+                "k": "code",
+                "c": [
+                  {
+                    "t": "text",
+                    "s": "#jump"
+                  }
+                ]
+              }
+            ]
+          },
+          "to": "quiz.q1.wrong",
+          "when": null,
+          "line_id": "L3585ccfbb8f6",
+          "plain": "#jump"
+        }
+      ],
+      "op_id": "C9874aca000b1"
+    },
+    {
+      "op": "label",
+      "name": "quiz.q1.right"
+    },
+    {
+      "op": "set",
+      "var": "score",
+      "expr": [
+        "+",
+        [
+          "var",
+          "score"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "quiz.q1.wrong"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Ldbee65ab76d1",
+      "plain": "Two: when does avgc find a plot hole?",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Two: when does "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "avgc"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " find a plot hole?"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Before the game ships"
+              }
+            ]
+          },
+          "to": "quiz.q2.right",
+          "when": null,
+          "line_id": "Lb807c3a3ae20",
+          "plain": "Before the game ships"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "When a player complains"
+              }
+            ]
+          },
+          "to": "quiz.q2.wrong",
+          "when": null,
+          "line_id": "L81b209af3c49",
+          "plain": "When a player complains"
+        }
+      ],
+      "op_id": "Ca401a3b87a56"
+    },
+    {
+      "op": "label",
+      "name": "quiz.q2.right"
+    },
+    {
+      "op": "set",
+      "var": "score",
+      "expr": [
+        "+",
+        [
+          "var",
+          "score"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "quiz.q2.wrong"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "Lc0aca32e29d3",
+      "plain": "Three: who writes an #external variable?",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Three: who writes an "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "#external"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " variable?"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "The engine"
+              }
+            ]
+          },
+          "to": "quiz.q3.right",
+          "when": null,
+          "line_id": "Lb881b3f0e7ed",
+          "plain": "The engine"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "The writer, with "
+              },
+              {
+                "t": "style",
+                "k": "code",
+                "c": [
+                  {
+                    "t": "text",
+                    "s": "#assign"
+                  }
+                ]
+              }
+            ]
+          },
+          "to": "quiz.q3.wrong",
+          "when": null,
+          "line_id": "L371d9dafdafa",
+          "plain": "The writer, with #assign"
+        }
+      ],
+      "op_id": "Cd24b99a79a9a"
+    },
+    {
+      "op": "label",
+      "name": "quiz.q3.right"
+    },
+    {
+      "op": "set",
+      "var": "score",
+      "expr": [
+        "+",
+        [
+          "var",
+          "score"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "label",
+      "name": "quiz.q3.wrong"
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L4f1eaae055e0",
+      "plain": "You got {score} out of 3.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You got "
+          },
+          {
+            "t": "var",
+            "name": "score"
+          },
+          {
+            "t": "text",
+            "s": " out of 3."
+          }
+        ]
+      }
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "score"
+        ],
+        3
+      ],
+      "then": "honors",
+      "else": "graduate"
+    },
+    {
+      "op": "scene_end",
+      "name": "quiz"
+    },
+    {
+      "op": "scene_begin",
+      "name": "honors",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": "excited",
+      "line_id": "Lfe7e08a15e9f",
+      "plain": "A perfect score! Go and write something wonderful.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A perfect score! Go and write something wonderful."
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "honors",
+      "op_id": "E614e63607bd8"
+    },
+    {
+      "op": "scene_end",
+      "name": "honors"
+    },
+    {
+      "op": "scene_begin",
+      "name": "graduate",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": "happy",
+      "line_id": "La7f60f72e14a",
+      "plain": "You passed. The examples in typst/main.typ show the rest.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You passed. The examples in "
+          },
+          {
+            "t": "style",
+            "k": "code",
+            "c": [
+              {
+                "t": "text",
+                "s": "typst/main.typ"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " show the rest."
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "graduate",
+      "op_id": "E2335ecbac89a"
+    },
+    {
+      "op": "scene_end",
+      "name": "graduate"
+    },
+    {
+      "op": "scene_begin",
+      "name": "leave",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "ada",
+      "mood": null,
+      "line_id": "L5ad03a1ca22c",
+      "plain": "Leaving already? The workshop is always open.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Leaving already? The workshop is always open."
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "dropout",
+      "op_id": "Ef2c3af5a081c"
+    },
+    {
+      "op": "scene_end",
+      "name": "leave"
+    }
+  ],
+  "labels": {
+    "@counted:1": 21,
+    "@counted:2": 50,
+    "@counted:3": 70,
+    "@counted:4": 84,
+    "@counted:5": 112,
+    "choices": 24,
+    "choices.after": 36,
+    "choices.confused": 42,
+    "choices.curious": 39,
+    "choices.done": 45,
+    "choices.hidden": 34,
+    "choices.left": 28,
+    "choices.right": 31,
+    "contracts": 73,
+    "contracts.after": 78,
+    "engine": 92,
+    "engine.end": 106,
+    "engine.high": 101,
+    "engine.low": 104,
+    "engine.roll": 96,
+    "graduate": 139,
+    "honors": 135,
+    "hub": 7,
+    "leave": 143,
+    "quiz": 115,
+    "quiz.q1.right": 119,
+    "quiz.q1.wrong": 121,
+    "quiz.q2.right": 124,
+    "quiz.q2.wrong": 126,
+    "quiz.q3.right": 129,
+    "quiz.q3.wrong": 131,
+    "sealed": 87,
+    "start": 0,
+    "text": 11,
+    "vars": 53,
+    "vars.end": 63,
+    "vars.onward": 61,
+    "vars.reassure": 58
+  },
+  "op_ids": {
+    "C874565a92f93": 38,
+    "C9874aca000b1": 118,
+    "C99347c915d4f": 27,
+    "Ca401a3b87a56": 123,
+    "Cbf458bdd8d18": 9,
+    "Cd24b99a79a9a": 128,
+    "Cfd8741a8db78": 77,
+    "E2335ecbac89a": 141,
+    "E614e63607bd8": 137,
+    "Ef2c3af5a081c": 145,
+    "Iaf7e4ced38b0": 98,
+    "L03b9575ebf82": 32,
+    "L0d97dde8a202": 37,
+    "L13af0523ef39": 64,
+    "L27b994ffa700": 116,
+    "L28abe605558e": 93,
+    "L3d9051ae0c6d": 79,
+    "L3f016ece604b": 16,
+    "L4dc56dbcd2d3": 55,
+    "L4f1eaae055e0": 132,
+    "L50b3d51119e8": 29,
+    "L5ad03a1ca22c": 144,
+    "L61c5f718575a": 88,
+    "L66f82108a79f": 117,
+    "L6fae9ea28dfc": 35,
+    "L713fb740020f": 62,
+    "L71fcdd638497": 44,
+    "L74f4c2053f1b": 74,
+    "L807770a44f75": 59,
+    "L8971ec4d90e6": 102,
+    "L8b5efaa5f5de": 14,
+    "L9eaa82e55091": 89,
+    "La3bd7e494bfb": 26,
+    "La59f472725ee": 13,
+    "La6c5dfa5bc04": 107,
+    "La7f60f72e14a": 140,
+    "Lacb427835940": 95,
+    "Laeb5abc50d2b": 2,
+    "Lb5fbfd2e8ee5": 65,
+    "Lc090ea83fd55": 25,
+    "Lc0aca32e29d3": 127,
+    "Lc3b0905a70a1": 8,
+    "Lc7e37c0fa53f": 54,
+    "Lcc3ade493d86": 75,
+    "Ld63e5e780cd1": 15,
+    "Ldb5640948ea9": 4,
+    "Ldbee65ab76d1": 122,
+    "Le1d09cea4957": 76,
+    "Leb7bd2d01ca2": 56,
+    "Lfc8be334164c": 94,
+    "Lfe23bd6c86a9": 12,
+    "Lfe7e08a15e9f": 136,
+    "Lfe8825b6592c": 105,
+    "Lff86676ea61f": 3,
+    "W2b580860e2d3": 97
+  },
+  "scenes": [
+    {
+      "name": "start",
+      "begin": 0,
+      "end": 6
+    },
+    {
+      "name": "hub",
+      "begin": 7,
+      "end": 10
+    },
+    {
+      "name": "text",
+      "begin": 11,
+      "end": 23
+    },
+    {
+      "name": "choices",
+      "begin": 24,
+      "end": 52
+    },
+    {
+      "name": "vars",
+      "begin": 53,
+      "end": 72
+    },
+    {
+      "name": "contracts",
+      "begin": 73,
+      "end": 86
+    },
+    {
+      "name": "sealed",
+      "begin": 87,
+      "end": 91
+    },
+    {
+      "name": "engine",
+      "begin": 92,
+      "end": 114
+    },
+    {
+      "name": "quiz",
+      "begin": 115,
+      "end": 134
+    },
+    {
+      "name": "honors",
+      "begin": 135,
+      "end": 138
+    },
+    {
+      "name": "graduate",
+      "begin": 139,
+      "end": 142
+    },
+    {
+      "name": "leave",
+      "begin": 143,
+      "end": 146
+    }
+  ],
+  "events": [],
+  "endings": []
+}

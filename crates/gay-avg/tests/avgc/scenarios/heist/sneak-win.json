@@ -1,0 +1,6 @@
+{
+  "name": "winning the stealth minigame puts the guard to sleep without any talking",
+  "inputs": ["Skip the library", "Talk to Mira", "Talk to Mira", "Sneak past the guard", { "stealth": "win" },
+             "Ask Mira for the key", "Open the vault"],
+  "expect": { "ending": "vault", "vars": { "trust": 2, "guard": "asleep", "stealth": "win" } }
+}

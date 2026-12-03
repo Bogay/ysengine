@@ -1,0 +1,9 @@
+{
+  "name": "library then terminal reaches the hacker ending",
+  "inputs": ["Go to the library first", "Use the terminal"],
+  "expect": {
+    "ending": "hacker",
+    "vars": { "knows_password": true, "trust": 1, "has_key": false },
+    "lines": ["mira: Records deleted. Let's go."]
+  }
+}

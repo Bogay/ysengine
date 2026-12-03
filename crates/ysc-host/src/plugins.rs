@@ -20,6 +20,8 @@ pub fn all() -> &'static [&'static dyn NativePlugin] {
         &gay_table::Table,
         #[cfg(feature = "markdown")]
         &gay_markdown::Markdown,
+        #[cfg(feature = "avg")]
+        &gay_avg::Avg,
     ]
 }
 

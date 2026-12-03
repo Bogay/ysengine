@@ -1,0 +1,16 @@
+{
+  "name": "tutorial: every lesson, hidden door, sealed note, a cancelled dice roll, one wrong answer",
+  "inputs": ["Writing dialogue", "Remembering things",
+             "Making choices", "The hidden door", "A bit confused",
+             "Catching plot holes", "Open the sealed note",
+             "Talking to the engine", { "dice": "none" }, { "dice": "high" },
+             "I'm ready for the quiz", "#print", "Before the game ships", "The engine"],
+  "expect": {
+    "ending": "graduate",
+    "vars": { "lessons": 5, "score": 2, "mood": "confused", "dice": "high",
+              "seen_text": true, "seen_choices": true, "seen_vars": true, "seen_contracts": true, "seen_engine": true },
+    "lines": ["ada: You found it! That option was guarded by when: v(\"seen_vars\").",
+              "ada: A high roll! Lucky you.",
+              "(The note reads: “Everything that reaches this scene has finished the dialogue lesson.”)"]
+  }
+}

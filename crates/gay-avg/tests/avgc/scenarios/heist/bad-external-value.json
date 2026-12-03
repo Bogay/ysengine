@@ -1,0 +1,5 @@
+{
+  "name": "the engine cannot write a value outside the external's domain",
+  "inputs": ["Skip the library", "Sneak past the guard", { "stealth": "draw" }],
+  "expect": { "error_contains": "not a valid value for external `stealth`" }
+}

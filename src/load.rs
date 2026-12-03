@@ -88,6 +88,10 @@ input_kinds! {
     /// yarn native plugin (crates/gay-yarn, `yarn-compile`), and their lines
     /// filled in by `yarn-line` and `yarn-command`.
     Yarn = "yarn",
+    /// `story/<name>.ir.json`: AVG stories built and verified by avgc,
+    /// read by the avg native plugin (crates/gay-avg, `avg-story`) and
+    /// played by avgc's VM (`avg-start`, `avg-step`).
+    Story = "story",
     /// CSV (and TSV) text a game reads with `fs` and hands to the table
     /// native plugin (crates/gay-table, `table-csv`), then queries.
     Csv = "csv",

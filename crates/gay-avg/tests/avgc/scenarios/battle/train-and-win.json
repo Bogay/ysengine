@@ -1,0 +1,7 @@
+{
+  "name": "battle: train, beat the bandits, take the fort",
+  "inputs": ["苦練劍法一個時辰", { "battle_result": "win" }, { "battle_hp": "high" },
+             "與師兄同去挑了寨子", { "battle_result": "win" }, { "battle_hp": "mid" }],
+  "expect": { "ending": "俠名初顯", "vars": { "sword": 4, "rescued": false },
+              "lines": ["(兩名山賊被你打得抱頭鼠竄，你連衣角都沒亂。)"] }
+}

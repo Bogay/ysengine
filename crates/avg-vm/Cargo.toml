@@ -1,0 +1,15 @@
+# A copy of avgc's VM (github.com/Bogay/avgc, crates/avg-vm, MIT; the commit
+# is in UPSTREAM). Don't edit src/ here: change it in avgc and run
+# scripts/sync-avgc.sh. This manifest is ours: it leaves out serde_json's
+# preserve_order, which Cargo would turn on for the whole engine.
+[package]
+name = "avg-vm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "AVG runtime core: IR, expression language and VM (copied from avgc)"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
