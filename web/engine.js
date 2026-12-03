@@ -336,6 +336,7 @@ export class Game {
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
     await Promise.all([this.loadData(), this.loadScenes(), this.loadSources()]);
+    this.joinDataYaml();
   }
 
   /**
@@ -401,6 +402,30 @@ export class Game {
       this.sources = [];
       this.pluginManifests = [];
       this.log(`sources.json: ${e.message}`);
+    }
+  }
+
+  /** data/*.yaml and .yml (the texts in scenes.json, by file name) join env.data beside
+   *  data/*.json, as src/save.rs read_data reads them; a name in two files is an error. */
+  joinDataYaml() {
+    this.dataYamlFiles = {};   // name -> its file, for memoryFiles
+    try {
+      for (const [file, text] of Object.entries(this.sceneTexts?.data ?? {})) {
+        const name = file.replace(/\.ya?ml$/, '');
+        if (name in this.data) {
+          const first = this.dataYamlFiles[name] ?? `${name}.json`;
+          throw new Error(`data/${first} and data/${file} both give data "${name}": keep one`);
+        }
+        try {
+          this.data[name] = loadYaml(text) ?? null;
+        } catch (e) {
+          throw new Error(`data/${file}: ${e.message}`);
+        }
+        this.dataYamlFiles[name] = file;
+      }
+    } catch (e) {
+      this.sceneError = `[data] ${e.message}`;
+      this.log(`data: ${e.message}`);
     }
   }
 
@@ -1348,7 +1373,11 @@ export class Game {
     const files = {};
     for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
-    for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
+    for (const [name, d] of Object.entries(this.data ?? {})) {
+      const file = this.dataYamlFiles?.[name];
+      if (file) files[`data/${file}`] = this.sceneTexts.data[file];
+      else files[`data/${name}.json`] = toJson(d);
+    }
     // A package's data file (pack://<pack>/<name>) is in its own folder.
     const names = Object.keys(files);
     const where = (kind, name) => {

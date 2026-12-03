@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Game data in YAML** ([#399](https://github.com/Bogay/ysengine/issues/399)): `data/<name>.yaml`
+  and `.yml` reach `env.data` like `data/<name>.json` (map keys are strings, as in scenes), in
+  `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
+  `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](README.md#initenv).
+
 - **`bench --rollback` takes one game folder or a folder of them, and `--input FILE`.** It warns when a game has no `bench.jsonl`/`demo.jsonl` and is timed on empty input. `docs/testing.md` now says how `test-step` passes an `http` answer to `update` and how to record input with `run --record` for `shot --input`.
 
 - **`rich-text` remembers its layouts.** `rich-layout` keeps the last 256 layouts by text and

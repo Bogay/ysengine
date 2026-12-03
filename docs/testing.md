@@ -50,7 +50,7 @@ the messages (nested lists are flattened, so a helper can return several).
 
 | Function | Returns |
 |---|---|
-| `test-init(seed)` | the state `init` returns for that seed. The env matches the engine's (size from `config`, `data/*.json`, `scenes/` and `prefabs/`) with no save slots. |
+| `test-init(seed)` | the state `init` returns for that seed. The env matches the engine's (size from `config`, `data/*.json` and `data/*.yaml`, `scenes/` and `prefabs/`) with no save slots. |
 | `test-input(opts)` | a full input map. `opts` may give `"keys"`, `"pressed"`, `"released"`, `"repeated"` as lists of key names, and `"dt"`, `"tick"`, `"mouse"`, `"text"`, `"pads"`. Pressed keys are also held. `dt` defaults to `1 / tick-rate` (0 for turn-based games). |
 | `test-update(state opts)` | `[new-state effects]` after one `update` with `test-input(opts)` |
 | `test-step(state opts)` | the new state only |
