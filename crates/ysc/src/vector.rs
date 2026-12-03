@@ -32,13 +32,25 @@ impl Default for Vector {
 }
 
 impl Vector {
+    /// An empty vector. All empty ones on a thread share one slice, so
+    /// making one (or `std::mem::take`, as dropping a value does) does not
+    /// allocate.
     pub fn new() -> Vector {
-        Vector::Small(Rc::new(Vec::new()))
+        thread_local! {
+            static EMPTY: Rc<Vec<Value>> = Rc::new(Vec::new());
+        }
+        Vector::Small(
+            EMPTY
+                .try_with(Rc::clone)
+                .unwrap_or_else(|_| Rc::new(Vec::new())),
+        )
     }
 
     /// A vector of `items`, in the form that fits their number.
     pub fn from_vec(mut items: Vec<Value>) -> Vector {
-        if items.len() <= SMALL {
+        if items.is_empty() {
+            Vector::new()
+        } else if items.len() <= SMALL {
             items.shrink_to_fit();
             Vector::Small(Rc::new(items))
         } else {
@@ -188,8 +200,7 @@ impl FromIterator<Value> for Vector {
                 return Vector::Big(big);
             }
         }
-        items.shrink_to_fit();
-        Vector::Small(Rc::new(items))
+        Vector::from_vec(items)
     }
 }
 
