@@ -60,6 +60,7 @@ mod mesh;
 mod movie;
 mod net;
 mod node;
+mod opener;
 #[cfg(test)]
 mod packed;
 mod pack_exports;
@@ -138,7 +139,8 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
 }
 
 /// Perform effects returned by update. Returns false if the game asked to
-/// quit. Without a clipboard (shot, replays) `copy` does nothing; without a
+/// quit. Only a `live` window (not a replay) opens an `open` effect's
+/// address; without a clipboard (shot, replays) `copy` does nothing; without a
 /// window the cursor stays as it is; without gamepads (shot, a hosted game,
 /// no gamepad support) a rumble is printed. `mesh-make` and `mesh-free` go
 /// to the renderer, when there is one.
@@ -150,6 +152,7 @@ fn apply_effects(
     clip: Option<&mut clipboard::Clipboard>,
     pads: Option<&mut gamepad::Gamepads>,
     cursors: Option<&mut windowfx::Cursors>,
+    live: bool,
 ) -> bool {
     let (mut clip, mut pads, mut cursors, mut gpu) = (clip, pads, cursors, gpu);
     let mut keep = true;
@@ -187,6 +190,12 @@ fn apply_effects(
         } else if let Some(t) = e.get("copy") {
             if let Some(c) = clip.as_deref_mut() {
                 c.copy(t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string()).as_str());
+            }
+        } else if let Some(u) = e.get("open") {
+            match opener::url(u) {
+                Ok(u) if live => opener::open(u),
+                Ok(u) => println!("[open] {u} (not opened: not a live window)"),
+                Err(m) => eprintln!("{m}"),
             }
         } else if let Some(c) = e.get("cursor") {
             match windowfx::parse_cursor(c) {
@@ -835,8 +844,9 @@ impl App {
         let fx: Vec<Value> =
             if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
         self.audio.game_started(self.game.starts);
-        // A replay leaves the clipboard alone.
-        let clip = if self.replay.is_none() { Some(&mut self.clipboard) } else { None };
+        // A replay leaves the clipboard alone, and opens no addresses.
+        let live = self.replay.is_none();
+        let clip = if live { Some(&mut self.clipboard) } else { None };
         if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
@@ -846,7 +856,7 @@ impl App {
         } else {
             fx
         };
-        if !apply_effects(gpu, &fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
+        if !apply_effects(gpu, &fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors), live) {
             // Leave through the event loop, so the end-of-run output (the
             // --profile table) is printed by run_window.
             self.closing = true;
@@ -2717,7 +2727,7 @@ impl Headless {
         host_after(hosts, game, Some(&mut self.gpu), &input, &fx, &places);
         self.frames.set_rate(game.config.tick_rate);
         self.frames.tick(game.tick, started.elapsed().as_secs_f64() * 1000.0, game.ys_time.as_secs_f64() * 1000.0);
-        apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None);
+        apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None, false);
         true
     }
 

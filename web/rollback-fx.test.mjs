@@ -63,6 +63,7 @@ for (const [fx, want] of [
   [{ http: 'get', url: 'https://x' }, 'offline'],
   [{ game: 'start', id: 'g' }, 'offline'],
   [{ pick: [1, 2], id: 'p' }, 'offline'],
+  [{ open: 'https://example.com' }, 'offline'],
 ]) check(fx, want);
 
 console.log(`${cases - failed}/${cases} rollback effect checks passed`);
