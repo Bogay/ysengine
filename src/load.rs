@@ -128,6 +128,9 @@ input_kinds! {
     /// Rich text markup (`rich-parse`, `rich-layout`, `rich-plain`):
     /// player names and chat put into markup reach it.
     RichText = "rich-text",
+    /// Markdown text, such as a player's notes, through the markdown native
+    /// plugin (crates/gay-markdown: `md-parse`, `md-search`, `md-html`).
+    Markdown = "markdown",
     /// `--input` recordings: a header line and one input per line.
     Recording = "recording",
 

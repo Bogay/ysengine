@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Markdown native plugin** (`requires: [markdown]`, docs/markdown.md): `md-parse` turns Markdown
+  (CommonMark with GitHub's tables, task lists, strikethrough and alerts, footnotes, `[[wiki links]]` and
+  front matter, parsed by pulldown-cmark) into a flat list of blocks of styled spans, each with its source
+  line, ready for `rich-layout`. `md-search` finds every word of a query across many notes (case and
+  full-width folded, no spaces needed between CJK words) with line, column and snippet per hit;
+  `md-outline`, `md-plain`, `md-words` (CJK characters count as words) and `md-html` for an export.
+
+- **Text areas in a big font place the cursor right.** `ui-text-area` measured every character of a
+  font with more than 1,024 characters (most CJK fonts) that isn't Latin-1 as the missing glyph, so in
+  Chinese or Japanese the cursor, selections, clicks and the right edge drifted, and lines drew past the
+  box. It now measures as `text-width` does.
+
 - **Lint rules for YS traps**: eight `correctness` rules catch code that compiles without a word
   but does something else: `mixed-operators` (`x =: 1 + 2 * 3` is a vector), `operator-in-body`
   (`fn([c] a && b)`), `nested-fn-literal`, `fn-literal-many-forms` (`\(if(a b c) d)`),

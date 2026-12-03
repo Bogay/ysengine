@@ -25,6 +25,7 @@ text-test-results =: check(
   near("big font, kana and adv together" text-width("aあ" text-test-cjk) 14)
   near("big font, a character in no run is missing" text-width("Ω中" text-test-cjk) 16)
   near("big font, between runs is missing" text-width("〃" text-test-cjk) 6)
+  near("text area columns in a big font use its runs" ui-impl-fields-xs("a一丁" text-test-cjk) [0 5 15 23])
   expect("cjk wraps between characters" text-wrap("一二三丁五" 30 text-test-cjk) "一二三\n丁五")
   expect("no line starts with 。" text-wrap("一二三。" 30 text-test-cjk) "一二\n三。")
   expect("no line ends with 「" text-wrap("一二「三」" 35 text-test-cjk) "一二\n「三」")
