@@ -166,6 +166,14 @@ pub const RULES: &[Rule] = &[
         explain: "`iterate(f x)` is endless: `count`, `vec`, `reduce`, `last` and the like on it never return. Take what you need first: `take(n iterate(f x))`, `iterate(f x).take(n)` or `take-while(...)`.",
     },
     Rule {
+        id: "math-interop",
+        group: "correctness",
+        kind: "trap",
+        level: None,
+        summary: "`Math/sin` and other `Math/` host calls, which ysc doesn't run",
+        explain: "`Math/sin(x)`, `Math/floor(x)` and even `Math/PI` are Java host interop. ysc, the default runtime on the desktop and in the browser, stops the game with \"host interop (Math/sin) is not supported\", and the deprecated libys runs them about 100 times slower than the native calls in the browser (docs/performance.md). Write `clojure::math/sin`, `clojure::math/PI` and so on, or the core function for `Math/max` and `Math/min`. `defshader` bodies are WGSL and are not checked.",
+    },
+    Rule {
         id: "core-update",
         group: "correctness",
         kind: "arity",
@@ -220,14 +228,6 @@ pub const RULES: &[Rule] = &[
         level: None,
         summary: "two of the game's files define the same name",
         explain: "The file that loads later wins (src/*.ys by name, then main.ys), so one of the two definitions is dead.",
-    },
-    Rule {
-        id: "math-interop",
-        group: "perf",
-        kind: "perf",
-        level: None,
-        summary: "`Math/sin` and other `Math/` host calls",
-        explain: "`Math/sin(x)`, `Math/floor(x)` and even `Math/PI` go through host interop: 170-200 µs a call in the browser against about 2 µs for `clojure::math/sin` (docs/performance.md). Write `clojure::math/sin`, `clojure::math/PI` and so on. `defshader` bodies are WGSL and are not checked.",
     },
     Rule {
         id: "nth-on-seq",

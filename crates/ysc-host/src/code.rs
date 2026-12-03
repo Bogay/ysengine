@@ -197,7 +197,7 @@ fn file_info(path: &str, text: &str) -> Rc<FileInfo> {
     info
 }
 
-fn is_core(name: &str) -> bool {
+pub(crate) fn is_core(name: &str) -> bool {
     CORE.with(|c| c.contains(name))
 }
 
@@ -761,8 +761,10 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
     };
     for t in crate::perf::find(&clj) {
         let (line, col) = at_line(t.off);
-        let severity = crate::rules::rule(t.rule).map_or("warning", |r| crate::rules::default_level(r).name());
-        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind: "perf", msg: t.msg, rule: t.rule });
+        let r = crate::rules::rule(t.rule);
+        let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
+        let kind = r.map_or("perf", |r| r.kind);
+        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind, msg: t.msg, rule: t.rule });
     }
     for (k, off) in crate::perf::config_keys(&clj) {
         let (line, col) = at_line(off);
@@ -1664,13 +1666,13 @@ mod tests {
         };
         let got = |ps: &[Json]| ps.iter().map(|p| format!("{}:{} {} {}", p["line"], p["col"], p["rule"].as_str().unwrap(), p["severity"].as_str().unwrap())).collect::<Vec<_>>();
         let ps = ask(json!({"config-keys": ["title", "width"]}));
-        assert_eq!(got(&ps), ["5:15 math-interop warning", "4:3 unknown-config-key warning"], "{ps:?}");
+        assert_eq!(got(&ps), ["5:15 math-interop error", "4:3 unknown-config-key warning"], "{ps:?}");
         assert!(ps[1]["msg"].as_str().unwrap().contains("did you mean \"width\""), "{ps:?}");
         assert_eq!(ps[1]["group"], "engine");
         // Without the host's keys (the browser today) nothing is said.
-        assert_eq!(got(&ask(json!({}))), ["5:15 math-interop warning"]);
-        let off = ask(json!({"config-keys": ["title"], "config": {"groups": {"engine": "off", "perf": "error"}}}));
-        assert_eq!(got(&off), ["5:15 math-interop error"]);
+        assert_eq!(got(&ask(json!({}))), ["5:15 math-interop error"]);
+        let off = ask(json!({"config-keys": ["title"], "config": {"groups": {"engine": "off", "correctness": "warning"}}}));
+        assert_eq!(got(&off), ["5:15 math-interop warning"]);
     }
 
     #[test]

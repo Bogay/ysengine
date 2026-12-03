@@ -46,12 +46,14 @@ impl Finder<'_> {
     fn walk(&mut self, v: &Value, off: usize) {
         match v {
             Value::Sym(s) if s.starts_with("Math/") => {
-                let f = &s[5..];
-                let to = if f.chars().all(|c| c.is_ascii_uppercase() || c == '_') { f.to_string() } else { f.to_lowercase() };
+                let instead = match math_for(&s[5..]) {
+                    Some(to) => format!("write `{to}`"),
+                    None => "ysc has no direct replacement; write it with `clojure::math/` and core functions".to_string(),
+                };
                 self.push(
                     off,
                     "math-interop",
-                    format!("`{s}` is host interop, about 100 times slower than `clojure::math/{to}` in the browser (170-200 µs against 2 µs a call); write `clojure::math/{to}`"),
+                    format!("`{s}` is host interop, which ysc doesn't run (\"host interop is not supported\"), and libys runs about 100 times slower in the browser; {instead}"),
                 );
             }
             Value::List(l) => {
@@ -109,6 +111,31 @@ impl Finder<'_> {
         for x in items {
             self.walk(x, off);
         }
+    }
+}
+
+/// What to write for `Math/<f>`: `clojure::math/<f>` (camelCase as
+/// kebab-case) when ysc has it, else the core function (`Math/max` is
+/// `max`), else nothing.
+fn math_for(f: &str) -> Option<String> {
+    let kebab = if f.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
+        f.to_string()
+    } else {
+        let mut k = String::new();
+        for c in f.chars() {
+            if c.is_ascii_uppercase() {
+                k.push('-');
+            }
+            k.push(c.to_ascii_lowercase());
+        }
+        k
+    };
+    if crate::code::is_core(&format!("clojure.math/{kebab}")) {
+        Some(format!("clojure::math/{kebab}"))
+    } else if crate::code::is_core(&kebab) {
+        Some(kebab)
+    } else {
+        None
     }
 }
 
@@ -238,6 +265,10 @@ mod tests {
         assert_eq!(rules("x =: Math/PI"), ["math-interop"]);
         assert!(find(&clj("x =: Math/sin(1)"))[0].msg.contains("clojure::math/sin"));
         assert!(find(&clj("x =: Math/PI"))[0].msg.contains("clojure::math/PI"));
+        // Only names ysc has: core max for Math/max, none for toRadians.
+        assert!(find(&clj("x =: Math/max(1 2)"))[0].msg.contains("write `max`"));
+        assert!(find(&clj("x =: Math/abs(-1)"))[0].msg.contains("write `clojure::math/abs`"));
+        assert!(find(&clj("x =: Math/toRadians(1)"))[0].msg.contains("no direct replacement"));
         assert_eq!(rules("x =: nth(map(inc xs) 3)"), ["nth-on-seq"]);
         assert_eq!(rules("x =: last(mapv(inc xs))"), ["last-on-vector"]);
         assert_eq!(rules("x =: reduce(fn([acc x] concat(acc [x])) [] xs)"), ["concat-in-reduce"]);
