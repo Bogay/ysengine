@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Style and complexity lint rules, `gay-engine lint --fix` and quick fixes**: ten rules for a
+  simpler spelling of the same thing (`bool-if`, `vec-of-map`, `get-in`, `seq-for-not-empty`,
+  `empty-for-count-zero`, `when-for-if-nil` (off by default), `single-do`, `redundant-str`,
+  `reduce-conj`, `nested-when`), all warnings. Most carry a fix (`vec(map(f xs))` → `mapv(f xs)`),
+  made by `gay-engine lint --fix` and offered by the LSP as a quick fix, and only where the file
+  still compiles to the same code. See [docs/lint.md](docs/lint.md#fixes).
+
 - **Small vectors are small** ([#429](https://github.com/Bogay/ysengine/issues/429)): on ysc a
   vector of up to 32 items is a plain shared slice, not a 64-item chunk, so `[x y z]` takes about
   300 bytes instead of about 4 KB (10,000 of them: 3 MB, was 42 MB), and states full of positions,
