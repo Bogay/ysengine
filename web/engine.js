@@ -50,6 +50,8 @@ const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back'
 // Presses of the same button this close (ms, logical px) are a double or
 // triple click: input.mouse.clicks, as in src/input.rs.
 const CLICK_TIME = 500, CLICK_SLOP = 4;
+// Ticks the local loop runs in one go to catch up before it drops time (src/main.rs step).
+const MAX_CATCH_UP = 5;
 // The `cursor` effect's names (CSS cursors).
 const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
 
@@ -2511,6 +2513,11 @@ export class Game {
   /** The local loop. It returns when a room the lobby joined starts. */
   async runOffline() {
     let last = performance.now();
+    // Real time not yet run as ticks, in seconds: as on the desktop
+    // (src/main.rs step), up to 5 ticks run in one go to catch up, and then
+    // one render, so a slow frame doesn't slow the game down (#475).
+    let acc = 0;
+    let prev = last;
     while (this.running && !this.net) {
       const started = this.lobby?.poll();
       if (started) {
@@ -2523,12 +2530,21 @@ export class Game {
       // moves keeps up with the pointer.
       const period = rate > 0 ? 1000 / rate : 16;
       const now = performance.now();
+      acc += (now - prev) / 1000;
+      prev = now;
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
       const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
+      let steps = 0;
       if (rate > 0 && !this.paused) {
-        await this.exclusive(() => this.update(1 / rate));
-        this.render();
+        const dt = 1 / rate;
+        while (acc >= dt && steps < MAX_CATCH_UP && this.running && !this.net) {
+          await this.exclusive(() => this.update(dt));
+          acc -= dt;
+          steps++;
+        }
+        if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
+        if (steps) this.render();
       } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()))) {
         await this.exclusive(() => this.update(0));
         this.render();
@@ -2537,11 +2553,17 @@ export class Game {
         // wait for each other): show its new view.
         this.render();
       }
-      const wait = Math.max(0, period - (performance.now() - now));
+      if (rate === 0 || this.paused) acc = 0;
+      // Until the next tick is due (the time left of a frame, turn-based).
+      const wait = rate > 0 && !this.paused
+        ? Math.max(0, (1 / rate - acc) * 1000 - (performance.now() - now))
+        : Math.max(0, period - (performance.now() - now));
       await new Promise((r) => setTimeout(r, wait));
-      this.stats.fps = 1000 / (performance.now() - last);
-      if (rate > 0 && !this.paused) this.stats.frames.frame(performance.now() - last);
-      last = performance.now();
+      if (steps || rate === 0 || this.paused) {
+        this.stats.fps = 1000 / (performance.now() - last);
+        if (steps) this.stats.frames.frame(performance.now() - last);
+        last = performance.now();
+      }
     }
   }
 
