@@ -83,7 +83,12 @@ fn format_file(path: &Path, check: bool) -> Result<bool> {
     if !check {
         let tmp = path.with_extension("ys.fmt-tmp");
         std::fs::write(&tmp, &out)?;
-        std::fs::rename(&tmp, path)?;
+        // Keep the file's permissions (the new file got the default ones).
+        let kept = std::fs::metadata(path).and_then(|m| std::fs::set_permissions(&tmp, m.permissions())).and_then(|()| std::fs::rename(&tmp, path));
+        if let Err(e) = kept {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
     }
     Ok(true)
 }

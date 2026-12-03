@@ -109,7 +109,7 @@ column, the severity, the rule and the message. The rules:
 | `shadow-core` | `shadow` | warning | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | `shadow` | warning | a game definition that replaces a prelude one (`# shadow-ok` above it silences both) |
 | `duplicate-def` | `duplicate` | warning | two of the game's files define the same name |
-| `trailing-whitespace` | `layout` | warning | spaces or tabs at the end of a line |
+| `trailing-whitespace` | `layout` | warning | spaces or tabs at the end of a line (not inside a `\|` or `>` block scalar, where they are text) |
 | `crlf` | `layout` | warning | CRLF (`\r\n`) line ends |
 | `final-newline` | `layout` | warning | no newline at the end of the file |
 | `trailing-blank-lines` | `layout` | warning | blank lines at the end of the file |

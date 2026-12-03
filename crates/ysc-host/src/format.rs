@@ -57,27 +57,12 @@ fn layout(text: &str, end: bool) -> String {
     if text.is_empty() {
         return String::new();
     }
+    let inside = block_scalar_lines(text);
     let mut lines: Vec<String> = Vec::new();
-    // The indentation a block scalar's header line has: its body is the
-    // lines indented more (and blank lines among them).
-    let mut block: Option<usize> = None;
-    for raw in text.split('\n') {
+    for (raw, inside) in text.split('\n').zip(inside) {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        let blank = line.trim().is_empty();
-        if let Some(b) = block
-            && (blank || indent > b)
-        {
-            // Inside a block scalar: keep it all but a CR.
-            lines.push(line.to_string());
-            continue;
-        }
-        block = None;
-        let kept = line.trim_end_matches([' ', '\t']);
-        if opens_block_scalar(kept) {
-            block = Some(indent);
-        }
-        lines.push(kept.to_string());
+        // Inside a block scalar the whitespace is text: keep it all but a CR.
+        lines.push(if inside { line } else { line.trim_end_matches([' ', '\t']) }.to_string());
     }
     if !end {
         return lines.join("\n");
@@ -94,6 +79,30 @@ fn layout(text: &str, end: bool) -> String {
     }
     let mut out = lines.join("\n");
     out.push('\n');
+    out
+}
+
+/// For each line of `text` (split at `\n`), whether it is in the body of a
+/// block scalar (`|` or `>`), where trailing whitespace is part of the text:
+/// the lines indented more than the header line, and blank lines among them.
+/// `gay-engine lint`'s layout rules and `fmt` both skip these lines.
+pub fn block_scalar_lines(text: &str) -> Vec<bool> {
+    let mut out = Vec::new();
+    // The indentation of the block scalar's header line, while in one.
+    let mut block: Option<usize> = None;
+    for raw in text.split('\n') {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        if let Some(b) = block
+            && (line.trim().is_empty() || indent > b)
+        {
+            out.push(true);
+            continue;
+        }
+        let kept = line.trim_end_matches([' ', '\t']);
+        block = opens_block_scalar(kept).then_some(indent);
+        out.push(false);
+    }
     out
 }
 
@@ -135,6 +144,7 @@ mod tests {
         assert!(opens_block_scalar("text: |2+ # a comment"));
         assert!(!opens_block_scalar("x =: a || b"));
         assert!(!opens_block_scalar("x =: 1"));
+        assert_eq!(block_scalar_lines(src), vec![false, false, true, true, false, false]);
     }
 
     #[test]
