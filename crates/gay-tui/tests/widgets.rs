@@ -132,6 +132,9 @@ fn cells() {
         ),
         "世a"
     );
+    // A wide character cut at the edge leaves its cell blank, whatever comes next.
+    assert_eq!(text(json!({"cells": ["ab世c"], "styles": ["0010"], "palette": [{}, {"bold": true}]}), 3, 1), "ab");
+    assert_eq!(text(json!({"cells": ["ab世c"]}), 3, 1), "ab");
     assert!(
         error(json!({"cells": ["ab"], "styles": ["0z"], "palette": [{}]}))
             .contains("ui.styles[0][1] is 35, but the palette has 1 styles")

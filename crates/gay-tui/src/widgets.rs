@@ -8,6 +8,7 @@
 
 use crate::read::{self, Fields, cells, count, num, show, style_of};
 use crate::ui::{Out, alignment, constraint};
+use ratatui_core::buffer::CellWidth;
 use ratatui_core::layout::{Constraint, Rect};
 use ratatui_core::style::{Color, Style};
 use ratatui_core::symbols::{self, Marker};
@@ -22,6 +23,7 @@ use ratatui_widgets::scrollbar::{Scrollbar, ScrollbarOrientation, ScrollbarState
 use ratatui_widgets::sparkline::{RenderDirection, Sparkline, SparklineBar};
 use ratatui_widgets::table::{Cell, Row, Table, TableState};
 use ratatui_widgets::tabs::Tabs;
+use unicode_segmentation::UnicodeSegmentation;
 use ysc::eval::{R, err};
 use ysc::value::Value;
 
@@ -220,7 +222,18 @@ fn cell_grid(f: &Fields, frame: &mut Frame, slot: Rect, block: Option<Block<'sta
         let mut start = 0;
         let mut flush = |run: &mut String, start: usize, x: &mut u16| -> R<()> {
             if !run.is_empty() && *x < inner.right() {
+                let want: u16 = run
+                    .graphemes(true)
+                    .filter(|g| !g.contains(char::is_control))
+                    .map(|g| g.cell_width())
+                    .fold(0, u16::saturating_add);
+                let from = *x;
                 *x = buf.set_stringn(*x, screen_y, &*run, (inner.right() - *x) as usize, style(start)?).0;
+                // A wide character that didn't fit at the edge ends the row, so
+                // the next run doesn't slide into its place.
+                if *x - from < want {
+                    *x = inner.right();
+                }
             }
             run.clear();
             Ok(())
