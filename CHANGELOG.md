@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Rich `ui-menu` items and rich labels** ([#393](https://github.com/Bogay/ysengine/issues/393),
+  [#390](https://github.com/Bogay/ysengine/issues/390)): a `ui-menu` item may be a map
+  `{"label" "image" "note" "disabled"}`, laid out as a row as tall as its content (a picture, a
+  dimmer second line); a disabled item is dim, skipped by the keyboard and can't be chosen.
+  `ui-button` and menu labels take `"rich" true` for rich-text markup in the theme's font and
+  colour, with the plain text kept in the draw command's `"label"`. Plain-string menus are unchanged.
+  See [ui](docs/prelude/ui.md).
+
 - **`http` in online games** ([#373](https://github.com/Bogay/ysengine/issues/373)): lockstep and
   rollback games may send `http` effects now. The request is a settled effect, like `save`: it
   goes out once the tick is confirmed by every player (never on a guess or a re-run, nor while a

@@ -280,12 +280,7 @@ defn ui-impl-label-in(ui label r opts color align):
       pad =: get(opts "pad" 8)
       w =: max(1 (r.2 - (2 * pad)))
       h =: get(rich-size(str(label) ui-impl-rich-opts(ui opts w)) 1)
-      x =:
-        cond:
-          (align == "center"): r.0 + (r.2 / 2)
-          (align == "right"): (r.0 + r.2) - pad
-          else: r.0 + pad
-      ui-impl-rich-cmd: ui label x (r.1 + ((r.3 - h) / 2)) w opts color align
+      ui-impl-rich-cmd: ui label (r.0 + pad) (r.1 + ((r.3 - h) / 2)) w opts color align
     else: ui-impl-text-in(ui label r opts color align)
 
 defn ui-impl-rect(r color)::
