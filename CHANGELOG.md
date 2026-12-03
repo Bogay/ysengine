@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`http` effects trust the system's certificates** ([#491](https://github.com/Bogay/ysengine/issues/491)):
+  on the desktop, https requests used only Mozilla's bundled roots, so behind a TLS-inspecting
+  proxy (companies, schools, some cloud containers) every request failed with `invalid peer
+  certificate: UnknownIssuer`. They now use the system's store, and `SSL_CERT_FILE` and
+  `SSL_CERT_DIR` when set, as curl and git do. See [http](docs/prelude/http.md#certificates).
 - **Breaking: libys is gone from the engine** ([#157](https://github.com/Bogay/ysengine/issues/157)).
   Deprecated in 0.2.0, as promised: games run on ysc, the engine's own YS runtime, and nothing
   else. `--runtime libys` and `GAY_ENGINE_RUNTIME=libys` stop with an error that says so (`--runtime
