@@ -193,7 +193,7 @@ class HostedGame {
 
   setOverrides(effect, old) {
     const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {} };
-    for (const k of [...SCENE_KINDS, 'input']) {
+    for (const k of [...SCENE_KINDS, 'input', 'edit']) {
       const v = effect[k];
       if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;
       else if (v == null && old?.[k]) out[k] = old[k];
@@ -351,7 +351,7 @@ export class Hosts {
       // go with the old one.
       const again = { ...h.opened };
       const old = h.game?.sceneOverrides ?? {};
-      for (const k of [...SCENE_KINDS, 'input']) again[k] = k in e ? e[k] : old[k] ?? again[k];
+      for (const k of [...SCENE_KINDS, 'input', 'edit']) again[k] = k in e ? e[k] : old[k] ?? again[k];
       const playing = h.playing;
       await this.effect({ ...again, game: 'open', id });
       this.games.get(id).playing = playing;

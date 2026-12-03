@@ -162,6 +162,14 @@ pub fn yaml_dump(json: &str) -> Result<String, JsError> {
     Ok(yaml_out::to_yaml(&parse(json)?))
 }
 
+/// What a `write` request of `yaml` puts down over a file that has `old`
+/// text, with the file's key order kept (src/fs_check.rs `rewrite_over`);
+/// undefined when the request's own text stands.
+#[wasm_bindgen(js_name = fsRewrite)]
+pub fn fs_rewrite(request: &str, old: &str) -> Result<Option<String>, JsError> {
+    Ok(fs_check::rewrite_over(&parse(request)?, old))
+}
+
 /// The same for JSON (src/yaml_out.rs's indented JSON).
 #[wasm_bindgen(js_name = jsonDump)]
 pub fn json_dump(json: &str) -> Result<String, JsError> {

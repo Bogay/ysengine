@@ -150,7 +150,9 @@ entities:
 ```
 
 - Block style, two-space indent; a list under a key is not indented.
-- Keys sorted, except that `id` and then `name` come first.
+- Keys sorted, except that `id` and then `name` come first. Writing over a
+  YAML file that is already there keeps that file's key order instead (list
+  items matched by `id`, else by place); keys it didn't have go after, sorted.
 - A list or map of at most 8 plain values goes on one line (`[1, 2]`, `{a: 1}`).
 - Strings are quoted only when they would read back as something else
   (`'yes'`, `'12'`, `'#fff'`, `''`).
@@ -158,7 +160,8 @@ entities:
   (`2.0` is written `2`): the browser can't tell the two apart.
 - Comments are not kept: files the editor writes are its own.
 
-`"json"` writes are indented JSON with the same key order and numbers.
+`"json"` writes are indented JSON with the same numbers and the sorted key
+order (a JSON file's own order is not kept).
 
 ## Helpers
 
