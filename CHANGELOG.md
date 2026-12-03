@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`run` no longer warns "no mesh" for meshes `init` makes** ([#551](https://github.com/Bogay/ysengine/issues/551)).
+  A window now applies init's `mesh-make` effects when it opens, so the first frame (drawn before the first
+  update in a turn-based game) finds them.
+
 - **`tilemap-colliders` turns solid tiles into physics bodies** ([#352](https://github.com/Bogay/ysengine/issues/352)).
   `tilemap-colliders(grid size solid opts)` gives `phys-add` effects for fixed boxes: runs of
   solid cells on a row join, and so do runs with the same columns on the rows below, so a wall

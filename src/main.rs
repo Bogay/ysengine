@@ -1586,6 +1586,11 @@ impl App {
         surface_config.format = gpu.format;
         surface.configure(&gpu.device, &surface_config);
         self.last = Instant::now();
+        let mut gpu = gpu;
+        // init's meshes exist before the first frame draws the view that names them.
+        for e in self.game.take_init_meshes() {
+            gpu.mesh_effect(&e);
+        }
         self.win = Some(Win { window, surface, surface_config, gpu });
         self.update_screen();
         Ok(())
