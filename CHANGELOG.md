@@ -15,6 +15,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `:profile` and `:profile stop` save the report, a flame graph for speedscope and a Perfetto trace,
   and hosted games give `host-profile-report-of` there too. See [docs/editor.md](docs/editor.md#debug-and-profile).
 
+- **Desktop IME text** ([#413](https://github.com/Bogay/ysengine/issues/413), the browser is still
+  to come): Chinese, Japanese and Korean input methods now work in `ui-text-field` and `ui-text-area`
+  on the desktop. Committed text arrives in `input.text`; the text still being composed is
+  `input.preedit` (`{"text" "cursor" [from to]}`, `input-preedit(in)`), drawn at the caret by the
+  widgets, and the new `{"ime" {"x" "y" "w" "h"}}` effect allows the IME and places its candidate
+  window (the widgets send it while focused). The preedit is not shared online. See
+  [input](docs/prelude/input.md).
+
 - **Programming games: `host-open` with files in memory, a time limit, and the game's own folder**
   ([#410](https://github.com/Bogay/ysengine/issues/410),
   [#411](https://github.com/Bogay/ysengine/issues/411)): `host-open(id dir {"files" {"main.ys" text
