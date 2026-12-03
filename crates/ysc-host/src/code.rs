@@ -766,6 +766,23 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         let kind = r.map_or("perf", |r| r.kind);
         info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind, msg: t.msg, rule: t.rule });
     }
+    for t in crate::style::find(&clj) {
+        let (line, col) = at_line(t.off);
+        // Block forms (`cond:` branches, `then:`) make a `do` of their own:
+        // only a `do` the file writes is its author's.
+        if t.rule == "single-do" && !lines.iter().skip((line + shift) as usize - 1).take(4).any(|l| {
+            let l: String = l[..code_end(l)].iter().collect();
+            l.match_indices("do").any(|(i, _)| {
+                l[i + 2..].starts_with(['(', ':']) && !l[..i].ends_with(|c: char| name_char(c) || c == '.')
+            })
+        }) {
+            continue;
+        }
+        let r = crate::rules::rule(t.rule);
+        let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
+        let kind = r.map_or("style", |r| r.kind);
+        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind, msg: t.msg, rule: t.rule });
+    }
     for (k, off) in crate::perf::config_keys(&clj) {
         let (line, col) = at_line(off);
         // The key's own line, when it is written as `key:` below.
@@ -1267,7 +1284,17 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     q.severity = level.name();
                     level != crate::rules::Level::Off && !allows.allows(q.line, r)
                 });
-                problems.extend(ps.iter().map(Problem::json));
+                for q in &ps {
+                    let mut j = q.json();
+                    // A rewrite that keeps the meaning (style.rs), for
+                    // `gay-engine lint --fix` and the LSP's code actions.
+                    if matches!(j["group"].as_str(), Some("style" | "complexity"))
+                        && let Some(f) = crate::style::fix_for(text, q.rule(), q.line)
+                    {
+                        j["fix"] = json!({"line": f.line, "col": f.col, "end": f.end, "text": f.text});
+                    }
+                    problems.push(j);
+                }
                 // The keys the engine reads, which the host passes in
                 // (src/config_keys.rs on the desktop).
                 if let Some(known) = req.get("config-keys").and_then(Json::as_array) {

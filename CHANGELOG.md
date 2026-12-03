@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Style and complexity lint rules, `gay-engine lint --fix` and quick fixes**: ten rules for a
+  simpler spelling of the same thing (`bool-if`, `vec-of-map`, `get-in`, `seq-for-not-empty`,
+  `empty-for-count-zero`, `when-for-if-nil` (off by default), `single-do`, `redundant-str`,
+  `reduce-conj`, `nested-when`), all warnings. Most carry a fix (`vec(map(f xs))` → `mapv(f xs)`),
+  made by `gay-engine lint --fix` and offered by the LSP as a quick fix, and only where the file
+  still compiles to the same code. See [docs/lint.md](docs/lint.md#fixes).
+
 - **Rich `ui-menu` items and rich labels** ([#393](https://github.com/Bogay/ysengine/issues/393),
   [#390](https://github.com/Bogay/ysengine/issues/390)): a `ui-menu` item may be a map
   `{"label" "image" "note" "disabled"}`, laid out as a row as tall as its content (a picture, a
