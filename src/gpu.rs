@@ -1545,12 +1545,22 @@ impl Gpu {
         view: impl IntoIterator<Item = N>,
         overlay: Option<&str>,
     ) -> Result<image::RgbaImage> {
-        let max = self.device.limits().max_texture_dimension_2d;
+        let limits = self.device.limits();
+        let max = limits.max_texture_dimension_2d;
         anyhow::ensure!(
             size.0 <= max && size.1 <= max,
             "an image of {} x {} is larger than this GPU allows ({max} x {max})",
             size.0,
             size.1
+        );
+        // The pixels come back through one buffer, which has its own limit.
+        let row = (size.0 * 4).div_ceil(256) * 256;
+        anyhow::ensure!(
+            row as u64 * size.1 as u64 <= limits.max_buffer_size,
+            "an image of {} x {} is larger than this GPU can read back ({} MiB at most)",
+            size.0,
+            size.1,
+            limits.max_buffer_size >> 20
         );
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("offscreen"),
@@ -1573,10 +1583,9 @@ impl Gpu {
         for p in problems {
             eprintln!("draw: {p}");
         }
-        let row = (size.0 * 4).div_ceil(256) * 256;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: (row * size.1) as u64,
+            size: row as u64 * size.1 as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -2222,6 +2231,9 @@ mod tests {
         let full = serde_json::json!([{"rect": [0, 0, 4, 2], "color": [0, 1, 0, 1]}]);
         let img = gpu.render_to_image_at((4, 2), (6, 3), [0.0, 0.0, 0.0, 1.0], full.as_array().unwrap(), None).unwrap();
         assert!(img.pixels().all(|p| p.0 == [0, 255, 0, 255]));
+        // Too big for the GPU's texture or read-back limit: an error, not a panic.
+        let side = gpu.device.limits().max_texture_dimension_2d;
+        assert!(gpu.render_to_image_at((4, 2), (side, side), [0.0; 4], full.as_array().unwrap(), None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
