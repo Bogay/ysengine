@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Game data in YAML** ([#399](https://github.com/Bogay/ysengine/issues/399)): `data/<name>.yaml`
+  and `.yml` reach `env.data` like `data/<name>.json` (map keys are strings, as in scenes), in
+  `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
+  `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](README.md#initenv).
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row

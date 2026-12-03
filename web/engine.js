@@ -336,6 +336,7 @@ export class Game {
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
     await Promise.all([this.loadData(), this.loadScenes(), this.loadSources()]);
+    this.joinDataYaml();
   }
 
   /**
@@ -401,6 +402,25 @@ export class Game {
       this.sources = [];
       this.pluginManifests = [];
       this.log(`sources.json: ${e.message}`);
+    }
+  }
+
+  /** data/*.yaml and .yml (the texts in scenes.json) join env.data beside data/*.json,
+   *  as src/save.rs read_data reads them; a name in two files is an error. */
+  joinDataYaml() {
+    const texts = this.sceneTexts?.data ?? {};
+    try {
+      for (const [name, text] of Object.entries(texts)) {
+        if (name in this.data) throw new Error(`data/${name}.json and data/${name}.yaml (or .yml) both give data "${name}": keep one`);
+        try {
+          this.data[name] = loadYaml(text) ?? null;
+        } catch (e) {
+          throw new Error(`data/${name}.yaml: ${e.message}`);
+        }
+      }
+    } catch (e) {
+      this.sceneError = `[data] ${e.message}`;
+      this.log(`data: ${e.message}`);
     }
   }
 
@@ -1348,7 +1368,11 @@ export class Game {
     const files = {};
     for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
-    for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
+    for (const [name, d] of Object.entries(this.data ?? {})) {
+      const text = this.sceneTexts?.data?.[name];
+      if (text != null) files[`data/${name}.yaml`] = text;
+      else files[`data/${name}.json`] = toJson(d);
+    }
     // A package's data file (pack://<pack>/<name>) is in its own folder.
     const names = Object.keys(files);
     const where = (kind, name) => {

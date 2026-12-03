@@ -331,7 +331,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
             copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true)?;
         }
     }
-    // The browser can't list a folder, so data/*.json goes as one data.json,
+    // The browser can't list a folder, so data/*.json and data/*.yaml go as one data.json,
     // the way web/serve.py serves it.
     let data = crate::save::read_data(&crate::platform::Native, &o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;

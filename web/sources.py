@@ -114,12 +114,14 @@ def yaml_texts(d):
 
 def game_scenes(game_dir):
     """scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and
-    lang/*.yaml as text, {"yaml": {kind: {name: text}}}, plus input.yaml's
+    lang/*.yaml and data/*.yaml as text, {"yaml": {kind: {name: text}}}, plus input.yaml's
     text as "input" when there is one and dialogue/*.yarn as "dialogue": the page parses them with js-yaml
     (src/scenes.rs reads them natively). A package's data files come in
     under their pack://<pack>/<name> address, and its string tables as
     "pack-lang": [{locale: text}], which the page puts under the game's."""
     out = {kind: yaml_texts(os.path.join(game_dir, kind)) for kind in SCENE_KINDS + ('lang',)}
+    # data/*.yaml and .yml: the page parses them into env.data (web/engine.js).
+    out['data'] = yaml_texts(os.path.join(game_dir, 'data'))
     out['pack-lang'] = []
     for name, d, _ in game_packs(game_dir):
         for kind in SCENE_KINDS:

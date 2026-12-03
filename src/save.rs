@@ -1,7 +1,7 @@
 //! Save slots and data files.
 //!
 //! `init(env)` gets `env.saves` (every save slot, `{slot: data}`) and
-//! `env.data` (every `data/<name>.json`, `{name: data}`). A game writes a slot
+//! `env.data` (every `data/<name>.json`, `.yaml` and `.yml`, `{name: data}`). A game writes a slot
 //! by returning the effect `{"save": data, "slot": "main"}` from `update`.
 //!
 //! `run` keeps slots in `<game>/saves/<slot>.json`. A bundled game keeps them
@@ -124,9 +124,34 @@ pub fn adopt(old: &Path, new: &Path) -> Result<usize> {
     Ok(files.len())
 }
 
-/// Every `data/<name>.json` in the game folder, as `{name: data}`.
+/// Every `data/<name>.json`, `.yaml` and `.yml` in the game folder, as
+/// `{name: data}`. Two files with one name (`cards.json` and `cards.yaml`)
+/// are an error: the game would silently use only one of them. A bad file is
+/// an error too, since data files are part of the game.
 pub fn read_data(disk: &dyn Disk, game_dir: &Path) -> Result<Map<String, Value>> {
-    read_json_dir(disk, &game_dir.join("data"))
+    let Ok(mut files) = disk.list(&game_dir.join("data")) else { return Ok(Map::new()) };
+    files.sort();
+    let mut out = Map::new();
+    let mut from: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
+    for p in files {
+        let (Some(stem), Some(ext)) = (p.file_stem().and_then(|s| s.to_str()), p.extension().and_then(|e| e.to_str())) else { continue };
+        if !matches!(ext, "json" | "yaml" | "yml") {
+            continue;
+        }
+        if let Some(first) = from.get(stem) {
+            let file = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            anyhow::bail!("data/{} and data/{} both give data \"{stem}\": keep one", file(first), file(&p));
+        }
+        let text = disk.read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+        let v = if ext == "json" {
+            crate::load::load::<crate::load::Json>(text.as_bytes()).map(|j| j.0)
+        } else {
+            crate::load::load::<crate::load::Yaml>(&text).map(|y| y.0)
+        };
+        out.insert(stem.to_string(), v.with_context(|| format!("parsing {}", p.display()))?);
+        from.insert(stem.to_string(), p);
+    }
+    Ok(out)
 }
 
 /// The `.json` files in `dir`, sorted, with their stems. A missing dir is empty.
@@ -143,15 +168,6 @@ fn json_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
 fn read_json(disk: &dyn Disk, p: &Path) -> Result<Value> {
     let text = disk.read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
     Ok(crate::load::load::<crate::load::Json>(text.as_bytes()).with_context(|| format!("parsing {}", p.display()))?.0)
-}
-
-/// Data files are part of the game, so a bad one is an error the game shows.
-fn read_json_dir(disk: &dyn Disk, dir: &Path) -> Result<Map<String, Value>> {
-    let mut out = Map::new();
-    for (name, p) in json_files(disk, dir) {
-        out.insert(name, read_json(disk, &p)?);
-    }
-    Ok(out)
 }
 
 /// Save slots are the player's, so a bad one is skipped (and moved aside
@@ -184,6 +200,35 @@ fn read_slots(dir: &Path, quarantine: bool) -> Map<String, Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// data/ holds JSON and YAML (`.yaml` and `.yml`), with map keys as strings
+    /// as in scenes; a name in two files is an error, and other files are left.
+    #[test]
+    fn data_reads_json_and_yaml() {
+        let dir = std::env::temp_dir().join(format!("gay-data-yaml-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        let w = |n: &str, t: &str| std::fs::write(dir.join("data").join(n), t).unwrap();
+        let disk = &crate::platform::Native;
+        assert!(read_data(disk, &dir.join("nowhere")).unwrap().is_empty());
+        w("items.json", r#"["sword"]"#);
+        w("cards.yaml", "# damage per card\nstrike: {cost: 1, dmg: 6}\n1: wall\n");
+        w("waves.yml", "- {n: 3}\n");
+        w("notes.txt", "ignored");
+        let d = read_data(disk, &dir).unwrap();
+        assert_eq!(
+            Value::Object(d),
+            json!({"items": ["sword"], "cards": {"strike": {"cost": 1, "dmg": 6}, "1": "wall"}, "waves": [{"n": 3}]})
+        );
+        w("cards.json", "{}");
+        let e = read_data(disk, &dir).unwrap_err().to_string();
+        assert!(e.contains("cards.json") && e.contains("cards.yaml") && e.contains("keep one"), "{e}");
+        std::fs::remove_file(dir.join("data/cards.json")).unwrap();
+        w("waves.yml", "a: [1");
+        let e = format!("{:#}", read_data(disk, &dir).unwrap_err());
+        assert!(e.contains("parsing") && e.contains("waves.yml"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Slots that start with _ are the engine's: only `_save` writes them,
     /// and `_save` writes nothing else.

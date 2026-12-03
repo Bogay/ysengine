@@ -361,7 +361,7 @@ pub struct Game {
     pub seed: u64,
     /// Save slots, passed to init as env.saves and changed by `save` effects.
     pub saves: Saves,
-    /// `data/*.json`, passed to init as env.data.
+    /// `data/*.json` and `data/*.yaml`, passed to init as env.data.
     pub data: Map<String, Value>,
     /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`,
     /// `tilesets/*.yaml` and `particles/*.yaml`, passed to init as env.scenes,
