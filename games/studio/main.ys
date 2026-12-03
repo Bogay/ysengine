@@ -4,8 +4,8 @@
 # (the host prelude module, docs/prelude/host.md). It is a small taste of
 # what the scene editor does with the game it edits.
 #
-# Run it from the repository's root (hosted games' folders are relative to
-# the current directory; under `gay-engine edit` they start from the edited folder):
+# Its hosted games' folders start from its own, as `fs` paths do (`..`
+# may go up, but not out of the current directory or this folder):
 #   gay-engine run games/studio
 #
 # Tumble, on the left, starts paused: P plays or pauses it, S steps it, K
@@ -31,10 +31,10 @@ defn config()::
 defn init(env):
   fx:
     hash-map("zoom" 1 "picked" nil "status" {} "kept" false)
-    host-open("tumble" "games/tumble")
-    host-open("sprites" "games/sprites")
+    host-open("tumble" "../tumble")
+    host-open("sprites" "../sprites")
     host-play("sprites")
-    host-open("picking" "games/picking")
+    host-open("picking" "../picking")
     host-play("picking")
 
 defn studio-when(yes effects): if(yes effects vector())

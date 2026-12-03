@@ -3,13 +3,16 @@
 # An editor (or a launcher, or a level select with live previews) opens a
 # game, shows it with a viewport draw command, and plays, pauses and steps
 # it with effects. The next update's input.games says how each one is:
-#   defn init(env): fx({} host-open("edit" "games/tumble") host-play("edit"))
+#   defn init(env): fx({} host-open("edit" "../tumble") host-play("edit"))
 #   defn update(s in): assoc(s "playing" host-playing?(in "edit"))
 #   defn view(s): vector(host-viewport("edit" [20 20 400 225] {"input" true}))
 
-# Start game `dir` (relative to the root folder) paused, as `id`. opts may
+# Start game `dir` (relative to this game's folder, as fs paths are; ".."
+# may go up but not out of the root folder) paused, as `id`. opts may
 # give "scenes" and "prefabs" ({name data}) to use in place of its files of
-# the same names (an editor's unsaved scene), and "seed".
+# the same names (an editor's unsaved scene), "seed", "files" ({path text}:
+# its source in memory, laid over the folder: code a player typed) and
+# "time-limit" (ms an update may take, default 1000).
 defn host-open(id dir opts={}):
   merge: opts hash-map("game" "open" "id" id "dir" dir)
 

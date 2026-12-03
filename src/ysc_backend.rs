@@ -40,14 +40,21 @@ impl Ysc {
     /// `ysc_host::CALL_LIMIT_MS` instead of the longer limit for loading code.
     pub fn eval_step(&self, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.eval_within(src, ysc_host::CALL_LIMIT_MS)).map_err(YsError::from)
+        let ms = rt.call_limit();
+        on_big_stack(|| rt.eval_within(src, ms)).map_err(YsError::from)
+    }
+
+    /// Lower the time a step may run (a hosted game's `time-limit`).
+    pub fn set_step_limit(&self, ms: f64) {
+        self.rt.borrow_mut().set_call_limit(ms);
     }
 
     /// `eval_step` giving the ysc value itself, without JSON.
     #[cfg(test)]
     pub fn eval_value(&self, src: &str) -> Result<ysc_host::ysc::value::Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.eval_value_within(src, ysc_host::CALL_LIMIT_MS)).map_err(YsError::from)
+        let ms = rt.call_limit();
+        on_big_stack(|| rt.eval_value_within(src, ms)).map_err(YsError::from)
     }
 
     /// Compile and run a single named YS file in the existing runtime.

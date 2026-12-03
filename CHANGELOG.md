@@ -9,6 +9,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Programming games: `host-open` with files in memory, a time limit, and the game's own folder**
+  ([#410](https://github.com/Bogay/ysengine/issues/410),
+  [#411](https://github.com/Bogay/ysengine/issues/411)): `host-open(id dir {"files" {"main.ys" text
+  "src/10-bot.ys" text}})` (and `host-restart` with new `"files"`) runs a hosted game from source
+  text in memory, laid over its folder, which need not exist: a bundle, a static export or an
+  artifact can run the code a player wrote without writing a file. `"time-limit"` (ms, default
+  1000) stops a hosted game's update that runs too long with an error `host-error` shows, instead
+  of freezing the host; a restart with new files runs it afresh. A `host-open` folder now starts
+  from the hosting game's own folder, as its `fs` paths do, on the desktop and in the browser
+  (`..` may go up, but not out of the current directory or page root: games/studio opens
+  `../tumble`); one not found there but found in the current directory is still used, with a
+  warning, until 0.3. In the browser `web/serve.py` now serves `sources.json` (and data and
+  scenes) for games nested in a game's folder, and `"files"` takes code files only. See
+  [host](docs/prelude/host.md).
+
 - **Custom lint rules in `lint.yaml`**: a game or a downstream project writes its own rules as YS
   patterns, ast-grep style: `pattern: draw-image($IMG $$$)` with `$X`, `$_` and `$$$`
   metavariables, `inside`/`not-inside` (a pattern or `defn NAME`), a `message` that names what

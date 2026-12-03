@@ -335,6 +335,8 @@ pub struct Game {
     /// Scene and prefab files that init sees in place of the ones on disk:
     /// `{"scenes": {name: scene}, "prefabs": {name: prefab}}` or null.
     pub scene_overrides: Value,
+    /// The step time limit set by `set_time_limit`, kept over a new runtime.
+    time_limit: Option<f64>,
     /// The state as last fetched from YS; None when it is stale or unknown.
     state_cache: Option<Value>,
     /// init() has produced a state (so a hot reload keeps it).
@@ -565,6 +567,7 @@ impl Game {
             first_config: None,
             config_warned: Default::default(),
             scene_overrides: Value::Null,
+            time_limit: None,
             state_cache: None,
             has_state: false,
             history: 0,
@@ -1777,6 +1780,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 return false;
             }
         };
+        if let Some(ms) = self.time_limit {
+            self.ys.set_step_limit(ms);
+        }
         self.ysc_keys = YscKeyCache::default();
         self.has_state = false;
         self.frames.clear();
@@ -1801,6 +1807,14 @@ engine-lang =: lang-impl-load(engine-lang-in)
             self.debug(&json!({"breakpoints": bps}));
         }
         true
+    }
+
+    /// Stop a step (init, an update) that runs longer than `ms` with an
+    /// error, instead of after the default 5 s (ysc only; a hosted game's
+    /// `time-limit`, src/host.rs).
+    pub fn set_time_limit(&mut self, ms: f64) {
+        self.time_limit = Some(ms);
+        self.ys.set_step_limit(ms);
     }
 
     /// Evaluate extra YS against the loaded game (used by `gay-engine test`).
