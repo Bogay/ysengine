@@ -43,15 +43,23 @@ defn text-impl-run-adv(m n):
           else: nth(r 2)
 
 # The advance per em of character c in font metrics m. A character the font
-# doesn't have measures as its missing glyph, as the engine draws it, but a
-# CJK one takes its cell (text-impl-cell): the engine draws it there with an
-# installed font (the font-fallback effect) or as the missing glyph.
+# doesn't have measures as in the first of its fallback fonts that has it
+# (config `fonts`, "fallback" in m), as the engine draws it; else as its
+# missing glyph, but a CJK one takes its cell (text-impl-cell): the engine
+# draws it there with an installed font (the font-fallback effect) or as the
+# missing glyph.
 defn text-impl-adv(m c):
-  a =: get(m.adv str(c))
-  cond:
-    a: a
-    get(m "runs"): or(text-impl-run-adv(m int(c)) text-impl-missing(m c))
-    else: text-impl-missing(m c)
+  or text-impl-own-adv(m c):
+    or text-impl-fallback-adv(m c): text-impl-missing(m c)
+
+# The advance of c in font metrics m, or nil when the font doesn't have it.
+defn text-impl-own-adv(m c):
+  or get(m.adv str(c)):
+    when get(m "runs"): text-impl-run-adv(m int(c))
+
+defn text-impl-fallback-adv(m c):
+  when-let [names get(m "fallback")]:
+    some: fn([n] when-let([f get(engine-fonts n)] text-impl-own-adv(f c))) names
 
 defn text-impl-missing(m c):
   or: text-impl-cell(int(c)) m.missing

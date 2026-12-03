@@ -316,6 +316,16 @@ impl Renderer {
         self.gpu.linear = mode == "linear";
     }
 
+    /// The game's font fallback lists, as JSON `{font: [fallback ...]}`
+    /// (config `fonts` entries like `{name: mono, fallback: [huninn]}`): a
+    /// character a font lacks comes from the first of them that has it,
+    /// as on the desktop (src/gpu.rs set_font_fallbacks).
+    #[wasm_bindgen(js_name = setFontFallbacks)]
+    pub fn set_font_fallbacks(&mut self, json: &str) {
+        let f: fonts::Fallbacks = serde_json::from_str(json).unwrap_or_default();
+        self.gpu.set_font_fallbacks(&f);
+    }
+
     /// Answer `pick` effects (a JSON list of `{"pick" [x y] "tag" t}`)
     /// against a view (JSON) at the logical size `width` x `height`: which
     /// draw ids are under each point, as JSON `{t: [id ...]}`, topmost first.

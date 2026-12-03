@@ -103,6 +103,9 @@ pub struct Config {
     /// `rollback-window`: how many ticks a rollback game may run ahead of
     /// the inputs it has (net::ROLLBACK_WINDOW when not set).
     pub rollback_window: Option<u64>,
+    /// `fonts` entries like `{name: mono, fallback: [huninn]}`: the fonts
+    /// that draw what a font lacks (src/fonts.rs fallbacks).
+    pub font_fallbacks: crate::fonts::Fallbacks,
 }
 
 impl Config {
@@ -149,6 +152,7 @@ impl Config {
                 }
             },
             rollback_window: v.get("rollback-window").and_then(Value::as_u64).map(|w| w.min(MAX_ROLLBACK_WINDOW)),
+            font_fallbacks: crate::fonts::fallbacks(v.get("fonts"), warn),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
@@ -886,9 +890,16 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// `text-width` and friends (`engine-fonts` in 75-text.ys).
     fn load_font_metrics(&mut self) {
         let fonts = game_fonts(&*self.platform, &self.dir);
-        let (metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));
+        let (mut metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));
         for p in problems {
             eprintln!("{p}");
+        }
+        // Each font's fallback fonts (config `fonts`), for text-width; a
+        // problem is said once a game, not on every reload.
+        for p in crate::fonts::add_fallbacks(&mut metrics, &self.config.font_fallbacks) {
+            if self.config_warned.insert(p.clone()) {
+                eprintln!("warning: config: {p}");
+            }
         }
         if metrics.as_object().is_some_and(|m| !m.is_empty())
             && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\nreset!: rich-impl-cache {{}}\n=>: nil\n")) {
@@ -2675,6 +2686,38 @@ mod tests {
             assert_eq!(got[i].as_f64(), want, "U+{n:04X}");
         }
         game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
+
+    /// A character a font lacks measures as in its first fallback font that
+    /// has it (config `fonts`, #507), else as before.
+    #[test]
+    fn fallback_fonts_reach_text_width() {
+        let dir = std::env::temp_dir().join(format!("gay-font-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        std::fs::copy(root.join("games/typeset/assets/outfit.ttf"), dir.join("assets/outfit.ttf")).unwrap();
+        std::fs::copy(root.join("tests/fonts/cjk-test.ttf"), dir.join("assets/cjk.ttf")).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn config(): hash-map(\"fonts\" [hash-map(\"name\" \"outfit\" \"fallback\" [\"cjk\"]) \"cjk\"])\n\
+             defn init(env): 0\ndefn update(s in): s\ndefn view(s): vector()\n",
+        )
+        .unwrap();
+        let game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.config.font_fallbacks["outfit"], ["cjk"]);
+        let w = |t: &str, f: &str| game.ys.eval(&format!("!ys-0\n=>: text-width(\"{t}\" {{\"font\" \"{f}\" \"size\" 20}})\n")).unwrap().as_f64().unwrap();
+        let font = crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
+        let a = crate::fonts::advance(&font, 'a') as f64 * 20.0;
+        // U+4E01 is 0.8 em and U+3041 0.9 em in cjk; outfit has neither.
+        assert!((w("a\u{4E01}\u{3041}", "outfit") - (a + 16.0 + 18.0)).abs() < 0.01, "{}", w("a\u{4E01}\u{3041}", "outfit"));
+        // Hangul is in neither: its cell, one em, as without a fallback.
+        assert!((w("\u{AC00}", "outfit") - 20.0).abs() < 0.01);
+        // cjk has no fallback, so 'a' is still its own.
+        assert!((w("a", "cjk") - 10.0).abs() < 0.01);
+        game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

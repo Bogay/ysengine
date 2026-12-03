@@ -252,6 +252,24 @@ export function gpuParticles(search = globalThis.location?.search ?? '') {
 // The folders of scene data files, as in src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
+/** The config's `fonts` list: the names of every font it names, fallbacks
+ *  included (the fonts the page loads), and each `{name, fallback}`
+ *  entry's fallback list, as src/fonts.rs fallbacks reads it (#507). */
+export function fontList(fonts) {
+  const names = [], fallbacks = {};
+  const add = (n) => { if (typeof n === 'string' && n && !names.includes(n)) names.push(n); };
+  for (const e of Array.isArray(fonts) ? fonts : []) {
+    if (typeof e === 'string') add(e);
+    else if (e && typeof e === 'object' && typeof e.name === 'string' && e.name) {
+      add(e.name);
+      const list = (Array.isArray(e.fallback) ? e.fallback : []).filter((f) => typeof f === 'string' && f !== e.name);
+      list.forEach(add);
+      fallbacks[e.name] = list;
+    }
+  }
+  return { names, fallbacks };
+}
+
 // The player's languages, best first: ?locale=es,fr on the page, else the
 // browser's. The desktop uses --locale or the system's (src/game.rs).
 function playerLocales() {
@@ -2704,7 +2722,7 @@ export class Game {
    *  src/game.rs does for every font in assets/. A page can't list a folder,
    *  so the browser needs the list. */
   async loadFonts() {
-    const names = Array.isArray(this.config.fonts) ? this.config.fonts.map(String) : [];
+    const { names, fallbacks } = fontList(this.config.fonts);
     for (const name of names) {
       if (this.fonts.has(name)) continue;
       try {
@@ -2724,8 +2742,15 @@ export class Game {
         this.log(`font ${name}: ${e.message ?? e}`);
       }
     }
+    // Each font's fallback fonts, for the renderer and text-width (src/fonts.rs add_fallbacks).
+    this.renderer?.setFontFallbacks?.(JSON.stringify(fallbacks));
     if (!this.fonts.size) return;
-    const metrics = JSON.stringify(Object.fromEntries(this.fonts));
+    const withFallbacks = [...this.fonts].map(([name, m]) => {
+      const { fallback: _, ...own } = m;
+      const list = fallbacks[name]?.filter((f) => this.fonts.has(f));
+      return [name, list ? { ...own, fallback: list } : own];
+    });
+    const metrics = JSON.stringify(Object.fromEntries(withFallbacks));
     const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\nreset!: rich-impl-cache {}\n=>: nil\n`);
     if (r.error) this.error = `font metrics: ${r.error}`;
   }

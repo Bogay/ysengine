@@ -234,6 +234,9 @@ pub struct Gpu {
     glyphs: GlyphAtlas,
     /// Draws the CJK characters a font lacks (`set_font_fallback`).
     fallback: Option<FontFallback>,
+    /// Each font's fallback fonts, from the game's config (`fonts` entries
+    /// like `{name: mono, fallback: [huninn]}`; `set_font_fallbacks`).
+    font_fallbacks: fonts::Fallbacks,
     /// What the last `font-fallback` effect asked for (src/sysfont.rs), so
     /// the same one again doesn't look for the font again.
     pub font_fallback_key: String,
@@ -750,6 +753,7 @@ impl Gpu {
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
             fallback: None,
+            font_fallbacks: fonts::Fallbacks::new(),
             font_fallback_key: String::new(),
             hud: Vec::new(),
             hosted: HashMap::new(),
@@ -1022,6 +1026,16 @@ impl Gpu {
     pub fn set_font_fallback(&mut self, f: Option<FontFallback>) {
         self.fallback = f;
         self.glyphs.clear();
+    }
+
+    /// Draw what a font lacks with the first of its fallback fonts that has
+    /// it (the config's `fonts`, src/fonts.rs fallbacks), as text-width
+    /// measures it. The same lists again change nothing.
+    pub fn set_font_fallbacks(&mut self, f: &fonts::Fallbacks) {
+        if *f != self.font_fallbacks {
+            self.font_fallbacks = f.clone();
+            self.glyphs.clear();
+        }
     }
 
     fn load_font(&mut self, name: &str) -> Option<FontArc> {
@@ -1969,13 +1983,34 @@ impl Textures for Gpu {
             let image = *im;
             return Some(Glyph { advance: *advance, image });
         }
-        // A CJK character the font lacks takes its cell's width, drawn by the
-        // fallback when there is one.
-        let cell = if fonts::has(&f, c) { None } else { fonts::cell_advance(c) };
-        let advance = cell.unwrap_or_else(|| fonts::advance(&f, c));
+        // A character the font lacks comes from the first of its fallback
+        // fonts that has it, with that font's advance, on the same baseline.
+        let backup = if fonts::has(&f, c) {
+            None
+        } else {
+            let mut found = None;
+            for n in self.font_fallbacks.get(font).cloned().unwrap_or_default() {
+                match self.load_font(&n) {
+                    Some(g) if fonts::has(&g, c) => {
+                        found = Some(g);
+                        break;
+                    }
+                    Some(_) => {}
+                    // Still loading (the browser fetches it): nothing yet,
+                    // and nothing kept, as for the font itself.
+                    None if !self.fonts.contains_key(&n) => return None,
+                    None => {}
+                }
+            }
+            found
+        };
+        // Else a CJK one takes its cell's width, drawn by the `font-fallback`
+        // effect's font when there is one.
+        let cell = if fonts::has(&f, c) || backup.is_some() { None } else { fonts::cell_advance(c) };
+        let advance = cell.unwrap_or_else(|| fonts::advance(backup.as_ref().unwrap_or(&f), c));
         let raster = match (cell, self.fallback.as_mut()) {
             (Some(_), Some(fallback)) => fallback(c, em_px),
-            _ => fonts::rasterize(&f, c, em_px),
+            _ => fonts::rasterize(backup.as_ref().unwrap_or(&f), c, em_px),
         };
         let raster = raster.map(|r| if key.3 > 0 { fonts::dilate(&r, key.3 as f32 / 4.0) } else { r });
         let image = raster.and_then(|r| {
@@ -2615,6 +2650,45 @@ mod tests {
         gpu.linear = true;
         assert_eq!(row(&mut gpu, serde_json::Value::Null), smooth);
         assert_eq!(row(&mut gpu, serde_json::json!("nearest")), sharp);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A character a font lacks comes from its first fallback font that has
+    /// it (#507), drawn as that font draws it, on the same baseline.
+    #[test]
+    fn fallback_fonts_draw_what_a_font_lacks() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-font-fallback-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        std::fs::copy(root.join("games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
+        std::fs::copy(root.join("tests/fonts/cjk-test.ttf"), dir.join("cjk.ttf")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let shoot = |gpu: &mut Gpu, font: &str| {
+            let view = serde_json::json!([{"text": "\u{4E01}a", "font": font, "size": 24, "x": 4, "y": 4}]);
+            gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        let none = shoot(&mut gpu, "outfit");
+        let fallbacks: fonts::Fallbacks = [("outfit".to_string(), vec!["nope".to_string(), "cjk".to_string()])].into();
+        gpu.set_font_fallbacks(&fallbacks);
+        let with = shoot(&mut gpu, "outfit");
+        assert_ne!(with, none, "the fallback changes the picture");
+        // The first glyph is the cjk font's (0.8 em wide here), on outfit's
+        // baseline: the same pixels as the cjk font draws, moved down or up.
+        let cjk = shoot(&mut gpu, "cjk");
+        // Up to just before the next glyph, whose edge may reach back a pixel.
+        let cut = 4 + (0.8f32 * 24.0) as u32 - 2;
+        let lit = |img: &image::RgbaImage| {
+            let px: Vec<(u32, u32, u8)> = (0..cut).flat_map(|x| (0..32).map(move |y| (x, y))).map(|(x, y)| (x, y, img.get_pixel(x, y).0[0])).filter(|p| p.2 > 0).collect();
+            let top = px.iter().map(|p| p.1).min().unwrap_or(0);
+            px.into_iter().map(|(x, y, v)| (x, y - top, v)).collect::<Vec<_>>()
+        };
+        assert!(!lit(&cjk).is_empty());
+        assert_eq!(lit(&with), lit(&cjk));
+        assert!((cut..64).any(|x| (0..32).any(|y| with.get_pixel(x, y).0[0] > 0)), "the 'a' is drawn");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

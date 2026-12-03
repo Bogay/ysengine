@@ -1509,6 +1509,7 @@ impl App {
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
         w.gpu.linear = self.game.config.linear;
+        w.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
@@ -2115,7 +2116,8 @@ fn dump(args: Args) -> Result<()> {
     let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
     let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
-    let (fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
+    let (mut fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
+    fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
     println!(
         "{}",
         json!({
@@ -2765,6 +2767,7 @@ impl Headless {
         self.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         self.gpu.time = self.game.time();
         self.gpu.linear = self.game.config.linear;
+        self.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let game = &self.game;
         let px = |n: u32| ((n as f64 * scale).round() as u32).max(1);
         let out = (px(self.size.0), px(self.size.1));
