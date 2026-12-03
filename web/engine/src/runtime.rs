@@ -277,6 +277,8 @@ impl Default for YsInstance {
 /// engine's prelude (crates/ysc-host/src/code.rs).
 #[wasm_bindgen]
 pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
+    // A rule function's time limit (crates/ysc-host/src/rulefns.rs) needs the clock.
+    ysc::eval::set_clock(clock);
     answer((|| {
         let req: Value = serde_json::from_str(req).map_err(|e| Error::Host(format!("code: {e}")))?;
         let files: serde_json::Map<String, Value> =
@@ -291,6 +293,30 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             if req.get("config").is_none() {
                 req["config"] = crate::load::lint_config(&text);
             }
+        }
+        // The rule functions (lint/*.ys) and the plugins' lint.yaml and
+        // lint/*.ys aren't game code: they go to the lint as src/files.rs
+        // `with_lint_config` sends them.
+        let (lint, code): (Vec<(String, String)>, Vec<(String, String)>) = disk.into_iter().partition(|(p, _)| {
+            p.starts_with("lint/") || (p.starts_with("plugins/") && (p.ends_with("/lint.yaml") || p.contains("/lint/")))
+        });
+        disk = code;
+        if req.get("lint-files").is_none() {
+            req["lint-files"] = lint.iter().filter(|(p, _)| p.starts_with("lint/")).map(|(p, t)| serde_json::json!([p, t])).collect();
+        }
+        if req.get("packages").is_none() {
+            let mut pk = serde_json::Map::new();
+            for (p, t) in lint.iter().filter(|(p, _)| p.starts_with("plugins/")) {
+                let rest = &p["plugins/".len()..];
+                let Some((name, file)) = rest.split_once('/') else { continue };
+                let e = pk.entry(name.to_string()).or_insert_with(|| serde_json::json!({"config": null, "files": []}));
+                if file == ysc_host::code::LINT_FILE {
+                    e["config"] = crate::load::lint_config(t);
+                } else if let Some(a) = e["files"].as_array_mut() {
+                    a.push(serde_json::json!([format!("{name}/{file}"), t]));
+                }
+            }
+            req["packages"] = Value::Object(pk);
         }
         ysc_host::code::answer(&req, &disk, prelude).map_err(|e| Error::Host(e.to_string()))
     })())

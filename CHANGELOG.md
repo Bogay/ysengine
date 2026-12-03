@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint rule functions, `lint-as` and package rules**: a custom rule can name a YS function
+  (`function: lint-long-literal`, in the game's `lint/*.ys`) that decides each match, run with
+  YS's core only, a time limit per call and per lint, and a memory budget; `lint-as: {defsystem: defn}` has the lint check a game's macro
+  like the form it works like; and a package (a plugin, a built-in package, one from `pkg`) can ship
+  `lint.yaml` and `lint/*.ys`, whose rules are named after it and whose levels the game sets. See
+  [docs/lint.md](docs/lint.md#rule-functions).
 - **Profile views in the editor and the browser.** The editor's Profile tab shows the profile as a
   table, a flame graph (click a box to go to the function), each tick's time with its spikes, and
   the game's memory; `{cmd: profile, view: flame}` picks the view for a shot. In the browser REPL,

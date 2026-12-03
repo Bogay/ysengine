@@ -446,8 +446,37 @@ pub struct Config {
     paths: Vec<(String, Levels)>,
     /// What lint.yaml gets wrong.
     pub problems: Vec<String>,
-    /// lint.yaml's `custom` rules (custom.rs).
+    /// lint.yaml's `custom` rules (custom.rs), the game's then its packages'.
     pub custom: Vec<crate::custom::Custom>,
+    /// `lint-as`: a game's or package's macro checked as the built-in form
+    /// it works like (`my-defsystem: defn`).
+    pub lint_as: HashMap<String, String>,
+}
+
+/// The forms `lint-as` can name.
+pub const LINT_AS_FORMS: &[&str] = &["defn", "defn-", "def", "fn", "let", "when", "do", "loop", "for", "doseq"];
+
+/// Read a `lint-as` map into into, saying what is wrong in probs.
+fn read_lint_as(v: &Json, into: &mut HashMap<String, String>, probs: &mut Vec<String>, keep: bool) {
+    let Some(m) = v.as_object() else {
+        probs.push("lint-as should be a map of macro names to built-in forms (my-defsystem: defn)".to_string());
+        return;
+    };
+    for (name, to) in m {
+        // A package's lint.yaml can't make `defn` or `let` read as another form.
+        if LINT_AS_FORMS.contains(&name.as_str()) {
+            probs.push(format!("lint-as.{name}: {name} is a built-in form, not a macro"));
+            continue;
+        }
+        match to.as_str() {
+            Some(t) if LINT_AS_FORMS.contains(&t) => {
+                if !(keep && into.contains_key(name)) {
+                    into.insert(name.clone(), t.to_string());
+                }
+            }
+            _ => probs.push(format!("lint-as.{name}: {to} is not one of {}", LINT_AS_FORMS.join(", "))),
+        }
+    }
 }
 
 impl Config {
@@ -471,7 +500,7 @@ impl Config {
             return c;
         }
         let Some(m) = file.as_object() else {
-            c.problems.push("lint.yaml should be a map (groups, rules, paths, custom)".to_string());
+            c.problems.push("lint.yaml should be a map (groups, rules, paths, custom, lint-as)".to_string());
             return c;
         };
         let mut options = HashMap::new();
@@ -514,7 +543,8 @@ impl Config {
                     None => probs.push("paths should be a map of path patterns".to_string()),
                 },
                 "custom" => c.custom = crate::custom::parse(v, &mut probs),
-                other => probs.push(format!("unknown key {other} (groups, rules, paths, custom)")),
+                "lint-as" => read_lint_as(v, &mut c.lint_as, &mut probs, false),
+                other => probs.push(format!("unknown key {other} (groups, rules, paths, custom, lint-as)")),
             }
         }
         c.options = options.into_iter().chain(std::mem::take(&mut c.options)).collect();
@@ -540,6 +570,33 @@ impl Config {
             }
         }
         self.all.get(id, group).unwrap_or(default)
+    }
+
+    /// Add a package's lint.yaml (name's, already parsed): its `custom`
+    /// rules (named `name/...`) and its `lint-as` (the game's own wins).
+    /// Its levels are the game's to set, so other keys are said and left.
+    pub fn add_package(&mut self, name: &str, file: &Json) {
+        let mut probs = Vec::new();
+        if let Some(e) = file.get("error").and_then(Json::as_str) {
+            probs.push(format!("lint.yaml doesn't parse, so it is ignored: {e}"));
+        } else if let Some(m) = file.as_object() {
+            for (k, v) in m {
+                match k.as_str() {
+                    "custom" => {
+                        for r in crate::custom::parse_for(v, &mut probs, Some(name)) {
+                            if self.custom.iter().any(|c| c.id == r.id) {
+                                probs.push(format!("custom rule {}: the game defines it too, and the game's is used", r.id));
+                            } else {
+                                self.custom.push(r);
+                            }
+                        }
+                    }
+                    "lint-as" => read_lint_as(v, &mut self.lint_as, &mut probs, true),
+                    other => probs.push(format!("{other}: a package's lint.yaml has only custom and lint-as (levels are the game's)")),
+                }
+            }
+        }
+        self.problems.extend(probs.into_iter().map(|p| format!("package {name}: {p}")));
     }
 
     /// The custom rule called id.
@@ -677,6 +734,20 @@ fn allow_names(line: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lint_as_names_macros_and_the_game_s_wins() {
+        let mut c = Config::from_json(Some(&json!({"lint-as": {"defsystem": "defn", "let": "do", "mine": "class"}})), None);
+        assert_eq!(c.lint_as.get("defsystem").map(String::as_str), Some("defn"));
+        assert!(!c.lint_as.contains_key("let") && !c.lint_as.contains_key("mine"), "{:?}", c.lint_as);
+        assert!(c.problems.iter().any(|p| p.contains("let is a built-in form")), "{:?}", c.problems);
+        c.problems.clear();
+        c.add_package("ecs", &json!({"lint-as": {"defsystem": "fn", "defn": "fn", "query": "for"}}));
+        assert_eq!(c.lint_as.get("defsystem").map(String::as_str), Some("defn"), "the game's own");
+        assert_eq!(c.lint_as.get("query").map(String::as_str), Some("for"));
+        assert!(!c.lint_as.contains_key("defn"));
+        assert!(c.problems.iter().any(|p| p.starts_with("package ecs: lint-as.defn")), "{:?}", c.problems);
+    }
 
     #[test]
     fn every_rule_is_in_a_group_and_unique() {

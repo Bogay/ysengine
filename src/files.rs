@@ -320,11 +320,39 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     {
         r["config"] = crate::load::lint_config(&text);
     }
+    // The game's rule functions (lint/*.ys), and its packages' lint.yaml and
+    // rule files (crates/ysc-host/src/rulefns.rs, rules.rs `add_package`).
+    if lint && r.get("lint-files").is_none() {
+        r["lint-files"] = rule_files(&root.join("lint"), "lint");
+    }
+    // The browser's game core reads no disk: web/engine/src/runtime.rs
+    // passes the plugins' lint files itself.
+    #[cfg(not(target_arch = "wasm32"))]
+    if lint && r.get("packages").is_none() {
+        let mut pk = serde_json::Map::new();
+        for (name, dir) in crate::packs::all(&crate::platform::Native, root) {
+            let config = std::fs::read_to_string(dir.join(ysc_host::code::LINT_FILE)).ok().map(|t| crate::load::lint_config(&t));
+            let files = rule_files(&dir.join("lint"), &format!("{name}/lint"));
+            if config.is_some() || files.as_array().is_some_and(|a| !a.is_empty()) {
+                pk.insert(name, serde_json::json!({"config": config, "files": files}));
+            }
+        }
+        r["packages"] = Value::Object(pk);
+    }
     // The keys config() may return, for the unknown-config-key rule.
     if lint && r.get("config-keys").is_none() {
         r["config-keys"] = crate::config_keys::KEYS.iter().map(|k| k.name).collect();
     }
     r
+}
+
+/// The `.ys` files in dir as `[[shown/name, text] ...]`, by name.
+fn rule_files(dir: &Path, shown: &str) -> Value {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).filter(|n| n.ends_with(".ys")).collect())
+        .unwrap_or_default();
+    names.sort();
+    names.into_iter().filter_map(|n| Some(serde_json::json!([format!("{shown}/{n}"), std::fs::read_to_string(dir.join(&n)).ok()?]))).collect()
 }
 
 /// Answer a `code` request (crates/ysc-host/src/code.rs) about the game in

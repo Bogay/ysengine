@@ -151,6 +151,62 @@ can't read (no id, an id without `/`, a pattern that doesn't compile, an unknown
 reported as a `lint-config` problem and skipped; the others still run. A problem is reported where
 the pattern's call name is written, so `pattern: draw-image($$$)` points at `draw-image`.
 
+### Rule functions
+
+When a pattern can't say it, a YS function can. Put it in the game's `lint/*.ys` and name it with
+`function:` (with or without a `pattern`, which then picks the forms it is asked about; without
+one it is asked about every call):
+
+```yaml
+custom:
+  - id: my-game/long-literal
+    pattern: vector($$$)
+    function: lint-long-literal
+    message: a long literal vector; load it from a data file
+```
+
+```yaml
+# lint/rules.ys
+defn lint-long-literal(form ctx):
+  count(form) > 50
+```
+
+The function gets the form (the code as it compiles, as data: lists, symbols and vectors, so
+`first(form)` is the called name) and `ctx`, a map with `file`, `defn` (the top-level function the
+form is in) and `binds` (the pattern's metavariables). It returns `false` or `nil` for no problem,
+`true` for the rule's message, or a string for a message of its own. Rule files run in a runtime of
+their own, with YS's core only (no engine, files or network; `say` and `println` go nowhere). Each
+call has a time limit (a quarter of a second) and may keep up to 256 MB, and one rule's calls have
+two seconds in all per run, since the editor and the LSP lint as you type. A rule that fails or
+runs too long is turned off for that run and
+reported as a `lint-config` problem, as is a rule file that doesn't load. `lint/` is not game code:
+the game never loads it.
+
+### Macros: lint-as
+
+The lint doesn't know what a game's own macro does, so names inside its calls aren't checked.
+`lint-as` tells it which built-in form a macro works like, and the lint reads its calls as that
+form (the clj-kondo idea):
+
+```yaml
+lint-as:
+  defsystem: defn        # defsystem tick(s dt): ... is checked like defn tick(s dt): ...
+```
+
+The forms it can name: `defn`, `defn-`, `def`, `fn`, `let`, `when`, `do`, `loop`, `for` and
+`doseq`. Those forms themselves can't be renamed (`let: do` is refused).
+
+### Rules that come with a package
+
+A package (a game's `plugins/<name>/`, a built-in package the game requires, or one from
+`gay-engine pkg`) can carry its own `lint.yaml`, with `custom` and `lint-as`, and `lint/*.ys` rule
+functions. They apply to every game that uses the package. Its rules are named after it
+(`id: no-burst` in the `fx` package is `fx/no-burst`, and an id of another package's prefix is
+refused), its rule functions run in a runtime of their own, and the game's own `lint.yaml` wins:
+the game sets their levels like any rule's (`rules: {fx/no-burst: off}`, `groups`, `paths`, `-D`), a
+game rule of the same id replaces the package's, and the game's `lint-as` comes before the
+package's. In the browser, a game's own plugins bring their rules; built-in packages don't yet.
+
 ## Silencing one place
 
 `# lint: allow(rule-or-group, ...)` at the end of a line allows those on that line. On a line of its

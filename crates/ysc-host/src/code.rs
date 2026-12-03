@@ -176,6 +176,18 @@ thread_local! {
         v
     };
     static CACHE: RefCell<HashMap<(String, u64), Rc<FileInfo>>> = RefCell::new(HashMap::new());
+    /// lint.yaml's `lint-as` for the lint running now (rules.rs): a macro
+    /// the walk reads as the built-in form it names.
+    static LINT_AS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `[[path, text] ...]` from a request.
+fn pairs(v: Option<&Json>) -> Vec<(String, String)> {
+    v.and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string())))
+        .collect()
 }
 
 fn text_hash(t: &str) -> u64 {
@@ -186,7 +198,7 @@ fn text_hash(t: &str) -> u64 {
 
 /// A file's analysis, from the cache when its text was seen before.
 fn file_info(path: &str, text: &str) -> Rc<FileInfo> {
-    let key = (path.to_string(), text_hash(text));
+    let key = (path.to_string(), text_hash(text) ^ LINT_AS.with(|m| text_hash(&format!("{:?}", m.borrow()))));
     if let Some(i) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return i;
     }
@@ -388,6 +400,24 @@ impl Walker<'_> {
                 return;
             }
         };
+        // `lint-as: {my-defsystem: defn}`: walked as that form, so the names
+        // it defines and binds are checked like a defn's.
+        if !self.scope.iter().any(|&i| self.info.locals[i].name == h)
+            && let Some(to) = LINT_AS.with(|m| m.borrow().iter().find(|(k, _)| *k == h).map(|(_, t)| t.clone()))
+        {
+            let mut g = f.to_vec();
+            g[0] = Value::sym(&to);
+            // `my-defsystem name(a b): body` compiles to `(my-defsystem (name a b) body)`:
+            // as a defn that is `(defn name [a b] body)`.
+            if matches!(to.as_str(), "defn" | "defn-")
+                && let Some(Value::List(ref sig)) = g.get(1).cloned()
+                && let Some(name @ Value::Sym(_)) = sig.as_slice().first()
+            {
+                g[1] = name.clone();
+                g.insert(2, Value::vec(sig.as_slice()[1..].to_vec()));
+            }
+            return self.list(&g);
+        }
         if self.lookup(&h) {
             self.walk_all(&f[1..]);
             return;
@@ -1258,9 +1288,30 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             Ok(json!({ "changed": out != text, "text": out }))
         }
         "lint" => {
+            let mut config = crate::rules::Config::from_json(req.get("config"), req.get("overrides"));
+            // The packages' lint.yaml and rule files, which the host passes
+            // in ({name: {config, files}}), and the game's rule files.
+            let mut rule_files: Vec<(String, Vec<(String, String)>)> = vec![(String::new(), pairs(req.get("lint-files")))];
+            for (name, pk) in req.get("packages").and_then(Json::as_object).into_iter().flatten() {
+                if let Some(c) = pk.get("config") {
+                    config.add_package(name, c);
+                }
+                rule_files.push((name.clone(), pairs(pk.get("files"))));
+            }
+            let mut lint_as: Vec<(String, String)> = config.lint_as.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            lint_as.sort();
+            LINT_AS.with(|m| *m.borrow_mut() = lint_as);
+            struct Clear;
+            impl Drop for Clear {
+                fn drop(&mut self) {
+                    LINT_AS.with(|m| m.borrow_mut().clear());
+                }
+            }
+            let _clear = Clear;
             let p = Project::new(sources, prelude);
             let only: Option<Vec<&str>> = req.get("only").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).collect());
-            let config = crate::rules::Config::from_json(req.get("config"), req.get("overrides"));
+            let needs_fns = config.custom.iter().any(|c| c.function.is_some());
+            let mut runner = crate::rulefns::Runner::new(if needs_fns { &rule_files } else { &[] });
             let mut problems = Vec::new();
             for msg in &config.problems {
                 let level = config.level(LINT_FILE, "lint-config");
@@ -1302,7 +1353,8 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     problems.push(j);
                 }
                 // lint.yaml's own rules (custom.rs).
-                for f in crate::custom::find(&info.clj, &config.custom) {
+                let found = crate::custom::find_with(&info.clj, &config.custom, &mut |r, v, b, d| runner.decide(r, v, b, path, d));
+                for f in found {
                     let c = &config.custom[f.rule];
                     let (line, col) = info.places.get(&f.off).copied().unwrap_or((1, 1));
                     // The list holding the match starts there; point at the call itself.
@@ -1339,6 +1391,14 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 }
                 if req.get("defs").and_then(Json::as_bool) == Some(true) {
                     defs.extend(info.defs.iter().map(def_json));
+                }
+            }
+            // Rule files that don't load and rule functions that fail.
+            let level = config.level(LINT_FILE, "lint-config");
+            if level != crate::rules::Level::Off {
+                for msg in &runner.problems {
+                    let p = Problem { file: LINT_FILE.to_string(), line: 1, col: 1, end: 1, severity: level.name(), kind: "config", msg: msg.clone(), rule: "lint-config" };
+                    problems.push(p.json());
                 }
             }
             if only.as_ref().is_some_and(|o| o.contains(&PRELUDE_FILE)) {
@@ -1723,6 +1783,32 @@ mod tests {
         assert_eq!(got(&ask(json!({}))), ["5:15 math-interop error"]);
         let off = ask(json!({"config-keys": ["title"], "config": {"groups": {"engine": "off", "correctness": "warning"}}}));
         assert_eq!(got(&off), ["5:15 math-interop warning"]);
+    }
+
+    #[test]
+    fn lint_as_rule_functions_and_package_rules() {
+        let main = "!ys-0\ndefmacro defsystem [name args & body]: nil\ndefsystem step(s dt):\n  s + dt\ndefsystem bad(s):\n  nosuch(s)\ndefn update(s in): say(s)\n";
+        let src = vec![("main.ys".to_string(), main.to_string())];
+        let ask = |r: Json| request(&r, &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
+        let rules = |ps: &[Json]| ps.iter().map(|p| format!("{}:{}", p["line"], p["rule"].as_str().unwrap())).collect::<Vec<_>>();
+        // Without lint-as the macro's body isn't checked.
+        let plain = ask(json!({"op": "lint", "only": ["main.ys"]}));
+        assert!(!rules(&plain).contains(&"6:unknown-name".to_string()), "{plain:?}");
+        // With it, defsystem is a defn: its unknown name is found, and the
+        // names it defines are known.
+        let config = json!({"lint-as": {"defsystem": "defn"}, "custom": [{"id": "g/no-say", "function": "lint-say", "message": "no say here"}]});
+        let files = json!([["lint/rules.ys", "defn lint-say(form ctx): (str(first(form)) == \"say\") && (ctx.defn == \"update\")\n"]]);
+        let pkg = json!({"physics": {"config": {"custom": [{"id": "no-move", "pattern": "move($$$)", "group": "engine"}], "lint-as": {"defsystem": "fn"}},
+                                     "files": []}});
+        let src2 = vec![("main.ys".to_string(), format!("{main}x =: move(1 2)\n"))];
+        let ps = request(&json!({"op": "lint", "only": ["main.ys"], "config": config, "lint-files": files, "packages": pkg}), &src2, PRE).unwrap()["problems"].as_array().unwrap().clone();
+        let got = rules(&ps);
+        assert!(got.contains(&"6:unknown-name".to_string()), "{got:?}");
+        assert!(got.contains(&"7:g/no-say".to_string()), "{got:?}");
+        assert!(got.contains(&"8:physics/no-move".to_string()), "the package's rule, under its name: {got:?}");
+        assert!(!got.iter().any(|g| g.contains("lint-config")), "the game's lint-as wins quietly: {ps:?}");
+        // The analysis cache doesn't keep lint-as for the next request.
+        assert!(!rules(&ask(json!({"op": "lint", "only": ["main.ys"]}))).contains(&"6:unknown-name".to_string()));
     }
 
     #[test]
