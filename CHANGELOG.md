@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
+  game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
+  Before, a 480 x 270 game always gave a 480 x 270 picture.
+
 - **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
   list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
   point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
