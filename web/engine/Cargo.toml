@@ -14,6 +14,7 @@ path = "src/lib.rs"
 
 [dependencies]
 ab_glyph = "0.2"
+ttf-parser = "0.25"
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"

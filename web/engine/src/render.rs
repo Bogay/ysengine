@@ -264,6 +264,29 @@ impl Renderer {
         }
     }
 
+    /// Draw the CJK characters a font lacks with `f` (the `font-fallback`
+    /// effect, web/fallback-font.js), or as the font's missing glyph (null).
+    /// `f(char, emPx)` returns null or `{w, h, x, y, data}`: a w x h RGBA
+    /// bitmap (white, coverage in alpha) whose top left is (x, y) from the
+    /// pen on the baseline, placed in the character's cell.
+    #[wasm_bindgen(js_name = setFontFallback)]
+    pub fn set_font_fallback(&mut self, f: Option<js_sys::Function>) {
+        let fallback = f.map(|f| -> gpu::FontFallback {
+            Box::new(move |c, em_px| {
+                let r = f.call2(&JsValue::NULL, &JsValue::from_str(&c.to_string()), &JsValue::from_f64(em_px as f64)).ok()?;
+                let num = |k: &str| js_sys::Reflect::get(&r, &JsValue::from_str(k)).ok().and_then(|v| v.as_f64());
+                let (w, h) = (num("w")? as u32, num("h")? as u32);
+                let data = js_sys::Reflect::get(&r, &JsValue::from_str("data")).ok()?;
+                let rgba = js_sys::Uint8Array::new(&data).to_vec();
+                if w == 0 || h == 0 || rgba.len() != (w * h * 4) as usize {
+                    return None;
+                }
+                Some(fonts::Raster { w, h, offset: [num("x")? as f32, num("y")? as f32], rgba })
+            })
+        });
+        self.gpu.set_font_fallback(fallback);
+    }
+
     /// Forget every asset and made mesh (another game).
     #[wasm_bindgen(js_name = clearAssets)]
     pub fn clear_assets(&mut self) {

@@ -53,6 +53,7 @@ for (const [fx, want] of [
   [{ copy: 'text' }, 'commit'],
   [{ 'ask-close': true }, 'commit'],
   [{ 'content-scale': 2 }, 'commit'],
+  [{ 'font-fallback': 'ja' }, 'commit'],
   [{ title: 't' }, 'commit'],
   [{ fullscreen: true }, 'commit'],
   [{ cursor: 'none' }, 'commit'],

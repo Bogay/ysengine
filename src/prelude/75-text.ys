@@ -43,13 +43,53 @@ defn text-impl-run-adv(m n):
           else: nth(r 2)
 
 # The advance per em of character c in font metrics m. A character the font
-# doesn't have measures as its missing glyph, as the engine draws it.
+# doesn't have measures as its missing glyph, as the engine draws it, but a
+# CJK one takes its cell (text-impl-cell): the engine draws it there with an
+# installed font (the font-fallback effect) or as the missing glyph.
 defn text-impl-adv(m c):
   a =: get(m.adv str(c))
   cond:
     a: a
-    get(m "runs"): or(text-impl-run-adv(m int(c)) m.missing)
-    else: m.missing
+    get(m "runs"): or(text-impl-run-adv(m int(c)) text-impl-missing(m c))
+    else: text-impl-missing(m c)
+
+defn text-impl-missing(m c):
+  or: text-impl-cell(int(c)) m.missing
+
+# The cell of a CJK character a font lacks, per em: 1 for wide ones (Han,
+# kana, Hangul, CJK punctuation, fullwidth forms), 0.5 for halfwidth katakana
+# and Hangul, nil for the rest. src/fonts.rs cell_advance has the same table.
+defn text-impl-cell(n):
+  cond:
+    (n < 4352): nil
+    (n <= 4447): 1
+    (n < 11904): nil
+    (n <= 12350): 1
+    (n < 12353): nil
+    (n <= 13311): 1
+    (n <= 19903): 1
+    (n < 19968): nil
+    (n <= 40959): 1
+    (n < 43360): nil
+    (n <= 43391): 1
+    (n < 44032): nil
+    (n <= 55203): 1
+    (n < 63744): nil
+    (n <= 64255): 1
+    (n < 65040): nil
+    (n <= 65049): 1
+    (n < 65072): nil
+    (n <= 65135): 1
+    (n < 65281): nil
+    (n <= 65376): 1
+    (n <= 65500): 0.5
+    (n < 65504): nil
+    (n <= 65510): 1
+    (n < 131072): nil
+    (n <= 196605): 1
+    (n < 196608): nil
+    (n <= 262141): 1
+    else: nil
 
 defn text-impl-line-width(line size m):
   if m:
