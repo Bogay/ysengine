@@ -96,11 +96,6 @@ impl Ysc {
         self.rt.borrow_mut().profile(on);
     }
 
-    /// The profile rows counted since it was turned on or last taken.
-    pub fn profile_take(&self) -> Value {
-        self.rt.borrow_mut().profile_take()
-    }
-
     /// The rows, the call tree and the timeline (ysc_host::Instance::profile_take_all).
     pub fn profile_take_all(&self) -> Value {
         self.rt.borrow_mut().profile_take_all()

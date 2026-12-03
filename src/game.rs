@@ -2330,6 +2330,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// What the profiler counted since it was turned on or last taken (see
     /// `crate::profiler::Row`), with each place in the game's own files or
     /// the prelude's modules.
+    #[cfg(test)]
     pub fn profile_take(&mut self) -> Vec<crate::profiler::Row> {
         self.profile_take_all().rows
     }
