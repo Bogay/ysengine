@@ -114,7 +114,8 @@ line without one, or a key missing from the table, shows the script's own text.
 
 A translated line replaces the whole line, speaker included, so repeat the
 `Name: ` in it or the line has no speaker (`dlg-line` gives `"speaker" nil` and
-the box shows no name). The name may end in `:` or the fullwidth `：`, so
+the box shows no name). The name may end in `:` or the fullwidth `：` (in a
+`.yarn` script too, where Yarn Spinner itself only splits on `:`), so
 `雀兒：早安！` has the speaker `雀兒`. In YAML a `: ` after the name needs quotes:
 
 ```yaml
