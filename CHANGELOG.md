@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
+  game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
+  Before, a 480 x 270 game always gave a 480 x 270 picture.
+
 - **`zoom: auto`** in `config` opens the window at the biggest whole zoom that fits the screen, so
   a 480 x 270 game opens at 1440 x 810 on a 1920 x 1080 screen and 960 x 540 on a 1440 x 900
   laptop, instead of a 480 x 270 window everywhere. A number still works as before.
