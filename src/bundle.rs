@@ -517,7 +517,7 @@ fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bo
 /// named after the zip.
 enum Out {
     Dir(PathBuf),
-    Zip(zip::ZipWriter<fs::File>, String),
+    Zip(Box<zip::ZipWriter<fs::File>>, String),
 }
 
 struct Sink {
@@ -535,7 +535,7 @@ impl Sink {
             }
             let file = fs::File::create(path).with_context(|| format!("creating {}", path.display()))?;
             let top = path.file_stem().and_then(|s| s.to_str()).unwrap_or("game").to_string();
-            Out::Zip(zip::ZipWriter::new(file), top)
+            Out::Zip(Box::new(zip::ZipWriter::new(file)), top)
         } else {
             // Never write into a folder that has other things in it, so stale
             // files from an older bundle can't end up in a new one.

@@ -7,7 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 before=$(cat notices.yaml 2>/dev/null || true)
-GAY_NOTICES_REGEN=1 cargo check --quiet --locked
+# A new value each time: cargo reruns the build script only when the variable changed, and it
+# would not notice a Cargo.lock change between two regenerations.
+GAY_NOTICES_REGEN="$(date +%s%N)" cargo check --quiet --locked
 if [ "${1:-}" = "--check" ] && [ "$before" != "$(cat notices.yaml)" ]; then
   echo "notices.yaml was stale: scripts/notices.sh rewrote it; commit that" >&2
   exit 1
