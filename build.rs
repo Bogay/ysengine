@@ -20,7 +20,15 @@ fn main() {
 fn git_rev(root: &Path) {
     let git = root.join(".git");
     if git.is_dir() {
+        // HEAD names the branch; a commit changes the branch's ref, not HEAD.
         println!("cargo:rerun-if-changed={}", git.join("HEAD").display());
+        if let Some(r) = std::fs::read_to_string(git.join("HEAD")).ok().and_then(|h| h.strip_prefix("ref: ").map(|r| r.trim().to_string())) {
+            for p in [git.join(&r), git.join("packed-refs")] {
+                if p.exists() {
+                    println!("cargo:rerun-if-changed={}", p.display());
+                }
+            }
+        }
     }
     let rev = if git.exists() {
         std::process::Command::new("git")

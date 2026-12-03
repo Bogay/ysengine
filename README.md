@@ -169,7 +169,8 @@ A bundle takes every file in the game's folder except dotfiles, `saves/` and `us
 more out (`tests/`, source art, demos), list it in `bundle.ignore` in the game folder, one
 pattern per line in `.gitignore` syntax (`#` comments, `!` to take a match back, `/` at the end
 for folders only, `/` at the start or in the middle to anchor it to the game folder, `*`, `?`,
-`**`). It applies to `bundle` and `bundle --web`, there is no default list, and `bundle` prints
+`**`, `[a-z]`, `\` to escape). It applies to `bundle` and `bundle --web` (the web export leaves out
+ignored `.ys`, data and scene files too, as the desktop one does), there is no default list, and `bundle` prints
 how many files each line removed, so a pattern that matches nothing shows up as 0:
 
 ```
