@@ -532,6 +532,69 @@ fn profiler_counts_calls_and_time() {
 }
 
 #[test]
+fn profiler_keeps_call_stacks_and_a_timeline() {
+    let mut rt = Runtime::new();
+    rt.load_named(
+        "game.clj",
+        "(defn leaf [x] (* x 2))\n(defn mid [] (leaf 1) (leaf 2))\n(defn top [] (mid) (leaf 3))\n",
+    )
+    .unwrap();
+    rt.profile(true);
+    assert!(rt.profile_trace(100));
+    let t0 = rt.profile_now();
+    rt.call("top", &[]).unwrap();
+    rt.profile_span("tick 1", t0);
+    let p = rt.profile_take_all();
+    let path = |i: usize| {
+        let mut out = vec![];
+        let mut at = Some(i);
+        while let Some(n) = at {
+            out.push(p.stacks[n].name.as_str());
+            at = p.stacks[n].parent;
+        }
+        out.reverse();
+        out.join(";")
+    };
+    let mut paths: Vec<(String, u64)> = (0..p.stacks.len())
+        .map(|i| (path(i), p.stacks[i].calls))
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            ("top".into(), 1),
+            ("top;leaf".into(), 1),
+            ("top;mid".into(), 1),
+            ("top;mid;leaf".into(), 2)
+        ]
+    );
+    for (i, n) in p.stacks.iter().enumerate() {
+        assert!(n.parent.is_none_or(|q| q < i), "parents come first");
+        assert!(n.self_ms <= n.total_ms + 1e-9);
+    }
+    // Every call is on the timeline, by start; the outer call first.
+    assert_eq!(p.calls.len(), 5);
+    assert_eq!(p.stacks[p.calls[0].node].name, "top");
+    assert!(p.calls.windows(2).all(|w| w[0].start_ms <= w[1].start_ms));
+    assert_eq!(p.spans.len(), 1);
+    assert_eq!(p.spans[0].name, "tick 1");
+    assert_eq!(p.dropped, 0);
+    // The cap keeps the last calls.
+    assert!(rt.profile_trace(2));
+    rt.call("top", &[]).unwrap();
+    let p = rt.profile_take_all();
+    assert_eq!((p.calls.len(), p.dropped), (2, 3));
+    // The last two to end: leaf (3) and top, by start.
+    assert_eq!(p.stacks[p.calls[0].node].name, "top");
+    // Taking starts a new tree.
+    rt.call("leaf", &[ysc::value::Value::Int(1)]).unwrap();
+    let p = rt.profile_take_all();
+    assert_eq!(p.stacks.len(), 1);
+    rt.profile(false);
+    assert!(!rt.profile_trace(10));
+}
+
+#[test]
 fn debugger_records_from_a_breakpoint() {
     use ysc::debug::{StopKind, Watch};
     let mut rt = Runtime::new();
