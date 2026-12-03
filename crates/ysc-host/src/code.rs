@@ -950,6 +950,11 @@ impl Project {
                     && last.file != PRELUDE_FILE
                 {
                     out.push(p("duplicate", "", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
+                } else if let Some(last) = self.globals.get(&d.name)
+                    && last.file == path
+                    && let Some((f, e)) = self.files.iter().take_while(|(f, _)| f != path).find_map(|(f, i)| i.defs.iter().find(|x| x.name == d.name).map(|x| (f, x)))
+                {
+                    out.push(p("duplicate", "", format!("{} is also defined in {} (line {}), which loads earlier and loses to this one", d.name, f, e.line)));
                 }
             }
         }
@@ -1265,6 +1270,16 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
     request(req, &sources, prelude)
 }
 
+/// The paths in the request's `files` that no check would read (not
+/// `main.ys`, `src/*.ys`, `plugins/<name>/*.ys`), so a caller can refuse
+/// them instead of ignoring them silently.
+pub fn unchecked_files(req: &Json) -> Vec<String> {
+    let Some(g) = req.get("files").and_then(Json::as_object) else { return vec![] };
+    let paths: Vec<String> = g.keys().cloned().collect();
+    let used = load_order(&paths);
+    g.keys().filter(|p| !used.contains(p)).cloned().collect()
+}
+
 /// The game's source files among paths (relative to the game folder), in
 /// the order the engine loads them (src/game.rs `sources`): src/*.ys and
 /// plugins/<name>/*.ys (and the built-in packages/<name>/*.ys it requires)
@@ -1498,9 +1513,15 @@ defn init(env): f(1 2)
         assert_eq!(r["file"], "main.ys");
         let ps = request(&json!({"op": "lint"}), &sources, PRE).unwrap();
         let k = kinds(ps["problems"].as_array().unwrap());
-        assert_eq!(k.len(), 1, "{k:?}");
-        assert_eq!((k[0].0.as_str(), k[0].1), ("duplicate", 2));
-        assert!(k[0].2.contains("main.ys"), "{k:?}");
+        assert_eq!(k.len(), 2, "{k:?}");
+        assert!(k.iter().all(|x| x.0 == "duplicate"), "{k:?}");
+        // Reported on both files: the loser names the winner, the winner the loser.
+        let on = |f: &str| ps["problems"].as_array().unwrap().iter().find(|p| p["file"] == f).map(|p| p["msg"].as_str().unwrap().to_string());
+        assert!(on("src/10-a.ys").unwrap().contains("main.ys"), "{k:?}");
+        assert!(on("main.ys").unwrap().contains("src/10-a.ys"), "{k:?}");
+        let only = request(&json!({"op": "lint", "only": ["main.ys"]}), &sources, PRE).unwrap();
+        assert_eq!(only["problems"].as_array().unwrap().len(), 1);
+        assert_eq!(unchecked_files(&json!({"files": {"main.ys": "", "machine/src/bot.ys": "", "src/a.ys": ""}})), vec!["machine/src/bot.ys"]);
     }
 }
 

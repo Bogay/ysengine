@@ -103,6 +103,13 @@ without running anything:
 | `"def-of"` `"name"` (`"file"` `"line"`) | `{"name" "kind" "file" "line" "col" "sig" "doc"}` |
 | `"prelude"` | `{"text" s}`, the prelude `"prelude.ys"` lines refer to |
 
+`"root"` (a folder of the game, or `user://...`) checks that folder instead of the game's own,
+for a hosted game, a mod or a player's program: its `main.ys`, `src/*.ys` and `plugins/` are the
+files, and `"files"` paths are relative to it. A `"files"` path that would not be checked (not
+`main.ys`, `src/*.ys` or `plugins/<name>/*.ys`) is an error, not silently ignored. A name defined
+in two files is reported on both: the earlier file's problem says the later one wins, the later
+one's says it replaces the earlier (`"only"` keeps either).
+
 The desktop and the browser give the same answers (crates/ysc-host/src/code.rs).
 
 ## Watching files

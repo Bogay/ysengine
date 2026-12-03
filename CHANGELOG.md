@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`fs` `"code"` requests take a `"root"`** (a folder of the game or `user://`) to check another
+  folder's code, such as a hosted game or a player's program. A `"files"` path that would not be
+  checked is now an error instead of being ignored, and a name defined in two files is reported on
+  both files. See [docs/prelude/fs.md](docs/prelude/fs.md#checking-code).
+
 - **`gay-engine lint <dir>...`**: checks games' YS from the command line with the editor's and
   `lsp`'s checks, prints one `file:line:col: severity rule: message` line per problem and exits 1 on
   an error (on any problem with `--strict`), for CI. It adds `layout` warnings: trailing whitespace,

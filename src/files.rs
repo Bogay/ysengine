@@ -284,10 +284,26 @@ impl Files {
     /// with the request's `files` ({path text}: unsaved edits) over them,
     /// analyzed with the prelude (crates/ysc-host/src/code.rs).
     fn code(&self, r: &Value) -> Result<Value, String> {
-        let mut disk: Vec<(String, String)> = code_paths(&self.root)
+        let bad = ysc_host::code::unchecked_files(r);
+        if !bad.is_empty() {
+            return Err(format!("code: files {bad:?} are not checked; only main.ys, src/*.ys and plugins/<name>/*.ys (under \"root\") are"));
+        }
+        // "root": a folder (of the game, or user://) to check instead of the game's own.
+        let dir = match r.get("root") {
+            None | Some(Value::Null) => self.root.clone(),
+            Some(Value::String(p)) => {
+                let d = self.resolve(p).map_err(|e| format!("code: root {e}"))?;
+                if !d.is_dir() {
+                    return Err(format!("code: root {p:?} is not a folder"));
+                }
+                d
+            }
+            Some(other) => return Err(format!("code: root must be a string, got {other}")),
+        };
+        let mut disk: Vec<(String, String)> = code_paths(&dir)
             .into_iter()
             .filter_map(|p| {
-                let t = self.resolve(&p).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
+                let t = std::fs::read_to_string(dir.join(&p)).ok()?;
                 Some((p, t))
             })
             .collect();
@@ -395,6 +411,28 @@ mod tests {
         assert_eq!(a["clean"]["problems"], json!([]));
         assert_eq!(a["edited"]["problems"][0]["kind"], "arity", "{a}");
         assert_eq!((a["def"]["file"].as_str(), a["def"]["line"].as_u64()), (Some("src/10-a.ys"), Some(2)));
+    }
+
+    #[test]
+    fn code_root_checks_another_folder_and_refuses_unchecked_files() {
+        let d = tmp("coderoot");
+        std::fs::create_dir_all(d.join("machine/src")).unwrap();
+        std::fs::write(d.join("main.ys"), "!ys-0\ndefn init(env): 1\n").unwrap();
+        std::fs::write(d.join("machine/main.ys"), "!ys-0\ndefn init(env): helper(1)\n").unwrap();
+        std::fs::write(d.join("machine/src/h.ys"), "!ys-0\ndefn helper(x): x\n").unwrap();
+        let mut f = Files::new(&d, Access::Read);
+        let a = ask(&mut f, json!([
+            {"fs": "code", "id": "own", "op": "lint"},
+            {"fs": "code", "id": "sub", "op": "lint", "root": "machine", "files": {"main.ys": "!ys-0\ndefn init(env): helper(1 2)\n"}},
+            {"fs": "code", "id": "def", "op": "def-of", "name": "helper", "root": "machine"},
+            {"fs": "code", "id": "ignored", "op": "lint", "files": {"machine/src/bot.ys": "!ys-0\n"}},
+            {"fs": "code", "id": "nodir", "op": "lint", "root": "nope"},
+        ]));
+        assert_eq!(a["own"]["problems"], json!([]));
+        assert_eq!(a["sub"]["problems"][0]["kind"], "arity", "{a}");
+        assert_eq!(a["def"]["file"], "src/h.ys");
+        assert!(a["ignored"].to_string().contains("machine/src/bot.ys"), "{a}");
+        assert!(a["nodir"].to_string().contains("not a folder"), "{a}");
     }
 
     /// The analysis knows every name the prelude, the games and the editor
