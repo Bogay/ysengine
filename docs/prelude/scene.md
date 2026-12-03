@@ -164,7 +164,7 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
 - **Looks.** `pos` is the entity's centre and `rot`/`scale` turn and size the
   look around it. A look is one map (or a list of them) with one of:
   `rect: [w h]` (centred), `circle: r`, `poly: [[x y] ...]`,
-  `polyline: [[x y] ...]` and `line: [x1 y1 x2 y2]` (relative to `pos`; widths
+  `polyline: [[x y] ...]` (either also as a flat `[x0 y0 x1 y1 ...]`) and `line: [x1 y1 x2 y2]` (relative to `pos`; widths
   are not scaled), `light: radius` (a 2D light, see "Lights"), `sprite: name` (`pos` is where
   its pivot lands, the top left without one; scaled through `w`/`h`, or a
   `group` without them), `text: "..."` (`size` times the scale), or

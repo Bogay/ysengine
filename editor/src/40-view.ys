@@ -97,6 +97,11 @@ defn ed-frame-all(s r):
     then: assoc(ed-frame-box(s r ed-box-of(pts)) "msg" if(seq(sel) str("framed " s.sel) "framed the scene"))
     else: ed-cam-home(s)
 
+# A poly or polyline look's points as [[x y] ...], from pairs or a flat
+# [x0 y0 x1 y1 ...].
+defn ed-look-pairs(pts):
+  if(number?(first(pts)) map(vec partition(2 pts)) pts)
+
 defn ed-box-of(pts):
   xs =: map(first pts)
   ys =: map(second pts)
@@ -130,8 +135,8 @@ defn ed-look-box(s look sx sy):
     number?(get(look "circle")):
       c =: get(look "circle") * sx
       =>: vector((0 - c) (0 - c) c c)
-    sequential?(get(look "poly")): ed-box-of(map(\(vector((nth(_ 0) * sx) (nth(_ 1) * sy))) get(look "poly")))
-    sequential?(get(look "polyline")): ed-box-of(map(\(vector((nth(_ 0) * sx) (nth(_ 1) * sy))) get(look "polyline")))
+    sequential?(get(look "poly")): ed-box-of(map(\(vector((nth(_ 0) * sx) (nth(_ 1) * sy))) ed-look-pairs(get(look "poly"))))
+    sequential?(get(look "polyline")): ed-box-of(map(\(vector((nth(_ 0) * sx) (nth(_ 1) * sy))) ed-look-pairs(get(look "polyline"))))
     sequential?(get(look "line")):
       l =: get(look "line")
       =>: ed-box-of(vector(vector((l.0 * sx) (l.1 * sy)) vector((l.2 * sx) (l.3 * sy))))
