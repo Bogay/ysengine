@@ -119,6 +119,10 @@ BBCode has no standard, so these are the rules GAY Engine follows:
   layout from `rich-layout` instead, which costs nothing.
 - `rich-plain(text opts?)`: the text without tags, keys as their labels and
   icons left out: for a log, a screen reader or a search.
+- `rich-hit(layout x y opts?)`, `rich-rects(layout match opts?)` and
+  `rich-pieces(layout opts?)`: the piece of a layout under a point, the boxes
+  of the pieces whose span matches, and every piece with its place, for
+  [clickable links](#links-and-hit-tests).
 - `rich-escape(s)`: `s` with every `[` as `[lb]`.
 - `rich-rainbow(glyph)`: a ready-made effect for a custom tag that colours each
   letter in its own hue, cycling with time.
@@ -151,6 +155,48 @@ it made, by the text and the options that change a layout (`"font"`, `"size"`,
 `rich-tags`: the same text drawn every frame is laid out once. Tags whose
 function returns different markup for the same arguments would be remembered
 too, so keep them pure.
+
+## Links and hit tests
+
+A span may carry keys rich text doesn't know, such as `"link"` (the spans
+[`md-parse`](../markdown.md) makes have it). They stay on each piece of the
+layout, and neighbouring spans with different keys stay separate pieces even
+in the same colour. So a game can find what is under the mouse:
+
+```yaml
+OPTS =:: {"x": 20, "y": 40, "w": 400, "font": "outfit", "size": 18}
+TEXT =:: [{"text": "Read the "}, {"text": "manual", "link": "manual", "color": "#8cf"}, {"text": "."}]
+
+defn update(s in):
+  layout =: rich-layout(TEXT OPTS)
+  p =: rich-hit(layout in.mouse.x in.mouse.y OPTS)
+  link =: p && get(p "link")
+  s2 =: assoc(s "hover" link)
+  if (link && in.mouse.pressed): assoc(s2 "page" link) s2
+
+defn view(s):
+  layout =: rich-layout(TEXT OPTS)
+  under =: if(s.hover rich-rects(layout {"link" s.hover} OPTS) [])
+  lines =: mapv(fn([[x y w h]] hash-map("rect" vector(x ((y + h) - 2) w 1) "color" "#8cf")) under)
+  =>: vec(concat([rich-draw(layout OPTS)] lines))
+```
+
+- `rich-hit(layout x y opts?)`: the piece under the point, or nil. A piece is
+  a run of letters from one span (or an icon or a key) with every key of its
+  span, `"text"` (or `"icon"`, or `"key"` and its `"label"`), its box on
+  screen `"x"` `"y"` `"w"` `"h"` (the line's height), `"line"` (from 0) and
+  `"n"` (its first character's index, as `"chars"` counts).
+- `rich-rects(layout match opts?)`: `[x y w h]` of each piece whose span
+  matches, in reading order, for underlines and hover highlights. `match` is a
+  key (`"link"`: pieces that have it), a map (`{"link" "manual"}`: pieces with
+  those values) or a function of a piece. A link that wraps, or that has a
+  bold word inside, gives a box per piece.
+- `rich-pieces(layout opts?)`: every piece with its place, in reading order.
+  Line breaks and the spaces where a line wraps aren't pieces.
+
+`opts` are the ones `rich-draw` gets: `"x"`, `"y"`, `"w"` and `"align"` place
+the text (without them it sits at 0, 0). Effects (`[wave]`, `[shake]`) and
+`"chars"` don't move or hide pieces here.
 
 ## Custom tags
 
