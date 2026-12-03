@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Characters ride rising platforms without sinking** ([#548](https://github.com/Bogay/ysengine/issues/548)).
+  A `character` whose `phys-move` pressed it down onto a rising `kinematic` lift (the docs' "stay pressed to
+  the floor") sank through it, even with `ride: true`. `ride` now adds the lift's motion after the move, so the
+  lift carries the character up, and a move first pushes the character out of anything that moved into it.
+
 - **avg: stories built and verified by avgc.** `requires: [avg]` plays a story written in
   Typst for [avgc](https://github.com/Bogay/avgc) from `story/<name>.ir.json`, with avgc's
   own VM (copied into `crates/avg-vm`, refreshed by `scripts/sync-avgc.sh`), so the game

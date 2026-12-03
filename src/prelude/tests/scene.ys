@@ -319,6 +319,8 @@ lt-cam =: scene-camera-view({"camera" {"x" 100 "y" 0 "zoom" 1 "home" [0 0]}} 100
   expect("draw order, z last" map(\(get(_ "id")) sf-draw) ["ground" "crate1" "crate2" "level1/3" "hero"])
   near("draw poly" get(sf-draw.3 "poly") [[0 0] [10 0] [0 10]])
   near("draw polyline turned and scaled" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 1.5707963 2 "p") "polyline") [[5 5] [5 25]])
+  near("draw flat polyline stays flat" get(scene-impl-cmd({"polyline" [0 0 10 0] "width" 4} [5 5] 1.5707963 2 "p") "polyline") [5 5 5 25])
+  near("draw flat poly" get(scene-impl-cmd({"poly" [0 0 10 0 0 10]} [1 2] 0 1 "p") "poly") [1 2 11 2 1 12])
   expect("polyline fields pass" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 0 1 "p") "width") 4)
   near("draw scaled circle" get(sf-draw.4 "circle") [10 20 10])
   expect("layer z order" map(\(get(_ "id")) sz-draw) ["back" "low" "shadow" "mid" "coin" "front" "hero"])

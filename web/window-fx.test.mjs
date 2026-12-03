@@ -1,7 +1,7 @@
 // node web/window-fx.test.mjs: the browser's cursor and rumble effects
 // (web/engine.js) read their values as the desktop does (src/windowfx.rs,
 // src/gamepad.rs).
-import { cursorCss, parseRumble } from './engine.js';
+import { cursorCss, openUrl, parseRumble } from './engine.js';
 
 let failed = 0, cases = 0;
 const check = (what, got, want) => {
@@ -26,6 +26,14 @@ check('defaults, all, clamped', parseRumble({ rumble: 'all', strong: 2, secs: 60
 check('a bad pad', parseRumble({ rumble: 'left' }), null);
 check('a negative pad', parseRumble({ rumble: -1 }), null);
 check('a bad number', parseRumble({ rumble: 0, weak: 'x' }), null);
+
+for (const ok of ['https://example.com/a?b=1&c=2', 'http://x', 'HTTPS://Example.com', 'mailto:me@example.com']) check(`open ${ok}`, openUrl(ok), ok);
+const openErr = (v) => openUrl(v).error ?? '';
+for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'https://', '/home/me/notes.md']) check(`open refuses ${bad}`, openErr(bad).includes('http, https and mailto'), true);
+check('open refuses a space', openErr('https://x.com/a b').includes('space'), true);
+check('open refuses a newline', openErr('https://x.com/\n').includes('control'), true);
+check('open refuses a number', openErr(3).includes('wants an address'), true);
+check('open refuses a long address', openErr('https://' + 'a'.repeat(2048)).includes('longer than'), true);
 
 console.log(`${cases - failed}/${cases} window effect checks passed`);
 process.exit(failed ? 1 : 0);

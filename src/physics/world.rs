@@ -652,14 +652,14 @@ impl World {
     /// angles with a sign, so it sticks to walls on one side; this one treats
     /// both dimensions and both sides alike.
     fn character_move(&mut self, h: RigidBodyHandle, m: &Map<String, Value>, dt: f32) -> Touching {
-        let Some(mut by) = get(m, "by").and_then(dim::vec) else { return Touching::default() };
+        let Some(by) = get(m, "by").and_then(dim::vec) else { return Touching::default() };
         let rb = &self.pw.bodies[h];
         let Some(&c) = rb.colliders().first() else { return Touching::default() };
         let col = &self.pw.colliders[c];
         // From the body, not the collider: a `set` of `pos` this update moved the body, and the collider only follows at
         // the next step. The collider's own `offset` still applies, and comes off again when the body is placed.
         let body = *rb.position();
-        let start = col.position_wrt_parent().map_or(body, |local| body * *local);
+        let mut start = col.position_wrt_parent().map_or(body, |local| body * *local);
         let (shape, offset) = (col.shared_shape().clone(), start.translation - body.translation);
         let n = |k: &str| get(m, k).and_then(num);
         let up = self.up;
@@ -668,6 +668,9 @@ impl World {
         // Keep this gap to everything, so the next cast starts clear.
         let skin = 0.01 * unit;
         let height = shape.compute_local_aabb().half_extents().dot(up.abs()) * 2.0;
+        // The casts below ignore what they start inside, so first get out of anything that moved into the
+        // character since its last move (a kinematic lift rising into it, a platform sliding against it).
+        start.translation = self.push_out(h, shape.as_ref(), start, skin, floor_cos, dt);
         let snap = match get(m, "snap") {
             Some(Value::Bool(false)) => 0.0,
             Some(v) => num(v).unwrap_or(0.0),
@@ -698,8 +701,8 @@ impl World {
         };
         // A hit we are not moving into (touching it, moving along or away)
         // is skipped, or sliding along a floor would stop at every step.
-        let first_hit = |from: Vector, dir: Vector, dist: Real| {
-            let mut ignore = Vec::new();
+        let first_hit_past = |from: Vector, dir: Vector, dist: Real, past: &[ColliderHandle]| {
+            let mut ignore = past.to_vec();
             for _ in 0..4 {
                 let (ch, hit) = cast(from, dir, dist, &ignore)?;
                 let mut normal = hit.normal1;
@@ -713,15 +716,20 @@ impl World {
             }
             None
         };
+        let first_hit = |from: Vector, dir: Vector, dist: Real| first_hit_past(from, dir, dist, &[]);
         let floor = |at: Vector| first_hit(at, -up, 2.0 * skin).filter(|(_, _, n)| n.dot(up) >= floor_cos).map(|(ch, _, _)| ch);
         let was_grounded = floor(start.translation);
-        // Riding: the ground moves, so the character goes with it.
-        if matches!(get(m, "ride"), Some(Value::Bool(true)))
+        // Riding: the ground moves this step, so the character goes with it. The move itself is made against
+        // where the ground is now, and the ground's own motion added after it (see below), so a rising floor
+        // lifts the character instead of the step moving the floor up into it.
+        let ride = if matches!(get(m, "ride"), Some(Value::Bool(true)))
             && let Some(ground) = was_grounded.and_then(|ch| self.pw.colliders.get(ch)?.parent())
             && let Some(other) = self.pw.bodies.get(ground)
         {
-            by += other.linvel() * dt;
-        }
+            Some((other.colliders().to_vec(), other.linvel() * dt))
+        } else {
+            None
+        };
         let was_grounded = was_grounded.is_some();
         let mut pos = start.translation;
         let mut remaining = by;
@@ -774,6 +782,13 @@ impl World {
             right: wall(Vector::X),
             ground,
         };
+        // Then the ground's motion, past the ground itself (it moves too) but stopping at anything else.
+        if let Some((past, shift)) = ride
+            && let Some(dir) = shift.try_normalize()
+        {
+            let len = shift.length();
+            pos += dir * first_hit_past(pos, dir, len, &past).map_or(len, |(_, toi, _)| toi);
+        }
         // With "push" (the character's mass), it shoves dynamic bodies it runs into.
         if let Some(mass) = n("push").filter(|m| *m > 0.0) {
             for (ch, normal, left) in pushed {
@@ -793,6 +808,43 @@ impl World {
         }
         self.changed.insert(key(h));
         t
+    }
+}
+
+impl World {
+    /// Where a character's `shape` at `at` ends up once pushed out of the solid colliders it overlaps,
+    /// deepest first, along each contact's normal to `skin` clear. A one-way platform pushes only up,
+    /// and only as far as it rose into the character in a step of `dt`, so one jumping up through
+    /// it is not popped on top.
+    fn push_out(&self, h: RigidBodyHandle, shape: &dyn Shape, mut at: Pose, skin: Real, floor_cos: Real, dt: Real) -> Vector {
+        let dispatcher = self.pw.narrow_phase.query_dispatcher();
+        let filter = QueryFilter::default().exclude_rigid_body(h).exclude_sensors();
+        for _ in 0..4 {
+            let mut near: Vec<ColliderHandle> =
+                self.pw.query_pipeline_with_filter(filter).intersect_shape(at, shape).map(|(ch, _)| ch).collect();
+            // In handle order, so a tie between equally deep overlaps goes the same way every run.
+            near.sort_by_key(|ch| ch.into_raw_parts());
+            let mut deepest: Option<(Real, Vector)> = None;
+            for ch in near {
+                let Some(c) = self.pw.colliders.get(ch) else { continue };
+                let Ok(Some(hit)) = dispatcher.contact(&at.inv_mul(c.position()), shape, c.shape(), 0.0) else { continue };
+                // normal1 points from the character toward the other shape, in the character's frame.
+                let out = -(at.rotation * hit.normal1);
+                let rose = || {
+                    let v = c.parent().and_then(|b| self.pw.bodies.get(b)).map_or(0.0, |b| b.linvel().dot(self.up));
+                    v.max(0.0) * dt + 2.0 * skin
+                };
+                if hit.dist >= 0.0 || (c.user_data == ONE_WAY && (out.dot(self.up) < floor_cos || -hit.dist > rose())) {
+                    continue;
+                }
+                if deepest.is_none_or(|(d, _)| hit.dist < d) {
+                    deepest = Some((hit.dist, out));
+                }
+            }
+            let Some((dist, out)) = deepest else { break };
+            at.translation += out * (skin - dist);
+        }
+        at.translation
     }
 }
 
