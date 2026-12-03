@@ -284,26 +284,19 @@ impl Files {
     /// with the request's `files` ({path text}: unsaved edits) over them,
     /// analyzed with the prelude (crates/ysc-host/src/code.rs).
     fn code(&self, r: &Value) -> Result<Value, String> {
-        let bad = ysc_host::code::unchecked_files(r);
-        if !bad.is_empty() {
-            return Err(format!("code: files {bad:?} are not checked; only main.ys, src/*.ys and plugins/<name>/*.ys (under \"root\") are"));
+        let req = fs_check::check(r, &self.rules())?;
+        // req.at is the folder to check: the game's own, or "root" (checked
+        // by fs_check). Every file goes through `place`, so a symlink out of
+        // the game's (or the user) folder is refused, as for any other read.
+        let dir = self.place(&req.shown, &req.at).map_err(|e| format!("code: root {e}"))?;
+        if !dir.is_dir() {
+            return Err(format!("code: root {:?} is not a folder", req.shown));
         }
-        // "root": a folder (of the game, or user://) to check instead of the game's own.
-        let dir = match r.get("root") {
-            None | Some(Value::Null) => self.root.clone(),
-            Some(Value::String(p)) => {
-                let d = self.resolve(p).map_err(|e| format!("code: root {e}"))?;
-                if !d.is_dir() {
-                    return Err(format!("code: root {p:?} is not a folder"));
-                }
-                d
-            }
-            Some(other) => return Err(format!("code: root must be a string, got {other}")),
-        };
         let mut disk: Vec<(String, String)> = code_paths(&dir)
             .into_iter()
             .filter_map(|p| {
-                let t = std::fs::read_to_string(dir.join(&p)).ok()?;
+                let at = Target { user: req.at.user, parts: req.at.parts.iter().cloned().chain(p.split('/').map(str::to_string)).collect() };
+                let t = self.place(&p, &at).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
                 Some((p, t))
             })
             .collect();
@@ -433,6 +426,43 @@ mod tests {
         assert_eq!(a["def"]["file"], "src/h.ys");
         assert!(a["ignored"].to_string().contains("machine/src/bot.ys"), "{a}");
         assert!(a["nodir"].to_string().contains("not a folder"), "{a}");
+    }
+
+    /// A code root, or a source file in it, that leads out of the game's
+    /// folder (`..`, an absolute path, a symlink) is refused or skipped:
+    /// its text never reaches the analysis.
+    #[cfg(unix)]
+    #[test]
+    fn code_root_stays_inside_the_folder() {
+        let d = tmp("coderootesc");
+        let outside = tmp("coderootesc-out");
+        std::fs::create_dir_all(outside.join("src")).unwrap();
+        std::fs::write(outside.join("main.ys"), "!ys-0\ndefn init(env): 1\n").unwrap();
+        std::fs::write(outside.join("src/secret.ys"), "!ys-0\ndefn secret(x): x\n").unwrap();
+        std::fs::create_dir_all(d.join("machine/src")).unwrap();
+        std::fs::write(d.join("machine/main.ys"), "!ys-0\ndefn init(env): 1\n").unwrap();
+        std::os::unix::fs::symlink(outside.join("src/secret.ys"), d.join("machine/src/leak.ys")).unwrap();
+        std::os::unix::fs::symlink(&outside, d.join("out")).unwrap();
+        std::os::unix::fs::symlink(outside.join("src/secret.ys"), d.join("main.ys")).unwrap();
+        let mut f = Files::new(&d, Access::Read);
+        let a = ask(&mut f, json!([
+            {"fs": "code", "id": "leak", "op": "def-of", "name": "secret", "root": "machine"},
+            {"fs": "code", "id": "own", "op": "def-of", "name": "secret"},
+            {"fs": "code", "id": "link", "op": "lint", "root": "out"},
+            {"fs": "code", "id": "up", "op": "lint", "root": "../coderootesc-out"},
+            {"fs": "code", "id": "abs", "op": "lint", "root": outside.to_str().unwrap()},
+            {"fs": "code", "id": "user", "op": "lint", "root": "user://"},
+            {"fs": "code", "id": "num", "op": "lint", "root": 3},
+        ]));
+        assert_eq!(a["leak"], json!({"error": "no definition of secret"}), "{a}");
+        assert_eq!(a["own"], json!({"error": "no definition of secret"}), "{a}");
+        assert!(a["link"]["error"].as_str().unwrap().contains("leaves the folder"), "{a}");
+        assert!(a["up"]["error"].is_string(), "{a}");
+        assert!(a["abs"]["error"].is_string(), "{a}");
+        assert!(a["user"]["error"].as_str().unwrap().contains("no user:// folder"), "{a}");
+        assert!(a["num"]["error"].as_str().unwrap().contains("must be a string"), "{a}");
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&outside).unwrap();
     }
 
     /// The analysis knows every name the prelude, the games and the editor
