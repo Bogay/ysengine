@@ -35,11 +35,26 @@ defn net-online?(x):
 defn net-me(env):
   get-in: env ["net" "me"] 0
 
-# Player p's name on a relay with accounts (env.net.accounts), else
-# "Player 1", "Player 2", ... Every machine sees the same names; like
-# net-me, they are for view, not for update. Reads a state that kept env.net.
+# Player p's name: their account's on a relay with accounts
+# (env.net.accounts), else the "name" they sent in their meta (run --name,
+# lobby-join's "meta"; trimmed, at most 32 characters), else "Player 1",
+# "Player 2", ... Every machine sees the same names; like net-me, they are
+# for view, not for update. Reads a state that kept env.net.
 defn net-name(env p):
-  or: get-in(env ["net" "accounts" p "name"]) str("Player " inc(p))
+  or: get-in(env ["net" "accounts" p "name"]) net-impl-meta-name(net-meta(env p)) str("Player " inc(p))
+
+# Player p's meta: the flat map they sent about themselves in their hello
+# (env.net.meta), {} when they sent none. Untrusted: anyone can send
+# anything of the right shape, so check what the game reads from it.
+defn net-meta(env p):
+  m =: get-in(env ["net" "meta" p])
+  if map?(m): m {}
+
+defn net-impl-meta-name(m):
+  n =: get(m "name")
+  when string?(n):
+    t =: clojure::string/trim(n)
+    when seq(t): subs(t 0 min(32 count(t)))
 
 # Player p's account id on a relay with accounts (nil without accounts).
 defn net-id(env p):

@@ -20,6 +20,8 @@
 //! version: 1
 //! token: secret        # only when the relay runs with --token
 //! login: eyJhbGci...   # a login token, only on a relay with accounts
+//! meta: {name: Ann}    # optional: what the player says about themselves
+//!                      # (a flat map, relay::check_meta), untrusted
 //! ---
 //! type: input          # my input for a tick
 //! tick: 120
@@ -47,6 +49,8 @@
 //! delay: 4
 //! accounts: [{id: github:7, name: Bob}, {id: github:42, name: Ann}]
 //!                      # with accounts: every player's, by number
+//! meta: [{name: Bob}, {name: Ann}]
+//!                      # when anyone sent meta: every player's, by number
 //! ---
 //! type: input          # another player's input, with their number
 //! player: 0
@@ -115,7 +119,7 @@
 use crate::auth::{self, Account};
 use crate::relay::{self, Gate, Hello};
 use anyhow::{bail, Context, Result};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
@@ -439,16 +443,17 @@ impl Joined {
 /// Join a room and wait until it starts.
 #[allow(dead_code)]
 pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<Joined> {
-    join_with(url, game, players, delay, false, &[])
+    join_with(url, game, players, delay, false, &[], &Map::new())
 }
 
 /// `join`, offering rejoin secrets: if one of them holds a seat in the
 /// room's game, we take it back and the game replays from the relay's log.
-/// `rollback`: the game's `config()` says `netcode: rollback`.
-pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bool, rejoin: &[String]) -> Result<Joined> {
+/// `rollback`: the game's `config()` says `netcode: rollback`. `meta`: what
+/// the player says about themselves (`run --name`, `--meta`).
+pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bool, rejoin: &[String], meta: &Map<String, Value>) -> Result<Joined> {
     let client = Client::connect(url)?;
     let room = room_of(url);
-    let mut h = with_netcode(hello(&room, game, players, delay, url), rollback);
+    let mut h = with_meta(with_netcode(hello(&room, game, players, delay, url), rollback), meta);
     if !rejoin.is_empty() {
         h["rejoin"] = json!(rejoin);
     }
@@ -579,6 +584,9 @@ pub struct Lobby {
     /// The game plays by rollback (`netcode: rollback`): its hellos say so,
     /// and its rooms default to the rollback input delay.
     pub rollback: bool,
+    /// What the player says about themselves in every hello (`run --name`,
+    /// `--meta`); a join's own `meta` goes over it.
+    pub meta: Map<String, Value>,
 }
 
 struct Joining {
@@ -592,7 +600,7 @@ struct Joining {
 
 impl Lobby {
     pub fn new(relay: &str, game: &str) -> Lobby {
-        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, account: None, joining: None, error: None, notice: None, made: 0, rollback: false }
+        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, account: None, joining: None, error: None, notice: None, made: 0, rollback: false, meta: Map::new() }
     }
 
     /// The relay URL without its token, for the game to show.
@@ -611,7 +619,21 @@ impl Lobby {
                 let room = if room.is_empty() { self.made_up_name() } else { room };
                 let private = e.get("private").and_then(Value::as_bool).unwrap_or(false);
                 let delay = n("delay", if self.rollback { ROLLBACK_DELAY } else { DEFAULT_DELAY });
-                self.join(&room, n("players", 2) as usize, delay, private, &s("password"));
+                let mut meta = self.meta.clone();
+                match relay::check_meta(e.get("meta")) {
+                    Ok(m) => meta.extend(m),
+                    Err(m) => {
+                        eprintln!("[lobby] join: {m}");
+                        self.error = Some(m);
+                        return;
+                    }
+                }
+                if let Err(m) = relay::check_meta(Some(&Value::Object(meta.clone()))) {
+                    eprintln!("[lobby] join: {m}");
+                    self.error = Some(m);
+                    return;
+                }
+                self.join(&room, n("players", 2) as usize, delay, private, &s("password"), &meta);
             }
             "leave" => self.joining = None,
             other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join or leave)"),
@@ -633,9 +655,9 @@ impl Lobby {
     }
 
     /// Sit in a room (leaving any other one).
-    pub fn join(&mut self, room: &str, players: usize, delay: u64, private: bool, password: &str) {
+    pub fn join(&mut self, room: &str, players: usize, delay: u64, private: bool, password: &str, meta: &Map<String, Value>) {
         let client = Client::open(&room_url(&self.relay, room));
-        let mut h = with_netcode(hello(room, &self.game, players, delay, &self.relay), self.rollback);
+        let mut h = with_meta(with_netcode(hello(room, &self.game, players, delay, &self.relay), self.rollback), meta);
         if private {
             h["private"] = json!(true);
         }
@@ -1643,6 +1665,22 @@ mod tests {
         drop(b);
         rejoin_conformance(&url("back"));
 
+        // What each player says about themselves reaches everyone (#486).
+        let meta = |m: Value| m.as_object().unwrap().clone();
+        let second = std::thread::spawn({
+            let u = url("meta");
+            move || join_with(&u, "Test", 2, 3, false, &[], &meta(json!({"name": "Bo"}))).unwrap()
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        let a = join_with(&url("meta"), "Test", 2, 3, false, &[], &meta(json!({"name": "Ann", "hue": 210}))).unwrap();
+        let b = second.join().unwrap();
+        let want = if b.me == 0 { json!([{"name": "Bo"}, {"name": "Ann", "hue": 210}]) } else { json!([{"name": "Ann", "hue": 210}, {"name": "Bo"}]) };
+        assert_eq!(a.start["meta"], want);
+        assert_eq!(net_env(b.me, 2, &b.start)["meta"], want);
+        drop((a, b));
+        let bad = join_with(&url("meta-bad"), "Test", 2, 3, false, &[], &meta(json!({"name": ["x"]})));
+        assert!(bad.is_err_and(|e| e.to_string().contains("flat map")));
+
         // A seat left before the start goes to the next player.
         let quitter = Client::connect(&url("early")).unwrap();
         let mut hello = json!({"type": "hello", "room": room_of(&url("early")), "players": 2, "game": "Test", "version": VERSION});
@@ -1763,12 +1801,12 @@ mod tests {
         assert!(!b.lock.ready(), "B should be waiting for A");
 
         // Without the secret, the seat stays held.
-        let stranger = join_with(url, "Test", 2, 3, false, &["not-the-secret".into()]);
+        let stranger = join_with(url, "Test", 2, 3, false, &["not-the-secret".into()], &Map::new());
         assert!(stranger.is_err_and(|e| e.to_string().contains("full")));
 
         // With it, A is back in its seat, with the room's seed, and the log
         // brings a fresh machine back to where B is.
-        let back = join_with(url, "Test", 2, 3, false, &[secret.clone()]).unwrap();
+        let back = join_with(url, "Test", 2, 3, false, &[secret.clone()], &Map::new()).unwrap();
         assert_eq!((back.me, back.secret(), &back.start["seed"]), (me_a, Some(secret.clone()), &start["seed"]));
         let resume = back.resume().expect("welcome says where to resume");
         assert!(resume as usize >= stuck, "resume {resume} is behind B at {stuck}");
@@ -1817,11 +1855,11 @@ mod tests {
         let game = format!("Lobby {tag}");
         let (open, secret, locked) = (format!("open-{tag}"), format!("secret-{tag}"), format!("locked-{tag}"));
         let mut host = Lobby::new(&relay, &game);
-        host.join(&open, 2, 3, false, "");
+        host.join(&open, 2, 3, false, "", &Map::new());
         let mut hidden = Lobby::new(&relay, &game);
-        hidden.join(&secret, 2, 3, true, "");
+        hidden.join(&secret, 2, 3, true, "", &Map::new());
         let mut keeper = Lobby::new(&relay, &game);
-        keeper.join(&locked, 3, 5, false, "pw");
+        keeper.join(&locked, 3, 5, false, "pw", &Map::new());
         for l in [&mut host, &mut hidden, &mut keeper] {
             settle(l, "waiting", |s| s["status"] == "waiting");
         }
@@ -1841,18 +1879,18 @@ mod tests {
 
         // A locked room needs its password; a private one is joined by name.
         let mut guest = Lobby::new(&relay, &game);
-        guest.join(&locked, 2, 3, false, "");
+        guest.join(&locked, 2, 3, false, "", &Map::new());
         settle(&mut guest, "a refusal", |s| s["error"].is_string());
         assert!(guest.snapshot()["error"].as_str().unwrap().contains("password"), "{}", guest.snapshot());
         assert_eq!(guest.snapshot()["status"], "idle");
-        guest.join(&secret, 2, 3, false, "");
+        guest.join(&secret, 2, 3, false, "", &Map::new());
         let (Joined { client: _g, start: start_g, me: me_g, .. }, room_g) = settle(&mut guest, "the start", |_| false).unwrap();
         let (Joined { client: _h, start: start_h, me: me_h, .. }, _) = settle(&mut hidden, "the start", |_| false).unwrap();
         assert_eq!((room_g.as_str(), me_g, me_h), (secret.as_str(), 1, 0));
         assert_eq!(start_g["seed"], start_h["seed"]);
 
         // Leaving before the start takes the room off the list.
-        host.join(&format!("moved-{tag}"), 2, 3, false, "");
+        host.join(&format!("moved-{tag}"), 2, 3, false, "", &Map::new());
         settle(&mut host, "waiting", |s| s["status"] == "waiting" && s["room"] == json!(format!("moved-{tag}")));
         std::thread::sleep(Duration::from_millis(300));
         browser.list();
@@ -1952,7 +1990,7 @@ mod tests {
         assert_eq!(expect(&b.client, "leave")["player"], json!(1 - b.me));
         assert!(started.elapsed() < Duration::from_secs(2));
         // Too late: the seat is gone.
-        assert!(join_with(&url, "Test", 2, 3, false, &[secret]).is_err_and(|e| e.to_string().contains("full")));
+        assert!(join_with(&url, "Test", 2, 3, false, &[secret], &Map::new()).is_err_and(|e| e.to_string().contains("full")));
     }
 
     #[test]

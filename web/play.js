@@ -3,7 +3,7 @@
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
-import { setLogin } from './net.js';
+import { setLogin, setMeta } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
@@ -144,6 +144,14 @@ try {
     else login = sessionStorage.getItem('gay-login');
   } catch { /* no storage: the URL's login still works */ }
   if (login) setLogin(login);
+  // &name=Ann and &meta={"hue":210}: what this player tells the others
+  // online (env.net.meta; net-name reads its name), as run --name / --meta.
+  {
+    let meta = {};
+    try { meta = params.get('meta') ? JSON.parse(params.get('meta')) : {}; } catch { say('meta: not a JSON map', true); }
+    if (params.get('name')) meta = { ...meta, name: params.get('name') };
+    setMeta(meta);
+  }
   if (params.has('login')) {
     const clean = new URLSearchParams(params);
     clean.delete('login');
