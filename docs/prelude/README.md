@@ -1,6 +1,6 @@
 # The prelude, by task
 
-Every game gets the prelude: about 760 functions in 50 modules, loaded before `main.ys`
+Every game gets the prelude: about 1,600 functions in 50 files, loaded before `main.ys`
 with no `require`. It's big enough that writing your own helper is often quicker than
 finding the one that exists. Most of the example games did that at least once, with toasts,
 undo, clocks, rect tests and steering. Look here first. For each name's arguments, run
@@ -41,16 +41,16 @@ client.
 | read typed text, paste, copy | `typed-text`, `type-into`, `input-paste`, `input-copy` | [input](input.md) |
 | on-screen touch buttons and sticks | `touch-controls-view`, `touch-control-at` | [input](input.md) |
 | double clicks, the wheel, mouse movement | `input-double-click?`, `mouse-wheel`, `mouse-delta` | [input](input.md) |
-| know what was clicked in the view | `pick` | [pick](pick.md) |
+| know what was clicked in the view | `pick-mouse`, `pick-at`, `picked-top` | [pick](pick.md) |
 
 ### Numbers, randomness and text
 
 | ... | Use | Module |
 | --- | --- | --- |
-| clamp, lerp, wrap, remap | `clamp`, `lerp`, `wrap`, `remap`, `approach` | [math](math.md) |
+| clamp, lerp, wrap, remap | `clamp`, `lerp`, `wrap`, `remap`, `approach` | [core](core.md), [math](math.md) |
 | 2D vectors | `v-add`, `v-sub`, `v-scale`, `v-len`, `v-norm`, `v-dist`, `v-rotate` | [math](math.md), [geom](geom.md) |
 | the same results on every machine (online games) | `det-sin`, `det-cos`, `det-atan2`, `det-pow` | [det](det.md) |
-| a random number, die, pick or shuffle | `roll`, `roll-int`, `roll-pick`, `roll-shuffle`, `roll-weighted` | [rng](rng.md) |
+| a random number, die, pick or shuffle | `roll`, `roll-int`, `roll-pick`, `roll-shuffle`, `roll-weighted` | [core](core.md), [rng](rng.md) |
 | a random roll with no state to pass along (a crit per hit) | `roll-at`, `roll-at?` | [rng](rng.md) |
 | randomness that doesn't disturb gameplay rolls | `roll-on` | [rng](rng.md) |
 | draw without repeats until the bag is empty | `bag-draw` | [rng](rng.md) |
@@ -73,7 +73,7 @@ client.
 | turn toward an angle | `angle-approach`, `angle-to`, `angle-diff` | [move](move.md) |
 | chase, flee, arrive, keep apart, wander | `steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`, `steer-wander` | [move](move.md) |
 | move along a curve or a path by distance | `curve-*` | [curve](curve.md) |
-| rigid bodies and a platformer character | `phys-*` (config `requires: [physics]`) | [physics](physics.md) |
+| rigid bodies and a platformer character | `phys-*` | [physics](physics.md) |
 | a 2D camera that follows, stays in bounds and shakes | `camera-step`, `camera-shake`, `camera-mouse` | [camera](camera.md) |
 | a 3D camera, vectors and collision | `cam3`, `v3-*` | [3d](3d.md) |
 
@@ -86,7 +86,7 @@ client.
 | field of view on a grid | `grid-fov` | [grid](grid.md) |
 | tilemaps with solid tiles | `tilemap-*` | [tilemap](tilemap.md) |
 | autotiling (edges and corners from terrain names) | `terrain-*` | [terrain](terrain.md) |
-| a path, a flow field, a waypoint graph | `tilemap-path`, `path-*`, `graph-path` | [tilemap](tilemap.md) |
+| a path, a flow field, a waypoint graph | `tilemap-path`, `path-*`, `graph-path` | [tilemap](tilemap.md) (and path) |
 | fast paths and flow fields for many units | `nav-*` (config `requires: [nav]`) | [docs/pathfinding.md](../pathfinding.md) |
 | who is near whom, for many entities | `spatial-grid`, `grid-near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/packages/hex.md](../packages/hex.md) |
@@ -112,7 +112,7 @@ client.
 | ... | Use | Module |
 | --- | --- | --- |
 | buttons, sliders, toggles, menus | `ui-begin`, `ui-button`, `ui-slider`, `ui-toggle`, `ui-menu` | [ui](ui.md) |
-| text fields, number fields, colour pickers, a text area | `ui-text-field`, `ui-number`, `ui-color`, `ui-text-area` | [ui-fields](ui-fields.md) |
+| text fields, number fields, colour pickers, a text area | `ui-text-field`, `ui-number`, `ui-color`, `ui-text-area` | [ui](ui.md), [ui-fields](ui-fields.md) |
 | panes, panels, tabs, scroll views | `ui-split`, `ui-panel`, `ui-tabs`, `ui-scroll-begin` | [ui-layout](ui-layout.md) |
 | lists, trees, drag and drop, popups, context menus | `ui-list`, `ui-tree`, `ui-drag-start`, `ui-context-menu`, `ui-modal` | [ui-lists](ui-lists.md) |
 | a message that shows for a few seconds | `ui-toast`, `ui-toasts` | [ui-lists](ui-lists.md) |
