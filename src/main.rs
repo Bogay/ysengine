@@ -1467,6 +1467,14 @@ impl App {
     }
 }
 
+/// `zoom: auto`: the biggest whole zoom at which a `canvas` sized window
+/// fits a `screen` (both in logical pixels), leaving room for the window's
+/// frame and the desktop's bars; at least 1.
+fn auto_zoom(canvas: (u32, u32), screen: (f64, f64)) -> f64 {
+    let fit = (screen.0 * 0.9 / canvas.0.max(1) as f64).min(screen.1 * 0.85 / canvas.1.max(1) as f64);
+    if fit.is_finite() { fit.floor().max(1.0) } else { 1.0 }
+}
+
 /// What to say when no window can be opened.
 const NO_DISPLAY: &str = "could not open a window (on Linux: is a desktop running, with DISPLAY or WAYLAND_DISPLAY set?)";
 
@@ -1478,9 +1486,16 @@ impl App {
     /// Open the window and set up the GPU, with readable errors.
     fn open_window(&mut self, el: &ActiveEventLoop) -> Result<()> {
         let cfg = &self.game.config;
+        let zoom = match el.primary_monitor().or_else(|| el.available_monitors().next()) {
+            Some(m) if cfg.zoom_auto => {
+                let (size, k) = (m.size(), m.scale_factor().max(0.01));
+                auto_zoom((cfg.width, cfg.height), (size.width as f64 / k, size.height as f64 / k))
+            }
+            _ => cfg.zoom,
+        };
         let attrs = Window::default_attributes()
             .with_title(&cfg.title)
-            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * cfg.zoom, cfg.height as f64 * cfg.zoom))
+            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * zoom, cfg.height as f64 * zoom))
             .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
             .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
         self.cfg_fullscreen = cfg.fullscreen;
@@ -2623,6 +2638,18 @@ const PROFILE_ROWS: usize = 30;
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    #[test]
+    fn auto_zoom_fits_the_screen() {
+        // 480 x 270 on a 1920 x 1080 screen: 3 (1440 x 810); 4 would be 1080 tall.
+        assert_eq!(auto_zoom((480, 270), (1920.0, 1080.0)), 3.0);
+        // The same game on a 1440 x 900 laptop (a 2880 x 1800 display at 2x): 2.
+        assert_eq!(auto_zoom((480, 270), (1440.0, 900.0)), 2.0);
+        assert_eq!(auto_zoom((320, 180), (3840.0, 2160.0)), 10.0);
+        // Never below 1, even when the game is bigger than the screen.
+        assert_eq!(auto_zoom((1280, 720), (1024.0, 600.0)), 1.0);
+        assert_eq!(auto_zoom((0, 0), (0.0, 0.0)), 1.0);
+    }
 
     /// After a drop, rollback asks the relay's log from the first tick it
     /// lacks someone's input for, not from the next tick it runs: the
