@@ -1298,6 +1298,8 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 }
                 rule_files.push((name.clone(), pairs(pk.get("files"))));
             }
+            // The native plugins' rules (gay-plugin NativeRule).
+            config.add_plugins();
             let mut lint_as: Vec<(String, String)> = config.lint_as.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             lint_as.sort();
             LINT_AS.with(|m| *m.borrow_mut() = lint_as);
@@ -1353,17 +1355,22 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     problems.push(j);
                 }
                 // lint.yaml's own rules (custom.rs).
-                let found = crate::custom::find_with(&info.clj, &config.custom, &mut |r, v, b, d| runner.decide(r, v, b, path, d));
+                let found = crate::custom::find_with(&info.clj, path, &config.custom, &mut |r, v, b, d| runner.decide(r, v, b, path, d));
                 for f in found {
                     let c = &config.custom[f.rule];
                     let (line, col) = info.places.get(&f.off).copied().unwrap_or((1, 1));
                     // The list holding the match starts there; point at the call itself.
-                    let (line, col, end) = crate::custom::locate(text, c, line, col).unwrap_or((line, col, col));
+                    let spot = match &f.near {
+                        Some((t, skip)) => crate::custom::locate_text(text, t, *skip, line, col),
+                        None => crate::custom::locate(text, c, line, col),
+                    };
+                    let (line, col, end) = spot.unwrap_or((line, col, col));
                     let level = config.level(path, &c.id);
                     if level == crate::rules::Level::Off || allows.allows_id(line, &c.id, &c.group) {
                         continue;
                     }
-                    let mut j = json!({"file": path, "line": line, "col": col, "end": end, "severity": level.name(), "kind": "custom",
+                    let kind = if c.native.is_some() { "plugin" } else { "custom" };
+                    let mut j = json!({"file": path, "line": line, "col": col, "end": end, "severity": level.name(), "kind": kind,
                                        "rule": c.id, "group": c.group, "msg": f.msg});
                     if let Some(fx) = crate::custom::fix_for(text, c, line, col) {
                         j["fix"] = json!({"line": fx.line, "col": fx.col, "end": fx.end, "text": fx.text, "safe": false});
@@ -1809,6 +1816,47 @@ mod tests {
         assert!(!got.iter().any(|g| g.contains("lint-config")), "the game's lint-as wins quietly: {ps:?}");
         // The analysis cache doesn't keep lint-as for the next request.
         assert!(!rules(&ask(json!({"op": "lint", "only": ["main.ys"]}))).contains(&"6:unknown-name".to_string()));
+    }
+
+    #[test]
+    fn native_plugin_rules() {
+        let main = "!ys-0\n\
+                    defn ui(s)::\n  rows: [1, 1]\n  children:\n  - paragraph: hi\n    id: top\n  - paragraph: there\n    id: top\n\
+                    defn rows(t):\n  table-query t::\n    wher: []\n\
+                    defn talk():\n  yarn-compile: |\n    title: a\n    ---\n    <<if>>\n    ===\n\
+                    defn fine(t):\n  table-query t::\n    where: []\n";
+        let src = vec![("main.ys".to_string(), main.to_string())];
+        let ask = |r: Json| request(&r, &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
+        let got = |ps: &[Json]| ps.iter().map(|p| format!("{}:{}:{} {} {}", p["line"], p["col"], p["end"], p["rule"].as_str().unwrap(), p["severity"].as_str().unwrap())).collect::<Vec<_>>();
+        let ps = ask(json!({"op": "lint", "only": ["main.ys"]}));
+        let g = got(&ps);
+        let plugins: Vec<&String> = g.iter().filter(|r| r.contains('/')).collect();
+        assert_eq!(plugins, ["8:9:11 tui/duplicate-id error", "11:5:8 table/unknown-option error", "13:3:14 yarn/bad-script error"], "{ps:?}");
+        let msg = |id: &str| ps.iter().find(|p| p["rule"] == id).unwrap()["msg"].as_str().unwrap().to_string();
+        assert!(msg("table/unknown-option").contains("it takes where, search"), "{ps:?}");
+        assert!(msg("yarn/bad-script").starts_with("this Yarn doesn't compile:"), "{ps:?}");
+        assert!(msg("tui/duplicate-id").contains("\"top\""), "{ps:?}");
+        assert_eq!(ps.iter().find(|p| p["rule"] == "tui/duplicate-id").unwrap()["kind"], "plugin");
+        // lint.yaml sets their levels like any rule's.
+        let off = ask(json!({"op": "lint", "only": ["main.ys"], "config": {"rules": {"tui/duplicate-id": "off", "yarn/bad-script": "warning"}}}));
+        let g = got(&off);
+        assert!(!g.iter().any(|r| r.contains("tui/")), "{g:?}");
+        assert!(g.contains(&"13:3:14 yarn/bad-script warning".to_string()), "{g:?}");
+        // --rules lists them.
+        let all = crate::rules::rules_json();
+        assert!(all["rules"].as_array().unwrap().iter().any(|r| r["id"] == "yarn/bad-script" && r["level"] == "error"));
+    }
+
+    #[test]
+    fn every_plugin_rule_loads() {
+        let mut c = crate::rules::Config::default();
+        c.add_plugins();
+        assert!(c.problems.is_empty(), "{:?}", c.problems);
+        for p in crate::plugins::all() {
+            for r in p.rules() {
+                assert!(r.id.chars().all(|ch| ch.is_ascii_lowercase() || ch == '-'), "{}/{} is kebab-case", p.name(), r.id);
+            }
+        }
     }
 
     #[test]

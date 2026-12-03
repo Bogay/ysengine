@@ -172,22 +172,28 @@ fn list_rules() -> String {
     for r in rules::RULES {
         out.push_str(&format!("  {:<22} {:<12} {:<8} {}\n", r.id, r.group, rules::default_level(r).name(), r.summary));
     }
+    let plugin = ysc_host::plugins::rules();
+    if !plugin.is_empty() {
+        out.push_str("\nNative plugins' rules (group, default level):\n");
+        for (id, r) in plugin {
+            let level = rules::group(r.group).map_or(rules::Level::Warning, |g| g.level);
+            out.push_str(&format!("  {:<22} {:<12} {:<8} {}\n", id, r.group, level.name(), r.summary));
+        }
+    }
     out.push_str("\nSet levels in the game's lint.yaml, or with -D/-W/-A; gay-engine lint --explain RULE says more.\n");
     out
 }
 
 /// `--explain id`.
 fn explain(id: &str) -> Result<String> {
-    let Some(r) = rules::rule(id) else { bail!("no rule is called {id} (gay-engine lint --rules lists them)") };
+    let (group, level, summary, more) = match (rules::rule(id), ysc_host::plugins::rule(id)) {
+        (Some(r), _) => (r.group, rules::default_level(r), r.summary, r.explain),
+        (None, Some(r)) => (r.group, rules::group(r.group).map_or(rules::Level::Warning, |g| g.level), r.summary, r.explain),
+        _ => bail!("no rule is called {id} (gay-engine lint --rules lists them)"),
+    };
     Ok(format!(
-        "{} ({} group, {} by default): {}\n\n{}\n\nSilence it on a line with `# lint: allow({})`, or set its level in lint.yaml:\n  rules: {{{}: off}}\n",
-        r.id,
-        r.group,
-        rules::default_level(r).name(),
-        r.summary,
-        r.explain,
-        r.id,
-        r.id
+        "{id} ({group} group, {} by default): {summary}\n\n{more}\n\nSilence it on a line with `# lint: allow({id})`, or set its level in lint.yaml:\n  rules: {{{id}: off}}\n",
+        level.name()
     ))
 }
 
@@ -224,6 +230,8 @@ mod tests {
         assert!(ps.iter().any(|p| p["rule"] == "unknown-name" && p["severity"] == "error"), "{ps:?}");
         assert!(list_rules().contains("unknown-name           correctness  error"));
         assert!(explain("unused-local").unwrap().contains("# lint: allow(unused-local)"));
+        assert!(explain("yarn/bad-script").unwrap().starts_with("yarn/bad-script (correctness group, error by default)"));
+        assert!(list_rules().contains("tui/duplicate-id"));
         assert!(explain("nope").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

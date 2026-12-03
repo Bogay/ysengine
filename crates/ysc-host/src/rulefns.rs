@@ -155,7 +155,7 @@ mod tests {
 
     fn run(ys: &str, rs: &[Custom], runner: &mut Runner) -> Vec<(String, String)> {
         let clj = ys_front::compile(&format!("!ys-0\n{ys}\n")).unwrap();
-        crate::custom::find_with(&clj, rs, &mut |r, v, b, d| runner.decide(r, v, b, "main.ys", d)).into_iter().map(|f| (rs[f.rule].id.clone(), f.msg)).collect()
+        crate::custom::find_with(&clj, "main.ys", rs, &mut |r, v, b, d| runner.decide(r, v, b, "main.ys", d)).into_iter().map(|f| (rs[f.rule].id.clone(), f.msg)).collect()
     }
 
     #[test]
