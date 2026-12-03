@@ -36,6 +36,9 @@ pub struct Instance {
     file_srcs: HashMap<String, String>,
     /// The debugger's session, while it is on (see [`debug`]).
     debug: Option<debug::Session>,
+    /// How long one call (a tick) may run: [`CALL_LIMIT_MS`] unless the
+    /// engine lowered it (a hosted game's `time-limit`).
+    call_limit_ms: f64,
 }
 
 impl Default for Instance {
@@ -118,7 +121,18 @@ impl Instance {
             tick_src: None,
             file_srcs: HashMap::new(),
             debug: None,
+            call_limit_ms: CALL_LIMIT_MS,
         }
+    }
+
+    /// The time one call (a tick, an init) may run before it stops as an
+    /// endless loop; at most [`CALL_LIMIT_MS`].
+    pub fn set_call_limit(&mut self, ms: f64) {
+        self.call_limit_ms = ms.clamp(1.0, CALL_LIMIT_MS);
+    }
+
+    pub fn call_limit(&self) -> f64 {
+        self.call_limit_ms
     }
 
     /// Compile a YS program and run it; its value as JSON.
@@ -154,7 +168,7 @@ impl Instance {
 
     /// Call a global function with ysc values directly, without JSON conversion.
     pub fn call_values(&mut self, name: &str, args: &[ysc::value::Value]) -> Result<ysc::value::Value, Error> {
-        let r = ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, args));
+        let r = ysc::eval::with_time_limit(self.call_limit_ms, || self.rt.call(name, args));
         self.debug_after_call();
         match r {
             Ok(v) => Ok(v),

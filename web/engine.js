@@ -398,12 +398,13 @@ export class Game {
     try {
       // no-cache: a hot reload (web/host.js) must see the files as saved.
       const r = await fetch(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
-      if (!r.ok) {
-        if (r.status !== 404) this.log(`sources.json: HTTP ${r.status} ${r.statusText}`);
-        return;
-      }
-      const names = await r.json();
+      if (!r.ok && r.status !== 404) this.log(`sources.json: HTTP ${r.status} ${r.statusText}`);
+      const listed = r.ok ? await r.json() : [];
+      // A hosted game's files in memory (web/host.js) lie over what the
+      // server lists: theirs by name, and any they add.
+      const names = mergeSourceNames(listed, Object.keys(this.memFiles ?? {}));
       const files = await Promise.all(names.map(async (name) => {
+        if (this.memFiles && name in this.memFiles) return { name, text: this.memFiles[name] };
         const f = await fetch(new URL(name, this.gameUrl), { cache: 'no-cache' });
         if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
         return { name, text: await f.text() };
@@ -2672,6 +2673,23 @@ export function overrideData(map, renamed, files) {
 }
 
 const isManifest = (name) => /^(plugins|packages)\/[^/]+\/plugin\.yaml$/.test(name);
+
+/**
+ * The source file names of a game that sources.json lists plus the ones a
+ * hosted game gives in memory (src/*.ys, plugins/<name>/*.ys and plugin.yaml),
+ * in load order: code by file name, src/ first on a tie (src/game.rs `sources`),
+ * then the manifests.
+ */
+export function mergeSourceNames(listed, memory) {
+  const own = memory.filter((n) => /^(src|plugins\/[^/]+)\/[^/]+\.ys$/.test(n) || /^plugins\/[^/]+\/plugin\.yaml$/.test(n));
+  const all = [...new Set([...listed, ...own])];
+  const base = (n) => n.slice(n.lastIndexOf('/') + 1);
+  const code = all.filter((n) => !isManifest(n)).sort((a, b) =>
+    (base(a) < base(b) ? -1 : base(a) > base(b) ? 1 : 0)
+    || (a.startsWith('src/') === b.startsWith('src/') ? 0 : a.startsWith('src/') ? -1 : 1)
+    || (a < b ? -1 : a > b ? 1 : 0));
+  return [...code, ...all.filter(isManifest)];
+}
 
 /** The game's plugins from its source files and manifests ({name, text}),
  *  checked in Rust (src/plugin_manifest.rs setup, through

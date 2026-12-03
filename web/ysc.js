@@ -81,6 +81,13 @@ export class Ysc {
     }).then((r) => (r.error ? r : { ...r, viewBytes: bytes }));
   }
 
+  /** How long one call (a tick, an init) may run, in ms, before it stops
+   *  with an error (at most 5000, the default): a hosted game's
+   *  "time-limit" (web/host.js). */
+  setCallLimit(ms) {
+    return this.run((i) => { i.set_call_limit(ms); return '{"ok":null}'; });
+  }
+
   /** The profiler (ysc_host::Instance::profile): on/off, and the rows
    *  counted since it was turned on or last taken. */
   profile(on) {

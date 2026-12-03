@@ -1069,10 +1069,12 @@ fn stop(why: Stop) -> R<()> {
     // Every step from here on comes back here, so the error is quick.
     look_now();
     match why {
-        Stop::Time => err(format!(
-            "stopped after {:.0} s: this kept running (an endless loop?)",
-            DEADLINE.with(|d| d.get()).1 / 1000.0
-        )),
+        Stop::Time => {
+            // A hosted game's time limit may be under a second (src/host.rs).
+            let ms = DEADLINE.with(|d| d.get()).1;
+            let after = if ms < 1000.0 { format!("{ms:.0} ms") } else { format!("{:.0} s", ms / 1000.0) };
+            err(format!("stopped after {after}: this kept running (an endless loop?)"))
+        }
         Stop::Memory => match crate::mem::thread_budget().filter(|_| crate::mem::thread_over()) {
             Some(own) => err(format!(
                 "stopped: this call allocated more than its {} MB (a runaway allocation?)",

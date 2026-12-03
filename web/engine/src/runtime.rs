@@ -106,6 +106,13 @@ impl YsInstance {
         }
     }
 
+    /// How long one call (a tick, an init) may run, in ms, before it stops
+    /// with a "timeout" error; at most ysc_host::CALL_LIMIT_MS (a hosted
+    /// game's `time-limit`, web/host.js).
+    pub fn set_call_limit(&mut self, ms: f64) {
+        self.inner.set_call_limit(ms);
+    }
+
     /// Compile and run YS source.
     pub fn eval(&mut self, src: &str) -> String {
         answer(self.inner.eval(src).map_err(Error::from))
