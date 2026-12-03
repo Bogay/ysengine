@@ -245,7 +245,12 @@ impl Audio {
             self.silent_pos += dt.max(0.0);
             return Some(MusicState { name, pos: self.silent_pos, playing: true });
         }
-        let (pos, playing) = self.mixer.track_key().and_then(|k| self.handles.get(&k)).and_then(|h| h.position()).unwrap_or((0.0, false));
+        let (pos, playing) = self
+            .mixer
+            .track_key()
+            .and_then(|k| self.handles.get(&k))
+            .and_then(|h| h.position())
+            .unwrap_or((0.0, false));
         Some(MusicState { name, pos, playing })
     }
 

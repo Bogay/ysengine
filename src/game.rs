@@ -3535,9 +3535,6 @@ bx-walk =: \(_ != "#")
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// lang/*.yaml reach `tr` through engine-lang: config's default-locale
-    /// first, a `locale` effect switches it (and outlasts a hot reload), a
-    /// changed file applies at once, and null goes back.
     /// `input.music` reaches the game from a live `Input` (ysc's fast path)
     /// and from recorded JSON, and a recording replays the same values.
     #[test]
@@ -3590,6 +3587,9 @@ bx-walk =: \(_ != "#")
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// lang/*.yaml reach `tr` through engine-lang: config's default-locale
+    /// first, a `locale` effect switches it (and outlasts a hot reload), a
+    /// changed file applies at once, and null goes back.
     #[test]
     fn lang_tables_and_locale_effect_on_ysc() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, lang_tables_and_locale_effect_body);
