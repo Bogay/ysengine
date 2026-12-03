@@ -72,12 +72,24 @@ in a frame are not on screen and can't be focused.
   `"max"` (longest length) and `"placeholder"` (dim text while empty and not
   focused). Enter emits `"submit"` and keeps the focus. When the text is wider than
   the box, the end of it is shown.
-- **Menu.** A vertical list of strings, one row each (the rect's height split
-  evenly). The highlight follows the mouse when it moves, and up / down while the
-  menu has the focus, wrapping at the ends. A click on a row or confirm emits
-  `"choose"` with the index. The menu keeps its highlight in the ui, so you don't
-  have to. `opts`: `"selected"` (the first highlight, 0) and `"align"`
-  (`"left"` or `"center"`).
+- **Menu.** A vertical list of items, one row each. An item is a string or a map
+  `{"label" "..." "image" sprite "region" name "note" "dimmer second line"
+  "disabled" true "rich" true}`: the picture sits at the left (`opts` `"icon-size"`
+  sets its side), the note is a dimmer line under the label, and a disabled item is
+  drawn dim, skipped by up / down, never highlighted by the mouse and never chosen.
+  With only strings the rect's height is split evenly; with a map (or `opts`
+  `"rich"`) each row is as tall as its content, from the top. The highlight follows
+  the mouse when it moves, and up / down while the menu has the focus, wrapping at
+  the ends. A click on a row or confirm emits `"choose"` with the index. The menu
+  keeps its highlight in the ui, so you don't have to. `opts`: `"selected"` (the
+  first highlight, 0), `"align"` (`"left"` or `"center"`) and `"rich"`.
+- **Rich labels.** `"rich" true` in a button's `opts` (or a menu's, or on one menu
+  item) lays the label out with [rich text](rich.md) markup
+  (`"Give [color=red]blood[/color]"`) in the theme's font, size and text colour (dim
+  when disabled), wrapped to the widget. The draw command is a rich-text group that
+  also carries `"label"`, the label without its tags (`rich-plain`), for anything
+  that reads labels. `opts` may also pass `"binds"`, `"icons"` and `"tags"` as for
+  `rich-text`. Layouts are cached, so a rich label costs the drawing only.
 - **Label.** Text at `x`, `y` in the theme's font: `opts` may set `"color"` (a
   color, or the name of a theme color such as `"dim"` or `"accent"`, so it follows
   the theme), `"font"`, `"size"`, `"align"` (then `x` is the anchor, as in the text command),
