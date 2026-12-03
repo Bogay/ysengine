@@ -223,6 +223,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: notices.yaml is current
+        if: runner.os == 'Linux'
+        run: scripts/notices.sh --check
       - name: cargo build --release --locked
         run: cargo build --release --locked
       - name: Check the version

@@ -89,7 +89,9 @@ packages (so the browser tests run) and runs `scripts/check.sh --full`, moves th
 `Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 `ENGINE_VERSION` in `web/engine.js`, the VS Code extension), builds the engine and the
-REPL bundle in `out/artifact/`, checks `gay-engine --version`, and commits
+REPL bundle in `out/artifact/`, regenerates `notices.yaml` (`scripts/notices.sh`: the third-party
+license list every build and bundle ships; it goes in the release commit when it changed), checks
+`gay-engine --version`, and commits
 `Release <version>`. Then push it, merge it, and tag the merged commit `v<version>`
 yourself. `--skip-checks`, `--no-build`, `--no-commit` and `--date` cover reruns; if a
 step after the edits fails, it prints the `git checkout` that starts over. A full run

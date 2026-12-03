@@ -211,10 +211,11 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
          {exe_name} run game --record FILE records a session, and\n\
          {exe_name} replay game FILE plays one back.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
-         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt.\n"
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::NOTICES.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::NOTICES_YAML.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -368,10 +369,11 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
          To try it locally: python3 -m http.server, then http://localhost:8000/\n\n\
          {runtime}\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
-         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt.\n"
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::WEB_NOTICES.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::WEB_NOTICES_YAML.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -673,6 +675,9 @@ mod tests {
         assert!(out.join("game/main.ys").is_file());
         assert!(!out.join("lib").exists() && !out.join("runtime").exists());
         assert!(!fs::read_to_string(out.join("README.txt")).unwrap().contains("libys"));
+        // Both notices files, from the same data.
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::NOTICES);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::NOTICES_YAML);
         let _ = fs::remove_dir_all(&out);
         // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
         if find_engine_pkg().is_none() {
@@ -687,6 +692,8 @@ mod tests {
         assert!(out.join("engine/pkg/gay_engine_web_bg.wasm").is_file());
         assert!(out.join("wasm.js").is_file());
         assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::WEB_NOTICES);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::WEB_NOTICES_YAML);
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
         let _ = fs::remove_dir_all(&out);

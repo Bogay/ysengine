@@ -198,6 +198,7 @@ impl Files {
         let path = req.path.as_str();
         let at = match &req.op {
             Op::Code => return self.code(r),
+            Op::Engine { as_ } => return fs_check::engine_answer(as_.as_deref(), &req.shown),
             // pkg fetches with git and HTTP: the desktop's (the browser's
             // game core has neither).
             #[cfg(not(target_arch = "wasm32"))]
@@ -277,7 +278,7 @@ impl Files {
                 std::fs::create_dir_all(&at).map_err(|e| io("mkdir", e))?;
                 Ok(json!({ "ok": true }))
             }
-            Op::Code | Op::Pkg | Op::Watch { .. } => unreachable!("answered above"),
+            Op::Code | Op::Pkg | Op::Watch { .. } | Op::Engine { .. } => unreachable!("answered above"),
         }
     }
 }
@@ -717,6 +718,27 @@ mod tests {
 
     /// user:// paths are in the user folder, which appears with the first
     /// write; a bundle's own folder takes no writes, user:// still does.
+    #[test]
+    fn engine_notices_are_readable_everywhere_and_never_writable() {
+        let root = tmp("engine");
+        std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
+        // Read-only places (replay, shot, test) and bundles read it too, with no user:// folder.
+        for access in [Access::Write, Access::Read] {
+            let mut f = Files::new(&root, access);
+            let a = ask(&mut f, json!([
+                {"fs": "read", "id": "yaml", "path": "engine://notices.yaml", "as": "yaml"},
+                {"fs": "read", "id": "text", "path": "engine://notices.yaml"},
+                {"fs": "write", "id": "w", "path": "engine://notices.yaml", "text": "x"},
+                {"fs": "list", "id": "l", "path": "engine://"},
+            ]));
+            assert!(a["yaml"]["data"]["native"]["crates"][0]["name"].is_string(), "{}", &a["yaml"].to_string()[..80]);
+            assert!(a["yaml"]["data"]["web"]["crates"].as_array().unwrap().len() > 10);
+            assert!(a["text"]["text"].as_str().unwrap().starts_with("# Third-party notices"));
+            assert!(a["w"]["error"].as_str().unwrap().contains("read-only"), "{a}");
+            assert!(a["l"]["error"].is_string(), "{a}");
+        }
+    }
+
     #[test]
     fn user_paths_go_to_the_user_folder() {
         let root = tmp("user");

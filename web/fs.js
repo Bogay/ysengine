@@ -77,6 +77,8 @@ export class Folder {
       const sub = { list: (parts) => base.list(at(parts)), read: (parts) => base.read(at(parts)) };
       return this.codeIntel(r, await gameSources(sub));
     }
+    // engine://notices.yaml: the module's own copy, no folder (src/fs_check.rs).
+    if (req.op === 'engine') return JSON.parse(m.fsEngine(req.as ?? undefined, req.shown));
     const f = req.user ? this.user : this;
     const parts = req.parts;
     const io = async (what, call) => {

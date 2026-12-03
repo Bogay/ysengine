@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The licence list ships with the engine** ([#422](https://github.com/Bogay/ysengine/issues/422)):
+  after `cargo install --git`, `gay-engine licenses` and bundles had no Rust crate list, because the
+  build ran `cargo metadata`, which fails when the wasm-only crates were never downloaded. The list now
+  lives in a generated, checked-in `notices.yaml` (a release regenerates it with `scripts/notices.sh`);
+  builds only render it. `gay-engine licenses --yaml` prints it, `bundle` and `bundle --web` add
+  `THIRD_PARTY_NOTICES.yaml` next to the `.txt`, and games can read it with
+  `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}` (run, bundles and the web). See
+  [fs](docs/prelude/fs.md#the-engines-own-files-engine). `save.md` now says `env.data` takes
+  `data/*.yaml` too.
+
 - **Desktop IME text** ([#413](https://github.com/Bogay/ysengine/issues/413), the browser is still
   to come): Chinese, Japanese and Korean input methods now work in `ui-text-field` and `ui-text-area`
   on the desktop. Committed text arrives in `input.text`; the text still being composed is

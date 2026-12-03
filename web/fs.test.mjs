@@ -127,6 +127,14 @@ const ed = new MemoryFolder();
 ed.user = null;
 check('no user folder', (await ed.answer([{ fs: 'list', id: 'l', path: 'user://' }])).l, { error: '"user://": there is no user:// folder here' });
 
+// engine://notices.yaml: the module's own copy, read-only.
+a = await new MemoryFolder({}).answer([
+  { fs: 'read', id: 'y', path: 'engine://notices.yaml', as: 'yaml' },
+  { fs: 'write', id: 'w', path: 'engine://notices.yaml', text: 'x' },
+]);
+check('engine notices', typeof a.y.data?.native?.crates?.[0]?.name, 'string');
+check('engine read-only', /read-only/.test(a.w.error), true);
+
 // Watches (watches_report_outside_changes_only), user:// ones too.
 const folder = new MemoryFolder({ 'scenes/a.yaml': 'n: 1\n', 'main.ys': '!ys-0\n' });
 const w = new Watches();

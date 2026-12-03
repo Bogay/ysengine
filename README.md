@@ -81,7 +81,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
 | `gay-engine bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](docs/performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
-| `gay-engine licenses [--self \| --web]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
+| `gay-engine licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
 On ysc, when `init` changed, the keys a fresh `init(env)` returns that the state lacks are added to it,
@@ -184,8 +184,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   not bundled when the physics is missing, rather than exported without it;
   `--allow-missing` bundles it anyway.
 
-Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTICES.txt`
-(see [Third-party notices](#third-party-notices)).
+Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
+list as data in `THIRD_PARTY_NOTICES.yaml` (see [Third-party notices](#third-party-notices)).
 
 ### When something goes wrong
 
@@ -647,7 +647,7 @@ show its own "leave site?" prompt instead.
 | `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
-| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://`; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list); the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | desktop: allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
@@ -1312,17 +1312,22 @@ Third-party code keeps its own license:
 
 ### Third-party notices
 
-The engine carries its own notices. At build time `build/notices.rs` reads `cargo metadata`
-(offline, for the target and features being built) and lists every crate in the binary with its
-license and the license files the crate ships, each text printed once. Crates that ship no
-license file get the standard text from `licenses/`. The list also covers libys and the editor's
-fonts. A second list covers a web export: the `web/engine` and `web/physics` wasm crates,
-`ys.wasm` and js-yaml.
+The engine carries its own notices, in `notices.yaml` at the repo root: one entry per crate or
+asset with its name, version, SPDX license, repository and the license files the crate ships (each
+text once, in `texts`). Crates that ship no license file get the standard text from `licenses/`.
+The `native` list is the binary's crates, libys and the editor's fonts; the `web` list is a web
+export's: the `web/engine` and `web/physics` wasm crates, `ys.wasm` and js-yaml. The file is
+generated at release time (`scripts/notices.sh`, run by `scripts/release.sh`; `--check` fails when it
+is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
+from it (`build/notices.rs`).
 
 - `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
-  and `--self` GAY Engine's own license.
-- `gay-engine bundle` puts `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt` in every bundle,
-  desktop or web.
+  and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
+  web export's part).
+- `gay-engine bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
+  in every bundle, desktop or web.
+- A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
+  `run`, bundles and the browser (see [fs](docs/prelude/fs.md#the-engines-own-files-engine)).
 
 A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games
 credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `games/ldtk-demo`, LDtk's
