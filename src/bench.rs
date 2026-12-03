@@ -387,8 +387,8 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     Ok(ParticleTimes { total: median(&mut total), stages: stages.map(|mut v| median(&mut v)) })
 }
 
-/// The game folders under `root` (folders with a main.ys), sorted.
-/// The game folders under `root`; `root` itself when it is a game folder.
+/// The game folders (folders with a main.ys) under `root`, sorted; `root`
+/// itself when it is a game folder.
 fn game_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     if root.join("main.ys").is_file() {
         return Ok(vec![root.to_path_buf()]);
