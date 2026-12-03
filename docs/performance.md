@@ -261,6 +261,43 @@ The compiler design's follow-ups F1 (no JSON for the view), F2 (input without
 serde_json in between) and F3 (in-place edits for ticks that rewrite a whole entity
 list) are done.
 
+### Small vectors
+
+A vector of up to 32 items is one shared slice in ysc (copied whole by a change); longer
+ones are imbl trees of 64-item chunks. Before the small form, `[1 2 3]` cost a whole chunk,
+about 4 KB (#429), so a state with many small vectors (positions, velocities, `[cx cz]`
+keys, per-chunk lists) was large and its time-travel history filled fast. Measured with
+`cargo run --release -p ysc --example vecbench` (the allocator's count, 10,000 vectors):
+
+| 10,000 of | before | after |
+|---|---:|---:|
+| `[x y z]` | 41.9 MB (4194 B each) | 3.0 MB (298 B each) |
+| `[x y]` | 41.9 MB | 2.3 MB |
+| 8 items | 41.9 MB | 6.2 MB |
+| 16 items | 41.9 MB | 11.3 MB |
+| 32 items | 41.9 MB | 21.5 MB |
+| 33 items | 41.9 MB | 41.9 MB |
+
+Speed, ns per operation (loop of 200,000 in YS, empty loop subtracted, best of 5; includes
+the interpreter's call cost; this container is noisy, so read differences under about 20%
+as equal), before / after:
+
+| items | conj | nth | assoc | pop | build by conj (per item) |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 171 / 166 | 68 / 55 | 181 / 121 | 167 / 139 | 158 / 139 |
+| 16 | 224 / 230 | 68 / 55 | 234 / 174 | 221 / 190 | 78 / 60 |
+| 32 | 286 / 632 | 68 / 54 | 298 / 259 | 284 / 276 | 68 / 48 |
+| 64 | 298 / 340 | 68 / 64 | 437 / 480 | 426 / 505 | 63 / 56 |
+| 1000 | 372 / 434 | 106 / 110 | 847 / 867 | 418 / 494 | 63 / 51 |
+
+The one real cost is the `conj` that takes a 32-item vector to 33: it builds the tree
+(about 2x). The limit was picked by running the same table with 8, 16 and 32: 16 put that
+cost at 16 items, and left 17 to 32 items at a whole chunk each; 32 matches the maps'.
+Past 32 items a vector is a whole chunk again, so a game with many vectors of 33 to 64
+items, or a big list of small numbers, should still prefer one flat vector of numbers
+(as the batch `rects` do) over many medium ones. The small form is for the short ones
+that are natural as vectors (`[x y]`, `[x y z]`, `[cx cz]`).
+
 ## What rollback costs: `bench --rollback`
 
 [Rollback netcode](multiplayer.md#rollback) (`netcode: rollback`) runs a tick with a guess for
@@ -687,9 +724,8 @@ Running `scripts/soak.py --runtime ysc --minutes 8 --editor maze` (8-minute run,
 
 The editor's rise was not a leak but time travel filling up: the editor runs
 with the same 600-state history as `run`, and the 64 MB cap on it measured kept
-states 4 to 25 times too small. ysc's vectors and big maps are imbl trees that
-allocate whole chunks (a vector chunk is 64 values, about 4 KB, even for `[x y]`),
-and the estimate counted only the items. It now counts chunks and nodes, each
+states 4 to 25 times too small. ysc's big vectors and big maps are imbl trees that
+allocate whole chunks (a vector chunk is 64 values, about 4 KB; vectors of up to 32 items have a small form now, see "Small vectors" below), and the estimate counted only the items. It now counts chunks and nodes, each
 shared one once (`crates/ysc/tests/retained.rs` checks it against the allocator
 to within 1.6x). Time travel measures each kept state as what it adds on top of
 the one before it (#202), and that growth estimate is checked against the

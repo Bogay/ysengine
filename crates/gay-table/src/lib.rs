@@ -451,7 +451,7 @@ fn value_has(v: &Value, needle: &str) -> bool {
 struct T<'a> {
     columns: Vec<String>,
     kinds: Vec<Kind>,
-    data: Vec<&'a ysc::imbl::Vector<Value>>,
+    data: Vec<&'a ysc::Vector>,
     rows: usize,
 }
 
