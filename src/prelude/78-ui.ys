@@ -166,13 +166,15 @@ defn ui-impl-focus-kind(ui):
 
 # Move the focus with tab / shift-tab or the next / prev actions. A focused
 # widget of kind "menu" (menus, open dropdowns, text areas) keeps up and down
-# for itself, so only tab leaves it.
+# for itself, so only tab leaves it (not from a text area whose "tab" option
+# inserts a string; shift-tab still does).
 defn ui-impl-navigate(ui):
   ids =: mapv(first get(ui "order"))
   kind =: ui-impl-focus-kind(ui)
   shift =: get-in(ui-impl-in(ui) ["keys" "shift"])
   dir =:
     cond:
+      (ui-impl-key?(ui "tab") && get-in(ui ["mem" get(ui "focus") "tab"]) && not(shift)): 0
       ui-impl-key?(ui "tab"): if(shift -1 1)
       (kind == "menu"): 0
       ui-impl-hit?(ui "next"): 1

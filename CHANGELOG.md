@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Text area as a code editor** ([#414](https://github.com/Bogay/ysengine/issues/414)):
+  `ui-text-area` options `"tab"` (Tab inserts that string), `"auto-indent"` and `"indent-after"`;
+  `ui-text-area-cursor`, `ui-text-area-select` and `ui-text-area-point` read and set the cursor
+  and find a text index on screen, so games no longer reach into `ui-impl-fields-*`.
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
