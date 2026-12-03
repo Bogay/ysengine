@@ -121,7 +121,11 @@ def game_scenes(game_dir):
     "pack-lang": [{locale: text}], which the page puts under the game's."""
     out = {kind: yaml_texts(os.path.join(game_dir, kind)) for kind in SCENE_KINDS + ('lang',)}
     # data/*.yaml and .yml: the page parses them into env.data (web/engine.js).
-    out['data'] = yaml_texts(os.path.join(game_dir, 'data'))
+    # Keyed by file name, not stem, so cards.yaml next to cards.yml reaches the
+    # page as two files (an error there, as in src/save.rs read_data).
+    dd = os.path.join(game_dir, 'data')
+    out['data'] = {f: open(os.path.join(dd, f), encoding='utf-8').read()
+                   for f in (sorted(os.listdir(dd)) if os.path.isdir(dd) else []) if f.endswith(('.yaml', '.yml'))}
     out['pack-lang'] = []
     for name, d, _ in game_packs(game_dir):
         for kind in SCENE_KINDS:

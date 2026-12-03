@@ -405,18 +405,23 @@ export class Game {
     }
   }
 
-  /** data/*.yaml and .yml (the texts in scenes.json) join env.data beside data/*.json,
-   *  as src/save.rs read_data reads them; a name in two files is an error. */
+  /** data/*.yaml and .yml (the texts in scenes.json, by file name) join env.data beside
+   *  data/*.json, as src/save.rs read_data reads them; a name in two files is an error. */
   joinDataYaml() {
-    const texts = this.sceneTexts?.data ?? {};
+    this.dataYamlFiles = {};   // name -> its file, for memoryFiles
     try {
-      for (const [name, text] of Object.entries(texts)) {
-        if (name in this.data) throw new Error(`data/${name}.json and data/${name}.yaml (or .yml) both give data "${name}": keep one`);
+      for (const [file, text] of Object.entries(this.sceneTexts?.data ?? {})) {
+        const name = file.replace(/\.ya?ml$/, '');
+        if (name in this.data) {
+          const first = this.dataYamlFiles[name] ?? `${name}.json`;
+          throw new Error(`data/${first} and data/${file} both give data "${name}": keep one`);
+        }
         try {
           this.data[name] = loadYaml(text) ?? null;
         } catch (e) {
-          throw new Error(`data/${name}.yaml: ${e.message}`);
+          throw new Error(`data/${file}: ${e.message}`);
         }
+        this.dataYamlFiles[name] = file;
       }
     } catch (e) {
       this.sceneError = `[data] ${e.message}`;
@@ -1369,8 +1374,8 @@ export class Game {
     for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) {
-      const text = this.sceneTexts?.data?.[name];
-      if (text != null) files[`data/${name}.yaml`] = text;
+      const file = this.dataYamlFiles?.[name];
+      if (file) files[`data/${file}`] = this.sceneTexts.data[file];
       else files[`data/${name}.json`] = toJson(d);
     }
     // A package's data file (pack://<pack>/<name>) is in its own folder.
