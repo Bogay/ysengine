@@ -19,7 +19,7 @@ globalThis.fetch = async (u, init) => {
   if (url.protocol !== 'file:') return netFetch(u, init);
   return new Response(await readFile(url));
 };
-const { MemoryFolder, Watches } = await import('./fs.js');
+const { MemoryFolder, Shipped, Watches } = await import('./fs.js');
 
 let failed = 0;
 /** JSON with sorted keys: answers come with the desktop's (sorted) key order. */
@@ -189,6 +189,30 @@ check('code root a file', a.file, { error: 'code: root "main.ys" is not a folder
 check('code root out', /^code: root "\.\.\/x": no empty/.test(a.up.error), true);
 check('code root a number', a.num, { error: 'code: root must be a string, got 3' });
 check('code unchecked files', /machine\/src\/bot\.ys.*not checked/.test(a.ignored.error), true);
+
+// A web export's shipped files (game/files.json): listed with their sizes,
+// fetched on the first read only, text when UTF-8, else bytes (#466, #508).
+const served = { 'http://x/game/decks/a.md': new TextEncoder().encode('# Hi\n'), 'http://x/game/b.bin': new Uint8Array([0xff, 0, 1]) };
+const fetched = [];
+globalThis.fetch = async (url) => {
+  fetched.push(String(url));
+  const body = served[String(url)];
+  return { ok: !!body, status: body ? 200 : 404, arrayBuffer: async () => body.buffer };
+};
+const shipped = new MemoryFolder({
+  'decks/a.md': new Shipped('http://x/game/decks/a.md', 5),
+  'b.bin': new Shipped('http://x/game/b.bin', 3),
+  'gone.txt': new Shipped('http://x/game/gone.txt', 1),
+});
+a = await shipped.answer([{ fs: 'list', id: 'l', path: 'decks' }, { fs: 'list', id: 'r' }, { fs: 'read', id: 't', path: 'decks/a.md' }]);
+check('shipped list', a.l, { entries: [{ name: 'a.md', dir: false, size: 5 }] });
+check('shipped root', a.r.entries.map((e) => e.name).sort(), ['b.bin', 'decks', 'gone.txt']);
+check('shipped read', a.t, { text: '# Hi\n' });
+await shipped.read(['decks', 'a.md']);
+check('shipped fetched once', fetched, ['http://x/game/decks/a.md']);
+check('shipped bytes', [...(await shipped.readBytes(['b.bin']))], [0xff, 0, 1]);
+a = await shipped.answer([{ fs: 'read', id: 'g', path: 'gone.txt' }]);
+check('shipped missing', /gone\.txt: 404/.test(a.g.error), true);
 
 console.log(failed ? `${failed} failed` : 'fs: ok');
 process.exit(failed ? 1 : 0);

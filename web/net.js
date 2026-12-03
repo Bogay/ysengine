@@ -61,6 +61,18 @@ export const withoutQuery = (url) => wasm.netWithoutQuery(url);
 let defaultLogin = null;
 export function setLogin(token) { defaultLogin = token || null; }
 
+/** What this player tells the others in every hello (env.net.meta, #486):
+ *  a flat map such as {name: 'Ann'} (the play page's &name= and &meta=).
+ *  The relay checks its shape (src/relay.rs check_meta). */
+let defaultMeta = {};
+export function setMeta(meta) { defaultMeta = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}; }
+/** A hello with `meta` over the default one; none when both are empty. */
+export function withMeta(msg, meta = null) {
+  const m = { ...defaultMeta, ...(meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}) };
+  if (Object.keys(m).length) msg.meta = m;
+  return msg;
+}
+
 // The YS runtime this page runs games on, for the relay's runtime gate:
 // players on different runtimes (ysc versions, or an old libys client) can't
 // share a room, since their states would drift apart (src/relay.rs
@@ -324,7 +336,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
     ws.addEventListener('close', () => fail(new Error(`could not reach the relay at ${withoutQuery(url)}`)), { once: true });
   });
   const room = roomOf(url);
-  const msg = hello(room, game, players, delay, url);
+  const msg = withMeta(hello(room, game, players, delay, url));
   if (rejoin.length) msg.rejoin = rejoin;
   client.send(msg);
   let welcome = null;
@@ -408,7 +420,11 @@ export class Lobby {
     if (what === 'list') this.list();
     else if (what === 'join') {
       const room = cleanRoom(fx.room) || this.madeUpName();
-      this.join(room, fx.players ?? 2, fx.delay ?? defaultDelay(), !!fx.private, String(fx.password ?? ''));
+      if (fx.meta != null && (typeof fx.meta !== 'object' || Array.isArray(fx.meta))) {
+        this.error = `meta must be a map, not ${JSON.stringify(fx.meta)}`;
+        return;
+      }
+      this.join(room, fx.players ?? 2, fx.delay ?? defaultDelay(), !!fx.private, String(fx.password ?? ''), fx.meta);
     } else if (what === 'leave') this.leave();
     else console.warn(`[lobby] unknown lobby effect ${JSON.stringify(what)} (use list, join or leave)`);
   }
@@ -421,10 +437,10 @@ export class Lobby {
     if (!this.lister || this.lister.closed) this.lister = openClient(roomUrl(this.relay, LOBBY_PATH));
     this.lister.send(JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin)));
   }
-  join(room, players, delay, priv, password) {
+  join(room, players, delay, priv, password, meta = null) {
     this.leave();
     const client = openClient(roomUrl(this.relay, room));
-    const msg = hello(room, this.game, players, delay, this.relay);
+    const msg = withMeta(hello(room, this.game, players, delay, this.relay), meta);
     if (priv) msg.private = true;
     if (password) msg.password = password;
     client.send(msg);

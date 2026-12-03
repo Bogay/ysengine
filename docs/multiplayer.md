@@ -182,7 +182,22 @@ from a player's input, to check what `update` does with it
   the browser), so the next offline start sees them in `env.saves`, and so does the
   lobby when the online game ends. On a relay with
   [accounts](#player-accounts), `env.net.accounts` lists every player's
-  `{"id" "name"}` by player number, the same on every machine.
+  `{"id" "name"}` by player number, the same on every machine. When a player sent
+  [meta](#player-meta), `env.net.meta` lists every player's by number (`{}` for
+  those who sent none), the same on every machine.
+
+### Player meta
+
+Without accounts, a player can still tell the others who they are: a `meta` map
+in their hello, from `run --name Ann` (its `"name"`), `run --meta '{"hue":210}'`,
+`&name=Ann` and `&meta={...}` on the play page, or `lobby-join`/`lobby-create`'s
+`"meta"` option. The relay checks only its shape (a flat map of strings, numbers,
+true/false and null, at most 16 keys and 256 bytes as JSON; anything else is
+turned away with an error) and passes every seat's to everyone in `start`, so
+`env.net.meta` is the same on every machine. A seat taken back keeps the meta it
+started with. It is untrusted: anyone can send anything of that shape, so the game
+checks what it means. `net-name` shows the `"name"` (trimmed, at most 32
+characters) when the relay has no accounts; an account's name always wins.
 - `update(state input)`: `{"dt" "tick" "players" [input ...]}`, where each player's
   input is the usual input map (`keys`, `pressed`, `mouse`, `pads`, ...) without
   `dt` and `tick`.
