@@ -328,6 +328,33 @@ The desktop bundle holds the engine and the game: unzip it and run `gay-engine` 
 plays the game next to it). The web bundle is a folder of static files that any web host
 can serve. See [Sharing a game](../README.md#sharing-a-game).
 
+### A game in its own repository
+
+`bundle --web` works from any folder, with no engine checkout and no wasm toolchain. It looks
+for `web/engine/pkg` and `web/physics/pkg` in the current folder and above the binary (an
+engine checkout that ran `scripts/build-web.sh`); when they are not there, it downloads
+`gay-engine-web-pkg-<version>.tar.gz` from the engine's own GitHub release, checks it against
+the release's `.sha256` file, and keeps it in the cache folder (`~/.cache/gay-engine/web/<version>/`,
+or under `GAY_ENGINE_CACHE`) for the next export.
+
+```bash
+cargo install --git https://github.com/Bogay/ysengine --tag v0.3.0   # or a release download
+cd my-game-repo
+gay-engine bundle . --web --out dist     # downloads the browser engine once
+python3 -m http.server -d dist           # or any static host
+```
+
+Browsers without WebAssembly JSPI need the page cross-origin isolated (the
+`Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers); the export's
+`_headers` file turns that on for hosts that read one, such as Cloudflare Pages and Netlify
+(see [cloudflare.md](cloudflare.md)). A plain static server serves the page without them.
+
+Offline, with a development build (a version with a suffix, or a git revision), or with a
+release that has no such file (releases before 0.3.0), `bundle --web` says so and names the
+version. Then build the packages in a checkout of that version (`scripts/build-web.sh engine physics`)
+and run `bundle --web` from inside it, or unpack the release's archive into the folder you run
+it from. `GAY_ENGINE_WEB_URL` points the download at a mirror folder holding the same two files.
+
 ## Where next
 
 - [The game API](../README.md#the-game-api) has every draw command, input field and effect.

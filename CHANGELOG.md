@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`bundle --web` without an engine checkout** ([#355](https://github.com/Bogay/ysengine/issues/355)):
+  releases carry `gay-engine-web-pkg-<version>.tar.gz` (the browser wasm packages) and its `.sha256`;
+  when `web/engine/pkg` is not found, `bundle --web` downloads the one for the engine's version,
+  checks its SHA-256 and caches it in the user cache folder. A game in its own repository can now
+  export for the browser with an installed engine. See [getting started](docs/getting-started.md#a-game-in-its-own-repository).
+
 - **yarn: gamepad and input actions in the dialogue box** ([#395](https://github.com/Bogay/ysengine/issues/395)):
   `dlg-update` also takes the pad's A and d-pad / left stick, and `"actions" {"next" "use" "up" "up" "down" "down"}`
   (with `"binds"`) reads the game's own actions, so rebinds work. A line may end the speaker's
