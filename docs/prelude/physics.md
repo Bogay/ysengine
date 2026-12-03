@@ -224,8 +224,11 @@ default a fifth of its height) and `push` (its mass: with it, it shoves dynamic
 bodies it walks into). Characters push dynamic bodies in the step either way,
 like kinematic bodies do; `push` adds a shove for the ones it runs into while moving.
 
-`ride: true` adds the velocity of the body it stands on (a `kinematic` lift moving by its
-`vel`) to the move, so it travels with a moving platform. After the move,
+`ride: true` adds the motion of the body it stands on (a `kinematic` lift moving by its
+`vel`) after the move, so it travels with a moving platform, and a rising lift carries it
+up even while the move presses it down onto the floor as above. A character that something
+moved into since its last move (a lift rising under it without `ride`, a platform sliding
+against it) is first pushed back out. After the move,
 `phys-touching(s id)` tells whether it hit a ceiling (`up`) or a wall (`left`, `right`), and
 `phys-ground(s id)` which body is under it, so a jump can stop under a ceiling without comparing
 positions. A `one-way: up` platform counts as ground only when it comes down onto it from above.

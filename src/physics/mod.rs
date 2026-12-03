@@ -431,6 +431,66 @@ mod tests {
         assert!(carried > 25.0, "with ride it travels about 30 with the lift: {carried}");
     }
 
+    /// #548: a character pressed down onto a rising lift rides it up instead of sinking through it,
+    /// with `ride` or without, on a solid lift or a one-way one.
+    #[test]
+    fn a_character_pressed_down_rides_a_rising_lift() {
+        let run = |down: f64, ride: bool, one_way: bool| {
+            let mut p = Physics::default();
+            let mut lift = json!({"physics": "add", "id": "lift", "type": "kinematic", "shape": "box", "size": [2, 0.4, 2], "pos": [0, 0, 0], "vel": [0, 1.5, 0]});
+            if one_way {
+                lift["one-way"] = json!("up");
+            }
+            p.apply(&[
+                json!({"physics": "world", "dim": 3, "gravity": [0, -10, 0]}),
+                lift,
+                json!({"physics": "add", "id": "hero", "type": "character", "shape": "capsule", "radius": 0.3, "height": 1.2, "pos": [0, 0.81, 0]}),
+            ]);
+            let dt = 1.0 / 60.0;
+            report(&mut p, dt);
+            let mut grounded = true;
+            for _ in 0..120 {
+                p.apply(&[json!({"physics": "move", "id": "hero", "by": [0, -down * dt, 0], "ride": ride})]);
+                grounded &= touching(&report(&mut p, dt))[1] == json!(true);
+            }
+            p.apply(&[json!({"physics": "set", "id": "hero"}), json!({"physics": "set", "id": "lift"})]);
+            let r = report(&mut p, 0.0);
+            (body_y(&r, "lift"), body_y(&r, "hero"), grounded)
+        };
+        for (down, ride, one_way) in [(0.0, true, false), (2.0, true, false), (10.0, true, false), (2.0, false, false), (2.0, true, true), (2.0, false, true)] {
+            let (lift, hero, grounded) = run(down, ride, one_way);
+            let case = format!("down {down}, ride {ride}, one-way {one_way}");
+            assert!((lift - 3.0).abs() < 0.05, "the lift rose 3 in 2 s: {lift}");
+            assert!((hero - lift - 0.8).abs() < 0.03, "{case}: stays on top ({hero} over {lift})");
+            assert!(grounded, "{case}: grounded every tick");
+        }
+    }
+
+    /// Pushing out of overlaps does not stop a character walking off a ledge from falling.
+    #[test]
+    fn a_character_walks_off_a_ledge_and_falls() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 100], "unit": 10}),
+            json!({"physics": "add", "id": "ledge", "type": "fixed", "pos": [0, 50], "shape": "box", "size": [100, 10]}),
+            json!({"physics": "add", "id": "hero", "type": "character", "pos": [40, 34.9], "shape": "box", "size": [10, 20]}),
+        ]);
+        let dt = 1.0 / 60.0;
+        report(&mut p, dt);
+        let (mut vy, mut was) = (0.0, vec![]);
+        for _ in 0..60 {
+            p.apply(&[json!({"physics": "move", "id": "hero", "by": [2, vy * dt], "ride": true})]);
+            let t = touching(&report(&mut p, dt));
+            vy = if t[1] == json!(true) { 10.0 } else { vy + 300.0 * dt };
+            was.push(t[1] == json!(true));
+        }
+        p.apply(&[json!({"physics": "set", "id": "hero"})]);
+        let r = report(&mut p, 0.0);
+        assert!(was[0], "starts on the ledge");
+        assert!(!was[59], "then falls");
+        assert!(body_y(&r, "hero") > 80.0, "below the ledge's top: {}", body_y(&r, "hero"));
+    }
+
     #[test]
     fn one_way_platforms_are_solid_only_from_above() {
         let mut p = Physics::default();
