@@ -7,6 +7,7 @@
 
 pub mod code;
 pub mod debug;
+pub mod format;
 pub mod pack;
 pub mod plugins;
 
@@ -210,34 +211,96 @@ impl Instance {
     /// A named function's line is the line of its `defn` (the compiled
     /// form's own position is the first line of its body).
     pub fn profile_take(&mut self) -> Json {
+        let mut all = self.profile_take_all();
+        all["functions"].take()
+    }
+
+    /// Everything the profiler counted since it was turned on or last
+    /// taken (see [`ysc::Runtime::profile_take_all`]), as JSON:
+    /// `{"functions": rows as profile_take, "stacks": [{"parent", "name",
+    /// "file", "line", "calls", "total-ms", "self-ms"}], "calls": [[node,
+    /// start-ms, dur-ms]], "spans": [[name, start-ms, dur-ms]], "dropped"}`.
+    /// `parent` and `node` are indexes into `stacks` (parents first).
+    pub fn profile_take_all(&mut self) -> Json {
+        use serde_json::json;
+        let p = self.rt.profile_take_all();
         let mut lines: HashMap<String, HashMap<String, Def>> = HashMap::new();
-        Json::Array(
-            self.rt
-                .profile_take()
-                .into_iter()
-                .map(|r| {
-                    let src = match r.file.as_str() {
-                        "ys" => self.game_src.as_deref(),
-                        "ys-eval" => self.tick_src.as_deref(),
-                        other => self.file_srcs.get(other).map(String::as_str),
-                    };
-                    let defs = lines.entry(r.file.clone()).or_insert_with(|| src.map(defn_lines).unwrap_or_default());
-                    let line = match defs.get(&r.name) {
-                        Some(d) if d.function => d.line as u32,
-                        _ => r.line,
-                    };
-                    serde_json::json!({
-                        "name": r.name, "file": r.file, "line": line, "calls": r.calls,
-                        "total-ms": r.total_ms, "self-ms": r.self_ms,
-                    })
+        let mut line_of = |name: &str, file: &str, line: u32| -> u32 {
+            let src = match file {
+                "ys" => self.game_src.as_deref(),
+                "ys-eval" => self.tick_src.as_deref(),
+                other => self.file_srcs.get(other).map(String::as_str),
+            };
+            let defs = lines
+                .entry(file.to_string())
+                .or_insert_with(|| src.map(defn_lines).unwrap_or_default());
+            match defs.get(name) {
+                Some(d) if d.function => d.line as u32,
+                _ => line,
+            }
+        };
+        let functions: Vec<Json> = p
+            .rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "name": r.name, "file": r.file, "line": line_of(&r.name, &r.file, r.line), "calls": r.calls,
+                    "total-ms": r.total_ms, "self-ms": r.self_ms,
                 })
-                .collect(),
-        )
+            })
+            .collect();
+        let stacks: Vec<Json> = p
+            .stacks
+            .iter()
+            .map(|n| {
+                json!({
+                    "parent": n.parent, "name": n.name, "file": n.file, "line": line_of(&n.name, &n.file, n.line),
+                    "calls": n.calls, "total-ms": n.total_ms, "self-ms": n.self_ms,
+                })
+            })
+            .collect();
+        let calls: Vec<Json> = p
+            .calls
+            .iter()
+            .map(|c| json!([c.node, c.start_ms, c.dur_ms]))
+            .collect();
+        let spans: Vec<Json> = p
+            .spans
+            .iter()
+            .map(|s| json!([s.name, s.start_ms, s.dur_ms]))
+            .collect();
+        json!({"functions": functions, "stacks": stacks, "calls": calls, "spans": spans, "dropped": p.dropped})
+    }
+
+    /// While the profiler is on, record each call on a timeline too,
+    /// keeping the last `cap` (0 stops). False when the profiler is off.
+    pub fn profile_trace(&mut self, cap: usize) -> bool {
+        self.rt.profile_trace(cap)
+    }
+
+    pub fn profile_tracing(&self) -> bool {
+        self.rt.profile_tracing()
+    }
+
+    /// The profiler's clock in ms, for [`Instance::profile_span`].
+    pub fn profile_now(&self) -> f64 {
+        self.rt.profile_now()
+    }
+
+    /// Mark a span (a tick) on the timeline, from `start` to now.
+    pub fn profile_span(&mut self, name: impl Into<String>, start: f64) {
+        self.rt.profile_span(name, start);
     }
 
     /// Approximate heap bytes retained by a global var (or its dereferenced atom).
     pub fn global_retained_bytes(&self, name: &str) -> usize {
         self.rt.global_retained_bytes(name)
+    }
+
+    /// Counts and largest parts of what a global var holds (see
+    /// `ysc::Runtime::global_census`).
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc::census::Census> {
+        self.rt.global_census(name, top, depth)
     }
 
     /// Approximate heap bytes of one entry of a global map, alone or on top of
@@ -267,6 +330,75 @@ pub fn version() -> String {
     format!("ysc {}", ysc::VERSION)
 }
 
+/// What a front-end error says to a game author: the scanner's `": "` error
+/// gets its likely cause, and with `own_place` the place go-yaml writes into
+/// its message (a line of the joined source) is dropped, since the error
+/// carries the author's own file and line.
+pub fn front_message(message: &str, own_place: bool) -> String {
+    let mut m = message.to_string();
+    if own_place
+        && let Some(i) = m.find(" at L")
+    {
+        let tail = &m[i + 5..];
+        let end = tail.find(": ").unwrap_or(tail.len());
+        let place = &tail[..end];
+        let digits_dots = |c: char| c.is_ascii_digit() || matches!(c, 'L' | 'C' | '.' | '-');
+        if !place.is_empty() && place.chars().all(digits_dots) {
+            m.replace_range(i..i + 5 + end, "");
+        }
+    }
+    if m.contains("mapping values are not allowed in this context") {
+        m.push_str(
+            " (hint: likely a ': ' inside a plain scalar, such as a string in a call on a code line; \
+             quote the whole expression, or avoid ': ' in the string)",
+        );
+    }
+    m
+}
+
+/// Operators that YS reads as infix only between two operands.
+const INFIX_OPS: &[&str] = &["+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "==", "!=", "&&", "||"];
+
+/// A call whose arguments have an operator right after a parenthesised group,
+/// `vector((a * b) + (c / 2) d)`: YS reads infix only when a whole argument
+/// is `x op y`, so this is a call with the operator as an argument (four
+/// elements here), almost never meant. Returns the call's byte offset in
+/// `clj` and the message. An operator first among the arguments
+/// (`reduce(+ 0 xs)`) or after a plain name is a function argument and is left
+/// alone.
+pub(crate) fn mixed_infix(clj: &str) -> Option<(usize, String)> {
+    use ysc::value::Value;
+    fn walk(v: &Value, at: &std::collections::HashMap<usize, usize>) -> Option<(usize, String)> {
+        match v {
+            Value::List(l) => {
+                let items = l.as_slice();
+                for w in items.windows(2).skip(1) {
+                    if let (Value::List(_), Value::Sym(op)) = (&w[0], &w[1])
+                        && INFIX_OPS.contains(&&*op.to_string())
+                    {
+                        let off = at.get(&(std::rc::Rc::as_ptr(&l.items) as usize)).copied()?;
+                        return Some((
+                            off,
+                            format!(
+                                "`{op}` follows a parenthesised group in a call's arguments, so it is passed as an argument \
+                                 (infix works only for a whole argument `x {op} y`); wrap the whole expression in parentheses, \
+                                 like `((a * b) {op} c)`"
+                            ),
+                        ));
+                    }
+                }
+                items.iter().find_map(|x| walk(x, at))
+            }
+            Value::Vec(xs) => xs.iter().find_map(|x| walk(x, at)),
+            Value::Map(m) => m.iter().find_map(|(k, x)| walk(k, at).or_else(|| walk(x, at))),
+            _ => None,
+        }
+    }
+    let (forms, lists) = ysc::reader::read_all_with_offsets(clj).ok()?;
+    let at: std::collections::HashMap<usize, usize> = lists.into_iter().collect();
+    forms.iter().find_map(|f| walk(f, &at))
+}
+
 /// YS to Clojure, one line of Clojure per line of each document's code, with
 /// the line map ysc wants: each Clojure line points at the YS line its
 /// document starts on.
@@ -276,8 +408,8 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), Error> {
             // "L<line>.C<column>", as the engine's errors name places (the
             // editor's Code tool goes to it; the engines map it to the file).
             // go-yaml's messages already name the place.
-            Some(_) if e.message.contains(" at L") => e.message.clone(),
-            Some(m) => format!("{} at L{}.C{}", e.message, m.line + 1, m.column + 1),
+            Some(_) if e.message.contains(" at L") => front_message(&e.message, false),
+            Some(m) => format!("{} at L{}.C{}", front_message(&e.message, false), m.line + 1, m.column + 1),
             None => e.message.clone(),
         };
         Error::Front { error: e, file: "ys".to_string(), text }
@@ -299,7 +431,7 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), Error> {
 pub fn compile_spanned(src: &str, file: &str) -> Result<(String, Vec<ysc::SpanEntry>), Error> {
     let blocks = ys_front::compile_blocks_mapped(src).map_err(|e| {
         let text = match e.mark {
-            Some(m) => format_error(file, m.line + 1, m.column + 1, &e.message, Some(src), &[], 0),
+            Some(m) => format_error(file, m.line + 1, m.column + 1, &front_message(&e.message, true), Some(src), &[], 0),
             None => e.message.clone(),
         };
         Error::Front { error: e, file: file.to_string(), text }
@@ -318,6 +450,16 @@ pub fn compile_spanned(src: &str, file: &str) -> Result<(String, Vec<ysc::SpanEn
         }
         clj.push_str(&b.code);
         clj.push('\n');
+    }
+    if let Some((off, message)) = mixed_infix(&clj) {
+        let at = spans.iter().find(|s| s.clj_offset as usize == off);
+        let mark = at.map(|s| ys_front::Mark { line: s.line - 1, column: s.col - 1, index: 0 });
+        let text = match at {
+            Some(s) => format_error(file, s.line, s.col, &message, Some(src), &[], 0),
+            None => message.clone(),
+        };
+        let error = ys_front::Error { stage: ys_front::Stage::Construct, message, mark };
+        return Err(Error::Front { error, file: file.to_string(), text });
     }
     Ok((clj, spans))
 }
@@ -589,6 +731,51 @@ mod tests {
         assert_eq!(v, json!({"a": [1, 2.5, null]}));
     }
 
+    /// `_ =: expr` binds `_` to ignore a value, also before `=>:` and with a
+    /// block under `=>:` after a binding (both were Glojure's "AssocEx" error
+    /// with no line).
+    #[test]
+    fn underscore_and_block_bindings_compile() {
+        let (c, _) = compile("!ys-0\ndefn view(s):\n  _ =: println(1)\n  =>: vector()\n").unwrap();
+        assert!(c.contains("(let [_ (println 1)] (vector))"), "{c}");
+        let src = "!ys-0\ndefn view(s):\n  when s:\n    p =: 1\n    =>:\n      concat:\n        vector()\n        vector(p)\n";
+        let (c, _) = compile(src).unwrap();
+        assert!(c.contains("(let [p 1] (concat (vector) (vector p)))"), "{c}");
+        let (c, _) = compile_spanned("!ys-0\n_ =: 5\n", "main.ys").unwrap();
+        assert!(c.contains("(def _ 5)"), "{c}");
+    }
+
+    #[test]
+    fn colon_in_a_string_names_its_line_and_the_likely_cause() {
+        let src = "!ys-0\ndefn view(s):\n  x =: str(\"Tools: \" 1)\n  =>: x\n";
+        let e = compile_spanned(src, "src/a.ys").err().unwrap().to_string();
+        assert!(e.starts_with("src/a.ys:3:18: go-yaml load error in scanner: mapping values are not allowed"), "{e}");
+        assert!(e.contains("hint: likely a ': ' inside a plain scalar"), "{e}");
+        assert!(e.contains("3 |   x =: str(\"Tools: \" 1)"), "{e}");
+        assert_eq!(e.matches(" at L").count(), 0, "{e}");
+        // The joined program keeps go-yaml's place, which the engine maps.
+        let e = compile(src).err().unwrap().to_string();
+        assert!(e.contains(" at L3.C18") && e.contains("hint:"), "{e}");
+    }
+
+    #[test]
+    fn mixed_infix_in_call_arguments_is_an_error_at_the_call() {
+        let src = "!ys-0\ndefn f(x w):\n  =>: vector((x * 2) + (w / 2) 5)\n";
+        let e = compile_spanned(src, "main.ys").err().unwrap().to_string();
+        assert!(e.starts_with("main.ys:3:7: `+` follows a parenthesised group"), "{e}");
+        // Whole-argument infix, function arguments and grouped expressions are fine.
+        for ok in [
+            "vector(((x * 2) + (w / 2)) 5)",
+            "vector(x + w 5)",
+            "reduce(+ 0 xs)",
+            "map(- xs)",
+            "reduce(max 0 map((f) xs))",
+        ] {
+            let src = format!("!ys-0\ndefn f(x w xs):\n  =>: {ok}\n");
+            compile_spanned(&src, "main.ys").unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+    }
+
     #[test]
     fn errors_name_the_function_and_its_line() {
         let mut ys = Instance::new();
@@ -601,9 +788,10 @@ mod tests {
         let e = ys.eval("!ys-0\na: b: c\n").unwrap_err().to_string();
         assert!(e.starts_with("ys-eval:2:5:"), "{e}");
         assert!(e.contains("2 | a: b: c"), "{e}");
-        // One position, not go-yaml's plus ours.
+        // One position, not go-yaml's (a line of the joined source) plus ours.
         let e = ys.eval("!ys-0\ndefn init(env): {\"t\" 0}\n").unwrap_err().to_string();
-        assert_eq!(e.matches(" at L").count(), 1, "{e}");
+        assert!(e.starts_with("ys:2:22:"), "{e}");
+        assert_eq!(e.matches(" at L").count(), 0, "{e}");
     }
 
     /// The engine loads a game once, then runs it a tick at a time with
