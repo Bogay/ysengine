@@ -20,6 +20,8 @@ pub struct Vertex3 {
     pub normal: [f32; 3],
     /// Linear RGBA: the material's base colour times any vertex colour.
     pub color: [f32; 4],
+    /// Texture coordinates, v down like image rows (glTF's convention).
+    pub uv: [f32; 2],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,13 +51,16 @@ impl MeshData {
     /// The mesh a `mesh-make` effect describes (checked by
     /// `load::MeshVerts`). Without `normals` each triangle gets its face
     /// normal, so vertices are not shared; without `colors` a vertex is
-    /// white. `colors` are sRGB, as in draw commands. `uvs` are checked but
-    /// not uploaded yet (textures, #402).
+    /// white. `colors` are sRGB, as in draw commands. `uvs` default to 0 0.
     pub fn from_verts(v: &crate::load::MeshVerts) -> MeshData {
         let at = |i: usize| [v.positions[3 * i], v.positions[3 * i + 1], v.positions[3 * i + 2]];
         let color = |i: usize| match v.colors.get(4 * i..4 * i + 4) {
             Some(c) => [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), c[3]],
             None => [1.0; 4],
+        };
+        let uv = |i: usize| match v.uvs.get(2 * i..2 * i + 2) {
+            Some(t) => [t[0], t[1]],
+            None => [0.0; 2],
         };
         let mut m = MeshData::default();
         if v.normals.is_empty() {
@@ -64,13 +69,13 @@ impl MeshData {
                 let n = normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])));
                 for (k, &i) in t.iter().enumerate() {
                     m.indices.push(m.verts.len() as u32);
-                    m.verts.push(Vertex3 { pos: p[k], normal: n, color: color(i as usize) });
+                    m.verts.push(Vertex3 { pos: p[k], normal: n, color: color(i as usize), uv: uv(i as usize) });
                 }
             }
         } else {
             for i in 0..v.positions.len() / 3 {
                 let n = [v.normals[3 * i], v.normals[3 * i + 1], v.normals[3 * i + 2]];
-                m.verts.push(Vertex3 { pos: at(i), normal: normalize(n), color: color(i) });
+                m.verts.push(Vertex3 { pos: at(i), normal: normalize(n), color: color(i), uv: uv(i) });
             }
             m.indices = v.indices.clone();
         }
@@ -78,12 +83,12 @@ impl MeshData {
     }
 
     /// Append triangles, giving each its face normal (vertices are not shared).
-    fn push_flat(&mut self, tris: &[[([f32; 3], [f32; 4]); 3]]) {
+    fn push_flat(&mut self, tris: &[[([f32; 3], [f32; 4], [f32; 2]); 3]]) {
         for t in tris {
             let n = normalize(cross(sub(t[1].0, t[0].0), sub(t[2].0, t[0].0)));
-            for (pos, color) in t {
+            for (pos, color, uv) in t {
                 self.indices.push(self.verts.len() as u32);
-                self.verts.push(Vertex3 { pos: *pos, normal: n, color: *color });
+                self.verts.push(Vertex3 { pos: *pos, normal: n, color: *color, uv: *uv });
             }
         }
     }
@@ -210,6 +215,36 @@ pub fn compose(pos: [f32; 3], rot: &Mat4, scale: [f32; 3]) -> Mat4 {
     m[12] = pos[0];
     m[13] = pos[1];
     m[14] = pos[2];
+    m
+}
+
+/// The model matrix of a `billboard`: a unit quad in the XY plane facing +Z,
+/// scaled to `size`, with `pivot` (fractions from the image's top left) at
+/// `pos`, turned to face `cam`. With `lock_y` it only turns about the up axis.
+pub fn billboard_matrix(cam: &Camera, pos: [f32; 3], size: [f32; 2], pivot: [f32; 2], lock_y: bool) -> Mat4 {
+    let f = normalize(sub(cam.target, cam.pos));
+    let (x, y, z);
+    let toward = if cam.ortho.is_some() { [-f[0], -f[1], -f[2]] } else { normalize(sub(cam.pos, pos)) };
+    let flat = sub(toward, [0, 1, 2].map(|k| cam.up[k] * dot(toward, normalize(cam.up))));
+    if lock_y && dot(flat, flat) > 1e-8 {
+        let up = normalize(cam.up);
+        z = normalize(flat);
+        x = normalize(cross(up, z));
+        y = up;
+    } else {
+        // Parallel to the screen: the same for every billboard.
+        x = normalize(cross(f, cam.up));
+        y = cross(x, f);
+        z = [-f[0], -f[1], -f[2]];
+    }
+    let at = |k: usize| pos[k] + x[k] * (0.5 - pivot[0]) * size[0] + y[k] * (pivot[1] - 0.5) * size[1];
+    #[rustfmt::skip]
+    let m = [
+        x[0] * size[0], x[1] * size[0], x[2] * size[0], 0.0,
+        y[0] * size[1], y[1] * size[1], y[2] * size[1], 0.0,
+        z[0], z[1], z[2], 0.0,
+        at(0), at(1), at(2), 1.0,
+    ];
     m
 }
 
@@ -355,7 +390,7 @@ pub fn builtin(name: &str) -> Option<MeshData> {
                 let base = m.verts.len() as u32;
                 for (su, sv) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
                     let pos = [0, 1, 2].map(|k| n[k] * 0.5 + u[k] * su + v[k] * sv);
-                    m.verts.push(Vertex3 { pos, normal: n, color: w });
+                    m.verts.push(Vertex3 { pos, normal: n, color: w, uv: [su + 0.5, 0.5 - sv] });
                 }
                 m.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
             }
@@ -363,7 +398,14 @@ pub fn builtin(name: &str) -> Option<MeshData> {
         "plane" => {
             // 1 x 1 on the XZ plane, facing +Y.
             for (x, z) in [(-0.5, 0.5), (0.5, 0.5), (0.5, -0.5), (-0.5, -0.5)] {
-                m.verts.push(Vertex3 { pos: [x, 0.0, z], normal: [0.0, 1.0, 0.0], color: w });
+                m.verts.push(Vertex3 { pos: [x, 0.0, z], normal: [0.0, 1.0, 0.0], color: w, uv: [x + 0.5, 0.5 - z] });
+            }
+            m.indices.extend([0, 1, 2, 0, 2, 3]);
+        }
+        // 1 x 1 in the XY plane facing +Z: what `billboard` turns to the camera.
+        "billboard" => {
+            for (x, y) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                m.verts.push(Vertex3 { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: w, uv: [x + 0.5, 0.5 - y] });
             }
             m.indices.extend([0, 1, 2, 0, 2, 3]);
         }
@@ -375,7 +417,7 @@ pub fn builtin(name: &str) -> Option<MeshData> {
                 for s in 0..=segs {
                     let th = s as f32 / segs as f32 * std::f32::consts::TAU;
                     let n = [phi.sin() * th.cos(), phi.cos(), -phi.sin() * th.sin()];
-                    m.verts.push(Vertex3 { pos: n.map(|c| c * 0.5), normal: n, color: w });
+                    m.verts.push(Vertex3 { pos: n.map(|c| c * 0.5), normal: n, color: w, uv: [s as f32 / segs as f32, r as f32 / rings as f32] });
                 }
             }
             for r in 0..rings {
@@ -393,7 +435,7 @@ pub fn builtin(name: &str) -> Option<MeshData> {
                 for s in 0..=segs {
                     let th = s as f32 / segs as f32 * std::f32::consts::TAU;
                     let (c, sn) = (th.cos(), -th.sin());
-                    m.verts.push(Vertex3 { pos: [c * 0.5, y, sn * 0.5], normal: n.unwrap_or([c, 0.0, sn]), color: w });
+                    m.verts.push(Vertex3 { pos: [c * 0.5, y, sn * 0.5], normal: n.unwrap_or([c, 0.0, sn]), color: w, uv: [s as f32 / segs as f32, 0.5 - y] });
                 }
             };
             ring(-0.5, None, &mut m);
@@ -404,7 +446,7 @@ pub fn builtin(name: &str) -> Option<MeshData> {
             }
             for (y, n) in [(0.5f32, 1.0f32), (-0.5, -1.0)] {
                 let centre = m.verts.len() as u32;
-                m.verts.push(Vertex3 { pos: [0.0, y, 0.0], normal: [0.0, n, 0.0], color: w });
+                m.verts.push(Vertex3 { pos: [0.0, y, 0.0], normal: [0.0, n, 0.0], color: w, uv: [0.5, 0.5] });
                 ring(y, Some([0.0, n, 0.0]), &mut m);
                 for s in 0..segs {
                     let (a, b) = (centre + 1 + s, centre + 2 + s);
@@ -508,11 +550,12 @@ fn parse_mtl(text: &str) -> std::collections::HashMap<String, [f32; 4]> {
 pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadError> {
     let mut pos: Vec<([f32; 3], [f32; 4])> = Vec::new();
     let mut normals: Vec<[f32; 3]> = Vec::new();
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
     let mut mats = std::collections::HashMap::new();
     let mut color = [1.0f32; 4];
     let mut m = MeshData::default();
-    let mut flat: Vec<[([f32; 3], [f32; 4]); 3]> = Vec::new();
-    let mut shared: std::collections::HashMap<(usize, usize, [u32; 4]), u32> = std::collections::HashMap::new();
+    let mut flat: Vec<[([f32; 3], [f32; 4], [f32; 2]); 3]> = Vec::new();
+    let mut shared: std::collections::HashMap<(usize, usize, [u32; 4], [u32; 2]), u32> = std::collections::HashMap::new();
     for (ln, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("");
         let mut w = line.split_whitespace();
@@ -525,6 +568,12 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
                     [x, y, z, r, g, b] => pos.push(([x, y, z], [srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b), 1.0])),
                     _ => return Err(bad("v needs x y z")),
                 }
+            }
+            Some("vt") => {
+                let v: Vec<f32> = w.map(|x| x.parse().map_err(|_| bad("bad number"))).collect::<Result<_, _>>()?;
+                let [u, vv, ..] = v[..] else { return Err(bad("vt needs u v")) };
+                // OBJ's v runs up; ours runs down like image rows.
+                uvs.push([u, 1.0 - vv]);
             }
             Some("vn") => {
                 let v: Vec<f32> = w.map(|x| x.parse().map_err(|_| bad("bad number"))).collect::<Result<_, _>>()?;
@@ -562,9 +611,9 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
                         }
                     };
                     let p = idx(parts.next(), pos.len())?.ok_or_else(|| bad("face needs vertex indices"))?;
-                    let _uv = parts.next();
+                    let t = idx(parts.next(), uvs.len())?;
                     let n = idx(parts.next(), normals.len())?;
-                    corners.push((p, n));
+                    corners.push((p, t, n));
                 }
                 if corners.len() < 3 {
                     return Err(bad("face needs 3 or more vertices"));
@@ -572,18 +621,19 @@ pub fn parse_obj(text: &str, dir: &str, read: Read) -> Result<MeshData, LoadErro
                 let tint = |c: [f32; 4]| [c[0] * color[0], c[1] * color[1], c[2] * color[2], c[3] * color[3]];
                 for i in 1..corners.len() - 1 {
                     let tri = [corners[0], corners[i], corners[i + 1]];
-                    if tri.iter().all(|c| c.1.is_some()) {
-                        for (p, n) in tri {
+                    if tri.iter().all(|c| c.2.is_some()) {
+                        for (p, t, n) in tri {
                             let c = tint(pos[p].1);
-                            let key = (p, n.unwrap(), c.map(f32::to_bits));
+                            let uv = t.map_or([0.0; 2], |t| uvs[t]);
+                            let key = (p, n.unwrap(), c.map(f32::to_bits), uv.map(f32::to_bits));
                             let at = *shared.entry(key).or_insert_with(|| {
-                                m.verts.push(Vertex3 { pos: pos[p].0, normal: normals[n.unwrap()], color: c });
+                                m.verts.push(Vertex3 { pos: pos[p].0, normal: normals[n.unwrap()], color: c, uv });
                                 m.verts.len() as u32 - 1
                             });
                             m.indices.push(at);
                         }
                     } else {
-                        flat.push(tri.map(|(p, _)| (pos[p].0, tint(pos[p].1))));
+                        flat.push(tri.map(|(p, t, _)| (pos[p].0, tint(pos[p].1), t.map_or([0.0; 2], |t| uvs[t]))));
                     }
                 }
             }
@@ -720,6 +770,7 @@ impl Gltf {
             let positions = self.floats(pi as usize)?;
             let normals = attr("NORMAL").map(|i| self.floats(i as usize)).transpose()?;
             let colors = attr("COLOR_0").map(|i| self.floats(i as usize)).transpose()?;
+            let texcoords = attr("TEXCOORD_0").map(|i| self.floats(i as usize)).transpose()?;
             // Rows must be wide enough, and normals/colours cover every position.
             let fits = |rows: &Vec<Vec<f32>>| rows.len() >= positions.len() && rows.iter().all(|r| r.len() >= 3);
             if !fits(&positions) || !normals.as_ref().is_none_or(fits) || !colors.as_ref().is_none_or(fits) {
@@ -744,6 +795,7 @@ impl Gltf {
                 let c = colors.as_ref().and_then(|c| c.get(i)).map_or([1.0; 4], |r| [r[0], r[1], r[2], *r.get(3).unwrap_or(&1.0)]);
                 [c[0] * base[0], c[1] * base[1], c[2] * base[2], c[3] * base[3]]
             };
+            let uv_of = |i: usize| texcoords.as_ref().and_then(|t| t.get(i)).map_or([0.0; 2], |r| [r[0], *r.get(1).unwrap_or(&0.0)]);
             let world = |i: usize| transform_point(xf, [positions[i][0], positions[i][1], positions[i][2]]);
             match &normals {
                 Some(ns) => {
@@ -751,14 +803,14 @@ impl Gltf {
                     for i in 0..positions.len() {
                         let n = &ns[i];
                         let n = normalize([0, 1, 2].map(|k| nm[0][k] * n[0] + nm[1][k] * n[1] + nm[2][k] * n[2]));
-                        out.verts.push(Vertex3 { pos: world(i), normal: n, color: vert_color(i) });
+                        out.verts.push(Vertex3 { pos: world(i), normal: n, color: vert_color(i), uv: uv_of(i) });
                     }
                     out.indices.extend(idx.iter().take(idx.len() / 3 * 3).map(|i| at + i));
                 }
                 None => {
                     let tris: Vec<_> = idx
                         .chunks_exact(3)
-                        .map(|t| [0, 1, 2].map(|k| (world(t[k] as usize), vert_color(t[k] as usize))))
+                        .map(|t| [0, 1, 2].map(|k| (world(t[k] as usize), vert_color(t[k] as usize), uv_of(t[k] as usize))))
                         .collect();
                     out.push_flat(&tris);
                 }
@@ -787,7 +839,8 @@ impl Gltf {
 
 /// glTF 2.0 (.gltf with data URIs or .bin files, or binary .glb): the
 /// triangles of the default scene with node transforms applied, coloured by
-/// each material's base colour factor and COLOR_0. Textures are ignored.
+/// each material's base colour factor and COLOR_0, with TEXCOORD_0 as uvs.
+/// Material textures are ignored: a draw names its own texture.
 pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadError> {
     let bad = LoadError::Bad;
     let (json, bin): (&[u8], Option<&[u8]>) = if bytes.starts_with(b"glTF") {
@@ -912,6 +965,20 @@ mod tests {
             assert!(close(lo, [-0.5, if name == "plane" { 0.0 } else { -0.5 }, -0.5]), "{name} {lo:?}");
             assert!(close(hi, [0.5, if name == "plane" { 0.0 } else { 0.5 }, 0.5]), "{name} {hi:?}");
         }
+    }
+
+    #[test]
+    fn obj_texture_coordinates_run_down() {
+        let obj = "v 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 0.25\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\nf 1/1 2/2 3/3\n";
+        let m = parse_obj(obj, "", &mut no_files).unwrap();
+        assert_eq!(m.verts.len(), 6);
+        assert_eq!(m.verts[2].uv, [1.0, 0.75]);
+        assert_eq!(m.verts[0].uv, [0.0, 1.0]);
+        // Without normals too.
+        assert_eq!(m.verts[5].uv, [1.0, 0.75]);
+        // A made mesh without uvs has 0 0.
+        let v = crate::load::MeshVerts { name: "m".into(), positions: vec![0.0; 9], normals: vec![], uvs: vec![], colors: vec![], indices: vec![0, 1, 2] };
+        assert_eq!(MeshData::from_verts(&v).verts[1].uv, [0.0, 0.0]);
     }
 
     #[test]

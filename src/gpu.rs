@@ -464,6 +464,8 @@ struct Instance {
     model: [f32; 16],
     normal: [[f32; 4]; 3],
     tint: [f32; 4],
+    /// u offset, v offset, u scale, v scale: the part of the texture the uvs span.
+    uv_rect: [f32; 4],
 }
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
@@ -471,19 +473,22 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 const SHADER_3D: &str = r#"
 struct U3 { view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U3;
+@group(1) @binding(0) var tex: texture_2d<f32>;
+@group(1) @binding(1) var samp: sampler;
 
-struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32 };
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32> };
 
 @vertex fn vs(
-    @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>,
+    @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>, @location(11) uv: vec2<f32>,
     @location(3) m0: vec4<f32>, @location(4) m1: vec4<f32>, @location(5) m2: vec4<f32>, @location(6) m3: vec4<f32>,
-    @location(7) n0: vec4<f32>, @location(8) n1: vec4<f32>, @location(9) n2: vec4<f32>, @location(10) tint: vec4<f32>,
+    @location(7) n0: vec4<f32>, @location(8) n1: vec4<f32>, @location(9) n2: vec4<f32>, @location(10) tint: vec4<f32>, @location(12) uv_rect: vec4<f32>,
 ) -> VOut {
     var o: VOut;
     o.pos = u.view_proj * mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pos, 1.0);
     o.normal = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
     o.color = color * tint;
     o.unlit = n0.w;
+    o.uv = uv_rect.xy + uv * uv_rect.zw;
     return o;
 }
 
@@ -491,7 +496,10 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     let n = normalize(i.normal);
     let lit = u.ambient.rgb + u.sun_color.rgb * max(dot(n, -u.sun_dir.xyz), 0.0);
     let light = mix(lit, vec3<f32>(1.0), i.unlit);
-    return vec4<f32>(i.color.rgb * light, i.color.a);
+    let c = i.color * textureSample(tex, samp, i.uv);
+    // Cut out clear texels so they leave the depth buffer alone.
+    if (c.a < 0.01) { discard; }
+    return vec4<f32>(c.rgb * light, c.a);
 }
 "#;
 
@@ -1297,6 +1305,9 @@ impl Gpu {
         for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
             self.ensure_smooth(b.texture);
         }
+        for d in scenes3d.iter().flat_map(|s| &s.draws).filter(|d| d.linear) {
+            self.ensure_smooth(d.texture);
+        }
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
         let all: Vec<Vertex> = batches.iter().flat_map(|b| b.verts.iter().copied()).collect();
@@ -1547,7 +1558,7 @@ impl Gpu {
             });
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d"),
-                bind_group_layouts: &[Some(&layout)],
+                bind_group_layouts: &[Some(&layout), Some(&self.tex_layout)],
                 ..Default::default()
             });
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1565,14 +1576,14 @@ impl Gpu {
                         Some(wgpu::VertexBufferLayout {
                             array_stride: std::mem::size_of::<crate::mesh::Vertex3>() as u64,
                             step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4],
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 11 => Float32x2],
                         }),
                         Some(wgpu::VertexBufferLayout {
                             array_stride: std::mem::size_of::<Instance>() as u64,
                             step_mode: wgpu::VertexStepMode::Instance,
                             attributes: &wgpu::vertex_attr_array![
                                 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
-                                7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+                                7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 12 => Float32x4
                             ],
                         }),
                     ],
@@ -1642,13 +1653,28 @@ impl Gpu {
         u[16..19].copy_from_slice(&l.dir);
         u[20..23].copy_from_slice(&l.color);
         u[24..27].copy_from_slice(&l.ambient);
-        let instances: Vec<Instance> = scene
-            .draws
+        // Meshes in order (the depth buffer sorts them), then billboards far
+        // to near so their soft edges blend over what is behind.
+        let dist = |d: &draw::Draw3d| d.billboard.map(|b| crate::mesh::sub(b.pos, scene.camera.pos)).map(|v| crate::mesh::dot(v, v));
+        let mut order: Vec<&draw::Draw3d> = scene.draws.iter().filter(|d| d.billboard.is_none()).collect();
+        let mut boards: Vec<&draw::Draw3d> = scene.draws.iter().filter(|d| d.billboard.is_some()).collect();
+        boards.sort_by(|a, b| dist(b).unwrap().total_cmp(&dist(a).unwrap()));
+        order.extend(boards);
+        let instances: Vec<Instance> = order
             .iter()
             .map(|d| {
-                let n = crate::mesh::normal_matrix(&d.model);
+                let model = match d.billboard {
+                    Some(b) => crate::mesh::billboard_matrix(&scene.camera, b.pos, b.size, b.pivot, b.lock_y),
+                    None => d.model,
+                };
+                let n = crate::mesh::normal_matrix(&model);
                 let col = |i: usize, w: f32| [n[i][0], n[i][1], n[i][2], w];
-                Instance { model: d.model, normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, 0.0), col(2, 0.0)], tint: d.tint }
+                Instance {
+                    model,
+                    normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, 0.0), col(2, 0.0)],
+                    tint: d.tint,
+                    uv_rect: d.uv_rect,
+                }
             })
             .collect();
         let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1688,9 +1714,10 @@ impl Gpu {
         pass.set_pipeline(&three.pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.set_vertex_buffer(1, ibuf.slice(..));
-        for (i, d) in scene.draws.iter().enumerate() {
+        for (i, d) in order.iter().enumerate() {
             let m = &self.meshes[d.mesh as usize];
             let Some((vb, ib)) = &m.buffers else { continue };
+            pass.set_bind_group(1, self.tex_bind(d.texture, d.linear), &[]);
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..m.count, 0, i as u32..i as u32 + 1);
@@ -2558,6 +2585,70 @@ mod tests {
         gpu.linear = true;
         assert_eq!(row(&mut gpu, serde_json::Value::Null), smooth);
         assert_eq!(row(&mut gpu, serde_json::json!("nearest")), sharp);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn textured_meshes_and_billboards() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-tex3d-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2x2: red and blue on top, clear below.
+        let mut img = image::RgbaImage::new(2, 2);
+        img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        img.put_pixel(1, 0, image::Rgba([0, 0, 255, 255]));
+        img.save(dir.join("rb.png")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let (red, blue, black) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 255]);
+        let shoot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        // A made quad with uvs over the whole image: the top half shows it.
+        gpu.mesh_effect(&serde_json::json!({
+            "mesh-make": "q", "positions": [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
+            "uvs": [0, 1, 1, 1, 1, 0, 0, 0], "indices": [0, 1, 2, 0, 2, 3]
+        }));
+        let img = {
+            let view = serde_json::json!([{"camera3d": [0, 0, 5]}, {"mesh": "q", "texture": "rb", "unlit": true}]);
+            gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        assert_eq!(img.get_pixel(12, 12).0, red, "top left");
+        assert_eq!(img.get_pixel(19, 12).0, blue, "top right");
+        assert_eq!(img.get_pixel(12, 20).0, black, "clear texels show the background");
+        // Without a texture the mesh keeps its colour.
+        let view = serde_json::json!([{"camera3d": [0, 0, 5]}, {"mesh": "q", "color": [0, 1, 0, 1], "unlit": true}]);
+        let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        assert_eq!(img.get_pixel(12, 20).0, [0, 255, 0, 255]);
+        // A billboard 2 x 2 at the origin, seen head on and from the side.
+        for cam in [[0, 0, 5], [5, 0, 5]] {
+            let view = serde_json::json!([{"camera3d": cam, "target": [0, 0, 0]}, {"billboard": "rb", "pos": [0, 0, 0], "w": 2, "unlit": true}]);
+            let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            let count = |c: [u8; 4]| img.pixels().filter(|p| p.0 == c).count();
+            let dist = if cam[0] == 0 { 5.0 } else { 50f32.sqrt() };
+            let side = (2.0 / (dist * 30f32.to_radians().tan() * 2.0) * 32.0) / 2.0;
+            let want = (side * side) as usize;
+            assert!(count(red) + 12 >= want && count(blue) + 12 >= want, "camera {cam:?}: {} red {} blue, want about {want}", count(red), count(blue));
+            assert!(count(red) < want * 2, "camera {cam:?}: not stretched");
+        }
+        // Behind a cube it is hidden; in front of it, it is not. A locked one stays upright.
+        let wall = |z: f32| serde_json::json!([
+            {"camera3d": [0, 0, 8]},
+            {"billboard": "rb", "pos": [0, 0, z], "w": 2, "unlit": true},
+            {"mesh": "cube", "scale": 3, "color": [0, 1, 0, 1], "unlit": true}
+        ]);
+        assert_eq!(shoot(&mut gpu, wall(-3.0)).get_pixel(13, 13).0, [0, 255, 0, 255], "behind the cube");
+        assert_eq!(shoot(&mut gpu, wall(3.0)).get_pixel(13, 13).0, red, "in front of the cube");
+        let tilted = serde_json::json!([
+            {"camera3d": [0, 8, 8], "target": [0, 0, 0]},
+            {"billboard": "rb", "pos": [0, 0, 0], "w": 2, "lock": "y", "pivot": [0.5, 1], "unlit": true}
+        ]);
+        let img = shoot(&mut gpu, tilted);
+        // Standing on the origin, so it rises above the middle, not below.
+        assert!(img.get_pixel(16, 17).0 == black || img.get_pixel(16, 22).0 == black);
+        let mut b = draw::Builder::new(&mut gpu);
+        assert!(b.command(&serde_json::json!({"billboard": "rb", "lock": "x"})).unwrap_err().contains("lock"));
+        assert!(b.command(&serde_json::json!({"mesh": "cube", "texture": "nope"})).unwrap_err().contains("nope.png"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

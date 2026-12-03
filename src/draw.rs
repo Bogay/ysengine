@@ -403,6 +403,25 @@ pub struct Draw3d {
     /// Linear RGBA multiplied into the mesh's own colours.
     pub tint: [f32; 4],
     pub unlit: bool,
+    /// The texture drawn (1: plain white), smooth or nearest, and the part
+    /// of it the mesh's uvs span: u offset, v offset, u scale, v scale.
+    pub texture: u32,
+    pub linear: bool,
+    pub uv_rect: [f32; 4],
+    /// A `billboard`: the mesh is a quad turned to the camera when drawn.
+    pub billboard: Option<Billboard>,
+}
+
+/// Where and how big a camera-facing sprite is, in world units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Billboard {
+    pub pos: [f32; 3],
+    pub size: [f32; 2],
+    /// Where `pos` is in the image: fractions of its width and height from
+    /// the top left.
+    pub pivot: [f32; 2],
+    /// Turn about the vertical only, so it stays upright.
+    pub lock_y: bool,
 }
 
 /// The 3D part of a view: drawn with a depth buffer, after the 2D commands
@@ -1121,7 +1140,7 @@ impl<'a> Builder<'a> {
         if cmd.get("particles").is_some() {
             return self.particles(cmd);
         }
-        if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(k).is_some()) {
+        if ["camera3d", "light3d", "mesh", "billboard"].iter().any(|k| cmd.get(k).is_some()) {
             return self.command3d(cmd);
         }
         if let Some(post) = cmd.get("post") {
@@ -1230,16 +1249,66 @@ impl<'a> Builder<'a> {
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh(&self.sc(name))?;
+            let (texture, linear, uv_rect, _) = self.texture3d(cmd, "mesh", "texture")?;
             let (scene, pass) = self.scene3d();
-            scene.draws.push(Draw3d { mesh: id, model, tint, unlit });
+            scene.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, billboard: None });
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
                 self.id_meshes.push((ids.len(), id, model, pass));
                 let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
                 ids.push(IdRecord { shape, layer, depth: 0.0 });
             }
+        } else if cmd.get("billboard").is_some() {
+            let (texture, linear, mut uv_rect, [rw, rh]) = self.texture3d(cmd, "billboard", "billboard")?;
+            if texture == 1 {
+                return Err("billboard needs an image name".into());
+            }
+            let w = num(cmd, "w", 1.0);
+            let h = num(cmd, "h", if rw > 0.0 { w * rh / rw } else { w });
+            let pos = match cmd.get("pos") {
+                None => [0.0; 3],
+                Some(p) => fixed(Some(p)).ok_or("billboard pos needs [x y z]")?,
+            };
+            let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
+                None => [0.5, 0.5],
+                Some(p) => fixed(Some(p)).ok_or("billboard pivot needs [px py]")?,
+            };
+            let lock_y = match cmd.get("lock") {
+                None => false,
+                Some(l) if l.is_null() => false,
+                Some(l) if l.as_str() == Some("y") => true,
+                Some(l) => return Err(format!("billboard lock needs \"y\", not {}", l.to_json())),
+            };
+            if cmd.get("flip-x").and_then(N::as_bool).unwrap_or(false) {
+                uv_rect[0] += uv_rect[2];
+                uv_rect[2] = -uv_rect[2];
+            }
+            let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
+            let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
+            let id = self.textures.mesh("billboard")?;
+            let billboard = Some(Billboard { pos, size: [w, h], pivot, lock_y });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model: crate::mesh::IDENTITY, tint, unlit, texture, linear, uv_rect, billboard });
         }
         Ok(())
+    }
+
+    /// The image a 3D draw names under `key` (with the command's `region` and
+    /// `filter`): (texture id, smooth, uv rect, size in pixels of the part).
+    /// No image is the white texture, so a mesh keeps its own colours.
+    fn texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, key: &str) -> Result<(u32, bool, [f32; 4], [f32; 2]), String> {
+        let Some(name) = cmd.get(key).filter(|v| !v.is_null()) else { return Ok((1, false, [0.0, 0.0, 1.0, 1.0], [1.0, 1.0])) };
+        let Some(name) = name.as_str() else { return Err(format!("{what} {key} needs an image name")) };
+        let linear = self.filter(cmd, what)?;
+        let sheet = self.sc(name);
+        let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
+            return Err(format!("no sprite {}", asset_file(name, "png")));
+        };
+        let region = match cmd.get("region").and_then(N::as_str) {
+            Some(r) => Some(self.textures.region(&sheet, r).map_err(|e| format!("{what} {name}: {e}"))?),
+            None => None,
+        };
+        let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
+        Ok((tex, linear, [rx / tw, ry / th, rw / tw, rh / th], [rw, rh]))
     }
 
     /// `{particles: name, t, seed, x, y, rot, scale, with, path}`: a
