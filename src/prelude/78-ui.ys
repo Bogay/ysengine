@@ -468,12 +468,17 @@ defn ui-text-field:
     pad =: get(opts "pad" 8)
     pre =: if(w.focused input-preedit(in) "")
     shown =: ui-impl-tail(str(v pre if((blink && empty?(pre)) "_" " ")) (r.2 - (2 * pad)) to)
-    ui =: if(w.focused ui-impl-ime(ui (r.0 + pad + text-width(subs(shown 0 (count(shown) - 1)) to)) r.1 r.3) ui)
+    cx =: r.0 + pad + text-width(subs(shown 0 (count(shown) - 1)) to)
+    ui =: if(w.focused ui-impl-ime(ui cx r.1 r.3) ui)
     hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
     ui =: ui-impl-draw(ui
       ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field")))
       ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
-    ui-impl-draw: ui ui-impl-text-in(ui if(hint hint shown) r opts ui-impl-color(ui if((hint || w.off) "dim" "text")) "left")
+    ui =: ui-impl-draw(ui ui-impl-text-in(ui if(hint hint shown) r opts ui-impl-color(ui if((hint || w.off) "dim" "text")) "left"))
+    # Underline the IME's text (it ends at the caret), as ui-text-area does.
+    px =: max((r.0 + pad) (cx - text-width(pre to)))
+    py =: (r.1 + ((r.3 + text-height(shown to)) / 2)) - 1
+    if empty?(pre): ui ui-impl-draw(ui ui-impl-rect(vector(px py (cx - px) 1) ui-impl-color(ui "text")))
 
 # A vertical list of items in rect r, one row each. An item is a string or a
 # map {"label" "..." "image" sprite "region" name "note" "dimmer second line"
