@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`camera-pan-zoom` for canvases and editors.** One call per tick pans the camera with a
+  middle or right drag (or space + left drag) and zooms about the pointer with the wheel,
+  within an `area` of the screen and zoom limits. `camera-zoom-at` sets the zoom keeping a
+  screen point fixed.
+
 - **Rect tests take `[x y w h]` vectors, and stateless rolls.** `point-in-rect?`,
   `circle-rect-hit?` and `hit?` take rects as `{x y w h}` maps or `[x y w h]` vectors (the ui
   kit's form), and points as maps or `[x y]`. `roll-at(seed keys...)` gives a float in [0, 1)
