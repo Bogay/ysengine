@@ -288,7 +288,7 @@ defn ui-list:
     ui =: res.0
     info =: assoc(res.1 "sel-i" ui-impl-lists-sel-i(ids res.1.sel))
     ui =: ui-impl-lists-drop(ui id r ids info fn([i] ui-impl-lists-where(ui ui-impl-lists-cell(r info.g i) false)))
-    ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))))
+    ui =: ui-impl-draw(ui ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field"))))
     ui =: ui-impl-lists-clipped(ui r partial(ui-impl-lists-rows r ids labels info opts))
     ui =: ui-impl-lists-drop-line(ui r info false)
     ui-impl-lists-frame: ui r count(ids) info opts
@@ -385,7 +385,7 @@ defn ui-tree:
     info =: if(target assoc(info "cursor" ui-impl-lists-index(ids get-in(ui ["mem" id "cursor"]))) info)
     into =: get(opts "drop-into" true)
     ui =: ui-impl-lists-drop(ui id r ids info fn([i] ui-impl-lists-where(ui ui-impl-lists-cell(r info.g i) into)))
-    ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))))
+    ui =: ui-impl-draw(ui ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field"))))
     ui =: ui-impl-lists-clipped(ui r partial(ui-impl-lists-tree-rows r rows info indent opts))
     ui =: ui-impl-lists-drop-line(ui r info into)
     ui-impl-lists-frame: ui r count(rows) info opts
@@ -471,7 +471,7 @@ defn ui-thumbs:
     ui =: res.0
     info =: assoc(res.1 "sel-i" ui-impl-lists-sel-i(ids res.1.sel))
     ui =: ui-impl-lists-drop(ui id r ids info fn([i] "before"))
-    ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))))
+    ui =: ui-impl-draw(ui ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field"))))
     ui =: ui-impl-lists-clipped(ui r partial(ui-impl-lists-thumb-cells r items info cell lh opts))
     ui-impl-lists-frame: ui r count(ids) info opts
 

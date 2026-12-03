@@ -223,7 +223,7 @@ defn item-at(s x y): find-index(s.items where("x" x "y" y))
 defn free?(s x y):
   not: wall?(s x y) || enemy-at(s x y) || ((x == s.px) && (y == s.py))
 
-defn say(s msg): assoc(s "log" push-capped(s.log msg 4))
+defn log-say(s msg): assoc(s "log" push-capped(s.log msg 4))
 defn sfx(s name): assoc(s "sfx" conj(s.sfx name))
 
 # Roll an integer in lo..hi using the seed in the state.
@@ -237,12 +237,12 @@ defn attack(s i):
   name =: KINDS.get(e.kind).name
   hp =: e.hp - dmg
   if hp > 0:
-    then: sfx(say(assoc-in(s ["enemies" i "hp"] hp) "You hit the $name for $dmg.") "hit")
+    then: sfx(log-say(assoc-in(s ["enemies" i "hp"] hp) "You hit the $name for $dmg.") "hit")
     else:
       s2 =::
         enemies:: remove-at(s.enemies i)
         kills:: s.kills + 1
-      sfx: say(merge(s s2) "You slay the $name!") "kill"
+      sfx: log-say(merge(s s2) "You slay the $name!") "kill"
 
 defn arrive(s):
   i =: item-at(s s.px s.py)
@@ -256,17 +256,17 @@ defn pick-up(s i):
   if item.kind == "gold":
     then:
       amount s =: dice(s 5 15)
-      sfx: say(assoc(s "gold" (s.gold + amount)) "You find $amount gold.") "coin"
+      sfx: log-say(assoc(s "gold" (s.gold + amount)) "You find $amount gold.") "coin"
     else:
-      sfx: say(assoc(s "hp" min(s.max-hp (s.hp + 5))) "You drink a potion. You feel better.") "potion"
+      sfx: log-say(assoc(s "hp" min(s.max-hp (s.hp + 5))) "You drink a potion. You feel better.") "potion"
 
 defn descend(s):
   next =: s.level + 1
   if next >= DEPTH:
-    then: sfx(say(assoc(s "mode" "won") "You escape with $(s.gold) gold!") "win")
+    then: sfx(log-say(assoc(s "mode" "won") "You escape with $(s.gold) gold!") "win")
     else:
       s2 =: assoc(load-level(s next) "fresh" true)
-      sfx: say(s2 "You go down to level $(next + 1).") "stairs"
+      sfx: log-say(s2 "You go down to level $(next + 1).") "stairs"
 
 #----------------------------------------------------------------- the enemies
 
@@ -295,9 +295,9 @@ defn enemy-attack(s e):
       dmg s =: dice(s k.lo k.hi)
       hp =: s.hp - dmg
       if hp > 0:
-        then: sfx(say(assoc(s "hp" hp) "The $(k.name) hits you for $dmg.") "hurt")
-        else: sfx(say(merge(s {"hp" 0 "mode" "dead"}) "The $(k.name) kills you...") "die")
-    else: say(s "The $(k.name) misses.")
+        then: sfx(log-say(assoc(s "hp" hp) "The $(k.name) hits you for $dmg.") "hurt")
+        else: sfx(log-say(merge(s {"hp" 0 "mode" "dead"}) "The $(k.name) kills you...") "die")
+    else: log-say(s "The $(k.name) misses.")
 
 defn enemy-move(s i e dx dy):
   h =: vector(sign(dx) 0)

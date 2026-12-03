@@ -128,7 +128,8 @@ defn dlg-retranslate(s):
 
 #---------------------------------------------------------------- the default box
 
-# Input for the default box (dlg-view): a click, Space, Enter or Z shows the
+# Input for the default box (dlg-view): a click in the box (opts "click":
+# "box" (default), "screen" for a click anywhere, false for none), Space, Enter or Z shows the
 # whole line, then goes on; Up/Down (or W/S) pick an option, digits pick
 # one by number, a click picks the one under the mouse. Also counts down
 # <<wait>> and types out lines (opts "cps", 40 characters a second; 0
@@ -578,13 +579,25 @@ defn dlg-impl-pressed?(in keys):
 defn dlg-impl-line-input(s in dt opts):
   d =: get(s "dlg")
   shown =: get(d "shown" 0) + (get(opts "cps" 40) * dt)
-  go =: dlg-impl-pressed?(in get(opts "next" dlg-impl-next-keys)) || get(get(in "mouse" {}) "pressed")
+  go =: dlg-impl-pressed?(in get(opts "next" dlg-impl-next-keys)) || dlg-impl-click?(d in opts)
   cps =: get(opts "cps" 40)
   total =: if((go && (cps > 0)) rich-length(get(get(d "line") "rich" "") dlg-impl-text-opts(d opts)) 0)
   cond:
     (go && (cps > 0) && (get(d "shown" 0) < total)): assoc-in(s ["dlg" "shown"] 1000000)
     go: dlg-step(s opts)
     else: assoc-in(s ["dlg" "shown"] shown)
+
+# Did the mouse press count as "go on"? opts "click": "box" (default) inside
+# the box only, "screen" anywhere, false never.
+defn dlg-impl-click?(d in opts):
+  m =: get(in "mouse" {})
+  mode =: get(opts "click" "box")
+  box =: dlg-impl-box(d opts)
+  x y =: vector(get(m "x") get(m "y"))
+  cond:
+    (not(get(m "pressed")) || (mode == false)): false
+    (mode == "screen"): true
+    else: boolean(and(number?(x) number?(y) (x >= box.0) (x < (box.0 + box.2)) (y >= box.1) (y < (box.1 + box.3))))
 
 defn dlg-impl-options-input(s in opts):
   d =: get(s "dlg")
