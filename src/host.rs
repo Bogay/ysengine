@@ -401,7 +401,7 @@ impl Child_ {
     }
 }
 
-/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `particles`, `input`), each kind
+/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `particles`, `input`, and `edit`), each kind
 /// left as in `old` when the request doesn't name it.
 fn overrides(req: &Value, old: &Value) -> Value {
     let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}});
@@ -422,6 +422,16 @@ fn overrides(req: &Value, old: &Value) -> Value {
         Some(Value::Null) | None => {
             if let Some(v) = old.get(crate::scenes::INPUT).filter(|v| v.is_object()) {
                 out[crate::scenes::INPUT] = v.clone();
+            }
+        }
+        Some(_) => {}
+    }
+    // env.edit ({"scene" path}: the scene file an editor has open), kept the same way.
+    match req.get("edit") {
+        Some(v @ Value::Object(_)) => out["edit"] = v.clone(),
+        Some(Value::Null) | None => {
+            if let Some(v) = old.get("edit").filter(|v| v.is_object()) {
+                out["edit"] = v.clone();
             }
         }
         Some(_) => {}
@@ -1291,6 +1301,16 @@ mod tests {
         assert_eq!(st["g"]["busy"], true);
         assert!(st["g"].get("state").is_some());
         assert!(!hosts.answered());
+    }
+
+    /// env.edit (the scene file the editor has open) is kept like input.yaml.
+    #[test]
+    fn edit_override_is_kept_until_replaced() {
+        let with = overrides(&json!({"edit": {"scene": "scenes/level2.yaml"}}), &Value::Null);
+        assert_eq!(with["edit"], json!({"scene": "scenes/level2.yaml"}));
+        assert_eq!(overrides(&json!({"scenes": {}}), &with)["edit"], with["edit"]);
+        assert_eq!(overrides(&json!({"edit": {"scene": "scenes/b.yaml"}}), &with)["edit"], json!({"scene": "scenes/b.yaml"}));
+        assert!(overrides(&json!({}), &Value::Null).get("edit").is_none());
     }
 
     #[test]

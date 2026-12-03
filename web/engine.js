@@ -890,6 +890,7 @@ export class Game {
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     if (this.edit) env.edit = this.edit;
+    else if (this.sceneOverrides?.edit) env.edit = this.sceneOverrides.edit;   // a hosted game under the scene editor
     return env;
   }
 

@@ -103,6 +103,19 @@ fn writable(p: &str, rules: &Rules) -> Result<(), String> {
     Ok(())
 }
 
+/// The text a `write` of `yaml` data puts down over a file that has `old`
+/// text: the engine's YAML, but with the keys in the file's order (new keys
+/// after them). None when the request is not a YAML write or `old` is not
+/// YAML, and the checked request's own text stands.
+pub fn rewrite_over(r: &Value, old: &str) -> Option<String> {
+    let d = r.get("yaml")?;
+    if r.get("text").is_some() {
+        return None;
+    }
+    let order = crate::load::yaml_order(old)?;
+    Some(yaml_header(r.get("header")).ok()? + &yaml_out::to_yaml_ordered(d, &order))
+}
+
 /// What a checked request does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
@@ -392,6 +405,33 @@ mod tests {
         assert_eq!(target("user://", &none), Err("\"user://\": there is no user:// folder here".into()));
         assert!(check(&json!({"fs": "list", "path": "user://"}), &ALL).unwrap().empty_if_missing());
         assert!(!check(&json!({"fs": "list", "path": "user://a"}), &ALL).unwrap().empty_if_missing());
+    }
+
+    /// Saving over a hand-written scene keeps its key order (top level, nested
+    /// maps, entities by id, flow maps); new keys follow in the usual order.
+    #[test]
+    fn a_save_keeps_the_files_key_order() {
+        let old = "# my level\nentities:\n- {pos: [1, 2], id: b}\n- id: a\n  look:\n    rect: [4, 4]\n    color: red\n  name: A\n  pos: [0, 0]\nformat: 1\nsize: [320, 180]\n";
+        // The data as the engine has it (sorted by serde_json), and one new entity and key.
+        let data = json!({
+            "format": 1, "size": [320, 180], "title": "t",
+            "entities": [
+                {"id": "a", "look": {"color": "red", "rect": [4, 4]}, "name": "A", "pos": [0, 0]},
+                {"id": "b", "pos": [1, 2]},
+                {"id": "c", "pos": [3, 3]}
+            ]
+        });
+        let r = json!({"fs": "write", "path": "scenes/x.yaml", "yaml": data});
+        let kept = rewrite_over(&r, old).unwrap();
+        assert_eq!(
+            kept,
+            "entities:\n- id: a\n  look:\n    rect: [4, 4]\n    color: red\n  name: A\n  pos: [0, 0]\n- pos: [1, 2]\n  id: b\n- id: c\n  pos: [3, 3]\nformat: 1\nsize: [320, 180]\ntitle: t\n"
+        );
+        // Without a file to follow, or with text or json, the checked request's own text stands.
+        assert_eq!(rewrite_over(&r, "a: [").map(|_| ()), None);
+        assert_eq!(rewrite_over(&json!({"fs": "write", "path": "a", "json": {"b": 1}}), old), None);
+        // A second save is the same bytes.
+        assert_eq!(rewrite_over(&r, &kept).unwrap(), kept);
     }
 
     #[test]

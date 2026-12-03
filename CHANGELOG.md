@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`env.edit` in the scene editor, and saves keep key order** ([#354](https://github.com/Bogay/ysengine/issues/354)):
+  when the editor runs your game (`gay-engine edit` and the browser editor), `init` gets
+  `env.edit = {"scene" "scenes/level2.yaml"}`, the scene file open in the editor (absent
+  otherwise), so a game that starts on a menu can start in that scene; it changes when you switch
+  or rename scenes. Saving over an existing scene file now keeps its key order instead of sorting
+  (new keys go after, comments still drop). See [the editor](docs/editor.md#what-the-game-knows-in-the-editor).
+
 - **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
   [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
   `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's

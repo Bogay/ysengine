@@ -941,6 +941,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         if !self.edit.is_null() {
             env["edit"] = self.edit.clone();
+        } else if let Some(e @ Value::Object(_)) = self.scene_overrides.get("edit") {
+            // A hosted game under the scene editor: the scene file it has open.
+            env["edit"] = e.clone();
         }
         env
     }
