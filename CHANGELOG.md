@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`camera-pan-zoom` for canvases and editors.** One call per tick pans the camera with a
+  middle or right drag (or space + left drag) and zooms about the pointer with the wheel,
+  within an `area` of the screen and zoom limits. `camera-zoom-at` sets the zoom keeping a
+  screen point fixed.
+
 - **The editor shows CJK text** ([#249](https://github.com/Bogay/ysengine/issues/249)). Its own
   fonts have no CJK characters, so entity ids such as `主人公` were boxes. A new `font-fallback`
   effect draws the CJK characters a font lacks with an installed font (on the desktop the
@@ -18,6 +23,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   effect too. A CJK character a font lacks now measures one em in `text-width` (half for
   halfwidth forms), drawn with the fallback or as the missing glyph, instead of the missing
   glyph's width, so text measures the same whichever font draws it.
+
 - **Browser IME text** ([#413](https://github.com/Bogay/ysengine/issues/413)): Chinese, Japanese and
   Korean input methods now work in `ui-text-field` and `ui-text-area` in the browser too. While the
   `ime` effect is on, a hidden text area at the caret has the focus and its composition becomes

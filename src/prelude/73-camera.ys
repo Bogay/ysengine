@@ -147,7 +147,61 @@ defn camera-mouse(s in w h):
     then: camera-to-world(cam w h get(m "x" 0) get(m "y" 0))
     else: vector(get(m "x" 0) get(m "y" 0))
 
+# Pan and zoom with the mouse, as maps and editors do: the wheel zooms
+# about the point under the pointer (it stays put), and dragging with a pan
+# button held moves the view. Returns the camera; call it once an update
+# with the screen size w x h. Opts (all optional):
+#   "zoom"  [min max], default [0.25 8]
+#   "step"  how much one wheel line zooms, default 1.15
+#   "pan"   key names that pan while held, default ["mouse-middle" "mouse-right"];
+#           "space" true also pans with the left button while Space is held
+#   "area"  [x y w h] on screen: the wheel and new drags count only inside it
+#           (a drag that started inside goes on outside), default all of it
+#   "on"    false ignores the mouse this update (it is over a widget) and
+#           ends a drag
+#   cam =: camera-pan-zoom(s.cam in W H {"area" [0 40 W (H - 40)]})
+defn camera-pan-zoom(cam in w h opts):
+  m =: get(in "mouse" {})
+  mx my =: vector(get(m "x" 0) get(m "y" 0))
+  open =: get(opts "on") != false
+  on =: open && point-in-rect?(vector(mx my) get(opts "area" vector(0 0 w h)))
+  keys =: get(in "keys" {})
+  pressed =: get(in "pressed" {})
+  buttons =: get(opts "pan" ["mouse-middle" "mouse-right"])
+  space? =: get(opts "space") && get(keys "space")
+  held? =: some(\(get(keys _)) buttons) || (space? && get(keys "mouse-left"))
+  # A drag starts only with a press inside the area, so a button held down
+  # over a toolbar doesn't start panning when the pointer comes in.
+  start? =: on && (some(\(get(pressed _)) buttons) || (space? && get(pressed "mouse-left")))
+  panning =: open && held? && (get(cam "panning") || start?)
+  cam =: if(panning camera-impl-pan(cam w h mx my get(m "dx" 0) get(m "dy" 0)) cam)
+  cam =: assoc(cam "panning" boolean(panning))
+  wheel =: get(m "wheel" 0)
+  if (on && not(zero?(wheel))):
+    then:
+      lim =: get(opts "zoom" [0.25 8])
+      z =: clamp((get(cam "zoom" 1) * clojure::math/pow(get(opts "step" 1.15) (- wheel))) lim.0 lim.1)
+      =>: camera-zoom-at(cam w h mx my z)
+    else: cam
+
+# The camera at zoom z, moved so that the world point under screen point
+# (px, py) stays under it.
+defn camera-zoom-at(cam w h px py z):
+  p =: camera-to-world(cam w h px py)
+  r =: get(cam "rot" 0)
+  qx =: (px - (w / 2)) / z
+  qy =: (py - (h / 2)) / z
+  x =: p.0 - ((qx * clojure::math/cos(r)) - (qy * clojure::math/sin(r)))
+  y =: p.1 - ((qx * clojure::math/sin(r)) + (qy * clojure::math/cos(r)))
+  =>: assoc(cam "zoom" z "x" x "y" y)
+
 #---------------------------------------------------------------- internals
+
+# Move the view by the pointer's movement (dx, dy) on screen.
+defn camera-impl-pan(cam w h mx my dx dy):
+  a =: camera-to-world(cam w h (mx - dx) (my - dy))
+  b =: camera-to-world(cam w h mx my)
+  =>: assoc(cam "x" (cam.x - (b.0 - a.0)) "y" (cam.y - (b.1 - a.1)))
 
 defn camera-impl-pair(v d):
   cond:
