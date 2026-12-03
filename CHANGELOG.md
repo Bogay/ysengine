@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`http` effects trust the system's certificates** ([#491](https://github.com/Bogay/ysengine/issues/491)):
+  on the desktop, https requests used only Mozilla's bundled roots, so behind a TLS-inspecting
+  proxy (companies, schools, some cloud containers) every request failed with `invalid peer
+  certificate: UnknownIssuer`. They now use the system's store, and `SSL_CERT_FILE` and
+  `SSL_CERT_DIR` when set, as curl and git do. See [http](docs/prelude/http.md#certificates).
+
 - **Programming games: `host-open` with files in memory, a time limit, and the game's own folder**
   ([#410](https://github.com/Bogay/ysengine/issues/410),
   [#411](https://github.com/Bogay/ysengine/issues/411)): `host-open(id dir {"files" {"main.ys" text
