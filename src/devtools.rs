@@ -2,18 +2,22 @@
 //!
 //!   F1  toggles an overlay: FPS, tick time, YS call time, GPU time per
 //!       frame (where the GPU has timestamp queries), draw-command
-//!       count, memory (state, heap and history bytes, src/memprof.rs), and
-//!       the current state pretty-printed (PgUp/PgDn scroll it).
+//!       count, memory (state, heap and history bytes, src/memprof.rs), a
+//!       graph of the last HISTORY ticks' times (src/frames.rs: budget line,
+//!       spikes in red), and the current state pretty-printed (PgUp/PgDn
+//!       scroll it).
 //!   F2  pauses. The engine keeps the last HISTORY states; while paused,
 //!       Left/Right step through them (Shift: 10 at a time, Home/End: oldest
-//!       and newest) and Up/Down scroll the state view. F2 again resumes
-//!       from the state on screen and forgets the states after it.
+//!       and newest, [ and ]: the previous and next spike) and Up/Down
+//!       scroll the state view. F2 again resumes from the state on screen
+//!       and forgets the states after it.
 //!
 //! Time travel keeps recordings honest: when `--record` is on, resuming from
 //! an earlier state cuts the recording back to that state, and in `replay`
 //! the inputs after it are queued again, so the file still replays the run
 //! you see. Save slots are not rewound.
 
+use crate::frames::FrameHistory;
 use crate::App;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -70,6 +74,8 @@ pub struct Devtools {
     pub net: Option<String>,
     /// The memory profiler's lines (src/memprof.rs `overlay`).
     pub mem: Vec<String>,
+    /// Each kept tick's times, for the graph, spike jumps and the report.
+    pub frames: FrameHistory,
 }
 
 fn ema(avg: &mut f64, x: f64) {
@@ -93,17 +99,23 @@ impl Devtools {
         self.history.push_back(snap);
     }
 
-    pub fn timed_tick(&mut self, total: Duration, ys: Duration, hist: Duration) {
+    /// An update that left the game at `tick` took `total`, `ys` of it in YS
+    /// and `hist` keeping its state for time travel.
+    pub fn timed_tick(&mut self, total: Duration, ys: Duration, hist: Duration, tick: u64) {
         ema(&mut self.hist_time, hist.as_secs_f64());
         ema(&mut self.tick_time, total.as_secs_f64());
         ema(&mut self.ys_time, ys.as_secs_f64());
         self.ups_count += 1;
+        self.frames.tick(tick, total.as_secs_f64() * 1000.0, ys.as_secs_f64() * 1000.0);
     }
 
     pub fn frame(&mut self) {
         let now = Instant::now();
         if let Some(t) = self.last_frame {
             ema(&mut self.frame_time, (now - t).as_secs_f64());
+            if !self.paused {
+                self.frames.frame((now - t).as_secs_f64() * 1000.0);
+            }
         }
         self.last_frame = Some(now);
         let since = *self.ups_since.get_or_insert(now);
@@ -119,6 +131,9 @@ impl Devtools {
         if !timing {
             self.gpu_time = Some(None);
         } else if let Some(x) = ms {
+            if !self.paused {
+                self.frames.gpu(x);
+            }
             let mut avg = self.gpu_time.flatten().unwrap_or(0.0);
             ema(&mut avg, x / 1000.0);
             self.gpu_time = Some(Some(avg));
@@ -136,6 +151,9 @@ impl Devtools {
         let keep = (self.cursor + 1).min(self.history.len());
         let dropped: Vec<Snapshot> = self.history.drain(keep..).collect();
         let rec_len = self.history.back().and_then(|s| s.rec_len);
+        if let Some(s) = self.history.back() {
+            self.frames.truncate_after(s.tick);
+        }
         Resumed { dropped, rec_len }
     }
 
@@ -152,6 +170,20 @@ impl Devtools {
         self.cursor = to;
         self.restores += 1;
         self.history.get(to)
+    }
+
+    /// While paused: move the cursor to the previous (`back`) or next
+    /// spike's state; returns the snapshot to show when it moved.
+    pub fn jump_spike(&mut self, back: bool) -> Option<&Snapshot> {
+        let at = self.history.get(self.cursor)?.tick;
+        let spikes = self.frames.spikes();
+        let tick = if back {
+            spikes.iter().rev().map(|s| s.0).find(|&t| t < at)
+        } else {
+            spikes.iter().map(|s| s.0).find(|&t| t > at)
+        }?;
+        let i = self.history.partition_point(|s| s.tick < tick).min(self.history.len() - 1);
+        self.scrub(i as i64 - self.cursor as i64)
     }
 
     /// Whether the overlay's state view is out of date. Fetching the state
@@ -204,6 +236,18 @@ impl Devtools {
             for (i, l) in stats.iter().enumerate() {
                 text(&mut out, l, 4.0 * px, 4.0 * px + i as f32 * line_h, "#9effa0");
             }
+            // The frame-time graph under the numbers, and a line about it.
+            let gy = stats.len() as f32 * line_h + 8.0 * px;
+            let gh = (40.0 * px).min((lh - bar_h - gy - line_h - 8.0 * px).max(0.0));
+            if gh >= 8.0 * px {
+                let cursor = self.paused.then(|| self.history.get(self.cursor).map(|s| s.tick)).flatten();
+                out.extend(self.frames.graph(0.0, gy, w + 8.0 * px, gh, px, cursor));
+                let spikes = self.frames.spikes().len();
+                let max = self.frames.samples.iter().map(|s| s.tick_ms).fold(0.0, f64::max);
+                let about = format!("tick max {max:.1} ms  spikes {spikes}  budget {:.1} ms", self.frames.budget_ms());
+                out.push(json!({"rect": [0, gy + gh, w + 8.0 * px, line_h + 2.0 * px], "color": "#000000c0"}));
+                text(&mut out, &about, 4.0 * px, gy + gh + px, if spikes > 0 { "#ff9090" } else { "#9effa0" });
+            }
 
             // State view on the right half.
             if let Some(state) = state {
@@ -235,14 +279,29 @@ impl Devtools {
             let n = self.history.len();
             let back = n.saturating_sub(1).saturating_sub(self.cursor);
             let cols = ((lw / (8.0 * px)) as usize).saturating_sub(1);
-            let head = format!("PAUSED  tick #{tick}  ({} of {n}, {back} back)", self.cursor + 1);
-            text(&mut out, &clip(&head, cols), 4.0 * px, y + 4.0 * px, "#ffd479");
-            let help = "<-/-> step  shift x10  Home/End  F2 resume  F1 overlay";
+            let mut head = format!("PAUSED  tick #{tick}  ({} of {n}, {back} back)", self.cursor + 1);
+            let spike = self.history.get(self.cursor).and_then(|s| self.frames.spike_at(s.tick));
+            if let Some((s, why)) = spike {
+                head += &format!("  SPIKE ({}) tick {:.1} ms", why.name(), s.tick_ms);
+                if let Some(f) = s.frame_ms {
+                    head += &format!(" frame {f:.1} ms");
+                }
+            }
+            text(&mut out, &clip(&head, cols), 4.0 * px, y + 4.0 * px, if spike.is_some() { "#ff9090" } else { "#ffd479" });
+            let help = "<-/-> step  shift x10  Home/End  [/] spike  F2 resume  F1 overlay";
             text(&mut out, &clip(help, cols), 4.0 * px, y + 4.0 * px + line_h, "#c0c0d0");
             // Timeline: the history as a bar, the cursor as a tick mark.
             let (tx, tw, ty) = (4.0 * px, lw - 8.0 * px, y + 4.0 * px + 2.0 * line_h + 2.0 * px);
             out.push(json!({"rect": [tx, ty, tw, 3.0 * px], "color": "#40465a"}));
             if n > 1 {
+                // Spikes as red marks above the bar.
+                for (t, _) in self.frames.spikes() {
+                    let i = self.history.partition_point(|s| s.tick < t);
+                    if self.history.get(i).is_some_and(|s| s.tick == t) {
+                        let f = i as f32 / (n - 1) as f32;
+                        out.push(json!({"rect": [tx + tw * f - px * 0.5, ty - 3.0 * px, px, 3.0 * px], "color": "#ff6060"}));
+                    }
+                }
                 let f = self.cursor as f32 / (n - 1) as f32;
                 out.push(json!({"rect": [tx, ty, tw * f, 3.0 * px], "color": "#7aa2ff"}));
                 out.push(json!({"rect": [tx + tw * f - px, ty - 2.0 * px, 2.0 * px, 7.0 * px], "color": "#ffffff"}));
@@ -433,6 +492,13 @@ impl App {
             let delta = match code {
                 KeyCode::ArrowLeft => -step,
                 KeyCode::ArrowRight => step,
+                KeyCode::BracketLeft | KeyCode::BracketRight => {
+                    if let Some(s) = self.dev.jump_spike(code == KeyCode::BracketLeft) {
+                        let (kept, tick) = (s.kept, s.tick);
+                        self.game.restore(kept, tick);
+                    }
+                    0
+                }
                 KeyCode::Home => -(HISTORY as i64),
                 KeyCode::End => HISTORY as i64,
                 KeyCode::ArrowUp => {
@@ -516,6 +582,34 @@ mod tests {
         // Resuming at the newest state drops nothing.
         d.pause();
         assert!(d.resume().dropped.is_empty());
+    }
+
+    #[test]
+    fn jumps_between_spikes() {
+        let mut d = Devtools::default();
+        for t in 0..30 {
+            d.push(snap(t));
+            if t > 0 {
+                let ms = if t == 8 || t == 20 { 40.0 } else { 1.0 };
+                d.timed_tick(Duration::from_secs_f64(ms / 1000.0), Duration::ZERO, Duration::ZERO, t);
+            }
+        }
+        d.pause();
+        assert_eq!(d.jump_spike(true).unwrap().tick, 20);
+        assert_eq!(d.jump_spike(true).unwrap().tick, 8);
+        assert!(d.jump_spike(true).is_none(), "no spike before 8");
+        assert_eq!(d.jump_spike(false).unwrap().tick, 20);
+        assert!(d.jump_spike(false).is_none());
+        // Resuming from tick 8 forgets the times after it too.
+        d.jump_spike(true);
+        d.resume();
+        assert_eq!(d.frames.samples.back().unwrap().tick, 8);
+        // The overlay draws the graph, and the pause bar marks the spikes.
+        d.overlay = true;
+        d.pause();
+        let hud = d.hud(None, 8, Vec::<Value>::new().iter(), (640, 360), 1.0, 1.0);
+        assert!(hud.iter().any(|c| c["color"] == "#ff6060"), "a red spike");
+        assert!(hud.iter().any(|c| c["text"].as_str().is_some_and(|t| t.contains("SPIKE (tick)"))));
     }
 
     #[test]

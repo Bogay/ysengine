@@ -195,6 +195,10 @@ The scene editor's Code tool is built on these; any game can use them.
   history bytes, the state's largest parts and a growth warning (the
   `memory` section in
   [docs/performance.md](../performance.md#for-agents-the-memory-section)).
+  The same input's `host-frames-of(in id)` has each update's times since the
+  profiler was turned on: the `frames` section of the profile report
+  (`"ticks"` `[{"tick" "tick-ms" "ys-ms"}]`, `"summary"`, `"spikes"`; see
+  [docs/performance.md](../performance.md#for-agents)). It works on libys too.
   While it is on, `host-gpu-ms-of(in id)` is the GPU time of your window's
   latest frame in ms (the hosted game draws inside it; see
   [docs/performance.md](../performance.md#gpu-time)), `false` when the GPU

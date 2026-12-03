@@ -14,6 +14,7 @@ import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { evalCached } from './codecache.js';
+import { FrameHistory } from './frames.js';
 
 // The engine's rules for versions, file formats, config requires:, joined
 // sources and their errors, and save slots are src/ code in the engine's wasm
@@ -322,7 +323,8 @@ export class Game {
     this.touchIds = new Map(); // pointerId -> small touch id
     this.running = false;
     this.lock = Promise.resolve();
-    this.stats = { lastMs: 0 };
+    // frames: each kept tick's times (web/frames.js, docs/performance.md#spikes-each-ticks-time).
+    this.stats = { lastMs: 0, frames: new FrameHistory() };
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
     this.screen = null;       // logical size for resizable games (see layout)
@@ -1499,6 +1501,7 @@ export class Game {
 
   async update(dt) {
     if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
+    const t0 = performance.now();
     const input = this.takeInput(dt);
     const places = await this.hostBefore(input);
     this.answerPicks(input);
@@ -1512,6 +1515,13 @@ export class Game {
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
     await this.hostAfter(input, dt, places);
+    this.timedTick(t0);
+  }
+
+  /** The update that started at t0 is done: keep its times (web/frames.js). */
+  timedTick(t0) {
+    this.stats.frames.setRate(this.config['tick-rate']);
+    this.stats.frames.tick(this.tick, performance.now() - t0, this.stats.lastMs);
   }
 
   /** Before an update (main.rs host_before): carry out init's game
@@ -1543,11 +1553,13 @@ export class Game {
    *  (web/host.js; Game.update takes the page's input instead). */
   async hostedUpdate(input) {
     if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
+    const t0 = performance.now();
     await this.noteParticleEdit(input['scene-edit']);
     const report = this.physics?.tick(input.dt);
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
+    this.timedTick(t0);
   }
 
   /** ysc's debugger (crates/ysc-host/src/debug.rs): turn it on, change it
@@ -1569,13 +1581,16 @@ export class Game {
   }
 
   /** ysc's profiler: {on} turns it on or off, {take} answers the rows
-   *  (places in the runtime's files, as ysc-host gives them). */
+   *  (places in the runtime's files, as ysc-host gives them) and frames,
+   *  each update's times since it was turned on (web/frames.js). */
   async profileRequest({ on, take } = {}) {
-    if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime' };
+    const frames = take ? this.stats.frames.report() : undefined;
+    if (on === true) this.stats.frames.clear();
+    if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
     let rows;
     if (take) rows = (await this.ys.profileTake()).data ?? [];
     if (typeof on === 'boolean') await this.ys.profile(on);
-    return { rows: rows?.map((r) => this.profilePlace(r)) };
+    return { rows: rows?.map((r) => this.profilePlace(r)), frames };
   }
 
   /** A profile row with its place in the game's files (src/profiler.rs). */
@@ -2064,6 +2079,7 @@ export class Game {
     const t0 = performance.now();
     const res = await this.ys.call('engine-advance', input);
     this.stats.lastMs = performance.now() - t0;
+    this.stats.frames.tick(this.tick + 1, this.stats.lastMs, this.stats.lastMs);
     if (res.error) {
       this.error = `update(): ${this.sourceMap ? this.sourceMap.fixSites(res.error) : res.error}`;
       return;
@@ -2257,6 +2273,7 @@ export class Game {
         if (ran) {
           due += period;
           this.stats.fps = 1000 / Math.max(1, performance.now() - last);
+          this.stats.frames.frame(performance.now() - last);
           last = performance.now();
         }
         if (ran || this.netProblem()) this.render();
@@ -2307,6 +2324,7 @@ export class Game {
       const wait = Math.max(0, period - (performance.now() - now));
       await new Promise((r) => setTimeout(r, wait));
       this.stats.fps = 1000 / (performance.now() - last);
+      if (rate > 0 && !this.paused) this.stats.frames.frame(performance.now() - last);
       last = performance.now();
     }
   }
@@ -2540,6 +2558,7 @@ export class Game {
       // GPU ms per frame (timestamp queries; WebGPU only), smoothed.
       const gpu = renderer.gpuMs;
       if (gpu != null) this.stats.gpuMs = this.stats.gpuMs == null ? gpu : this.stats.gpuMs * 0.9 + gpu * 0.1;
+      if (gpu != null) this.stats.frames.gpu(gpu);
     } catch (e) {
       problems = [String(e?.message ?? e)];
       // A panic in the renderer (a wasm trap) leaves it unusable.

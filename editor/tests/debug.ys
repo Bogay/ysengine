@@ -42,7 +42,8 @@ off-code =:: {dbg: {on: true, breakpoints: [{file: main.ys, line: 3, at: 5}, {fi
 rows =:: [{name: update, file: main.ys, line: 10, calls: 60, total-ms: 3.0, self-ms: 1.0}, {name: move, file: main.ys, line: 30, calls: 60, total-ms: 2.0, self-ms: 2.0}]
 prof =: test-update(s2 {"cmd" {"cmd" "profile" "ticks" 60}})
 mem =:: {state-bytes: 4096, largest: [{at: trail, bytes: 4000}]}
-p1 =: test-update(prof.0 {"games" {"game" {"status" "ok" "tick" 60 "profile" rows "memory" mem}}})
+frames =:: {budget-ms: 16.667, count: 60, spikes: [{tick: 12, why: tick, tick-ms: 20.5}], ticks: []}
+p1 =: test-update(prof.0 {"games" {"game" {"status" "ok" "tick" 60 "profile" rows "memory" mem "frames" frames}}})
 p2 =: test-update(p1.0 {"games" {"game" {"status" "ok" "tick" 60}}})
 p3 =: test-update(p2.0 {"games" {"game" {"status" "ok" "tick" 60}}})
 prof-answer =: first(replies(p3.1))
@@ -67,6 +68,7 @@ summed =: ed-prof-add(ed-prof-add({} rows) rows)
     [["profile" true nil nil] ["step" nil 60 nil] ["profile" nil nil true] ["profile" false nil nil]])
   expect("its reply has the rows" map(\(get(_ "name")) get(prof-answer "profile")) ["update" "move"])
   expect("and the game's memory" get-in(prof-answer ["memory" "state-bytes"]) 4096)
+  expect("and each tick's times" get-in(prof-answer ["frames" "spikes" 0 "tick"]) 12)
   expect("the Profile tab shows them, most self time first" map(\(get(_ "name")) ed-prof-sorted(assoc(st "tab" 2))) ["move" "update"])
   expect("no profile while paused" get(while-paused "ok") false)
   expect("rows taken twice add up" map(\(get(_ "calls")) ed-prof-sorted({"prof" {"rows" summed}})) [120 120])

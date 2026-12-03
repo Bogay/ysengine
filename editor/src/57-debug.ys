@@ -309,6 +309,7 @@ defn ed-cmd-host-step(s in):
   w =: if(host-debug-value-of(in GAME) assoc(w "value" host-debug-value-of(in GAME)) w)
   w =: if(host-profile-of(in GAME) assoc(w "rows" host-profile-of(in GAME)) w)
   w =: if(host-memory-of(in GAME) assoc(w "memory" host-memory-of(in GAME)) w)
+  w =: if(host-frames-of(in GAME) assoc(w "frames" host-frames-of(in GAME)) w)
   s =: if(n assoc(s "cmd-wait" w) s)
   cond:
     nil?(n): vector(s [])
@@ -324,6 +325,7 @@ defn ed-cmd-host-step(s in):
       m =: if(v assoc(m "value" get(v "value")) m)
       m =: if(rows assoc(m "profile" vec(take(lim rows))) m)
       m =: if(get(w "memory") assoc(m "memory" get(w "memory")) m)
+      m =: if(get(w "frames") assoc(m "frames" get(w "frames")) m)
       st =: if(rows assoc-in(st ["prof" "rows"] ed-prof-add({} rows)) st)
       s =: assoc-in(s ["tools" "code"] assoc(st "dbg" d))
       =>: vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c m)))
@@ -366,7 +368,8 @@ defn ed-cmd-debug(s c):
 
 # {cmd: profile, ticks: 120}: play that many ticks with the profiler on and
 # reply its rows (profile: name, file, line, calls, total-ms, self-ms; most
-# self time first; limit: 30).
+# self time first; limit: 30) and each tick's times (frames: budget-ms,
+# summary, spikes, ticks; src/frames.rs).
 defn ed-cmd-profile(s c):
   n =: get(c "ticks" 60)
   cond:
