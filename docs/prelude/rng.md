@@ -79,7 +79,8 @@ loot =: roll-at(s.seed "drop" foe.id)
 
 Give each kind of roll its own key (`"crit"`, `"drop"`), and include something that
 changes (the tick, a counter), or the same foe gets the same roll every time. Floats count
-to 1/65536 of a unit, so pass the tick rather than the time. The mix is a 32-bit integer
+to 1/65536 of a unit, so pass the tick rather than the time; a whole float such as `3.0`
+is the same key as `3`. Keywords and booleans count by their text. The mix is a 32-bit integer
 hash (Wellons' lowbias32), with no visible pattern across neighbouring keys.
 
 The names start with `roll-` so they don't clash with Clojure's `shuffle` or a
