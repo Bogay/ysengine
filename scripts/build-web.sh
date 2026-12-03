@@ -7,14 +7,12 @@
 #                               the separate modules it replaced, build it too.
 #   web/physics/pkg/   physics: Rapier (src/physics), loaded by games that use it;
 #                               without it physics games stop
-#   web/ys.wasm.gz     libys's YAMLScript runtime, only with --libys (scripts/get-libys.sh --wasm)
 # After it, `gay-engine bundle <game> --web`, web/build-artifact.sh and
 # `python3 web/serve.py` have all of it.
 #
 #   scripts/build-web.sh               # build both, install tools if needed
 #   scripts/build-web.sh engine        # build only these packages
 #   scripts/build-web.sh --no-install  # don't install the wasm32 target or wasm-bindgen-cli
-#   scripts/build-web.sh --libys       # also fetch ys.wasm, for ?runtime=libys
 #
 # cargo builds only what changed (under a second when nothing did), so the
 # packages never go stale. The builds need the wasm32-unknown-unknown target
@@ -24,30 +22,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 install=1
-libys=0
 pkgs=()
 for a in "$@"; do
   case "$a" in
     --no-install) install=0 ;;
-    --libys) libys=1 ;;
+    --libys) echo "--libys: ys.wasm was removed in gay-engine 0.3.0; pages run on ysc" >&2; exit 2 ;;
     engine|physics) pkgs+=("$a") ;;
     ysc|render|particles) pkgs+=(engine) ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown argument: $a (packages: engine physics)" >&2; exit 2 ;;
   esac
 done
 [ ${#pkgs[@]} -gt 0 ] || pkgs=(engine physics)
 # One build each, in the order given.
 read -r -a pkgs <<< "$(printf '%s\n' "${pkgs[@]}" | awk '!seen[$0]++' | tr '\n' ' ')"
-
-# --- ys.wasm (libys in the browser, only with --libys) ----------------------
-if [ $libys = 1 ]; then
-  if [ -f web/ys.wasm.gz ]; then
-    echo "web/ys.wasm.gz: already there"
-  else
-    scripts/get-libys.sh --wasm
-  fi
-fi
 
 # --- tools ------------------------------------------------------------------
 bindgen_version() { grep -A1 '^name = "wasm-bindgen"$' "web/$1/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p'; }
@@ -94,4 +82,4 @@ for p in "${pkgs[@]}"; do
   esac
 done
 
-echo "web build ready: ${pkgs[*]/#/web/}$([ $libys = 1 ] && echo ', web/ys.wasm.gz')"
+echo "web build ready: ${pkgs[*]/#/web/}"

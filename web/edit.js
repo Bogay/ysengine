@@ -3,7 +3,7 @@
 // game in games/<game>/ as the folder it edits. The edited game runs beside
 // it in a second worker (host.js), and saves go through serve.py's /fs/
 // endpoints, or stay in this tab (with a download button) on a static host.
-import { openYs, runtimeName } from './ys.js';
+import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { MemoryFolder, ServerFolder } from './fs.js';
@@ -18,11 +18,10 @@ const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = (location.hash.slice(1) || new URLSearchParams(location.search).get('game') || 'tumble')
   .replace(/[^\w-]/g, '');
 const editedUrl = new URL(`games/${name}/`, root);
-const wasm = meta('ysweb-wasm');
 
 let ys;
 try {
-  ys = openYs({ wasmUrl: wasm && runtimeName() === 'libys' ? new URL(wasm, import.meta.url).href : undefined });
+  ys = openYs();
 } catch (e) {
   say(e.message, true);
   throw e;

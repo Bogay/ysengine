@@ -1,6 +1,6 @@
 // Hosted games in the browser: the same contract as src/host.rs. A game's
-// `game` effects open other games, each in a second Web Worker with its own
-// ys.wasm (one YS namespace per runtime, so the games' names can't clash),
+// `game` effects open other games, each in its own ysc instance (one YS
+// namespace per instance, so the games' names can't clash),
 // and its `viewport` draw commands show them. Hosted games advance inside
 // the hosting game's updates by its dt, so they behave the same as on the
 // desktop. The renderer gets their views directly (Renderer.setHosted); the
@@ -225,7 +225,7 @@ class HostedGame {
     }
     let ys;
     try {
-      ys = openYs({ wasmUrl: parent.ys.wasmUrl, runtime: parent.ys.kind });
+      ys = openYs({ wasmUrl: parent.ys.wasmUrl });
     } catch (e) {
       this.error = `starting the hosted game: ${e.message}`;
       return;
@@ -375,8 +375,7 @@ export class Hosts {
    *  (unchanged code reloads too, which is harmless). */
   sourcesChanged() {
     for (const [id, h] of this.games) {
-      // ys.wasm doesn't give memory back: after a few loads the runtime
-      // runs out (4 GB) and exits. Then the game starts again in a new one.
+      // A runtime that died (ys.dead) starts the game again in a new one.
       h.reload().then(() => {
         if (this.games.get(id) === h && h.game?.ys.dead) this.effect({ game: 'restart', id });
       });

@@ -2,7 +2,7 @@
 //! and asset a build is made from (name, version, SPDX license, repository,
 //! license texts), grouped as `native` (this binary: its crates and the
 //! editor's fonts) and `web` (a web export: the web/engine and web/physics
-//! wasm crates, ys.wasm, js-yaml).
+//! wasm crates, js-yaml).
 //!
 //! The file is generated at release time, not by `cargo install`: it ships in
 //! the crate, so a build needs no `cargo metadata` (which fails when the
@@ -94,7 +94,7 @@ fn generate(root: &Path) -> Value {
     let native_texts = text_list(std::mem::take(&mut texts));
     let native_other = fonts(root);
 
-    // A web export: the wasm crates, then ys.wasm and js-yaml.
+    // A web export: the wasm crates, then js-yaml.
     let wasm = "wasm32-unknown-unknown";
     let mut web = Vec::new();
     for dir in ["web/engine", "web/physics"] {
@@ -102,7 +102,7 @@ fn generate(root: &Path) -> Value {
     }
     json!({
         "native": {"target": target, "features": features, "crates": native, "texts": native_texts, "other": native_other},
-        "web": {"target": wasm, "features": ["default"], "crates": web, "texts": text_list(texts), "other": other(root, &[YAMLSCRIPT_WASM, JS_YAML])},
+        "web": {"target": wasm, "features": ["default"], "crates": web, "texts": text_list(texts), "other": other(root, &[JS_YAML])},
     })
 }
 
@@ -316,14 +316,6 @@ struct Extra {
     /// A license file in the repo, relative to its root.
     file: Option<&'static str>,
 }
-
-const YAMLSCRIPT_WASM: Extra = Extra {
-    name: "YAMLScript (ys-gz.wasm)",
-    about: "https://github.com/yaml/yamlscript (MIT License, below).\n\
-            YAMLScript is written in Clojure, so the WASI build also contains the Clojure\n\
-            runtime (Eclipse Public License 1.0, https://github.com/clojure/clojure).",
-    file: Some("licenses/yamlscript-LICENSE.txt"),
-};
 
 const JS_YAML: Extra = Extra {
     name: "js-yaml (vendor/js-yaml.mjs)",

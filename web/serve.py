@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Serve the repo root with the headers the browser REPL needs.
 
-SharedArrayBuffer (used to give ys.wasm a blocking stdin) only exists on
-cross-origin isolated pages, which requires COOP/COEP headers.
+It sends COOP/COEP headers, so pages are cross-origin isolated, as a host
+that ships a bundle with SharedArrayBuffer-dependent features would be.
 
     python3 web/serve.py [port]      # then open http://localhost:8000/web/
 
-Browsers with WebAssembly JSPI (Chrome/Edge 137+) don't need the headers;
---plain leaves them out, to test that path.
+--plain leaves the headers out, to test a page without them.
 
 /fs/<path> is the games/ folder for `fs` effects (web/fs.js): GET reads a
 file (?list lists a folder, ?stat says whether it exists), PUT writes one,
@@ -203,16 +202,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        # ys.wasm.gz goes out as gzip-encoded wasm: the browser gunzips it
-        # natively while it downloads (the worker handles either form).
-        if self.path.split('?')[0] == '/web/ys.wasm.gz' and os.path.isfile('web/ys.wasm.gz'):
-            body = open('web/ys.wasm.gz', 'rb').read()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/wasm')
-            self.send_header('Content-Encoding', 'gzip')
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
             return
         super().do_GET()
 
