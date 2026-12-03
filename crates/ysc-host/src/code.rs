@@ -1028,9 +1028,10 @@ fn core_json(name: &str, doc: &str) -> Json {
     }
 }
 
-/// The `layout` problems of a file's text: trailing spaces or tabs, CRLF line
-/// ends, a missing final newline, blank lines at the end, and (with
-/// max_line) lines longer than that many characters. They don't change what
+/// The `layout` problems of a file's text: trailing spaces or tabs (outside
+/// `|`/`>` block scalars, where they are text), CRLF line ends, a missing final
+/// newline, blank lines at the end, and (with max_line) lines longer than that
+/// many characters. They don't change what
 /// the code means; `gay-engine fmt` fixes all but the long lines.
 fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Problem> {
     let mut out = Vec::new();
@@ -1051,6 +1052,8 @@ fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Probl
     // The text after the last newline: "" when the file ends with one.
     let n = if lines.last() == Some(&"") { lines.len() - 1 } else { lines.len() };
     let mut crlf = false;
+    // Trailing whitespace in a `|`/`>` block scalar is text, which `fmt` keeps.
+    let text_lines = crate::format::block_scalar_lines(text);
     for (i, raw) in lines[..n].iter().enumerate() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if line.len() != raw.len() && !crlf {
@@ -1059,7 +1062,7 @@ fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Probl
         }
         let chars = line.chars().count();
         let kept = line.trim_end_matches([' ', '\t']).chars().count();
-        if kept < chars {
+        if kept < chars && !text_lines[i] {
             out.push(p("trailing-whitespace", i + 1, kept + 1, chars, "trailing whitespace".to_string()));
         }
         if let Some(max) = max_line
@@ -1417,6 +1420,10 @@ mod tests {
         assert!(ps.iter().any(|p| p["rule"] == "final-newline" && p["line"] == 2), "{r}");
         let clean = request(&json!({"op": "lint", "layout": true, "max-line": 80}), &[("main.ys".to_string(), "x =: 1\nprintln: x\n".to_string())], PRE).unwrap();
         assert!(clean["problems"].as_array().unwrap().is_empty(), "{clean}");
+        // Trailing spaces in a block scalar are text, which fmt keeps: not flagged.
+        let block = "defn f():\n  s =: |\n    two spaces  \n  =>: s   \n";
+        let ws: Vec<usize> = layout_problems("a.ys", block, None).iter().map(|p| p.line as usize).collect();
+        assert_eq!(ws, vec![4]);
     }
 
     #[test]
