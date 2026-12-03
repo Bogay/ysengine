@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- Fix: `bundle --web` left out `frames.js` (added for the frame history in the profiler), so every
+  web export stopped at "loading…". A test now checks that each shipped file's imports ship too.
 - **`table`, a native plugin for data** (`requires: [table]`): `table-csv` reads CSV or TSV text
   (the csv crate: quotes, line breaks in fields, any separator) into a table whose columns are
   typed number, bool, date or text; `table-of` makes one from records, rows or columns (a JSON
