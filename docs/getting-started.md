@@ -363,8 +363,9 @@ it from. `GAY_ENGINE_WEB_URL` points the download at a mirror folder holding the
 ## Where next
 
 - [The game API](../README.md#the-game-api) has every draw command, input field and effect.
-- The [prelude](prelude/core.md) has helpers for collisions, timers, tweens, cameras,
-  tilemaps, particles, UI widgets, saves and more: `gay-engine doc` writes a searchable
+- The [prelude](prelude/README.md) has helpers for collisions, timers, tweens, cameras,
+  tilemaps, particles, UI widgets, saves and more. Its page lists them by task, so look
+  there before writing a helper of your own. `gay-engine doc` writes a searchable
   reference of all of them to `out/doc/index.html`.
 - [The scene editor](editor.md) (`gay-engine edit games/catch`) places entities in scene
   files instead of code.
