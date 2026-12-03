@@ -475,6 +475,12 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 `env` holds `seed` (an integer), `width` and `height`, `engine` (the engine version,
 like `"0.1.0"`), plus:
 
+- `mode`: how the game is running. `"run"` for `run`, `edit`, a bundle and the browser;
+  `"replay"` for `replay`; `"shot"` for `shot`, `movie` and `vfx-strip`; `"test"` for `test`.
+  A game that reads the outside world through a native plugin (a clock, `/proc`, a sensor),
+  which recordings don't keep, can use recorded or sample data when it isn't `"run"`, so
+  shots, tests and replays come out the same every time.
+
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
   `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are

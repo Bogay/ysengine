@@ -976,7 +976,7 @@ export class Game {
   // What init(env) sees.
   initEnv(seed = this.seed ?? 1) {
     const env = {
-      seed: seed % 2147483648, engine: rules.engineVersion(), platform: 'web', width: this.config.width, height: this.config.height,
+      seed: seed % 2147483648, engine: rules.engineVersion(), platform: 'web', mode: 'run', width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
       scenes: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.scenes, ...this.sceneOverrides?.scenes }),
