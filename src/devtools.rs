@@ -237,7 +237,7 @@ impl Devtools {
                 out.extend(self.frames.graph(0.0, gy, w + 8.0 * px, gh, px, cursor));
                 let spikes = self.frames.spikes().len();
                 let max = self.frames.samples.iter().map(|s| s.tick_ms).fold(0.0, f64::max);
-                let about = format!("tick max {max:.1} ms  spikes {spikes}  line {:.1} ms", self.frames.budget_ms());
+                let about = format!("tick max {max:.1} ms  spikes {spikes}  budget {:.1} ms", self.frames.budget_ms());
                 out.push(json!({"rect": [0, gy + gh, w + 8.0 * px, line_h + 2.0 * px], "color": "#000000c0"}));
                 text(&mut out, &about, 4.0 * px, gy + gh + px, if spikes > 0 { "#ff9090" } else { "#9effa0" });
             }
