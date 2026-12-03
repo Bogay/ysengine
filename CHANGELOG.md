@@ -16,6 +16,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   report: true}` in `edit --cmd` and `host-profile-take(id true)` give the same report. See
   [docs/performance.md](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace).
 
+- **`load` effect and `ui-over?`** ([#358](https://github.com/Bogay/ysengine/issues/358),
+  [#400](https://github.com/Bogay/ysengine/issues/400)): `{"load" "world"}` (`load-effect`,
+  `loaded-data`) reads a save slot back while the game runs; the answer is in the next update's
+  `input.load`. Off in online games. The ui kit gets `ui-over?(ui)` (the mouse is over a widget,
+  or a `ui-block` rect) and `ui-claimed?(ui)` (this frame's press went to a widget), so a click on a HUD needn't also
+  reach the game under it. See [save](docs/prelude/save.md) and [ui](docs/prelude/ui.md).
+
 - **`gay-engine test` errors name the game's file and line.** An error in game code called from a
   test led with `main.ys: ys:7:9` and a quoted line of the test helpers; it now leads with the
   innermost frame in `src/...`, `main.ys` or the test file, with that line quoted, and each
