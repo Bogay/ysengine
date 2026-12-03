@@ -60,6 +60,7 @@ pub fn player_input(mut input: Value) -> Value {
     if let Value::Object(m) = &mut input {
         m.remove("dt");
         m.remove("tick");
+        m.remove("music"); // each machine's own audio: not shared
     }
     canon(input)
 }
@@ -1064,6 +1065,16 @@ mod tests {
             assert!(r.inputs.len() <= 4 && r.ran.len() <= 1, "tick {t}: {} inputs, {} ran", r.inputs.len(), r.ran.len());
         }
         assert_eq!(r.settled(), 1000);
+    }
+
+    #[test]
+    fn player_input_leaves_out_the_music() {
+        let p = player_input(json!({
+            "dt": 0.1, "tick": 3, "keys": ["a"],
+            "music": {"name": "waltz", "pos": 1.5, "playing": true}
+        }));
+        assert!(p.get("music").is_none() && p.get("dt").is_none() && p.get("tick").is_none());
+        assert_eq!(p["keys"], json!(["a"]));
     }
 
     #[test]

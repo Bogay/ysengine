@@ -33,6 +33,9 @@ use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering::Relaxed};
 /// what each thread hasn't added yet (under [`BATCH`]). A thread can free
 /// what another allocated before that one adds it, so it can dip below 0.
 static LIVE: AtomicIsize = AtomicIsize::new(0);
+/// The highest [`LIVE`] has been since the start or [`reset_peak`] (seen
+/// when a thread adds a batch, so up to [`BATCH`] per thread low).
+static PEAK: AtomicIsize = AtomicIsize::new(0);
 /// The limit in bytes; `usize::MAX` is none.
 static LIMIT: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// Each thread adds its allocations to [`LIVE`] once they come to this many
@@ -131,6 +134,9 @@ fn add(n: isize) {
 #[cold]
 fn to_live(n: isize) {
     let now = LIVE.fetch_add(n, Relaxed).wrapping_add(n);
+    if n > 0 {
+        PEAK.fetch_max(now, Relaxed);
+    }
     if n > 0 && now.max(0) as usize > LIMIT.load(Relaxed) {
         crate::eval::look_now();
     }
@@ -149,6 +155,17 @@ pub fn limit() -> Option<usize> {
 /// Bytes allocated and not freed, as far as [`Counting`] saw (0 without it).
 pub fn live() -> usize {
     LIVE.load(Relaxed).max(0) as usize
+}
+
+/// The most bytes [`live`] has been since the start or the last
+/// [`reset_peak`] (0 without [`Counting`]).
+pub fn peak() -> usize {
+    PEAK.load(Relaxed).max(0) as usize
+}
+
+/// Start [`peak`] again from what is allocated now.
+pub fn reset_peak() {
+    PEAK.store(LIVE.load(Relaxed), Relaxed);
 }
 
 /// Let this thread allocate `bytes` more (and keep them) from now on;

@@ -65,7 +65,17 @@ export class Folder {
       // The editor's Code tool (src/files.rs `code`): the engine that owns
       // this folder sets codeIntel (web/engine.js).
       if (!this.codeIntel) throw new Error('code: no code analysis here');
-      return this.codeIntel(r, await gameSources(this));
+      // "root" (checked by fsCheck: req.user, req.parts) is the folder to
+      // check instead of the game's own (src/files.rs `code`).
+      const base = req.user ? this.user : this;
+      if (req.user || req.parts.length) {
+        let ok = !!base;
+        try { if (ok) await base.list(req.parts); } catch { ok = false; }
+        if (!ok) throw new Error(`code: root ${JSON.stringify(req.shown)} is not a folder`);
+      }
+      const at = (parts) => [...req.parts, ...parts];
+      const sub = { list: (parts) => base.list(at(parts)), read: (parts) => base.read(at(parts)) };
+      return this.codeIntel(r, await gameSources(sub));
     }
     const f = req.user ? this.user : this;
     const parts = req.parts;
