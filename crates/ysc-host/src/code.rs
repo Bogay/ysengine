@@ -1117,8 +1117,11 @@ pub enum CodeError {
     NoDefinition(String),
     #[error("def-of needs a name")]
     NoName,
-    #[error("code: unknown op {0:?} (lint, complete, def-of, refs, rules, prelude)")]
+    #[error("code: unknown op {0:?} (lint, complete, def-of, refs, rules, format, prelude)")]
     UnknownOp(String),
+    /// `format` left the text as it was (crate::format).
+    #[error("not formatted: {0}")]
+    Format(String),
 }
 
 /// Answer one `{"fs" "code" "op" ...}` request. `sources` are the game's
@@ -1142,6 +1145,9 @@ pub enum CodeError {
 ///   prelude definition, the prelude) uses what name means there
 /// - `rules` → `{"groups" [{id level what}] "rules" [{id group kind level
 ///   summary explain}]}`: every rule (`gay-engine lint --rules`)
+/// - `format` `text` → `{"text" formatted "changed" bool}`: the text laid
+///   out by [`crate::format::format`] (`gay-engine fmt`); an error when it
+///   can't be checked (a syntax error) or would change the code
 /// - `prelude` → `{"text" prelude}` (what `prelude.ys` lines refer to)
 pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Result<Json, CodeError> {
     let op = req.get("op").and_then(Json::as_str).unwrap_or("lint");
@@ -1149,6 +1155,11 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
     match op {
         "prelude" => Ok(json!({ "text": prelude })),
         "rules" => Ok(crate::rules::rules_json()),
+        "format" => {
+            let text = s("text").unwrap_or("");
+            let out = crate::format::format(text).map_err(|e| CodeError::Format(e.to_string()))?;
+            Ok(json!({ "changed": out != text, "text": out }))
+        }
         "lint" => {
             let p = Project::new(sources, prelude);
             let only: Option<Vec<&str>> = req.get("only").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).collect());
@@ -1485,6 +1496,16 @@ mod tests {
         assert_eq!(got, vec![s("lint-config", 1, "error"), s("unknown-name", 4, "error")], "the command line wins");
         let rules = request(&json!({"op": "rules"}), &[], PRE).unwrap();
         assert!(rules["rules"].as_array().unwrap().iter().any(|r| r["id"] == "wrong-arity" && r["group"] == "correctness" && r["level"] == "error"));
+    }
+
+    #[test]
+    fn format_op() {
+        let r = request(&json!({"op": "format", "text": "x =: 1  \r\n\n"}), &[], PRE).unwrap();
+        assert_eq!(r, json!({"changed": true, "text": "x =: 1\n"}));
+        let r = request(&json!({"op": "format", "text": "x =: 1\n"}), &[], PRE).unwrap();
+        assert_eq!(r["changed"], false);
+        let e = request(&json!({"op": "format", "text": "defn f(x):  \n  x =: \"a: b\" c\n  nope\n"}), &[], PRE).unwrap_err();
+        assert!(matches!(e, CodeError::Format(_)), "{e:?}");
     }
 
     #[test]

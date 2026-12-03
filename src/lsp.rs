@@ -162,6 +162,7 @@ impl Server {
                     "definitionProvider": true,
                     "referencesProvider": true,
                     "hoverProvider": true,
+                    "documentFormattingProvider": true,
                 },
                 "serverInfo": {"name": "gay-engine", "version": crate::version::VERSION},
             }),
@@ -174,6 +175,7 @@ impl Server {
             "textDocument/references" => self.references(p).unwrap_or(Value::Null),
             "textDocument/hover" => self.hover(p).unwrap_or(Value::Null),
             "textDocument/signatureHelp" => self.signature_help(p).unwrap_or(Value::Null),
+            "textDocument/formatting" => self.formatting(p)?,
             other => return Err((-32601, format!("unknown method {other}"))),
         })
     }
@@ -419,6 +421,24 @@ impl Server {
             }))
         }).collect();
         Some(Value::Array(locs))
+    }
+
+    /// `gay-engine fmt` on the document: one edit over the whole text, none
+    /// when it is formatted already (or is the read-only prelude). A text
+    /// that can't be formatted safely is a failed request with the reason.
+    fn formatting(&self, p: &Value) -> Result<Value, (i64, String)> {
+        let Some(path) = p.pointer("/textDocument/uri").and_then(Value::as_str).map(uri_to_path) else { return Ok(Value::Null) };
+        if self.prelude.as_deref() == Some(path.as_path()) {
+            return Ok(json!([]));
+        }
+        let Some(text) = self.text_of(&path) else { return Ok(Value::Null) };
+        let out = ysc_host::format::format(&text).map_err(|e| (-32803, format!("not formatted: {e}")))?;
+        if out == text {
+            return Ok(json!([]));
+        }
+        let last = text.split('\n').count() - 1;
+        let end = json!({"line": last, "character": to_lsp(line_of(&text, last), usize::MAX)});
+        Ok(json!([{"range": {"start": {"line": 0, "character": 0}, "end": end}, "newText": out}]))
     }
 
     fn hover(&self, p: &Value) -> Option<Value> {
@@ -865,5 +885,30 @@ mod tests {
         let ds = out[0]["params"]["diagnostics"].as_array().unwrap();
         assert!(ds.iter().any(|d| d["code"] == "wrong-arity"), "{ds:?}");
         assert_eq!(result(&out, 1)["uri"], uri);
+    }
+
+    #[test]
+    fn formats_the_document() {
+        let d = tmp("fmt");
+        let f = d.join("scratch.ys");
+        let mut s = Server::new(None);
+        let uri = path_to_uri(&f);
+        let fmt = |id: u32| json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/formatting",
+            "params": {"textDocument": {"uri": uri}, "options": {"tabSize": 2, "insertSpaces": true}}});
+        let out = send(&mut s, &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            open(&uri, "!ys-0\ndefn f(x): x  \r\n=>: f(\"😀\")\n\n"),
+            fmt(2),
+        ]);
+        assert_eq!(result(&out, 1)["capabilities"]["documentFormattingProvider"], true);
+        let edits = result(&out, 2);
+        assert_eq!(edits, json!([{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 4, "character": 0}},
+            "newText": "!ys-0\ndefn f(x): x\n=>: f(\"😀\")\n"}]));
+        // Formatted already: no edits. A syntax error: the request fails.
+        let out = send(&mut s, &[open(&uri, "!ys-0\nx =: 1\n"), fmt(3)]);
+        assert_eq!(result(&out, 3), json!([]));
+        let out = send(&mut s, &[open(&uri, "!ys-0\nx =: \"a: b\" c  \n"), fmt(4)]);
+        let err = out.iter().find(|m| m["id"] == 4).unwrap();
+        assert_eq!(err["error"]["code"], -32803, "{err}");
     }
 }

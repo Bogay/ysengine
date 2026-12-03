@@ -15,6 +15,8 @@ server for YS games. It gives any editor with an LSP client the same checks as t
 - **Find references**: every use of what the name under the cursor means: a local only in its
   scope, a game definition in all the game's files, a prelude definition in the prelude too. Uses in
   strings, comments and `.key`s don't count (a `.name()` call does).
+- **Format document**: the [`gay-engine fmt`](#gay-engine-fmt) layout, as one edit (a file that
+  doesn't compile is refused with the reason).
 
 It speaks LSP over stdin and stdout (`--stdio` is accepted and ignored).
 
@@ -115,4 +117,4 @@ alone too. It doesn't yet indent, wrap or align code.
 - The first request analyses the prelude (about a quarter of a second); later ones reuse it, and
   only files whose text changed are analysed again.
 - Find references matches names as written, so a name a macro builds can be missed.
-- There is no rename, and the server doesn't format yet (use `gay-engine fmt`).
+- There is no rename yet.

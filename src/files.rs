@@ -239,6 +239,9 @@ impl Files {
                 fs_check::read_answer(bytes, as_.as_deref(), &req.shown)
             }
             Op::Write { text } => {
+                // Over a YAML file that is there, keep its key order.
+                let kept = std::fs::read_to_string(&at).ok().and_then(|old| fs_check::rewrite_over(r, &old));
+                let text = kept.as_ref().unwrap_or(text);
                 write_atomic(&at, text.as_bytes()).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
             }

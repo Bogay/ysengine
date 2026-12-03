@@ -134,6 +134,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::Scene => {
+            // A save over a scene file reads its key order first (src/fs_check.rs rewrite_over).
+            let _ = std::str::from_utf8(data).ok().and_then(load::yaml_order);
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = ys_call("fuzz-scene", &[game_env("scenes", d), json!("f")]);
         }

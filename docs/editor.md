@@ -530,6 +530,11 @@ ctrl+s saves the code, not the scene). The game then reloads it: while it
 plays it keeps its state, as under `gay-engine run`; in edit mode it starts
 again from the scene with the new code. A YS error in the saved code shows
 under **Game error** and the game stays stopped until the file is fixed.
+**Format** (or shift+alt+f in the code) lays the file out as
+[`gay-engine fmt`](lsp.md#gay-engine-fmt) does (trailing whitespace, line
+ends, the end of the file). The result is an unsaved edit; a file that
+doesn't compile, or that formatting would change, is left alone and the panel
+says why.
 
 The tool also checks the code as you type, without running it. The engine
 reads the game's `main.ys`, `src/*.ys` and plugins (with your unsaved text)
@@ -778,10 +783,41 @@ copy.
 
 ## What saving does
 
-The scene is written with the engine's YAML writer: keys sorted with `id`
-first, short lists on one line, the same bytes every time. Comments in a
-hand-written file are not kept, and its keys are put in that order, so the
-first save of a hand-written scene is a bigger diff than later ones.
+The scene is written with the engine's YAML writer: short lists on one line,
+the same bytes every time. A file that is already there keeps its key order
+(top level and nested maps; entities are matched by `id`), so saving a
+hand-written scene changes only what you edited. Keys the file didn't have
+(a new entity's, say) go after the others, sorted with `id` and `name` first,
+and a new file is written in that order. Comments in a hand-written file are
+not kept: the first save drops them.
+
+## What the game knows in the editor
+
+In the view the editor runs the game's `init` for each change, so a game that
+starts on a menu shows its title screen while you edit `scenes/level2.yaml`.
+`env.edit` tells `init` which scene file is open (it is absent when the game
+runs on its own, under `run` or in a page, and before a scene is open):
+
+```
+{"scene" "scenes/level2.yaml"}
+```
+
+It changes when you open another scene or rename the open one, and the game
+starts again with it. A game can start in that scene:
+
+```yaml
+defn init(env):
+  if get(env "edit"):
+    then: start-level(scene-name(get(env.edit "scene")))
+    else: title-screen(env)
+```
+
+Here `scene-name` is the game's own function from file path to the name its
+`start-level` loads (`scenes/level2.yaml` to `level2`). Playing in the editor
+(Play) keeps the state, as under `run`. `env.edit` is read-only data: keep
+game code that depends on it small, so what the editor shows is what the
+player gets. (The editor itself, as a game, gets a different `env.edit`:
+`{"dir" ...}`, its folder.)
 
 ## Files changed elsewhere
 

@@ -16,6 +16,23 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `correctness` rules find at load (an unknown name, a wrong number of arguments), not only the
   `shadow` warnings. See [docs/lint.md](docs/lint.md).
 
+- **`bundle --web` without an engine checkout** ([#355](https://github.com/Bogay/ysengine/issues/355)):
+  releases carry `gay-engine-web-pkg-<version>.tar.gz` (the browser wasm packages) and its `.sha256`;
+  when `web/engine/pkg` is not found, `bundle --web` downloads the one for the engine's version,
+  checks its SHA-256 and caches it in the user cache folder. A game in its own repository can now
+  export for the browser with an installed engine. See [getting started](docs/getting-started.md#a-game-in-its-own-repository).
+
+- **`env.edit` in the scene editor, and saves keep key order** ([#354](https://github.com/Bogay/ysengine/issues/354)):
+  when the editor runs your game (`gay-engine edit` and the browser editor), `init` gets
+  `env.edit = {"scene" "scenes/level2.yaml"}`, the scene file open in the editor (absent
+  otherwise), so a game that starts on a menu can start in that scene; it changes when you switch
+  or rename scenes. Saving over an existing scene file now keeps its key order instead of sorting
+  (new keys go after, comments still drop). See [the editor](docs/editor.md#what-the-game-knows-in-the-editor).
+
+- **Format YS in your editor**: `gay-engine lsp` answers *Format Document* with the
+  [`gay-engine fmt`](docs/lsp.md#gay-engine-fmt) layout, and the scene editor's Code tool has a
+  **Format** button (shift+alt+f in the code), desktop and browser. The result is an unsaved edit.
+
 - **`table`, a native plugin for data** (`requires: [table]`): `table-csv` reads CSV or TSV text
   (the csv crate: quotes, line breaks in fields, any separator) into a table whose columns are
   typed number, bool, date or text; `table-of` makes one from records, rows or columns (a JSON

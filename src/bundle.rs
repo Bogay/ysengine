@@ -13,7 +13,9 @@
 //! engine, its wasm module (web/engine: ysc and the wgpu renderer), the
 //! prelude and driver this binary was built with, and the game. The page and
 //! scripts are compiled in; the engine's module and the physics
-//! (scripts/build-web.sh builds both) are read from disk. Every export needs
+//! (scripts/build-web.sh builds both) are read from disk (the current folder or
+//! the folders above the binary); without them, the packages of this engine's
+//! release are downloaded and cached (src/web_pkgs.rs). Every export needs
 //! the engine's module, which draws it; a game that uses physics is refused
 //! when the physics is not built, unless `--allow-missing` says to bundle it
 //! anyway. On
@@ -223,10 +225,14 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // draw or stops at its first physics call. The engine's module draws
     // every game (its wgpu renderer; the page has no other), and on ysc runs
     // it too.
-    let Some(engine_pkg) = find_engine_pkg() else {
-        bail!("web/engine/pkg is not built: run scripts/build-web.sh (every web export needs it to draw)");
+    let (engine_pkg, physics_pkg) = match find_engine_pkg() {
+        Some(e) => (e, find_physics_pkg()),
+        // Not in a checkout: the packages of this engine's release (cached).
+        None => match crate::web_pkgs::fetch(crate::version::VERSION) {
+            Ok(p) => (p.engine, Some(p.physics)),
+            Err(e) => bail!("web/engine/pkg is not built: run scripts/build-web.sh (every web export needs it to draw)\n{e:#}"),
+        },
     };
-    let physics_pkg = find_physics_pkg();
     let scenes = crate::scenes::Scenes::read(&crate::platform::Native, &o.game)?;
     let uses = Uses::of(&o.game, &scenes)?;
     check_packages(name, &uses, physics_pkg.is_some(), o.allow_missing)?;
