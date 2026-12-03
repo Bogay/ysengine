@@ -13,9 +13,9 @@
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
 # Steps that need something missing (libys, node, ys.wasm, Playwright) are
-# reported as "skip", not as a failure. libys is deprecated, so its steps
-# (ys-front-parity, the libys game and package tests, the *_on_libys Rust
-# tests) run only with --full. The full run takes about 12 minutes in
+# reported as "skip", not as a failure. The engine no longer runs libys; the
+# parity tools that compare against it (ys-front-parity, parity) run only
+# with --full. The full run takes about 12 minutes in
 # a cloud container, most of it `cargo test`. Logs go to out/check/.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -61,12 +61,11 @@ skip() {
 
 have_libys=0
 if ls lib/libys.* >/dev/null 2>&1 || [ -n "${YS_LIBYS:-}" ]; then have_libys=1; fi
-# libys is deprecated (removed in 0.3.0): its steps and tests run only with
-# --full. GAY_ENGINE_SKIP_LIBYS makes the Rust tests skip their libys halves.
+# The parity tools compare against libys (removed from the engine in 0.3.0):
+# they run only with --full.
 if [ $full = 0 ] && [ $have_libys = 1 ]; then
   have_libys=0
-  export GAY_ENGINE_SKIP_LIBYS=1
-  libys_why="libys is deprecated: only with --full"
+  libys_why="libys parity: only with --full"
 fi
 
 # --- Build -------------------------------------------------------------------
@@ -76,9 +75,6 @@ if [ ! -x target/release/gay-engine ]; then
 fi
 
 # --- Rust tests ----------------------------------------------------------------
-if [ $have_libys = 0 ] && [ -z "${libys_why:-}" ]; then
-  echo "note: no libys in ./lib (scripts/get-libys.sh): libys tests will skip or fail"
-fi
 # With --full, the tests build in the `checked` profile (Cargo.toml): release
 # speed with debug_assert! and overflow checks on, which the plain release
 # build leaves out. It is its own build (target/checked/, about 5 minutes the
@@ -248,50 +244,23 @@ else
   fi
 fi
 
-# On ysc, the default runtime.
 jobs=$(nproc 2>/dev/null || echo 2)
-# game_tests_on RUNTIME SUITE...: the suites, side by side (they are independent processes).
-game_tests_on() {
-  local rt="$1"; shift
+# game_tests SUITE...: the suites, side by side (they are independent processes).
+game_tests() {
   printf '%s\n' "$@" |
-    xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" --runtime "$3" > "$2/test-$3-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$3-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs" "$rt"
+    xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" > "$2/test-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs"
 }
 if [ ${#suites[@]} = 0 ]; then
   skip game-tests "no changed game has tests"
 else
   echo "game tests: ${suites[*]}"
-  step game-tests game_tests_on ysc "${suites[@]}"
-fi
-
-# The same suites on libys (`--runtime libys`, deprecated: only with --full),
-# but for games that need a native plugin (`requires: [spatial]`): only ysc
-# has those, and on libys such a game stops at config() by design.
-native_plugins=$(grep -h -A1 'fn name(&self)' crates/gay-*/src/lib.rs | grep -oE '"[a-z0-9-]+"' | tr -d '"')
-libys_suites=()
-for s in "${suites[@]}"; do
-  if [ -n "$native_plugins" ] && grep -qE "requires:.*\b($(echo $native_plugins | tr ' ' '|'))\b" "$s/main.ys" 2>/dev/null; then
-    echo "game tests on libys: skipping $s (needs a native plugin)"
-  else
-    libys_suites+=("$s")
-  fi
-done
-if [ $have_libys = 0 ]; then
-  skip game-tests-libys "${libys_why:-no libys}"
-elif [ ${#libys_suites[@]} = 0 ]; then
-  skip game-tests-libys "no changed game has tests libys can run"
-else
-  step game-tests-libys game_tests_on libys "${libys_suites[@]}"
+  step game-tests game_tests "${suites[@]}"
 fi
 
 # Built-in packages (packages/<name>/): their tests in a throwaway game, and
 # vendored copies in games/*/plugins/ must match. Quick, so always all of them.
 if ls -d packages/*/ >/dev/null 2>&1; then
   step package-tests scripts/test-packages.sh
-  if [ $have_libys = 1 ]; then
-    step package-tests-libys env RUNTIME=libys scripts/test-packages.sh
-  else
-    skip package-tests-libys "${libys_why:-no libys}"
-  fi
 fi
 
 # --- Fuzzing (only with --full) ---------------------------------------------

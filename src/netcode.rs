@@ -918,7 +918,7 @@ mod tests {
         let last = b.flush().unwrap();
         assert_eq!(last, json!({"type": "hash", "tick": 30, "hash": 90}), "a lone hash is the old message");
         assert_eq!(b.flush(), None);
-        // libys: every 60 ticks, one at a time, as before.
+        // Every 60 ticks, one at a time (0.2 clients on libys hashed so).
         assert_eq!(b.push(60, 1, HASH_EVERY, 1), vec![json!({"type": "hash", "tick": 60, "hash": 1})]);
         // Batches from players compare like single hashes.
         let mut c = DesyncCheck::default();
