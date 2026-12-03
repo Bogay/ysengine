@@ -87,6 +87,12 @@ impl AudioRules {
         json(self.mixer.set_running(running))
     }
 
+    /// The music track now (its name), if there is one, even while it waits
+    /// for the page to allow audio: for `input.music`.
+    pub fn track(&self) -> Option<String> {
+        self.mixer.track().map(str::to_string)
+    }
+
     /// Mute or unmute (the REPL's `:mute`).
     #[wasm_bindgen(js_name = setMuted)]
     pub fn set_muted(&mut self, muted: bool) -> String {

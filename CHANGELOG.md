@@ -14,6 +14,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   checked is now an error instead of being ignored, and a name defined in two files is reported on
   both files. See [docs/prelude/fs.md](docs/prelude/fs.md#checking-code).
 
+- **`input.music`** ([#426](https://github.com/Bogay/ysengine/issues/426)): while a `music` effect has set a
+  track, every update's input carries `{"name" "waltz" "pos" 3.42 "playing" true}` (seconds into the track after its
+  loop; false while it waits for the browser's first click or has not begun), recorded like the rest of the input so
+  replays and rollback match. Without audio (`--mute`, `shot`, no device) `pos` is the update time since the music was
+  set. See [sound](docs/prelude/sound.md#where-the-music-is) and the input table in the README.
+
 - **Flame graphs, traces and a JSON profile report.** `run` and `shot` take `--flame out.svg` (a
   flame graph of every call path; `.folded` for speedscope or inferno), `--trace out.json` (each
   tick and YS call on a timeline that Perfetto and `chrome://tracing` open) and `--profile-out
