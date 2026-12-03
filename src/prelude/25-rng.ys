@@ -127,3 +127,43 @@ defn roll-on(state stream f & args):
 defn rng-impl-stream-seed(seed name):
   h =: reduce(\(mod(((_1 * 31) + int(_2)) 2147483648)) 7 seq(str(name)))
   =>: mod((h + (seed * 2654435)) 2147483648)
+
+# ---- stateless rolls: the same arguments always give the same number
+# For many rolls deep inside a loop (a crit per hit, a drop per kill) where
+# passing the state along is awkward. roll-at mixes a seed with any numbers
+# or strings (an entity's id, the tick, a cell) into a float in [0, 1). It
+# reads and changes no state, so give each kind of roll its own key
+# ("crit", "drop") and something that changes (the tick) or it repeats. The
+# result is the same on every machine and runtime, so it is safe for
+# lockstep and rollback. Floats are taken to 1/65536 of a unit.
+#   crit =: roll-at?(s.seed 0.1 "crit" foe.id in.tick)
+defn roll-at(seed & keys):
+  h =: reduce(rng-impl-at-step rng-impl-mix(rng-impl-key(seed)) keys)
+  =>: rng-impl-mix(h) / 4294967296.0
+
+# True with probability p (0 never, 1 always), from roll-at(seed keys...).
+defn roll-at?(seed p & keys): apply(roll-at seed keys) < p
+
+defn rng-impl-at-step(h k): rng-impl-mix(bit-xor(h rng-impl-key(k)))
+
+# A key as a whole number below 2^32: strings by their characters, floats
+# to 1/65536, wide integers with their high bits folded in.
+defn rng-impl-key(k):
+  cond:
+    string?(k): reduce(\(bit-and(((_1 * 31) + int(_2)) 4294967295)) 7 seq(k))
+    nil?(k): 0
+    integer?(k): bit-and(bit-xor(k bit-shift-right(k 32)) 4294967295)
+    else: rng-impl-key(long(floor(k * 65536)))
+
+# x * k mod 2^32 without overflowing 64 bits.
+defn rng-impl-mul32(x k):
+  hi =: bit-and((x * bit-shift-right(k 16)) 65535)
+  =>: bit-and(((hi * 65536) + (x * bit-and(k 65535))) 4294967295)
+
+# A 32-bit integer hash with good mixing (Chris Wellons' lowbias32).
+defn rng-impl-mix(x):
+  x =: bit-xor(x bit-shift-right(x 16))
+  x =: rng-impl-mul32(x 2146121005)
+  x =: bit-xor(x bit-shift-right(x 15))
+  x =: rng-impl-mul32(x 2221713035)
+  =>: bit-xor(x bit-shift-right(x 16))

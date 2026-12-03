@@ -70,10 +70,16 @@ defn core-impl-pick-sounds(state effects):
 defn clamp(x lo hi):
   max: lo min(hi x)
 
-# Axis-aligned box overlap for maps with "x" "y" "w" "h".
+# Axis-aligned box overlap for maps with "x" "y" "w" "h" or [x y w h] vectors.
 defn hit?(a b):
-  (a.x < (b.x + b.w)) && (b.x < (a.x + a.w)) &&
-    (a.y < (b.y + b.h)) && (b.y < (a.y + a.h))
+  if (map?(a) && map?(b)):
+    then: (a.x < (b.x + b.w)) && (b.x < (a.x + a.w)) && (a.y < (b.y + b.h)) && (b.y < (a.y + a.h))
+    else: core-impl-hit-any?(a b)
+
+defn core-impl-hit-any?(a b):
+  ax ay aw ah =: if(map?(a) vector(a.x a.y a.w a.h) a)
+  bx by bw bh =: if(map?(b) vector(b.x b.y b.w b.h) b)
+  =>: (ax < (bx + bw)) && (bx < (ax + aw)) && (ay < (by + bh)) && (by < (ay + ah))
 
 
 # ---- plugins
