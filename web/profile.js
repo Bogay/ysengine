@@ -78,8 +78,12 @@ export function folded(profile) {
 /** Chrome trace events (Perfetto, chrome://tracing): a slice per span (tick)
  *  and per YS call, in microseconds from the first. */
 export function traceJson(profile, title) {
-  const starts = [...profile.calls.map((c) => c[1]), ...profile.spans.map((s) => s[1])];
-  const t0 = starts.length ? Math.min(...starts) : 0;
+  // A loop, not Math.min(...starts): a long take has more calls than a
+  // call may have arguments.
+  let t0 = Infinity;
+  for (const c of profile.calls) if (c[1] < t0) t0 = c[1];
+  for (const s of profile.spans) if (s[1] < t0) t0 = s[1];
+  if (t0 === Infinity) t0 = 0;
   const us = (ms) => Math.round((ms - t0) * 1e6) / 1e3;
   const dur = (ms) => Math.round(ms * 1e6) / 1e3;
   const slices = [];

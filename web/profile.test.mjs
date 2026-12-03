@@ -43,4 +43,8 @@ check('report numbers', [r.version, r.ticks, r['ys-ms'], r.gpu], [1, 2, 3, null]
 const twice = makeProfile({ ...all, stacks: [all.stacks[0], { ...all.stacks[0] }], calls: [] }, () => ({ file: 'main.ys', line: 1 }));
 check('paths on one place add up', twice.stacks.map((n) => n.calls), [4]);
 
+// A long take: more calls than a function call may have arguments.
+const many = { ...p, calls: Array.from({ length: 500_000 }, (_, i) => [0, 20 + i, 0.001]), spans: [] };
+check('a long take makes its trace', traceJson(many, 'Big').traceEvents.length, 500_002);
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

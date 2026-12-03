@@ -15,8 +15,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `:profile` and `:profile stop` save the report, a flame graph for speedscope and a Perfetto trace,
   and hosted games give `host-profile-report-of` there too. See [docs/editor.md](docs/editor.md#debug-and-profile).
 
-<<<<<<< HEAD
-
 - **Programming games: `host-open` with files in memory, a time limit, and the game's own folder**
   ([#410](https://github.com/Bogay/ysengine/issues/410),
   [#411](https://github.com/Bogay/ysengine/issues/411)): `host-open(id dir {"files" {"main.ys" text

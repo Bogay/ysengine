@@ -456,7 +456,7 @@ defn ed-frames-panel(ui st r):
           else: ui-label(ui str("top " ed-dbg-fmt(top) " ms - budget " ed-dbg-fmt(budget) " ms is far above") (r.0 + 4) (r.1 + 2) {"size" 11 "color" "dim"})
       line1 =: str("tick ms p50 " ed-dbg-fmt(get(s "p50" 0)) "  p95 " ed-dbg-fmt(get(s "p95" 0)))
       line2 =: str("p99 " ed-dbg-fmt(get(s "p99" 0)) "  max " ed-dbg-fmt(get(s "max" 0)) if(get(s "max-tick") str(" (tick " get(s "max-tick") ")") ""))
-      line3 =: str(n " ticks, " count(spikes) " spike" if((count(spikes) == 1) "" "s") if(empty?(spikes) "" str(" at ticks " clojure::string/join(" " take(6 sort(spikes))))))
+      line3 =: str(n " ticks, " count(spikes) " spike" if((count(spikes) == 1) "" "s") if(empty?(spikes) "" str(if((count(spikes) == 1) " at tick " " at ticks ") clojure::string/join(" " take(6 sort(spikes))))))
       ui =: ui-label(ui line1 r.0 (base + 6) {"font" "mono" "size" 11 "color" "dim"})
       ui =: ui-label(ui line2 r.0 (base + 22) {"font" "mono" "size" 11 "color" "dim"})
       ui-label: ui ed-clip(line3 int((r.2 / 7))) r.0 (base + 38) {"font" "mono" "size" 11 "color" if(empty?(spikes) "dim" "#e5484d")}
