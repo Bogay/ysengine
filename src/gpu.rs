@@ -189,6 +189,11 @@ struct Tex {
     smooth: Option<Option<wgpu::BindGroup>>,
 }
 
+/// Rasterizes a CJK character that a font lacks, at an em size in pixels,
+/// placed in its cell (`fonts::cell_advance`): an installed font on the
+/// desktop, the browser's own fonts on the web (`set_font_fallback`).
+pub type FontFallback = Box<dyn FnMut(char, f32) -> Option<fonts::Raster>>;
+
 pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -227,6 +232,11 @@ pub struct Gpu {
     assets: Mounts,
     fonts: HashMap<String, Option<FontArc>>,
     glyphs: GlyphAtlas,
+    /// Draws the CJK characters a font lacks (`set_font_fallback`).
+    fallback: Option<FontFallback>,
+    /// What the last `font-fallback` effect asked for (src/sysfont.rs), so
+    /// the same one again doesn't look for the font again.
+    pub font_fallback_key: String,
     /// Engine draw commands drawn over the game's view (the F1/F2 dev tools).
     pub hud: Vec<serde_json::Value>,
     /// The hosted games that `viewport` commands show (see src/host.rs).
@@ -731,6 +741,8 @@ impl Gpu {
             assets: Mounts { own: Box::new(assets), hosted: HashMap::new() },
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
+            fallback: None,
+            font_fallback_key: String::new(),
             hud: Vec::new(),
             hosted: HashMap::new(),
             scaling: Scaling::Fit,
@@ -994,6 +1006,14 @@ impl Gpu {
                 }
             }
         }
+    }
+
+    /// Draw the CJK characters a font lacks with `f` (the `font-fallback`
+    /// effect), or as the font's missing glyph (None). Either way they take
+    /// their cell's width (`fonts::cell_advance`), as text-width measures them.
+    pub fn set_font_fallback(&mut self, f: Option<FontFallback>) {
+        self.fallback = f;
+        self.glyphs.clear();
     }
 
     fn load_font(&mut self, name: &str) -> Option<FontArc> {
@@ -1916,8 +1936,15 @@ impl Textures for Gpu {
             let image = *im;
             return Some(Glyph { advance: *advance, image });
         }
-        let advance = fonts::advance(&f, c);
-        let raster = fonts::rasterize(&f, c, em_px).map(|r| if key.3 > 0 { fonts::dilate(&r, key.3 as f32 / 4.0) } else { r });
+        // A CJK character the font lacks takes its cell's width, drawn by the
+        // fallback when there is one.
+        let cell = if fonts::has(&f, c) { None } else { fonts::cell_advance(c) };
+        let advance = cell.unwrap_or_else(|| fonts::advance(&f, c));
+        let raster = match (cell, self.fallback.as_mut()) {
+            (Some(_), Some(fallback)) => fallback(c, em_px),
+            _ => fonts::rasterize(&f, c, em_px),
+        };
+        let raster = raster.map(|r| if key.3 > 0 { fonts::dilate(&r, key.3 as f32 / 4.0) } else { r });
         let image = raster.and_then(|r| {
             let (x, y) = self.glyphs.place(r.w, r.h)?;
             self.queue.write_texture(

@@ -1,5 +1,5 @@
 !ys-0
-# Zoom and high contrast (src/31-prefs.ys): the toolbar's Aa menu.
+# Zoom, high contrast and CJK font (src/31-prefs.ys): the toolbar's Aa menu.
 
 s0 =: test-init(1)
 s1 =: test-step(s0 {})
@@ -14,6 +14,8 @@ defn choose(s i):
   =>: test-update(ss {"pressed" ["enter"]})
 zin =: choose(opened 0)
 hc =: choose(test-step(zin.0 click) 3)
+# Past High contrast and the second separator: CJK font.
+cj =: choose(test-step(hc.0 click) 4)
 texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
 colors =: \(set(keep(\(get(_ "color")) flatten(test-view(_)))))
 
@@ -30,4 +32,10 @@ colors =: \(set(keep(\(get(_ "color")) flatten(test-view(_)))))
   expect("high contrast saved, zoom unchanged" hc.1 [{"save" {"zoom" 1.25 "contrast" true} "slot" "editor"}])
   expect("high contrast theme" get-in(hc.0 ["ui" "theme" "border"]) "#ffffff")
   expect("high contrast draws white borders" contains?(colors(hc.0) "#ffffff") true)
-  expect("normal theme has no border" get-in(s1 ["ui" "theme" "border"]) nil))
+  expect("normal theme has no border" get-in(s1 ["ui" "theme" "border"]) nil)
+  expect("CJK font effect" ed-cjk-fx({}) [{"font-fallback" "auto"}])
+  expect("CJK font steps" mapv(ed-cjk-next ["auto" "zh-hans" "ko" "what"]) ["zh-hans" "zh-hant" "auto" "auto"])
+  expect("CJK font item" contains?(texts(opened) "CJK font") true)
+  expect("CJK font shown as Auto" contains?(texts(opened) "Auto") true)
+  expect("CJK font chosen" get(cj.0 "prefs") {"zoom" 1.25 "contrast" true "cjk" "zh-hans"})
+  expect("CJK font effects" cj.1 [{"font-fallback" "zh-hans"} {"save" {"zoom" 1.25 "contrast" true "cjk" "zh-hans"} "slot" "editor"}]))

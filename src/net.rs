@@ -1543,6 +1543,7 @@ mod tests {
             (json!({"copy": "text"}), Commit),
             (json!({"ask-close": true}), Commit),
             (json!({"content-scale": 2}), Commit),
+            (json!({"font-fallback": "ja"}), Commit),
             (json!({"title": "t"}), Commit),
             (json!({"fullscreen": true}), Commit),
             (json!({"cursor": "none"}), Commit),

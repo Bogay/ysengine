@@ -33,6 +33,21 @@ impl Fuzzable for Font {
     }
 }
 
+/// One face of a font file: a TTF, an OTF or a collection (.ttc, .otc),
+/// whose faces count from 0. The CJK fonts a system has (the editor's
+/// `font-fallback`) often come as collections.
+pub struct FontFace(pub ab_glyph::FontArc);
+
+impl Fuzzable for FontFace {
+    const KINDS: &'static [InputKind] = &[InputKind::Font];
+    type Input<'a> = (Vec<u8>, u32);
+    fn parse((bytes, index): (Vec<u8>, u32)) -> Result<FontFace, LoadError> {
+        ab_glyph::FontVec::try_from_vec_and_index(bytes, index)
+            .map(|f| FontFace(ab_glyph::FontArc::new(f)))
+            .map_err(|e| LoadError(e.to_string()))
+    }
+}
+
 /// A sound (WAV, OGG or MP3), decoded as it plays.
 #[cfg(feature = "audio")]
 pub struct Sound<R: std::io::Read + std::io::Seek + Send + Sync + 'static>(pub rodio::Decoder<R>);

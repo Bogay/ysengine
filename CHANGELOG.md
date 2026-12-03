@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The editor shows CJK text** ([#249](https://github.com/Bogay/ysengine/issues/249)). Its own
+  fonts have no CJK characters, so entity ids such as `主人公` were boxes. A new `font-fallback`
+  effect draws the CJK characters a font lacks with an installed font (on the desktop the
+  system's CJK font: Microsoft YaHei, Yu Gothic, PingFang, Noto Sans CJK through fontconfig, ...;
+  in the browser the browser's own fonts), and the editor turns it on. The Aa menu's new **CJK
+  font** item picks the style: Auto, 简体中文, 繁體中文, 日本語 or 한국어. Any game can use the
+  effect too. A CJK character a font lacks now measures one em in `text-width` (half for
+  halfwidth forms), drawn with the fallback or as the missing glyph, instead of the missing
+  glyph's width, so text measures the same whichever font draws it.
 - **Breaking: libys is gone from the engine** ([#157](https://github.com/Bogay/ysengine/issues/157)).
   Deprecated in 0.2.0, as promised: games run on ysc, the engine's own YS runtime, and nothing
   else. `--runtime libys` and `GAY_ENGINE_RUNTIME=libys` stop with an error that says so (`--runtime

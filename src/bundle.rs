@@ -38,6 +38,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("ys.js", include_str!("../web/ys.js")),
     ("ysc.js", include_str!("../web/ysc.js")),
     ("wasm.js", include_str!("../web/wasm.js")),
+    ("fallback-font.js", include_str!("../web/fallback-font.js")),
     ("ys-worker.js", include_str!("../web/ys-worker.js")),
     ("wasi.js", include_str!("../web/wasi.js")),
     ("net.js", include_str!("../web/net.js")),

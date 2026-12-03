@@ -1,12 +1,34 @@
 !ys-0
 
 # The editor's own settings: zoom (the content-scale effect, so the text and
-# the panels grow together) and a high-contrast theme. The Aa button at the
+# the panels grow together), a high-contrast theme and the CJK font: the
+# style of the installed font that draws CJK text the editor's fonts lack
+# (the font-fallback effect; Han characters look different in Chinese,
+# Japanese and Korean). The Aa button at the
 # right end of the toolbar opens their menu. They are the user's, not the
 # folder's: kept in the "editor" save slot (the user's data folder on the
 # desktop, the page's storage in the browser).
 
 ED-ZOOMS =:: [1, 1.25, 1.5, 1.75, 2]
+
+# The CJK font styles, in the order the menu item steps through them, and
+# their names there.
+ED-CJK =:: [auto, zh-hans, zh-hant, ja, ko]
+ED-CJK-NAMES =::
+  auto: Auto
+  zh-hans: 简体中文
+  zh-hant: 繁體中文
+  ja: 日本語
+  ko: 한국어
+
+defn ed-cjk(prefs): get(prefs "cjk") || "auto"
+
+# The font-fallback effect for prefs, as a list.
+defn ed-cjk-fx(prefs): vector(hash-map("font-fallback" ed-cjk(prefs)))
+
+# The style after c in ED-CJK.
+defn ed-cjk-next(c):
+  =>: first(next(drop-while(\(_ != c) ED-CJK))) || first(ED-CJK)
 
 defn ed-prefs(s): get(s "prefs") || {}
 
@@ -34,7 +56,9 @@ defn ed-prefs-items(prefs):
     ed-prefs-item("Zoom out" ed-ui-zoom-step(z -1) z)
     ed-prefs-item("Actual size" 1 z)
     "-"
-    hash-map("label" "High contrast" "hint" if(get(prefs "contrast") "on" "off")))
+    hash-map("label" "High contrast" "hint" if(get(prefs "contrast") "on" "off"))
+    "-"
+    hash-map("label" "CJK font" "hint" get(ED-CJK-NAMES ed-cjk(prefs))))
 
 # A zoom item: its hint is the zoom it goes to, and it is off when that is
 # the zoom now.
@@ -50,7 +74,7 @@ defn ed-prefs-button(ui s r):
   ui =: ui-draw(ui hash-map("rect" vector((b.0 - 8) r.1 (b.2 + 16) r.3) "color" ui-impl-color(ui "field")))
   ui =: ui-block(ui "prefs" b)
   ui =: ui-button(ui "prefs" b "Aa")
-  ui =: ui-tooltip(ui "prefs/tip" b "Zoom and high contrast")
+  ui =: ui-tooltip(ui "prefs/tip" b "Zoom, high contrast and CJK font")
   ui =: if(ui-clicked?(ui "prefs") ui-open-menu(ui "prefs-menu" ((b.0 + b.2) - 200) (b.1 + b.3 + 4)) ui)
   =>: ui-context-menu(ui "prefs-menu" nil ed-prefs-items(ed-prefs(s)) {"width" 200})
 
@@ -72,9 +96,11 @@ defn ed-prefs-commands(s ui):
       (c == 1): assoc(p "zoom" ed-ui-zoom-step(z -1))
       (c == 2): assoc(p "zoom" 1)
       (c == 4): assoc(p "contrast" not(get(p "contrast")))
+      (c == 6): assoc(p "cjk" ed-cjk-next(ed-cjk(p)))
       else: p
   if (np == p):
     then: vector(s [])
     else:
       zfx =: if((ed-ui-zoom(np) == z) vector() vector(hash-map("content-scale" ed-ui-zoom(np))))
-      =>: vector(assoc(s "prefs" np) vec(concat(zfx vector(hash-map("save" np "slot" "editor")))))
+      ffx =: if((ed-cjk(np) == ed-cjk(p)) vector() ed-cjk-fx(np))
+      =>: vector(assoc(s "prefs" np) vec(concat(zfx ffx vector(hash-map("save" np "slot" "editor")))))

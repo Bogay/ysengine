@@ -98,8 +98,14 @@ fx(s {"save" prefs "slot" "prefs"})
 ## In the editor
 
 The **Aa** button at the right end of the editor's toolbar opens a menu: **Zoom in**,
-**Zoom out** and **Actual size** (100% to 200%, with `content-scale`) and **High
-contrast**. The choice is the user's, not the folder's: it is kept in the editor's own
+**Zoom out** and **Actual size** (100% to 200%, with `content-scale`), **High
+contrast** and **CJK font**. The editor's own fonts have no CJK characters, so names such
+as `主人公` are drawn with a CJK font the system has (the `font-fallback` effect; in the
+browser, the browser's fonts). **CJK font** steps through the style of that font: Auto
+(the system's language), 简体中文, 繁體中文, 日本語 and 한국어, since Han characters look
+different in each. A desktop with no CJK font installed (some Linux installs) prints
+`font-fallback: no CJK font is installed` and still shows boxes; installing Noto Sans CJK
+fixes it. The choice is the user's, not the folder's: it is kept in the editor's own
 save slot, in the user's data folder (`GAY Engine editor/saves` under `~/.local/share` on
 Linux, `~/Library/Application Support` on macOS, `%APPDATA%` on Windows), or in the page's
 storage in the browser, and comes back the next time the editor starts.

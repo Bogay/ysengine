@@ -290,6 +290,12 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                     let _ = fonts::advance(&f, c);
                 }
             }
+            // A face of a collection, as the editor's font fallback reads one.
+            for index in [0, 1] {
+                if let Ok(load_media::FontFace(f)) = load::<load_media::FontFace>((data.to_vec(), index)) {
+                    let _ = fonts::rasterize_in_cell(&f, '中', 24.0, 1.0);
+                }
+            }
         }
         InputKind::Sound => {
             let r = std::io::Cursor::new(data.to_vec());

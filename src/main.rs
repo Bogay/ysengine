@@ -47,6 +47,7 @@ mod files;
 mod frames;
 mod fs_check;
 mod fonts;
+mod sysfont;
 mod game;
 mod gamepad;
 mod gpu;
@@ -165,6 +166,10 @@ fn apply_effects(
         } else if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {
             if let Some(g) = gpu.as_deref_mut() {
                 g.mesh_effect(e);
+            }
+        } else if let Some(v) = e.get("font-fallback") {
+            if let Some(g) = gpu.as_deref_mut() {
+                sysfont::apply(g, v);
             }
         } else if let Some(t) = e.get("title").and_then(Value::as_str) {
             if let Some(w) = window {

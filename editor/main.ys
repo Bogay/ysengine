@@ -13,7 +13,7 @@
 #              scenes
 #   25-tools   tools: the hooks a tool (50-*.ys and on) may define
 #   30-panels  toolbar, lists, inspector, status bar
-#   31-prefs   the editor's zoom and high contrast (the toolbar's Aa menu)
+#   31-prefs   the editor's zoom, high contrast and CJK font (the toolbar's Aa menu)
 #   35-live    the inspector while playing: the selected entity, live
 #   40-view    the viewport: camera, select, drag, markers
 #   41-camera  the scene's camera: its overlay, the inspector's Scene
@@ -82,8 +82,8 @@ defn init(env):
   # plain game, so it has no folder and no game of its own; it shows its
   # panels as a preview.
   if get(env "edit"):
-    then: apply(fx s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() ed-lang-list() fs-list("fx-plist" "particles") fs-list("fx-vlist" "vfx") host-open(GAME ".") ed-watch() ed-input-read("input-file") ed-ui-zoom-fx(prefs))
-    else: apply(fx merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true}) ed-ui-zoom-fx(prefs))
+    then: apply(fx s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() ed-lang-list() fs-list("fx-plist" "particles") fs-list("fx-vlist" "vfx") host-open(GAME ".") ed-watch() ed-input-read("input-file") concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
+    else: apply(fx merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true}) concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
 
 defn ed-screen(s in):
   sc =: get(in "screen")
@@ -383,7 +383,7 @@ defn update(s in):
   # the view (F, Home) or the Timeline panel.
   vin =: if(ed-input-waiting?(s) merge(in {"pressed" {} "repeated" {}}) in)
   c =: if(asking ed-close-choice(s ui) ed-commands(s ui in lay))
-  # Zoom and high contrast, from the toolbar's Aa menu (31-prefs.ys).
+  # Zoom, high contrast and CJK font, from the toolbar's Aa menu (31-prefs.ys).
   pr =: ed-prefs-commands(c.0 ui)
   c =: vector(pr.0 vec(concat(c.1 pr.1)))
   v =: if(asking vector(c.0 []) ed-view-input(c.0 ui lay.view vin))
