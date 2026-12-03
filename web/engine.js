@@ -70,6 +70,17 @@ export function cursorCss(c, url) {
 
 /** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
  *  clamped as on the desktop (src/gamepad.rs), or null when it is not one. */
+/** The `open` effect's address, checked as the desktop does (src/opener.rs):
+ *  http, https or mailto, no spaces or control characters, at most 2048
+ *  bytes. Else {error}. */
+export function openUrl(v) {
+  if (typeof v !== 'string') return { error: `open wants an address (http, https or mailto), not ${JSON.stringify(v)}` };
+  if (new TextEncoder().encode(v).length > 2048) return { error: 'open: the address is longer than 2048 bytes' };
+  if (/[\s\p{Cc}]/u.test(v)) return { error: `open: the address has a space or a control character: ${JSON.stringify(v)}` };
+  if (!/^(https?:\/\/.|mailto:.)/i.test(v)) return { error: `open takes http, https and mailto addresses only, not ${JSON.stringify(v)}` };
+  return v;
+}
+
 export function parseRumble(fx) {
   const pad = fx.rumble;
   if (!(pad === 'all' || (Number.isInteger(pad) && pad >= 0))) return null;
@@ -264,7 +275,7 @@ export function isLocaleEffect(fx) {
  *  with the game; src/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
-  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
+  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
   const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
@@ -1137,12 +1148,42 @@ export class Game {
       const t = typeof fx.copy === 'string' ? fx.copy : JSON.stringify(fx.copy);
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
+    if ('open' in fx) this.openEffect(fx.open);
     if ('cursor' in fx) this.setCursor(fx);
     if ('ime' in fx) this.setIme(fx.ime);
     if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
     if ('font-fallback' in fx) this.setFontFallback(fx['font-fallback']);
     // Like sounds, no rumbles from the past while catching up.
     if ('rumble' in fx && !this.quiet) this.rumble(fx);
+  }
+
+  /** The `open` effect: an http, https or mailto address in a new tab. Not
+   *  while catching up or online (every machine runs every player's update).
+   *  A browser opens a tab only soon after a click or key press, so when it
+   *  blocks this one the next press on the page opens it. */
+  openEffect(v) {
+    const url = openUrl(v);
+    if (typeof url !== 'string') { this.log(url.error); return; }
+    if (this.net) { this.log(`[open] ${url}: off in online games`); return; }
+    if (this.quiet) return;
+    this.log(`[open] ${url}`);
+    // Not the `noopener` feature: with it, window.open says null even when
+    // it opened the tab, so a blocked one could not be told apart.
+    const w = window.open(url, '_blank');
+    if (w) { w.opener = null; return; }
+    if (this.pendingOpen === undefined) {
+      const go = () => {
+        const u = this.pendingOpen;
+        this.pendingOpen = undefined;
+        removeEventListener('pointerdown', go, true);
+        removeEventListener('keydown', go, true);
+        const w = u ? window.open(u, '_blank') : null;
+        if (w) w.opener = null;
+      };
+      addEventListener('pointerdown', go, true);
+      addEventListener('keydown', go, true);
+    }
+    this.pendingOpen = url;
   }
 
   /** The `ime` effect: {x y w h}, the text caret in canvas pixels, allows the
