@@ -33,6 +33,50 @@ impl Fuzzable for Font {
     }
 }
 
+/// One face of a font file: a TTF, an OTF or a collection (.ttc, .otc).
+/// The CJK fonts a system has (the editor's `font-fallback`) often come as
+/// collections, whose faces' order isn't documented, so a face can be named
+/// by its family.
+pub struct FontFace(pub ab_glyph::FontArc);
+
+/// Which face of a collection `FontFace` loads.
+#[derive(Clone, Copy, Debug)]
+pub enum Face<'a> {
+    /// The face at this index, from 0.
+    Index(u32),
+    /// The first face whose family (name 1) is this, else the first whose
+    /// family starts with it ("PingFang TC Light"), else face 0.
+    Family(&'a str),
+}
+
+/// Faces looked at for `Face::Family`: a collection's header can claim
+/// billions.
+const MAX_FACES: u32 = 64;
+
+impl Fuzzable for FontFace {
+    const KINDS: &'static [InputKind] = &[InputKind::Font];
+    type Input<'a> = (Vec<u8>, Face<'a>);
+    fn parse((bytes, face): (Vec<u8>, Face<'_>)) -> Result<FontFace, LoadError> {
+        let index = match face {
+            Face::Index(i) => i,
+            Face::Family(name) => {
+                let count = ttf_parser::fonts_in_collection(&bytes).unwrap_or(1).min(MAX_FACES);
+                let families: Vec<Vec<String>> = (0..count)
+                    .map(|i| {
+                        let Ok(f) = ttf_parser::Face::parse(&bytes, i) else { return Vec::new() };
+                        f.names().into_iter().filter(|n| n.name_id == ttf_parser::name_id::FAMILY).filter_map(|n| n.to_string()).collect()
+                    })
+                    .collect();
+                let find = |hit: &dyn Fn(&str) -> bool| families.iter().position(|fs| fs.iter().any(|f| hit(f)));
+                find(&|f| f == name).or_else(|| find(&|f| f.starts_with(name))).unwrap_or(0) as u32
+            }
+        };
+        ab_glyph::FontVec::try_from_vec_and_index(bytes, index)
+            .map(|f| FontFace(ab_glyph::FontArc::new(f)))
+            .map_err(|e| LoadError(e.to_string()))
+    }
+}
+
 /// A sound (WAV, OGG or MP3), decoded as it plays.
 #[cfg(feature = "audio")]
 pub struct Sound<R: std::io::Read + std::io::Seek + Send + Sync + 'static>(pub rodio::Decoder<R>);

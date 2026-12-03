@@ -57,7 +57,7 @@ function status() {
   const s = game.stats;
   const rate = game.config['tick-rate'];
   $('status').textContent = [
-    `${rtName} ready in ${(ys.readyMs / 1000).toFixed(1)}s`,
+    `ysc ready in ${(ys.readyMs / 1000).toFixed(1)}s`,
     s.loadMs != null && `load ${s.loadMs.toFixed(0)} ms`,
     `${rate ? 'tick' : 'turn'} ${s.lastMs.toFixed(1)} ms`,
     rate && s.fps && `${Math.min(s.fps, rate).toFixed(0)}/${rate} ticks/s`,

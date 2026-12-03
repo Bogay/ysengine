@@ -974,11 +974,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// init's answer: keep the effects it may have.
     fn finish_start(&mut self, r: Result<Value, YsError>) {
         match self.take_step(r, "init") {
-            // Only save, physics, fs, game, locale, volume, content-scale and
-            // mesh effects are honoured from init (the web build applies all of
+            // Only save, physics, fs, game, locale, volume, content-scale,
+            // font-fallback and mesh effects are honoured from init (the web build applies all of
             // them; saves and physics must match so both keep the same slots
             // and the same world). fs requests are answered in the first
-            // update's input, and volume, content-scale and mesh effects come
+            // update's input, and volume, content-scale, font-fallback and mesh effects come
             // out with the first update's effects (a game sets the player's
             // saved levels and zoom, and makes its meshes, in init).
             Ok(fx) => {
@@ -988,7 +988,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some()).cloned().collect();
+                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),
@@ -2618,6 +2618,33 @@ mod tests {
         let want: f32 = "Typeset".chars().map(|c| crate::fonts::advance(&font, c) * 40.0).sum();
         assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
         // Reset what this test defined, for tests that run after it.
+        game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
+
+    /// A CJK character outfit lacks measures its cell (fonts::cell_advance),
+    /// and the prelude's table matches the engine's at every range edge.
+    #[test]
+    fn missing_cjk_measures_its_cell() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset");
+        let game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        let font = crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
+        let w = |t: &str| game.ys.eval(&format!("!ys-0\n=>: text-width(\"{t}\" {{\"font\" \"outfit\" \"size\" 20}})\n")).unwrap().as_f64().unwrap();
+        let a = crate::fonts::advance(&font, 'a') as f64 * 20.0;
+        assert!((w("a主人公") - (a + 60.0)).abs() < 0.01, "{}", w("a主人公"));
+        assert!((w("ｶﾅ") - 20.0).abs() < 0.01, "{}", w("ｶﾅ"));
+        let edges = [
+            0x1100, 0x115F, 0x2E80, 0x303E, 0x3041, 0x33FF, 0x3400, 0x4DBF, 0x4E00, 0x9FFF, 0xA960, 0xA97F, 0xAC00, 0xD7A3,
+            0xF900, 0xFAFF, 0xFE10, 0xFE19, 0xFE30, 0xFE6F, 0xFF01, 0xFF60, 0xFF61, 0xFFDC, 0xFFE0, 0xFFE6, 0x20000, 0x2FFFD,
+            0x30000, 0x3FFFD,
+        ];
+        let points: Vec<u32> = edges.iter().flat_map(|&e: &u32| [e - 1, e, e + 1]).collect();
+        let list = points.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+        let got = game.ys.eval(&format!("!ys-0\n=>: mapv(text-impl-cell [{list}])\n")).unwrap();
+        for (i, &n) in points.iter().enumerate() {
+            let want = char::from_u32(n).and_then(crate::fonts::cell_advance).map(f64::from);
+            assert_eq!(got[i].as_f64(), want, "U+{n:04X}");
+        }
         game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
     }
 

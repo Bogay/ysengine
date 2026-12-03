@@ -54,6 +54,44 @@ pub fn advance(font: &FontArc, c: char) -> f32 {
     font.h_advance_unscaled(font.glyph_id(c)) / upem(font)
 }
 
+/// Whether `font` has a glyph for `c`.
+pub fn has(font: &FontArc, c: char) -> bool {
+    font.glyph_id(c).0 != 0
+}
+
+/// The advance per em of a CJK character a font doesn't have: 1 for wide
+/// ones (Han, kana, Hangul, CJK punctuation, fullwidth forms), 1/2 for
+/// halfwidth katakana and Hangul; None for any other character, which
+/// measures as the font's missing glyph. A fallback font draws these
+/// (`Gpu::set_font_fallback`) in a cell of this width, so what text-width
+/// says doesn't hang on which font that is. src/prelude/75-text.ys
+/// `text-impl-cell` has the same table.
+pub fn cell_advance(c: char) -> Option<f32> {
+    let n = c as u32;
+    let wide = matches!(n,
+        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF
+        | 0xA960..=0xA97F | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE10..=0xFE19 | 0xFE30..=0xFE6F
+        | 0xFF01..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x2FFFD | 0x30000..=0x3FFFD);
+    if wide {
+        Some(1.0)
+    } else if (0xFF61..=0xFFDC).contains(&n) {
+        Some(0.5)
+    } else {
+        None
+    }
+}
+
+/// `c` from a fallback font, placed in a cell `cell` em wide: centred in it
+/// when the font's own advance differs (`cell_advance`).
+pub fn rasterize_in_cell(font: &FontArc, c: char, em_px: f32, cell: f32) -> Option<Raster> {
+    if !has(font, c) {
+        return None;
+    }
+    let mut r = rasterize(font, c, em_px)?;
+    r.offset[0] += (cell - advance(font, c)) * em_px / 2.0;
+    Some(r)
+}
+
 /// (ascent, line height) for a 1px em. Line height is ascent - descent + gap.
 pub fn vmetrics(font: &FontArc) -> (f32, f32) {
     let u = upem(font);

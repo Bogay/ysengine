@@ -396,6 +396,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "thiserror",
+ "ttf-parser",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",

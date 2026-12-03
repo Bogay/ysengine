@@ -12,6 +12,7 @@ import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
+import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { FrameHistory } from './frames.js';
 import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
@@ -1137,6 +1138,7 @@ export class Game {
     if ('cursor' in fx) this.setCursor(fx);
     if ('ime' in fx) this.setIme(fx.ime);
     if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
+    if ('font-fallback' in fx) this.setFontFallback(fx['font-fallback']);
     // Like sounds, no rumbles from the past while catching up.
     if ('rumble' in fx && !this.quiet) this.rumble(fx);
   }
@@ -1177,6 +1179,20 @@ export class Game {
     if (k === (this.contentScale ?? 1)) return;
     this.contentScale = k;
     this.layout();
+  }
+
+  /** The `font-fallback` effect: draw the CJK characters a font lacks with
+   *  the browser's fonts in a style (auto, zh-hans, zh-hant, ja, ko), or off
+   *  (web/fallback-font.js). The same style again does nothing. */
+  setFontFallback(v) {
+    const style = fallbackStyle(v);
+    if (style === undefined) {
+      this.log(`font-fallback wants auto, zh-hans, zh-hant, ja, ko or off, not ${JSON.stringify(v)}`);
+      return;
+    }
+    if (style === this.fontFallback) return;
+    this.fontFallback = style;
+    this.renderer?.setFontFallback?.(style ? fallbackRasterizer(style) : null);
   }
 
   /** The `cursor` effect: a CSS cursor, or `lock`, which hides the pointer
