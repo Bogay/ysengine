@@ -9,7 +9,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-- **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Iteration order is unchanged. docs/performance.md says what is left past 32.
+- **Maps of 9 to 32 keys are 3 to 5 times faster on ysc** ([#397](https://github.com/Bogay/ysengine/issues/397)): a map is a plain vector of pairs up to 32 keys (it was 8), where `assoc` and reads were several times slower from the 9th key. Such maps also take a fraction of the memory (about 4 KB at 32 keys, against 25 KB or more), which helps frame history and rollback. Iteration order is unchanged. docs/performance.md says what is left past 32.
 
 - **`shot --scale N`** draws screenshots N times the game's size, as a window that big shows the
   game: shapes, TTF text and 3D at full resolution, sprites scaled up with the game's `filter`.
