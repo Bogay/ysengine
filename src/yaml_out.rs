@@ -9,6 +9,9 @@
 //! - Block style, two-space indent; a sequence under a key is not indented
 //!   (`entities:` then `- id: crate1`).
 //! - Keys sorted by code point, except that `id`, then `name`, come first.
+//!   Saving over a file that is already there keeps that file's key order
+//!   (`to_yaml_ordered`, with an [`Order`] read from its text), new keys going
+//!   after it in the order above. Comments are not kept.
 //! - A sequence or map of only scalars with at most 8 items is written in flow
 //!   style: `[1, 2]`, `{a: 1}`. Empty ones are `[]` and `{}`.
 //! - Strings are quoted only when they would not read back as the same string
@@ -24,14 +27,45 @@ use serde_json::{Map, Value};
 /// At most this many scalars go on one line in flow style.
 const FLOW_MAX: usize = 8;
 
+pub use crate::load::Order;
+
+static LEAF: Order = Order::Leaf;
+
+impl Order {
+    fn key(&self, k: &str) -> &Order {
+        match self {
+            Order::Map(ks) => ks.iter().find(|(n, _)| n == k).map(|(_, o)| o).unwrap_or(&LEAF),
+            _ => &LEAF,
+        }
+    }
+
+    fn item(&self, i: usize, v: &Value) -> &Order {
+        let Order::List(items) = self else { return &LEAF };
+        if let Some(id) = v.get("id").and_then(Value::as_str) {
+            if let Some((_, o)) = items.iter().find(|(n, _)| n.as_deref() == Some(id)) {
+                return o;
+            }
+        }
+        match items.get(i) {
+            Some((None, o)) => o,
+            _ => &LEAF,
+        }
+    }
+}
+
 /// `v` as a YAML document, ending in a newline.
 pub fn to_yaml(v: &Value) -> String {
+    to_yaml_ordered(v, &LEAF)
+}
+
+/// `to_yaml`, with the keys `order` knows in its order.
+pub fn to_yaml_ordered(v: &Value, order: &Order) -> String {
     let mut out = String::new();
     if is_flow(v) {
-        out.push_str(&inline(v));
+        out.push_str(&inline(v, order));
         out.push('\n');
     } else {
-        block(v, 0, &mut out);
+        block(v, 0, order, &mut out);
     }
     out
 }
@@ -108,26 +142,40 @@ fn is_flow(v: &Value) -> bool {
 /// Keys in writing order: `id`, `name`, then the rest by code point (which
 /// is byte order in UTF-8).
 pub fn keys(m: &Map<String, Value>) -> Vec<&String> {
+    keys_by(m, &LEAF)
+}
+
+/// `keys`, but the keys `order` has come first, in its order.
+fn keys_by<'a>(m: &'a Map<String, Value>, order: &Order) -> Vec<&'a String> {
     let rank = |k: &str| match k {
         "id" => 0,
         "name" => 1,
         _ => 2,
     };
     let mut ks: Vec<&String> = m.keys().collect();
-    ks.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.as_bytes().cmp(b.as_bytes())));
+    let known = |k: &str| match order {
+        Order::Map(ks) => ks.iter().position(|(n, _)| n == k),
+        _ => None,
+    };
+    ks.sort_by(|a, b| match (known(a), known(b)) {
+        (Some(x), Some(y)) => x.cmp(&y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => rank(a).cmp(&rank(b)).then_with(|| a.as_bytes().cmp(b.as_bytes())),
+    });
     ks
 }
 
 /// A scalar or flow collection on one line. `flow` is true inside `[...]` or
 /// `{...}`, where more characters need quotes.
-fn inline(v: &Value) -> String {
+fn inline(v: &Value, order: &Order) -> String {
     match v {
         Value::Array(a) => {
             let items: Vec<String> = a.iter().map(|x| scalar(x, true)).collect();
             format!("[{}]", items.join(", "))
         }
         Value::Object(m) => {
-            let items: Vec<String> = keys(m).into_iter().map(|k| format!("{}: {}", string(k, true), scalar(&m[k], true))).collect();
+            let items: Vec<String> = keys_by(m, order).into_iter().map(|k| format!("{}: {}", string(k, true), scalar(&m[k], true))).collect();
             format!("{{{}}}", items.join(", "))
         }
         _ => scalar(v, false),
@@ -147,44 +195,46 @@ fn scalar(v: &Value, flow: bool) -> String {
             },
         },
         Value::String(s) => string(s, flow),
-        _ => inline(v),
+        _ => inline(v, &LEAF),
     }
 }
 
-fn block(v: &Value, indent: usize, out: &mut String) {
+fn block(v: &Value, indent: usize, order: &Order, out: &mut String) {
     let pad = " ".repeat(indent);
     match v {
         Value::Object(m) => {
-            for k in keys(m) {
+            for k in keys_by(m, order) {
                 let child = &m[k];
+                let sub = order.key(k);
                 out.push_str(&pad);
                 out.push_str(&string(k, false));
                 out.push(':');
                 if is_flow(child) {
                     out.push(' ');
-                    out.push_str(&inline(child));
+                    out.push_str(&inline(child, sub));
                     out.push('\n');
                 } else if child.is_object() {
                     out.push('\n');
-                    block(child, indent + 2, out);
+                    block(child, indent + 2, sub, out);
                 } else {
                     out.push('\n');
-                    block(child, indent, out);
+                    block(child, indent, sub, out);
                 }
             }
         }
         Value::Array(a) => {
-            for item in a {
+            for (i, item) in a.iter().enumerate() {
+                let sub = order.item(i, item);
                 out.push_str(&pad);
                 out.push('-');
                 if is_flow(item) {
                     out.push(' ');
-                    out.push_str(&inline(item));
+                    out.push_str(&inline(item, sub));
                     out.push('\n');
                 } else {
                     // The item's first line goes after the dash.
                     let mut inner = String::new();
-                    block(item, indent + 2, &mut inner);
+                    block(item, indent + 2, sub, &mut inner);
                     out.push(' ');
                     out.push_str(&inner[indent + 2..]);
                 }
@@ -192,7 +242,7 @@ fn block(v: &Value, indent: usize, out: &mut String) {
         }
         _ => {
             out.push_str(&pad);
-            out.push_str(&inline(v));
+            out.push_str(&inline(v, order));
             out.push('\n');
         }
     }
