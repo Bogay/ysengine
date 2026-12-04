@@ -328,8 +328,10 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
                 }
             }
             // And their lint rules, which the desktop reads from packages/.
+            // A plugins/<name>/ of the game's own hides the built-in one, even
+            // one with only lint files in it (src/packs.rs `all`).
             for (name, config, files) in crate::plugin_manifest::builtin_lint(&wanted, PACKAGES_LINT) {
-                pk.insert(name, serde_json::json!({"config": config.map(crate::load::lint_config), "files": files}));
+                pk.entry(name).or_insert_with(|| serde_json::json!({"config": config.map(crate::load::lint_config), "files": files}));
             }
             req["packages"] = Value::Object(pk);
         }
