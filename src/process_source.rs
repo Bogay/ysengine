@@ -141,7 +141,16 @@ impl ProcessSource {
         let prog = &run[0];
         // A program in the folder (bin/tail, tail.py), else one on PATH.
         let local = self.spec.dir.join(prog);
-        let path = if prog.contains(['/', '\\']) || local.is_file() { local } else { PathBuf::from(prog) };
+        let in_folder = prog.contains(['/', '\\']) || local.is_file();
+        let path = if in_folder { local } else { PathBuf::from(prog) };
+        // One in the folder stays there after symlinks are followed too.
+        if in_folder {
+            let real = std::fs::canonicalize(&path).map_err(|e| format!("source {name}: starting {}: {e}", run.join(" ")))?;
+            let dir = std::fs::canonicalize(&self.spec.dir).unwrap_or_else(|_| self.spec.dir.clone());
+            if !real.starts_with(&dir) {
+                return Err(format!("source {name}: {prog} leads outside plugins/{name} (to {}); run: names a program in the folder or on PATH", real.display()));
+            }
+        }
         let mut cmd = Command::new(&path);
         cmd.args(&run[1..]).current_dir(&self.spec.dir).env_clear();
         let mut keep = vec!["PATH", "HOME", "LANG"];
@@ -168,15 +177,19 @@ impl ProcessSource {
             .spawn(move || {
                 let mut out = BufReader::new(stdout);
                 loop {
-                    let mut line = String::new();
-                    match (&mut out).take(crate::load::MAX_SOURCE_LINE as u64 + 1).read_line(&mut line) {
+                    let mut bytes = Vec::new();
+                    match (&mut out).take(crate::load::MAX_SOURCE_LINE as u64 + 1).read_until(b'\n', &mut bytes) {
                         Ok(0) | Err(_) => break,
                         Ok(_) => {}
                     }
-                    if !line.ends_with('\n') && line.len() > crate::load::MAX_SOURCE_LINE {
+                    if !bytes.ends_with(b"\n") && bytes.len() > crate::load::MAX_SOURCE_LINE {
                         eprintln!("[source {who}] a line longer than {} KB: the program is stopped", crate::load::MAX_SOURCE_LINE >> 10);
                         break;
                     }
+                    let Ok(line) = String::from_utf8(bytes) else {
+                        eprintln!("[source {who}] a line that isn't UTF-8: skipped");
+                        continue;
+                    };
                     if line.trim().is_empty() {
                         continue;
                     }
@@ -231,9 +244,27 @@ impl ProcessSource {
         let name = self.spec.name.clone();
         let p = self.proc.as_mut().ok_or_else(|| format!("source {name} is not running"))?;
         writeln!(p.stdin, "{v}").and_then(|_| p.stdin.flush()).map_err(|e| {
-            self.proc = None;
+            self.stop();
             format!("source {name} stopped: {e}")
         })
+    }
+
+    /// Stop the program: closing its stdin asks it to; one still running a
+    /// second later is killed, off this thread.
+    fn stop(&mut self) {
+        if let Some(Running { mut child, stdin, .. }) = self.proc.take() {
+            drop(stdin);
+            std::thread::spawn(move || {
+                for _ in 0..100 {
+                    if matches!(child.try_wait(), Ok(Some(_))) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+            });
+        }
     }
 }
 
@@ -252,7 +283,8 @@ impl SourceBackend for ProcessSource {
                 Ok(_) => continue, // a late answer to a call that timed out
                 Err(RecvTimeoutError::Timeout) => return Err(format!("source {name} didn't answer {op} in {} s", CALL_TIMEOUT.as_secs())),
                 Err(RecvTimeoutError::Disconnected) => {
-                    self.proc = None;
+                    // Its stdout closed (or a line was too long): it may still run.
+                    self.stop();
                     return Err(format!("source {name} stopped before answering {op}"));
                 }
             }
@@ -279,21 +311,7 @@ impl SourceBackend for ProcessSource {
 
 impl Drop for ProcessSource {
     fn drop(&mut self) {
-        // Closing stdin asks it to stop; one still running a second later
-        // is killed, off this thread.
-        if let Some(Running { mut child, stdin, .. }) = self.proc.take() {
-            drop(stdin);
-            std::thread::spawn(move || {
-                for _ in 0..100 {
-                    if matches!(child.try_wait(), Ok(Some(_))) {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-            });
-        }
+        self.stop();
     }
 }
 
@@ -316,6 +334,13 @@ for line in sys.stdin:
             print(json.dumps({"n": m["n"], "ok": True, "value": sorted(os.environ)}), flush=True)
         elif m["call"] == "die":
             sys.exit(3)
+        elif m["call"] == "bytes":
+            sys.stdout.buffer.write(b"\xff\xfe not utf-8\n")
+            print(json.dumps({"n": m["n"], "ok": True, "value": 2}), flush=True)
+        elif m["call"] == "huge":
+            sys.stdout.write("x" * (1 << 21))
+            sys.stdout.flush()
+            sys.stdin.readline()  # still running: the engine stops it
         elif m["call"] == "noise":
             print("not json", flush=True)
             print(json.dumps({"n": m["n"], "ok": True, "value": 1}), flush=True)
@@ -348,6 +373,7 @@ for line in sys.stdin:
         assert_eq!(s.call("echo", &json!({"x": 1})), Ok(json!({"x": 1})));
         assert_eq!(s.call("nope", &Value::Null), Err("no nope".into()));
         assert_eq!(s.call("noise", &Value::Null), Ok(json!(1)), "a bad line is logged and skipped");
+        assert_eq!(s.call("bytes", &Value::Null), Ok(json!(2)), "so is one that isn't UTF-8");
         // Only these reach it (Python itself may add LC_CTYPE), not cargo's.
         let env = s.call("env", &Value::Null).unwrap();
         let env: Vec<&str> = env.as_array().unwrap().iter().filter_map(Value::as_str).collect();
@@ -374,6 +400,28 @@ for line in sys.stdin:
         s.open("c", "count", &json!({"n": 2}), Events::new(7, "c", tx)).unwrap();
         let got: Vec<Emit> = (0..3).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap().what).collect();
         assert_eq!(got, [Emit::Event(json!(1)), Emit::Event(json!(2)), Emit::Fail("done".into())]);
+    }
+
+    #[test]
+    fn a_line_too_long_stops_the_program() {
+        if !python() {
+            eprintln!("no python3: skipped");
+            return;
+        }
+        let mut s = source("huge");
+        assert!(s.call("huge", &Value::Null).unwrap_err().contains("stopped before answering"));
+        assert_eq!(s.call("echo", &json!(1)), Ok(json!(1)), "and the next call starts it again");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_out_of_the_folder_is_refused() {
+        let dir = std::env::temp_dir().join(format!("gay-procsrc-link-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let _ = std::fs::remove_file(dir.join("bin/sh"));
+        std::os::unix::fs::symlink("/bin/sh", dir.join("bin/sh")).unwrap();
+        let mut s = ProcessSource::new(Spec { name: "x".into(), dir: dir.clone(), game: dir, run: Some(vec!["bin/sh".into()]) });
+        assert!(s.call("a", &Value::Null).unwrap_err().contains("leads outside plugins/x"));
     }
 
     #[test]
