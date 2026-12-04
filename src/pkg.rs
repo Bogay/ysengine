@@ -743,10 +743,16 @@ fn fix_addresses(game: &Path, names: &[String]) -> Result<()> {
             moves.push((p, r));
         }
     }
+    let root = game.canonicalize().with_context(|| format!("reading {}", game.display()))?;
     let mut n = 0;
     for (rel, old) in own_files(game) {
         let new = moves.iter().fold(old.clone(), |t, (p, r)| crate::pack_exports::fix_addresses(&t, p, r).unwrap_or(t));
         if new == old {
+            continue;
+        }
+        // A link to a file outside the game (a shared src/, say) is not the game's to rewrite.
+        if !game.join(&rel).canonicalize().is_ok_and(|f| f.starts_with(&root)) {
+            println!("skipped {rel}: it is outside the game folder (a link); its moved addresses are left as they are");
             continue;
         }
         println!("--- {rel}\n+++ {rel}");
@@ -1336,6 +1342,15 @@ mod tests {
         // Nothing left to move: the files stay as they are.
         run(args(&["update", gs, "--fix-addresses"])).unwrap();
         assert!(fs::read_to_string(g.0.join("prefabs/a.yaml")).unwrap().contains("pack://ui/buttons/blue"));
+        // A link to a file outside the game is left alone.
+        #[cfg(unix)]
+        {
+            let outside = src.0.join("shared.yaml");
+            fs::write(&outside, "sprite: pack://ui/blue\n").unwrap();
+            std::os::unix::fs::symlink(&outside, g.0.join("prefabs/b.yaml")).unwrap();
+            run(args(&["update", gs, "--fix-addresses"])).unwrap();
+            assert_eq!(fs::read_to_string(&outside).unwrap(), "sprite: pack://ui/blue\n");
+        }
     }
 
     #[test]

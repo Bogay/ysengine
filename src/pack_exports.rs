@@ -27,6 +27,12 @@ const SCHEME: &str = "pack://";
 /// The characters that end an address (besides white space).
 const END: &str = "\"'()[]{},;`<>|\\";
 
+/// Does the `pack://` at byte `i` of `text` start an address, rather than end
+/// a longer scheme (`mypack://`, `x-pack://`)?
+fn starts_address(text: &str, i: usize) -> bool {
+    !text[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "+-._".contains(c))
+}
+
 /// The folders a package's files are in, as a pattern may start with them
 /// (src/load.rs `DATA_FOLDERS`, plus assets/).
 const KIND_DIRS: &[&str] = &["assets", "scenes", "prefabs", "animations", "tilesets", "particles", "vfx"];
@@ -96,6 +102,10 @@ pub fn addresses(text: &str) -> Vec<(String, String)> {
         let after = &rest[i + SCHEME.len()..];
         let end = after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len());
         let addr = &after[..end];
+        if !starts_address(rest, i) {
+            rest = &after[end..];
+            continue;
+        }
         if let Some((pack, path)) = addr.split_once('/') {
             let path = path.trim_end_matches([':', '.']);
             let path = match path.rsplit_once('.') {
@@ -126,7 +136,7 @@ pub fn fix_addresses(text: &str, pack: &str, renamed: &[(String, String)]) -> Op
         let after = &rest[start..];
         let end = after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len());
         let addr = &after[..end];
-        let moved = addr.split_once('/').filter(|(p, _)| *p == pack).and_then(|(_, path)| {
+        let moved = addr.split_once('/').filter(|(p, _)| *p == pack && starts_address(rest, i)).and_then(|(_, path)| {
             let found = addresses(&format!("{SCHEME}{addr}")).pop()?.1;
             let new = &renamed.iter().find(|(o, _)| *o == found)?.1;
             // The address's path starts with the found path; the rest is its ending.
@@ -269,6 +279,12 @@ mod tests {
         );
         assert_eq!(fix_addresses("pack://ui/buttons/blue", "ui", &moved), None);
         assert_eq!(fix_addresses("pack://ui/blue: tick", "ui", &moved).as_deref(), Some("pack://ui/buttons/blue: tick"));
+        // Only whole addresses: not the end of a longer scheme.
+        assert_eq!(fix_addresses("mypack://ui/blue x-pack://ui/blue", "ui", &moved), None);
+        assert_eq!(fix_addresses("# see pack://ui/blue.", "ui", &moved).as_deref(), Some("# see pack://ui/buttons/blue."));
+        // A file moved twice goes straight to where it is now (renamed_of flattens the chain).
+        let chain = crate::plugin_manifest::renamed_of("plugin.yaml", Some(&serde_json::json!({"a": "b", "b": "c"}))).unwrap();
+        assert_eq!(fix_addresses("pack://ui/a pack://ui/b", "ui", &chain).as_deref(), Some("pack://ui/c pack://ui/c"));
     }
 
     #[test]
