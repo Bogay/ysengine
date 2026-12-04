@@ -1,0 +1,82 @@
+!ys-0
+
+# Pages from templates (docs/packages/template.md) on gay-server: a layout,
+# a page that extends it, a partial with locals, and one block alone for a
+# request that only wants the list (as htmx asks for a fragment).
+#
+#   gay-server dev backend/pages        then  open localhost:8787/
+#   gay-server test backend/pages
+
+routes =::
+- [GET, /,             home]
+- [GET, /books,        books]
+- [GET, /books/:id,    book]
+
+# Templates are parsed once, when the app loads.
+views =:
+  template-parse-all::
+    layout: |
+      <!doctype html>
+      <title>{{#block title}}Library{{/block}}</title>
+      <main>
+      {{#block content}}{{/block}}</main>
+    home: |
+      {{#extends layout}}
+      {{#block content}}
+      <h1>Hello, {{who}}!</h1>
+      <p><a href="/books">{{count}} books</a></p>
+      {{/block}}
+      {{/extends}}
+    books: |
+      {{#extends layout}}
+      {{#block title}}Books{{/block}}
+      {{#block content}}
+      <ul id="books">
+      {{#block list}}
+      {{#each books as b}}
+        {{> book-row b=b}}
+      {{else}}
+        <li>No books match "{{q}}".</li>
+      {{/each}}
+      {{/block}}
+      </ul>
+      {{/block}}
+      {{/extends}}
+    book-row: |
+      <li><a href="/books/{{b.id}}">{{b.title}}</a> ({{b.year}})</li>
+    book: |
+      {{#extends layout}}
+      {{#block title}}{{book.title}}{{/block}}
+      {{#block content}}
+      <h1>{{book.title}}</h1>
+      <p>{{book.author | default "Unknown"}}, {{book.year}}</p>
+      {{/block}}
+      {{/extends}}
+
+library =::
+- {id: 1, title: Dune, author: Frank Herbert, year: 1965}
+- {id: 2, title: Solaris, author: Stanisław Lem, year: 1961}
+- {id: 3, title: "Tom & Jerry <comics>", year: 1940}
+
+defn esc(s):
+  clojure::string/replace s /[<>&"']/:
+    \(get({"<" "&lt;" ">" "&gt;" "&" "&amp;" "\"" "&quot;" "'" "&#39;"} _))
+
+defn view(name data): template-render(get(views name) data {"escape" esc "partials" views})
+
+defn home(req): html(view("home" {"who" get(req.query "who" "reader") "count" count(library)}))
+
+# ?q= filters; a request with the HX-Request header gets only the list.
+defn books(req):
+  q =: clojure::string/lower-case(get(req.query "q" ""))
+  found =: filterv(\(clojure::string/includes?(clojure::string/lower-case(get(_ "title")) q)) library)
+  data =: hash-map("books" found "q" get(req.query "q" ""))
+  if header(req "hx-request"):
+    html: template-render-block(get(views "books") "list" data {"escape" esc "partials" views})
+    html: view("books" data)
+
+defn book(req):
+  b =: first(filter(\(str(get(_ "id")) == req.params.id) library))
+  if b:
+    html: view("book" {"book" b})
+    html: 404 view("home" {"who" "stranger" "count" count(library)})

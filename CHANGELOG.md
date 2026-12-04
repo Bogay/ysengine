@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Text templates: the `template` package.** `requires: [template]` adds `template-render(t data opts)`:
+  `{{ value | filter }}` tags, `{{#if}}`/`{{else if}}`/`{{#unless}}`, `{{#each xs as x, i}}`, `{{#with}}`,
+  partials with locals (`{{> card title="New"}}`), layouts (`{{#extends layout}}` with `{{#block}}`s),
+  `template-render-block` for one block alone (an htmx-style fragment), and an `"escape"` hook for values.
+  Block tags on their own lines leave no blank lines. gay-server apps load built-in packages with a new
+  app.yaml `requires:` key; `backend/pages` renders pages with it. See
+  [docs/packages/template.md](docs/packages/template.md).
+
 - **3D groups: one transform for a model made of parts; native `m4-mul` and `m4-compose`** ([#550](https://github.com/Bogay/ysengine/issues/550)).
   A `group` with `pos: [x y z]`, `matrix`, a three-number `scale` or a `rot` list is a 3D group: its
   `pos`, `rot`, `scale` or `matrix` (read as a `mesh`'s) move, turn and scale the meshes and billboards

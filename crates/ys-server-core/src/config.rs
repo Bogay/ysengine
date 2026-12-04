@@ -42,6 +42,8 @@ pub struct AppConfig {
     pub metrics: Option<String>,
     /// When to call main.ys's `scheduled(event)`: cron expressions, in UTC.
     pub cron: Vec<Cron>,
+    /// Built-in packages to load before main.ys (src packages.rs).
+    pub requires: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -64,12 +66,13 @@ impl Default for AppConfig {
             tls: None,
             metrics: None,
             cron: Vec::new(),
+            requires: Vec::new(),
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms"];
 
 fn unknown(what: &str, k: &str, known: &[&str]) -> String {
@@ -139,6 +142,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                 }
             }
             "env" => c.env = names(v, "env")?,
+            "requires" => c.requires = names(v, "requires")?,
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {
                 let file = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);

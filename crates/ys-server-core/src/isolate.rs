@@ -215,6 +215,9 @@ impl Isolate {
         }
         inst.eval_file("prelude.ys", &prelude).map_err(|e| format!("the prelude: {e}"))?;
         inst.eval_file("server-prelude.ys", SERVER_PRELUDE).map_err(|e| format!("the server prelude: {e}"))?;
+        for (file, src) in crate::packages::files_for(&app.config.requires)? {
+            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
+        }
         inst.eval_file(&app.main_name, &app.main_src).map_err(|e| e.to_string())?;
         let m = &app.main_name;
 
