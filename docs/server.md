@@ -206,6 +206,17 @@ Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`.
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
 
+### Built-in packages
+
+app.yaml `requires:` loads built-in packages before main.ys, as a game's `requires:`
+does. gay-server has the ones that need no engine:
+
+| Package | What it does |
+|---|---|
+| [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
+
+A name gay-server doesn't have is an error when the app loads.
+
 ## app.yaml
 
 Every key is optional:
@@ -222,6 +233,7 @@ db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
 tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
+requires: [template]  # built-in packages to load (see "Built-in packages")
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep

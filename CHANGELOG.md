@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Text templates: the `template` package.** `requires: [template]` adds `template-render(t data opts)`:
+  `{{ value | filter }}` tags, `{{#if}}`/`{{else if}}`/`{{#unless}}`, `{{#each xs as x, i}}`, `{{#with}}`,
+  partials with locals (`{{> card title="New"}}`), layouts (`{{#extends layout}}` with `{{#block}}`s),
+  `template-render-block` for one block alone (an htmx-style fragment), and an `"escape"` hook for values.
+  Block tags on their own lines leave no blank lines. gay-server apps load built-in packages with a new
+  app.yaml `requires:` key; `backend/pages` renders pages with it. See
+  [docs/packages/template.md](docs/packages/template.md).
+
 - **Normal maps for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `normal: name` on a
   `sprite`, `sprites` or `tilemap` in a lit group names a normal map laid out like its image, and the group's
   lights shade its bumps from the side they shine from; normals turn with `rot`, flips and groups. `light2d`

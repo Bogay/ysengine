@@ -1,0 +1,56 @@
+# gay-server test backend/pages
+- name: home, through the layout
+  request: {path: /?who=Ann}
+  reply:
+    status: 200
+    html: |
+      <!doctype html>
+      <title>Library</title>
+      <main>
+      <h1>Hello, Ann!</h1>
+      <p><a href="/books">3 books</a></p>
+      </main>
+
+- name: values are escaped
+  request: {path: "/?who=%3Cscript%3E"}
+  reply: {html: "<!doctype html>\n<title>Library</title>\n<main>\n<h1>Hello, &lt;script&gt;!</h1>\n<p><a href=\"/books\">3 books</a></p>\n</main>\n"}
+
+- name: a list with a partial per row
+  request: {path: /books?q=o}
+  reply:
+    html: |
+      <!doctype html>
+      <title>Books</title>
+      <main>
+      <ul id="books">
+      <li><a href="/books/2">Solaris</a> (1961)</li>
+      <li><a href="/books/3">Tom &amp; Jerry &lt;comics&gt;</a> (1940)</li>
+      </ul>
+      </main>
+
+- name: HX-Request gets only the list block
+  request: {path: /books?q=dune, headers: {HX-Request: "true"}}
+  reply: {html: "<li><a href=\"/books/1\">Dune</a> (1965)</li>\n"}
+
+- name: the else part of each
+  request: {path: "/books?q=%22x%22", headers: {HX-Request: "true"}}
+  reply: {html: "  <li>No books match \"&quot;x&quot;\".</li>\n"}
+
+- name: one book, its title block in the layout
+  request: {path: /books/1}
+  reply:
+    html: |
+      <!doctype html>
+      <title>Dune</title>
+      <main>
+      <h1>Dune</h1>
+      <p>Frank Herbert, 1965</p>
+      </main>
+
+- name: missing author takes the default filter
+  request: {path: /books/3}
+  reply: {status: 200}
+
+- name: no such book
+  request: {path: /books/9}
+  reply: {status: 404}

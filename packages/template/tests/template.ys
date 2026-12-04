@@ -1,0 +1,92 @@
+!ys-0
+# The template package: values, filters, escaping, blocks, partials, layouts,
+# fragments, standalone lines and errors.
+
+r =: template-render
+esc =: \(clojure::string/replace(_ /[<>&"]/ \(get({"<" "&lt;" ">" "&gt;" "&" "&amp;" "\"" "&quot;"} _))))
+defn err(f):
+  try: f() catch(Exception e ex-message(e))
+# An error's message is "<where>: <what>"; ": " can't go in a YS string here.
+defn fails(label f where what):
+  expect: label err(f) str(where ":" " " what)
+
+data =::
+  name: Ann
+  user: {name: Bo, tags: [a, b, c], admin: true}
+  items: [{n: one, price: 3}, {n: two, price: 5}]
+  empty: []
+  zero: 0
+  html: <b>&</b>
+
+parts =::
+  card: "[{{title}}:{{n}}]"
+  self: "{{> self}}"
+layout =: "<title>{{#block title}}Site{{/block}}</title>\n<main>\n{{#block content}}{{/block}}</main>\n"
+page =: "{{#extends layout}}\n{{#block title}}Home{{/block}}\n{{#block content}}\nHi {{name}}\n{{/block}}\n{{/extends}}\n"
+mid =: "{{#extends layout}}{{#block title}}Mid{{/block}}{{/extends}}"
+leaf =: "{{#extends mid}}{{#block content}}Leaf{{/block}}{{/extends}}"
+lay-parts =: template-parse-all({"layout" layout "mid" mid "card" "[{{title}}:{{n}}]"})
+list =: "<ul>\n{{#each items as it}}\n  <li>{{it.n}}</li>\n{{/each}}\n</ul>\n{{#block total}}{{items | count}} items{{/block}}"
+
+=>: check(
+  expect("a value" r("Hi {{name}}!" data) "Hi Ann!")
+  expect("spaces in a tag" r("{{  name  }}" data) "Ann")
+  expect("a path" r("{{user.name}} {{user.tags.1}}" data) "Bo b")
+  expect("missing is empty" r("[{{nope}}{{user.nope.x}}]" data) "[]")
+  expect("numbers and booleans" r("{{zero}} {{user.admin}}" data) "0 true")
+  expect("literals" r("{{\"x\"}}{{'y'}}{{3}}" data) "xy3")
+  expect("collections as JSON" r("{{user.tags}}" data) "[\"a\",\"b\",\"c\"]")
+  expect("no escaping by default" r("{{html}}" data) "<b>&</b>")
+  expect("escape hook" r("{{html}}" data {"escape" esc}) "&lt;b&gt;&amp;&lt;/b&gt;")
+  expect("triple is raw" r("{{{html}}}" data {"escape" esc}) "<b>&</b>")
+  expect("& is raw" r("{{& html}}" data {"escape" esc}) "<b>&</b>")
+  expect("text isn't escaped" r("<p>{{name}}</p>" data {"escape" esc}) "<p>Ann</p>")
+  expect("filters" r("{{name | upper}} {{name | lower}} {{user.tags | join \"-\"}} {{items | count}}" data) "ANN ann a-b-c 2")
+  expect("filter args and chains" r("{{nope | default \"none\" | upper}}" data) "NONE")
+  expect("json filter" r("{{user.tags | json}}" data) "[\"a\",\"b\",\"c\"]")
+  expect("own filters" r("{{zero | plus 2}}" data {"filters" {"plus" fn([v n] (v + n))}}) "2")
+  expect("filter output is escaped" r("{{name | wrap}}" data {"escape" esc "filters" {"wrap" \(str("<" _ ">"))}}) "&lt;Ann&gt;")
+  expect("comments" r("a{{! anything }}b" data) "ab")
+  expect("if" r("{{#if user.admin}}yes{{/if}}" data) "yes")
+  expect("if else" r("{{#if nope}}yes{{else}}no{{/if}}" data) "no")
+  expect("else if" r("{{#if nope}}1{{else if name}}2{{else}}3{{/if}}" data) "2")
+  expect("else if chain end" r("{{#if nope}}1{{else if nope}}2{{else}}3{{/if}}" data) "3")
+  expect("empty list is false" r("{{#if empty}}y{{else}}n{{/if}}" data) "n")
+  expect("zero is true" r("{{#if zero}}y{{else}}n{{/if}}" data) "y")
+  expect("unless" r("{{#unless nope}}ok{{/unless}}" data) "ok")
+  expect("if with a filter" r("{{#if name | eq \"Ann\"}}A{{/if}}{{#if name | eq \"Bo\"}}B{{/if}}" data) "A")
+  expect("each" r("{{#each user.tags}}{{.}}{{/each}}" data) "abc")
+  expect("each with vars" r("{{#each user.tags}}{{@index}}{{#if @first}}F{{/if}}{{#if @last}}L{{/if}}{{/each}}" data) "0F12L")
+  expect("each as" r("{{#each items as it, i}}{{i}}={{it.n}}/{{name}} {{/each}}" data) "0=one/Ann 1=two/Ann ")
+  expect("each item scope sees outer" r("{{#each items}}{{n}}{{name}}{{/each}}" data) "oneAnntwoAnn")
+  expect("each else" r("{{#each empty}}x{{else}}none{{/each}}" data) "none")
+  expect("each over a map" r("{{#each m as v, k}}{{k}}{{v}}{{/each}}" {"m" {"a" 1 "b" 2}}) "a1b2")
+  expect("with" r("{{#with user}}{{name}}{{/with}}" data) "Bo")
+  expect("with as" r("{{#with user as u}}{{u.name}}{{name}}{{/with}}" data) "BoAnn")
+  expect("with else" r("{{#with nope}}x{{else}}y{{/with}}" data) "y")
+  expect("partial" r("{{> card}}" {"title" "T" "n" 1} {"partials" parts}) "[T:1]")
+  expect("partial with context" r("{{#each items}}{{> card}}{{/each}}" {"title" "T" "items" [{"n" 1} {"n" 2}]} {"partials" parts}) "[T:1][T:2]")
+  expect("partial with locals" r("{{#each items as it}}{{> card title=\"X\" n=it.n}}{{/each}}" data {"partials" parts}) "[X:one][X:two]")
+  expect("partial with a context value" r("{{> card user title='U'}}" {"user" {"n" 9}} {"partials" parts}) "[U:9]")
+  expect("standalone lines go" r(list data) "<ul>\n  <li>one</li>\n  <li>two</li>\n</ul>\n2 items")
+  expect("inline tags keep their line" r("a {{#if name}}b{{/if}} c\n" data) "a b c\n")
+  expect("layout" r(page data {"partials" {"layout" layout}}) "<title>Home</title>\n<main>\nHi Ann\n</main>\n")
+  expect("layout default block" r("{{#extends layout}}{{/extends}}" data {"partials" {"layout" layout}}) "<title>Site</title>\n<main>\n</main>\n")
+  expect("layouts nest" r(leaf data {"partials" lay-parts}) "<title>Mid</title>\n<main>\nLeaf</main>\n")
+  expect("a block alone" template-render-block(list "total" data) "2 items")
+  expect("a page's block alone" template-render-block(page "content" data {"partials" {"layout" layout}}) "Hi Ann\n")
+  expect("a layout's block alone" template-render-block(leaf "title" data {"partials" lay-parts}) "Mid")
+  expect("block names" template-blocks(page) ["content" "title"])
+  expect("parse once" r(template-parse("{{name}}") data) "Ann")
+  truthy("parsed is a template" template? template-parse("x"))
+  fails("strict" \(r("{{nope}}" data {"strict" true})) "template line 1" "no value for nope")
+  expect("strict sees falsy values" r("{{zero}}{{empty}}" data {"strict" true}) "0[]")
+  fails("unclosed if" \(r("a\n{{#if x}}b" data)) "template line 2" "{{#if}} has no {{/if}}")
+  fails("wrong close" \(template-parse("{{#if x}}{{/each}}" "page")) "page line 1" "{{/each}} closes {{#if}} from line 1")
+  fails("stray close" \(template-parse("{{/if}}")) "template line 1" "{{/if}} closes nothing")
+  fails("unclosed tag" \(template-parse("a {{name")) "template line 1" "{{ has no }}")
+  fails("unknown block" \(template-parse("{{#loop x}}{{/loop}}")) "template line 1" "unknown {{#loop}} (use if, unless, each, with, block or extends)")
+  fails("unknown filter" \(r("{{name | shout}}" data)) "template line 1" "unknown filter shout; filters are count, default, eq, first, get, join, json, last, lower, not, trim, upper")
+  fails("unknown partial" \(r("{{> nav}}" data)) "template line 1" "no partial \"nav\"; partials are ")
+  fails("self-including partial" \(r("{{> self}}" data {"partials" parts})) "self line 1" "partials or layouts nest more than 64 deep (one includes itself?)")
+  fails("no such block" \(template-render-block("x" "nav" data)) "template" "no {{#block nav}}"))
