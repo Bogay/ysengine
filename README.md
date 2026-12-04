@@ -347,6 +347,10 @@ building, no window, no GPU, no sound, and the browser.
   score to a leaderboard and show its top ten: `scripts/mock-leaderboard.py`, or the
   [Cloudflare Worker template](docs/leaderboard.md) under `npx wrangler dev`. Sending is
   a [task](docs/prelude/task.md): post, wait for the answer, fetch the board again.
+- **`games/logtail`**: a process source ([docs/plugins.md](docs/plugins.md#process-sources)):
+  a Python program in `plugins/tail/` reads `log.txt` and streams each line added to it
+  (`echo hi >> games/logtail/log.txt`), answered in later inputs, so recordings replay it.
+  Desktop only; `shot`, `test` and the browser show sample lines.
 - **`games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each
   in its own process; play, pause, step, keep and recall Tumble, zoom it, and pick through it.
 

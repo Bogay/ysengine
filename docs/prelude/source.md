@@ -4,7 +4,9 @@ Ask a plugin that reads the outside world: the machine's load from `/proc`, a
 serial port, a MIDI device, a local database, a command's output. The plugin's
 **source** answers in a later input, as `http` does, so `--record` keeps the
 answers and a replay, `shot` or `test` plays them back instead of reading the
-machine again ([docs/plugins.md, "Sources"](../plugins.md#sources)).
+machine again ([docs/plugins.md, "Sources"](../plugins.md#sources)). A source
+is a native plugin's, or a program in the game's `plugins/` in any language
+([process sources](../plugins.md#process-sources), desktop only).
 
 ```yaml
 defn config():: {requires: [sysstat]}    # the plugin with the source

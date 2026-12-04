@@ -253,6 +253,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "source-line"
+path = "fuzz_targets/source-line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "rich-text"
 path = "fuzz_targets/rich-text.rs"
 test = false

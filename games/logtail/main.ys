@@ -1,0 +1,35 @@
+!ys-0
+
+# Logtail: the last lines of log.txt, and each line added to it while the
+# game runs, read by the tail plugin's source: a Python program in
+# plugins/tail/ (docs/plugins.md, "Process sources"). Try:
+#   echo "hello" >> games/logtail/log.txt
+# The answers are input, so --record keeps them and a replay shows the same
+# lines; shot, test and the browser fall back to sample lines.
+
+MAX =: 15
+SAMPLE =:: ["(sample lines: no source here)", "server started on :8080", "GET / 200 3ms", "GET /scores 200 5ms"]
+
+defn config():: {title: Logtail, width: 720, height: 360, background: "#14181c", tick-rate: 0, engine: "0.2", requires: [tail]}
+
+defn init(env):
+  live =: env.mode == "run"
+  =>: fx(hash-map("lines" if(live [] SAMPLE) "status" if(live "reading log.txt" str("mode " env.mode)))
+    source-call("tail" "lines" "last" {"file" "log.txt" "n" MAX})
+    source-open("tail" "follow" "new" {"file" "log.txt"}))
+
+defn keep-lines(lines more): vec(take-last(MAX concat(lines more)))
+
+defn update(s in):
+  cond:
+    # shot answers {"ok" false "off" true}: keep the sample lines.
+    get(source-answer(in "last") "off"): s
+    source-ok?(in "last"): assoc(s "lines" keep-lines(source-value(in "last") []) "status" "following log.txt")
+    source-error(in "last"): assoc(s "lines" SAMPLE "status" str("tail failed, " source-error(in "last")))
+    source-error(in "new"): assoc(s "status" str("tail stopped, " source-error(in "new")))
+    seq(source-events(in "new")): assoc(s "lines" keep-lines(s.lines source-events(in "new")))
+    else: s
+
+defn view(s):
+  rows =: map-indexed(\(hash-map("text" _2 "x" 8 "y" (34 + (_1 * 20)) "color" "#c8d6c0")) s.lines)
+  =>: concat([{"text" s.status "x" 8 "y" 6 "color" "#7fa2c0"}] rows)

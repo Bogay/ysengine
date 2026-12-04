@@ -1,0 +1,19 @@
+# Logtail tests: `gay-engine test games/logtail`. The source's answers are
+# plain input (input.sources), so a test hands them in; tests never run it.
+
+s0 =: test-init(1)
+read =: test-step(s0 {"sources" {"last" {"ok" true "value" ["a" "b"]}}})
+more =: test-step(read {"sources" {"new" {"ok" true "events" ["c"]}}})
+gone =: test-step(read {"sources" {"new" {"ok" false "error" "source tail stopped" "closed" true}}})
+failed =: test-step(s0 {"sources" {"last" {"ok" false "error" "no python3"}}})
+many =: test-step(read {"sources" {"new" {"ok" true "events" range(20)}}})
+
+=>: check(
+  expect("init asks for the last lines and follows" engine-split(init(engine-env)).1
+    [{"source" "tail" "call" "lines" "id" "last" "args" {"file" "log.txt" "n" 15}}
+     {"source" "tail" "open" "follow" "id" "new" "args" {"file" "log.txt"}}])
+  expect("a failed read shows sample lines" count(failed.lines) 4)
+  expect("the last lines come first" take-last(2 read.lines) ["a" "b"])
+  expect("new lines are added" last(more.lines) "c")
+  expect("a stopped source says so" gone.status "tail stopped, source tail stopped")
+  expect("only the last 15 stay" count(many.lines) 15))

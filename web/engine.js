@@ -1191,6 +1191,7 @@ export class Game {
     const m = loadedEngine();
     if (!m) { this.log('[source] the engine\'s module is not loaded: 1 dropped'); return; }
     this.sourceSet ??= new m.SourceSet();
+    this.sourceSet.setManifests(JSON.stringify((this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }))));
     this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
   }
 
