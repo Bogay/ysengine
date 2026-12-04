@@ -1,0 +1,54 @@
+!ys-0
+# Tests for the sdf package: run with scripts/test-packages.sh sdf.
+
+sd-err =: \(try(do(_() nil) catch(Exception e ex-message(e))))
+sd-d =: sdf-distance
+sd-blob =: +["smooth-union" 10 ["move" 100 50 ["circle" 20]] ["move" 140 50 ["box" 40 20]]]
+sd-tri =: +["triangle" 0 0 40 0 0 30]
+sd-turned =: +["rotate" (clojure::math/PI / 2) ["box" 40 10]]
+sd-named =: sdf-define("sd-test-blob" sd-blob)
+sd-shader =: get(deref(engine-shaders) "sd-test-blob")
+sd-cmd =: sdf-draw("sd-test-blob" sd-blob {"color" "#f80" "line" 2 "line-color" "#ffffff80" "blend" "add"})
+sd-every =: +["smooth-subtract" 2 ["union" ["ring" 2 ["circle" 5]] ["segment" 0 0 1 1] ["triangle" 0 0 1 0 0 1]] ["smooth-intersect" 1 ["scale" 2 ["round" 1 ["box" 1 1]]] ["intersect" ["rotate" 1 ["circle" 2]] ["subtract" ["circle" 3] ["circle" 1]]]]]
+sd-every-shader =: get(deref(engine-shaders) sdf-define("sd-test-every" sd-every))
+
+=>: check(
+  near("circle, outside" sd-d(["circle" 10] [12 9]) 5)
+  near("circle, inside is negative" sd-d(["circle" 10] [0 0]) -10)
+  near("box, beside" sd-d(["box" 20 10] [15 0]) 5)
+  near("box, off a corner" sd-d(["box" 20 10] [13 9]) 5)
+  near("box, inside" sd-d(["box" 20 10] [0 1]) -4)
+  near("segment" sd-d(["segment" 0 0 10 0] [5 3]) 3)
+  near("segment, past an end" sd-d(["segment" 0 0 10 0] [13 4]) 5)
+  near("triangle, outside an edge" sd-d(sd-tri [20 -5]) 5)
+  near("triangle, inside" sd-d(sd-tri [5 5]) -5)
+  near("move" sd-d(["move" 100 50 ["circle" 10]] [100 70]) 10)
+  near("rotate turns the shape" sd-d(sd-turned [0 15]) -5)
+  near("rotate, the old long side is short now" sd-d(sd-turned [15 0]) 10)
+  near("scale" sd-d(["scale" 2 ["circle" 10]] [30 0]) 10)
+  near("round grows" sd-d(["round" 3 ["box" 20 10]] [15 0]) 2)
+  near("ring is a band" sd-d(["ring" 4 ["circle" 10]] [10 0]) -2)
+  near("union is the nearest" sd-d(["union" ["circle" 5] ["move" 20 0 ["circle" 5]]] [12 0]) 3)
+  near("intersect is the farthest" sd-d(["intersect" ["circle" 10] ["move" 10 0 ["circle" 10]]] [0 0]) 0)
+  near("subtract cuts" sd-d(["subtract" ["circle" 10] ["circle" 5]] [0 0]) 5)
+  truthy("smooth-union fills the seam" \(_ < 0) sd-d(["smooth-union" 10 ["move" -6 0 ["circle" 5]] ["move" 6 0 ["circle" 5]]] [0 0]))
+  near("smooth ops are plain ones far from seams" sd-d(sd-blob [60 50]) 20)
+  expect("inside?" mapv(\(sdf-inside?(sd-blob _)) [[100 50] [120 50] [100 100]]) [true true false])
+  expect("inside? with a pad" sdf-inside?(["circle" 10] [12 0] 3) true)
+  near("bounds" sdf-bounds(sd-blob) [70 20 170 80])
+  near("bounds of a turned box" sdf-bounds(sd-turned) [-5 -20 5 20])
+  expect("numbers, in order" sdf-numbers(sd-blob) [10 100 50 20 140 50 40 20])
+  expect("structure" sdf-structure(sd-blob) ["smooth-union" ["move" ["circle"]] ["move" ["box"]]])
+  expect("keywords and symbols name ops too" sdf-structure([:move 1 2 ["circle" 3]]) ["move" ["circle"]])
+  expect("sdf-define returns the name" sd-named "sd-test-blob")
+  expect("sdf-define makes a shader" [get(sd-shader "error") (count(get(sd-shader "wgsl")) > 100)] [nil true])
+  expect("every op converts" get(sd-every-shader "error") nil)
+  expect("the draw command" mapv(\(get(sd-cmd _)) ["shader" "color" "blend"]) ["sd-test-blob" "#f80" "add"])
+  near("it covers the bounds and the line" get(sd-cmd "rect") [68 18 104 64])
+  near("its params" dissoc(get(sd-cmd "params") "line-color") {"vals" [10 100 50 20 140 50 40 20] "origin" [68 18] "extent" [104 64] "line" 2 "glow" 0})
+  near("line-color is linear" get-in(sd-cmd ["params" "line-color"]) [1 1 1 0.5019607843137255])
+  expect("a bad shape" sd-err(\(sdf-check(["circle"]))) "sdf circle needs 1 number(s) first - [\"circle\"]")
+  expect("an unknown op" sd-err(\(sdf-check(["blob" 1]))) "not an sdf shape - [\"blob\" 1]")
+  expect("subtract needs two" sd-err(\(sdf-check(["subtract" ["circle" 1]]))) "sdf subtract needs 2 shape(s) - [\"subtract\" [\"circle\" 1]]")
+  truthy("draw checks the structure" \(re-find(/is not the one sdf-define made/ _)) sd-err(\(sdf-draw("sd-test-blob" ["circle" 3]))))
+  truthy("draw needs sdf-define" \(re-find(/make it with sdf-define first/ _)) sd-err(\(sdf-draw("nope" ["circle" 3])))))

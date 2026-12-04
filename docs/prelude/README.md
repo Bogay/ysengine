@@ -96,6 +96,7 @@ client.
 | keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/packages/hex.md](../packages/hex.md) |
 | generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/packages/procgen.md](../packages/procgen.md) |
+| smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/packages/sdf.md](../packages/sdf.md) |
 
 ### Looks and feel
 

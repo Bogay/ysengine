@@ -2636,6 +2636,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The sdf package draws a shape where its CPU distance says it is:
+    /// every pixel 2 pixels inside is filled, every one 2 outside is not.
+    #[test]
+    fn sdf_package_gpu_matches_cpu() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-sdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shape = r#"+["smooth-union" 6 ["move" 20 30 ["rotate" 0.5 ["box" 24 12]]] ["subtract" ["move" 44 24 ["circle" 14]] ["move" 50 20 ["circle" 6]]] ["move" 30 50 ["ring" 3 ["triangle" -10 0 10 0 0 -12]]]]"#;
+        let src = format!(
+            "!ys-0\ndefn config()::\n  requires: [sdf]\nshape =: {shape}\nname =: sdf-define(\"blob\" shape)\n\
+             defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n"
+        );
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let cmd = game.eval("!ys-0\n=>: sdf-draw(\"blob\" shape {\"color\" \"#fff\"})\n").unwrap();
+        let dist = game
+            .eval("!ys-0\n=>: mapv(fn([y] mapv(fn([x] sdf-distance(shape [(x + 0.5) (y + 0.5)])) range(64))) range(64))\n")
+            .unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+        let img = gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], &[cmd], None).unwrap();
+        let (mut inside, mut wrong) = (0, Vec::new());
+        for y in 0..64u32 {
+            for x in 0..64u32 {
+                let d = dist[y as usize][x as usize].as_f64().unwrap();
+                let r = img.get_pixel(x, y).0[0];
+                // The antialiased edge is about a pixel wide each way.
+                inside += (d < -2.0) as u32;
+                if (d < -2.0 && r < 250) || (d > 2.0 && r > 5) {
+                    wrong.push((x, y, d, r));
+                }
+            }
+        }
+        assert!(inside > 300, "the shape covers {inside} pixels");
+        assert_eq!(wrong, [], "pixels the GPU and CPU disagree on");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// `post` runs a shader over the finished frame; two chain in order.
     #[test]
     fn post_passes() {
