@@ -306,7 +306,7 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
-  collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
+  collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
   (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera, with
@@ -733,7 +733,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`, `normal`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
 | `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
-| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
+| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](#3d-groups). |
 | `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`). See [2D lights](#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
@@ -1124,6 +1124,7 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 |---|---|
 | `camera3d: [x y z]` | `target` (default `[0 0 0]`), `up` (default `[0 1 0]`), `fov` (vertical, degrees, default 60), `near` (0.1), `far` (1000), `ortho` (orthographic, showing this many world units vertically). Default camera: at `[0 2 6]` looking at the origin. |
 | `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
+| `group: [cmd ...]` (3D) | moves, turns and scales the meshes and billboards inside it: `pos: [x y z]`, `rot`, `scale` and `matrix` as on a `mesh`. See [3D groups](#3d-groups). |
 | `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite. |
 | `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
 
@@ -1151,8 +1152,8 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 - Lighting is per pixel: `color * (ambient + sun * max(0, n . -dir))`, in linear colour.
   Alpha in `color` blends, but transparent meshes are not sorted, so draw them last.
 - 2D commands before the first 3D command (`camera3d`, `light3d` or `mesh`) draw behind
-  the scene; everything after it draws on top. `post` shaders run over both. `group`
-  transforms do not move meshes.
+  the scene; everything after it draws on top. `post` shaders run over both. A 2D
+  `group`'s `x`, `y`, `rot` and `scale` do not move meshes; a 3D group does (below).
 - A `group` with `clip` that holds 3D commands gets its own 3D view in its clip rect: its
   own camera (default `[0 2 6]` looking at the origin), light and depth buffer, with the
   projection's aspect taken from the rect. It draws where its first 3D command is, between
@@ -1160,6 +1161,46 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   group make up the view's own scene as before. This is how thumbnails and several 3D
   views in one frame work.
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2, as on the desktop.
+
+#### 3D groups
+
+A model made of parts (a body, a head, eyes, a backpack) is one 3D `group` with the parts
+in the model's own space, so moving or turning the model is one transform, worked out by
+the engine, instead of a matrix product per part in YS:
+
+```yaml
+- group:
+  - mesh: cube                 # body
+    scale: [0.5, 0.25, 0.4]
+  - mesh: sphere               # an eye
+    pos: [-0.12, 0.02, 0.2]
+    scale: 0.09
+  - group:                     # a rotor that spins on top
+    - mesh: cube
+      scale: [0.8, 0.03, 0.08]
+    pos: [0, 0.3, 0]
+    rot: 2.4
+  pos: [3, 1.5, -2]            # where the model is
+  rot: 0.8                     # which way it faces
+```
+
+- A `group` is 3D when it has a `matrix`, a `pos` or `scale` of three numbers, or a `rot`
+  of three numbers (`[x y z]`) or four (a quaternion). Then its `pos`, `rot`, `scale` and
+  `matrix` mean what they mean on a `mesh`: a number `rot` is a yaw and a number `scale`
+  scales all three axes, and the group's transform is `T * R * S` (or `matrix`). A
+  turning model that has no other 3D key needs `pos` (`[0 0 0]` will do) to be 3D. Every
+  other group is 2D, exactly as before: `rot: 0.5` or `scale: 2` alone, and `x`, `y` and
+  `origin`, are 2D keys.
+- It moves every `mesh` and `billboard` inside it, through nested groups too; 3D groups
+  inside it compose (`outer * inner * part`). A mesh's `id` is picked where it is drawn.
+- A billboard's position moves with the group and it still faces the camera; its `w` and
+  `h` scale by the group's x and y scale (the lengths of the transform's first two
+  columns), and the group's rotation does not turn it.
+- `camera3d` and `light3d` are not moved. 2D commands inside a 3D group are drawn as if
+  the group had no transform (its `x`, `y` and `origin` are not read); `clip`, `blend`,
+  `ambient`, `unlit` and `id` work as on any group.
+- `m4-mul(m4-compose(pos rot scale) part-matrix)` (the [3d module](docs/prelude/3d.md))
+  is where such a group draws a part, for when the game needs to know where a part is.
 
 #### Meshes made at run time
 

@@ -535,6 +535,9 @@ pub struct Builder<'a> {
     /// The current group transform, an affine map [a b c d e f]:
     /// x' = a*x + c*y + e, y' = b*x + d*y + f.
     xf: [f32; 6],
+    /// The enclosing 3D groups' transform (#550), applied to meshes and
+    /// billboards; None outside any.
+    xf3: Option<crate::mesh::Mat4>,
     /// `post` commands in view order: (pipeline, params) for each
     /// full-screen pass run over the finished frame.
     pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
@@ -628,7 +631,11 @@ fn apply(m: [f32; 6], [x, y]: [f32; 2]) -> [f32; 2] {
 }
 
 /// The transform of a `group` command: p -> (x, y) + origin + R*S*(p - origin).
+/// A 3D group (see `group_is_3d`) leaves 2D drawing where it is.
 fn group_transform<'a, N: Node<'a>>(cmd: N) -> [f32; 6] {
+    if group_is_3d(cmd) {
+        return IDENTITY;
+    }
     let (sx, sy) = match cmd.get("scale") {
         Some(v) if v.is_list() => match fixed(Some(v)) {
             Some([sx, sy]) => (sx, sy),
@@ -644,6 +651,23 @@ fn group_transform<'a, N: Node<'a>>(cmd: N) -> [f32; 6] {
     [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)]
 }
 
+/// Is this `group` a 3D one (#550)? It is when it has a `matrix`, a `pos` or
+/// `scale` of three numbers, or a `rot` of three (euler) or four (a
+/// quaternion). Its `pos`, `rot`, `scale` and `matrix` then read as a `mesh`
+/// command's (a number `rot` is a yaw, a number `scale` uniform) and move the
+/// meshes and billboards inside it; its 2D children are not moved (`x`, `y`
+/// and `origin` are not read). Every other group is 2D, as before.
+pub fn group_is_3d<'a, N: Node<'a>>(cmd: N) -> bool {
+    let len = |k: &str| cmd.get(k).and_then(N::len);
+    cmd.get("matrix").is_some_and(|m| !m.is_null()) || len("pos") == Some(3) || len("scale") == Some(3) || matches!(len("rot"), Some(3 | 4))
+}
+
+/// A 3D group's own matrix: `matrix`, else T * R * S from `pos`, `rot` and
+/// `scale`, as a `mesh` command reads them.
+fn group_matrix<'a, N: Node<'a>>(cmd: N) -> Result<crate::mesh::Mat4, String> {
+    crate::mesh::model_matrix(cmd).map_err(|e| e.replacen("mesh", "group", 1))
+}
+
 /// Texture 1 is plain white: untextured shapes bind it under a custom
 /// shader, so `sample(uv)` returns white instead of part of the font atlas.
 pub const WHITE_TEXTURE: u32 = 1;
@@ -657,6 +681,7 @@ impl<'a> Builder<'a> {
             params: [0.0; MAX_PARAMS],
             bbox: None,
             xf: IDENTITY,
+            xf3: None,
             scale: 1.0,
             posts: Vec::new(),
             scene: Scene3d::default(),
@@ -1167,10 +1192,14 @@ impl<'a> Builder<'a> {
                 None => None,
                 Some(a) => Some(parse_color(a).ok_or_else(|| format!("group ambient: bad color {}", a.to_json()))?),
             };
+            let own3 = if group_is_3d(cmd) { Some(group_matrix(cmd)?) } else { None };
             let (outer, outer_clip, outer_rect, outer_pass, outer_blend) = (self.xf, self.clip, self.rect, self.pass, self.blend);
-            let (outer_lit, outer_set) = (self.lit, self.light_set);
+            let (outer_lit, outer_set, outer3) = (self.lit, self.light_set, self.xf3);
             self.blend = blend.unwrap_or(outer_blend);
             self.xf = compose(outer, group_transform(cmd));
+            if let Some(m) = own3 {
+                self.xf3 = Some(outer3.map_or(m, |o| crate::mesh::mul(&o, &m)));
+            }
             if let Some((rect, clip)) = own {
                 (self.clip, self.rect, self.pass) = (Some(clip), Some(rect), Some(None));
             }
@@ -1191,7 +1220,7 @@ impl<'a> Builder<'a> {
                 }
             }
             (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
-            (self.lit, self.light_set) = (outer_lit, outer_set);
+            (self.lit, self.light_set, self.xf3) = (outer_lit, outer_set, outer3);
             return problem;
         }
         if let Some(p) = cmd.get("light2d") {
@@ -1312,6 +1341,7 @@ impl<'a> Builder<'a> {
         } else if let Some(name) = cmd.get("mesh") {
             let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
             let model = mesh::model_matrix(cmd)?;
+            let model = self.xf3.map_or(model, |g| mesh::mul(&g, &model));
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh(&self.sc(name))?;
@@ -1329,12 +1359,21 @@ impl<'a> Builder<'a> {
             if texture == 1 {
                 return Err("billboard needs an image name".into());
             }
-            let w = num(cmd, "w", 1.0);
-            let h = num(cmd, "h", if rw > 0.0 { w * rh / rw } else { w });
-            let pos = match cmd.get("pos") {
+            let mut w = num(cmd, "w", 1.0);
+            let mut h = num(cmd, "h", if rw > 0.0 { w * rh / rw } else { w });
+            let mut pos = match cmd.get("pos") {
                 None => [0.0; 3],
                 Some(p) => fixed(Some(p)).ok_or("billboard pos needs [x y z]")?,
             };
+            if let Some(g) = self.xf3 {
+                // Inside a 3D group: its position moves with the group, and
+                // its width and height scale by the group's x and y scale
+                // (the lengths of its first two columns); it still faces
+                // the camera, so the group's rotation doesn't turn it.
+                pos = mesh::transform_point(&g, pos);
+                w *= (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+                h *= (g[4] * g[4] + g[5] * g[5] + g[6] * g[6]).sqrt();
+            }
             let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
                 None => [0.5, 0.5],
                 Some(p) => fixed(Some(p)).ok_or("billboard pivot needs [px py]")?,
@@ -3864,6 +3903,119 @@ mod tests {
         // middle; a cube behind the camera is never picked.
         assert_eq!(picks_of(&mut t, view.clone(), [100.0, 65.0]), ["near", "sky"]);
         assert_eq!(picks_of(&mut t, view, [100.0, 80.0]), ["sky"]);
+    }
+
+    /// A cube mesh and a 16x32 image, for 3D groups' billboards.
+    struct CubeAndImage;
+    impl Textures for CubeAndImage {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            Some((2, 16.0, 32.0))
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(0)
+        }
+        fn mesh_bounds(&mut self, _: u32) -> Option<([f32; 3], [f32; 3])> {
+            Some(([-0.5; 3], [0.5; 3]))
+        }
+    }
+
+    fn near3(a: [f32; 3], b: [f32; 3]) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < 1e-5)
+    }
+
+    #[test]
+    fn group_3d_moves_meshes_and_nests() {
+        use crate::mesh::{compose as m4, euler_matrix, mul, IDENTITY as I4};
+        use std::f32::consts::FRAC_PI_2;
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        // Outer: moved 1 along x. Inner: turned a quarter (yaw) and doubled.
+        // The mesh at [1 0 0] in the inner group's space: doubled to [2 0 0],
+        // turned to [0 0 -2], moved to [1 0 -2].
+        let inner = json!({"group": [{"mesh": "cube", "pos": [1, 0, 0]}], "pos": [0, 0, 0], "rot": FRAC_PI_2, "scale": 2});
+        b.command(&json!({"group": [inner, {"mesh": "cube", "matrix": I4}], "pos": [1, 0, 0]})).unwrap();
+        let at = |m: &crate::mesh::Mat4| [m[12], m[13], m[14]];
+        assert!(near3(at(&b.scene.draws[0].model), [1.0, 0.0, -2.0]), "{:?}", b.scene.draws[0].model);
+        // The same as the mesh's own transform composed under the groups'.
+        let want = mul(
+            &m4([1.0, 0.0, 0.0], &I4, [1.0; 3]),
+            &mul(&m4([0.0; 3], &euler_matrix([0.0, FRAC_PI_2, 0.0]), [2.0; 3]), &m4([1.0, 0.0, 0.0], &I4, [1.0; 3])),
+        );
+        assert_eq!(b.scene.draws[0].model, want);
+        // A `matrix` mesh in the outer group only.
+        assert!(near3(at(&b.scene.draws[1].model), [1.0, 0.0, 0.0]));
+        // A group `matrix`, and a quaternion rot, make a group 3D too.
+        let mut b = Builder::new(&mut t);
+        let m = m4([0.0, 5.0, 0.0], &I4, [1.0; 3]);
+        b.command(&json!({"group": [{"group": [{"mesh": "cube"}], "rot": [0, 0, 0, 1]}], "matrix": m})).unwrap();
+        assert!(near3(at(&b.scene.draws[0].model), [0.0, 5.0, 0.0]));
+        // A mesh after the group is not moved.
+        b.command(&json!({"mesh": "cube"})).unwrap();
+        assert_eq!(b.scene.draws[1].model, I4);
+        // Bad keys are the group's error.
+        let e = Builder::new(&mut t).command(&json!({"group": [], "matrix": [1, 2]})).unwrap_err();
+        assert!(e.contains("group matrix needs 16 numbers"), "{e}");
+        let e = Builder::new(&mut t).command(&json!({"group": [], "pos": [0, 0, 0], "rot": [1, 2, 3, 4, 5]})).unwrap_err();
+        assert!(e.starts_with("group rot needs"), "{e}");
+    }
+
+    #[test]
+    fn group_3d_moves_and_scales_billboards() {
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        let bb = json!({"billboard": "tree", "pos": [1, 0, 0], "w": 1, "pivot": [0.5, 1]});
+        b.command(&json!({"group": [{"group": [bb], "rot": [0, std::f32::consts::PI, 0]}], "pos": [0, 2, 0], "scale": [2, 3, 1]})).unwrap();
+        let bb = b.scene.draws[0].billboard.unwrap();
+        // [1 0 0] turned half round to [-1 0 0], scaled to [-2 0 0], moved up 2.
+        assert!(near3(bb.pos, [-2.0, 2.0, 0.0]), "{:?}", bb.pos);
+        // 1 wide and 2 high (the image's shape), by the group's x and y scale.
+        assert!((bb.size[0] - 2.0).abs() < 1e-5 && (bb.size[1] - 6.0).abs() < 1e-5, "{:?}", bb.size);
+        assert_eq!(bb.pivot, [0.5, 1.0]);
+        // Outside a 3D group nothing changes.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"billboard": "tree", "pos": [1, 0, 0]}], "x": 50, "scale": 3})).unwrap();
+        let bb = b.scene.draws[0].billboard.unwrap();
+        assert_eq!((bb.pos, bb.size), ([1.0, 0.0, 0.0], [1.0, 2.0]));
+    }
+
+    #[test]
+    fn group_2d_is_unchanged_and_3d_leaves_2d_alone() {
+        let mut t = CubeAndImage;
+        // 2D groups: rot a number and scale a number or two stay 2D; they
+        // move 2D shapes and never meshes.
+        for g in [json!({"x": 5, "y": 7}), json!({"rot": 1.0, "scale": 2}), json!({"scale": [2, 3], "origin": [1, 1]}), json!({"pos": [4, 4]})] {
+            assert!(!group_is_3d(&g), "{g}");
+            let mut cmd = g.clone();
+            cmd["group"] = json!([{"mesh": "cube", "pos": [1, 2, 3]}]);
+            let mut b = Builder::new(&mut t);
+            b.command(&cmd).unwrap();
+            assert_eq!(b.scene.draws[0].model, crate::mesh::compose([1.0, 2.0, 3.0], &crate::mesh::IDENTITY, [1.0; 3]));
+        }
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"rect": [0, 0, 1, 1]}], "x": 10})).unwrap();
+        assert_eq!(b.batches[0].verts[0].pos, [10.0, 0.0]);
+        // A 3D group moves its meshes but not its 2D children.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"rect": [0, 0, 1, 1]}], "pos": [10, 20, 30], "scale": 4, "x": 10})).unwrap();
+        assert_eq!(b.batches[0].verts[0].pos, [0.0, 0.0]);
+        for g in [json!({"pos": [0, 0, 0]}), json!({"scale": [1, 1, 1]}), json!({"rot": [0, 1, 0]}), json!({"matrix": crate::mesh::IDENTITY})] {
+            assert!(group_is_3d(&g), "{g}");
+            assert_eq!(group_transform(&g), IDENTITY);
+        }
+    }
+
+    #[test]
+    fn pick_meshes_in_3d_groups() {
+        let mut t = Cube;
+        // The cube at the origin of a group moved 3 along x is picked where
+        // a plain one at [3 0 0] is, and not in the middle.
+        let view = json!([
+            {"camera3d": [0, 0, 5], "target": [0, 0, 0], "fov": 60},
+            {"group": [{"mesh": "cube", "id": "moved"}], "pos": [3, 0, 0]},
+        ]);
+        let right = [100.0 + 3.0 / 5.0 / (30f32.to_radians().tan()) * 50.0, 50.0];
+        assert_eq!(picks_of(&mut t, view.clone(), right), ["moved"]);
+        assert!(picks_of(&mut t, view, [100.0, 50.0]).is_empty());
     }
 
     fn hosted_one(view: Value) -> Hosted {
