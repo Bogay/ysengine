@@ -12,8 +12,8 @@
 # Cargo.lock (and web/engine/Cargo.lock) while it builds with them.
 set -euo pipefail
 [ -n "${GAY_PLUGINS:-}" ] || exit 0
-root=$(cd "$(dirname "$0")/.." && pwd)
-dir=$(cd "$GAY_PLUGINS" 2>/dev/null && pwd) || { echo "GAY_PLUGINS=$GAY_PLUGINS: no such folder" >&2; exit 1; }
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+dir=$(cd "$GAY_PLUGINS" 2>/dev/null && pwd -P) || { echo "GAY_PLUGINS=$GAY_PLUGINS: no such folder" >&2; exit 1; }
 if ! grep -qE '^name *= *"gay-extra"' "$dir/Cargo.toml" 2>/dev/null; then
   echo "GAY_PLUGINS=$GAY_PLUGINS: needs a Cargo.toml for a crate named gay-extra (docs/plugins.md)" >&2
   exit 1

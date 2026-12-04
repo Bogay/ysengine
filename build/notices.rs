@@ -88,8 +88,14 @@ pub fn write_yaml(root: &Path, section: Section) -> Value {
         fs::write(out.join("notices.yaml"), &text).unwrap();
         return data;
     };
-    let root = &fs::canonicalize(root).unwrap();
-    let extra = fs::canonicalize(&extra).unwrap_or_else(|e| panic!("GAY_PLUGINS_DIR={}: {e}", extra.display()));
+    // The paths as cargo has them, symlinks kept: a patch names its source by
+    // the checkout's path as scripts/plugins.sh gave it (`pwd`), and a
+    // canonical path to a checkout behind a symlink would be another source,
+    // so the patch would go unused.
+    let root = &lexical(root);
+    if !extra.is_absolute() || !extra.join("Cargo.toml").is_file() {
+        panic!("GAY_PLUGINS_DIR={}: not the absolute path of a crate's folder (scripts/plugins.sh)", extra.display());
+    }
     let patch = format!("patch.\"file://{}/crates/gay-extra\".gay-extra.path=\"{}\"", root.display(), extra.display());
     let (native_other, web_other) = (data["native"]["other"].clone(), data["web"]["other"].clone());
     let mut texts = Vec::new();
@@ -224,7 +230,28 @@ fn crates(manifest: &Path, target: &str, features: Option<&[String]>) -> Vec<Cra
 /// app's, so they are listed too. An error when a crate isn't downloaded.
 fn crates_with(manifest: &Path, target: &str, features: Option<&[String]>, patch: Option<&str>, root: &Path) -> Result<Vec<Crate>, String> {
     let meta = metadata(manifest, target, features, patch).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    // A patch cargo left unused (only a warning) would list the engine's empty
+    // gay-extra and none of the app's crates.
+    let patched = |p: &&Value| p["name"] == "gay-extra" && !Path::new(p["manifest_path"].as_str().unwrap_or("")).starts_with(root);
+    if patch.is_some() && !meta["packages"].as_array().unwrap().iter().any(|p| patched(&p)) {
+        return Err(format!("cargo didn't use the app's gay-extra ({patch:?}): is {} the checkout's path as scripts/plugins.sh gives it?", root.display()));
+    }
     reachable(&meta, root, patch.is_some())
+}
+
+/// `path` without `.` and `..` parts, symlinks kept (unlike `fs::canonicalize`).
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn metadata(manifest: &Path, target: &str, features: Option<&[String]>, patch: Option<&str>) -> Result<Value, String> {
