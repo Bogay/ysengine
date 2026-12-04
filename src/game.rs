@@ -949,7 +949,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
-    /// The env init gets (`gay-engine dump` prints it, for scripts/parity.sh).
+    /// The env init gets (`gay-engine dump` prints it).
     pub fn env(&self) -> Value {
         let mut env = json!({
             "seed": self.seed % 2147483648,

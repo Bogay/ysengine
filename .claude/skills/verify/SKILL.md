@@ -15,9 +15,7 @@ review threads and before a merge), or a game folder to look at, such as `games/
 dpkg -s libasound2-dev libudev-dev >/dev/null 2>&1 || apt-get install -y libasound2-dev libudev-dev
 ```
 
-Without the two packages the build fails in `alsa-sys` or `libudev-sys`. The engine runs only on
-ysc; libys (`scripts/get-libys.sh`) is needed only by the optional parity tools, which
-`scripts/check.sh` runs with `--full` when `./lib/libys` is there.
+Without the two packages the build fails in `alsa-sys` or `libudev-sys`.
 
 ## 2. Run the checks
 

@@ -19,7 +19,6 @@ required-features = ["cli"]
 # workspace-wide commands. Build the `ysc` binary with `--features cli`.
 default = []
 cli = ["dep:mimalloc", "json-order"]
-web = ["dep:wasm-bindgen", "json-order"]
 # JSON objects keep their key order (as JavaScript's do). The engine leaves
 # it off: its own serde_json sorts keys, and turning this on would change
 # that for the whole engine (Cargo unifies features).
@@ -41,7 +40,6 @@ sha2 = "0.10"
 smallvec = "1"
 libm = "0.2"
 mimalloc = { version = "0.1", default-features = false, optional = true }
-wasm-bindgen = { version = "=0.2.130", optional = true }
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

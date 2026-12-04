@@ -1,5 +1,6 @@
 //! One text form for composed trees and ASTs, the same one
-//! `crates/ys-front/parity/oracle.clj` prints for upstream's nodes through libys:
+//! `crates/ys-front/parity/oracle.clj` printed for upstream's nodes through libys
+//! (removed after 0.3.0; commit d8922b0 has it):
 //! maps with their keys sorted, `D` before data-mode collections and
 //! `@line.column ` before nodes that carry a source position upstream.
 
@@ -135,7 +136,7 @@ pub fn node(node: &Node) -> String {
     map(prefix, e)
 }
 
-/// Every stage for one YS source, as `crates/ys-front/parity/oracle.clj` prints it:
+/// Every stage for one YS source, as upstream's nodes print in the same form:
 /// `C` (composed) and `R` (resolved) lines per document, or the error.
 pub fn source(src: &str) -> String {
     let groups = match crate::parse(src) {
