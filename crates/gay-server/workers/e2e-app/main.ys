@@ -15,6 +15,9 @@ routes =::
 - [POST, /echo,   echo]
 - [GET,  /stream, streamed]
 - [GET,  /last-cron, last-cron]
+- [GET,  /channel, channel-steps]
+- [GET,  /channels, channels]
+- [GET,  /channel-again, channel-again]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -101,3 +104,28 @@ defn scheduled(event):
   ask kv-put('last-cron' hash-map('cron' event.cron 'time' number?(event.time) 'id' string?(event.id))): \(nil)
 
 defn last-cron(req): ask(kv-get('last-cron') \(json(_.value)))
+
+# Channels: subscribe, publish to itself, receive it, see who is there.
+# The request ends with its reply, which leaves the channel (/channels).
+defn channel-steps(req):
+  ask subscribe(['e2e'] hash-map('n' 1)):
+    fn(sub):
+      ask publish('e2e' 'hi'):
+        fn(pub):
+          ask receive(2000):
+            fn(got):
+              ask channel-members('e2e'):
+                fn(who):
+                  json:
+                    hash-map('members' sub.members 'sent' pub.subscribers 'got' got.messages 'who' who)
+
+defn channels(req): ask(channel-list('e2e') \(json(_.channels)))
+
+# A name twice joins once; a second subscribe with a new `as` changes the
+# member shown in a channel the request is already in.
+defn channel-again(req):
+  ask subscribe(['e2e-again' 'e2e-again'] hash-map('n' 1)):
+    fn(_):
+      ask subscribe(['e2e-again'] hash-map('n' 2)):
+        fn(_):
+          ask channel-members('e2e-again'): \(json(_))

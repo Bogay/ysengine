@@ -36,6 +36,8 @@ fn wrangler_toml(name: &str, app: &App, has_migrations: bool) -> String {
 name = \"{name}\"
 main = \"worker.js\"
 compatibility_date = \"2026-11-01\"
+# request.signal: a channel stream sees its client leave at once.
+compatibility_flags = [\"enable_request_signal\"]
 "
     );
     let db = format!(
@@ -57,6 +59,20 @@ database_id = \"00000000-0000-0000-0000-000000000000\"
             t.push_str(&format!("# {line}\n"));
         }
     }
+    // Always there: worker.js exports the class, and an app that never asks
+    // for a channel never makes an object.
+    t.push_str(
+        "
+# Channels (subscribe, publish, ...): a Durable Object per channel name.
+[[durable_objects.bindings]]
+name = \"CHANNELS\"
+class_name = \"Channel\"
+
+[[migrations]]
+tag = \"channels-v1\"
+new_sqlite_classes = [\"Channel\"]
+",
+    );
     if !app.config.cron.is_empty() {
         let crons: Vec<String> = app.config.cron.iter().map(|c| format!("\"{}\"", c.expr)).collect();
         t.push_str(&format!(
@@ -128,8 +144,11 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     write("gay-server.wasm", &module)?;
     if !out.join("wrangler.toml").exists() {
         write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, !migs.is_empty()).as_bytes())?;
-    } else if !app.config.cron.is_empty() {
+    } else {
         let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
+        if !t.contains("CHANNELS") {
+            eprintln!("[gay-server] note: {} binds no CHANNELS Durable Object, so channel asks fail (see docs/server.md)", out.join("wrangler.toml").display());
+        }
         if let Some(c) = app.config.cron.iter().find(|c| !t.contains(&format!("\"{}\"", c.expr))) {
             eprintln!("[gay-server] note: app.yaml cron {:?} isn't in {}'s [triggers] crons", c.expr, out.join("wrangler.toml").display());
         }

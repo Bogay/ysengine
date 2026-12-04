@@ -238,9 +238,11 @@ Underneath are asks, for streams of your own or a long poll:
 Limits: names up to 200 bytes, 64 channels per request, messages and members up to 64 KiB
 as JSON, and 256 messages or 1 MiB waiting per subscriber, whichever comes first (past
 that the oldest go, counted in `missed`, so a slow client can't grow the server's memory). Channels live in the server process: every isolate and every reload shares them,
-but several machines behind a load balancer don't (that needs a broker; not built). In
-`gay-server test`, channel asks get answers from the test like fetch; `backend/live-board` is
-a whiteboard built on them, and its `e2e.mjs` runs two listeners against a real server.
+but several machines behind a load balancer don't (that needs a broker; not built). As a
+Cloudflare Worker, each channel is a Durable Object, which every isolate everywhere reaches
+(see "On Cloudflare Workers"). In `gay-server test`, channel asks get answers from the test
+like fetch; `backend/live-board` is a whiteboard built on them, and its `e2e.mjs` runs two
+listeners against a real server and, with wrangler, against the Worker.
 
 Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a package on top:
 `channel-list` and `channel-members` give what it needs to know.
@@ -524,7 +526,7 @@ The app runs unchanged, with these differences:
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
-| channels | in the server process | not yet: channel asks answer `{"ok" false ..}` (a Durable Object per channel is the plan) |
+| channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS

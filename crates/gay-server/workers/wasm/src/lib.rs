@@ -16,7 +16,7 @@
 //!
 //! - `{"reply" {"status" n "headers" [[k v]]} "log" [..]}` `\n` body (for a
 //!   scheduled run, what it ended with, as a reply)
-//! - `{"jobs" [{"i" 0 "fetch" {..}} {"i" 1 "sleep" ms} {"i" 2 "sql" ..} ..] "k" n "log" [..]}`:
+//! - `{"jobs" [{"i" 0 "fetch" {..}} {"i" 1 "sleep" ms} {"i" 2 "sql" ..} {"i" 3 "channel" ..} ..] "k" n "log" [..]}`:
 //!   asks for the Worker, answered with gs_resume(n, ..). Crypto asks and
 //!   bad ones are answered here and never show up as jobs.
 //! - `{"error" text "status" 400|500 "log" [..]}`: the request failed.
@@ -322,11 +322,8 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
                     }})
                 }
                 Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
-                Sorted::Channel(_) => {
-                    // A Durable Object per channel would keep them (#595 follow-up).
-                    answers.push(Some(failed("channels are native gay-server only for now: the Workers build has none yet")));
-                    continue;
-                }
+                // worker.js keeps channels in Durable Objects.
+                Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
                 Sorted::Store(e) => {
                     // D1 would run a second statement; SQLite refuses it.
                     if let Some(a) = ys_server_core::sql::more_than_one(&e) {

@@ -1,6 +1,6 @@
 // node crates/gay-server/workers/e2e.mjs: e2e-app/ on gay-server and as a
 // Cloudflare Worker under `wrangler dev`, with the same checks on each:
-// every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch), errors,
+// every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch, channels), errors,
 // 404/405, HEAD, the body limit, a streamed reply and a scheduled run.
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
@@ -115,6 +115,18 @@ async function checks(base, where) {
     await new Promise((ok) => setTimeout(ok, 100));
   }
   check(`${where}: scheduled(event) saw its event`, last, [200, { cron: '*/10 * * * *', time: true, id: true }]);
+  check(`${where}: channels`, await getJson(base, '/channel'), [200, {
+    members: { e2e: [] }, sent: 1, got: [{ channel: 'e2e', data: 'hi' }], who: { ok: true, count: 1, members: [{ n: 1 }] },
+  }]);
+  check(`${where}: a channel named twice, then a new member`, await getJson(base, '/channel-again'), [200, { ok: true, count: 1, members: [{ n: 2 }] }]);
+  // The reply ended the request, which left the channel.
+  let chans;
+  for (let i = 0; i < 50; i++) {
+    chans = await getJson(base, '/channels');
+    if (chans[1] && !chans[1].length) break;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  check(`${where}: a channel is gone once its last subscriber's request ends`, chans, [200, []]);
   const head = await fetch(base + '/crypto', { method: 'HEAD' });
   check(`${where}: HEAD`, [head.status, (await head.arrayBuffer()).byteLength], [200, 0]);
 }

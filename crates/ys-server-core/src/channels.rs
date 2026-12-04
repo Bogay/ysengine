@@ -43,6 +43,23 @@ pub enum Ask {
     List { prefix: String },
 }
 
+impl Ask {
+    /// The ask as checked, for a host that keeps the channels elsewhere (the
+    /// Workers module hands it to worker.js): `{"subscribe" [names] "as" m}`,
+    /// `{"publish" name "data" d "except" id}`, ... with names always a list.
+    pub fn to_json(&self) -> Value {
+        use serde_json::json;
+        match self {
+            Ask::Subscribe { names, member } => json!({"subscribe": names, "as": member}),
+            Ask::Unsubscribe { names } => json!({"unsubscribe": names}),
+            Ask::Publish { name, data, except } => json!({"publish": name, "data": data, "except": except}),
+            Ask::Receive { ms } => json!({"receive": ms}),
+            Ask::Members { name } => json!({"members": name}),
+            Ask::List { prefix } => json!({"list": prefix}),
+        }
+    }
+}
+
 const WANTS: &str =
     "channel wants {\"subscribe\" [names]}, {\"unsubscribe\" [names]}, {\"publish\" name \"data\" d}, {\"receive\" ms}, {\"members\" name} or {\"list\" prefix}";
 
@@ -136,5 +153,8 @@ mod tests {
         assert!(parse(&json!({"receive": -1})).is_err());
         assert!(parse(&json!({"nope": 1})).unwrap_err().starts_with("channel wants"));
         assert!(parse(&json!("a")).is_err());
+        for a in [json!({"subscribe": ["a"], "as": {"id": 1}}), json!({"publish": "a", "data": [1], "except": 3}), json!({"list": "p"}), json!({"receive": 5.0})] {
+            assert_eq!(parse(&parse(&a).unwrap().to_json()).unwrap(), parse(&a).unwrap());
+        }
     }
 }
