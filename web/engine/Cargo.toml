@@ -12,6 +12,11 @@ publish = false
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
+[build-dependencies]
+# build.rs: the third-party notices, made again with an app's own plugins (build/notices.rs).
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+
 [dependencies]
 ab_glyph = "0.2"
 ttf-parser = "0.25"

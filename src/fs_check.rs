@@ -20,9 +20,39 @@ pub const USER: &str = "user://";
 /// The prefix of the engine's own files, which games can only read.
 pub const ENGINE: &str = "engine://";
 
-/// `engine://notices.yaml`: the third-party notices (notices.yaml at the
-/// repo root, build/notices.rs), embedded in the binary and the web module.
-pub const ENGINE_NOTICES: &str = include_str!("../notices.yaml");
+/// The third-party notices this build embeds: notices.yaml at the repo
+/// root, or, in a build with an app's own native plugins, that file made
+/// again with their crates (build/notices.rs `write_yaml`).
+pub const NOTICES_BASE: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.yaml"));
+
+/// `engine://notices.yaml`: [`NOTICES_BASE`] and the native plugins
+/// compiled in ([`plugin_notices`]) as `plugins:`.
+pub fn engine_notices() -> &'static str {
+    static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    S.get_or_init(|| with_plugins(NOTICES_BASE, &plugin_notices()))
+}
+
+/// The native plugins compiled into this build, as the notices list them:
+/// `{name, version, license, description, notice}`, each key there when the
+/// plugin gives it (`ysc_host::plugins::info`).
+pub fn plugin_notices() -> Vec<Value> {
+    ysc_host::plugins::all()
+        .iter()
+        .map(|p| {
+            let mut v = ysc_host::plugins::info(*p);
+            if let Some(m) = v.as_object_mut() {
+                m.remove("kind");
+                m.remove("functions");
+            }
+            v
+        })
+        .collect()
+}
+
+/// Notices (`base`, YAML) with a `plugins:` list added at the end.
+pub fn with_plugins(base: &str, plugins: &[Value]) -> String {
+    format!("{}\n{}", base.trim_end(), crate::yaml_out::to_yaml(&json!({ "plugins": plugins })))
+}
 
 /// Is this effect an `fs` request?
 pub fn is_effect(e: &Value) -> bool {
@@ -416,7 +446,7 @@ pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool
 
 /// The answer to a read of an engine file (`Op::Engine`).
 pub fn engine_answer(as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    read_answer(ENGINE_NOTICES.as_bytes().to_vec(), as_, shown, false)
+    read_answer(engine_notices().as_bytes().to_vec(), as_, shown, false)
 }
 
 /// The paths a write, rename or delete request changes.
@@ -591,6 +621,8 @@ mod tests {
         assert!(err(json!({"fs": "read", "path": "engine://other.yaml"}), &ALL).contains("no such engine file"));
         let d = engine_answer(Some("yaml"), "engine://notices.yaml").unwrap();
         assert!(d["data"]["native"]["crates"].as_array().is_some_and(|c| c.len() > 10), "{}", &d.to_string()[..100]);
+        let spatial = d["data"]["plugins"].as_array().unwrap().iter().find(|p| p["name"] == "spatial").cloned();
+        assert_eq!(spatial.map(|p| (p["license"].clone(), p.get("functions").is_none())), Some((json!("MIT"), true)));
     }
 
     #[test]

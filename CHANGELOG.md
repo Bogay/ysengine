@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Notices list native plugins, and an app's own.** `gay-engine licenses`, bundles'
+  `THIRD_PARTY_NOTICES` and `engine://notices.yaml` list the native plugins compiled in (`plugins:`,
+  with version, licence and notice). An engine or browser module built with an app's plugins
+  (`GAY_PLUGINS`) makes its notices while it builds, so those plugins' crates are listed too. See
+  [README.md](README.md#third-party-notices).
+
 - **Plugins say their licence.** Native plugins give a `version`, an SPDX `license` and `notice` text
   (all optional on `gay_plugin::NativePlugin`; the engine's own give their crate's), which
   `plugin-info(name)` returns with `kind: native`; `native-plugins()` lists them. A plugin.yaml can name

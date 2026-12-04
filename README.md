@@ -1500,6 +1500,13 @@ generated at release time (`scripts/notices.sh`, run by `scripts/release.sh`; `-
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
 from it (`build/notices.rs`).
 
+The native plugins compiled in are listed too, under `plugins:` (and "Native plugins compiled in"
+in the text), each with its version, SPDX licence and any notice it ships (`NativePlugin`'s
+`version`, `license` and `notice`). An engine built with an app's own native plugins
+(`GAY_PLUGINS`, [docs/plugins.md](docs/plugins.md#a-plugin-of-your-own)) makes its notices again
+while it builds, from the lockfile it builds with, so the app's plugin crates and everything they
+pull in are listed with the rest; so does the browser module (`scripts/build-web.sh`).
+
 - `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
   and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
