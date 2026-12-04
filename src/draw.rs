@@ -463,8 +463,27 @@ pub struct Draw3d {
     pub texture: u32,
     pub linear: bool,
     pub uv_rect: [f32; 4],
+    /// `repeat`: the texture wraps around (rather than taking its edge
+    /// pixels) outside 0..1 along x, y. Never with an atlas `region`.
+    pub repeat: [bool; 2],
+    /// `offset`, in uvs (the command's image pixels over the image's size):
+    /// added to the mesh's uvs before `uv_rect` places them.
+    pub uv_offset: [f32; 2],
     /// A `billboard`: the mesh is a quad turned to the camera when drawn.
     pub billboard: Option<Billboard>,
+}
+
+/// The image a `mesh` or `billboard` draws, as `texture3d` reads it.
+struct Tex3d {
+    texture: u32,
+    linear: bool,
+    uv_rect: [f32; 4],
+    /// The size in pixels of the part drawn (the region, or the image).
+    size: [f32; 2],
+    repeat: [bool; 2],
+    uv_offset: [f32; 2],
+    /// Drawn, but something in the command was ignored (repeat on a region).
+    problem: Option<String>,
 }
 
 /// Where and how big a camera-facing sprite is, in world units.
@@ -1345,17 +1364,30 @@ impl<'a> Builder<'a> {
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh(&self.sc(name))?;
-            let (texture, linear, uv_rect, _) = self.texture3d(cmd, "mesh", "texture")?;
+            let t = self.texture3d(cmd, "mesh", "texture")?;
             let (scene, pass) = self.scene3d();
-            scene.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, billboard: None });
+            scene.draws.push(Draw3d {
+                mesh: id,
+                model,
+                tint,
+                unlit,
+                texture: t.texture,
+                linear: t.linear,
+                uv_rect: t.uv_rect,
+                repeat: t.repeat,
+                uv_offset: t.uv_offset,
+                billboard: None,
+            });
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
                 self.id_meshes.push((ids.len(), id, model, pass));
                 let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
                 ids.push(IdRecord { shape, layer, depth: 0.0 });
             }
+            return t.problem.map_or(Ok(()), Err);
         } else if cmd.get("billboard").is_some() {
-            let (texture, linear, mut uv_rect, [rw, rh]) = self.texture3d(cmd, "billboard", "billboard")?;
+            let t = self.texture3d(cmd, "billboard", "billboard")?;
+            let (texture, mut uv_rect, [rw, rh]) = (t.texture, t.uv_rect, t.size);
             if texture == 1 {
                 return Err("billboard needs an image name".into());
             }
@@ -1392,16 +1424,20 @@ impl<'a> Builder<'a> {
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh("billboard")?;
             let billboard = Some(Billboard { pos, size: [w, h], pivot, lock_y });
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model: crate::mesh::IDENTITY, tint, unlit, texture, linear, uv_rect, billboard });
+            let (linear, repeat, uv_offset) = (t.linear, t.repeat, t.uv_offset);
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model: crate::mesh::IDENTITY, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard });
+            return t.problem.map_or(Ok(()), Err);
         }
         Ok(())
     }
 
     /// The image a 3D draw names under `key` (with the command's `region` and
-    /// `filter`): (texture id, smooth, uv rect, size in pixels of the part).
-    /// No image is the white texture, so a mesh keeps its own colours.
-    fn texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, key: &str) -> Result<(u32, bool, [f32; 4], [f32; 2]), String> {
-        let Some(name) = cmd.get(key).filter(|v| !v.is_null()) else { return Ok((1, false, [0.0, 0.0, 1.0, 1.0], [1.0, 1.0])) };
+    /// `filter`, `repeat` and `offset`). No image is the white texture, so a
+    /// mesh keeps its own colours.
+    fn texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, key: &str) -> Result<Tex3d, String> {
+        let Some(name) = cmd.get(key).filter(|v| !v.is_null()) else {
+            return Ok(Tex3d { texture: 1, linear: false, uv_rect: [0.0, 0.0, 1.0, 1.0], size: [1.0, 1.0], repeat: [false; 2], uv_offset: [0.0; 2], problem: None });
+        };
         let Some(name) = name.as_str() else { return Err(format!("{what} {key} needs an image name")) };
         let linear = self.filter(cmd, what)?;
         let sheet = self.sc(name);
@@ -1413,7 +1449,21 @@ impl<'a> Builder<'a> {
             None => None,
         };
         let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
-        Ok((tex, linear, [rx / tw, ry / th, rw / tw, rh / th], [rw, rh]))
+        let mut repeat = parse_repeat(cmd, what)?;
+        let mut problem = None;
+        if repeat != [false, false] && region.is_some() {
+            // Wrapping happens on the whole sheet, so a region would repeat
+            // its neighbours: drawn without repeat, and said.
+            problem = Some(format!("{what} {name}: an atlas region can't repeat (repeat ignored); give the image a file of its own"));
+            repeat = [false, false];
+        }
+        let [ox, oy] = parse_offset(cmd, what)?;
+        if !(ox.is_finite() && oy.is_finite()) {
+            return Err(format!("{what} offset needs [u v]"));
+        }
+        let uv_offset = [if rw > 0.0 { ox / rw } else { 0.0 }, if rh > 0.0 { oy / rh } else { 0.0 }];
+        let uv_rect = [rx / tw, ry / th, rw / tw, rh / th];
+        Ok(Tex3d { texture: tex, linear, uv_rect, size: [rw, rh], repeat, uv_offset, problem })
     }
 
     /// `{particles: name, t, seed, x, y, rot, scale, with, path}`: a
@@ -1955,24 +2005,12 @@ impl<'a> Builder<'a> {
                 },
                 None => region.and_then(|r| r.slice),
             };
-            let repeat = match cmd.get("repeat") {
-                None => [false, false],
-                Some(v) if v.is_null() => [false, false],
-                Some(v) => match (v.as_bool(), v.as_str()) {
-                    (Some(b), _) => [b, b],
-                    (_, Some("x")) => [true, false],
-                    (_, Some("y")) => [false, true],
-                    _ => return Err("sprite repeat needs true, false, \"x\" or \"y\"".into()),
-                },
-            };
+            let repeat = parse_repeat(cmd, "sprite")?;
             if slice.is_none() && repeat == [false, false] {
                 self.quad_filtered(tex, pts, region_uvs([rx, ry, rw, rh], [tw, th], fx, fy), color, linear);
                 return Ok(());
             }
-            let offset = match cmd.get("offset").filter(|v| !v.is_null()) {
-                Some(v) => fixed(Some(v)).ok_or("sprite offset needs [u v]")?,
-                None => [0.0, 0.0],
-            };
+            let offset = parse_offset(cmd, "sprite")?;
             let tile = match cmd.get("slice-mode").filter(|v| !v.is_null()).map(|v| v.as_str()) {
                 None | Some(Some("stretch")) => false,
                 Some(Some("tile")) => true,
@@ -2016,6 +2054,28 @@ pub struct TextFx {
 /// How far `italic: true` slants text: x moves this much right per pixel
 /// above the baseline (about 11 degrees). web/engine.js uses the same.
 pub const ITALIC_SLANT: f32 = 0.2;
+
+/// A command's `repeat`: `true` (both axes), `false`, `"x"` or `"y"`, as
+/// [repeat x, repeat y]. Sprites, meshes and billboards share it.
+fn parse_repeat<'v, N: Node<'v>>(cmd: N, what: &str) -> Result<[bool; 2], String> {
+    match cmd.get("repeat").filter(|v| !v.is_null()) {
+        None => Ok([false, false]),
+        Some(v) => match (v.as_bool(), v.as_str()) {
+            (Some(b), _) => Ok([b, b]),
+            (_, Some("x")) => Ok([true, false]),
+            (_, Some("y")) => Ok([false, true]),
+            _ => Err(format!("{what} repeat needs true, false, \"x\" or \"y\"")),
+        },
+    }
+}
+
+/// A command's `offset: [u v]` in image pixels ([0 0] when not given).
+fn parse_offset<'v, N: Node<'v>>(cmd: N, what: &str) -> Result<[f32; 2], String> {
+    match cmd.get("offset").filter(|v| !v.is_null()) {
+        Some(v) => fixed(Some(v)).ok_or(format!("{what} offset needs [u v]")),
+        None => Ok([0.0, 0.0]),
+    }
+}
 
 /// How far right `bold: true` draws each TTF glyph again, for em size
 /// `size`. The bitmap font uses one font pixel. web/engine.js uses the same.
@@ -3917,6 +3977,63 @@ mod tests {
         fn mesh_bounds(&mut self, _: u32) -> Option<([f32; 3], [f32; 3])> {
             Some(([-0.5; 3], [0.5; 3]))
         }
+    }
+
+    /// `Sheet`'s image and regions, and a cube.
+    struct SheetAndCube;
+    impl Textures for SheetAndCube {
+        fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+            Sheet.sprite(name)
+        }
+        fn region(&mut self, sheet: &str, region: &str) -> Result<Region, String> {
+            Sheet.region(sheet, region)
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn mesh_and_billboard_repeat_and_offset() {
+        let mut t = SheetAndCube;
+        let draw = |t: &mut SheetAndCube, cmd: Value| {
+            let mut b = Builder::new(t);
+            let r = b.command(&cmd);
+            (b.scene.draws.first().cloned(), r)
+        };
+        // Spelled as on a sprite: true, x, y (false and null: no repeat).
+        for (rep, want) in [(json!(true), [true, true]), (json!("x"), [true, false]), (json!("y"), [false, true]), (json!(false), [false; 2]), (Value::Null, [false; 2])] {
+            let (d, r) = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "repeat": rep}));
+            r.unwrap();
+            assert_eq!(d.unwrap().repeat, want);
+            let (d, r) = draw(&mut t, json!({"billboard": "hero", "repeat": rep}));
+            r.unwrap();
+            assert_eq!(d.unwrap().repeat, want);
+        }
+        // offset is in image pixels, so it becomes uvs over the 64 x 32 image.
+        let (d, _) = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "repeat": true, "offset": [16, 8]}));
+        let d = d.unwrap();
+        assert_eq!((d.uv_offset, d.uv_rect), ([0.25, 0.25], [0.0, 0.0, 1.0, 1.0]));
+        let (d, _) = draw(&mut t, json!({"billboard": "hero", "offset": [-32, 64]}));
+        assert_eq!(d.unwrap().uv_offset, [-0.5, 2.0]);
+        // No offset (or no texture): none.
+        assert_eq!(draw(&mut t, json!({"mesh": "plane", "texture": "hero"})).0.unwrap().uv_offset, [0.0; 2]);
+        let (d, _) = draw(&mut t, json!({"mesh": "plane", "repeat": true, "offset": [3, 3]}));
+        assert_eq!((d.as_ref().unwrap().repeat, d.unwrap().uv_offset), ([false; 2], [0.0; 2]));
+        // Bad values are errors, as on a sprite.
+        let e = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "repeat": "z"})).1.unwrap_err();
+        assert_eq!(e, "mesh repeat needs true, false, \"x\" or \"y\"");
+        let e = draw(&mut t, json!({"billboard": "hero", "offset": [1]})).1.unwrap_err();
+        assert_eq!(e, "billboard offset needs [u v]");
+        // An atlas region can't repeat: drawn without it, and said. Its offset
+        // is in the region's pixels.
+        let (d, r) = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "region": "idle", "repeat": true, "offset": [8, 0]}));
+        let d = d.unwrap();
+        assert_eq!((d.repeat, d.uv_offset, d.uv_rect), ([false; 2], [0.5, 0.0], [0.0, 0.0, 0.25, 1.0]));
+        assert!(r.unwrap_err().contains("an atlas region can't repeat"));
+        let (d, r) = draw(&mut t, json!({"billboard": "hero", "region": "idle", "repeat": "x"}));
+        assert_eq!(d.unwrap().repeat, [false; 2]);
+        assert!(r.unwrap_err().starts_with("billboard hero: an atlas region can't repeat"));
     }
 
     fn near3(a: [f32; 3], b: [f32; 3]) -> bool {
