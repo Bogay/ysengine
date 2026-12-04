@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Save-as, offer and open-file** ([#480](https://github.com/Bogay/ysengine/issues/480),
+  [#487](https://github.com/Bogay/ysengine/issues/487)). `{"fs" "save-as" "name" "board.yaml" "yaml" d}`,
+  `{"fs" "offer" "path" "user://exports/a.svg"}` and `{"fs" "open-file" "accept" [".yaml"] "as" "yaml"}`
+  (`fs-save-as`, `fs-offer`, `fs-open-file`) ask the player for a file of their own: the system's save and open
+  dialogs on the desktop (rfd, through the xdg desktop portal on Linux, no GTK), a save picker or download and a
+  file picker in the browser. The answer comes in a later input once the player chose, and is recorded, so
+  replays never open a dialog. `GAY_ENGINE_DIALOG` answers for the player in scripts.
+
 - **Sounds from samples** ([#476](https://github.com/Bogay/ysengine/issues/476)).
   `{"sound-make" "blip" "rate" 22050 "samples" [...]}` (`make-sound` in the prelude) makes a sound from a list of
   samples, mono or interleaved stereo, and `sound` then plays it under that name like a file, on the desktop and in

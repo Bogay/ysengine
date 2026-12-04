@@ -124,9 +124,97 @@ export class Folder {
         await io('mkdir', () => f.mkdir(parts));
         return { ok: true };
       default:
-        throw new Error(`fs: ${req.op}`);
+        // save-as, offer and open-file ask the player: web/engine.js.
+        throw new Error(DIALOG_OPS.has(req.op) ? `${req.op}: the engine asks the player, not the folder` : `fs: ${req.op}`);
     }
   }
+}
+
+// fs save-as, offer and open-file: the player's own files (src/dialogs.rs on
+// the desktop). The page asks with what it has: a save picker where the
+// browser offers one (else a download), and a file input. They need the
+// user gesture of the click or key press whose update asked, as fullscreen
+// does; web/engine.js puts their answers in a later input.
+
+/** The fs operations that ask the player (src/fs_check.rs DIALOG_OPS). */
+export const DIALOG_OPS = new Set(['save-as', 'open-file', 'offer']);
+
+/** The largest file an open-file reads (src/dialogs.rs MAX_OPEN). */
+export const MAX_OPEN = 64 << 20;
+
+/** Hand the player bytes as a file called name: a save picker where there
+ *  is one (the answer says if they cancelled), else a download. */
+export async function saveFile(name, bytes, win = globalThis) {
+  if (typeof win.showSaveFilePicker === 'function') {
+    try {
+      const handle = await win.showSaveFilePicker({ suggestedName: name });
+      const w = await handle.createWritable();
+      await w.write(bytes);
+      await w.close();
+      return { ok: true, name: handle.name };
+    } catch (e) {
+      if (e?.name === 'AbortError') return { cancelled: true };
+      // No user gesture left (SecurityError), or no picker here: download.
+      if (e?.name !== 'SecurityError' && e?.name !== 'NotAllowedError') throw e;
+    }
+  }
+  const url = URL.createObjectURL(new Blob([bytes]));
+  const a = win.document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.style.display = 'none';
+  win.document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { ok: true, name };
+}
+
+/** Ask the player for a file (accept: extensions like ".yaml"): the File,
+ *  or null when they cancelled. Browsers show a file picker only right after
+ *  a click or key press; without one it fails rather than wait forever. */
+export function pickFile(accept, win = globalThis) {
+  if (win.navigator?.userActivation && !win.navigator.userActivation.isActive) {
+    return Promise.reject(new Error('open-file: the browser shows a file picker only right after a click or key press'));
+  }
+  return new Promise((resolve) => {
+    const input = win.document.createElement('input');
+    input.type = 'file';
+    if (accept.length) input.accept = accept.join(',');
+    input.style.display = 'none';
+    const done = (file) => { input.remove(); resolve(file); };
+    input.addEventListener('change', () => done(input.files?.[0] ?? null));
+    input.addEventListener('cancel', () => done(null));
+    win.document.body.append(input);
+    input.click();
+  });
+}
+
+/** Carry out a checked save-as, offer or open-file (fsCheck's answer req,
+ *  for the folder) and answer as src/dialogs.rs does. */
+export async function fileDialog(m, folder, req, win = globalThis) {
+  if (req.op === 'open-file') {
+    const file = await pickFile(req.accept, win);
+    if (!file) return { cancelled: true };
+    if (file.size > MAX_OPEN) {
+      return { error: `open-file ${file.name}: ${file.size} bytes is more than the ${MAX_OPEN} an open-file reads` };
+    }
+    return JSON.parse(m.fsOpened(req.as ?? undefined, file.name, new Uint8Array(await file.arrayBuffer())));
+  }
+  let bytes;
+  if (req.op === 'offer') {
+    const f = req.user ? folder.user : folder;
+    if (!f) throw new Error(`offer ${req.shown}: there is no user:// folder here`);
+    try {
+      bytes = await f.readBytes(req.parts);
+    } catch (e) {
+      const notFound = e instanceof NotFound || e?.name === 'NotFoundError';
+      throw new Error(m.fsIoError('offer', req.shown, notFound, e.message ?? String(e)));
+    }
+  } else {
+    bytes = new TextEncoder().encode(req.text);
+  }
+  return saveFile(req.name, bytes, win);
 }
 
 /** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and

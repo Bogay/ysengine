@@ -40,6 +40,7 @@ mod cache;
 mod config_keys;
 mod crash;
 mod devtools;
+mod dialogs;
 mod doc;
 mod draw;
 mod editcmd;
@@ -1107,6 +1108,9 @@ impl App {
         let elapsed = (now - self.last).as_secs_f64().min(0.25);
         self.last = now;
 
+        if self.game.poll_dialogs() {
+            self.dirty = true;
+        }
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.last_reload_check = now;
             if self.game.poll_scenes() {
