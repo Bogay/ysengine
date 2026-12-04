@@ -572,6 +572,13 @@ prelude and clojure.core define:
 - The strip under the code shows the **signature** and first doc line of the
   call the cursor is in (`clamp(x lo hi) - Clamp x into [lo, hi].`), or the
   problem on the cursor's line.
+- **Fix**: when the lint has a rewrite for the problem on the cursor's line
+  (the rules marked "fix" in [docs/lint.md](lint.md#fixes), and a custom
+  rule's `fix`), the strip shows a **Fix** button that makes it; mod+. in the
+  code does the same. **Fix all** by the Problems title makes every fix in the
+  file that keeps the code's meaning (not custom rules' fixes, which go one at
+  a time). Like Format, the result is an unsaved edit, and a fix is offered
+  only while the problems are for the text as it is.
 - **Go to definition**: ctrl+click a name, or put the cursor on it and press
   mod+b. A local or a name in another file of the game opens there; a
   prelude function opens `prelude.ys`, the engine's prelude, read only.
