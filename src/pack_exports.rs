@@ -24,6 +24,9 @@ use serde_json::Value;
 /// What an address starts with (src/packs.rs `SCHEME`).
 const SCHEME: &str = "pack://";
 
+/// The characters that end an address (besides white space).
+const END: &str = "\"'()[]{},;`<>|\\";
+
 /// The folders a package's files are in, as a pattern may start with them
 /// (src/load.rs `DATA_FOLDERS`, plus assets/).
 const KIND_DIRS: &[&str] = &["assets", "scenes", "prefabs", "animations", "tilesets", "particles", "vfx"];
@@ -91,7 +94,7 @@ pub fn addresses(text: &str) -> Vec<(String, String)> {
     let mut rest = text;
     while let Some(i) = rest.find(SCHEME) {
         let after = &rest[i + SCHEME.len()..];
-        let end = after.find(|c: char| c.is_whitespace() || "\"'()[]{},;`<>|\\".contains(c)).unwrap_or(after.len());
+        let end = after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len());
         let addr = &after[..end];
         if let Some((pack, path)) = addr.split_once('/') {
             let path = path.trim_end_matches([':', '.']);
@@ -106,6 +109,40 @@ pub fn addresses(text: &str) -> Vec<(String, String)> {
         rest = &after[end..];
     }
     out
+}
+
+/// `text` with the addresses of the package `pack` that `renamed` moves
+/// ((old path, new path), as plugin_manifest::renamed_of gives them) written
+/// with their new path: `pack://ui/blue.png` becomes `pack://ui/buttons/blue.png`
+/// for `blue: buttons/blue`. An ending (`.png`) is kept; everything else in
+/// the text is left as it is. None when nothing changes.
+pub fn fix_addresses(text: &str, pack: &str, renamed: &[(String, String)]) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut changed = false;
+    while let Some(i) = rest.find(SCHEME) {
+        let start = i + SCHEME.len();
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let end = after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len());
+        let addr = &after[..end];
+        let moved = addr.split_once('/').filter(|(p, _)| *p == pack).and_then(|(_, path)| {
+            let found = addresses(&format!("{SCHEME}{addr}")).pop()?.1;
+            let new = &renamed.iter().find(|(o, _)| *o == found)?.1;
+            // The address's path starts with the found path; the rest is its ending.
+            path.strip_prefix(found.as_str()).map(|tail| format!("{pack}/{new}{tail}"))
+        });
+        match moved {
+            Some(m) => {
+                out.push_str(&m);
+                changed = true;
+            }
+            None => out.push_str(addr),
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    changed.then_some(out)
 }
 
 /// The warnings for internal addresses in the game's own files. `files` are
@@ -220,6 +257,18 @@ mod tests {
             ("pack://ui/button".to_string(), "prefab: ui's prefabs/button.yaml".to_string()),
             ("pack://ui/buttons/blue".to_string(), "image: ui's assets/buttons/blue.png".to_string()),
         ]);
+    }
+
+    #[test]
+    fn fix_addresses_writes_moved_paths() {
+        let moved = vec![("blue".to_string(), "buttons/blue".to_string()), ("a/b".to_string(), "c".to_string())];
+        let text = "sprite: pack://ui/blue\nimg: \"pack://ui/blue.png\"\nkeep: pack://ui/bluer pack://other/blue\nx: [pack://ui/a/b, pack://ui/a/b/c]\n";
+        assert_eq!(
+            fix_addresses(text, "ui", &moved).as_deref(),
+            Some("sprite: pack://ui/buttons/blue\nimg: \"pack://ui/buttons/blue.png\"\nkeep: pack://ui/bluer pack://other/blue\nx: [pack://ui/c, pack://ui/a/b/c]\n")
+        );
+        assert_eq!(fix_addresses("pack://ui/buttons/blue", "ui", &moved), None);
+        assert_eq!(fix_addresses("pack://ui/blue: tick", "ui", &moved).as_deref(), Some("pack://ui/buttons/blue: tick"));
     }
 
     #[test]
