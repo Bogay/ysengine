@@ -120,6 +120,14 @@ impl NativePlugin for Nav {
         "Pathfinding on square and hex grids, in Rust: A* paths, flow fields, moving along them and reachable cells (nav-grid, nav-path, nav-flow, nav-step, nav-move, nav-reach, nav-cuts?)."
     }
 
+    fn version(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn license(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_LICENSE"))
+    }
+
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
     }

@@ -10,7 +10,7 @@ import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
-import { SecretVault } from './secrets.js';
+import { Passkey, SecretVault } from './secrets.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
@@ -1155,7 +1155,11 @@ export class Game {
   /** The game's secrets (web/secrets.js), opened the first time one is
    *  needed. */
   secrets() {
-    this.secretVault ??= new SecretVault(this.name, { log: (m) => this.log(m) });
+    // `secrets: passkey` in config: unlocked with a passkey (WebAuthn PRF).
+    this.secretVault ??= new SecretVault(this.name, {
+      log: (m) => this.log(m),
+      passkey: this.config?.secrets === 'passkey' ? new Passkey(this.name) : null,
+    });
     return this.secretVault;
   }
 

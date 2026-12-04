@@ -79,6 +79,14 @@ impl NativePlugin for Markdown {
         "Markdown with pulldown-cmark: md-parse into blocks of styled spans, md-search across notes, md-outline, md-words, md-html."
     }
 
+    fn version(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn license(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_LICENSE"))
+    }
+
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
     }

@@ -218,6 +218,33 @@ does. gay-server has the ones that need no engine:
 
 A name gay-server doesn't have is an error when the app loads.
 
+### htmx
+
+[htmx](https://htmx.org) lets a page send requests from its own elements
+(`button(hx-post=/like hx-target=#count)`) and swap the HTML that comes back into the page.
+The server only answers with HTML, often a small part of a page, and the prelude has the
+headers htmx sends and reads:
+
+| Call | What it does |
+|---|---|
+| `htmx?(req)` | true for a request from htmx (`HX-Request`), but not for a history restore, which wants the whole page |
+| `htmx-target(req)` | the id of the element htmx will swap (`HX-Target`), or nil |
+| `htmx-view(req page part)` | `html(part())` for htmx and `html(page())` otherwise, with `Vary: HX-Request` |
+| `htmx-trigger(result events)` | fire events in the browser after the swap (`HX-Trigger`): a name, a list of names, or a map of name to detail |
+| `htmx-retarget(result selector)`, `htmx-reswap(result how)` | swap somewhere else, or another way (`innerHTML`, `beforeend`, ...) |
+| `htmx-push-url(result url)` | put url in the address bar and history |
+| `htmx-redirect(url)`, `htmx-refresh()` | a full page load of url, or a reload |
+
+The `result` helpers wrap any answer, asks included, as `after` does. With the
+[html](packages/html.md) package, a page is a tree with `block`s, and the part is one of
+them: `htmx-view(req \(html-render(page data)) \(html-render-block(page "items" data)))`.
+
+[`backend/htmx-todo`](../backend/htmx-todo/) is a todo list in about 150 lines: adding,
+checking and deleting answer with one `<li>`, an `HX-Trigger` event makes the counter load
+itself, search swaps the list block as you type, and the form still works without
+JavaScript. It loads htmx 2.0.4 from unpkg with Subresource Integrity, so the app serves no
+script of its own.
+
 ## app.yaml
 
 Every key is optional:

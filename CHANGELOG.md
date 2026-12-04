@@ -18,6 +18,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `xs.0`, `xs.$i` or `get(xs i)`. A shader's parameters now share 56 floats instead of 8 (float params work
   as before). See the README's "Helper functions and loops".
 
+- **Plugins say their licence.** Native plugins give a `version`, an SPDX `license` and `notice` text
+  (all optional on `gay_plugin::NativePlugin`; the engine's own give their crate's), which
+  `plugin-info(name)` returns with `kind: native`; `native-plugins()` lists them. A plugin.yaml can name
+  its licence text with `license_file:` (a file in its folder, which `pkg pack` and `pkg add` check is
+  there), and `license` and `repository` must be text. See
+  [docs/plugins.md](docs/plugins.md#the-manifest).
+
+- **htmx in gay-server.** The server prelude reads htmx's request headers (`htmx?(req)`, `htmx-target`)
+  and sets the ones it acts on (`htmx-trigger`, `htmx-retarget`, `htmx-reswap`, `htmx-push-url`,
+  `htmx-redirect`, `htmx-refresh`); `htmx-view(req page part)` answers htmx with the part and others with
+  the page. The html package takes `name?=expr` for an attribute that is there only when expr is true
+  (`input(type=checkbox checked?=t.done)`). `backend/htmx-todo` is a todo list that updates in place. See
+  [docs/server.md](docs/server.md#htmx).
+
 - **HTML as YAML data: the `html` package.** `requires: [html]` (which loads `template` too) writes HTML
   Pug-style: keys are elements (`div.card#main(href=/x hx-post=/like)`), values are their content, and
   text and attributes are escaped. `html-string(tree)` renders data built in code; `html-render(tree data

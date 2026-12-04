@@ -181,9 +181,12 @@ defn html-impl-attr-list(s):
   ws =: re-seq(/[^\s=,"']+(?:=(?:"(?:[^"\\]|\\.)*"|'[^']*'|(?:\{\{.*?\}\}|[^\s,"'])+))?/ s)
   mapv: html-impl-attr-pair ws
 
+# name?=expr is there only when expr is true (in a template).
 defn html-impl-attr-pair(w):
   i =: clojure::string/index-of(w "=")
-  =>: if(nil?(i) vector(w true) vector(subs(w 0 i) html-impl-unquote(subs(w (i + 1)))))
+  k =: if(nil?(i) w subs(w 0 i))
+  v =: if(nil?(i) true html-impl-unquote(subs(w (i + 1))))
+  =>: if(clojure::string/ends-with?(k "?") vector(subs(k 0 (count(k) - 1)) hash-map("if" v)) vector(k v))
 
 defn html-impl-unquote(v):
   q =: (count(v) >= 2) && contains?(hash-set("\"" "'") subs(v 0 1)) && (subs(v (count(v) - 1)) == subs(v 0 1))
@@ -207,6 +210,7 @@ defn html-impl-attr(kv tpl):
   cond:
     (nil?(v) || false?(v)): ""
     true?(v): str(" " k)
+    map?(v) && contains?(v "if"): html-impl-tpl-only(str(k "?=") tpl \(str("{{#if " get(v "if") "}} " k "{{/if}}")))
     sequential?(v): str(" " k "=\"" html-impl-text(clojure::string/join(" " map(str remove(nil? v))) tpl) "\"")
     else: str(" " k "=\"" html-impl-text(str(v) tpl) "\"")
 

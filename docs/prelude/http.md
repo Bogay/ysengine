@@ -160,6 +160,30 @@ can use each other's keys, as they can read each other's storage. Without
 IndexedDB the secrets stay in plain page storage (said once in the log). If the
 site's data is cleared in part and the key is gone, its secrets start over.
 
+**Passkeys (browser, opt-in).** A game that keeps something worth more, such as
+a paid API key, can ask for `secrets: passkey` in `config`. Its key is then kept
+in IndexedDB only wrapped, under a key that a passkey's WebAuthn PRF extension
+gives back after Touch ID, Windows Hello, a phone or a security key's PIN:
+
+- The first time the game needs a secret, the browser asks the player to make a
+  passkey; after that, once per page load. A script on the page or a copied
+  browser profile gets nothing without the player.
+- Secrets the game already kept under the plain IndexedDB key move under the
+  passkey the first time they open.
+- A cancelled prompt answers that request `http: secrets are locked: ...` and
+  refuses that `secret-set`; the next one asks again.
+- Where the browser or authenticator has no PRF (Chrome and Edge 116+, Firefox
+  135+ and Safari 18+ with iCloud Keychain have it; some password managers and
+  older Windows Hello don't) the game gets the IndexedDB key, said once in the
+  log.
+- A passkey belongs to the site's host name: a game moved to another host can't
+  unlock its old secrets, and the player gives them again. Some browsers (Safari)
+  show the prompt only right after a click or a key press.
+- A player who deletes the passkey from their password manager can't unlock
+  the secrets again; every request answers locked until the site's data is
+  cleared.
+- The desktop ignores it: there the OS keychain already asks when it should.
+
 ## Replays, tests and online play
 
 Answers are part of the input, so `run --record` writes them, and `replay`,

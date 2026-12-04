@@ -11,6 +11,9 @@
 //   - a secret that isn't kept answers the request at once;
 //   - a page whose IndexedDB can't open keeps a sealed entry locked, and
 //     overwrites nothing.
+//   - with `secrets: passkey` and Chromium's virtual authenticator (PRF on),
+//     the secrets move under a passkey, IndexedDB holds only the wrapped key,
+//     a new page load unlocks them, and a refused prompt answers locked.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -139,6 +142,46 @@ try {
   check('blocked IndexedDB: locked', /can't be read/.test(locked.why ?? ''), true);
   check('blocked IndexedDB: set refused', /secrets are locked/.test(locked.refused ?? ''), true);
   check('blocked IndexedDB: entry kept', locked.same, true);
+
+  // Passkeys (`secrets: passkey`): Chromium's virtual authenticator with PRF.
+  // The secrets kept above under the IndexedDB key move under a passkey.
+  const pk = await open();
+  const cdp = await ctx.newCDPSession(pk.p);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+    protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true,
+    isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true,
+  } });
+  const caps = await pk.p.evaluate(async () => (await PublicKeyCredential.getClientCapabilities?.())?.['extension:prf'] ?? null);
+  check('passkey: the browser lists PRF', caps, true);
+  const usePasskey = () => pk.p.evaluate(() => { window.game.config.secrets = 'passkey'; window.game.secretVault = null; });
+  await usePasskey();
+  const moved = await ask(pk.p, 'p1', 'api');
+  check('passkey: the moved secret still fills the header', moved?.body?.match, true);
+  check('passkey: said it moved', pk.logs.some((l) => l.includes('moved under a passkey')), true);
+  const idb = () => pk.p.evaluate(async (n) => {
+    const db = await new Promise((ok, no) => { const r = indexedDB.open('gay-engine-keys'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const get = (k) => new Promise((ok) => { const r = db.transaction('keys').objectStore('keys').get(k); r.onsuccess = () => ok(r.result); });
+    const rec = await get(`passkey:${n}`);
+    return { plainKey: !!(await get(n)), record: !!rec, wrapped: rec?.wrapped instanceof ArrayBuffer, cryptoKeys: Object.values(rec ?? {}).some((v) => v instanceof CryptoKey) };
+  }, name);
+  check('passkey: only a wrapped key in IndexedDB', await idb(), { plainKey: false, record: true, wrapped: true, cryptoKeys: false });
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+  check('passkey: one passkey made', credentials.length, 1);
+  // A new page load unlocks with the passkey.
+  await pk.p.reload();
+  await pk.p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+  await usePasskey();
+  const back = await ask(pk.p, 'p2', 'api');
+  check('passkey: a new page load unlocks it', back?.body?.match, true);
+  // The player says no: the request answers locked (asking again is in
+  // web/secrets.test.mjs: Chromium's virtual authenticator keeps refusing
+  // once user verification was turned off).
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+  await pk.p.evaluate(() => { window.game.secretVault = null; });
+  const no = await ask(pk.p, 'p3', 'api');
+  check('passkey: refused, the request answers locked', /secrets are locked: their passkey didn't unlock them/.test(no?.error ?? ''), true);
+  check('passkey: the token never in the page log', pk.logs.some((l) => l.includes(TOKEN)), false);
 } finally {
   await browser.close();
   server.kill();

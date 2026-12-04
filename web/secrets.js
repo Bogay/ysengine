@@ -18,6 +18,18 @@
 //
 // The crypto is async, so every call goes through one queue: a `secret-set`
 // is kept before a later request reads the secrets.
+//
+// Passkeys (`config` `secrets: passkey`, opt-in): the game's data key is kept
+// in IndexedDB only wrapped (AES-KW) under a key derived (HKDF) from a
+// passkey's WebAuthn PRF output, so it comes back only after Touch ID, Windows
+// Hello, a security key's PIN or the like: once per page load, the first time
+// a secret is needed. Where PRF isn't there the game gets the IndexedDB key
+// above, said once in the log. Secrets already sealed with an IndexedDB key
+// move under the passkey the first time they open. A passkey is bound to the
+// site's host name: a game moved to another host can't unlock its old
+// secrets, and the player gives them again (they are tokens, not saves). A
+// cancelled prompt leaves the secrets locked for that request only; the next
+// one asks again.
 
 export const SECRET_PREFIX = 'gay-engine-secrets:';
 const DB = 'gay-engine-keys';
@@ -68,6 +80,99 @@ export function newKey(crypto = globalThis.crypto) {
   return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
+const PRF_SALT = new TextEncoder().encode('gay-engine secrets v1');
+const WRAP_INFO = new TextEncoder().encode('gay-engine secrets wrap v1');
+
+/** A passkey that unlocks one game's data key through the PRF extension. */
+export class Passkey {
+  constructor(game, { credentials = globalThis.navigator?.credentials, PKC = globalThis.PublicKeyCredential, crypto = globalThis.crypto, policy = globalThis.document?.featurePolicy } = {}) {
+    Object.assign(this, { game, credentials, PKC, crypto, policy });
+  }
+
+  /** Could PRF be here? Only a real create() and get() say for sure: some
+   *  browsers list it and then give nothing. */
+  async maybe() {
+    if (!this.credentials?.create || !this.PKC) return false;
+    // A frame (an artifact, an itch.io embed) that isn't allowed WebAuthn
+    // would refuse every prompt: the IndexedDB key instead.
+    const allows = (f) => this.policy?.allowsFeature?.(f) !== false;
+    if (!allows('publickey-credentials-create') || !allows('publickey-credentials-get')) return false;
+    if (typeof this.PKC.getClientCapabilities === 'function') {
+      try {
+        const c = await this.PKC.getClientCapabilities();
+        if (c?.['extension:prf'] === false) return false;
+      } catch { /* go on and try */ }
+    }
+    return true;
+  }
+
+  /** Make a passkey: {id, prf}, or null when the browser or authenticator
+   *  has no PRF. Throws when the player says no. */
+  async create() {
+    const cred = await this.credentials.create({
+      publicKey: {
+        rp: { name: 'GAY Engine' },
+        user: { id: this.crypto.getRandomValues(new Uint8Array(16)), name: this.game, displayName: `${this.game} (game secrets)` },
+        challenge: this.crypto.getRandomValues(new Uint8Array(32)),
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { userVerification: 'required', residentKey: 'discouraged' },
+        timeout: 120000,
+        extensions: { prf: { eval: { first: PRF_SALT } } },
+      },
+    });
+    const prf = cred?.getClientExtensionResults?.()?.prf;
+    if (!prf?.enabled) return null;
+    const id = cred.rawId;
+    const first = prf.results?.first ?? (await this.prf(id));
+    return first ? { id, prf: first } : null;
+  }
+
+  /** The PRF output of passkey `id` (after the player's check), or null. */
+  async prf(id) {
+    const a = await this.credentials.get({
+      publicKey: {
+        challenge: this.crypto.getRandomValues(new Uint8Array(32)),
+        allowCredentials: [{ type: 'public-key', id }],
+        userVerification: 'required',
+        timeout: 120000,
+        extensions: { prf: { eval: { first: PRF_SALT } } },
+      },
+    });
+    return a?.getClientExtensionResults?.()?.prf?.results?.first ?? null;
+  }
+
+  /** The key that wraps the data key, from a PRF output. */
+  async wrapping(prf) {
+    const base = await this.crypto.subtle.importKey('raw', prf, 'HKDF', false, ['deriveKey']);
+    return this.crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: WRAP_INFO }, base, { name: 'AES-KW', length: 256 }, false, ['wrapKey', 'unwrapKey']);
+  }
+
+  unwrap(wrapped, wk) {
+    return this.crypto.subtle.unwrapKey('raw', wrapped, wk, 'AES-KW', 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+
+  /** A new data key under a new passkey: {key, record} (record goes in
+   *  IndexedDB), or null without PRF. */
+  async make() {
+    const made = await this.create();
+    if (!made) return null;
+    const wk = await this.wrapping(made.prf);
+    const raw = await this.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+    const wrapped = await this.crypto.subtle.wrapKey('raw', raw, wk, 'AES-KW');
+    return { key: await this.unwrap(wrapped, wk), record: { id: made.id, wrapped } };
+  }
+
+  /** The data key in `record`, after the player's check. */
+  async open(record) {
+    const prf = await this.prf(record.id);
+    if (!prf) throw new Error('the passkey gave no PRF result');
+    return this.unwrap(record.wrapped, await this.wrapping(prf));
+  }
+}
+
+/** What a refused or cancelled WebAuthn prompt says. */
+const promptError = (e) => (e?.name === 'NotAllowedError' ? 'the passkey prompt was cancelled or timed out' : `${e?.name ?? 'Error'}: ${e?.message ?? e}`);
+
 export async function seal(key, game, secrets, crypto = globalThis.crypto) {
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const plain = new TextEncoder().encode(JSON.stringify(secrets));
@@ -101,8 +206,8 @@ function parse(text) {
 export class SecretVault {
   /** `game`: the game's name (its storage and key name). `keys`: where keys
    *  live (IdbKeys, or a stand-in in tests; null: none). */
-  constructor(game, { storage = globalThis.localStorage, keys = new IdbKeys(), crypto = globalThis.crypto, log = () => {} } = {}) {
-    Object.assign(this, { game, storage, keys, crypto, log });
+  constructor(game, { storage = globalThis.localStorage, keys = new IdbKeys(), crypto = globalThis.crypto, log = () => {}, passkey = null } = {}) {
+    Object.assign(this, { game, storage, keys, crypto, log, passkey });
     this.queue = Promise.resolve();
     this.opened = null;   // {secrets, key} once open; key null: plain
     this.locked = null;   // why, once the store can't be read
@@ -125,12 +230,59 @@ export class SecretVault {
 
   async key() {
     if (!this.keys) throw new Error('no key store here');
+    const viaPasskey = await this.passkeyKey();
+    if (viaPasskey) return viaPasskey;
     let k = await this.keys.get(this.game);
     if (!k) {
       k = await newKey(this.crypto);
       await this.keys.put(this.game, k);
     }
     return k;
+  }
+
+  /** The data key under the game's passkey, when it asks for one and the
+   *  browser has PRF: the passkey already made (a request may have needed
+   *  the secrets before any was kept), else a new one. Null without PRF
+   *  (said once). Throws when the player cancels, so nothing is kept without
+   *  the passkey they asked for. */
+  async passkeyKey() {
+    if (!this.passkey) return null;
+    const record = await this.keys.get(`passkey:${this.game}`);
+    if (record) {
+      try {
+        return await this.passkey.open(record);
+      } catch (e) {
+        throw Object.assign(new Error(`their passkey didn't unlock them (${promptError(e)})`), { again: true });
+      }
+    }
+    let made = null;
+    if (await this.passkey.maybe()) {
+      try {
+        made = await this.passkey.make();
+      } catch (e) {
+        throw Object.assign(new Error(`no passkey was made (${promptError(e)})`), { again: true });
+      }
+    }
+    if (!made) {
+      this.log('[secret] no passkey with PRF here; the secrets use a key in IndexedDB instead');
+      this.passkey = null;
+      return null;
+    }
+    await this.keys.put(`passkey:${this.game}`, made.record);
+    return made.key;
+  }
+
+  /** The key of a sealed entry: under its passkey when it has one (asks the
+   *  player), else in IndexedDB. Throws why it can't be had. */
+  async sealedKey() {
+    const record = await this.keys.get(`passkey:${this.game}`);
+    if (!record) return { key: await this.keys.get(this.game), passkey: false };
+    if (!this.passkey) this.passkey = new Passkey(this.game, { crypto: this.crypto });
+    try {
+      return { key: await this.passkey.open(record), passkey: true };
+    } catch (e) {
+      throw Object.assign(new Error(`their passkey didn't unlock them (${promptError(e)})`), { again: true });
+    }
   }
 
   /** Open the store: once, the first time a secret is needed. */
@@ -140,19 +292,29 @@ export class SecretVault {
     const found = parse(this.read());
     if (found.bad) return this.lock(found.bad);
     if (found.sealed) {
-      let key;
+      let key, underPasskey = false;
       try {
-        key = this.keys && (await this.keys.get(this.game));
+        if (this.keys) ({ key, passkey: underPasskey } = await this.sealedKey());
       } catch (e) {
+        // A cancelled passkey prompt: locked for now, asked again next time.
+        if (e.again) return this.lock(e.message, true);
         return this.lock(`their key can't be read (${e.message ?? e})`);
       }
       if (key) {
         try {
           this.opened = { secrets: await unseal(key, this.game, found.sealed, this.crypto), key };
-          return this.opened;
         } catch {
-          return this.lock("they don't open with their key (changed or damaged)");
+          // A move cut short (the passkey record kept, the secrets not yet
+          // sealed again): they still open with their IndexedDB key.
+          const old = underPasskey && (await this.keys.get(this.game).catch(() => null));
+          const secrets = old && (await unseal(old, this.game, found.sealed, this.crypto).catch(() => null));
+          if (!secrets) return this.lock("they don't open with their key (changed or damaged)");
+          this.opened = { secrets, key };
+          await this.finishMove();
+          return this.opened;
         }
+        if (this.passkey && !underPasskey) await this.movePasskey();
+        return this.opened;
       }
       if (!this.keys) return this.lock('their key is in IndexedDB, which this page has none of');
       this.log('[secret] the key of these secrets is gone from this browser (site data cleared?): they start over');
@@ -162,6 +324,7 @@ export class SecretVault {
     try {
       key = await this.key();
     } catch (e) {
+      if (e.again) return this.lock(e.message, true);
       this.log(`[secret] no key store here (${e.message ?? e}); keeping secrets in plain page storage`);
     }
     this.opened = { secrets: found.plain, key };
@@ -172,8 +335,34 @@ export class SecretVault {
     return this.opened;
   }
 
-  lock(why) {
-    this.locked = why;
+  /** Secrets sealed with an IndexedDB key, in a game that asks for a
+   *  passkey: seal them again under one, once. A cancelled prompt leaves them
+   *  as they are, asked again on the next page load. */
+  async movePasskey() {
+    let key;
+    try {
+      key = await this.passkeyKey();
+    } catch (e) {
+      this.log(`[secret] the secrets stay under their IndexedDB key: ${e.message}`);
+      return;
+    }
+    if (!key) return;
+    this.opened.key = key;
+    await this.finishMove();
+  }
+
+  /** Seal the secrets under the passkey's key, then forget the IndexedDB
+   *  key (in that order, so a move cut short loses nothing). */
+  async finishMove() {
+    await this.save();
+    await this.keys.delete?.(this.game);
+    this.log('[secret] the secrets moved under a passkey');
+  }
+
+  /** Locked: why. `again`: only this time (a cancelled prompt), so the next
+   *  request asks again. */
+  lock(why, again = false) {
+    if (!again) this.locked = why;
     this.log(`[secret] secrets are locked: ${why}`);
     throw new Error(why);
   }
