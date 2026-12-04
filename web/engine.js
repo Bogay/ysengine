@@ -298,7 +298,7 @@ export function isLocaleEffect(fx) {
  *  with the game; src/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
-  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
+  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
   const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'sound-make' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
@@ -365,6 +365,9 @@ function rollbackAdvantage(n, rate) {
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
 const SAVE_PREFIX = 'gay-engine:';
+// A game's secrets (the `secret` effect, src/http.rs) are one localStorage
+// entry, "gay-engine-secrets:<game>", never in the state or a save.
+const SECRET_PREFIX = 'gay-engine-secrets:';
 
 export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
@@ -1112,6 +1115,7 @@ export class Game {
       else if ('load' in fx) this.loadEffect(fx);
       // http requests go out now; an input after the answer came brings it.
       else if (isHttpEffect(fx)) this.httpEffect(fx);
+      else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
     }
@@ -1144,11 +1148,39 @@ export class Game {
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
-    this.http.request(fx, this.config.http, (m) => this.log(m));
+    this.http.request(fx, this.config.http, (m) => this.log(m), () => this.secrets());
+  }
+
+  /** The game's secrets, {name: value}, from page storage. */
+  secrets() {
+    try {
+      const v = JSON.parse(localStorage.getItem(SECRET_PREFIX + this.name) ?? '{}');
+      return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** The `secret` effect: keep (or forget) one secret in page storage. Off
+   *  in online and hosted games, as on the desktop. */
+  secretEffect(fx) {
+    if (this.net) { this.log('[secret] secrets are off in online games: 1 dropped'); return; }
+    if (this.headless) return;
+    const r = JSON.parse(rules.secretSet(JSON.stringify(fx)));
+    if (r.error) { this.log(`[secret] ${r.error}`); return; }
+    const all = this.secrets();
+    if (r.value == null) delete all[r.name];
+    else if (!(r.name in all) && Object.keys(all).length >= r.most) { this.log(`[secret] more than ${r.most} secrets`); return; }
+    else all[r.name] = r.value;
+    try {
+      localStorage.setItem(SECRET_PREFIX + this.name, JSON.stringify(all));
+    } catch (e) {
+      this.log(`[secret] ${e.message}`);
+    }
   }
 
   effect(fx) {
-    if ('log' in fx) this.log(String(fx.log));
+    if ('log' in fx) this.log(typeof fx.log === 'string' ? fx.log : JSON.stringify(fx.log));
     // sound, sound-stop, music and volume. Catching up plays no one-shots
     // from the past (voices still follow); a muted hosted game plays nothing.
     // A sound's `at` counts from the nominal time of the tick that made it.

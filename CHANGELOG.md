@@ -17,6 +17,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `scripts/normal-map.py` makes a normal map from a height map; `games/relief` shows it. Sprites without a
   normal map draw as before.
 
+- **Secrets for API tokens** ([#493](https://github.com/Bogay/ysengine/issues/493)).
+  `{"secret" "set" "name" "github" "value" v}` (`secret-set`) keeps a token the player gave, in a file only they can
+  read in their data folder on the desktop and in page storage in the browser, and an `http` header value
+  `{"secret" "github"}` (`http-secret`) is filled in from it as the request goes out. The token is never in the
+  state, the F1 pane, a save or a recording; a missing secret answers the request with an error. Also, a `log`
+  effect of a map prints JSON in the browser, as on the desktop, instead of `[object Object]`.
+
 - **Native plugins from outside the engine's repository** ([#489](https://github.com/Bogay/ysengine/issues/489)).
   An app lists its own plugin crates in a crate named `gay-extra`, and the engine builds with it in
   place of its empty `crates/gay-extra` through cargo's `[patch]`: in a checkout, `GAY_PLUGINS=<folder>
