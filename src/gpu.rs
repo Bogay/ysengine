@@ -238,6 +238,33 @@ struct Tex {
     /// Bind groups with a repeating sampler for meshes and billboards with
     /// `repeat`, made on first use: `wrap_index(linear, repeat)`.
     wrap: [Option<wgpu::BindGroup>; 6],
+    /// What its alpha holds, for sorting 3D draws (`Gpu::see_through`).
+    alpha: Alpha,
+}
+
+/// The alpha of an image: all opaque; only opaque and clear texels (the
+/// clear ones are cut out, so a nearest-filtered draw is still opaque); or
+/// texels in between, which blend.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Alpha {
+    Opaque,
+    Cutout,
+    Soft,
+}
+
+impl Alpha {
+    fn of(rgba: &[u8]) -> Alpha {
+        let mut a = Alpha::Opaque;
+        for px in rgba.chunks_exact(4) {
+            match px[3] {
+                255 => {}
+                // The 3D shader discards alpha under 1% (2.55 of 255).
+                0..=2 => a = Alpha::Cutout,
+                _ => return Alpha::Soft,
+            }
+        }
+        a
+    }
 }
 
 /// Which of the six repeating samplers (and `Tex::wrap` slots): smooth or
@@ -523,8 +550,10 @@ struct GpuMesh {
     /// None for a mesh without triangles.
     buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
     count: u32,
-    /// Model-space (min, max), for picking.
+    /// Model-space (min, max), for picking and culling.
     bounds: ([f32; 3], [f32; 3]),
+    /// A vertex colour has alpha under 1: it blends with what is behind.
+    see_through: bool,
 }
 
 /// Per-mesh-draw data, read as instance attributes: the model matrix, the
@@ -888,7 +917,8 @@ impl Gpu {
         );
         let view = texture.create_view(&Default::default());
         let bind = self.bind_texture(&view);
-        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None, view: Some(view), wrap: Default::default() });
+        let alpha = Alpha::of(rgba);
+        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None, view: Some(view), wrap: Default::default(), alpha });
         ((self.textures.len() - 1) as u32, texture)
     }
 
@@ -937,7 +967,7 @@ impl Gpu {
             .iter()
             .filter_map(|n| match self.mesh_names.get(n) {
                 Some(Ok(id)) => {
-                    let empty = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]) };
+                    let empty = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false };
                     Some((n.clone(), std::mem::replace(&mut self.meshes[*id as usize], empty)))
                 }
                 _ => None,
@@ -999,7 +1029,8 @@ impl Gpu {
                 }),
             )
         });
-        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds() }
+        let see_through = m.verts.iter().any(|v| v.color[3] < 1.0);
+        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds(), see_through }
     }
 
     /// Put `m` under `name`: in the slot the name already has (its draws
@@ -1029,7 +1060,7 @@ impl Gpu {
     pub fn free_mesh(&mut self, name: &str) {
         self.made_meshes.remove(name);
         if let Some(Ok(id)) = self.mesh_names.remove(name) {
-            self.meshes[id as usize] = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]) };
+            self.meshes[id as usize] = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false };
             self.stale_meshes.insert(name.to_string(), id);
         }
     }
@@ -1333,6 +1364,7 @@ impl Gpu {
                 smooth: None,
                 view: None,
                 wrap: Default::default(),
+                alpha: Alpha::Soft,
             });
         }
         self.post_size = size;
@@ -1417,6 +1449,15 @@ impl Gpu {
     fn tex_bind3d(&self, d: &draw::Draw3d) -> &wgpu::BindGroup {
         let wrapped = wrap_index(d.linear, d.repeat).and_then(|i| self.textures.get(d.texture as usize)?.wrap[i].as_ref());
         wrapped.unwrap_or_else(|| self.tex_bind(d.texture, d.linear))
+    }
+
+    /// Does a 3D draw of `d`'s mesh and image blend with what is behind it?
+    /// An image with texels between clear and opaque does, and so does one
+    /// with clear texels drawn smoothly (its edges blend).
+    fn see_through(&self, d: &draw::Draw3d) -> bool {
+        let mesh = self.meshes.get(d.mesh as usize).is_some_and(|m| m.see_through);
+        let image = self.textures.get(d.texture as usize).map_or(Alpha::Soft, |t| t.alpha);
+        mesh || image == Alpha::Soft || (image == Alpha::Cutout && d.linear)
     }
 
     fn ensure_wrap(&mut self, d: &draw::Draw3d) {
@@ -1805,26 +1846,19 @@ impl Gpu {
         u[16..19].copy_from_slice(&l.dir);
         u[20..23].copy_from_slice(&l.color);
         u[24..27].copy_from_slice(&l.ambient);
-        // Meshes in order (the depth buffer sorts them), then billboards far
-        // to near so their soft edges blend over what is behind.
-        // Distance for a perspective camera; depth along the view for an
-        // orthographic one, where every ray is parallel.
-        let ahead = crate::mesh::sub(scene.camera.target, scene.camera.pos);
-        let ortho = scene.camera.ortho.is_some();
-        let dist = |d: &draw::Draw3d| {
-            d.billboard.map(|b| crate::mesh::sub(b.pos, scene.camera.pos)).map(|v| crate::mesh::dot(v, if ortho { ahead } else { v }))
-        };
-        let mut order: Vec<&draw::Draw3d> = scene.draws.iter().filter(|d| d.billboard.is_none()).collect();
-        let mut boards: Vec<&draw::Draw3d> = scene.draws.iter().filter(|d| d.billboard.is_some()).collect();
-        boards.sort_by(|a, b| dist(b).unwrap().total_cmp(&dist(a).unwrap()));
-        order.extend(boards);
-        let instances: Vec<Instance> = order
+        // Opaque meshes near to far, then see-through ones, then billboards
+        // far to near; what can't show is left out (`Scene3d::plan`).
+        let plan = scene.plan(logical, |d| draw::DrawInfo {
+            bounds: self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some()).map(|m| m.bounds),
+            see_through: self.see_through(d),
+        });
+        if plan.is_empty() {
+            return;
+        }
+        let instances: Vec<Instance> = plan
             .iter()
-            .map(|d| {
-                let model = match d.billboard {
-                    Some(b) => crate::mesh::billboard_matrix(&scene.camera, b.pos, b.size, b.pivot, b.lock_y),
-                    None => d.model,
-                };
+            .map(|&(i, model)| {
+                let d = &scene.draws[i];
                 let n = crate::mesh::normal_matrix(&model);
                 let col = |i: usize, w: f32| [n[i][0], n[i][1], n[i][2], w];
                 Instance {
@@ -1872,13 +1906,28 @@ impl Gpu {
         pass.set_pipeline(&three.pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.set_vertex_buffer(1, ibuf.slice(..));
-        for (i, d) in order.iter().enumerate() {
+        // A run of draws of one mesh with one image and sampler is one
+        // instanced call: a batch's items, or single commands that sort
+        // next to each other.
+        let state = |k: usize| {
+            let d = &scene.draws[plan[k].0];
+            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat))
+        };
+        let mut start = 0;
+        while start < plan.len() {
+            let mut end = start + 1;
+            while end < plan.len() && state(end) == state(start) {
+                end += 1;
+            }
+            let d = &scene.draws[plan[start].0];
             let m = &self.meshes[d.mesh as usize];
-            let Some((vb, ib)) = &m.buffers else { continue };
-            pass.set_bind_group(1, self.tex_bind3d(d), &[]);
-            pass.set_vertex_buffer(0, vb.slice(..));
-            pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..m.count, 0, i as u32..i as u32 + 1);
+            if let Some((vb, ib)) = &m.buffers {
+                pass.set_bind_group(1, self.tex_bind3d(d), &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.count, 0, start as u32..end as u32);
+            }
+            start = end;
         }
     }
 
@@ -3138,5 +3187,61 @@ mod tests {
         assert_eq!(gpu.sprite("d/t"), Some((t, 5.0, 4.0)));
         assert_eq!(gpu.textures.len(), count, "no texture slot grows");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `meshes` and `billboards` batches draw the same pixels as the single
+    /// commands they stand for, with culling and the near-to-far order in
+    /// play (some items behind the camera, overlapping cubes in any order).
+    #[test]
+    fn mesh_and_billboard_batches_draw_like_single_commands() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-batch3d-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 4x4: a red tree with clear corners, and a soft-edged copy.
+        let mut tree = image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]));
+        for (x, y) in [(0, 0), (3, 0), (0, 3), (3, 3)] {
+            tree.put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
+        }
+        tree.save(dir.join("tree.png")).unwrap();
+        let mut soft = tree.clone();
+        soft.put_pixel(1, 0, image::Rgba([30, 200, 30, 128]));
+        soft.save(dir.join("soft.png")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let pos = [[-2.0, 0.0, 0.0], [0.0, 0.5, -1.0], [0.4, 0.0, 0.5], [0.0, 0.0, 9.0], [2.0, -0.5, -3.0], [1.0, 1.0, 0.0]];
+        let flat: Vec<f64> = pos.iter().flatten().copied().collect();
+        let (rots, colors) = ([0.3, 1.0, 2.0, 0.0, 0.7, 1.5], ["red", "green", "blue", "white", "yellow", "#ff8000"]);
+        let cam = serde_json::json!({"camera3d": [1, 2, 6], "target": [0, 0, 0]});
+        let shot = |gpu: &mut Gpu, view: Vec<serde_json::Value>| {
+            let mut v = vec![cam.clone()];
+            v.extend(view);
+            gpu.render_to_image((96, 64), [0.1, 0.1, 0.2, 1.0], &v, None).unwrap()
+        };
+        let singles: Vec<serde_json::Value> = (0..pos.len())
+            .map(|i| serde_json::json!({"mesh": "cube", "pos": pos[i], "rot": rots[i], "scale": 1.2, "color": colors[i], "texture": "tree"}))
+            .chain((0..pos.len()).map(|i| serde_json::json!({"billboard": "soft", "pos": pos[i], "w": 0.8, "pivot": [0.5, 1], "color": colors[i]})))
+            .collect();
+        let batches = vec![
+            serde_json::json!({"meshes": flat, "mesh": "cube", "rots": rots, "scale": 1.2, "colors": colors, "texture": "tree"}),
+            serde_json::json!({"billboards": flat, "billboard": "soft", "w": 0.8, "pivot": [0.5, 1], "colors": colors}),
+        ];
+        let one = shot(&mut gpu, singles.clone());
+        assert_eq!(one, shot(&mut gpu, batches), "batches draw as the single commands do");
+        // Opaque meshes in the other order: the depth buffer decides, the same pixels.
+        let mut reversed = singles[..pos.len()].to_vec();
+        reversed.reverse();
+        reversed.extend_from_slice(&singles[pos.len()..]);
+        assert_eq!(one, shot(&mut gpu, reversed), "opaque order doesn't change pixels");
+        assert_ne!(one, shot(&mut gpu, vec![]), "something was drawn");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn image_alpha_kinds() {
+        assert_eq!(Alpha::of(&[1, 2, 3, 255, 0, 0, 0, 255]), Alpha::Opaque);
+        assert_eq!(Alpha::of(&[1, 2, 3, 255, 0, 0, 0, 0, 9, 9, 9, 2]), Alpha::Cutout);
+        assert_eq!(Alpha::of(&[1, 2, 3, 255, 0, 0, 0, 0, 9, 9, 9, 128]), Alpha::Soft);
     }
 }

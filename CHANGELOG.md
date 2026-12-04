@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
+  `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
+  optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:
+  [x y z ...], billboard: image}` does the same for billboards, with per-item `ws`, `hs`, `colors` and
+  `regions`. Each draws as one instanced call and looks exactly like the single commands. The engine now
+  skips every mesh and billboard whose bounding box is wholly outside the camera's view (behind it, beside
+  it or past `far`), so games need not cull in YS; picking is unchanged. Opaque meshes draw nearest first
+  so the depth test skips hidden pixels, and see-through meshes (alpha in `color` or the mesh's colours, or
+  a half-clear texture) now draw after the opaque ones, in command order. In a scene of 330 billboards
+  and 200 meshes round a track, culling left about 150 of the 531 to draw and the batches turned them
+  into 4 draw calls. See [Many objects](README.md#many-objects).
+
 - **HTML as YAML data: the `html` package.** `requires: [html]` (which loads `template` too) writes HTML
   Pug-style: keys are elements (`div.card#main(href=/x hx-post=/like)`), values are their content, and
   text and attributes are escaped. `html-string(tree)` renders data built in code; `html-render(tree data
