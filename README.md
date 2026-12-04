@@ -1068,7 +1068,10 @@ defn view(s)::
   - `size` is the canvas size.
   - `time` is game time in seconds, computed as `tick / tick-rate`. It advances once per update, not per frame, so `shot` and `replay` give identical pixels. In turn-based games (`tick-rate: 0`) it stays 0.
   - `uv` runs 0..1 across a rect, and across the bounding box of a circle, polygon or outline. Text and sprites keep their texture coordinates.
-- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per draw command in `params:`. A shader can have up to 8. A missing or unknown parameter is reported, so a typo in a name shows up.
+- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per draw command in `params:`. A missing or unknown parameter is reported, so a typo in a name shows up.
+  - `name =: param(vec2)` (or `vec3`, `vec4`) declares a vector parameter, given as a list: `params: {sun: [0.5, 0.8, -0.6]}`.
+  - `name =: param(vec3 8)` declares an array of up to 8 values (or `param(float 8)` for numbers), given as a list of lists: `params: {balls: [[0, 0, 1], [1, 0, 0.5]]}`. A shorter list leaves the rest 0, so pass the count as another parameter. Index it with `balls.0`, `balls.$i` or `get(balls i)`; an index outside the array reads the nearest end. `count(balls)` is its declared length.
+  - Parameters share 56 floats. A float or vector takes its own size (a `vec3` takes 4 unless a float fits after it); each array element takes 4, and a float array 4 per 4 numbers. Too many is reported when the shader loads.
 - **Expressions.**
   - Arithmetic and comparisons: `+ - * /` (also unary), `== != < > <= >=` (chains like `0 < x < 1` work), `&& || not`, `%`, `mod`, `inc`, `dec`.
   - Vectors: `[a b]` literals (2–4 values) and swizzles like `c.rgb` or `v.0`.
@@ -1077,11 +1080,63 @@ defn view(s)::
   - `sample(uv)` reads the draw's texture. On plain shapes it returns white.
   - `Math/sin`, `Math/PI` and so on.
   - Any WGSL built-in function: `sin`, `mix`, `smoothstep`, `distance`, ...
+  - Helper functions defined with `defshader-fn` (below).
+  - Loops of a fixed count, written as `reduce` over `range` (below).
 - **Limitations.**
-  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type.
-  - Loops, helper functions and strings are not supported.
+  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type (except at the end of a loop body, below).
+  - Strings, maps and recursion are not supported.
+  - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early.
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
 - **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
+
+#### Helper functions and loops
+
+`defshader-fn` defines a helper that any shader can call. It is written like `defn`, and
+each call is inlined, so one helper works on floats and on vectors alike. Define it before
+the shaders that use it. A helper sees only its arguments and the built-in inputs (`xy`,
+`time`, `size`); an array parameter can be passed to it by name.
+
+`reduce(fn([acc i] ...) start range(n))` is a loop that runs `n` times (at most 1024;
+`range(a b)` works too, both whole numbers). `i` counts up as a float, and the body's
+result is the next `acc`. When the body ends in `if` or `cond`, only the branch taken
+runs, and `reduced(x)` there stops the loop with `x`. That makes raymarching a
+3D signed distance field possible:
+
+```yaml
+defshader-fn smin(a b k):
+  h =: clamp((0.5 + (0.5 * ((b - a) / k))) 0 1)
+  =>: mix(b a h) - (k * h * (1 - h))
+
+# The scene's distance: the floor, smoothly joined to n balls [x y z radius].
+defshader-fn scene(p balls n):
+  =>:
+    reduce _ (p.y + 1) range(8):
+      fn(d i):
+        b =: balls.$i
+        =>: if((i < n) smin(d (length(p - b.xyz) - b.w) 0.4) d)
+
+defshader march(uv color):
+  balls =: param(vec4 8)
+  q =: (xy - (size * 0.5)) / size.y
+  ro =: vec3(0 0 -4)
+  rd =: normalize(vec3(q.x (- q.y) 1.5))
+  t =:
+    reduce _ 0 range(96):
+      fn(t i):
+        d =: scene((ro + (rd * t)) balls n)
+        if (d < 0.001):
+          reduced: t
+          else: t + d
+  =>: vec4((color.rgb * clamp((1 - (t / 8)) 0 1)) 1)
+
+defn view(s)::
+- rect: [0, 0, 320, 200]
+  shader: march
+  color: '#ff7a59'
+  params:
+    n: 2
+    balls: [[-0.6, 0, 0, 0.5], [0.6, 0.2, 0, 0.6]]
+```
 
 #### Post-processing
 
