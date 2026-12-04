@@ -1,0 +1,46 @@
+# ---- source: ask a plugin that reads the outside world (docs/prelude/source.md) ----
+#
+# A source (a plugin's, named in config requires:) answers in a later input,
+# like http, so recordings replay it:
+#   defn config():: {requires: [sysstat]}
+#   defn update(s in):
+#     cond:
+#       source-ok?(in "cpu"): assoc(s "cpu" source-value(in "cpu"))
+#       in.pressed.r: fx(s source-call("sysstat" "sample" "cpu"))
+#       else: s
+
+# Ask op of plugin's source once; the answer comes under id.
+defn source-call(plugin op id args=nil):
+  e =: hash-map("source" plugin "call" op "id" id)
+  =>: if(nil?(args) e assoc(e "args" args))
+
+# Open the stream op of plugin's source: its events come under id in each
+# input that has some, until source-close(id).
+defn source-open(plugin op id args=nil):
+  e =: hash-map("source" plugin "open" op "id" id)
+  =>: if(nil?(args) e assoc(e "args" args))
+
+# Close the stream id.
+defn source-close(id): hash-map("source" nil "close" id)
+
+# The answer under id, or nil when this input brings none:
+# {"ok" true "value" v} for a call, {"ok" true "events" [...]} for a stream,
+# {"ok" false "error" e} when it failed ("closed" true: a stream that ended).
+defn source-answer(in id): get-in(in ["sources" id])
+
+# Did the call (or the stream's events) under id come back fine? nil without
+# an answer.
+defn source-ok?(in id):
+  a =: source-answer(in id)
+  when a: get(a "ok") == true
+
+# A call's value, when it came back fine; nil otherwise.
+defn source-value(in id):
+  a =: source-answer(in id)
+  when a && (get(a "ok") == true): get(a "value")
+
+# A stream's events in this input, oldest first: [] when none.
+defn source-events(in id): get(source-answer(in id) "events" [])
+
+# What went wrong, or nil.
+defn source-error(in id): get(source-answer(in id) "error")

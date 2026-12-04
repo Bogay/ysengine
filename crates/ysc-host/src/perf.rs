@@ -61,10 +61,14 @@ impl Finder<'_> {
                 self.list(l.as_slice(), off);
             }
             Value::Vec(xs) => xs.iter().for_each(|x| self.walk(x, off)),
-            Value::Map(m) => m.iter().for_each(|(k, x)| {
-                self.walk(k, off);
-                self.walk(x, off);
-            }),
+            Value::Map(m) => {
+                let pairs: Vec<(&Value, &Value)> = m.iter().collect();
+                self.source_map(&pairs, off);
+                m.iter().for_each(|(k, x)| {
+                    self.walk(k, off);
+                    self.walk(x, off);
+                })
+            }
             Value::Set(s) => s.iter().for_each(|x| self.walk(x, off)),
             _ => {}
         }
@@ -96,6 +100,17 @@ impl Finder<'_> {
                         .to_string(),
                 );
             }
+            "source-call" | "source-open" => {
+                if let (Some(Value::Str(p)), Some(Value::Str(op))) = (items.get(1), items.get(2))
+                    && let Some(msg) = source_op_problem(crate::plugins::source_ops(p), p, op, h == "source-open")
+                {
+                    self.push(off, "unknown-source-op", msg);
+                }
+            }
+            "%" | "hash-map" => {
+                let pairs: Vec<(&Value, &Value)> = items[1..].chunks(2).filter(|c| c.len() == 2).map(|c| (&c[0], &c[1])).collect();
+                self.source_map(&pairs, off);
+            }
             _ => {}
         }
         if self.defn == "update"
@@ -111,6 +126,45 @@ impl Finder<'_> {
         for x in items {
             self.walk(x, off);
         }
+    }
+}
+
+impl Finder<'_> {
+    /// A literal `source` effect, `{"source" "sysstat" "call" "sample"}`.
+    fn source_map(&mut self, pairs: &[(&Value, &Value)], off: usize) {
+        let get = |key: &str| pairs.iter().find(|(k, _)| matches!(k, Value::Str(s) | Value::Kw(s) if &**s == key)).and_then(|(_, v)| match v {
+            Value::Str(s) => Some(s.to_string()),
+            _ => None,
+        });
+        let Some(p) = get("source") else { return };
+        let (op, stream) = match (get("call"), get("open")) {
+            (Some(op), None) => (op, false),
+            (None, Some(op)) => (op, true),
+            _ => return,
+        };
+        if let Some(msg) = source_op_problem(crate::plugins::source_ops(&p), &p, &op, stream) {
+            self.push(off, "unknown-source-op", msg);
+        }
+    }
+}
+
+/// What is wrong with asking plugin's source (whose ops are `ops`; None:
+/// not a native plugin of this build, which isn't checked) for op, as a
+/// stream or a call.
+fn source_op_problem(ops: Option<&[crate::plugins::source::SourceOp]>, plugin: &str, op: &str, stream: bool) -> Option<String> {
+    use crate::plugins::source::SourceOpKind;
+    let ops = ops?;
+    if ops.is_empty() {
+        return Some(format!("the native plugin {plugin} has no source"));
+    }
+    let Some(o) = ops.iter().find(|o| o.name == op) else {
+        let names: Vec<&str> = ops.iter().map(|o| o.name).collect();
+        return Some(format!("{plugin}'s source has no operation {op:?} (it has {})", names.join(", ")));
+    };
+    match (o.kind, stream) {
+        (SourceOpKind::Stream, false) => Some(format!("{plugin}'s {op} is a stream: open it with `source-open` (`open:`), not `source-call`")),
+        (SourceOpKind::Call, true) => Some(format!("{plugin}'s {op} is a call: ask it with `source-call` (`call:`), not `source-open`")),
+        _ => None,
     }
 }
 
@@ -275,6 +329,28 @@ mod tests {
         assert_eq!(rules("x =: reduce(fn([acc x] concat(acc [x])) [] xs)"), ["concat-in-reduce"]);
         assert_eq!(rules("x =: reduce(\\(concat(_1 f(_2))) [] xs)"), ["concat-in-reduce"]);
         assert_eq!(rules("defn update(s in): json/load(s.text)"), ["json-in-update"]);
+    }
+
+    #[test]
+    fn source_ops_are_checked_against_the_plugin() {
+        use crate::plugins::source::{SourceOp, SourceOpKind};
+        static OPS: &[SourceOp] = &[
+            SourceOp { name: "sample", kind: SourceOpKind::Call, args: "", doc: "" },
+            SourceOp { name: "watch", kind: SourceOpKind::Stream, args: "", doc: "" },
+        ];
+        let p = |op: &str, stream: bool| source_op_problem(Some(OPS), "sys", op, stream);
+        assert_eq!(p("sample", false), None);
+        assert_eq!(p("watch", true), None);
+        assert!(p("smaple", false).unwrap().contains("no operation \"smaple\" (it has sample, watch)"));
+        assert!(p("watch", false).unwrap().contains("is a stream"));
+        assert!(p("sample", true).unwrap().contains("is a call"));
+        assert!(source_op_problem(Some(&[]), "spatial", "x", false).unwrap().contains("has no source"));
+        assert_eq!(source_op_problem(None, "gitstat", "x", false), None);
+        // Calls and literal maps are found; a plugin this build doesn't have is not checked.
+        assert_eq!(rules("x =: source-call(\"spatial\" \"x\" \"a\")"), ["unknown-source-op"]);
+        assert_eq!(rules("x =: hash-map(\"source\" \"spatial\" \"open\" \"x\")"), ["unknown-source-op"]);
+        assert_eq!(rules("x =:: {source: spatial, call: x}"), ["unknown-source-op"]);
+        assert!(rules("x =: source-call(\"gitstat\" \"status\" \"a\")").is_empty());
     }
 
     #[test]

@@ -137,6 +137,7 @@ client.
 | online multiplayer (lockstep or rollback) | `net-*` | [net](net.md), [docs/multiplayer.md](../multiplayer.md) |
 | a room browser on the relay | `lobby-*` | [lobby](lobby.md) |
 | GET and POST JSON to your backend | `http-get`, `http-post` | [http](http.md) |
+| read the machine through a plugin's source (`/proc`, a device, a command) | `source-call`, `source-open` | [source](source.md) |
 | run another game inside this one | `host-open` | [host](host.md) |
 
 ### Tests
@@ -161,7 +162,7 @@ client.
 [ui-fields](ui-fields.md) · [ui-layout](ui-layout.md) · [ui-lists](ui-lists.md) ·
 [save](save.md) · [task](task.md) · [sound](sound.md) ·
 [vfx](vfx.md) · [net](net.md) · [lobby](lobby.md) · [fs](fs.md) · [host](host.md) ·
-[http](http.md)
+[http](http.md) · [source](source.md)
 
 A name of your own that matches a prelude name replaces it everywhere, the prelude's own
 uses included. `gay-engine lint` warns about that (`shadow-prelude`), and so do `run` and `test`.

@@ -17,6 +17,10 @@ path = "src/lib.rs"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
 
+[features]
+# `echo`, a source for tests (#490): cargo build --features echo-source.
+echo-source = ["ysc-host/echo"]
+
 [dependencies]
 ab_glyph = "0.2"
 ttf-parser = "0.25"

@@ -43,3 +43,5 @@ table = ["dep:gay-table"]
 markdown = ["dep:gay-markdown"]
 # AVG stories built by avgc: avg-story, avg-start, avg-step.
 avg = ["dep:gay-avg"]
+# `echo`, a source for tests (#490, gay_plugin::source::echo). Off by default.
+echo = ["gay-plugin/echo"]

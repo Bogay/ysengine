@@ -174,6 +174,14 @@ pub const RULES: &[Rule] = &[
         explain: "`Math/sin(x)`, `Math/floor(x)` and even `Math/PI` are Java host interop. ysc, the engine's runtime on the desktop and in the browser, stops the game with \"host interop (Math/sin) is not supported\". Write `clojure::math/sin`, `clojure::math/PI` and so on, or the core function for `Math/max` and `Math/min`. `defshader` bodies are WGSL and are not checked.",
     },
     Rule {
+        id: "unknown-source-op",
+        group: "correctness",
+        kind: "engine",
+        level: None,
+        summary: "a `source` effect asking a native plugin for an operation its source doesn't have",
+        explain: "`source-call(\"sysstat\" \"smaple\" \"cpu\")` answers `{ok: false, error: ...}` when it runs, a few ticks later. The lint knows the operations of the native plugins in this build (their `source_ops`, which `plugin-info(name)` lists under `sources`), and whether each is a call or a stream: a stream is opened with `source-open`, a call asked with `source-call`. Sources it doesn't know (another engine's, a program's) are not checked.",
+    },
+    Rule {
         id: "core-update",
         group: "correctness",
         kind: "arity",

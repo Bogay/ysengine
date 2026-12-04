@@ -486,6 +486,10 @@ pub struct Game {
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
+    /// The game's `source` effects (src/plugin_sources.rs, #490): called
+    /// only when `sources.mode` is live (an interactive run), answered in a
+    /// later input as input.sources.
+    pub sources: crate::plugin_sources::Sources,
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
     /// (src/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
@@ -632,6 +636,7 @@ impl Game {
             fs_requests: Vec::new(),
             load_requests: Vec::new(),
             http,
+            sources: crate::plugin_sources::Sources::new(if mode() == "shot" { crate::plugin_sources::Mode::Off } else { crate::plugin_sources::Mode::Quiet }),
             fs_events: Map::new(),
             assets_written: Vec::new(),
             dialogs: Default::default(),
@@ -777,6 +782,7 @@ impl Game {
                         eprintln!("warning: config: {w}");
                     }
                 }
+                self.sources.allowed = crate::plugin_sources::required(&v);
                 self.raw_config = if v.is_object() { v } else { json!({}) };
             }
             Err(e) => self.error = Some(format!("config(): {e}")),
@@ -1027,6 +1033,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
+        self.sources.reset();
         let started = self.platform.now();
         let r = self.ys.call("engine-start-env", &[self.env()]);
         self.ys_time = self.platform.now().saturating_sub(started);
@@ -1047,6 +1054,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
+                let fx = self.take_sources(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
@@ -1186,6 +1194,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.fs_requests.clear();
         self.http.settle();
+        self.sources.settle();
         let started = self.platform.now();
         let traced = self.trace_start();
         let r = self.ys.ysc().call_values(name, &args);
@@ -1205,6 +1214,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
+                let fx = self.take_sources(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
@@ -1301,6 +1311,20 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if settled { self.send_online_http(fx) } else { fx }
     }
 
+    /// Take the `source` effects among fx (src/plugin_sources.rs); returns
+    /// the rest. Online games don't call sources (each machine would get its
+    /// own answer at its own tick): they are dropped.
+    fn take_sources(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if self.net.is_null() {
+            return self.sources.take(fx);
+        }
+        let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::plugin_sources::is_effect);
+        if !asks.is_empty() {
+            eprintln!("[source] sources are off in online games: {} dropped", asks.len());
+        }
+        rest
+    }
+
     /// Keep the secrets of the `secret` effects among fx (src/http.rs,
     /// src/secrets.rs); returns the rest. Only an interactive run keeps them:
     /// a replay, `shot` or `test` runs the effects without touching the
@@ -1383,6 +1407,17 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// input keeps its recorded ones).
     pub fn answer_http(&mut self, input: &mut Value) {
         self.http.answer(input);
+    }
+
+    /// Is a `source` answer or stream event waiting for the next input?
+    pub fn sources_waiting(&mut self) -> bool {
+        self.sources.waiting()
+    }
+
+    /// Put the `source` answers and events into input.sources (a replayed
+    /// input keeps its recorded ones).
+    pub fn answer_sources(&mut self, input: &mut Value) {
+        self.sources.answer(input);
     }
 
     /// Are `fs` requests waiting for the next input?
@@ -2024,6 +2059,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.fs_requests.clear();
         self.http.settle();
+        self.sources.settle();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
         }
@@ -2167,6 +2203,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 self.picks = picks;
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx, false);
+                let fx = self.take_sources(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
