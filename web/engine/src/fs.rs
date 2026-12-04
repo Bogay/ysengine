@@ -19,8 +19,9 @@ fn target(t: &Target) -> Value {
 /// Check one request (`has_user`: the page has a user:// folder) before any
 /// IO. Answers `{"id", "error"}`, or what to do:
 /// `{"id", "op", "user", "parts", "shown"}` plus `as` (read), `text`
-/// (write), `to` {user parts} and `clash` (rename), `paths` (watch) and
-/// `emptyIfMissing` (list).
+/// (write), `to` {user parts} and `clash` (rename), `paths` (watch),
+/// `emptyIfMissing` (list), `name` and `text` (save-as), `name` (offer) and
+/// `accept` and `as` (open-file).
 #[wasm_bindgen(js_name = fsCheck)]
 pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
     let r = parse(request)?;
@@ -42,6 +43,9 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::Watch { paths } => ("watch", json!({ "paths": paths })),
         Op::Code => ("code", json!({})),
         Op::Pkg => ("pkg", json!({})),
+        Op::SaveAs { name, text } => ("save-as", json!({ "name": name, "text": text })),
+        Op::Offer { name } => ("offer", json!({ "name": name })),
+        Op::OpenFile { accept, as_ } => ("open-file", json!({ "accept": accept, "as": as_ })),
     };
     out["op"] = op.into();
     if let (Value::Object(o), Value::Object(e)) = (&mut out, extra) {
@@ -67,6 +71,16 @@ pub fn fs_written(request: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = fsRead)]
 pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>) -> String {
     match fs_check::read_answer(bytes, as_.as_deref(), shown) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e }).to_string(),
+    }
+}
+
+/// An `open-file`'s answer from the picked file's name and bytes: `{"name"}`
+/// with `{"text"}` or `{"data"}`, or `{"error"}`.
+#[wasm_bindgen(js_name = fsOpened)]
+pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>) -> String {
+    match fs_check::opened_answer(name, bytes, as_.as_deref()) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }

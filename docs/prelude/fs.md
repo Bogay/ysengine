@@ -91,6 +91,9 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
 | `{"fs" "code" "id" i "op" o ...}` | the game's YS checked without running it (see below) |
+| `{"fs" "save-as" "id" i "name" "board.yaml" "yaml" d}` (or `"text"`, `"json"`) | once the player chose: `{"ok" true "name" n}` or `{"cancelled" true}` (see [The player's own files](#the-players-own-files)) |
+| `{"fs" "offer" "id" i "path" "user://exports/a.svg" ["name" n]}` | the same, for a file the game wrote |
+| `{"fs" "open-file" "id" i "accept" [".yaml"] "as" "yaml"}` | once the player chose: what a read answers, with `"name"`, or `{"cancelled" true}` |
 
 A write, rename or delete under `assets/` makes the engine load that file
 again: the sprite, atlas, font or mesh it holds (the editor's slicer saves an
@@ -148,6 +151,40 @@ gets an update for it. `fs-changed(in id)` reads the list.
 The scene editor watches `scenes/`, `prefabs/`, `main.ys` and `src/` this way
 (docs/editor.md).
 
+## The player's own files
+
+A game's files stay in its folder and `user://`, which a player rarely sees (a hidden data folder on the
+desktop, the page's private storage in the browser). Three requests reach the player's own files instead, by
+asking them:
+
+- `fs-save-as(id name data)` asks where to save `data`, offering the file name `name`. A string is saved as it
+  is; other data as JSON for a `.json` name, else as YAML (the effect takes `"text"`, `"yaml"` or `"json"` as a
+  write does).
+- `fs-offer(id path [name])` hands the player a file the game wrote (`user://exports/board.svg`), to save
+  where they choose: an export button.
+- `fs-open-file(id [accept] [as])` asks for a file to open, offering those with the `accept` extensions
+  (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json or image, as `fs-read` does (up to
+  64 MiB).
+
+The answer comes in a later input, once the player chose, so the game keeps running (and drawing) while the
+dialog is open, and a turn-based game gets an update for it. Saved: `{"ok" true "name" "board.yaml"}` (the
+file's name only; where the player put it stays theirs). Opened: `{"name" "level.yaml" "data" ...}`. Closed
+without choosing: `{"cancelled" true}` (`fs-cancelled?(in id)`). A bad request (no name, a name with a folder in
+it, a missing file to offer) is answered at once with `{"error" ...}`.
+
+- **Desktop:** the system's own save and open dialogs (rfd; on Linux through the xdg desktop portal, so the
+  desktop's own file chooser and no GTK in the engine). Without a portal the dialog can't open, and the answer
+  is `{"cancelled" true}`. An engine built without the `dialogs` feature answers `{"error" ...}`.
+- **Browser:** `save-as` and `offer` use the browser's save picker where it has one (Chrome, Edge), else a
+  download of the file. `open-file` shows a file picker. Browsers show a picker only right after a click or key
+  press, so send these from the update that handles one; without it `open-file` answers with an error. A
+  hosted game can't ask.
+- Only a live `run` asks. `replay` brings the recorded answer instead, and `shot` and `test` leave the request
+  unanswered (with a note).
+- Scripts and agents can answer for the player: with `GAY_ENGINE_DIALOG=/path/to/file` every desktop dialog
+  chooses that file at once (a save writes it, an open reads it), and with `GAY_ENGINE_DIALOG=cancel` every
+  dialog is cancelled.
+
 ## YAML out
 
 `"yaml"` writes go through one writer (`src/yaml_out.rs`), so scene files look
@@ -182,14 +219,16 @@ order (a JSON file's own order is not kept).
 
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
-  `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)` make the effects. `fs-read` reads
+  `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
+  `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.
 - `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
   request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
   `fs-error`, `fs-data`, `fs-text` and `fs-entries` pick out one part (`nil` when
-  it isn't there). `fs-changed(in id)` is a watch's changed paths.
+  it isn't there). `fs-changed(in id)` is a watch's changed paths, and `fs-cancelled?(in id)` says
+  whether the player closed a dialog without choosing.
 
 ## Notes
 

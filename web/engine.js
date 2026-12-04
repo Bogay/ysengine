@@ -8,7 +8,7 @@ import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches } from './fs.js';
+import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
@@ -1685,13 +1685,17 @@ export class Game {
     // The id each request is answered under (src/fs_check.rs request_id).
     const m = await loadEngine();
     const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
+    // save-as, offer and open-file ask the player: answered in a later input.
+    const plain = reqs.filter((r) => !DIALOG_OPS.has(r.fs));
+    for (const r of reqs) if (DIALOG_OPS.has(r.fs)) this.fileDialog(m, r);
     try {
-      input.fs = await (await this.getFolder()).answer(reqs, this.watches);
+      input.fs = plain.length ? await (await this.getFolder()).answer(plain, this.watches) : {};
     } catch (e) {
-      input.fs = Object.fromEntries(ids.map((id) => [id, { error: `fs: ${e.message ?? e}` }]));
+      input.fs = Object.fromEntries(plain.map((r) => [m.fsId(JSON.stringify(r)), { error: `fs: ${e.message ?? e}` }]));
     }
     // A change wins over the watch's own "ok" in the same input.
     Object.assign(input.fs, events);
+    if (!Object.keys(input.fs).length) delete input.fs;
     // Code written (the editor's Code tool): hosted games hot reload, as a
     // hosted game on the desktop notices its files changing.
     const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
@@ -1703,6 +1707,24 @@ export class Game {
       && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
       && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
+  }
+
+  /** Ask the player for a file (fs save-as, offer, open-file: web/fs.js
+   *  fileDialog), and put the answer in a later input's fs, as a watched
+   *  file's change. A hosted game can't. */
+  async fileDialog(m, r) {
+    const id = m.fsId(JSON.stringify(r));
+    let answer;
+    try {
+      if (this.headless) throw new Error(`${r.fs}: a hosted game can't ask the player for files`);
+      const folder = await this.getFolder();
+      const req = JSON.parse(m.fsCheck(JSON.stringify(r), !!folder.user));
+      if (req.error != null) throw new Error(req.error);
+      answer = await fileDialog(m, folder, req);
+    } catch (e) {
+      answer = { error: e.message ?? String(e) };
+    }
+    this.fsEvents[id] = answer;
   }
 
   /** Forget the renderer's loaded assets (this game's and its hosted

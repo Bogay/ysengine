@@ -486,6 +486,9 @@ pub struct Game {
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
+    /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
+    /// (src/dialogs.rs), whose answers come in a later input's fs.
+    dialogs: crate::dialogs::Dialogs,
     /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -623,6 +626,7 @@ impl Game {
             http,
             fs_events: Map::new(),
             assets_written: Vec::new(),
+            dialogs: Default::default(),
             edit: Value::Null,
         };
         Ok(game)
@@ -1334,6 +1338,15 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
+    /// Did the player close a dialog (`fs` save-as, offer, open-file)? Its
+    /// answer waits for the next input's fs. Cheap: call it every frame.
+    pub fn poll_dialogs(&mut self) -> bool {
+        let closed = self.dialogs.poll();
+        let any = !closed.is_empty();
+        self.fs_events.extend(closed);
+        any
+    }
+
     /// Answer the waiting `fs` requests as input.fs. An input that already
     /// has fs (a replay) keeps its recorded answers: replays never touch
     /// the files again.
@@ -1344,6 +1357,26 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let reqs = std::mem::take(&mut self.fs_requests);
         let events = std::mem::take(&mut self.fs_events);
         if input.get("fs").is_none() {
+            // Dialogs answer in a later input, once the player chose (a bad
+            // request at once, with the error). Outside a live run nothing
+            // answers them: a replay's recording brings the player's answer.
+            let (dialogs, reqs): (Vec<Value>, Vec<Value>) = reqs.into_iter().partition(crate::fs_check::is_dialog);
+            let mut failed = Map::new();
+            for r in dialogs {
+                let id = crate::files::request_id(&r);
+                if self.files.access == crate::files::Access::Read {
+                    if mode() != "replay" {
+                        eprintln!("[fs] {}: only a live run asks the player; the request waits unanswered", r["fs"].as_str().unwrap_or("fs"));
+                    }
+                    continue;
+                }
+                match self.files.dialog_job(&r) {
+                    Ok(job) => self.dialogs.start(id, job),
+                    Err(e) => {
+                        failed.insert(id, json!({ "error": e }));
+                    }
+                }
+            }
             let mut fs = match self.files.answer(&reqs) {
                 Value::Object(m) => m,
                 _ => Map::new(),
@@ -1353,9 +1386,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     self.assets_written.extend(crate::files::written_paths(r).into_iter().filter(|p| p.starts_with("assets/")));
                 }
             }
+            fs.extend(failed);
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
-            input["fs"] = Value::Object(fs);
+            if !fs.is_empty() {
+                input["fs"] = Value::Object(fs);
+            }
         }
     }
 

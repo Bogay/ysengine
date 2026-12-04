@@ -19,6 +19,8 @@ mod audio_rules;
 mod capabilities;
 #[path = "../../../src/config_keys.rs"]
 mod config_keys;
+#[path = "../../../src/dialogs.rs"]
+mod dialogs;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/files.rs"]
