@@ -73,8 +73,6 @@ export function cursorCss(c, url) {
   return `url(${JSON.stringify(url(c.image))}) ${hot[0]} ${hot[1]}, auto`;
 }
 
-/** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
- *  clamped as on the desktop (src/gamepad.rs), or null when it is not one. */
 /** The `open` effect's address, checked as the desktop does (src/opener.rs):
  *  http, https or mailto, no spaces or control characters, at most 2048
  *  bytes. Else {error}. */
@@ -86,6 +84,8 @@ export function openUrl(v) {
   return v;
 }
 
+/** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
+ *  clamped as on the desktop (src/gamepad.rs), or null when it is not one. */
 export function parseRumble(fx) {
   const pad = fx.rumble;
   if (!(pad === 'all' || (Number.isInteger(pad) && pad >= 0))) return null;

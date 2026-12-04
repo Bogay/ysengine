@@ -1,4 +1,4 @@
-# GAY Engine (Great Autoload Yaml Engine)
+# GAY Engine (Great Animated Yaml Engine)
 
 Write 2D games entirely in [YAMLScript](https://github.com/yaml/yamlscript).
 The engine is a generic Rust program (winit + wgpu) that owns the window,
