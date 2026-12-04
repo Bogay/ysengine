@@ -1090,6 +1090,7 @@ impl App {
                 "seed": self.game.seed,
                 "saves": self.game.saves.slots,
                 "scenes": self.game.scenes.hash(),
+                "packs": package::game_packs(&self.game.dir),
                 "locales": game::player_locales(),
             });
             if !self.game.net.is_null() {
@@ -2018,7 +2019,8 @@ impl ApplicationHandler for App {
 /// update. "format" is `version::RECORDING_FORMAT` (missing is 1, a newer one
 /// is refused), "engine" the version that recorded it (only shown). "saves" holds the save slots
 /// the game started with, "scenes" a hash of its scene and prefab files,
-/// "locales" the player's languages (`tr` text can reach the state).
+/// "locales" the player's languages (`tr` text can reach the state),
+/// "packs" the id of its package files (`package::Lock::id`, null for none).
 /// An online game's header also has "net" ({"me": n, "players": n}, what
 /// init saw as env.net), and its inputs are the merged ones, with "players".
 pub(crate) struct Recording {
@@ -2034,6 +2036,9 @@ pub(crate) struct Recording {
     /// The player's languages when it was recorded. Older recordings don't
     /// have them.
     pub locales: Option<Vec<String>>,
+    /// The id of the package files it was recorded with (Some(None): the
+    /// game had none). Recordings from before 0.3 don't say.
+    pub packs: Option<Option<String>>,
 }
 
 impl Recording {
@@ -2043,6 +2048,16 @@ impl Recording {
         if let Some(h) = &self.scenes
             && *h != game.scenes.hash() {
             eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
+        }
+    }
+
+    /// Say so when the game's packages (plugins.lock) are not the ones
+    /// recorded with: their files reach the state, so it may play out
+    /// differently.
+    pub fn check_packs(&self, game: &Game) {
+        if let Some(rec) = &self.packs
+            && *rec != package::game_packs(&game.dir) {
+            eprintln!("warning: the game's packages (plugins.lock) changed since this was recorded, so the replay may differ");
         }
     }
 
@@ -2068,7 +2083,8 @@ pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
     let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
     let runtime = head.get("runtime").and_then(Value::as_str).map(str::to_string);
     let locales = head.get("locales").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
-    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales })
+    let packs = head.get("packs").map(|p| p.as_str().map(str::to_string));
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales, packs })
 }
 
 //--------------------------------------------------------------------- CLI
@@ -2634,6 +2650,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     };
     if let Some(r) = &recording {
         r.check_scenes(&game);
+        r.check_packs(&game);
         r.check_runtime(&game);
     }
     if args.cmd == "run" {
@@ -2664,6 +2681,8 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     if let Some(r) = args.netcode {
         game.config.rollback = r;
     }
+    // Online, the relay keeps players with other package files apart.
+    net::set_packs(package::game_packs(&game.dir));
     let mut net_play = None;
     if let Some(url) = &args.net {
         if let Some(e) = &game.error {
@@ -2718,6 +2737,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
                 "seed": seed,
                 "saves": start_saves,
                 "scenes": game.scenes.hash(),
+                "packs": package::game_packs(&game.dir),
                 "locales": game::player_locales(),
             });
             if !game.net.is_null() {
@@ -2834,6 +2854,7 @@ impl Headless {
         let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
         if let Some(r) = &recording {
             r.check_scenes(&game);
+            r.check_packs(&game);
             game.recorded = true;
         }
         if args.profile {
@@ -3089,6 +3110,11 @@ mod cli_tests {
         assert_eq!(rec.locales, None, "older recordings have no locales");
         std::fs::write(&p, "{\"seed\":1,\"locales\":[\"fr-CA\",\"en\"]}\n").unwrap();
         assert_eq!(read_recording(&p).unwrap().locales, Some(vec!["fr-CA".to_string(), "en".to_string()]));
+        assert_eq!(rec.packs, None, "older recordings don't say which packages");
+        std::fs::write(&p, "{\"seed\":1,\"packs\":null}\n").unwrap();
+        assert_eq!(read_recording(&p).unwrap().packs, Some(None));
+        std::fs::write(&p, "{\"seed\":1,\"packs\":\"0123456789abcdef\"}\n").unwrap();
+        assert_eq!(read_recording(&p).unwrap().packs, Some(Some("0123456789abcdef".to_string())));
         let _ = std::fs::remove_file(&p);
     }
 }

@@ -1354,6 +1354,15 @@ mod tests {
     }
 
     #[test]
+    fn the_browser_hashes_the_same_text_for_the_lock_id() {
+        let lock = package::parse_lock("packages: {ui: {source: a, hash: sha256-u}, sfx: {source: b, hash: sha256-s}}").unwrap();
+        let text = crate::netcode::packs_text(lock.packages.iter().map(|(n, e)| (n.as_str(), e.hash.as_str())));
+        assert_eq!(text, "sfx sha256-s\nui sha256-u\n");
+        assert_eq!(lock.id().unwrap(), package::sha256_hex(text.as_bytes())[..16]);
+        assert_eq!(lock.id().unwrap(), "3e684cd5f77a5727", "web/net.test.mjs checks the same id");
+    }
+
+    #[test]
     fn relative_paths() {
         assert_eq!(relative(Path::new("/a/b/game"), Path::new("/a/shared/t")), "../../shared/t");
         assert_eq!(relative(Path::new("/a/game"), Path::new("/a/game/x")), "x");

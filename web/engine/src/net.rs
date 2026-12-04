@@ -108,19 +108,31 @@ pub fn clean_room(name: &str) -> String {
 
 /// A `hello` for `room` at the relay `url` (JSON). `login`: the login
 /// token to send when the URL has none. `rollback`: the game plays by
-/// rollback (netcode::with_netcode).
+/// rollback (netcode::with_netcode). `packs`: the id of the game's package
+/// files, when it has some (netcode::with_packs).
 #[wasm_bindgen(js_name = netHello)]
 #[allow(clippy::too_many_arguments)]
-pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtime: &str, login: Option<String>, rollback: bool) -> String {
+pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>) -> String {
     let h = netcode::hello_message(room, game, players as usize, tick(delay), url, runtime, login.as_deref());
-    netcode::with_netcode(h, rollback).to_string()
+    netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref()).to_string()
+}
+
+/// What the id of the game's package files is the SHA-256 of, from its
+/// plugins.lock text (netcode::packs_text): "" when it has no packages or
+/// the lock doesn't read.
+#[wasm_bindgen(js_name = netPacksText)]
+pub fn packs_text(lock: &str) -> String {
+    let Ok(v) = crate::load::load::<crate::load::Yaml>(lock) else { return String::new() };
+    let Some(m) = v.0.get("packages").and_then(Value::as_object) else { return String::new() };
+    netcode::packs_text(m.iter().filter_map(|(n, e)| Some((n.as_str(), e.get("hash")?.as_str()?))))
 }
 
 /// The `hello` that takes our seat back (JSON).
 #[wasm_bindgen(js_name = netRejoinHello)]
-pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: f64, runtime: &str, login: Option<String>, rollback: bool) -> String {
+#[allow(clippy::too_many_arguments)]
+pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: f64, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>) -> String {
     let h = netcode::rejoin_message(url, game, secret, tick(from), runtime, login.as_deref());
-    netcode::with_netcode(h, rollback).to_string()
+    netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref()).to_string()
 }
 
 /// Whether a room's `start` (JSON) says it plays by rollback.

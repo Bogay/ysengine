@@ -403,6 +403,9 @@ rejoin: 9f2c...        # optional: a seat's secret (or a list of them), to take 
 from: 1200             # optional, with rejoin: replay only inputs from this tick on
 netcode: rollback      # only from a game with netcode: rollback; left out means
                        # lockstep. The first player's is the room's; others must match.
+packs: 3e684cd5f77a5727 # only from a game with packages: the id of its plugins.lock
+                       # (plugins.md, "Packages online and in replays"). A player whose
+                       # id differs from the room's is turned away; none matches any.
 ---
 type: input            # my input for a tick
 tick: 120

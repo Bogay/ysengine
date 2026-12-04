@@ -155,6 +155,20 @@ fn env_login() -> Option<String> {
     std::env::var("GAY_LOGIN").ok().filter(|t| !t.is_empty())
 }
 
+/// The id of the running game's package files (src/package.rs
+/// `Lock::id`), sent in every hello (`set_packs`).
+static PACKS: Mutex<Option<String>> = Mutex::new(None);
+
+/// Say which package files the game plays with (`package::game_packs`)
+/// before it goes online: its hellos carry them.
+pub fn set_packs(packs: Option<String>) {
+    *PACKS.lock().unwrap_or_else(|e| e.into_inner()) = packs;
+}
+
+fn packs() -> Option<String> {
+    PACKS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Seconds since 1970, for checking login tokens.
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -497,7 +511,8 @@ pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bo
 /// old one dropped mid-game. `from` is the first tick we still need inputs
 /// for.
 pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: u64, rollback: bool) -> Value {
-    with_netcode(rejoin_message(url, game, secret, from, &crate::ys::runtime_id(), env_login().as_deref()), rollback)
+    let h = rejoin_message(url, game, secret, from, &crate::ys::runtime_id(), env_login().as_deref());
+    with_packs(with_netcode(h, rollback), packs().as_deref())
 }
 
 //------------------------------------------------------------------- rejoin
@@ -788,7 +803,7 @@ impl Lobby {
 
 /// A `hello` for a room, with the token and login token for the relay at `url`.
 fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value {
-    hello_message(room, game, players, delay, url, &crate::ys::runtime_id(), env_login().as_deref())
+    with_packs(hello_message(room, game, players, delay, url, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref())
 }
 
 //--------------------------------------------------------------------- relay

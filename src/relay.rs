@@ -232,6 +232,9 @@ pub struct Hello {
     pub runtime: String,
     /// How the player's game keeps the machines together (`netcode_of`).
     pub netcode: String,
+    /// The id of the game's package files (src/package.rs `Lock::id`), ""
+    /// when it has none or the engine doesn't say (before 0.3).
+    pub packs: String,
 }
 
 /// Check a client's first message against the relay's protocol version and
@@ -272,6 +275,7 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
         meta,
         runtime: runtime_of(hello),
         netcode: netcode_of(hello),
+        packs: s("packs").chars().take(64).collect(),
     })
 }
 
@@ -398,6 +402,8 @@ pub struct Room {
     pub runtime: String,
     /// The netcode of the player who opened it (see `Hello::netcode`).
     pub netcode: String,
+    /// The package files of the player who opened it (see `Hello::packs`).
+    pub packs: String,
 }
 
 /// A player just sat down: their number, their `welcome`, and the `start`
@@ -443,6 +449,7 @@ impl Room {
             metas: vec![],
             runtime: hello.runtime.clone(),
             netcode: hello.netcode.clone(),
+            packs: hello.packs.clone(),
         }
     }
 
@@ -486,6 +493,9 @@ impl Room {
         if !hello.rejoin.is_empty() && self.netcode != hello.netcode {
             return Err(self.other_netcode(name, hello));
         }
+        if !hello.rejoin.is_empty() && self.other_packs(hello) {
+            return Err(self.other_packs_error(name, hello));
+        }
         if self.started && !self.over() && self.game == hello.game {
             let claimed = |away: bool| {
                 (0..self.seats.len()).find(|&i| {
@@ -519,6 +529,9 @@ impl Room {
         }
         if self.netcode != hello.netcode {
             return Err(self.other_netcode(name, hello));
+        }
+        if self.other_packs(hello) {
+            return Err(self.other_packs_error(name, hello));
         }
         if self.password != hello.password {
             let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
@@ -570,6 +583,22 @@ impl Room {
             "room {name} plays with {} netcode and your game uses {}; everyone in a room needs \
              the same version of the game",
             self.netcode, hello.netcode
+        ))
+    }
+
+    /// Whether the player's package files are not the room's. Only when
+    /// both say: an engine from before 0.3 and a game without packages say
+    /// nothing, and play as before.
+    fn other_packs(&self, hello: &Hello) -> bool {
+        !self.packs.is_empty() && !hello.packs.is_empty() && self.packs != hello.packs
+    }
+
+    /// The refusal for a player whose packages are not the room's.
+    fn other_packs_error(&self, name: &str, hello: &Hello) -> Value {
+        error(format!(
+            "room {name} plays with packages {} and your game has {}; everyone in a room needs \
+             the same plugins.lock and plugins/ (gay-engine pkg install, or the same version of the game)",
+            self.packs, hello.packs
         ))
     }
 
@@ -709,6 +738,9 @@ impl Room {
         let mut v = json!({"players": self.players, "delay": self.delay, "game": self.game, "started": self.started,
             "seats": seats, "private": self.private, "password": self.password, "seed": self.seed,
             "runtime": self.runtime, "netcode": self.netcode});
+        if !self.packs.is_empty() {
+            v["packs"] = json!(self.packs);
+        }
         if let Some(a) = self.accounts_json() {
             v["accounts"] = a;
         }
@@ -743,6 +775,8 @@ impl Room {
             runtime: v.get("runtime").and_then(Value::as_str).unwrap_or("libys").to_string(),
             // Rooms stored before rollback: lockstep.
             netcode: netcode_of(v),
+            // Rooms stored before 0.3, or of a game without packages: none.
+            packs: v.get("packs").and_then(Value::as_str).unwrap_or("").to_string(),
             // Nor do rooms on a relay without accounts.
             accounts: match v.get("accounts").and_then(Value::as_array) {
                 Some(a) => a.iter().map(Account::from_json).collect(),
@@ -1003,6 +1037,33 @@ mod tests {
             .unwrap()
     }
 
+    /// Players whose package files differ (src/package.rs `Lock::id`) can't
+    /// share a room; a hello that doesn't say (an older engine, a game
+    /// without packages) plays as before. The id survives storage.
+    #[test]
+    fn rooms_keep_to_one_set_of_packages() {
+        let on = |packs: Option<&str>, rejoin: Option<&str>| {
+            let mut h = json!({"type": "hello", "room": "r", "players": 3, "delay": 2, "game": "G", "version": VERSION});
+            if let Some(p) = packs {
+                h["packs"] = json!(p);
+            }
+            if let Some(r) = rejoin {
+                h["rejoin"] = json!(r);
+            }
+            check_hello(&h, &Gate::default(), 0).unwrap()
+        };
+        assert_eq!(on(None, None).packs, "");
+        let mut room = Room::new(&on(Some("aaaa"), None));
+        let first = room.seat("r", &on(Some("aaaa"), None), || 1, secret).unwrap();
+        let msg = room.seat("r", &on(Some("bbbb"), None), || 1, secret).unwrap_err()["message"].as_str().unwrap().to_string();
+        assert!(msg.contains("packages aaaa") && msg.contains("has bbbb") && msg.contains("pkg install"), "{msg}");
+        assert!(room.seat("r", &on(None, None), || 1, secret).is_ok(), "an older engine still plays");
+        assert_eq!(Room::from_json(&room.to_json()).unwrap().packs, "aaaa");
+        assert!(Room::new(&on(None, None)).to_json().get("packs").is_none());
+        let secret0 = first.welcome["rejoin"].as_str().unwrap().to_string();
+        assert!(room.seat("r", &on(Some("bbbb"), Some(&secret0)), || 1, secret).is_err());
+    }
+
     /// The first player's netcode is the room's (plan D7): a hello with
     /// another one is turned away, a rollback room says so in `start`, a
     /// lockstep room says nothing (as before rollback), and the mode
@@ -1127,7 +1188,7 @@ mod tests {
     #[test]
     fn hellos_are_checked() {
         let h = json!({"type": "hello", "version": VERSION, "token": "a"});
-        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, meta: Map::new(), rejoin: vec![], from: 0, runtime: "libys".into(), netcode: "lockstep".into() };
+        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, meta: Map::new(), rejoin: vec![], from: 0, runtime: "libys".into(), netcode: "lockstep".into(), packs: "".into() };
         assert_eq!(check_hello(&h, &Gate::token(Some("a")), 0).unwrap(), want);
         assert!(check_hello(&json!({"type": "hello", "version": VERSION, "room": LOBBY_PATH}), &Gate::default(), 0).is_err());
         assert!(check_hello(&h, &Gate::token(Some("b")), 0).unwrap_err()["message"].as_str().unwrap().contains("token"));

@@ -49,6 +49,16 @@ const hello = net.rejoinHello('ws://h/room-1?token=t', 'G', 's3cret', 120);
 check('a rejoin hello', same(hello, { delay: 0, from: 120, game: 'G', login: 'page-login', players: 0, rejoin: 's3cret',
   room: 'room-1', runtime: 'ysc 1', token: 't', type: 'hello', version: net.VERSION }));
 check('the URL login wins', net.rejoinHello('ws://h/r?login=url', 'G', 's', 0).login === 'url');
+// The id of the game's package files, the same as the desktop's (src/pkg.rs
+// the_browser_hashes_the_same_text_for_the_lock_id).
+const lock = 'packages: {ui: {source: a, hash: sha256-u}, sfx: {source: b, hash: sha256-s}}';
+const id = await net.packsId(lock);
+check('a lock gives the desktop\'s package id', id === '3e684cd5f77a5727');
+check('no packages, no id', (await net.packsId('')) === null && (await net.packsId('packages: {}')) === null);
+check('a hello without packages says nothing', !('packs' in net.rejoinHello('ws://h/r', 'G', 's', 0)));
+net.setPacks(() => id);
+check('a hello with packages says which', net.rejoinHello('ws://h/r', 'G', 's', 0).packs === id);
+net.setPacks(() => null);
 check('constants', net.DEFAULT_DELAY === 4 && net.HASH_EVERY === 60 && net.LOBBY_PATH === '_rooms' && net.REPEAT === 8);
 const store = new Map();
 globalThis.localStorage = {
