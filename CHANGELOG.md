@@ -16,6 +16,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and the desktop engine, the browser module and `bundle --web` all have the plugins. See
   [docs/plugins.md](docs/plugins.md#a-plugin-of-your-own).
 
+- **The libys parity tools are gone.** `scripts/parity.sh`, `scripts/get-libys.sh` and the ys-front parity
+  check, with their `just` recipes (`parity`, `front-parity`, `libys`) and `check.sh --full` steps, are removed:
+  nothing in the repo downloads libys any more. ys-front's golden files, made from libys 0.3.7's answers, still
+  run in `cargo test`. To compare with a new upstream release, restore the tools from git history.
+
 - **Save-as, offer and open-file** ([#480](https://github.com/Bogay/ysengine/issues/480),
   [#487](https://github.com/Bogay/ysengine/issues/487)). `{"fs" "save-as" "name" "board.yaml" "yaml" d}`,
   `{"fs" "offer" "path" "user://exports/a.svg"}` and `{"fs" "open-file" "accept" [".yaml"] "as" "yaml"}`

@@ -400,6 +400,7 @@ dependencies = [
  "sha2",
  "stacker",
  "thiserror",
+ "ttf-parser",
  "url",
  "ysc-host",
 ]

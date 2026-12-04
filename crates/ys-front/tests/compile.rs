@@ -2,10 +2,10 @@
 //!
 //! `compile.json` holds the YS inputs of YAMLScript 0.3.7's own tests
 //! (`core/test/*.yaml` and its `.ys` files) and a few hundred mutants of them,
-//! each with what libys 0.3.7's `yamlscript.compiler/compile` returns for it
-//! (or `ERROR message`). Regenerate it with
-//! `crates/ys-front/parity/parity.py --compile --upstream DIR --fuzz 400 --seed 3 --golden crates/ys-front/tests/compile.json`.
-//! `crates/ys-front/parity/parity.py --compile` compares every repo file with libys.
+//! each with what libys 0.3.7's `yamlscript.compiler/compile` returned for it
+//! (or `ERROR message`). It was made with
+//! `crates/ys-front/parity/parity.py --compile --upstream DIR --fuzz 400 --seed 3 --golden crates/ys-front/tests/compile.json`
+//! (removed after 0.3.0; commit d8922b0 has it).
 
 use std::path::{Path, PathBuf};
 

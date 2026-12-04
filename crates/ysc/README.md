@@ -9,9 +9,7 @@ crate is PR 1 of that plan.
 
 Status: the engine's only runtime, on the desktop (src/ysc_backend.rs) and
 in the browser (web/engine), with the Rust YS front end (`crates/ys-front`)
-compiling the YS. `scripts/parity.sh`, an optional dev tool, still compiles
-through libys (fetched by `scripts/get-libys.sh`), so both runtimes run the
-very same Clojure.
+compiling the YS.
 
 ```
 Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶ compiler ─▶ expression tree ─▶ evaluator
@@ -27,8 +25,8 @@ Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶
   clojure.math and ys.std.
 - `src/value.rs`: values. `src/map.rs` is the persistent insertion-ordered
   map.
-- `src/lib.rs`: `Runtime`, the API. `src/web.rs` has the same API for
-  JavaScript (`YsRuntime`). `src/main.rs` is the `ysc` command line.
+- `src/lib.rs`: `Runtime`, the API. `src/main.rs` is the `ysc` command
+  line.
 
 ## API
 
@@ -104,7 +102,7 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   recursion, but a tree-walking evaluator uses the native stack, and the
   browser's (about 1 MB in Chromium) is what sets the budget. On the
   desktop, run ysc on a thread with at least 8 MB of stack (the main
-  thread has that); `web/build.sh` links the wasm with a 16 MB shadow stack.
+  thread has that); `scripts/build-web.sh` links the browser's wasm with a 16 MB shadow stack.
   Use `loop`/`recur` for long iterations.
 - **Limits**: code run under `eval::with_time_limit` stops with an error
   `try` can't catch when it runs past the time (an endless loop; kind
@@ -120,23 +118,16 @@ What runs is "all of YS minus a named list" (design doc, section 5).
 
 ## Parity with libys
 
-`scripts/parity.sh` runs every game in `games/`, the editor and the bench
-games in `parity/games/` on both runtimes. Each run gets the env the engine
-would give it (`gay-engine dump`) and a scripted input of keys, mouse moves,
-clicks, drags, wheel turns and typing. Each tick, both runtimes hash the
-canonical state and the tick's `{fx view}`. The state must match on every
-tick. The view may differ only in the last bits of floats (see Math above).
-Every test file (`src/prelude/tests`, `games/*/tests`, `editor/tests`) must
-give the same `check(...)` result on both, and pass on ysc.
-`scripts/parity.sh --browser` also builds ysc as wasm (`web/build.sh`) and
-checks that headless Chromium gives the same hashes as the desktop, tick for
-tick. `scripts/check.sh --full` runs all of this.
+Until shortly after 0.3.0, `scripts/parity.sh` ran every game, the editor and every
+test file on ysc and on libys (fetched by `scripts/get-libys.sh`) and compared
+their state and view hashes tick by tick, on the desktop and in the browser.
+Both are removed; to compare with a new upstream release, restore them from
+git history (commit d8922b0 has the last version). The expected values in
+tests such as `tests/natives.rs` and `crates/ysc-host/tests/server_gaps.rs`
+were checked on libys.
 
 ```bash
-scripts/parity.sh                    # everything: about 5 minutes in a cloud container
-scripts/parity.sh --games pong,maze --ticks 1000
 cargo test --release -p ysc --features cli
 cargo build --release -p ysc --features cli   # the ysc binary (off by default, see Cargo.toml)
-target/release/ysc run out/parity/prelude.clj out/parity/pong.game.clj \
-  --env out/parity/pong.env.json --inputs out/parity/pong.inputs.jsonl --bench
+target/release/ysc run prelude.clj game.clj --env env.json --inputs inputs.jsonl --bench
 ```
