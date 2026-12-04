@@ -446,6 +446,55 @@ pub fn wanted_packages<'a>(
     out
 }
 
+/// Add the code of the built-in packages (`packages`: (name, file, text),
+/// as src/game.rs `PACKAGES`) that `files` (a game's YS files, by path
+/// relative to the game folder) ask for, as packages/<name>/<file>, for code
+/// analysis (the Code tool, `gay-engine lsp`). Returns those packages'
+/// names. A plugins/<name>/ folder of the game's own replaces a built-in one.
+pub fn add_builtin_texts(files: &mut Vec<(String, String)>, packages: &[(&str, &str, &str)]) -> Vec<String> {
+    let own: Vec<String> = files.iter().filter_map(|(n, _)| Some(n.strip_prefix("plugins/")?.split('/').next()?.to_string())).collect();
+    let wanted = wanted_packages(files.iter().map(|(_, t)| t.as_str()), packages, &own);
+    for (p, f, t) in packages {
+        if f.ends_with(".ys") && wanted.iter().any(|w| w == p) {
+            files.push((format!("packages/{p}/{f}"), t.to_string()));
+        }
+    }
+    wanted
+}
+
+/// A package's lint.yaml text and rule files (shown path, text).
+pub type PackageLint<'a> = (String, Option<&'a str>, Vec<(String, &'a str)>);
+
+/// The lint files of the built-in packages named in `wanted`, from `lint`
+/// ((name, file, text) with file `lint.yaml` or `lint/<rule>.ys`, as
+/// build/prelude.rs writes `packages_lint.rs`): for each package that has
+/// any, its lint.yaml text and its rule files as (`<name>/lint/<rule>.ys`,
+/// text), the shape crates/ysc-host/src/code.rs reads as `packages`.
+/// Only the browser's Code tool (web/engine/src/runtime.rs) uses it: the
+/// desktop reads packages/<name>/ from disk (src/files.rs `with_lint_config`).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn builtin_lint<'a>(wanted: &[String], lint: &[(&'a str, &'a str, &'a str)]) -> Vec<PackageLint<'a>> {
+    let mut out: Vec<PackageLint> = Vec::new();
+    for (p, f, t) in lint {
+        if !wanted.iter().any(|w| w == p) {
+            continue;
+        }
+        let at = match out.iter().position(|(n, _, _)| n == p) {
+            Some(i) => i,
+            None => {
+                out.push((p.to_string(), None, Vec::new()));
+                out.len() - 1
+            }
+        };
+        if *f == "lint.yaml" {
+            out[at].1 = Some(t);
+        } else {
+            out[at].2.push((format!("{p}/{f}"), t));
+        }
+    }
+    out
+}
+
 /// The lines right after the prelude that tell `plugins()` which plugins
 /// the game has and `plugin-info` their manifests.
 pub fn line(names: &[String], info: &Value) -> String {
@@ -608,6 +657,21 @@ mod tests {
         assert_eq!(wanted_packages(["requires: [hex, physics]"], pk, &[]), ["grid", "hex"]);
         assert_eq!(wanted_packages(["requires: [hex]"], pk, &["grid".to_string()]), ["hex"]);
         assert!(wanted_packages(["requires: [physics]"], pk, &[]).is_empty());
+    }
+
+    #[test]
+    fn builtin_code_and_lint_files() {
+        let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", "defn hex-a(): 1"), ("hex", FILE, "name: hex"), ("yarn", "10-yarn.ys", "y")];
+        let mut files = vec![("main.ys".to_string(), "defn config():: {requires: [hex]}".to_string())];
+        assert_eq!(add_builtin_texts(&mut files, pk), ["hex"]);
+        assert_eq!(files[1], ("packages/hex/05-hex.ys".to_string(), "defn hex-a(): 1".to_string()));
+        assert_eq!(files.len(), 2);
+        // The game's own plugins/hex wins.
+        let mut own = vec![("main.ys".to_string(), "requires: [hex]".to_string()), ("plugins/hex/a.ys".to_string(), String::new())];
+        assert!(add_builtin_texts(&mut own, pk).is_empty());
+        let lint: &[(&str, &str, &str)] = &[("hex", "lint.yaml", "rules: {}"), ("hex", "lint/odd.ys", "defn odd(m): nil"), ("yarn", "lint.yaml", "x")];
+        let got = builtin_lint(&["hex".to_string()], lint);
+        assert_eq!(got, [("hex".to_string(), Some("rules: {}"), vec![("hex/lint/odd.ys".to_string(), "defn odd(m): nil")])]);
         assert_eq!(names(["packages/hex/a.ys", "plugins/b/x.ys"]), ["b", "hex"]);
     }
 

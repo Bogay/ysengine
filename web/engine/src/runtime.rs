@@ -274,6 +274,12 @@ impl Default for YsInstance {
     }
 }
 
+/// The built-in packages' `.ys` files and `plugin.yaml` (build/prelude.rs),
+/// as src/game.rs has them.
+const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
+/// Their lint.yaml and lint/*.ys files.
+const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages_lint.rs"));
+
 /// The editor's Code tool: answer an `{"fs" "code" ...}` request (JSON)
 /// for a game whose files are `files` (JSON {path: text}), with the
 /// engine's prelude (crates/ysc-host/src/code.rs).
@@ -303,6 +309,9 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             p.starts_with("lint/") || (p.starts_with("plugins/") && (p.ends_with("/lint.yaml") || p.contains("/lint/")))
         });
         disk = code;
+        // The built-in packages the game requires: their code, for the
+        // names they define, as src/files.rs does with src/game.rs's copy.
+        let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, PACKAGES);
         if req.get("lint-files").is_none() {
             req["lint-files"] = lint.iter().filter(|(p, _)| p.starts_with("lint/")).map(|(p, t)| serde_json::json!([p, t])).collect();
         }
@@ -317,6 +326,10 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
                 } else if let Some(a) = e["files"].as_array_mut() {
                     a.push(serde_json::json!([format!("{name}/{file}"), t]));
                 }
+            }
+            // And their lint rules, which the desktop reads from packages/.
+            for (name, config, files) in crate::plugin_manifest::builtin_lint(&wanted, PACKAGES_LINT) {
+                pk.insert(name, serde_json::json!({"config": config.map(crate::load::lint_config), "files": files}));
             }
             req["packages"] = Value::Object(pk);
         }

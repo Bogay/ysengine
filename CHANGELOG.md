@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The browser editor's Code tool knows the built-in packages a game requires**: a game with
+  `requires: [hex]` no longer shows `unknown name` for every hex function there, and a built-in
+  package's `lint.yaml` and `lint/*.ys` rules apply in the browser as on the desktop.
 - **Lint: `unknown-effect`** warns about a map handed to `fx` that has no key the engine reads
   as an effect, with the nearest one: `fx(s {"soudn" "hit"})` → did you mean `sound`. The effect
   keys are listed in `crates/ysc-host/src/effects.rs`, checked against the README's table. See

@@ -209,7 +209,8 @@ functions. They apply to every game that uses the package. Its rules are named a
 refused), its rule functions run in a runtime of their own, and the game's own `lint.yaml` wins:
 the game sets their levels like any rule's (`rules: {fx/no-burst: off}`, `groups`, `paths`, `-D`), a
 game rule of the same id replaces the package's, and the game's `lint-as` comes before the
-package's. In the browser, a game's own plugins bring their rules; built-in packages don't yet.
+package's. The browser's editor reads them too: a game's own plugins' from its folder, the built-in
+packages' from the engine's module.
 
 ### Rules that come with a native plugin
 
