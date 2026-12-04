@@ -508,8 +508,9 @@ functions that run what it parses, and `requires: [avg]` loads avgc's story VM a
 
 ### Writing one
 
-A native plugin is a crate in this repository (plugins from elsewhere are YS
-plugins, above). Make `crates/gay-<name>/` and:
+A native plugin is a crate in this repository, or one of an app's own built
+in without changing the engine's files ([A plugin of your
+own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
 
 1. Implement `gay_plugin::NativePlugin` (`crates/gay-plugin`): its `name` for
    `requires:`, a `description`, and `functions`, each a `NativeFunction` with
@@ -539,6 +540,62 @@ the next tick's input (a new kind of `http`, `physics`) are still the engine's
 own, in `src/main.rs` and `web/engine.js`. A plugin that has to read the live
 machine anyway (a system monitor reading `/proc`) is not recorded: the game can
 check `env.mode` and use recorded or sample data in `replay`, `shot` and `test`.
+
+### A plugin of your own
+
+An app's native plugin doesn't need to be in this repository (#489). Write its
+crate as above, anywhere, depending on this repository's `gay-plugin`. Then make
+one more crate, named `gay-extra`, that lists the app's plugins:
+
+```toml
+# my-plugins/Cargo.toml
+[package]
+name = "gay-extra"
+version = "0.2.0"            # the engine's crates/gay-extra version
+edition = "2024"
+
+[dependencies]
+gay-plugin = { path = "../../ysengine/crates/gay-plugin" }  # the checkout you build
+gay-sysstat = { path = "../native/gay-sysstat" }
+```
+
+```rust
+// my-plugins/src/lib.rs
+use gay_plugin::NativePlugin;
+pub static PLUGINS: &[&dyn NativePlugin] = &[&gay_sysstat::SysStat];
+```
+
+The engine has an empty `gay-extra` (`crates/gay-extra`) and adds its `PLUGINS`
+after its own. Cargo's `[patch]` builds the engine with yours in its place, so
+nothing in the engine changes:
+
+```bash
+git clone https://github.com/Bogay/ysengine && cd ysengine && git checkout REV
+export GAY_PLUGINS=../my-app/my-plugins                 # the gay-extra crate's folder
+scripts/build.sh                                        # the engine (just build)
+scripts/build-web.sh engine                             # the browser's module
+cargo install --path . $(scripts/plugins.sh)            # or install it
+cargo test $(scripts/plugins.sh)                        # any cargo command
+```
+
+`scripts/plugins.sh` prints the `--config 'patch."file://<checkout>/crates/gay-extra"...'`
+flag the others pass to cargo. Build from a checkout: `cargo install --git` reads the
+engine's repository as a workspace of its own in cargo's cache, so a patch for one
+of its crates is left unused there.
+
+- `gay-plugin` (and `ysc`, if a plugin names it) has to be the checkout's own,
+  by path as above, in the plugin crates too. A copy from git or another folder
+  is another crate to Rust, and the build fails. So the plugin crates come by
+  path; their own dependencies (`procfs`) can come from anywhere.
+- The engine's own plugins come first: a plugin with one of their names is
+  left out.
+- In a checkout, cargo writes the app's crates into `Cargo.lock` and
+  `web/engine/Cargo.lock` while it builds with them; `git checkout` the two to
+  go back.
+- An engine and its browser module built this way have the plugins everywhere:
+  `requires:`, the editor's completion and lint rules, and `gay-engine bundle
+  --web`, which copies the module built last. A stock engine still stops a game
+  that `requires:` one with *unknown capability or package*.
 
 Plugins are compiled in, not loaded at run time. `NativePlugin::install` is the
 one place a plugin meets the runtime, so a loader for WebAssembly components

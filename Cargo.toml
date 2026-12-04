@@ -98,7 +98,9 @@ dialogs = ["dep:rfd"]
 [workspace]
 members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-particles", "crates/gay-nav", "crates/gay-plugin", "crates/gay-spatial", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/ys-front", "crates/ys-server-core", "crates/ysc", "crates/ysc-host"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
-exclude = ["fuzz", "crates/game-core"]
+# crates/gay-extra stays out, so an app's own crate of that name can take its
+# place (scripts/plugins.sh): a member would be picked with it and clash.
+exclude = ["fuzz", "crates/game-core", "crates/gay-extra"]
 
 # Dependencies build optimised in dev builds too: games are slow otherwise.
 [profile.dev.package."*"]

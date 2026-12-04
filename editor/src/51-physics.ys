@@ -515,7 +515,7 @@ defn ed-ph-resize(s id kvs label mkey):
 defn ed-ph-new-body(s e):
   look =: get(ed-merged(get(s "prefabs" {}) e) "look")
   look =: if(map?(look) look {})
-  poly =: get(look "poly")
+  poly =: when(sequential?(get(look "poly")) vec(ed-look-pairs(get(look "poly"))))
   cond:
     number?(get(look "circle")): hash-map("shape" "ball" "radius" get(look "circle"))
     ed-pos2?(get(look "rect")): hash-map("shape" "box" "size" get(look "rect"))

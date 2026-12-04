@@ -1,8 +1,9 @@
 //! Native plugins (#101): Rust code that YS calls like any function.
 //!
-//! A native plugin is a crate in this workspace that implements
-//! [`NativePlugin`]. It is compiled into the engine (behind a cargo feature
-//! of `ysc-host`, which keeps the list in `ysc_host::plugins`), so the
+//! A native plugin is a crate that implements [`NativePlugin`]. It is
+//! compiled into the engine (one in this workspace behind a cargo feature
+//! of `ysc-host`, which keeps the list in `ysc_host::plugins`; an app's own
+//! through the `gay-extra` crate, #489), so the
 //! desktop engine and the browser's module (web/engine) both have it,
 //! with no JavaScript adapter and no hop out of the page's Web Worker.
 //!
