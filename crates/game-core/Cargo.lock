@@ -377,6 +377,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-extra"
+version = "0.2.0"
+dependencies = [
+ "gay-plugin",
+]
+
+[[package]]
 name = "gay-game-core"
 version = "0.2.0"
 dependencies = [
@@ -1718,6 +1725,7 @@ name = "ysc-host"
 version = "0.2.0"
 dependencies = [
  "gay-avg",
+ "gay-extra",
  "gay-markdown",
  "gay-nav",
  "gay-plugin",

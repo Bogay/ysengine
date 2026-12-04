@@ -489,6 +489,9 @@ pub struct Game {
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
     /// (src/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
+    /// The inputs come from a recording (`replay`, `shot --input`), which
+    /// brings the dialogs' answers: no note that a request waits unanswered.
+    pub recorded: bool,
     /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -627,6 +630,7 @@ impl Game {
             fs_events: Map::new(),
             assets_written: Vec::new(),
             dialogs: Default::default(),
+            recorded: false,
             edit: Value::Null,
         };
         Ok(game)
@@ -1365,7 +1369,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             for r in dialogs {
                 let id = crate::files::request_id(&r);
                 if self.files.access == crate::files::Access::Read {
-                    if mode() != "replay" {
+                    if mode() != "replay" && !self.recorded {
                         eprintln!("[fs] {}: only a live run asks the player; the request waits unanswered", r["fs"].as_str().unwrap_or("fs"));
                     }
                     continue;

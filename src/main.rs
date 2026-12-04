@@ -2822,6 +2822,7 @@ impl Headless {
         let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
         if let Some(r) = &recording {
             r.check_scenes(&game);
+            game.recorded = true;
         }
         if args.profile {
             game.profile(true);

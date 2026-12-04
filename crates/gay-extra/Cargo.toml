@@ -1,0 +1,10 @@
+[package]
+name = "gay-extra"
+version = "0.2.0"
+edition = "2024"
+description = "The place for native plugins from outside GAY Engine's repository (#489): empty here, and replaced by an app's own crate of this name through cargo's [patch], so the engine's files never change."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
