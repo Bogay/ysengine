@@ -645,6 +645,12 @@ pub fn canon(v: &Value, out: &mut String) {
     }
 }
 
+/// The key of a map that keeps its keys' order through JSON, which sorts
+/// them (the engine's serde_json has no `preserve_order`): `{ORDERED [k1 v1
+/// k2 v2 ...]}` becomes the map with those keys in that order. An `fs` read
+/// with `"ordered" true` answers with these (src/load.rs).
+pub const ORDERED: &str = "\u{0}ordered";
+
 pub fn from_json(j: &serde_json::Value) -> Value {
     use serde_json::Value as J;
     match j {
@@ -659,6 +665,14 @@ pub fn from_json(j: &serde_json::Value) -> Value {
         }
         J::String(s) => Value::str(s),
         J::Array(a) => Value::vec(a.iter().map(from_json).collect()),
+        J::Object(o) if o.len() == 1 && o.get(ORDERED).is_some_and(|p| p.as_array().is_some_and(|p| p.len() % 2 == 0)) => {
+            let pairs = o[ORDERED].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let mut m = Map::default();
+            for kv in pairs.chunks(2) {
+                m.insert(from_json(&kv[0]), from_json(&kv[1]));
+            }
+            Value::map(m)
+        }
         J::Object(o) => {
             let mut m = Map::default();
             for (k, v) in o {

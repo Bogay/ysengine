@@ -10,6 +10,7 @@ fs-test-in =:: {"fs": {"lvl": {"data": {"id": "x"}}, "txt": {"text": "hi"}, "ls"
   expect("fs-read json" get(fs-read("l" "d.json") "as") "json")
   expect("fs-read text" get(fs-read("l" "notes.txt") "as") "text")
   expect("fs-read as" get(fs-read("l" "a.yaml" "text") "as") "text")
+  expect("fs-read-ordered" fs-read-ordered("l" "d.json") {"fs" "read" "id" "l" "path" "d.json" "as" "json" "ordered" true})
   expect("fs-write data" fs-write("w" "a.yaml" {"a" 1}) {"fs" "write" "id" "w" "path" "a.yaml" "yaml" {"a" 1}})
   expect("fs-write json" fs-write("w" "a.json" [1]) {"fs" "write" "id" "w" "path" "a.json" "json" [1]})
   expect("fs-write string" fs-write("w" "a.yaml" "a=1\n") {"fs" "write" "id" "w" "path" "a.yaml" "text" "a=1\n"})

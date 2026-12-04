@@ -259,9 +259,9 @@ impl Files {
                 }
                 Ok(fs_check::list_answer(entries))
             }
-            Op::Read { as_ } => {
+            Op::Read { as_, ordered } => {
                 let bytes = std::fs::read(&at).map_err(|e| io("read", e))?;
-                fs_check::read_answer(bytes, as_.as_deref(), &req.shown)
+                fs_check::read_answer(bytes, as_.as_deref(), &req.shown, *ordered)
             }
             Op::Write { text } => {
                 // Over a YAML file that is there, keep its key order.

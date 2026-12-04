@@ -29,6 +29,11 @@ defn fs-list(id path=""):
 defn fs-read(id path as=nil):
   =>: hash-map("fs" "read" "id" id "path" path "as" (as || fs-impl-kind(path)))
 
+# fs-read whose YAML or JSON maps keep the file's key order (a table's
+# columns as the file has them): "ordered" true.
+defn fs-read-ordered(id path as=nil):
+  =>: assoc(fs-read(id path as) "ordered" true)
+
 # Write a file. A string is written as it is; anything else as YAML, or as
 # JSON for a .json path (the engine's writer: stable key order, the same
 # bytes on the desktop and in the browser).
