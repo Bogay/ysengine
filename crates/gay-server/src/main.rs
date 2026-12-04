@@ -4,6 +4,7 @@
 //!   gay-server run <app> (the same options)
 //!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
+//!   gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]
 //!   gay-server build <app> [--out FILE]
 //!   gay-server build <app> --target workers [--out DIR] [--wasm FILE]
 //!   gay-server --version
@@ -26,6 +27,7 @@ const USAGE: &str = "usage:
       --test-scheduled                 GET /__scheduled?cron=.. runs scheduled(event) now (always on in dev)
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server routes <app>                                                  print the route table
+  gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
   gay-server build <app> --target workers [--out DIR] [--wasm FILE]   a Cloudflare Worker (in <app>/dist)
   gay-server --version";
@@ -171,6 +173,46 @@ fn main() {
             if let Err(e) = r {
                 eprintln!("{e}");
                 exit(1)
+            }
+        }
+        "export" => {
+            let mut opts = gay_server::export::Options { crawl: true, db: None };
+            let mut out = None;
+            let mut i = 0;
+            while i < rest.len() {
+                let val = || rest.get(i + 1).cloned().unwrap_or_else(|| die(format!("{} wants a value", rest[i])));
+                match rest[i].as_str() {
+                    "--out" => out = Some(PathBuf::from(val())),
+                    "--db" => opts.db = Some(PathBuf::from(val())),
+                    "--no-crawl" => {
+                        opts.crawl = false;
+                        i += 1;
+                        continue;
+                    }
+                    other => die(format!("unknown option {other}\n{USAGE}")),
+                }
+                i += 2;
+            }
+            let out = out.unwrap_or_else(|| dir.join("dist").join("site"));
+            match gay_server::export::export(&dir, &out, &opts) {
+                Ok(r) => {
+                    for l in &r.skipped {
+                        eprintln!("[gay-server] left alone (has a query): {l}");
+                    }
+                    for (from, path, why) in &r.broken {
+                        let at = if from.is_empty() { "export-paths".to_string() } else { from.clone() };
+                        eprintln!("[gay-server] broken: {path} (linked from {at}): {why}");
+                    }
+                    eprintln!("[gay-server] {} pages and {} static files in {}", r.pages.len(), r.copied, out.display());
+                    if !r.broken.is_empty() {
+                        eprintln!("[gay-server] {} broken link(s)", r.broken.len());
+                        exit(1);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    exit(1)
+                }
             }
         }
         "routes" => {

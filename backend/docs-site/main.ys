@@ -1,0 +1,58 @@
+!ys-0
+
+# A documentation site from Markdown: content/pages/*.md (with YAML front
+# matter) through templates in content/views/, a nav of every page, a
+# table of contents per page, and public/style.css. Everything it reads is
+# in app.yaml `content:`, read when the app loads.
+#
+#   gay-server dev backend/docs-site       serve it, reloading on save
+#   gay-server export backend/docs-site    write it as static files (dist/site)
+#   gay-server test backend/docs-site
+
+routes =::
+- [GET, /,            home]
+- [GET, /docs/:name,  doc]
+
+# The templates, parsed once: content/views/layout.html is "layout".
+views =:
+  template-parse-all:
+    into {}:
+      for [path content-paths("content/views/")]:
+        name =: clojure::string/replace(subs(path 14) '.html' '')
+        =>: vector(name content-file(path))
+
+# Every page: its name (the file's), front matter, title and HTML. Links to
+# other pages' .md files point at the pages ("care.md" is "care").
+pages =:
+  sort-by \(get(_ "order" 100)):
+    for [path content-paths("content/pages/")]:
+      page =: md-page(content-file(path) {"md-links" ""})
+      meta =: yaml/load(page.meta) || {}
+      name =: clojure::string/replace(subs(path 14) '.md' '')
+      =>: merge(page meta hash-map("name" name "title" get(meta "title" page.title)))
+
+defn view(name data):
+  html-render: get(views name) data {"partials" views}
+
+# The nav, with the page being shown marked.
+defn nav(here): mapv(partial(nav-item here) pages)
+
+defn nav-item(here p):
+  hash-map('name' p.name 'title' p.title 'summary' p.summary 'current' (p.name == here))
+
+defn home(req):
+  html: view("home" hash-map("pages" nav(nil)))
+
+defn doc(req):
+  page =: first(filter(\(_.name == req.params.name) pages))
+  if page:
+    html: view("page" hash-map("page" page "pages" nav(page.name) "toc" filterv(\(_.level == 2) page.outline)))
+    =>: not-found(req)
+
+defn not-found(req):
+  html: 404 view("missing" hash-map("pages" nav(nil)))
+
+# For gay-server export: the pages to write (it follows links from them too).
+# /404.html is the page static hosts send for a path they don't have.
+defn export-paths():
+  concat: vector('/' '/404.html') map(\(str('/docs/' _.name)) pages)

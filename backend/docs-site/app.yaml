@@ -1,0 +1,6 @@
+# A documentation site, served by gay-server or exported as static files:
+#   gay-server dev backend/docs-site      http://127.0.0.1:8787
+#   gay-server export backend/docs-site   into backend/docs-site/dist/site
+requires: [html, markdown]
+content: [content]
+static: public

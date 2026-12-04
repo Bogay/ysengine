@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-server export`: an app as a static site.** Every page is requested from the app and written as a
+  file (`/` is `index.html`, `/about` is `about.html`, `/docs/` is `docs/index.html`), starting from main.ys's
+  `export-paths()` (or `/`) and following the links and assets in the HTML; the `static:` folder is copied.
+  Broken links are reported with the page they are on, and export fails. `backend/docs-site` is a
+  documentation site from Markdown pages and templates in `content/`. See
+  [docs/server.md](docs/server.md#static-export).
+
 - **gay-server: content and static files.** app.yaml `content: [content]` reads folders of text when the
   app loads (`content-file("content/guide.md")`, `content-paths("content/docs/")`), and `static: public`
   serves a folder's files before the routes, with their type, an ETag (304s) and `cache-control`

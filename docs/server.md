@@ -11,6 +11,7 @@ cargo build --release -p gay-server
 target/release/gay-server dev backend/hello      # http://127.0.0.1:8787, reloads on save
 target/release/gay-server test backend/hello     # the app's tests, no network (--db: storage for real)
 target/release/gay-server routes backend/hello   # the route table
+target/release/gay-server export backend/docs-site   # the app as static files (see "Static export")
 target/release/gay-server run backend/hello      # production: no reload on save, SIGHUP reloads
 ```
 
@@ -429,6 +430,49 @@ on. So does one that allocates more than `memory-mb` in one call (a runaway list
 built is freed, and other isolates never notice. The budget is per call into YS (the
 handler, or one ask's function), counted on the isolate's thread. A crash inside the
 runtime fails the requests that isolate holds and loads it again.
+
+## Static export
+
+`gay-server export <app>` writes the app as a static site: every page is requested from
+the app, in the same process, and written as a file, so a static host (GitHub Pages,
+Cloudflare Pages, a bucket) can serve it with no server. The pages are made exactly as
+`gay-server run` makes them, asks included.
+
+```bash
+target/release/gay-server export backend/docs-site                # into backend/docs-site/dist/site
+target/release/gay-server export backend/docs-site --out out/site
+```
+
+- **Which pages:** main.ys's `export-paths()` gives a list of paths, or `/` when it has
+  none. Then export follows every link and asset (`href`, `src`) in the HTML it gets back
+  that stays in the site, unless `--no-crawl`. Links with a scheme (`https:`, `mailto:`) or
+  `//host` are left alone, and so are links with a query (`/search?q=`), which a static
+  file can't answer; export lists them.
+- **Broken links:** a link that doesn't answer 200 is reported with the page it is on, and
+  export exits with 1 once it has written the rest.
+- **Files:** `/` is `index.html`, `/docs/` is `docs/index.html`, an HTML page at `/about`
+  is `about.html` (static hosts serve that at `/about`, and so does `static:`), and any
+  other path is written as it is (`/feed.xml`). `/404.html` may answer 404: it is the page
+  static hosts send for a path they don't have, so list it in `export-paths` and let
+  `not-found` make it. A redirect becomes a small page that sends the browser on.
+- **Static files:** the `static:` folder is copied as it is.
+- **The folder:** export writes a `.gay-export` file into it, and only writes into a
+  folder that has one, or that is empty or missing. It clears that folder first, so pages
+  from an earlier export never linger, and it never deletes a folder it didn't write.
+  `--db FILE` uses that database for the asks, as `run --db` does.
+
+Links that work in both places are root-relative (`/docs/care`) or relative to a page's
+own folder (`care` from `/docs/lighting`), as md-page's `"md-links" ""` makes them.
+
+[`backend/docs-site`](../backend/docs-site/) is a small documentation site: Markdown pages
+with front matter in `content/pages/`, templates in `content/views/`, a nav of every page,
+a table of contents per page, a 404 page and `public/style.css`. Its `export-paths` lists
+the pages from `content-paths`:
+
+```yaml
+defn export-paths():
+  concat: vector('/' '/404.html') map(\(str('/docs/' _.name)) pages)
+```
 
 ## Errors and reloads
 
