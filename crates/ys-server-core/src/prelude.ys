@@ -127,6 +127,48 @@ defn bearer(req):
   m =: re-matches(/(?i)^bearer\s+(\S+)\s*$/ str(header(req "authorization")))
   when m: second(m)
 
+# ---- htmx (https://htmx.org): its requests, and the reply headers it reads
+
+# True when htmx sent the request (HX-Request), except when it restores a
+# page from history, which wants the whole page.
+defn htmx?(req):
+  (header(req "hx-request") == "true") && not((header(req "hx-history-restore-request") == "true"))
+
+# The id of the element htmx will swap (HX-Target), or nil.
+defn htmx-target(req): header(req "hx-target")
+
+# The page for a plain request, the part for an htmx one: `page` and `part`
+# are functions giving the HTML. The reply says it varies with HX-Request,
+# so a cache keeps the two apart.
+defn htmx-view(req page part):
+  h =: if(htmx?(req) part() page())
+  =>: html(200 h hash-map("vary" "HX-Request"))
+
+# Ask htmx to fire events in the browser after the swap: an event name, a
+# list of names, or a map of name to detail (HX-Trigger).
+defn htmx-trigger(result events):
+  v =: server-impl-events(events)
+  =>: after(result \(add-headers(_ hash-map("hx-trigger" v))))
+
+defn server-impl-events(events):
+  cond:
+    string?(events): events
+    map?(events): json/dump(events)
+    else: clojure::string/join(", " events)
+
+# Swap into another element (a CSS selector) or another way (outerHTML,
+# beforeend, ...) than the request asked for.
+defn htmx-retarget(result selector): after(result \(add-headers(_ hash-map("hx-retarget" selector))))
+defn htmx-reswap(result how): after(result \(add-headers(_ hash-map("hx-reswap" how))))
+
+# Put url in the browser's address bar and history (HX-Push-Url).
+defn htmx-push-url(result url): after(result \(add-headers(_ hash-map("hx-push-url" url))))
+
+# Send the browser to url with a full page load (HX-Redirect), or reload
+# the page (HX-Refresh). htmx follows a plain redirect within its request.
+defn htmx-redirect(url): reply(200 hash-map("hx-redirect" url))
+defn htmx-refresh(): reply(200 hash-map("hx-refresh" "true"))
+
 # ---- middleware: functions from a handler to a handler
 
 CORS-HEADERS =::

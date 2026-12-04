@@ -187,8 +187,8 @@ defn home(req): html(view("home" {"who" get(req.query "who" "reader")}))
 ```
 
 The [html](html.md) package writes the same pages as YAML data, Pug-style, and escapes
-values by default. Not built yet, for later server-rendered UI work: htmx helpers (`HX-Trigger`
-and `HX-Redirect` replies, a block per `HX-Target`), forms (reading and refilling
+values by default, and gay-server has htmx helpers (docs/server.md, "htmx"). Not built
+yet, for later server-rendered UI work: forms (reading and refilling
 fields, errors per field), CSRF tokens, and a views convention (a `views/` folder
 loaded as partials). gay-server can't read files yet, so an app's templates live in
 its YS for now.
