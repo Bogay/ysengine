@@ -15,11 +15,17 @@ back =: test-step(settings {"mouse" {"x" 100 "y" 240 "pressed" true "released" t
 empty =: test-run(s0 [{"mouse" {"x" 700 "y" 20 "pressed" true "released" true}}, {"pressed" ["down"]}, {"pressed" ["enter"]}])
 # A nil "color" draws the themed fill, like a missing one.
 nilbtn =: ui-view(ui-button(ui-begin(ui-new({}) {}) "b" [0 0 50 20] "x" {"color" nil}))
-# Clicking Quit (the last of five 28 px rows from y 112) quits.
-quit =: test-effects(s0 {"mouse" {"x" 300 "y" 240 "pressed" true "released" true}})
-# Accessibility: up twice from Play reaches it; right raises the text size,
-# then the high-contrast toggle.
-access =: test-run(s0 [{"pressed" ["up"]}, {"pressed" ["up"]}, {"pressed" ["enter"]}])
+# Clicking Quit (the last of six 28 px rows from y 112) quits.
+quit =: test-effects(s0 {"mouse" {"x" 300 "y" 265 "pressed" true "released" true}})
+# Accessibility: up three times from Play reaches it; right raises the text
+# size, then the high-contrast toggle.
+access =: test-run(s0 [{"pressed" ["up"]}, {"pressed" ["up"]}, {"pressed" ["up"]}, {"pressed" ["enter"]}])
+# Credits: up twice; the page asks for the engine's notices, then lists them.
+credits =: test-run(s0 [{"pressed" ["up"]}, {"pressed" ["up"]}, {"pressed" ["enter"]}])
+credits-fx =: test-effects(credits {})
+notices =:: {"native": {"crates": [{"name": "ab_glyph", "version": "0.2.32", "license": "Apache-2.0", "files": []}], "texts": [], "other": []}, "engine": {"name": "GAY Engine", "license": "MIT", "text": "MIT License"}, "plugins": []}
+listed =: test-step(credits {"fs" {"credits/notices" {"data" notices}}})
+left =: test-step(listed {"mouse" {"x" 80 "y" 380 "pressed" true "released" true}})
 bigger =: test-step(access {"pressed" ["right"]})
 contrast =: test-run(bigger [{"pressed" ["down"]}, {"pressed" ["enter"]}])
 # Down twice then enter opens the layout page.
@@ -33,8 +39,17 @@ scrolled =: test-step(layout {"mouse" {"x" 60 "y" 200 "wheel" 3}})
 picked =: test-step(scrolled {"mouse" {"x" 60 "y" 210 "pressed" true "released" true}})
 # The second tab.
 tabbed =: test-step(layout {"pressed" ["right"]})
+# A turn-based frame (dt 0) with a click asks for one more update (#477); a
+# ticking one, or the update that was that one, doesn't.
+click =: hash-map("mouse" hash-map("x" 10 "y" 10 "pressed" true "released" true))
+clicked-fx =: fn([in] ui-effects(ui-end(ui-button(ui-begin(ui-new({}) in) "b" [0 0 50 20] "x"))))
 
 =>: check(
+  expect("turn-based ui asks for one more update" clicked-fx(assoc(click "dt" 0)) [{"update-again" true}])
+  expect("the desktop's dt 0.0 too" clicked-fx(assoc(click "dt" 0.0)) [{"update-again" true}])
+  expect("a ticking ui doesn't" clicked-fx(assoc(click "dt" 0.016)) [])
+  expect("nor does the update it asked for" clicked-fx(assoc(click "dt" 0 "woke" "again")) [])
+  expect("nor a frame without events" clicked-fx(hash-map("dt" 0)) [])
   expect("starts on the title" s0.page "title")
   expect("menu opens settings" settings.page "settings")
   expect("settings focuses volume" settings.ui.focus "volume")
@@ -46,6 +61,10 @@ tabbed =: test-step(layout {"pressed" ["right"]})
   expect("nil color draws the themed fill" boolean(get(first(nilbtn) "color")) true)
   expect("quit" quit [{"quit" true}])
   expect("layout page" layout.page "layout")
+  expect("credits page" credits.page "credits")
+  truthy("it asks for the notices" \(some(fn([e] (get(e "path") == "engine://notices.yaml")) _)) credits-fx)
+  truthy("the game's own credit and the engine's crates are listed" \(and(clojure::string/includes?(_ "Outfit font") clojure::string/includes?(_ "ab_glyph 0.2.32"))) str(test-view(listed)))
+  expect("back leaves the list behind" [left.page left.credits] ["title" nil])
   expect("accessibility page" [access.page access.ui.focus] ["access" "text-size"])
   expect("text size" [bigger.textsize ui-text-scale(bigger.ui)] [1.25 1.25])
   expect("bigger text from the next frame" get(first(filter(\(get(_ "text")) test-view(test-step(bigger {})))) "size") 40.0)

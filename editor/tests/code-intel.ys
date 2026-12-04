@@ -9,6 +9,8 @@ doc =::
 listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
 src =:: {fs: {code-src: {entries: []}}}
 
+ADDR-LINE =: "  =>: {\"sprite\" \"pack://ui/bu"
+
 text =: "!ys-0\ndefn update(s in):\n  n =: clamp(s.n 0)\n  =>: s\n"
 
 defn code-fx(fx id): filter(\((get(_ "fs") == "code") && (get(_ "id") == id)) fx)
@@ -74,6 +76,9 @@ no-name =: first(keep(\(get(_ "cmd-reply")) test-effects(c3.0 {"cmd" {"cmd" "def
   expect("closed calls don't count" ed-ci-call-head(closed-call) "clamp")
   expect("no call" ed-ci-call-head(no-call) nil)
   expect("a name ends at the cursor" subs(typing ed-ci-word-start(typing 10)) "cla")
+  expect("an address ends at the cursor" subs(ADDR-LINE ed-ci-addr-start(ADDR-LINE 29)) "pack://ui/bu")
+  expect("a name is no address" ed-ci-addr-start(typing 10) nil)
+  expect("a key ending in pack is no address" ed-ci-addr-start("{unpack:" 8) nil)
   expect("taking a completion puts the name in" get(taken "text") text)
   expect("with the cursor after it, the view kept" select-keys(get(taken "goto") ["a" "b" "keep"]) {"a" 37 "b" 37 "keep" true})
   expect("and closes the popup" get(taken "comp") nil)

@@ -1,5 +1,7 @@
 //! The prelude for src/game.rs, as the engine's build.rs makes it (without
-//! the `gay-engine doc` guides, which the core never shows).
+//! the `gay-engine doc` guides, which the core never shows), and the
+//! notices src/fs_check.rs embeds: notices.yaml as checked in (this crate
+//! only checks that the core builds for wasm32).
 
 #[path = "../../build/prelude.rs"]
 mod prelude;
@@ -7,4 +9,8 @@ mod prelude;
 fn main() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     prelude::write(&root, false);
+    let notices = root.join("notices.yaml");
+    println!("cargo:rerun-if-changed={}", notices.display());
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::copy(&notices, out.join("notices.yaml")).unwrap();
 }

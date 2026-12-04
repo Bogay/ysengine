@@ -29,6 +29,11 @@ defn fs-list(id path=""):
 defn fs-read(id path as=nil):
   =>: hash-map("fs" "read" "id" id "path" path "as" (as || fs-impl-kind(path)))
 
+# fs-read whose YAML or JSON maps keep the file's key order (a table's
+# columns as the file has them): "ordered" true.
+defn fs-read-ordered(id path as=nil):
+  =>: assoc(fs-read(id path as) "ordered" true)
+
 # Write a file. A string is written as it is; anything else as YAML, or as
 # JSON for a .json path (the engine's writer: stable key order, the same
 # bytes on the desktop and in the browser).
@@ -46,6 +51,9 @@ defn fs-write-json(id path data): hash-map("fs" "write" "id" id "path" path "jso
 defn fs-write-text(id path text): hash-map("fs" "write" "id" id "path" path "text" str(text))
 
 defn fs-rename(id path to): hash-map("fs" "rename" "id" id "path" path "to" to)
+# Copy a file's bytes (an image, a sound, anything) to a new path in the
+# same folder; refused when `to` exists.
+defn fs-copy(id path to): hash-map("fs" "copy" "id" id "path" path "to" to)
 # Delete a file or an empty folder.
 defn fs-delete(id path): hash-map("fs" "delete" "id" id "path" path)
 # Make a folder (and its parents); fine if it is there already.
@@ -58,6 +66,32 @@ defn fs-mkdir(id path): hash-map("fs" "mkdir" "id" id "path" path)
 # watch with the same id replaces it; no paths stop it.
 #   fx(s fs-watch("disk" ["scenes" "main.ys"]))
 defn fs-watch(id paths): hash-map("fs" "watch" "id" id "paths" vec(paths))
+
+# Ask the player where to save a file, offering name: a string is saved as
+# it is; other data as JSON for a .json name, else as YAML. The answer
+# comes once the player chose: {"ok" true "name" n} or {"cancelled" true}.
+#   fx(s fs-save-as("save" "tartan.yaml" s.pattern))
+defn fs-save-as(id name data):
+  as =: if(string?(data) "text" if((fs-impl-kind(name) == "json") "json" "yaml"))
+  =>: hash-map("fs" "save-as" "id" id "name" name as data)
+
+# Hand the player a file the game wrote (path), to save where they choose,
+# offering name (the path's file name when nil). Answers like fs-save-as.
+defn fs-offer(id path name=nil):
+  o =: hash-map("fs" "offer" "id" id "path" path)
+  =>: if(name assoc(o "name" name) o)
+
+# Ask the player for a file to open: accept lists extensions like ".yaml"
+# (empty: any), and as reads it as fs-read would. The answer, once the
+# player chose, is a read's ({"data" d} or {"text" s}) with the file's
+# "name", or {"cancelled" true}.
+defn fs-open-file(id accept=[] as="text"):
+  hash-map("fs" "open-file" "id" id "accept" vec(accept) "as" as)
+
+# Did the player close that dialog without choosing? nil while unanswered.
+defn fs-cancelled?(in id):
+  a =: fs-answer(in id)
+  when a: boolean(get(a "cancelled"))
 
 # The paths a watch saw change in this input, or nil.
 defn fs-changed(in id): get(fs-answer(in id) "changed")

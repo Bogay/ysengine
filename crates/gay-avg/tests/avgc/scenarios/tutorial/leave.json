@@ -1,0 +1,5 @@
+{
+  "name": "tutorial: leaving straight away",
+  "inputs": ["Leave the workshop"],
+  "expect": { "ending": "dropout", "vars": { "lessons": 0 } }
+}

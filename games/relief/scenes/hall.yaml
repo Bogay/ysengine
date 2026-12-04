@@ -1,0 +1,37 @@
+# A brick hall with two shields, lit by a lamp you carry (games/relief).
+# The wall layer and the shields name normal maps: images laid out like
+# theirs whose colours are their surfaces' directions, so their bricks,
+# rims and rivets catch the light from the side it comes from.
+size: [640, 360]
+ambient: '#1c1c26'
+layers:
+- tilemap: wall
+  sheet: bricks
+  normal: bricks-n
+  tile: 32
+  rows:
+  - '....................'
+  - '..#..........#......'
+  - '....................'
+  - '.......#...........#'
+  - '....................'
+  - '...#.......#........'
+  - '....................'
+  - '#..............#....'
+  - '....................'
+  - '.....#.........#....'
+  - '....................'
+  - '..........#.........'
+  legend: {'.': 0, '#': 1}
+entities:
+- id: shield
+  pos: [200, 180]
+  look: {sprite: shield, normal: shield-n, w: 128, h: 128, pivot: [0.5, 0.5]}
+- id: mirrored
+  pos: [440, 180]
+  look: {sprite: shield, normal: shield-n, w: 128, h: 128, pivot: [0.5, 0.5], flip-x: true}
+- id: lamp
+  pos: [320, 90]
+  look:
+  - {circle: 4, color: '#fff2c8', unlit: true}
+  - {light: 300, height: 60, color: '#ffe0b0', energy: 1.4}

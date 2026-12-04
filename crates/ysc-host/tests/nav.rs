@@ -268,6 +268,51 @@ fn games_call_it_from_ys() {
 }
 
 #[test]
+fn nav_move_follows_the_field() {
+    let mut i = Instance::new();
+    // 10 px cells; the goal is the top right cell, around the wall in the middle row.
+    let got = i
+        .eval(
+            "!ys-0\nnav =: nav-grid([\"....\" \"##..\" \"....\"] nil hash-map(\"cost\" hash-map(\".\" 1 \"#\" nil)))\n\
+             flow =: nav-flow(nav [3 0])\nO =: hash-map(\"cell\" 10)\n\
+             =>: vector(nav-move(nav flow 5 25 4 O) nav-move(nav flow 5 25 100 O) nav-move(nav flow 31 5 2 assoc(O \"goal\" [35 5])) \
+             nav-move(nav-set(nav [[1 2]] 2) flow 15 25 4 assoc(O \"slow\" true)) nav-move(nav flow 15 15 4 O) nav-move(nav flow 5 25 4 assoc(O \"near\" 0)))\n",
+        )
+        .unwrap();
+    assert_eq!(
+        got,
+        json!([
+            [9.0, 25.0],  // toward the middle of the next cell, [1 2]
+            [15.0, 25.0], // a long step stops at that middle
+            [33.0, 5.0],  // near the goal point: straight to it
+            [17.0, 25.0], // a cell costing 2 halves the step
+            null,         // in a closed cell: the field has no way
+            [9.0, 25.0]
+        ])
+    );
+    // Sliding: a step toward a goal point past a closed cell keeps the part along x.
+    let got = i
+        .eval("!ys-0\nnav =: nav-grid([\"..\" \"#.\"] \".\")\n=>: nav-move(nav nav-flow(nav [1 1]) 3 9 2 hash-map(\"cell\" 10 \"goal\" [7 15] \"near\" 100))\n")
+        .unwrap();
+    assert!(
+        got[1] == json!(9.0) && got[0].as_f64().unwrap() > 3.0,
+        "{got}"
+    );
+    let e = i.eval("!ys-0\n=>: nav-move(nav-grid([\"..\"]) nav-flow(nav-grid([\"..\"]) [0 0]) 0 0 1 hash-map(\"size\" 4))\n").unwrap_err().to_string();
+    assert!(
+        e.contains("unknown option \"size\" (it takes cell, goal, near, slow)"),
+        "{e}"
+    );
+    let e = i
+        .eval(
+            "!ys-0\n=>: nav-move(nav-grid([\"..\"]) nav-flow(nav-grid([\"..\"]) [0 0]) 0 0 1 {})\n",
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("opts needs \"cell\""), "{e}");
+}
+
+#[test]
 fn whole_numbers_stay_whole() {
     let mut i = Instance::new();
     let got = i.eval("!ys-0\nnav =: nav-grid([\"...\" \"...\"] nil hash-map(\"cost\" hash-map(\".\" 2)))\n=>: vector(nav-dist(nav-flow(nav [0 0]) [2 1]) nav-dist(nav-flow(nav [0 0] hash-map(\"diagonal\" true)) [2 1]))\n").unwrap();

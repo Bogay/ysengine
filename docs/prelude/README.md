@@ -60,6 +60,8 @@ client.
 | measure and wrap text | `text-width`, `text-wrap` | [text](text.md) |
 | coloured and styled text (`[b]`, `[color]`) | `rich-text`, `rich-layout` | [rich](rich.md) |
 | translate the game | `tr`, string tables in `lang/` | [lang](lang.md) |
+| fill text or HTML from `{{ }}` templates | `template-render` (config `requires: [template]`) | [docs/packages/template.md](../packages/template.md) |
+| write HTML as YAML data (Pug-style), escaped | `html-string`, `html-render` (config `requires: [html]`) | [docs/packages/html.md](../packages/html.md) |
 | mix, lighten or convert colours | `color-mix`, `color-lighten`, `color-darken`, `hsl` | [color](color.md) |
 
 ### Movement, collision and space
@@ -91,8 +93,10 @@ client.
 | a path, a flow field, a waypoint graph | `tilemap-path`, `path-*`, `graph-path` | [tilemap](tilemap.md) (and path) |
 | fast paths and flow fields for many units | `nav-*` (config `requires: [nav]`) | [docs/pathfinding.md](../pathfinding.md) |
 | who is near whom, for many entities | `spatial-grid`, `grid-near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
+| keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/packages/hex.md](../packages/hex.md) |
 | generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/packages/procgen.md](../packages/procgen.md) |
+| smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/packages/sdf.md](../packages/sdf.md) |
 
 ### Looks and feel
 
@@ -106,7 +110,7 @@ client.
 | particles kept in the state | `particle-emitter`, `particle-step`, `particle-view` | [particle](particle.md) |
 | particle systems from `particles/*.yaml` | `{particles ...}` draw command | [particle-file](particle-file.md) |
 | an effect (particles, sound, shake) fired as one thing | `vfx-play` | [vfx](vfx.md), [docs/vfx.md](../vfx.md) |
-| a custom fragment shader | `defshader` | [README](../../README.md#shaders-defshader) |
+| a custom fragment shader, with helpers and loops | `defshader`, `defshader-fn` | [README](../../README.md#shaders-defshader) |
 | play sounds, voices and music | `play-sound`, `sound-*` | [sound](sound.md) |
 
 ### Menus, HUDs and tools
@@ -133,6 +137,7 @@ client.
 | online multiplayer (lockstep or rollback) | `net-*` | [net](net.md), [docs/multiplayer.md](../multiplayer.md) |
 | a room browser on the relay | `lobby-*` | [lobby](lobby.md) |
 | GET and POST JSON to your backend | `http-get`, `http-post` | [http](http.md) |
+| read the machine through a plugin's source (`/proc`, a device, a command) | `source-call`, `source-open` | [source](source.md) |
 | run another game inside this one | `host-open` | [host](host.md) |
 
 ### Tests
@@ -157,7 +162,7 @@ client.
 [ui-fields](ui-fields.md) · [ui-layout](ui-layout.md) · [ui-lists](ui-lists.md) ·
 [save](save.md) · [task](task.md) · [sound](sound.md) ·
 [vfx](vfx.md) · [net](net.md) · [lobby](lobby.md) · [fs](fs.md) · [host](host.md) ·
-[http](http.md)
+[http](http.md) · [source](source.md)
 
 A name of your own that matches a prelude name replaces it everywhere, the prelude's own
 uses included. `gay-engine lint` warns about that (`shadow-prelude`), and so do `run` and `test`.

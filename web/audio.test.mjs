@@ -36,11 +36,15 @@ globalThis.AudioContext = class {
   resume() { this.state = 'running'; return Promise.resolve(); }
   createBufferSource() {
     const src = node({ playbackRate: param(), loop: false, stopped: null });
-    src.start = () => started.push(src);
+    src.start = (when) => { src.when = when; started.push(src); };
     src.stop = (t) => { src.stopped = t ?? 0; };
     return src;
   }
   createGain() { return node({ gain: param() }); }
+  createBuffer(channels, length, sampleRate) {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return { made: true, numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, getChannelData: (c) => data[c] };
+  }
   createStereoPanner() { return node({ pan: param() }); }
   decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength, duration: 2 }); }
 };
@@ -131,6 +135,42 @@ check('a bad effect is noted once', logs.filter((l) => l.includes('bad sound-sto
 
 a.effect({ music: null });
 check('no music, no input.music', a.music() === null);
+
+// `at`: placed on the context's clock from the tick's nominal time, a fixed
+// latency ahead (src/audio_rules.rs Timeline), while other sounds start at once.
+fakeCtx.currentTime = 20;
+a.effect({ sound: 'kick', at: 0.01 }, false, false, 2);
+fakeCtx.currentTime = 20.13; // the next step's tick ran a little late
+a.effect({ sound: 'kick', at: 0 }, false, false, 2.125);
+a.effect({ sound: 'kick' }, false, false, 2.125);
+await settle();
+const kicks = started.slice(-3).map((s) => s.when);
+check('at times one-shots by the tick, not by when it ran', near(kicks[0], 20.06) && near(kicks[1], 20.175) && kicks[2] === 0);
+fakeCtx.currentTime = 20.25;
+a.effect({ sound: 'pad', id: 'p', at: 0.02, fade: 0.5 }, false, false, 2.25);
+await settle();
+const pad = live([...a.nodes.keys()].at(-1));
+check('a voice with at starts, and fades in, then', near(pad.src.when, 20.32) && near(pad.gain.gain.events[1][2], 20.82));
+a.effect({ sound: 'kick', at: 0 }, false, false);
+await settle();
+check('a turn-based game times at from now', near(started.at(-1).when, 20.3));
+fakeCtx.currentTime = 10;
+
+// sound-make: a sound from samples, played under its name instead of a file.
+a.effect({ 'sound-make': 'blip', rate: 8000, channels: 2, samples: [0.5, -0.5, 0.25, 2] });
+a.effect({ sound: 'blip' });
+await settle();
+const blip = started.at(-1).buffer;
+check('a made sound plays from its samples', blip?.made && blip.sampleRate === 8000 && blip.length === 2
+  && same([...blip.getChannelData(0)], [0.5, 0.25]) && same([...blip.getChannelData(1)], [-0.5, 1]));
+check('and fetches no file', !fetched.some((f) => f.includes('blip')));
+a.effect({ 'sound-make': 'blip', samples: [0.125] });
+a.effect({ sound: 'blip', id: 'b' });
+await settle();
+check('making it again replaces it', same([...started.at(-1).buffer.getChannelData(0)], [0.125]));
+a.effect({ 'sound-make': 'blip', samples: [] });
+await settle();
+check('a bad sound-make is noted', logs.some((l) => l.includes('sound-make: "blip" has 0 samples')));
 
 a.close();
 a.effect({ music: 'theme' });

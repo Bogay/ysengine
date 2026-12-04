@@ -306,6 +306,13 @@ pub struct Lock {
     pub packages: std::collections::BTreeMap<String, Entry>,
 }
 
+/// The [`Lock::id`] of the game in `dir` (its plugins.lock), or None when
+/// it has no packages or no lock that reads.
+pub fn game_packs(dir: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(LOCK_FILE)).ok()?;
+    parse_lock(&text).ok()?.id()
+}
+
 /// Read a lock file's text.
 pub fn parse_lock(text: &str) -> Result<Lock, String> {
     let v = crate::load::load::<crate::load::Yaml>(text).map_err(|e| format!("{LOCK_FILE}: {e}"))?.0;
@@ -379,6 +386,25 @@ fn y(v: &Value) -> String {
 }
 
 impl Lock {
+    /// One short id for every package's files together (16 hex characters):
+    /// SHA-256 over each package's name and [`tree_hash`], in name order.
+    /// None for no packages. Two copies of a game with the same id have the
+    /// same package files, wherever they were fetched from; online play and
+    /// recordings compare it (docs/plugins.md, "Packages online and in
+    /// replays").
+    pub fn id(&self) -> Option<String> {
+        if self.packages.is_empty() {
+            return None;
+        }
+        // The same text as src/netcode.rs `packs_text`, which the browser
+        // hashes (package.rs is also built without netcode.rs).
+        let mut h = Sha256::new();
+        for (name, e) in &self.packages {
+            h.update(format!("{name} {}\n", e.hash).as_bytes());
+        }
+        Some(h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect())
+    }
+
     /// The lock file's text.
     pub fn text(&self) -> String {
         let mut s = String::from(
@@ -511,5 +537,15 @@ mod tests {
         assert!(parse_lock("packages: {x: {source: a}}").unwrap_err().contains("hash"));
         assert!(parse_lock("packages: {x: {source: a, hash: md5-x}}").is_err());
         assert!(parse_lock("packages: {'../x': {source: a, hash: sha256-x}}").is_err());
+    }
+
+    #[test]
+    fn a_lock_id_follows_the_files_not_the_sources() {
+        let lock = |src: &str, hash: &str| parse_lock(&format!("packages: {{ui: {{source: {src}, hash: {hash}}}, sfx: {{source: x, hash: sha256-s}}}}")).unwrap();
+        let id = lock("git+https://h/ui#v1", "sha256-a").id().unwrap();
+        assert_eq!(id.len(), 16);
+        assert_eq!(lock("path:../ui", "sha256-a").id().unwrap(), id);
+        assert_ne!(lock("path:../ui", "sha256-b").id().unwrap(), id);
+        assert_eq!(Lock::default().id(), None);
     }
 }

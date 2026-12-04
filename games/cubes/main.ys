@@ -8,7 +8,7 @@
 #   right click     mouse look: the pointer locks and turns the camera, and a
 #                   click zaps the gem under the crosshair; right click again
 #                   (or Escape in a browser) lets it go
-# Uses the engine's camera3d / light3d / mesh commands and 68-3d.ys.
+# Uses the engine's camera3d / light3d / mesh commands, 3D groups and 68-3d.ys.
 
 W =: 640
 H =: 360
@@ -121,6 +121,43 @@ defn world-view(s)::
   rot:: s.yaw
   scale: 0.8
 
+# A drone at the robot's shoulder: its parts are posed in its own space
+# under one 3D group, which rides in a group that follows the robot, and its
+# rotor is a group inside it that spins. The engine composes the transforms.
+defn drone-view(s)::
+  group:
+  - group:
+    - mesh: cube                 # body
+      scale: [0.5, 0.25, 0.4]
+      color: '#d8dde8'
+    - mesh: sphere               # eyes
+      pos: [-0.12, 0.02, 0.2]
+      scale: 0.09
+      color: '#5ef0c8'
+      unlit: true
+    - mesh: sphere
+      pos: [0.12, 0.02, 0.2]
+      scale: 0.09
+      color: '#5ef0c8'
+      unlit: true
+    - mesh: cylinder             # mast
+      pos: [0, 0.2, 0]
+      scale: [0.05, 0.15, 0.05]
+      color: '#8a93a8'
+    - group:                     # rotor
+      - mesh: cube
+        scale: [0.8, 0.03, 0.08]
+        color: '#2b2f3a'
+      - mesh: cube
+        scale: [0.08, 0.03, 0.8]
+        color: '#2b2f3a'
+      pos: [0, 0.3, 0]
+      rot:: s.t * 12
+    pos:: vector(0.9 (1.1 + (0.08 * clojure::math/sin(s.t * 4))) 0.2)
+    scale: 1.2
+  pos:: s.pos
+  rot:: s.yaw
+
 defn hud-view(s)::
 - text:: str("gems " s.score)
   x: 16
@@ -139,4 +176,4 @@ defn crosshair-view(s):
   =>: if(get(s "look") vector(ring) vector())
 
 defn view(s):
-  vec: concat(vector(sky-view(s) s.cam) world-view(s) scene-draw(s) map(partial(gem-view s) s.gems) label-view(s) hud-view(s) crosshair-view(s))
+  vec: concat(vector(sky-view(s) s.cam) world-view(s) vector(drone-view(s)) scene-draw(s) map(partial(gem-view s) s.gems) label-view(s) hud-view(s) crosshair-view(s))

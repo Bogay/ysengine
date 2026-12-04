@@ -50,6 +50,55 @@ defshader misc(uv color):
   g =: uv.0 + color.3
   =>: vec4((a + b) (c + d) (e + f) g)
 
+# Helpers are inlined at each call, so one works on floats and vectors.
+defshader-fn sq(x): x * x
+
+defshader-fn smin(a b k):
+  h =: clamp((0.5 + (0.5 * ((b - a) / k))) 0 1)
+  =>: mix(b a h) - (k * h * (1 - h))
+
+defshader-fn nearest(pts n p):
+  =>:
+    reduce _ 1000 range(4):
+      fn(d i):
+        =>: if((i < n) min(d distance(p pts.$i)) d)
+
+defshader-fn loops-itself(x): loops-itself(x)
+
+defshader-fn free-name(x): x * strength
+
+defshader helper-fn(uv color):
+  d =: smin(sq(uv.x) sq(uv.y) 0.1)
+  v =: sq(uv)
+  =>: vec4(d v.x v.y 1)
+
+defshader loop-sum(uv color):
+  s =:
+    reduce _ 0 range(1 5):
+      fn(acc i): acc + (i * uv.x)
+  =>: vec4(s 0 0 1)
+
+defshader loop-early(uv color):
+  t =:
+    reduce _ vec2(0 0) range(64):
+      fn(acc i):
+        cond:
+          (acc.x > 1): reduced(acc)
+          (i > 60): reduced(vec2(acc.x 1))
+          else: acc + vec2(uv.x 0)
+  =>: vec4(t 0 1)
+
+defshader vector-params(uv color):
+  tint =: param(vec3)
+  at =: param(vec2)
+  =>: vec4((tint * distance(uv at) * k) 1)
+
+defshader array-params(uv color):
+  pts =: param(vec2 4)
+  ws =: param(float 6)
+  d =: nearest(pts n uv)
+  =>: vec4(d (ws.0 + ws.$n + count(ws)) pts.3.x 1)
+
 defshader bad-two-arg-if(uv color):
   =>: vec4(if((uv.x > 0.5) 1) 0 0 1)
 
@@ -61,6 +110,46 @@ defshader bad-unknown-fn(uv color):
 
 defshader bad-namespaced(uv color):
   =>: vec4(str/join(uv.x) 0 0 1)
+
+defshader bad-recursive(uv color):
+  =>: vec4(loops-itself(uv.x) 0 0 1)
+
+defshader bad-helper-free-name(uv color):
+  =>: vec4(free-name(uv.x) 0 0 1)
+
+defshader bad-helper-arity(uv color):
+  =>: vec4(sq(uv.x uv.y) 0 0 1)
+
+defshader bad-loop-count(uv color):
+  s =:
+    reduce _ 0 range(n):
+      fn(acc i): acc + i
+  =>: vec4(s 0 0 1)
+
+defshader bad-loop-long(uv color):
+  s =:
+    reduce _ 0 range(5000):
+      fn(acc i): acc + i
+  =>: vec4(s 0 0 1)
+
+defshader bad-reduced-outside(uv color):
+  =>: vec4(reduced(uv.x) 0 0 1)
+
+defshader bad-param-type(uv color):
+  m =: param(mat4)
+  =>: vec4(0 0 0 1)
+
+defshader bad-whole-array(uv color):
+  pts =: param(vec2 4)
+  =>: vec4(pts 0 0)
+
+defshader bad-index-range(uv color):
+  pts =: param(vec2 4)
+  =>: vec4(pts.4 0 0)
+
+defshader bad-too-many-floats(uv color):
+  pts =: param(vec4 14)
+  =>: vec4(pts.0.x k 0 1)
 
 defn init(env): hash-map()
 defn update(s input): s

@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 scripts/build-web.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,gpu.js,wasm.js,ys.js,ysc.js,style.css} "$out/"
+cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,secrets.js,gpu.js,wasm.js,ys.js,ysc.js,style.css} "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
@@ -44,6 +44,13 @@ for n, d, rel in game_packs(sys.argv[1]): print(d + "\t" + rel)' "$g" | while IF
   # packages' data files) as YAML text in one scenes.json, as serve.py does.
   python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import game_scenes
 print(json.dumps(game_scenes(sys.argv[1])))' "$g" > "$out/$g/scenes.json"
+  # The rest of the game folder, listed in files.json for fs reads in the page's
+  # in-memory folder, as `gay-engine bundle --web` ships it (src/bundle.rs web).
+  python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import game_files
+print(json.dumps(game_files(sys.argv[1])))' "$g" > "$out/$g/files.json"
+  python3 -c 'import json, sys; print("\n".join(f for f, _ in json.load(open(sys.argv[1]))))' "$out/$g/files.json" | while read -r f; do
+    [ -e "$out/$g/$f" ] || { mkdir -p "$(dirname "$out/$g/$f")" && cp "$g/$f" "$out/$g/$f"; }
+  done
 done
 python3 - "$out/index.html" <<'PY'
 import re, sys

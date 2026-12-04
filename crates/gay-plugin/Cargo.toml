@@ -10,3 +10,9 @@ publish = false
 # default-features off, as everywhere ysc is shared with the browser
 # (web/engine): its json-order would change map order for the whole module.
 ysc = { path = "../ysc", default-features = false }
+# Sources (#490): their values cross threads as JSON.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[features]
+# `echo`, a source for tests (source::echo).
+echo = []

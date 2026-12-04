@@ -12,6 +12,15 @@ publish = false
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
+[build-dependencies]
+# build.rs: the third-party notices, made again with an app's own plugins (build/notices.rs).
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+
+[features]
+# `echo`, a source for tests (#490): cargo build --features echo-source.
+echo-source = ["ysc-host/echo"]
+
 [dependencies]
 ab_glyph = "0.2"
 ttf-parser = "0.25"
@@ -20,6 +29,8 @@ bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+serde = "1"
 serde_yaml_ng = "0.10"
 thiserror = "2"
 # URLs in http effects, parsed as on the desktop (src/http.rs).

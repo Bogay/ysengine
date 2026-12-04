@@ -9,6 +9,8 @@
 //! never leaves the isolate's thread.
 
 use crate::config::{check_config, AppConfig};
+use crate::files::{read_content, Statics};
+use std::collections::BTreeMap;
 use crate::load::{load, Yaml};
 use crate::router::{find, Found, Route};
 use serde_json::{json, Map, Value as Json};
@@ -40,6 +42,10 @@ pub struct App {
     /// main.ys (or app.yaml `main`): its name and text.
     pub main_name: String,
     pub main_src: String,
+    /// The `content:` folders' files, by path from the app folder.
+    pub content: std::sync::Arc<BTreeMap<String, String>>,
+    /// The `static:` folder, served before the routes.
+    pub statics: std::sync::Arc<Statics>,
 }
 
 impl App {
@@ -53,7 +59,17 @@ impl App {
         };
         let main_path = dir.join(&config.main);
         let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
-        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src })
+        let content = read_content(dir, &config.content).map_err(|e| format!("app.yaml content: {e}"))?;
+        let statics = match &config.static_dir {
+            Some(f) => Statics::read(dir, f, config.static_cache.as_deref()).map_err(|e| format!("app.yaml static: {e}"))?,
+            None => Statics::default(),
+        };
+        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src, content: content.into(), statics: statics.into() })
+    }
+
+    /// An app from its program alone (no folder), with no content or static files.
+    pub fn from_source(config: AppConfig, main_src: String) -> App {
+        App { dir: ".".into(), main_name: config.main.clone(), config, main_src, content: Default::default(), statics: Default::default() }
     }
 }
 
@@ -204,10 +220,28 @@ fn items(v: &Value) -> Option<Vec<Value>> {
     }
 }
 
+/// YAML text as data (map keys are strings, an empty text is nil); bad YAML
+/// is a catchable error that says where.
+fn yaml_load(a: &[Value]) -> ysc::eval::R<Value> {
+    let Value::Str(text) = &a[0] else {
+        return ysc::eval::err("yaml/load takes a string");
+    };
+    match crate::load::load::<crate::load::Yaml>(text) {
+        Ok(y) => Ok(ysc::value::from_json(&y.0)),
+        Err(e) => ysc::eval::err(format!("yaml/load: {e}")),
+    }
+}
+
 impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
         let mut inst = Instance::new();
+        // yaml/load, as games have it (src/yaml_fns.rs): front matter and
+        // data files read with the engine's own loader.
+        inst.define_native("ys.v0.yaml/load", yaml_load, 1);
+        // The content: folders, for the prelude's content-file and content-paths.
+        let content = app.content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
+        inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));
         let mut prelude = String::from("!ys-0\n");
         for (_, src) in PRELUDE {
             prelude.push_str(src);
@@ -215,6 +249,9 @@ impl Isolate {
         }
         inst.eval_file("prelude.ys", &prelude).map_err(|e| format!("the prelude: {e}"))?;
         inst.eval_file("server-prelude.ys", SERVER_PRELUDE).map_err(|e| format!("the server prelude: {e}"))?;
+        for (file, src) in crate::packages::files_for(&app.config.requires)? {
+            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
+        }
         inst.eval_file(&app.main_name, &app.main_src).map_err(|e| e.to_string())?;
         let m = &app.main_name;
 
@@ -301,6 +338,29 @@ impl Isolate {
             }
         }
         Ok(h)
+    }
+
+    /// main.ys's `export-paths()`, for `gay-server export`: the pages to
+    /// write, as paths (`/`, `/docs/setup`). None when main.ys has none.
+    pub fn export_paths(&mut self) -> Result<Option<Vec<String>>, String> {
+        let m = self.inst.get("export-paths");
+        if !matches!(m, Some(Value::Fn(_) | Value::Var(_))) {
+            return Ok(None);
+        }
+        let v = self.inst.call("export-paths", &[]).map_err(|e| format!("export-paths: {e}"))?;
+        let items = match &v {
+            Json::Array(a) => a.clone(),
+            Json::Null => Vec::new(),
+            other => return Err(format!("export-paths gives a list of paths like \"/docs/\", not {other}")),
+        };
+        items
+            .iter()
+            .map(|p| match p.as_str() {
+                Some(s) if s.starts_with('/') => Ok(s.to_string()),
+                _ => Err(format!("export-paths: a path starts with /, not {p}")),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
     }
 
     pub fn rows(&self) -> &[RouteRow] {

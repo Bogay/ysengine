@@ -1,0 +1,24 @@
+{
+  "name": "gullhaven: fishing with Theo, the day-4 storm keeps him in town, Lottie wrongly accused",
+  "inputs": [
+    "Of course I'll help.",
+    "Walk around town", { "go": "harbour.theo1" },
+    "Walk around town", { "go": "harbour.fishing" }, { "roll": "high" },
+    "Go to bed",
+    "Walk around town", { "go": "harbour.frame" }, "Work at the tea shop",
+    "Go to bed",
+    "Walk around town", { "go": "store.gossip" },
+    "Walk around town", { "go": "cliff.tracks" },
+    "Go to bed",
+    { "weather": "storm" },
+    "Walk around town", { "go": "store.shop" }, "That's all, thanks",
+    "Call everyone to the square", "Lottie",
+    "Just enjoy the fair"
+  ],
+  "expect": {
+    "ending": "Sorry, Neighbour",
+    "vars": { "day": 4, "clues": 3, "accused": "lottie", "theo_in_town": true, "fish": 1, "hearts_theo": 1, "weather": "storm" },
+    "lines": ["(You shelter under the town hall's porch while the storm rolls through. The cliff road is a river now.)",
+              "Captain Theo: Still here. Don't make a fuss."]
+  }
+}

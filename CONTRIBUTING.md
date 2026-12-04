@@ -9,7 +9,6 @@ with [docs/getting-started.md](docs/getting-started.md) instead.
 ```bash
 sudo apt-get install -y libasound2-dev libudev-dev   # Debian/Ubuntu; see docs/troubleshooting.md for others
 cargo build --release
-scripts/get-libys.sh            # optional: libys, for the parity checks only
 scripts/build-web.sh            # optional: the browser's wasm packages (a few minutes the first time)
 ```
 
@@ -36,12 +35,11 @@ Where things are:
 
 ```bash
 scripts/check.sh            # build, Rust tests, web unit tests, tests of the games you changed
-scripts/check.sh --full     # also every game and the editor, clippy, the browser e2e test and parity
+scripts/check.sh --full     # also every game and the editor, clippy and the browser e2e test
 ```
 
 `check.sh` prints one line per step and exits non-zero if any failed; logs go to
-`out/check/`. Steps that need something missing (libys, node, Playwright) say `skip`, and the libys
-parity steps run only with `--full` (the engine itself no longer runs libys). The
+`out/check/`. Steps that need something missing (node, Playwright) say `skip`. The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
 Then look at the change working, not only the tests: `gay-engine shot` for pixels without a
@@ -58,9 +56,6 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
   rewrites them when a change is intended. Look at the diff before committing it.
 - `scripts/perf.sh` checks for slowdowns against `perf/baseline-ysc.json`; see
   [docs/performance.md](docs/performance.md#regression-check).
-- `scripts/parity.sh` runs the games on ysc and on libys (upstream YS, fetched by
-  `scripts/get-libys.sh`) and compares them. It is an optional dev tool, for porting a new
-  YS release; the engine itself runs only on ysc.
 
 ## Changelog, versions and formats
 

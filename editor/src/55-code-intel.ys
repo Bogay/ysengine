@@ -49,6 +49,16 @@ defn ed-ci-word-start(t cur):
   from =: max(0 (cur - 80))
   =>: cur - count(take-while(ed-ci-name-char? reverse(subs(t from cur))))
 
+# Where a package address that ends at index cur starts ('pack://ui/b'),
+# or nil: completion then offers the game's addresses.
+defn ed-ci-addr-start(t cur):
+  from =: max(0 (cur - 200))
+  run =: apply(str reverse(take-while(\(re-matches(/[A-Za-z0-9_.\/:-]/ str(_))) reverse(subs(t from cur)))))
+  i =: clojure::string/last-index-of(run "pack:")
+  # 'unpack:' is a name, not an address.
+  word =: i && (i > 0) && re-matches(/[A-Za-z0-9_-]/ subs(run (i - 1) i))
+  =>: when((i && not(word)) ((cur - count(run)) + i))
+
 # [a b] of the name around index cur.
 defn ed-ci-word-at(t cur):
   n =: count(t)
@@ -271,7 +281,8 @@ defn ed-ci-comp-edits(st ui in):
   id =: ed-ci-text-id(st)
   t =: get(st "text" "")
   cur =: ed-ci-cursor(ui st)
-  a =: ed-ci-word-start(t cur)
+  addr =: ed-ci-addr-start(t cur)
+  a =: addr || ed-ci-word-start(t cur)
   prefix =: subs(t a cur)
   c =: get(st "comp")
   typed =: typed-text(in)
@@ -294,7 +305,7 @@ defn ed-ci-comp-edits(st ui in):
         (changed || asked): open(st)
         (nil?(get(c "asked")) && empty?(items)): vector(dissoc(st "comp") [])
         else: vector(assoc(st "comp" assoc(c "i" i)) [])
-    (asked || (named && changed && (count(prefix) >= 2))): open(st)
+    (asked || (named && changed && (count(prefix) >= 2)) || (addr && changed && seq(typed))): open(st)
     else: vector(st [])
 
 # The popup under the cursor, over everything.

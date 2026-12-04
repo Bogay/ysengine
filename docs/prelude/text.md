@@ -40,9 +40,13 @@ defn view(s):
 Naming a font the game doesn't have is an error, so a typo shows up.
 TTF widths come from the font's advances without kerning, which is also how
 the engine lays the text out. Every character the font has measures its own
-advance, in big fonts (CJK, say) too; a character the font lacks measures as
-its missing glyph, which is also what the engine draws. A CJK character the
-font lacks (Han, kana, Hangul, CJK punctuation, fullwidth forms) measures one
+advance, in big fonts (CJK, say) too. A character the font lacks measures as
+in the first of the font's fallback fonts that has it (config `fonts` entries
+like `{name: mono, fallback: [huninn]}`, see
+[Text and fonts](../../README.md#text-and-fonts)), which is also what the engine
+draws. Without one, it measures as the font's missing glyph, which is also what
+the engine draws. A CJK character none of them has
+(Han, kana, Hangul, CJK punctuation, fullwidth forms) measures one
 em instead (half for halfwidth forms), whether the engine draws it as the
 missing glyph or with an installed font (the `font-fallback` effect), so the
 width doesn't hang on the player's fonts. The browser reads the

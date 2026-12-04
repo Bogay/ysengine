@@ -322,6 +322,7 @@ impl<'a> Builder<'a> {
                     b.extra.insert("level".into(), json!(heading_level(level)));
                     if let Some(id) = id {
                         b.extra.insert("id".into(), json!(id.to_string()));
+                        b.extra.insert("explicit-id".into(), json!(true));
                     }
                 }
             }
@@ -549,6 +550,17 @@ pub fn blocks(text: &str) -> Vec<J> {
         b.event(ev, range.start, range.end);
     }
     b.close();
+    // Unique ids, as md-page gives the headings in its HTML.
+    let mut ids = crate::page::Ids::default();
+    for blk in b.blocks.iter_mut().filter(|blk| blk["kind"] == "heading") {
+        let explicit = blk.get("explicit-id").is_some();
+        let id = blk["id"].as_str().unwrap_or_default().to_string();
+        let id = if explicit { ids.next(Some(&id), "") } else { ids.next(None, blk["text"].as_str().unwrap_or_default()) };
+        if let J::Object(m) = blk {
+            m.remove("explicit-id");
+            m.insert("id".into(), json!(id));
+        }
+    }
     b.blocks
 }
 

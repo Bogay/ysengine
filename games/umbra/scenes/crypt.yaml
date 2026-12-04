@@ -1,0 +1,67 @@
+# A crypt with pillars, crates, a broken statue and a railing, lit by your
+# lantern, a hanging lamp and a sweeping searchlight. Everything with
+# `occluder: true` (and the wall layer) casts shadows from them.
+# Open it in the scene editor (gay-engine edit games/umbra).
+size: [640, 352]
+ambient: '#16141c'
+layers:
+- tilemap: floor
+  sheet: tiles
+  tile: 32
+  legend: {'.': 0}
+  rows:
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+  - '....................'
+- tilemap: walls
+  sheet: tiles
+  tile: 32
+  occluder: true
+  legend: {'#': 1, '.': null}
+  rows:
+  - '####################'
+  - '#..................#'
+  - '#..................#'
+  - '#.....##...........#'
+  - '#.....##........#..#'
+  - '#...............#..#'
+  - '#...........######.#'
+  - '#..................#'
+  - '#..................#'
+  - '#..................#'
+  - '####################'
+entities:
+- {id: pillar1, pos: [130, 110], look: {circle: 14, color: '#9a9488', occluder: true}}
+- {id: pillar2, pos: [130, 250], look: {circle: 14, color: '#9a9488', occluder: true}}
+- {id: crate1, pos: [300, 260], rot: 0.3, look: {rect: [36, 36], color: '#9c6a38', occluder: true}}
+- {id: crate2, pos: [460, 110], rot: -0.2, look: {rect: [30, 44], color: '#9c6a38', occluder: true}}
+- id: statue
+  pos: [380, 270]
+  look: {poly: [[-24, -24], [24, -24], [24, -10], [-8, -10], [-8, 24], [-24, 24]], color: '#7d8590', occluder: true}
+- id: railing
+  pos: [540, 270]
+  look: {polyline: [[-30, -40], [0, -20], [20, 30]], width: 3, color: '#c0b090', occluder: true}
+- id: lamp
+  pos: [300, 150]
+  look:
+  - {circle: 5, color: '#ffe0a0', unlit: true}
+  - {light: 220, color: '#ffcf8a', penumbra: 18}
+- id: searchlight
+  pos: [600, 60]
+  rot: 2.4
+  look:
+  - {rect: [14, 10], color: '#5d6b80'}
+  - {light: 420, at: [8, 0], cone: 0.5, color: '#9cc0ff', energy: 1.1}
+- id: hero
+  pos: [80, 180]
+  look:
+  - {circle: 8, color: '#f2e2c0', unlit: true}
+  - {light: 160, color: '#ffd59a'}

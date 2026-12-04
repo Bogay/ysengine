@@ -4,7 +4,7 @@
 //! `crypto.getRandomValues`). worker.js is the JavaScript side.
 //!
 //!   gs_alloc(len) -> ptr                   a buffer for the caller to fill
-//!   gs_load(app) -> 0 | 1                  {"config": app.yaml text | null, "main": name, "src": text}
+//!   gs_load(app) -> 0 | 1                  {"config": app.yaml text | null, "main": name, "src": text, "content": {path text}}
 //!   gs_begin(meta, body) -> 0 | 1          {"method" "target" "headers" [[k v]] "ip" "id" "now" "env"}, raw body
 //!   gs_scheduled(event) -> 0 | 1          {"cron" "time" "id" "now" "env"}: main.ys's scheduled(event)
 //!   gs_resume(k, answers) -> 0 | 1         [[i answer] ..] for the jobs of ask k
@@ -16,7 +16,7 @@
 //!
 //! - `{"reply" {"status" n "headers" [[k v]]} "log" [..]}` `\n` body (for a
 //!   scheduled run, what it ended with, as a reply)
-//! - `{"jobs" [{"i" 0 "fetch" {..}} {"i" 1 "sleep" ms} {"i" 2 "sql" ..} ..] "k" n "log" [..]}`:
+//! - `{"jobs" [{"i" 0 "fetch" {..}} {"i" 1 "sleep" ms} {"i" 2 "sql" ..} {"i" 3 "channel" ..} ..] "k" n "log" [..]}`:
 //!   asks for the Worker, answered with gs_resume(n, ..). Crypto asks and
 //!   bad ones are answered here and never show up as jobs.
 //! - `{"error" text "status" 400|500 "log" [..]}`: the request failed.
@@ -122,7 +122,13 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
             None => AppConfig::default(),
         };
         let main_src = v.get("src").and_then(Json::as_str).ok_or("the app has no main.ys")?.to_string();
-        let app = App { dir: ".".into(), main_name: config.main.clone(), config: config.clone(), main_src };
+        let mut app = App::from_source(config.clone(), main_src);
+        // The content: folders, which gay-server build put in app.js. The
+        // static: folder is Cloudflare's to serve ([assets] in wrangler.toml).
+        if let Some(Json::Object(files)) = v.get("content") {
+            let content = files.iter().filter_map(|(k, t)| Some((k.clone(), t.as_str()?.to_string()))).collect();
+            app.content = std::sync::Arc::new(content);
+        }
         let iso = Isolate::load(&app)?;
         let out = json!({
             "env": config.env,
@@ -322,6 +328,8 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
                     }})
                 }
                 Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
+                // worker.js keeps channels in Durable Objects.
+                Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
                 Sorted::Store(e) => {
                     // D1 would run a second statement; SQLite refuses it.
                     if let Some(a) = ys_server_core::sql::more_than_one(&e) {

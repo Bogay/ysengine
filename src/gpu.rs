@@ -6,6 +6,7 @@ use ab_glyph::FontArc;
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 /// Where the renderer reads `assets/<file>` from: the game folder natively,
@@ -56,15 +57,98 @@ struct U { size: vec2<f32>, time: f32, _pad: f32 };
 
 struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32>, @location(2) xy: vec2<f32> };
 
-// 2D lights (draw::Light2d): a: x y radius, c: linear rgb, d: dir x y and
-// the cone's two cosines.
-struct YsLight { a: vec4<f32>, c: vec4<f32>, d: vec4<f32> };
+// 2D lights (draw::Light2d): a: x y radius height, c: linear rgb, d: dir
+// x y and the cone's two cosines, s: its group's first occluder edge, how
+// many (0: no shadows), and the lamp's width (penumbra).
+struct YsLight { a: vec4<f32>, c: vec4<f32>, d: vec4<f32>, s: vec4<f32> };
 struct YsLights { l: array<YsLight, MAX_LIGHTS> };
 @group(0) @binding(1) var<uniform> ys_lights: YsLights;
+// The lights' shadow map (SHADOW_FS): row i is light i, column k the
+// angle (k + 0.5) / SHADOW_W turns round from -pi, and each texel how far
+// the light reaches that way before an occluder, over its radius (16 bits
+// in red and green).
+@group(0) @binding(2) var ys_shadow_map: texture_2d<f32>;
+
+fn ys_reach(row: u32, col: i32) -> f32 {
+    let w = i32(SHADOW_W);
+    let t = textureLoad(ys_shadow_map, vec2<i32>(((col % w) + w) % w, i32(row)), 0);
+    return (round(t.r * 255.0) * 256.0 + round(t.g * 255.0)) / 65535.0;
+}
+
+// How much of light `row` reaches the pixel `v` from it (`d` = |v|) past
+// its group's occluders: 1 lit, 0 in shadow. A lamp with no width has hard
+// edges, smoothed across one texel of angle; a wider one searches the
+// angles its width covers for occluders nearer than the pixel, then blurs
+// over the penumbra they leave at that distance.
+fn ys_unshadowed(l: YsLight, row: u32, v: vec2<f32>, d: f32) -> f32 {
+    if l.s.y < 0.5 {
+        return 1.0;
+    }
+    let tau = 6.2831853;
+    let per = f32(SHADOW_W) / tau;
+    let r = d / l.a.z - 0.75 / l.a.z;
+    let a = (atan2(v.y, v.x) + 3.14159265) * per - 0.5;
+    let c0 = floor(a);
+    if l.s.z <= 0.0 {
+        let f = a - c0;
+        let lit0 = select(0.0, 1.0, r <= ys_reach(row, i32(c0)));
+        let lit1 = select(0.0, 1.0, r <= ys_reach(row, i32(c0) + 1));
+        return mix(lit0, lit1, f);
+    }
+    let search = clamp(l.s.z / max(d, 1.0) * per, 1.0, 48.0);
+    var near = 0.0;
+    var hits = 0.0;
+    for (var k = -4; k <= 4; k = k + 1) {
+        let h = ys_reach(row, i32(round(a + f32(k) * search / 4.0)));
+        if h < r {
+            near = near + h;
+            hits = hits + 1.0;
+        }
+    }
+    if hits < 0.5 {
+        return 1.0;
+    }
+    let hb = max(near / hits * l.a.z, 1.0);
+    let spread = clamp(l.s.z * max(d - hb, 0.0) / (hb * max(d, 1.0)) * 0.5 * per, 1.0, 48.0);
+    var lit = 0.0;
+    for (var k = -4; k <= 4; k = k + 1) {
+        lit = lit + select(0.0, 1.0, r <= ys_reach(row, i32(round(a + f32(k) * spread / 4.0))));
+    }
+    return lit / 9.0;
+}
+// A lit batch's normal map (draw::Batch::normal), laid out like `tex`.
+@group(3) @binding(0) var ys_ntex: texture_2d<f32>;
+@group(3) @binding(1) var ys_nsamp: sampler;
+
+// The normal map's direction at `uv`, turned into canvas space (x right,
+// y down, z out of the screen). The image's axes on screen come from how
+// uv changes across the pixel, so rotated, flipped and scaled sprites turn
+// their normals with them. The map is OpenGL style: green points up.
+fn ys_normal(uv: vec2<f32>, xy: vec2<f32>) -> vec3<f32> {
+    // Sprites are sRGB textures: undo the decode to get the stored bytes.
+    let s = textureSample(ys_ntex, ys_nsamp, uv).xyz;
+    let e = select(1.055 * pow(s, vec3<f32>(1.0 / 2.4)) - 0.055, s * 12.92, s <= vec3<f32>(0.0031308));
+    let t = e * 2.0 - 1.0;
+    let ux = dpdx(uv);
+    let uy = dpdy(uv);
+    let px = dpdx(xy);
+    let py = dpdy(xy);
+    let det = ux.x * uy.y - uy.x * ux.y;
+    if abs(det) < 1e-12 {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    // Canvas pixels per step along u and along v.
+    let du = (px * uy.y - py * ux.y) / det;
+    let dv = (py * ux.x - px * uy.x) / det;
+    let side = t.x * normalize(du) - t.y * normalize(dv);
+    return normalize(vec3<f32>(side, max(t.z, 0.0)));
+}
 
 // A lit batch's colour times its group's ambient plus each of its lights
-// (ys_params.ys_lit: 1, first light, how many). Unlit batches as they are.
-fn ys_light(c: vec4<f32>, xy: vec2<f32>) -> vec4<f32> {
+// (ys_params.ys_lit: 1, first light, how many, normal-mapped). Unlit
+// batches as they are. With a normal map each light is also scaled by how
+// much the surface faces it, from `height` above the canvas.
+fn ys_light(c: vec4<f32>, xy: vec2<f32>, uv: vec2<f32>) -> vec4<f32> {
     let info = ys_params.ys_lit;
     if info.x < 0.5 {
         return c;
@@ -72,6 +156,25 @@ fn ys_light(c: vec4<f32>, xy: vec2<f32>) -> vec4<f32> {
     var sum = ys_params.ys_ambient.rgb;
     let first = u32(info.y);
     let n = u32(info.z);
+    if info.w > 0.5 {
+        let nrm = ys_normal(uv, xy);
+        for (var i = 0u; i < n; i = i + 1u) {
+            let l = ys_lights.l[min(first + i, MAX_LIGHTS - 1u)];
+            let v = xy - l.a.xy;
+            let d = length(v);
+            let t = clamp(d / l.a.z, 0.0, 1.0);
+            let fall = (1.0 - t * t) * (1.0 - t * t);
+            let along = select(1.0, dot(v / max(d, 1e-6), l.d.xy), d > 1e-4);
+            let cone = smoothstep(l.d.z, l.d.w, along);
+            let to = vec3<f32>(-v, l.a.w);
+            let face = max(dot(nrm, to / max(length(to), 1e-6)), 0.0);
+            let lit = fall * cone * face;
+            if lit > 0.0 {
+                sum = sum + l.c.rgb * (lit * ys_unshadowed(l, min(first + i, MAX_LIGHTS - 1u), v, d));
+            }
+        }
+        return vec4<f32>(c.rgb * sum, c.a);
+    }
     for (var i = 0u; i < n; i = i + 1u) {
         let l = ys_lights.l[min(first + i, MAX_LIGHTS - 1u)];
         let v = xy - l.a.xy;
@@ -80,7 +183,10 @@ fn ys_light(c: vec4<f32>, xy: vec2<f32>) -> vec4<f32> {
         let fall = (1.0 - t * t) * (1.0 - t * t);
         let along = select(1.0, dot(v / max(d, 1e-6), l.d.xy), d > 1e-4);
         let cone = smoothstep(l.d.z, l.d.w, along);
-        sum = sum + l.c.rgb * (fall * cone);
+        let lit = fall * cone;
+        if lit > 0.0 {
+            sum = sum + l.c.rgb * (lit * ys_unshadowed(l, min(first + i, MAX_LIGHTS - 1u), v, d));
+        }
     }
     return vec4<f32>(c.rgb * sum, c.a);
 }
@@ -95,46 +201,160 @@ fn ys_light(c: vec4<f32>, xy: vec2<f32>) -> vec4<f32> {
 }
 "#;
 
+// DEFAULT_FS's `p` is draw::MAX_PARAMS floats as vec4s.
+const _: () = assert!(draw::MAX_PARAMS == 14 * 4);
+
 const DEFAULT_FS: &str = r#"
-struct YsParams { p0: vec4<f32>, p1: vec4<f32>, ys_ambient: vec4<f32>, ys_lit: vec4<f32> };
+struct YsParams { p: array<vec4<f32>, 14>, ys_ambient: vec4<f32>, ys_lit: vec4<f32> };
 @group(2) @binding(0) var<uniform> ys_params: YsParams;
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
-    return ys_light(textureSample(tex, samp, i.uv) * i.color, i.xy);
+    return ys_light(textureSample(tex, samp, i.uv) * i.color, i.xy, i.uv);
 }
 "#;
 
 /// The shared WGSL with the light array's size filled in.
 fn common() -> String {
-    COMMON.replace("MAX_LIGHTS", &format!("{}u", draw::MAX_LIGHTS))
+    COMMON.replace("MAX_LIGHTS", &format!("{}u", draw::MAX_LIGHTS)).replace("SHADOW_W", &format!("{SHADOW_W}u"))
 }
+
+/// Columns (angles) of the shadow map: one row per light.
+const SHADOW_W: u32 = 1024;
+/// The occluder edge texture's width (draw::MAX_EDGES texels in all).
+const EDGES_W: u32 = 256;
+
+/// The shadow map pass: one full-screen triangle over the rows of the
+/// frame's lights, each texel walking its light's group's occluder edges
+/// for the nearest one its ray crosses from behind (see draw::LightSet).
+const SHADOW_FS: &str = r#"
+struct YsLight { a: vec4<f32>, c: vec4<f32>, d: vec4<f32>, s: vec4<f32> };
+struct YsLights { l: array<YsLight, MAX_LIGHTS> };
+@group(0) @binding(0) var<uniform> ys_lights: YsLights;
+@group(0) @binding(1) var ys_edges: texture_2d<f32>;
+
+fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 { return a.x * b.y - a.y * b.x; }
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((i << 1u) & 2u);
+    let y = f32(i & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+}
+
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let l = ys_lights.l[min(u32(p.y), MAX_LIGHTS - 1u)];
+    let ang = p.x / f32(SHADOW_W) * 6.2831853 - 3.14159265;
+    let dir = vec2<f32>(cos(ang), sin(ang));
+    let o = l.a.xy;
+    let first = u32(l.s.x);
+    let n = u32(l.s.y);
+    var best = l.a.z;
+    for (var i = 0u; i < n; i = i + 1u) {
+        let k = first + i;
+        let e = textureLoad(ys_edges, vec2<i32>(i32(k % EDGES_W), i32(k / EDGES_W)), 0);
+        let ab = e.zw - e.xy;
+        let ao = e.xy - o;
+        // Only edges the light is behind (on their left) block it.
+        if cross2(ab, -ao) <= 0.0 {
+            continue;
+        }
+        let den = cross2(dir, ab);
+        if abs(den) < 1e-6 {
+            continue;
+        }
+        let t = cross2(ao, ab) / den;
+        let s = cross2(ao, dir) / den;
+        if t >= 0.0 && s >= 0.0 && s <= 1.0 {
+            best = min(best, t);
+        }
+    }
+    let q = u32(round(clamp(best / l.a.z, 0.0, 1.0) * 65535.0));
+    return vec4<f32>(f32(q >> 8u) / 255.0, f32(q & 255u) / 255.0, 0.0, 1.0);
+}
+"#;
 
 /// Wrap a `defshader` body (WGSL statements made by the prelude) into a
 /// module. The body reads inputs as `in.*`/`u.*` and parameters as
 /// `ys_params.<field>`; user names are prefixed, so they cannot clash.
-fn shader_module_source(body: &str, fields: &[String]) -> String {
-    // Always draw::MAX_PARAMS floats: the binding is that big, and WebGL2
-    // needs uniform structs padded to a multiple of 16 bytes.
-    let mut decl: String = fields.iter().map(|f| format!("{f}: f32, ")).collect();
-    for i in fields.len()..draw::MAX_PARAMS {
-        decl.push_str(&format!("ys_pad{i}: f32, "));
-    }
+/// `fields` is the parameter struct's members, laid out by `layout_params`.
+fn shader_module_source(body: &str, fields: &str) -> String {
     // Then the lit batches' light (see `ys_light`); the game's shader runs
     // first and its colour is lit after.
     format!(
-        "{}struct YsParams {{ {decl}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+        "{}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
-         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy);\n}}\n",
+         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy, in.uv);\n}}\n",
         common()
     )
+}
+
+/// Lay out a shader's parameters (the prelude's list of {name field type
+/// len}) as WGSL lays out a uniform struct: each member at the next multiple
+/// of its alignment, a vec3 or anything in an array taking a whole vec4. The
+/// biggest alignments go first, so little is lost to padding. Returns the
+/// parameters with their offsets and the struct's members, padded to
+/// `draw::MAX_PARAMS` floats (always that big: the binding is, and WebGL2
+/// needs uniform structs padded to a multiple of 16 bytes).
+fn layout_params(list: &[serde_json::Value]) -> Result<(Vec<draw::ShaderParam>, String), String> {
+    struct P<'a> {
+        name: &'a str,
+        field: &'a str,
+        width: usize,
+        len: usize,
+    }
+    let mut ps = Vec::new();
+    for p in list {
+        let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("");
+        let width = match s("type") {
+            "float" | "" => 1,
+            "vec2" => 2,
+            "vec3" => 3,
+            "vec4" => 4,
+            t => return Err(format!("param {} has an unknown type {t}", s("name"))),
+        };
+        let len = p.get("len").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        ps.push(P { name: s("name"), field: s("field"), width, len });
+    }
+    // (alignment, size) in floats.
+    let shape = |p: &P| match (p.len, p.width) {
+        (0, 3) => (4, 3),
+        (0, w) => (w, w),
+        (n, 1) => (4, n.div_ceil(4) * 4),
+        (n, _) => (4, n * 4),
+    };
+    ps.sort_by(|a, b| shape(b).0.cmp(&shape(a).0).then(a.name.cmp(b.name)));
+    let (mut at, mut out, mut decl) = (0usize, Vec::new(), String::new());
+    for p in &ps {
+        let (align, size) = shape(p);
+        at = at.next_multiple_of(align);
+        out.push(draw::ShaderParam { name: p.name.to_string(), width: p.width, len: p.len, offset: at });
+        let ty = match (p.len, p.width) {
+            (0, 1) => "f32".to_string(),
+            (0, w) => format!("vec{w}<f32>"),
+            _ => format!("array<vec4<f32>, {}>", size / 4),
+        };
+        decl.push_str(&format!("{}: {ty}, ", p.field));
+        at += size;
+    }
+    if at > draw::MAX_PARAMS {
+        let names: Vec<&str> = ps.iter().map(|p| p.name).collect();
+        return Err(format!(
+            "parameters take {at} floats, more than {} ({}; an array element takes 4, a float array 4 per 4 floats)",
+            draw::MAX_PARAMS,
+            names.join(", ")
+        ));
+    }
+    for i in at..draw::MAX_PARAMS {
+        decl.push_str(&format!("ys_pad{i}: f32, "));
+    }
+    Ok((out, decl))
 }
 
 /// A shader from the game's `defshader` table, checked and ready to build.
 pub struct ShaderSource {
     pub name: String,
     pub wgsl: String,
-    /// Parameter names as the game writes them in `params: {...}`.
-    pub params: Vec<String>,
+    /// Its parameters, as the game names them in `params: {...}`.
+    pub params: Arc<[draw::ShaderParam]>,
 }
 
 /// Turn the `defshader` table into WGSL modules. Shaders that failed to
@@ -148,17 +368,17 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             continue;
         }
         let list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-        let field = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let params: Vec<String> = list.iter().map(|p| field(p, "name")).collect();
-        let fields: Vec<String> = list.iter().map(|p| field(p, "field")).collect();
-        if params.len() > draw::MAX_PARAMS {
-            problems.push(format!("shader {name}: more than {} parameters ({})", draw::MAX_PARAMS, params.join(", ")));
-            continue;
-        }
+        let (params, fields) = match layout_params(&list) {
+            Ok(l) => l,
+            Err(e) => {
+                problems.push(format!("shader {name}: {e}"));
+                continue;
+            }
+        };
         let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
         let wgsl = shader_module_source(body, &fields);
         match validate_wgsl(&wgsl) {
-            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params }),
+            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params: params.into() }),
             Err(e) => problems.push(format!("shader {name}:\n{e}")),
         }
     }
@@ -185,8 +405,21 @@ struct Tex {
     /// with `filter: linear`.
     name: Option<String>,
     /// The smooth copy (mipmapped, linear sampler), made on first use;
-    /// None inside when the file could not be read again.
-    smooth: Option<Option<wgpu::BindGroup>>,
+    /// None inside when the file could not be read again. With its view,
+    /// for `wrap`.
+    smooth: Option<Option<(wgpu::BindGroup, wgpu::TextureView)>>,
+    /// The image's own view (None for render targets), for `wrap`.
+    view: Option<wgpu::TextureView>,
+    /// Bind groups with a repeating sampler for meshes and billboards with
+    /// `repeat`, made on first use: `wrap_index(linear, repeat)`.
+    wrap: [Option<wgpu::BindGroup>; 6],
+}
+
+/// Which of the six repeating samplers (and `Tex::wrap` slots): smooth or
+/// not, times repeat x only, y only or both. None without repeat.
+fn wrap_index(linear: bool, repeat: [bool; 2]) -> Option<usize> {
+    let axes = repeat[0] as usize | (repeat[1] as usize) << 1;
+    (axes > 0).then(|| linear as usize * 3 + axes - 1)
 }
 
 /// Rasterizes a CJK character that a font lacks, at an em size in pixels,
@@ -203,7 +436,7 @@ pub struct Gpu {
     pipelines: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
     pipeline_layout: wgpu::PipelineLayout,
     params_layout: wgpu::BindGroupLayout,
-    shader_names: HashMap<String, (u32, Vec<String>)>,
+    shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
     /// The game's particle systems (and its hosted games', scoped), for
@@ -222,6 +455,11 @@ pub struct Gpu {
     uniform: wgpu::Buffer,
     /// The frame's `light2d` lights (draw::MAX_LIGHTS slots), group 0 binding 1.
     lights: wgpu::Buffer,
+    /// The lights' shadow map (SHADOW_FS), group 0 binding 2: SHADOW_W
+    /// angles by draw::MAX_LIGHTS lights.
+    shadow_map: wgpu::Texture,
+    /// The shadow map's pass, made the first time a frame has occluders.
+    shadow_gpu: Option<ShadowGpu>,
     uniform_bind: wgpu::BindGroup,
     tex_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -234,6 +472,9 @@ pub struct Gpu {
     glyphs: GlyphAtlas,
     /// Draws the CJK characters a font lacks (`set_font_fallback`).
     fallback: Option<FontFallback>,
+    /// Each font's fallback fonts, from the game's config (`fonts` entries
+    /// like `{name: mono, fallback: [huninn]}`; `set_font_fallbacks`).
+    font_fallbacks: fonts::Fallbacks,
     /// What the last `font-fallback` effect asked for (src/sysfont.rs), so
     /// the same one again doesn't look for the font again.
     pub font_fallback_key: String,
@@ -248,6 +489,8 @@ pub struct Gpu {
     pub linear: bool,
     /// Bilinear and trilinear (between mip levels), for `filter: linear`.
     linear_sampler: wgpu::Sampler,
+    /// The samplers that repeat, for a 3D draw's `repeat` (`wrap_index`).
+    wrap_samplers: Vec<wgpu::Sampler>,
     /// Offscreen frames for `post` passes (ping-pong), with their size.
     post_targets: Vec<Tex>,
     post_size: (u32, u32),
@@ -438,6 +681,14 @@ fn gpu_particles_default(adapter: &wgpu::Adapter) -> bool {
     }
 }
 
+/// The shadow map's pass (SHADOW_FS): its pipeline, its bind group (the
+/// lights and the edges) and the occluder edge texture it reads.
+struct ShadowGpu {
+    pipeline: wgpu::RenderPipeline,
+    bind: wgpu::BindGroup,
+    edges: wgpu::Texture,
+}
+
 /// What drawing GPU particles needs (src/particles_gpu.rs).
 struct ParticleGpu {
     pipelines: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
@@ -465,7 +716,9 @@ struct GpuMesh {
 }
 
 /// Per-mesh-draw data, read as instance attributes: the model matrix, the
-/// normal matrix (w of its first column: unlit), and the tint.
+/// normal matrix (w of its first column: unlit; of the second and third:
+/// the uv offset, so no attribute is added for it: WebGL2 allows 16), and
+/// the tint.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Instance {
@@ -496,7 +749,9 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     o.normal = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
     o.color = color * tint;
     o.unlit = n0.w;
-    o.uv = uv_rect.xy + uv * uv_rect.zw;
+    // `offset` moves the uvs before the region places them; `repeat` is
+    // the sampler's address mode.
+    o.uv = uv_rect.xy + (uv + vec2<f32>(n1.w, n2.w)) * uv_rect.zw;
     return o;
 }
 
@@ -650,6 +905,17 @@ impl Gpu {
                     },
                     count: None,
                 },
+                // Their shadow map.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -688,7 +954,8 @@ impl Gpu {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout)],
+            // Group 3: a lit batch's normal map, bound like a texture.
+            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout), Some(&tex_layout)],
             ..Default::default()
         });
         let pipeline = make_pipelines(&device, &layout, format, &format!("{}{DEFAULT_FS}", common()));
@@ -704,12 +971,24 @@ impl Gpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let shadow_map = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shadow map"),
+            size: wgpu::Extent3d { width: SHADOW_W, height: draw::MAX_LIGHTS as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let shadow_view = shadow_map.create_view(&Default::default());
         let uniform_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &uniform_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: lights.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&shadow_view) },
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -723,6 +1002,22 @@ impl Gpu {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let wrap_samplers = (0..6)
+            .map(|i| {
+                let filter = if i >= 3 { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest };
+                let axes = i % 3 + 1;
+                let mode = |bit: usize| if axes & bit != 0 { wgpu::AddressMode::Repeat } else { wgpu::AddressMode::ClampToEdge };
+                device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("repeat"),
+                    address_mode_u: mode(1),
+                    address_mode_v: mode(2),
+                    mag_filter: filter,
+                    min_filter: filter,
+                    mipmap_filter: if i >= 3 { wgpu::MipmapFilterMode::Linear } else { wgpu::MipmapFilterMode::Nearest },
+                    ..Default::default()
+                })
+            })
+            .collect();
         let mut gpu = Gpu {
             device,
             queue,
@@ -740,6 +1035,8 @@ impl Gpu {
             time: 0.0,
             uniform,
             lights,
+            shadow_map,
+            shadow_gpu: None,
             uniform_bind,
             tex_layout,
             sampler,
@@ -750,12 +1047,14 @@ impl Gpu {
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
             fallback: None,
+            font_fallbacks: fonts::Fallbacks::new(),
             font_fallback_key: String::new(),
             hud: Vec::new(),
             hosted: HashMap::new(),
             scaling: Scaling::Fit,
             linear: false,
             linear_sampler,
+            wrap_samplers,
             post_targets: Vec::new(),
             post_size: (0, 0),
             three: None,
@@ -800,8 +1099,9 @@ impl Gpu {
             wgpu::util::TextureDataOrder::LayerMajor,
             rgba,
         );
-        let bind = self.bind_texture(&texture.create_view(&Default::default()));
-        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None });
+        let view = texture.create_view(&Default::default());
+        let bind = self.bind_texture(&view);
+        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None, view: Some(view), wrap: Default::default() });
         ((self.textures.len() - 1) as u32, texture)
     }
 
@@ -1024,6 +1324,16 @@ impl Gpu {
         self.glyphs.clear();
     }
 
+    /// Draw what a font lacks with the first of its fallback fonts that has
+    /// it (the config's `fonts`, src/fonts.rs fallbacks), as text-width
+    /// measures it. The same lists again change nothing.
+    pub fn set_font_fallbacks(&mut self, f: &fonts::Fallbacks) {
+        if *f != self.font_fallbacks {
+            self.font_fallbacks = f.clone();
+            self.glyphs.clear();
+        }
+    }
+
     fn load_font(&mut self, name: &str) -> Option<FontArc> {
         if let Some(f) = self.fonts.get(name) {
             return f.clone();
@@ -1175,7 +1485,7 @@ impl Gpu {
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
             let batch =
-                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None, lit: None };
+                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None, lit: None, normal: None };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
@@ -1234,6 +1544,8 @@ impl Gpu {
                 texture: Some(texture),
                 name: None,
                 smooth: None,
+                view: None,
+                wrap: Default::default(),
             });
         }
         self.post_size = size;
@@ -1260,7 +1572,7 @@ impl Gpu {
             None => {
                 let t = &self.textures[id as usize];
                 match (linear, &t.smooth) {
-                    (true, Some(Some(smooth))) => smooth,
+                    (true, Some(Some((smooth, _)))) => smooth,
                     _ => &t.bind,
                 }
             }
@@ -1305,9 +1617,34 @@ impl Gpu {
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &data,
             );
-            self.bind_texture_with(&texture.create_view(&Default::default()), &self.linear_sampler)
+            let view = texture.create_view(&Default::default());
+            (self.bind_texture_with(&view, &self.linear_sampler), view)
         });
         self.textures[id as usize].smooth = Some(smooth);
+    }
+
+    /// The bind group a 3D draw samples its texture with: the sprite's own,
+    /// or with `repeat`, the same image (its smooth copy when `linear`)
+    /// with a sampler that repeats (made on first use, kept in `Tex::wrap`;
+    /// `ensure_wrap` makes it before the frame is drawn).
+    fn tex_bind3d(&self, d: &draw::Draw3d) -> &wgpu::BindGroup {
+        let wrapped = wrap_index(d.linear, d.repeat).and_then(|i| self.textures.get(d.texture as usize)?.wrap[i].as_ref());
+        wrapped.unwrap_or_else(|| self.tex_bind(d.texture, d.linear))
+    }
+
+    fn ensure_wrap(&mut self, d: &draw::Draw3d) {
+        let Some(i) = wrap_index(d.linear, d.repeat) else { return };
+        let Some(t) = self.textures.get(d.texture as usize) else { return };
+        if t.wrap[i].is_some() {
+            return;
+        }
+        let view = match (&t.smooth, &t.view) {
+            (Some(Some((_, smooth))), _) if d.linear => smooth,
+            (_, Some(own)) => own,
+            _ => return,
+        };
+        let bind = self.bind_texture_with(view, &self.wrap_samplers[i]);
+        self.textures[d.texture as usize].wrap[i] = Some(bind);
     }
 
     fn draw_batches(
@@ -1322,9 +1659,15 @@ impl Gpu {
     ) {
         for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
             self.ensure_smooth(b.texture);
+            if let Some(n) = b.normal {
+                self.ensure_smooth(n);
+            }
         }
-        for d in scenes3d.iter().flat_map(|s| &s.draws).filter(|d| d.linear) {
-            self.ensure_smooth(d.texture);
+        for d in scenes3d.iter().flat_map(|s| &s.draws) {
+            if d.linear {
+                self.ensure_smooth(d.texture);
+            }
+            self.ensure_wrap(d);
         }
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
@@ -1341,16 +1684,27 @@ impl Gpu {
         // The lit groups' lights, one after another; each group's first.
         let mut firsts = Vec::with_capacity(lights.len());
         let mut packed: Vec<f32> = Vec::new();
+        // The groups' occluder edges, one after another (draw::MAX_EDGES).
+        let mut edges: Vec<f32> = Vec::new();
         for set in lights {
-            firsts.push(packed.len() / 12);
+            firsts.push(packed.len() / 16);
+            let first = (edges.len() / 4).min(draw::MAX_EDGES);
+            let n = set.edges.len().min(draw::MAX_EDGES - first);
+            edges.extend(set.edges[..n].iter().flatten());
             for l in &set.lights {
-                packed.extend([l.pos[0], l.pos[1], l.radius, 0.0, l.color[0], l.color[1], l.color[2], 0.0]);
-                packed.extend([l.dir[0], l.dir[1], l.cone[0], l.cone[1]]);
+                let count = if l.shadows { n as f32 } else { 0.0 };
+                packed.extend([l.pos[0], l.pos[1], l.radius, l.height, l.color[0], l.color[1], l.color[2], 0.0]);
+                packed.extend([l.dir[0], l.dir[1], l.cone[0], l.cone[1], first as f32, count, l.penumbra, 0.0]);
             }
         }
-        packed.truncate(draw::MAX_LIGHTS * 12);
+        packed.truncate(draw::MAX_LIGHTS * 16);
         if !packed.is_empty() {
             self.queue.write_buffer(&self.lights, 0, bytemuck::cast_slice(&packed));
+        }
+        // Lit batches whose lights have occluders: draw the shadow map.
+        let shadowed = (0..packed.len() / 16).any(|i| packed[i * 16 + 13] > 0.0);
+        if shadowed && batches.iter().any(|b| b.lit.is_some()) {
+            self.draw_shadow_map(&edges, packed.len() / 16);
         }
         let mut params = vec![0u8; (stride * (batches.len() as u64 + 1)) as usize];
         for (i, b) in batches.iter().enumerate() {
@@ -1361,7 +1715,8 @@ impl Gpu {
                 let first = firsts[b.lit.unwrap() as usize].min(draw::MAX_LIGHTS);
                 let n = set.lights.len().min(draw::MAX_LIGHTS - first);
                 let [r, g, bl] = set.ambient;
-                slot[draw::MAX_PARAMS..].copy_from_slice(&[r, g, bl, 1.0, 1.0, first as f32, n as f32, 0.0]);
+                let bump = if b.normal.is_some() { 1.0 } else { 0.0 };
+                slot[draw::MAX_PARAMS..].copy_from_slice(&[r, g, bl, 1.0, 1.0, first as f32, n as f32, bump]);
             }
             params[at..at + PARAMS_SIZE as usize].copy_from_slice(bytemuck::cast_slice(&slot));
         }
@@ -1433,6 +1788,8 @@ impl Gpu {
                 pass.set_pipeline(&self.pipelines[b.shader as usize][b.blend.index()]);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
+                // Batches without a normal map never read it: any texture.
+                pass.set_bind_group(3, self.tex_bind(b.normal.filter(|_| b.lit.is_some()).unwrap_or(0), b.linear), &[]);
                 pass.draw(starts[i]..starts[i + 1], 0..1);
             }
         };
@@ -1465,6 +1822,7 @@ impl Gpu {
                 usage: wgpu::BufferUsages::VERTEX,
             });
             pass.set_bind_group(1, &self.textures[0].bind, &[]);
+            pass.set_bind_group(3, &self.textures[0].bind, &[]);
             pass.set_vertex_buffer(0, bgbuf.slice(..));
             pass.draw(0..6, 0..1);
             draw_range(&mut pass, 0..scenes.first().map_or(batches.len(), |s| s.0));
@@ -1490,6 +1848,127 @@ impl Gpu {
             });
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
             draw_range(&mut pass, split..end);
+        }
+        self.queue.submit([enc.finish()]);
+    }
+
+    /// Draw the shadow map's first `rows` rows (one per light) from the
+    /// frame's occluder `edges` (4 floats each); the lights are already in
+    /// `self.lights`. Makes the pass the first time.
+    fn draw_shadow_map(&mut self, edges: &[f32], rows: usize) {
+        if self.shadow_gpu.is_none() {
+            let device = &self.device;
+            let edge_rows = (draw::MAX_EDGES as u32).div_ceil(EDGES_W);
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("occluder edges"),
+                size: wgpu::Extent3d { width: EDGES_W, height: edge_rows, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("shadow map"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: wgpu::BufferSize::new(LIGHTS_SIZE),
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shadow map"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.lights.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                ],
+            });
+            let source = SHADOW_FS
+                .replace("MAX_LIGHTS", &format!("{}u", draw::MAX_LIGHTS))
+                .replace("SHADOW_W", &format!("{SHADOW_W}u"))
+                .replace("EDGES_W", &format!("{EDGES_W}u"));
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("shadow map"),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow map"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("shadow map"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.shadow_gpu = Some(ShadowGpu { pipeline, bind, edges: texture });
+        }
+        let sg = self.shadow_gpu.as_ref().unwrap();
+        let n = (edges.len() / 4).min(draw::MAX_EDGES);
+        if n > 0 {
+            // Whole rows of EDGES_W texels, the last one padded.
+            let rows_of = (n as u32).div_ceil(EDGES_W);
+            let mut data = edges[..n * 4].to_vec();
+            data.resize((rows_of * EDGES_W * 4) as usize, 0.0);
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &sg.edges, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                bytemuck::cast_slice(&data),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(EDGES_W * 16), rows_per_image: None },
+                wgpu::Extent3d { width: EDGES_W, height: rows_of, depth_or_array_layers: 1 },
+            );
+        }
+        let view = self.shadow_map.create_view(&Default::default());
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadow map"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            let rows = rows.clamp(1, draw::MAX_LIGHTS) as u32;
+            pass.set_scissor_rect(0, 0, SHADOW_W, rows);
+            pass.set_pipeline(&sg.pipeline);
+            pass.set_bind_group(0, &sg.bind, &[]);
+            pass.draw(0..3, 0..1);
         }
         self.queue.submit([enc.finish()]);
     }
@@ -1695,7 +2174,7 @@ impl Gpu {
                 let col = |i: usize, w: f32| [n[i][0], n[i][1], n[i][2], w];
                 Instance {
                     model,
-                    normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, 0.0), col(2, 0.0)],
+                    normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, d.uv_offset[0]), col(2, d.uv_offset[1])],
                     tint: d.tint,
                     uv_rect: d.uv_rect,
                 }
@@ -1741,7 +2220,7 @@ impl Gpu {
         for (i, d) in order.iter().enumerate() {
             let m = &self.meshes[d.mesh as usize];
             let Some((vb, ib)) = &m.buffers else { continue };
-            pass.set_bind_group(1, self.tex_bind(d.texture, d.linear), &[]);
+            pass.set_bind_group(1, self.tex_bind3d(d), &[]);
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..m.count, 0, i as u32..i as u32 + 1);
@@ -1846,8 +2325,8 @@ impl Gpu {
 /// ambient and which lights it gets (`YsParams` in the shaders).
 const PARAMS_SIZE: u64 = (draw::MAX_PARAMS * 4 + 32) as u64;
 
-/// One `YsLight` is three vec4s.
-const LIGHT_SIZE: u64 = 48;
+/// One `YsLight` is four vec4s.
+const LIGHT_SIZE: u64 = 64;
 const LIGHTS_SIZE: u64 = LIGHT_SIZE * draw::MAX_LIGHTS as u64;
 
 /// Turns a batch's or scene's clip (x0 y0 x1 y1, logical pixels) into a
@@ -1969,13 +2448,34 @@ impl Textures for Gpu {
             let image = *im;
             return Some(Glyph { advance: *advance, image });
         }
-        // A CJK character the font lacks takes its cell's width, drawn by the
-        // fallback when there is one.
-        let cell = if fonts::has(&f, c) { None } else { fonts::cell_advance(c) };
-        let advance = cell.unwrap_or_else(|| fonts::advance(&f, c));
+        // A character the font lacks comes from the first of its fallback
+        // fonts that has it, with that font's advance, on the same baseline.
+        let backup = if fonts::has(&f, c) {
+            None
+        } else {
+            let mut found = None;
+            for n in self.font_fallbacks.get(font).cloned().unwrap_or_default() {
+                match self.load_font(&n) {
+                    Some(g) if fonts::has(&g, c) => {
+                        found = Some(g);
+                        break;
+                    }
+                    Some(_) => {}
+                    // Still loading (the browser fetches it): nothing yet,
+                    // and nothing kept, as for the font itself.
+                    None if !self.fonts.contains_key(&n) => return None,
+                    None => {}
+                }
+            }
+            found
+        };
+        // Else a CJK one takes its cell's width, drawn by the `font-fallback`
+        // effect's font when there is one.
+        let cell = if fonts::has(&f, c) || backup.is_some() { None } else { fonts::cell_advance(c) };
+        let advance = cell.unwrap_or_else(|| fonts::advance(backup.as_ref().unwrap_or(&f), c));
         let raster = match (cell, self.fallback.as_mut()) {
             (Some(_), Some(fallback)) => fallback(c, em_px),
-            _ => fonts::rasterize(&f, c, em_px),
+            _ => fonts::rasterize(backup.as_ref().unwrap_or(&f), c, em_px),
         };
         let raster = raster.map(|r| if key.3 > 0 { fonts::dilate(&r, key.3 as f32 / 4.0) } else { r });
         let image = raster.and_then(|r| {
@@ -2004,7 +2504,7 @@ impl Textures for Gpu {
         Some(Glyph { advance, image })
     }
 
-    fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
+    fn shader(&mut self, name: &str) -> Option<(u32, Arc<[draw::ShaderParam]>)> {
         self.shader_names.get(name).cloned()
     }
 
@@ -2312,21 +2812,52 @@ mod tests {
         good.sort();
         assert_eq!(
             good,
-            ["booleans", "branch-let", "equality", "hyphen-param", "misc", "name-clash", "negate", "rebind"],
+            [
+                "array-params",
+                "booleans",
+                "branch-let",
+                "equality",
+                "helper-fn",
+                "hyphen-param",
+                "loop-early",
+                "loop-sum",
+                "misc",
+                "name-clash",
+                "negate",
+                "rebind",
+                "vector-params"
+            ],
             "problems: {problems:#?}"
         );
-        assert_eq!(problems.len(), 4, "{problems:#?}");
+        assert_eq!(problems.len(), 14, "{problems:#?}");
         for (bad, msg) in [
             ("bad-two-arg-if", "needs a then and an else"),
             ("bad-string", "strings are not allowed"),
             ("bad-unknown-fn", "sinn"),
             ("bad-namespaced", "unknown function str/join"),
+            ("bad-recursive", "shader fn loops-itself calls itself"),
+            ("bad-helper-free-name", "unknown name strength in shader fn free-name"),
+            ("bad-helper-arity", "shader fn sq takes 1 argument(s), not 2"),
+            ("bad-loop-count", "loops over range(n) or range(a b), with whole numbers"),
+            ("bad-loop-long", "at most 1024 times"),
+            ("bad-reduced-outside", "reduced is allowed only"),
+            ("bad-param-type", "param takes a type"),
+            ("bad-whole-array", "pts is an array param"),
+            ("bad-index-range", "index 4 is outside an array param of 4"),
+            ("bad-too-many-floats", "parameters take 57 floats, more than 56"),
         ] {
             let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
             assert!(p.contains(msg), "{p}");
         }
         let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
-        assert_eq!(hp.params, ["glow-amt"]);
+        assert_eq!(hp.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["glow-amt"]);
+        // Biggest alignment first: the arrays' vec4s, then vectors, then floats.
+        let ap = ok.iter().find(|s| s.name == "array-params").unwrap();
+        let lay: Vec<_> = ap.params.iter().map(|p| (p.name.as_str(), p.width, p.len, p.offset)).collect();
+        assert_eq!(lay, [("pts", 2, 4, 0), ("ws", 1, 6, 16), ("n", 1, 0, 24)]);
+        let vp = ok.iter().find(|s| s.name == "vector-params").unwrap();
+        let lay: Vec<_> = vp.params.iter().map(|p| (p.name.as_str(), p.offset)).collect();
+        assert_eq!(lay, [("tint", 0), ("at", 4), ("k", 6)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2357,6 +2888,100 @@ mod tests {
         assert_eq!(resized_logical((0, 0), (800, 600), Scaling::Fit, 1.0), (1, 1));
         // content-scale multiplies the display's factor: 1.5 on a 1x display.
         assert_eq!(resized_logical((1200, 720), (800, 600), Scaling::Fit, 1.5), (800, 480));
+    }
+
+    /// A shader with a helper, a loop and vector and array params draws
+    /// what the CPU works out from the same values.
+    #[test]
+    fn shader_loops_and_array_params() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-shader-arrays-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader-fn half(x): x * 0.5\n\
+                   defshader sum(uv color):\n  vs =: param(float 6)\n  c =: param(vec3)\n  s =:\n    reduce _ 0 range(6):\n      \
+                   fn(acc i):\n        if (i > 3):\n          reduced: acc\n          else: acc + vs.$i\n  =>: vec4((c * half(s)) 1)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+        // 0.4 + 0.2 + 0.2 + 0.2, stopping before the fifth: 1.0, halved
+        // (0.5 and 0.25, which the sRGB target stores as 187 and 137).
+        let view = serde_json::json!([{"rect": [0, 0, 4, 4], "shader": "sum",
+            "params": {"vs": [0.4, 0.2, 0.2, 0.2, 5, 5], "c": [1, 0.5, 0]}}]);
+        let img = gpu.render_to_image((4, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let [r, g, b, _] = img.get_pixel(1, 1).0;
+        assert!(r.abs_diff(187) <= 2 && g.abs_diff(137) <= 2 && b == 0, "{:?}", img.get_pixel(1, 1).0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The sdf package draws a shape where its CPU distance says it is:
+    /// every pixel 2 pixels inside is filled, every one 2 outside is not.
+    /// Between them the shapes use every op, and each is drawn a second time
+    /// with other numbers through the same shader.
+    #[test]
+    fn sdf_package_gpu_matches_cpu() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-sdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // (shader name, shape, the same structure with other numbers)
+        let shapes = [
+            (
+                "blob",
+                r#"+["smooth-union" 6 ["move" 20 30 ["rotate" 0.5 ["box" 24 12]]] ["subtract" ["move" 44 24 ["circle" 14]] ["move" 50 20 ["circle" 6]]] ["move" 30 50 ["ring" 3 ["triangle" -10 0 10 0 0 -12]]]]"#,
+                r#"+["smooth-union" 10 ["move" 24 26 ["rotate" -1.2 ["box" 30 10]]] ["subtract" ["move" 40 30 ["circle" 16]] ["move" 36 34 ["circle" 5]]] ["move" 26 48 ["ring" 5 ["triangle" 12 0 -10 4 2 -14]]]]"#,
+            ),
+            (
+                "rest",
+                r#"+["move" 32 32 ["union" ["smooth-subtract" 4 ["scale" 1.5 ["round" 2 ["box" 16 12]]] ["circle" 5]] ["smooth-intersect" 3 ["move" -14 -14 ["circle" 11]] ["move" -10 -10 ["box" 16 16]]] ["intersect" ["move" 14 14 ["circle" 10]] ["move" 18 14 ["circle" 10]]] ["round" 4 ["segment" -22 20 -8 8]]]]"#,
+                r#"+["move" 30 34 ["union" ["smooth-subtract" 2 ["scale" 0.8 ["round" 4 ["box" 20 24]]] ["circle" 7]] ["smooth-intersect" 6 ["move" -12 -16 ["circle" 12]] ["move" -16 -12 ["box" 14 18]]] ["intersect" ["move" 16 12 ["circle" 12]] ["move" 12 16 ["circle" 9]]] ["round" 3 ["segment" -24 24 -10 6]]]]"#,
+            ),
+        ];
+        let mut src = String::from("!ys-0\ndefn config()::\n  requires: [sdf]\n");
+        for (i, (name, shape, other)) in shapes.iter().enumerate() {
+            src += &format!("shape-{i} =: {shape}\nother-{i} =: {other}\nname-{i} =: sdf-define(\"{name}\" shape-{i})\n");
+        }
+        src += "defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+        for (i, (name, _, _)) in shapes.iter().enumerate() {
+            for var in ["shape", "other"] {
+                let cmd = game.eval(&format!("!ys-0\n=>: sdf-draw(\"{name}\" {var}-{i} {{\"color\" \"#fff\"}})\n")).unwrap();
+                let dist = game
+                    .eval(&format!(
+                        "!ys-0\n=>: mapv(fn([y] mapv(fn([x] sdf-distance({var}-{i} [(x + 0.5) (y + 0.5)])) range(64))) range(64))\n"
+                    ))
+                    .unwrap();
+                let img = gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], &[cmd], None).unwrap();
+                let (mut inside, mut wrong) = (0, Vec::new());
+                for y in 0..64u32 {
+                    for x in 0..64u32 {
+                        let d = dist[y as usize][x as usize].as_f64().unwrap();
+                        let r = img.get_pixel(x, y).0[0];
+                        // The antialiased edge is about a pixel wide each way.
+                        inside += (d < -2.0) as u32;
+                        if (d < -2.0 && r < 250) || (d > 2.0 && r > 5) {
+                            wrong.push((x, y, d, r));
+                        }
+                    }
+                }
+                assert!(inside > 300, "{var}-{i} covers {inside} pixels");
+                assert_eq!(wrong, [], "pixels the GPU and CPU disagree on in {var}-{i}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `post` runs a shader over the finished frame; two chain in order.
@@ -2618,6 +3243,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A character a font lacks comes from its first fallback font that has
+    /// it (#507), drawn as that font draws it, on the same baseline.
+    #[test]
+    fn fallback_fonts_draw_what_a_font_lacks() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-font-fallback-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        std::fs::copy(root.join("games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
+        std::fs::copy(root.join("tests/fonts/cjk-test.ttf"), dir.join("cjk.ttf")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let shoot = |gpu: &mut Gpu, font: &str| {
+            let view = serde_json::json!([{"text": "\u{4E01}a", "font": font, "size": 24, "x": 4, "y": 4}]);
+            gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        let none = shoot(&mut gpu, "outfit");
+        let fallbacks: fonts::Fallbacks = [("outfit".to_string(), vec!["nope".to_string(), "cjk".to_string()])].into();
+        gpu.set_font_fallbacks(&fallbacks);
+        let with = shoot(&mut gpu, "outfit");
+        assert_ne!(with, none, "the fallback changes the picture");
+        // The first glyph is the cjk font's (0.8 em wide here), on outfit's
+        // baseline: the same pixels as the cjk font draws, moved down or up.
+        let cjk = shoot(&mut gpu, "cjk");
+        // Up to just before the next glyph, whose edge may reach back a pixel.
+        let cut = 4 + (0.8f32 * 24.0) as u32 - 2;
+        let lit = |img: &image::RgbaImage| {
+            let px: Vec<(u32, u32, u8)> = (0..cut).flat_map(|x| (0..32).map(move |y| (x, y))).map(|(x, y)| (x, y, img.get_pixel(x, y).0[0])).filter(|p| p.2 > 0).collect();
+            let top = px.iter().map(|p| p.1).min().unwrap_or(0);
+            px.into_iter().map(|(x, y, v)| (x, y - top, v)).collect::<Vec<_>>()
+        };
+        assert!(!lit(&cjk).is_empty());
+        assert_eq!(lit(&with), lit(&cjk));
+        assert!((cut..64).any(|x| (0..32).any(|y| with.get_pixel(x, y).0[0] > 0)), "the 'a' is drawn");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn textured_meshes_and_billboards() {
         let dir = std::env::temp_dir().join(format!("gay-engine-tex3d-{}", std::process::id()));
@@ -2679,6 +3343,56 @@ mod tests {
         let mut b = draw::Builder::new(&mut gpu);
         assert!(b.command(&serde_json::json!({"billboard": "rb", "lock": "x"})).unwrap_err().contains("lock"));
         assert!(b.command(&serde_json::json!({"mesh": "cube", "texture": "nope"})).unwrap_err().contains("nope.png"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `repeat` wraps a mesh's uvs outside 0..1 around the image (without
+    /// it they take the edge pixels), along the axes named; `offset` (image
+    /// pixels) moves the image across the mesh, for billboards too.
+    #[test]
+    fn mesh_texture_repeat_and_offset() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-repeat3d-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2x1: red then blue.
+        let mut img = image::RgbaImage::new(2, 1);
+        img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        img.put_pixel(1, 0, image::Rgba([0, 0, 255, 255]));
+        img.save(dir.join("rb.png")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let (r, b) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        // A quad whose u runs 0..2 left to right (v 0..1).
+        gpu.mesh_effect(&serde_json::json!({
+            "mesh-make": "q", "positions": [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
+            "uvs": [0, 1, 2, 1, 2, 0, 0, 0], "indices": [0, 1, 2, 0, 2, 3]
+        }));
+        // Its four quarters across the middle row (the quad is about 22 px wide).
+        let row = |gpu: &mut Gpu, extra: serde_json::Value| {
+            let mut mesh = serde_json::json!({"mesh": "q", "texture": "rb", "unlit": true});
+            mesh.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let view = serde_json::json!([{"camera3d": [0, 0, 2.5]}, mesh]);
+            let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            [7, 13, 18, 24].map(|x| img.get_pixel(x, 16).0)
+        };
+        assert_eq!(row(&mut gpu, serde_json::json!({})), [r, b, b, b], "clamped: the edge pixel");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true})), [r, b, r, b], "tiled twice");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": "x"})), [r, b, r, b]);
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": "y"})), [r, b, b, b], "only v repeats");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true, "offset": [1, 0]})), [b, r, b, r], "scrolled one pixel");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true, "offset": [-3, 0]})), [b, r, b, r], "wrapping either way");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true, "filter": "linear"}))[0][0] > 128, true, "smooth and tiled");
+        // A billboard (uvs 0..1) scrolled half its width: blue then red when
+        // it repeats, blue then the edge (blue) when it doesn't.
+        let board = |gpu: &mut Gpu, repeat: bool| {
+            let view = serde_json::json!([{"camera3d": [0, 0, 5]}, {"billboard": "rb", "w": 2, "h": 2, "offset": [1, 0], "repeat": repeat, "unlit": true}]);
+            let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            [12, 19].map(|x| img.get_pixel(x, 16).0)
+        };
+        assert_eq!(board(&mut gpu, true), [b, r]);
+        assert_eq!(board(&mut gpu, false), [b, b]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2758,6 +3472,118 @@ mod tests {
         assert_eq!(px(31, 29), [255; 4], "unlit");
         assert_eq!(px(1, 29), amb, "a defshader shader is lit too");
         assert_eq!(px(61, 1), [255; 4], "outside the group: unlit");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Occluders in a lit group shadow its lights from their far side:
+    /// past a box nothing reaches, beside it and on its own face the light
+    /// does; `shadows: false` ignores them, and a wide lamp's shadow edge
+    /// is soft.
+    #[test]
+    fn occluder_shadows() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-shadows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\n").unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let white = [1, 1, 1, 1];
+        let scene = |light: serde_json::Value| {
+            serde_json::json!([{"group": [
+                {"rect": [0, 0, 128, 64], "color": white},
+                // A box in the middle, and a line below it.
+                {"rect": [56, 8, 16, 16], "color": white, "occluder": true},
+                {"line": [40, 48, 88, 48], "width": 1, "color": white, "occluder": true},
+                light,
+            ], "ambient": [0, 0, 0, 1]}])
+        };
+        let hard = scene(serde_json::json!({"light2d": [20, 16], "radius": 200, "energy": 3}));
+        let img = gpu.render_to_image((128, 64), [0.0; 4], hard.as_array().unwrap(), None).unwrap();
+        let px = |x, y| img.get_pixel(x, y).0;
+        assert_eq!(px(100, 16), [0, 0, 0, 255], "behind the box");
+        assert!(px(40, 16)[0] > 200, "in front of it {:?}", px(40, 16));
+        assert!(px(60, 16)[0] > 200, "its own face is lit {:?}", px(60, 16));
+        assert!(px(100, 34)[0] > 150, "beside its shadow {:?}", px(100, 34));
+        assert!(px(64, 40)[0] > 150, "above the line {:?}", px(64, 40));
+        assert_eq!(px(64, 56), [0, 0, 0, 255], "below the line (it blocks from both sides)");
+        let off = scene(serde_json::json!({"light2d": [20, 16], "radius": 200, "energy": 3, "shadows": false}));
+        let img = gpu.render_to_image((128, 64), [0.0; 4], off.as_array().unwrap(), None).unwrap();
+        assert!(img.get_pixel(100, 16).0[0] > 150, "shadows: false");
+        // The box's shadow edge (past its top right corner) crosses x = 100
+        // near y = 4; a wide lamp blurs it, a point lamp doesn't.
+        let edge = |img: &image::RgbaImage| (0..14).filter(|&y| { let v = img.get_pixel(100, y).0[0]; v > 20 && v < 230 }).count();
+        let soft = scene(serde_json::json!({"light2d": [20, 16], "radius": 200, "energy": 3, "penumbra": 16}));
+        let soft_img = gpu.render_to_image((128, 64), [0.0; 4], soft.as_array().unwrap(), None).unwrap();
+        let hard_img = gpu.render_to_image((128, 64), [0.0; 4], hard.as_array().unwrap(), None).unwrap();
+        assert!(edge(&soft_img) > edge(&hard_img) + 2, "penumbra: {} vs {} grey pixels", edge(&soft_img), edge(&hard_img));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A normal-mapped sprite in a lit group is lit by the lights it faces;
+    /// its normals turn with flips and rotation; a flat normal map under a
+    /// light right above it, and a normal map outside a lit group, draw as
+    /// a plain sprite does.
+    #[test]
+    fn normal_maps_2d() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-normals-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fill = |name: &str, c: [u8; 4]| image::RgbaImage::from_pixel(4, 4, image::Rgba(c)).save(dir.join(format!("{name}.png"))).unwrap();
+        fill("wall", [255, 255, 255, 255]);
+        // Every pixel's surface faces right (+x); and one facing the viewer.
+        fill("right", [255, 128, 128, 255]);
+        fill("flat", [128, 128, 255, 255]);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // The red channel at the sprite's centre (8, 16), lit by one white
+        // light at `light` (height 4) over an ambient of 0.2 grey.
+        let lit_by = |gpu: &mut Gpu, sprite: serde_json::Value, light: [f32; 2], energy: f32| {
+            let view = serde_json::json!([{"group": [sprite, {"light2d": light, "radius": 100, "height": 4, "energy": energy}], "ambient": [0.2, 0.2, 0.2, 1]}]);
+            let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            img.get_pixel(8, 16).0[0]
+        };
+        let lit = |gpu: &mut Gpu, sprite: serde_json::Value, light: [f32; 2]| lit_by(gpu, sprite, light, 1.0);
+        let sprite = |more: serde_json::Value| {
+            let mut s = serde_json::json!({"sprite": "wall", "x": 8, "y": 16, "w": 16, "h": 16, "pivot": [0.5, 0.5], "normal": "right"});
+            s.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            s
+        };
+        let (right, left, below) = ([40.0, 16.0], [-24.0, 16.0], [8.0, 48.0]);
+        let amb = 51;
+        assert!(lit(&mut gpu, sprite(serde_json::json!({})), right) > 200, "facing the light");
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({})), left), amb, "facing away: ambient only");
+        assert!(lit(&mut gpu, sprite(serde_json::json!({"flip-x": true})), left) > 200, "flipped, it faces left");
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({"flip-x": true})), right), amb);
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({"flip-y": true})), left), amb, "flip-y keeps it facing right");
+        assert!(lit(&mut gpu, sprite(serde_json::json!({"rot": std::f32::consts::PI})), left) > 200, "turned half round");
+        assert!(lit(&mut gpu, sprite(serde_json::json!({"rot": std::f32::consts::FRAC_PI_2})), below) > 200, "a quarter turn faces down");
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({"rot": std::f32::consts::FRAC_PI_2})), right), amb);
+        // A group's turn turns it too.
+        let turned = serde_json::json!({"group": [sprite(serde_json::json!({}))], "rot": std::f32::consts::PI, "origin": [8, 16]});
+        assert!(lit(&mut gpu, turned, left) > 200, "in a turned group");
+        // Batches: sprites and tilemap take it as sprite does.
+        let many = serde_json::json!({"sprites": [0, 8, 16, 16], "sprite": "wall", "normal": "right"});
+        assert_eq!(lit(&mut gpu, many.clone(), left), amb, "sprites");
+        assert!(lit(&mut gpu, many, right) > 200);
+        let tiles = serde_json::json!({"tilemap": [[0]], "sheet": "wall", "tile": 4, "size": 16, "x": 0, "y": 8, "normal": "right"});
+        assert_eq!(lit(&mut gpu, tiles.clone(), left), amb, "tilemap");
+        assert!(lit(&mut gpu, tiles, right) > 200);
+        // Flat, right under the light: as bright as without a normal map.
+        let plain = serde_json::json!({"sprite": "wall", "x": 0, "y": 8, "w": 16, "h": 16});
+        let flat = serde_json::json!({"sprite": "wall", "x": 0, "y": 8, "w": 16, "h": 16, "normal": "flat"});
+        let (flat, plain) = (lit_by(&mut gpu, flat, [8.5, 16.5], 0.3), lit_by(&mut gpu, plain, [8.5, 16.5], 0.3));
+        assert!(flat > amb + 40 && flat.abs_diff(plain) <= 1, "flat {flat}, plain {plain}");
+        // Outside a lit group a normal map changes nothing.
+        let unlit = |gpu: &mut Gpu, cmd: serde_json::Value| {
+            let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], &[cmd], None).unwrap();
+            img.into_raw()
+        };
+        assert_eq!(unlit(&mut gpu, sprite(serde_json::json!({}))), unlit(&mut gpu, sprite(serde_json::json!({"normal": null}))));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

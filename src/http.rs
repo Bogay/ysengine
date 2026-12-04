@@ -27,6 +27,13 @@
 //! network. Only an interactive `run` (or a desktop bundle) sends requests
 //! ([`Http::live`]). Hosted games (src/host.rs) don't send them.
 //!
+//! Secrets (#493): a header's value can be `{"secret" "github"}`, the
+//! name of a token the game stored with `{"secret" "set" "name" "github"
+//! "value" v}` ([`secret_effect`], kept by src/secrets.rs on the desktop
+//! and in page storage in the browser). The engine puts the token in when
+//! the request goes out ([`fill_secrets`]), so it is never in the state, the
+//! effects a replay runs or a recording.
+//!
 //! Online games (lockstep and rollback) send a request once its tick is
 //! settled (confirmed by every player), as `save` is applied, and only from
 //! one machine: the player in `"from"` (default 0). The answer is not
@@ -93,7 +100,129 @@ pub struct Request {
     /// The JSON body of a POST.
     pub body: Option<String>,
     pub headers: Vec<(String, String)>,
+    /// Headers whose value is a stored secret, by the secret's name: filled
+    /// into `headers` when the request goes out ([`fill_secrets`]).
+    pub secrets: Vec<(String, String)>,
     pub timeout: Duration,
+}
+
+/// The most secrets a game keeps, the longest name and the largest value.
+pub const MAX_SECRETS: usize = 64;
+pub const MAX_SECRET_NAME: usize = 64;
+pub const MAX_SECRET: usize = 8 << 10;
+
+/// Is `e` a `secret` effect?
+pub fn is_secret_effect(e: &Value) -> bool {
+    e.get("secret").is_some()
+}
+
+/// A secret's name: 1 to 64 letters, digits, `-`, `_` and `.`.
+fn secret_name(v: Option<&Value>) -> Result<String, String> {
+    match v.and_then(Value::as_str) {
+        Some(n) if !n.is_empty() && n.len() <= MAX_SECRET_NAME && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) => Ok(n.to_string()),
+        _ => Err(format!("a secret's \"name\" is 1 to {MAX_SECRET_NAME} letters, digits, -, _ and .")),
+    }
+}
+
+/// A `secret` effect, `{"secret" "set" "name" n "value" v}`: the name, and
+/// the value to keep (None: forget it, for a nil or empty value). The value
+/// goes into a header as it is, so it is one line of printable text.
+pub fn secret_effect(e: &Value) -> Result<(String, Option<String>), String> {
+    match e.get("secret").and_then(Value::as_str) {
+        Some("set") => {}
+        Some(other) => return Err(format!("unknown secret operation {other:?} (use set)")),
+        None => return Err("secret wants an operation: {\"secret\" \"set\" \"name\" n \"value\" v}".into()),
+    }
+    let name = secret_name(e.get("name"))?;
+    let value = match e.get("value") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(v)) if v.is_empty() => None,
+        Some(Value::String(v)) if v.len() > MAX_SECRET => return Err(format!("secret {name:?} is longer than {} KB", MAX_SECRET >> 10)),
+        Some(Value::String(v)) if v.chars().any(char::is_control) => return Err(format!("secret {name:?} has a line break or a control character")),
+        Some(Value::String(v)) => Some(v.clone()),
+        Some(_) => return Err(format!("secret {name:?} wants a string \"value\" (nil forgets it)")),
+    };
+    Ok((name, value))
+}
+
+/// Put the stored secrets into a request's headers, as it goes out. A
+/// secret that isn't stored is the request's answer instead.
+pub fn fill_secrets(r: &mut Request, get: &dyn Fn(&str) -> Option<String>) -> Result<(), Value> {
+    for (header, name) in std::mem::take(&mut r.secrets) {
+        match get(&name) {
+            Some(v) => r.headers.push((header, v)),
+            None => return Err(failed(format!("no secret named {name:?} for header {header:?}: store one with {{\"secret\" \"set\" \"name\" {name:?} \"value\" ...}}"))),
+        }
+    }
+    Ok(())
+}
+
+/// What a store says about one secret.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Lookup {
+    Found(String),
+    Missing,
+    /// The store can't be read: why (never a value).
+    Locked(String),
+    /// The store is still opening (an OS keychain may be asking the player
+    /// to unlock it): ask again on a later pump.
+    Opening,
+}
+
+/// Where a live game's secrets are kept: a map in memory (a game with no
+/// data folder, and tests), or src/secrets.rs's store on the desktop, which
+/// opens on a thread of its own the first time a secret is needed.
+pub trait SecretStore: Send {
+    fn get(&mut self, name: &str) -> Lookup;
+    /// Keep (or, for None, forget) one secret.
+    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String>;
+}
+
+impl SecretStore for std::collections::BTreeMap<String, String> {
+    fn get(&mut self, name: &str) -> Lookup {
+        match std::collections::BTreeMap::get(self, name) {
+            Some(v) => Lookup::Found(v.clone()),
+            None => Lookup::Missing,
+        }
+    }
+    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String> {
+        set_secret(self, name, value)
+    }
+}
+
+/// Keep (or, for None, forget) one secret in `secrets`. Err when the game
+/// already keeps [`MAX_SECRETS`].
+pub fn set_secret(secrets: &mut std::collections::BTreeMap<String, String>, name: String, value: Option<String>) -> Result<(), String> {
+    match value {
+        None => {
+            secrets.remove(&name);
+        }
+        Some(v) => {
+            if !secrets.contains_key(&name) && secrets.len() >= MAX_SECRETS {
+                return Err(format!("more than {MAX_SECRETS} secrets"));
+            }
+            secrets.insert(name, v);
+        }
+    }
+    Ok(())
+}
+
+/// Fill a request's secret headers from `store`: Ok(false) while the store
+/// is still opening (the request waits; nothing is changed), Err with the
+/// request's answer when a secret is missing or the store is locked.
+pub fn fill_from(r: &mut Request, store: &mut dyn SecretStore) -> Result<bool, Value> {
+    let mut found = std::collections::BTreeMap::new();
+    for (_, name) in &r.secrets {
+        match store.get(name) {
+            Lookup::Found(v) => {
+                found.insert(name.clone(), v);
+            }
+            Lookup::Missing => {}
+            Lookup::Opening => return Ok(false),
+            Lookup::Locked(why) => return Err(failed(format!("secrets are locked: {why}"))),
+        }
+    }
+    fill_secrets(r, &|n| found.get(n).cloned()).map(|()| true)
 }
 
 /// The answer for a request that never got a response.
@@ -176,12 +305,14 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         _ => None,
     };
     let mut headers = Vec::new();
+    let mut secrets = Vec::new();
     match e.get("headers") {
         None | Some(Value::Null) => {}
         Some(Value::Object(m)) => {
             for (k, v) in m {
-                let Some(v) = v.as_str() else {
-                    return Err(failed(format!("header {k:?} wants a string")));
+                let secret = v.as_object().filter(|o| o.len() == 1).and_then(|o| o.get("secret"));
+                let Some(v) = v.as_str().or(secret.map(|_| "")) else {
+                    return Err(failed(format!("header {k:?} wants a string, or {{\"secret\" name}}")));
                 };
                 let lower = k.to_ascii_lowercase();
                 let token = !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
@@ -191,7 +322,10 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
                 if matches!(lower.as_str(), "host" | "content-length" | "content-type" | "cookie" | "connection" | "transfer-encoding") {
                     return Err(failed(format!("the engine sets header {k:?} itself")));
                 }
-                headers.push((k.clone(), v.to_string()));
+                match secret {
+                    Some(n) => secrets.push((k.clone(), secret_name(Some(n)).map_err(failed)?)),
+                    None => headers.push((k.clone(), v.to_string())),
+                }
             }
         }
         Some(_) => return Err(failed("headers wants a map of strings")),
@@ -203,7 +337,7 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
             _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"))),
         },
     };
-    Ok(Request { id, post, url: url.to_string(), body, headers, timeout: Duration::from_secs_f64(secs) })
+    Ok(Request { id, post, url: url.to_string(), body, headers, secrets, timeout: Duration::from_secs_f64(secs) })
 }
 
 /// The answer for a response: its status, and the body as JSON (or text).
@@ -331,12 +465,16 @@ pub struct Http {
     rx: Receiver<(u64, String, Value)>,
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,
+    /// The game's stored secrets, by name, for headers that name one.
+    pub secrets: Box<dyn SecretStore>,
+    /// Requests waiting for the secrets store to open (queued, unanswered).
+    held: (Vec<Request>, Vec<Request>),
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, transport: default_transport() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
     }
 }
 
@@ -346,6 +484,8 @@ impl Http {
         self.generation += 1;
         self.queued.clear();
         self.unanswered.clear();
+        self.held.0.clear();
+        self.held.1.clear();
         self.now.clear();
         self.ready.clear();
     }
@@ -395,8 +535,21 @@ impl Http {
     /// came back.
     pub fn pump(&mut self) {
         use std::sync::atomic::Ordering::Relaxed;
-        for r in std::mem::take(&mut self.unanswered) {
+        let mut unanswered = std::mem::take(&mut self.held.1);
+        unanswered.append(&mut self.unanswered);
+        for mut r in unanswered {
             let Some(transport) = self.transport.as_ref().filter(|_| self.live) else { continue };
+            match fill_from(&mut r, self.secrets.as_mut()) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.held.1.push(r);
+                    continue;
+                }
+                Err(a) => {
+                    eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
+                    continue;
+                }
+            }
             if self.unanswered_out.load(Relaxed) >= MAX_IN_FLIGHT {
                 eprintln!("[http] {}: more than {MAX_IN_FLIGHT} requests out at once", r.id);
                 continue;
@@ -407,10 +560,24 @@ impl Http {
                 out.fetch_sub(1, Relaxed);
             }));
         }
-        for r in std::mem::take(&mut self.queued) {
+        let mut queued = std::mem::take(&mut self.held.0);
+        queued.append(&mut self.queued);
+        for mut r in queued {
             if !self.live {
                 // A replay, shot or test: the recording answers it, if anything.
                 continue;
+            }
+            match fill_from(&mut r, self.secrets.as_mut()) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.held.0.push(r);
+                    continue;
+                }
+                Err(a) => {
+                    eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
+                    self.now.insert(r.id.clone(), a);
+                    continue;
+                }
             }
             if self.out >= MAX_IN_FLIGHT {
                 self.now.insert(r.id.clone(), failed(format!("more than {MAX_IN_FLIGHT} requests out at once")));
@@ -480,6 +647,64 @@ mod tests {
             Ok(r) => panic!("{e} allowed: {r:?}"),
             Err(a) => a["error"].as_str().unwrap().to_string(),
         }
+    }
+
+    #[test]
+    fn secrets_go_into_headers_only_as_the_request_leaves() {
+        let a = allow(&["h.dev"]);
+        let e = json!({"http": "get", "url": "https://h.dev/", "headers": {"Authorization": {"secret": "github"}, "X-A": "1"}});
+        let mut r = check(&e, &a).unwrap();
+        assert_eq!(r.headers, vec![("X-A".into(), "1".into())]);
+        assert_eq!(r.secrets, vec![("Authorization".into(), "github".into())]);
+        let mut none = r.clone();
+        let missing = fill_secrets(&mut none, &|_| None).unwrap_err();
+        assert!(missing["error"].as_str().unwrap().contains("no secret named \"github\""), "{missing}");
+        fill_secrets(&mut r, &|n| (n == "github").then(|| "Bearer ghp_x".to_string())).unwrap();
+        assert!(r.secrets.is_empty());
+        assert!(r.headers.contains(&("Authorization".into(), "Bearer ghp_x".into())));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"A": {"secret": "a b"}}}), &["h.dev"]).contains("name"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"A": {"secret": "a", "x": 1}}}), &["h.dev"]).contains("wants a string"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"Cookie": {"secret": "a"}}}), &["h.dev"]).contains("itself"));
+    }
+
+    #[test]
+    fn secret_effects() {
+        let set = |v: Value| secret_effect(&json!({"secret": "set", "name": "github", "value": v}));
+        assert_eq!(set(json!("ghp_x")), Ok(("github".into(), Some("ghp_x".into()))));
+        assert_eq!(set(Value::Null), Ok(("github".into(), None)));
+        assert_eq!(set(json!("")), Ok(("github".into(), None)));
+        assert!(set(json!("a\nb")).unwrap_err().contains("line break"));
+        assert!(set(json!(7)).unwrap_err().contains("string"));
+        assert!(set(json!("x".repeat(MAX_SECRET + 1))).unwrap_err().contains("longer"));
+        assert!(secret_effect(&json!({"secret": "get", "name": "github"})).unwrap_err().contains("unknown"));
+        assert!(secret_effect(&json!({"secret": "set", "name": ""})).unwrap_err().contains("name"));
+    }
+
+    /// A live game fills the header from its secrets as it sends; a missing
+    /// secret answers the request at once.
+    #[test]
+    fn a_live_game_sends_its_secret() {
+        struct Seen(std::sync::Arc<std::sync::Mutex<Vec<Request>>>);
+        impl Transport for Seen {
+            fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>) {
+                self.0.lock().unwrap().push(req);
+                reply(json!({"ok": true}));
+            }
+        }
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut h = Http { live: true, transport: Some(Box::new(Seen(seen.clone()))), ..Http::default() };
+        h.secrets = Box::new(std::collections::BTreeMap::from([("api".to_string(), "k1".to_string())]));
+        let fx = vec![
+            json!({"http": "get", "id": "a", "url": "https://h.dev/", "headers": {"X-Key": {"secret": "api"}}}),
+            json!({"http": "get", "id": "b", "url": "https://h.dev/", "headers": {"X-Key": {"secret": "gone"}}}),
+        ];
+        h.take(fx, &allow(&["h.dev"]));
+        let mut input = json!({});
+        h.answer(&mut input);
+        assert_eq!(seen.lock().unwrap()[0].headers, vec![("X-Key".to_string(), "k1".to_string())]);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert!(input["http"]["b"]["error"].as_str().unwrap().contains("no secret named \"gone\""), "{input}");
+        assert_eq!(input["http"]["a"], json!({"ok": true}));
     }
 
     #[test]

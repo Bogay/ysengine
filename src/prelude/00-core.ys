@@ -100,7 +100,22 @@ engine-plugin-info =: hash-map()
 
 # A plugin's manifest, with name, kind and requires filled in, or nil when
 # it has none:   plugin-info("trail") => {"name" "trail" "version" "1.0" ...}
-defn plugin-info(name): get(engine-plugin-info name)
+# A native plugin compiled into the engine gives what it says about itself:
+#   plugin-info("spatial") => {"name" "spatial" "kind" "native" "version"
+#     "0.2.0" "license" "MIT" "description" ... "functions" [...]}
+# and a built-in package with a native half (yarn, avg) has that under
+# "native". "notice" is text it must ship with, when it has some.
+defn plugin-info(name):
+  m =: get(engine-plugin-info name)
+  n =: get(engine-native-plugins name)
+  cond:
+    (m && n): assoc(m "native" n)
+    m: m
+    else: n
+
+# The native plugins compiled into this engine, sorted by name:
+# ["avg" "markdown" "nav" ...]. plugin-info(name) says what each one is.
+defn native-plugins(): vec(sort(keys(engine-native-plugins)))
 
 # A plugin's settings: config()'s plugins: entry for it, {} when there is
 # none. config:: {plugins: {trail: {length: 12}}} gives

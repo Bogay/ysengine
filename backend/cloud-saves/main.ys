@@ -1,0 +1,323 @@
+!ys-0
+
+# Cloud saves for GAY Engine games (docs/packages/cloud-save.md): a game's
+# save slots kept on a server, so a player's progress follows them to another
+# machine or the browser. The cloud-save package is the client.
+#
+# Accounts are tokens: POST /accounts makes an account and answers its first
+# token, which the game keeps as a secret. A second device links with a short
+# code from the first. Every slot has a version number; a write names the
+# version it read (base), and the server refuses it with 409 and the slot as
+# it is when another device wrote first. A write without base wins (last
+# write wins).
+#
+#   POST /accounts                     {} or {"code" c} -> 201 {"account" id "token" t}
+#   GET  /account                      -> {"account" id}
+#   POST /account/link-code            -> 201 {"code" "ABCDE-12345" "expires" ms}
+#   POST /account/sign-out             forget this token -> {"signed-out" true}
+#   POST /account/delete               the account, its tokens and saves -> {"deleted" n}
+#   GET  /games/:game/saves?slot=a     -> {slot: {"version" v "at" ms}}, "data" too for each slot named
+#   GET  /games/:game/saves/:slot      -> {"version" v "at" ms "data" d}, or 404
+#   POST /games/:game/saves/:slot      {"data" d "base" v} -> {"version" v "at" ms}, or 409 with the slot
+#
+# Every route but GET / and POST /accounts sends the token as Authorization: Bearer <token>.
+# Settings (environment variables, app.yaml env): ALLOW_ORIGIN (CORS, "*"
+# when unset), SIGNUP_KEY (when set, POST /accounts without a code needs it
+# as the bearer), PER_MINUTE (new accounts and code tries per address and
+# minute, 10), SLOTS (slots per account, over all its games, 64), SLOT_KB
+# (the largest slot, as JSON, 60).
+#
+#   gay-server dev backend/cloud-saves
+
+routes =::
+- [GET,  /,                         home]
+- [POST, /accounts,                 sign-up]
+- [GET,  /account,                  who]
+- [POST, /account/link-code,        link-code]
+- [POST, /account/sign-out,         sign-out]
+- [POST, /account/delete,           forget]
+- [GET,  /games/:game/saves,        list-saves]
+- [GET,  /games/:game/saves/:slot,  get-save]
+- [POST, /games/:game/saves/:slot,  put-save]
+
+middleware =:: [save-cors]
+
+GAME-NAME =: /^[A-Za-z0-9_.-]{1,64}$/
+SLOT-NAME =: /^[A-Za-z0-9_-]{1,64}$/
+CODE-MS =: 600000
+
+MSG =::
+  root: "GAY Engine cloud saves (gay-server): POST /accounts, GET and POST /games/<game>/saves/<slot>\n"
+  token: 'send the token: Authorization: Bearer <token>'
+  body: 'send {"data": value} (and "base": the version it replaces)'
+  key: 'new accounts need the sign-up key: Authorization: Bearer <key>'
+
+defn blank?(s): nil?(s) || (s == '')
+
+defn setting(env name default):
+  v =: get(env name)
+  cond:
+    blank?(v): default
+    re-matches(/^[0-9]{1,9}$/ v): parse-long(v)
+    else: default
+
+JSON-HEADERS =::
+  Cache-Control: no-store
+
+defn answer(status data): json(status data JSON-HEADERS)
+
+defn oops(): answer(500 hash-map('error' 'the save store failed (see the server log)'))
+
+defn cors-headers(env)::
+  Access-Control-Allow-Origin:: if(blank?(get(env 'ALLOW_ORIGIN')) '*' get(env 'ALLOW_ORIGIN'))
+  Access-Control-Allow-Methods: GET, POST, OPTIONS
+  Access-Control-Allow-Headers: content-type, authorization
+  Access-Control-Max-Age: '86400'
+  Vary: Origin
+
+defn save-cors(next):
+  fn(req):
+    headers =: cors-headers(req.env)
+    if req.method == 'OPTIONS':
+      reply(204 headers)
+      after(next(req) \(add-headers(_ headers)))
+
+defn home(req): text(MSG.root)
+
+# ---- tokens
+
+# k(req) with the account of the bearer token as req.account, or 401. Tokens are kept
+# as their SHA-256, so a copy of the database can't sign in.
+defn authed(req k):
+  t =: bearer(req)
+  if blank?(t):
+    then: answer(401 hash-map('error' MSG.token))
+    else: ask(sha256(t) \(find-token(req k _)))
+
+defn find-token(req k h):
+  ask sql('SELECT account FROM tokens WHERE hash = ?' h):
+    fn(r):
+      cond:
+        not(r.ok): oops()
+        empty?(r.rows): answer(401 hash-map('error' 'unknown token (signed out, or the account was deleted)'))
+        else: k(merge(req hash-map('account' get(first(r.rows) 'account') 'token-hash' h)))
+
+# A new token for account: its hash goes in the table, the token to the client.
+defn issue-token(req account):
+  ask random-hex(24):
+    fn(hex):
+      token =: str('cs_' hex)
+      ask sha256(token):
+        fn(h):
+          ask sql('INSERT INTO tokens (hash, account, at) VALUES (?, ?, ?)' h account req.now):
+            fn(r):
+              if r.ok:
+                answer(201 hash-map('account' account 'token' token))
+                oops()
+
+# ---- accounts
+
+# How many tries this address made this minute (new accounts and codes
+# share it), counted in one transaction: true while under PER_MINUTE.
+defn count-try(req k):
+  limit =: setting(req.env 'PER_MINUTE' 10)
+  now =: req.now
+  steps =:
+    vector:
+      vector('DELETE FROM tries WHERE start <= ?' (now - 60000))
+      vector('INSERT INTO tries (ip, start, n) VALUES (?, ?, 0) ON CONFLICT (ip) DO NOTHING' req.ip now)
+      vector('UPDATE tries SET n = n + 1 WHERE ip = ? AND n < ?' req.ip limit)
+  ask sql-batch(steps):
+    fn(r):
+      cond:
+        not(r.ok): oops()
+        get(nth(r.results 2) 'changes') == 0:
+          json(429 hash-map('error' 'too many tries; wait a minute') merge(JSON-HEADERS hash-map('Retry-After' '60')))
+        else: k()
+
+# POST /accounts: {"code" c} links this device to the account that made the
+# code; otherwise a new account (with SIGNUP_KEY set, only for its holders).
+defn sign-up(req):
+  body =: if(map?(req.body) req.body hash-map())
+  code =: get(body 'code')
+  key =: get(req.env 'SIGNUP_KEY')
+  cond:
+    req.body-error: answer(400 hash-map('error' 'the body is not JSON'))
+    some?(code) && not(string?(code)): answer(400 hash-map('error' 'code must be text'))
+    string?(code): count-try(req \(claim-code(req code)))
+    blank?(key): count-try(req \(new-account(req)))
+    blank?(bearer(req)): answer(401 hash-map('error' MSG.key))
+    else:
+      ask same-secret(bearer(req) key):
+        fn(same):
+          if same == true:
+            count-try(req \(new-account(req)))
+            answer(401 hash-map('error' MSG.key))
+
+defn new-account(req):
+  ask random-hex(8): \(issue-token(req str('a_' _)))
+
+# A code as people type it: case, spaces and dashes don't matter.
+defn code-key(code): clojure::string/upper-case(replace(code /[\s-]/ ''))
+
+defn claim-code(req code):
+  ask sha256(code-key(code)):
+    fn(h):
+      steps =:
+        vector:
+          vector('DELETE FROM codes WHERE expires <= ?' req.now)
+          vector('SELECT account FROM codes WHERE hash = ?' h)
+          vector('DELETE FROM codes WHERE hash = ?' h)
+      ask sql-batch(steps):
+        fn(r):
+          row =: when(r.ok first(get(nth(r.results 1) 'rows')))
+          cond:
+            not(r.ok): oops()
+            nil?(row): answer(404 hash-map('error' 'no such code (they last ten minutes and work once)'))
+            else: issue-token(req get(row 'account'))
+
+defn who(req): authed(req who-as)
+defn who-as(req): answer(200 hash-map('account' req.account))
+
+# A code another device signs in with, once, in the next ten minutes.
+defn link-code(req): authed(req link-code-as)
+
+defn link-code-as(req):
+  ask random-hex(5):
+    fn(hex):
+      raw =: clojure::string/upper-case(hex)
+      code =: str(subs(raw 0 5) '-' subs(raw 5))
+      expires =: req.now + CODE-MS
+      ask sha256(raw):
+        fn(h):
+          ask sql('INSERT INTO codes (hash, account, expires) VALUES (?, ?, ?)' h req.account expires):
+            fn(r):
+              if r.ok:
+                answer(201 hash-map('code' code 'expires' expires))
+                oops()
+
+defn sign-out(req): authed(req sign-out-as)
+
+defn sign-out-as(req):
+  ask sql('DELETE FROM tokens WHERE hash = ?' get(req 'token-hash')):
+    fn(r):
+      if r.ok:
+        answer(200 hash-map('signed-out' true))
+        oops()
+
+defn forget(req): authed(req forget-as)
+
+defn forget-as(req):
+  a =: req.account
+  steps =:
+    vector:
+      vector('DELETE FROM saves WHERE account = ?' a)
+      vector('DELETE FROM codes WHERE account = ?' a)
+      vector('DELETE FROM tokens WHERE account = ?' a)
+  ask sql-batch(steps):
+    fn(r):
+      if r.ok:
+        answer(200 hash-map('deleted' get(first(r.results) 'changes')))
+        oops()
+
+# ---- saves
+
+defn bad-names(req):
+  p =: req.params
+  cond:
+    not(re-matches(GAME-NAME p.game)): answer(404 hash-map('error' 'a game is 1 to 64 letters, digits, _ . -'))
+    contains?(p 'slot') && not(re-matches(SLOT-NAME get(p 'slot'))):
+      answer(404 hash-map('error' 'a slot is 1 to 64 letters, digits, _ -'))
+    else: nil
+
+# A row as the client sees it (data only when asked for).
+defn slot-of(row with-data):
+  base =: hash-map('version' get(row 'version') 'at' get(row 'at'))
+  if with-data:
+    assoc(base 'data' when(some?(get(row 'data')) json/load(get(row 'data'))))
+    base
+
+# GET /games/:game/saves: every slot's version, and the data of the slots
+# named in ?slot= (a deleted slot's data is null).
+defn list-saves(req): authed(req list-saves-as)
+
+defn list-saves-as(req):
+  q =: get(req.query 'slot')
+  wanted =:
+    cond:
+      nil?(q): hash-set()
+      sequential?(q): set(q)
+      else: hash-set(q)
+  bad =: bad-names(req)
+  if bad:
+    then: bad
+    else:
+      q =: 'SELECT slot, version, at, data FROM saves WHERE account = ? AND game = ? ORDER BY slot'
+      =>: ask(sql(q req.account req.params.game) \(listed(wanted _)))
+
+defn listed(wanted r):
+  if r.ok:
+    then: answer(200 into({} map(\(vector(get(_ 'slot') slot-of(_ contains?(wanted get(_ 'slot'))))) r.rows)))
+    else: oops()
+
+defn get-save(req): authed(req get-save-as)
+
+defn get-save-as(req):
+  p =: req.params
+  bad =: bad-names(req)
+  if bad:
+    then: bad
+    else:
+      q =: 'SELECT version, at, data FROM saves WHERE account = ? AND game = ? AND slot = ?'
+      =>: ask(sql(q req.account p.game p.slot) \(got-save(_)))
+
+defn got-save(r):
+  cond:
+    not(r.ok): oops()
+    empty?(r.rows): answer(404 hash-map('error' 'no such slot'))
+    else: answer(200 slot-of(first(r.rows) true))
+
+# The write, in one statement: a new row (while the account has room), or
+# the next version of the row, when base is left out or is its version
+# (0: only when there is none).
+PUT-ROW =: |
+  INSERT INTO saves (account, game, slot, version, at, data)
+  SELECT ?, ?, ?, 1, ?, ?
+  WHERE EXISTS (SELECT 1 FROM saves WHERE account = ? AND game = ? AND slot = ?)
+    OR (SELECT count(*) FROM saves WHERE account = ?) < ?
+  ON CONFLICT (account, game, slot) DO UPDATE SET
+    version = saves.version + 1, at = excluded.at, data = excluded.data
+  WHERE ? IS NULL OR saves.version = ?
+
+# POST /games/:game/saves/:slot {"data" d "base" v}: data null deletes the
+# slot (the row stays, so other devices see a newer version and delete too).
+defn put-save(req): authed(req put-save-as)
+
+defn put-save-as(req):
+  p =: req.params
+  body =: req.body
+  base =: when(map?(body) get(body 'base'))
+  text =: when(map?(body) json/dump(get(body 'data')))
+  max-kb =: setting(req.env 'SLOT_KB' 60)
+  cond:
+    bad-names(req): bad-names(req)
+    req.body-error || not(map?(body)) || not(contains?(body 'data')): answer(400 hash-map('error' MSG.body))
+    some?(base) && not(int?(base) && (base >= 0)): answer(400 hash-map('error' 'base is a version (a whole number, 0 for a new slot)'))
+    count(text) > (max-kb * 1024): answer(413 hash-map('error' str('a slot is at most ' max-kb ' KB of JSON')))
+    else: write-save(req p base text)
+
+defn write-save(req p base text):
+  a =: req.account
+  data =: when(some?(get(req.body 'data')) text)
+  steps =:
+    vector:
+      vector(PUT-ROW a p.game p.slot req.now data a p.game p.slot a setting(req.env 'SLOTS' 64) base base)
+      vector('SELECT version, at, data FROM saves WHERE account = ? AND game = ? AND slot = ?' a p.game p.slot)
+  ask sql-batch(steps):
+    fn(r):
+      row =: when(r.ok first(get(nth(r.results 1) 'rows')))
+      cond:
+        not(r.ok): oops()
+        get(first(r.results) 'changes') == 1: answer(200 slot-of(row false))
+        some?(row): answer(409 assoc(slot-of(row true) 'error' 'another device saved first'))
+        else: answer(507 hash-map('error' 'the account has no room for another slot'))

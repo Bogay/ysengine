@@ -1,4 +1,4 @@
-# GAY Engine (Great Autoload Yaml Engine)
+# GAY Engine (Great Animated Yaml Engine)
 
 Write 2D games entirely in [YAMLScript](https://github.com/yaml/yamlscript).
 The engine is a generic Rust program (winit + wgpu) that owns the window,
@@ -64,7 +64,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--history N] [--profile-out F.json] [--flame F.svg] [--trace F.json] [--vfx-quality Q]` | Play. `--history N` keeps N states for F2 time travel (default 600, `0` turns it off; the game's `history` config key sets the same). `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) and [what takes the memory](docs/performance.md#what-takes-the-memory) when the window closes; `--flame` writes a flame graph, `--trace` a timeline for Perfetto and `--profile-out` a JSON report ([docs](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace)). |
-| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). See [Online multiplayer](#online-multiplayer). |
+| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback] [--name N] [--meta JSON]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). `--name` and `--meta` tell the others who you are ([player meta](docs/multiplayer.md#player-meta); they work with `--relay` too). See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
@@ -245,9 +245,26 @@ building, no window, no GPU, no sound, and the browser.
   sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
   and a trail that follows the ball. Its HUD pops and slides with [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
+- **`games/lava`**: a lava lamp raymarched in 3D: wax blobs as a signed distance field, drawn by one
+  `defshader` with helper functions, loops and an array parameter. Up and Down change how many
+  blobs there are; the mouse moves the light.
+- **`games/keepsake`**: a small garden whose save follows you, with the
+  [cloud-save](docs/packages/cloud-save.md) package and `backend/cloud-saves` (run with
+  `gay-server dev backend/cloud-saves`): sign up, link a second machine with a code, and pick
+  which garden to keep when both changed.
+- **`games/putty`**: 2D shapes as data from the [sdf](docs/packages/sdf.md) package: a ball you
+  drag, a turning box and a triangle melt together, and a nut has a hole cut out. The shapes are
+  drawn by generated shaders and measured on the CPU, so hovering and dragging match the pixels.
+  Up and Down change how much they melt.
 - **`games/lantern`**: [2D lights](#2d-lights) from a scene file: a dark cellar, a lantern
   that follows the hero, flickering torches and a sweeping searchlight cone. Space toggles
   the daylight. Open it in the editor to see and drag the light gizmos.
+- **`games/relief`**: [normal maps](#normal-maps) on 2D lights: a brick wall and two
+  shields (one turning, one flipped) whose bumps catch a lamp you move with the mouse.
+  W and S raise and lower it, N switches the normal maps off to compare.
+- **`games/umbra`**: [shadows](#shadows) on 2D lights: a crypt whose walls (a tilemap
+  layer), pillars, crates, statue and railing cast shadows from your lantern, a wide
+  hanging lamp with soft shadows and a sweeping searchlight. H switches shadows off to compare.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
   language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
@@ -256,6 +273,10 @@ building, no window, no GPU, no sound, and the browser.
   a `<<shake>>` command, drawn with [rich text](docs/prelude/rich.md): colours, bold and
   italic, inline icons, the bound key, wave and shake and a typewriter, in English and
   Spanish (L switches).
+- **`games/avg-tutorial`**: avgc's tutorial "The Workshop", a story written in Typst and
+  verified by [avgc](docs/packages/avg.md), played from `story/tutorial.ir.json`: lessons
+  on a hub menu, rich text with bold, italic, shaky and quiet words, a quiz, three endings
+  and a dice roll that is the game's own mode.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
   stick and buttons, and a text box that uses `type-into`.
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
@@ -299,7 +320,7 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
-  collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
+  collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
   (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera, with
@@ -362,7 +383,16 @@ Optional packages ship with the engine in `packages/`, shaped like plugins:
 [hex](docs/packages/hex.md) has hex grid coordinates, lines, rings and paths, and
 [procgen](docs/packages/procgen.md) makes seeded caves, rooms, random walks and
 Poisson-disc points, and [yarn](docs/packages/yarn.md) plays branching dialogue written in
-Yarn Spinner's script language from a game's `dialogue/*.yarn` files. Copy one into a game's `plugins/` to use it.
+Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
+[avg](docs/packages/avg.md) plays adventure stories built and verified by avgc from
+`story/*.ir.json`, [template](docs/packages/template.md) fills text with data from
+`{{ }}` templates, [html](docs/packages/html.md) writes HTML as YAML data, Pug-style
+(both also in gay-server apps), and [sdf](docs/packages/sdf.md) draws 2D shapes kept as data
+(signed distance fields, smoothly joined) and measures them for hit tests, and
+[credits](docs/packages/credits.md) is a credits screen listing every third-party part the
+game ships with and its licence, and [cloud-save](docs/packages/cloud-save.md) keeps save slots
+on a server too (the gay-server app `backend/cloud-saves`), so progress follows the player to
+another device. Copy one into a game's `plugins/` to use it.
 
 ### `config()` (optional)
 
@@ -374,7 +404,7 @@ defn config()::
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
   wake: [mouse-move] # optional: a turn-based game also updates when the mouse moves
   background: '#101018'
-  fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
+  fonts: [outfit]    # optional: TTF fonts the browser should load, and fallbacks (see Text and fonts)
   # Window options, all optional:
   scale: fit         # fit (default) | integer | stretch, see below
   filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
@@ -386,6 +416,7 @@ defn config()::
   netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
   rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
+  secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
@@ -469,6 +500,12 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 `env` holds `seed` (an integer), `width` and `height`, `engine` (the engine version,
 like `"0.1.0"`), plus:
 
+- `mode`: how the game is running. `"run"` for `run`, `edit`, a bundle and the browser;
+  `"replay"` for `replay`; `"shot"` for `shot`, `movie` and `vfx-strip`; `"test"` for `test`.
+  A game that reads the outside world through a native plugin (a clock, `/proc`, a sensor),
+  which recordings don't keep, can use recorded or sample data when it isn't `"run"`, so
+  shots, tests and replays come out the same every time.
+
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
   `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
@@ -546,6 +583,7 @@ them for changes yet.
            "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
+ "woke": "timer",                   // turn-based, only on an update-again ("again") or wake-in ("timer") update
  "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing, see Text
  "close": true,                     // only when the window was closed after an ask-close effect
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
@@ -645,7 +683,8 @@ show its own "leave site?" prompt instead.
 
 | Effect | Meaning |
 |---|---|
-| `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up) and `"pan"` (-1 left .. 1 right) |
+| `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up), `"pan"` (-1 left .. 1 right) and `"at"` (start that many seconds after the tick's nominal time, for sequencers: see [sound](docs/prelude/sound.md#timing-a-sound-within-its-tick)) |
+| `{"sound-make" "blip" "rate" 22050 "samples" [0 0.3 0.6 ...]}` | make a sound from samples (-1 to 1; `"channels" 2` for interleaved stereo; `"rate"` 44100 by default): `{"sound" "blip"}` then plays it, as a one-shot or a voice, instead of a file. Also honoured from `init`. See [sound](docs/prelude/sound.md#sounds-from-samples) |
 | `{"sound" "engine" "id" "car" "loop" true}` | a voice: plays (`"loop"` loops it) until it ends or is stopped; the same `"id"` again changes its volume, pitch and pan live; `"fade"` fades it in or ramps a change (seconds). A loop without an id is its own id. A restart stops every voice. See [sound](docs/prelude/sound.md#voices) |
 | `{"sound-stop" "car" "fade" 0.3}` | stop a voice, fading out over `"fade"` seconds; `nil` stops every voice |
 | `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
@@ -659,14 +698,19 @@ show its own "leave site?" prompt instead.
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
+| `{"update-again" true}` | a turn-based game: one more update straight away, with `input.woke` `"again"` and nothing pressed. For widgets built before this update changed the state (the ui prelude asks for it itself after a frame with ui events). A game that asks every time runs at most about 60 of them a second. Not online |
+| `{"wake-in" 1.0}` | a turn-based game: one more update after that many seconds, with `input.woke` `"timer"`; a later one replaces it, `null` cancels it. An app that changes once a second can stay turn-based. Not online |
 | `{"mesh-make" "chunk" "positions" [x y z ...] "indices" [...]}` | make a 3D mesh from vertex data and draw it by name afterwards (also `normals`, `uvs`, `colors`; `{"mesh-free" "chunk"}` removes it). See [Meshes made at run time](#meshes-made-at-run-time) |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
+| `{"open" "https://example.com"}` | open a web address in the player's browser (`http`, `https`) or a `mailto:` address in their mail app, through the system's opener (`xdg-open`, macOS `open`, Windows' URL handler); in the browser a new tab, then or on the player's next click or key press if the browser blocked it. For links in notes, credits, "report a bug" and store pages. Other schemes (files, `javascript:`) are refused with a log line. Replays, `shot` and hosted games only print `[open] address`; online games drop it, since every machine runs every player's update |
 | `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"font-fallback" "auto"}` | draw the CJK characters a font lacks with a font the player has installed instead of the missing glyph (the browser uses its own fonts). The value picks the style, since Han characters look different in Chinese, Japanese and Korean: `auto` (the player's language), `zh-hans`, `zh-hant`, `ja`, `ko`, or `off`. They measure one em either way (see [text](docs/prelude/text.md)). What it draws depends on the player's fonts, so use it for tools and debug text, not for a game's own art; the editor turns it on. Also honoured from `init` |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
-| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list); the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
-| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. See [http](docs/prelude/http.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, copy, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in packages); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](docs/prelude/fs.md) |
+| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. See [http](docs/prelude/http.md) |
+| `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online and in hosted games. See [source](docs/prelude/source.md) and [docs/plugins.md](docs/plugins.md#sources) |
+| `{"secret" "set" "name" "github" "value" v}` | keep an API token the player gave out of the state, saves and recordings (the player's data folder on the desktop, page storage in the browser; nil forgets it), for `http` headers to name. Only an interactive run keeps it. See [http](docs/prelude/http.md#secrets-api-tokens) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
 | `{"quit" true}` | exit |
@@ -674,7 +718,8 @@ show its own "leave site?" prompt instead.
 
 Save slots go to `<game>/saves/<slot>.json` under `run`, to the player's data folder
 (`~/.local/share/<game>/saves/` on Linux) in a desktop bundle, and to `localStorage` in
-the browser. `run --record` stores the slots the game started with in the
+the browser. Online games start with none (every machine's `init` sees the same), but
+their saves go to the same slots, so the next offline start sees them. `run --record` stores the slots the game started with in the
 recording, and `replay` and `shot` start from those and never write, so replays
 stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
 
@@ -702,15 +747,16 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `circle: [cx cy r]` | `color`, `fill`, `line` |
 | `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` or `rots` (rects, one per rect, each around its own centre). Much cheaper than a map per shape; see [performance](docs/performance.md#batch-commands-for-many-shapes) |
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
-| `poly: [[x y] ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width) |
-| `polyline: [[x y] ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
+| `poly: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width). The points are pairs or one flat list of numbers (a list whose first item is a number), as for `polyline` and `polylines` too: a flat list is one vector for the whole shape, far less memory for shapes a game keeps in its state |
+| `polyline: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
+| `polylines: [[x0 y0 x1 y1 ...] ...]` | many polylines of one style in one command (rivers, borders, graph edges): `color`, or `colors` with one color per line, and the shared `width`, `joint`, `cap` and `closed` of `polyline` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see below) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
-| `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `normal: name` gives it a normal map for [2D lights](#normal-maps); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
+| `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`, `normal`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
 | `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
-| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
-| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2). See [2D lights](#2d-lights) |
+| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](#3d-groups). |
+| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](#shadows); default 0). See [2D lights](#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
 
@@ -886,6 +932,12 @@ Text uses the built-in 8px bitmap font unless the command names a font:
 - Any TTF or OTF file in the game's `assets/` folder is a font, named by its file name.
   A CJK character the font lacks takes one em and draws as the missing glyph, or with an
   installed font after a `font-fallback` effect (see Effects).
+- **Fallback fonts.** An entry of the config's `fonts` list can name a font's fallbacks:
+  `fonts: [huninn, {name: mono, fallback: [huninn, noto-kr]}]`. A character `mono` lacks
+  then comes from the first of those fonts that has it, with that font's advance, on
+  `mono`'s baseline, and `text-width` measures it the same way. So `綠茶` in a monospace
+  code span draws in the CJK font, and the rest of the span stays monospace. A character
+  none of them has falls back as above. The browser loads the fallback fonts too.
   Glyphs are rasterized on first use at the window's real pixel size, so text stays sharp
   when the window is scaled.
 - Lines are the font's line height apart. Kerning and ligatures are not applied, so widths
@@ -969,6 +1021,94 @@ and lamps light up their surroundings. Draw the HUD after the group and it stays
 - Scene files light their entities with light looks and a scene `ambient`: see
   [scene](docs/prelude/scene.md#lights). `games/lantern` is a lit cellar.
 
+#### Normal maps
+
+A sprite, `sprites` or `tilemap` in a lit group can name a normal map: a second image,
+laid out like its own (same size or same proportions, same regions and tiles), whose
+colours say which way each pixel's surface faces. Lights then shade its bumps, rims and
+bricks from the side they shine from, and the shading turns as the light moves.
+
+```yaml
+- group:
+  - tilemap: [[0, 1, 0], [1, 0, 1]]
+    sheet: bricks
+    tile: 32
+    normal: bricks-n               # assets/bricks-n.png, laid out like bricks.png
+  - sprite: shield
+    normal: shield-n
+    x: 200
+    y: 180
+    flip-x: true                   # the normals flip with it
+  - light2d: [320, 90]
+    radius: 300
+    height: 60                     # lower: light rakes across the bumps
+  ambient: '#1c1c26'
+```
+
+- The map is OpenGL style (also called Y+): red is how much the surface faces right,
+  green up and blue out of the screen, each 0..255 for -1..1, so a flat pixel is
+  `#8080ff`. Tools such as Laigter and SpriteIlluminator make one from a sprite; pick
+  OpenGL, or flip the green channel of a DirectX (Y-) map.
+  `scripts/normal-map.py HEIGHT.png OUT.png` makes one from a grey height map.
+- A normal-mapped pixel takes each light times how much it faces it: the light sits
+  `height` pixels above the canvas (default a quarter of its `radius`), so a surface
+  facing the viewer is lit a little less than the same sprite without a normal map,
+  except right under the light. The ambient is the same either way.
+- Normals turn with the sprite: `rot`, `flip-x`, `flip-y`, regions, tile flips and the
+  groups around it all turn or mirror them.
+- It is opt-in: a sprite without `normal`, and anything outside a lit group, draws as it
+  always did. Sprites with different normal maps (or none) don't share a draw batch,
+  and each normal-mapped pixel reads one more texel and does one more dot product per
+  light. WebGPU, WebGL2 and the desktop draw them the same.
+- Scene files take `normal` on sprite looks, image layers and tilemap layers, and
+  `height` on light looks ([scene](docs/prelude/scene.md#lights)). `games/relief` is a
+  brick hall with two shields and a lamp you carry.
+
+#### Shadows
+
+`occluder: true` on a shape, sprite or tilemap in a lit group makes it block its group's
+lights: past it, away from each light, there is only the ambient (and the lights it doesn't
+block).
+
+```yaml
+- group:
+  - tilemap: [[1, 1, 1], [1, null, null]]
+    sheet: tiles
+    tile: 32
+    occluder: true                 # a wall: each tile a box, touching tiles one outline
+  - circle: [200, 120, 14]         # a pillar
+    occluder: true
+  - rect: [300, 200, 40, 40]
+    color: [0, 0, 0, 0]            # an invisible occluder
+    occluder: true
+  - light2d: [320, 90]
+    radius: 300
+    penumbra: 16                   # a wide lamp: soft shadow edges
+  ambient: '#16141c'
+```
+
+- What blocks is the command's outline: a `poly`'s points (it may be concave), a `rect`'s
+  or `circle`'s shape (`rects` and `circles` each item's), an open `polyline` or a `line`
+  as a thin wall that blocks from both sides (a `closed: true` polyline as a polygon), and
+  the box each sprite or tile is drawn in for `sprite`, `sprites` and `tilemap` (transparent
+  pixels block too). Boxes of a `rects`, `sprites` or `tilemap` that touch share no edge,
+  so a wall of tiles is one outline. Groups move, scale and turn occluders as they draw them;
+  `occluder: true` on a group is an error (put it on its children).
+- An occluder's own body stays lit: its shadow starts at its far side. So a lamp lights the
+  faces of the walls and pillars around it, and the floor behind them is dark. A light
+  inside a closed occluder lights only that inside.
+- An occluder blocks every light of its lit group, those before it in the view too; outside
+  a lit group `occluder` does nothing. `shadows: false` on a light lets it shine through.
+- `penumbra` on a light is how wide the lamp is, in pixels (default 0, sharp shadows): the
+  shadow's edges soften the farther they are from the occluder, as a wide lamp's do.
+- Shadows are worked out on the GPU once a frame: each light with occluders gets a ring of
+  1024 distances (how far it reaches each way), from up to 4096 occluder edges a frame. They
+  cost little per pixel (one or two reads per light, nine more with a `penumbra`), so
+  WebGPU, WebGL2 and the desktop draw them the same.
+- Scene files take `occluder: true` on rect, circle, poly, polyline, line and sprite looks
+  and on tilemap layers, and `shadows` and `penumbra` on light looks
+  ([scene](docs/prelude/scene.md#lights)). `games/umbra` is a crypt full of shadows.
+
 ### Shaders: `defshader`
 
 A draw command can use a fragment shader that the game writes in plain YAMLScript.
@@ -994,7 +1134,10 @@ defn view(s)::
   - `size` is the canvas size.
   - `time` is game time in seconds, computed as `tick / tick-rate`. It advances once per update, not per frame, so `shot` and `replay` give identical pixels. In turn-based games (`tick-rate: 0`) it stays 0.
   - `uv` runs 0..1 across a rect, and across the bounding box of a circle, polygon or outline. Text and sprites keep their texture coordinates.
-- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per draw command in `params:`. A shader can have up to 8. A missing or unknown parameter is reported, so a typo in a name shows up.
+- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per draw command in `params:`. A missing or unknown parameter is reported, so a typo in a name shows up.
+  - `name =: param(vec2)` (or `vec3`, `vec4`) declares a vector parameter, given as a list: `params: {sun: [0.5, 0.8, -0.6]}`.
+  - `name =: param(vec3 8)` declares an array of up to 8 values (or `param(float 8)` for numbers), given as a list of lists: `params: {balls: [[0, 0, 1], [1, 0, 0.5]]}`. A shorter list leaves the rest 0, so pass the count as another parameter. Index it with `balls.0`, `balls.$i` or `get(balls i)`; an index outside the array reads the nearest end. `count(balls)` is its declared length.
+  - Parameters share 56 floats. A float or vector takes its own size (a `vec3` takes 4 unless a float fits after it); each array element takes 4, and a float array 4 per 4 numbers. Too many is reported when the shader loads.
 - **Expressions.**
   - Arithmetic and comparisons: `+ - * /` (also unary), `== != < > <= >=` (chains like `0 < x < 1` work), `&& || not`, `%`, `mod`, `inc`, `dec`.
   - Vectors: `[a b]` literals (2–4 values) and swizzles like `c.rgb` or `v.0`.
@@ -1003,11 +1146,63 @@ defn view(s)::
   - `sample(uv)` reads the draw's texture. On plain shapes it returns white.
   - `Math/sin`, `Math/PI` and so on.
   - Any WGSL built-in function: `sin`, `mix`, `smoothstep`, `distance`, ...
+  - Helper functions defined with `defshader-fn` (below).
+  - Loops of a fixed count, written as `reduce` over `range` (below).
 - **Limitations.**
-  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type.
-  - Loops, helper functions and strings are not supported.
+  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type (except at the end of a loop body, below).
+  - Strings, maps and recursion are not supported.
+  - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early.
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
 - **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
+
+#### Helper functions and loops
+
+`defshader-fn` defines a helper that any shader can call. It is written like `defn`, and
+each call is inlined, so one helper works on floats and on vectors alike. Define it before
+the shaders that use it. A helper sees only its arguments and the built-in inputs (`xy`,
+`time`, `size`); an array parameter can be passed to it by name.
+
+`reduce(fn([acc i] ...) start range(n))` is a loop that runs `n` times (at most 1024;
+`range(a b)` works too, both whole numbers). `i` counts up as a float, and the body's
+result is the next `acc`. When the body ends in `if` or `cond`, only the branch taken
+runs, and `reduced(x)` there stops the loop with `x`. That makes raymarching a
+3D signed distance field possible:
+
+```yaml
+defshader-fn smin(a b k):
+  h =: clamp((0.5 + (0.5 * ((b - a) / k))) 0 1)
+  =>: mix(b a h) - (k * h * (1 - h))
+
+# The scene's distance: the floor, smoothly joined to n balls [x y z radius].
+defshader-fn scene(p balls n):
+  =>:
+    reduce _ (p.y + 1) range(8):
+      fn(d i):
+        b =: balls.$i
+        =>: if((i < n) smin(d (length(p - b.xyz) - b.w) 0.4) d)
+
+defshader march(uv color):
+  balls =: param(vec4 8)
+  q =: (xy - (size * 0.5)) / size.y
+  ro =: vec3(0 0 -4)
+  rd =: normalize(vec3(q.x (- q.y) 1.5))
+  t =:
+    reduce _ 0 range(96):
+      fn(t i):
+        d =: scene((ro + (rd * t)) balls n)
+        if (d < 0.001):
+          reduced: t
+          else: t + d
+  =>: vec4((color.rgb * clamp((1 - (t / 8)) 0 1)) 1)
+
+defn view(s)::
+- rect: [0, 0, 320, 200]
+  shader: march
+  color: '#ff7a59'
+  params:
+    n: 2
+    balls: [[-0.6, 0, 0, 0.5], [0.6, 0.2, 0, 0.6]]
+```
 
 #### Post-processing
 
@@ -1051,8 +1246,9 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 |---|---|
 | `camera3d: [x y z]` | `target` (default `[0 0 0]`), `up` (default `[0 1 0]`), `fov` (vertical, degrees, default 60), `near` (0.1), `far` (1000), `ortho` (orthographic, showing this many world units vertically). Default camera: at `[0 2 6]` looking at the origin. |
 | `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
-| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite. |
-| `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
+| `group: [cmd ...]` (3D) | moves, turns and scales the meshes and billboards inside it: `pos: [x y z]`, `rot`, `scale` and `matrix` as on a `mesh`. See [3D groups](#3d-groups). |
+| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. |
+| `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `repeat` and `offset` (as on a `mesh`), `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
 
 - Space is right-handed with +Y up, and the camera looks down its -Z. `rot: [x y z]` is
   applied as yaw (y), then pitch (x), then roll (z): `R = Ry * Rx * Rz`. The prelude's
@@ -1071,6 +1267,15 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   `mesh-make` or the built-in shapes), multiplied by `color` and lit like any colour; `unlit`
   skips the light. The image is a PNG asset named as for a sprite (`assets/grass.png`), uvs
   outside 0..1 repeat the edge pixels (with a `region`, they reach into the rest of the sheet), and there are no materials, normal maps or second textures.
+- Repeating textures: with `repeat: true` uvs outside 0..1 wrap around, so a mesh whose uvs run
+  0..8 shows the image 8 times over without a vertex per tile (`mesh-heightfield`'s `uv-scale`
+  makes such uvs for terrain); `repeat: x` or `y` wraps only u or only v. `offset: [u v]` is in
+  the image's pixels (as on a sprite) and moves the image across the mesh, wrapping where it
+  repeats: a growing offset gives scrolling water or a conveyor without moving the mesh. A
+  billboard's uvs run 0..1, so on a billboard `repeat` matters with an `offset`. An atlas
+  `region` can't repeat (the wrap would show its neighbours): a draw with both is drawn without
+  `repeat` and reports an error, so give an image that tiles a file of its own. `offset` works
+  with a region, counted in the region's pixels.
   Clear texels (alpha under 1%) are cut out, and the rest blends. A `billboard` is the same on a
   quad that turns to face the camera each frame; it is drawn with the depth test (a wall hides it)
   after the meshes, farthest first, so soft edges blend over what is behind. Billboards do not
@@ -1078,8 +1283,8 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 - Lighting is per pixel: `color * (ambient + sun * max(0, n . -dir))`, in linear colour.
   Alpha in `color` blends, but transparent meshes are not sorted, so draw them last.
 - 2D commands before the first 3D command (`camera3d`, `light3d` or `mesh`) draw behind
-  the scene; everything after it draws on top. `post` shaders run over both. `group`
-  transforms do not move meshes.
+  the scene; everything after it draws on top. `post` shaders run over both. A 2D
+  `group`'s `x`, `y`, `rot` and `scale` do not move meshes; a 3D group does (below).
 - A `group` with `clip` that holds 3D commands gets its own 3D view in its clip rect: its
   own camera (default `[0 2 6]` looking at the origin), light and depth buffer, with the
   projection's aspect taken from the rect. It draws where its first 3D command is, between
@@ -1087,6 +1292,46 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   group make up the view's own scene as before. This is how thumbnails and several 3D
   views in one frame work.
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2, as on the desktop.
+
+#### 3D groups
+
+A model made of parts (a body, a head, eyes, a backpack) is one 3D `group` with the parts
+in the model's own space, so moving or turning the model is one transform, worked out by
+the engine, instead of a matrix product per part in YS:
+
+```yaml
+- group:
+  - mesh: cube                 # body
+    scale: [0.5, 0.25, 0.4]
+  - mesh: sphere               # an eye
+    pos: [-0.12, 0.02, 0.2]
+    scale: 0.09
+  - group:                     # a rotor that spins on top
+    - mesh: cube
+      scale: [0.8, 0.03, 0.08]
+    pos: [0, 0.3, 0]
+    rot: 2.4
+  pos: [3, 1.5, -2]            # where the model is
+  rot: 0.8                     # which way it faces
+```
+
+- A `group` is 3D when it has a `matrix`, a `pos` or `scale` of three numbers, or a `rot`
+  of three numbers (`[x y z]`) or four (a quaternion). Then its `pos`, `rot`, `scale` and
+  `matrix` mean what they mean on a `mesh`: a number `rot` is a yaw and a number `scale`
+  scales all three axes, and the group's transform is `T * R * S` (or `matrix`). A
+  turning model that has no other 3D key needs `pos` (`[0 0 0]` will do) to be 3D. Every
+  other group is 2D, exactly as before: `rot: 0.5` or `scale: 2` alone, and `x`, `y` and
+  `origin`, are 2D keys.
+- It moves every `mesh` and `billboard` inside it, through nested groups too; 3D groups
+  inside it compose (`outer * inner * part`). A mesh's `id` is picked where it is drawn.
+- A billboard's position moves with the group and it still faces the camera; its `w` and
+  `h` scale by the group's x and y scale (the lengths of the transform's first two
+  columns), and the group's rotation does not turn it.
+- `camera3d` and `light3d` are not moved. 2D commands inside a 3D group are drawn as if
+  the group had no transform (its `x`, `y` and `origin` are not read); `clip`, `blend`,
+  `ambient`, `unlit` and `id` work as on any group.
+- `m4-mul(m4-compose(pos rot scale) part-matrix)` (the [3d module](docs/prelude/3d.md))
+  is where such a group draws a part, for when the game needs to know where a part is.
 
 #### Meshes made at run time
 
@@ -1107,8 +1352,9 @@ does. `{"mesh-free" name}` drops it.
 - The vertex data is an effect, not state: it is not in the game's state or its history, and
   replays, `shot` and `test` make the same meshes because they run the same updates. Keep
   the data you rebuild it from (heights, blocks) in the state, and return the effect from
-  `init` or `update`. `mesh-heightfield(name heights w cell)` ([3d module](docs/prelude/3d.md))
-  makes the effect for a grid of heights; `games/mesh-terrain` uses it.
+  `init` or `update`. `mesh-heightfield(name heights w cell uv-scale?)` ([3d module](docs/prelude/3d.md))
+  makes the effect for a grid of heights (uvs 0..`uv-scale`, for a texture drawn with `repeat`);
+  `games/mesh-terrain` uses it.
 - Checked as outside input: lengths must agree (`positions` and `normals` multiples of 3,
   `uvs` of 2, `colors` of 4, each for the same vertex count), numbers finite, every index
   below the vertex count, whole triangles, at most 1,048,576 vertices and 3,145,728
@@ -1257,9 +1503,7 @@ Until 0.3.0 the engine could also run games on libys, the stock YAMLScript share
 `bundle --libys` and `bundle --web --wasm`). 0.2.0 was the last release with it. Those flags now
 stop with a message that says so (`?runtime=libys` only logs a warning). What ysc does
 differently from libys, and what to change, is in [crates/ysc/README.md](crates/ysc/README.md)
-("Semantics, and where they differ from libys"). The parity tools (`scripts/parity.sh`,
-`crates/ys-front/parity`) still use libys (`scripts/get-libys.sh`) as an optional reference
-for developers.
+("Semantics, and where they differ from libys"). The tools that compared ysc with libys (`scripts/parity.sh`, `get-libys.sh`) are gone too.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
@@ -1334,7 +1578,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, flame graphs, traces, the JSON profile report, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
-| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue |
+| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md), [docs/packages/credits.md](docs/packages/credits.md), [docs/packages/cloud-save.md](docs/packages/cloud-save.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes, a credits screen, cloud saves |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
@@ -1358,8 +1602,6 @@ GAY Engine is released under the [MIT License](LICENSE). The four Rust crates (`
 
 Third-party code keeps its own license:
 
-- `libys` (YAMLScript), used only by the optional parity tools, is MIT. `scripts/get-libys.sh`
-  downloads it; it is not committed and not shipped.
 - `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
 - Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
   except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
@@ -1378,6 +1620,13 @@ generated at release time (`scripts/notices.sh`, run by `scripts/release.sh`; `-
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
 from it (`build/notices.rs`).
 
+The native plugins compiled in are listed too, under `plugins:` (and "Native plugins compiled in"
+in the text), each with its version, SPDX licence and any notice it ships (`NativePlugin`'s
+`version`, `license` and `notice`). An engine built with an app's own native plugins
+(`GAY_PLUGINS`, [docs/plugins.md](docs/plugins.md#a-plugin-of-your-own)) makes its notices again
+while it builds, from the lockfile it builds with, so the app's plugin crates and everything they
+pull in are listed with the rest; so does the browser module (`scripts/build-web.sh`).
+
 - `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
   and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
@@ -1385,6 +1634,8 @@ from it (`build/notices.rs`).
   in every bundle, desktop or web.
 - A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
   `run`, bundles and the browser (see [fs](docs/prelude/fs.md#the-engines-own-files-engine)).
+  The [credits package](docs/packages/credits.md) shows it as a credits screen in one call,
+  and the editor's Aa menu has the same view (**Third-party notices**).
 
 A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games
 credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `games/ldtk-demo`, LDtk's

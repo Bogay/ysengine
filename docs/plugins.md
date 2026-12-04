@@ -71,6 +71,7 @@ kind: ys             # ys (the default): YAMLScript files, as described here;
 requires: [math]     # other plugins it needs, by folder name
 description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
+license_file: LICENSE   # optional: the file in the folder with its licence and notice text
 repository: https://github.com/someone/gay-trail   # optional: where it lives
 renamed: {old/path: new/path}   # optional: files the package moved (below)
 exports: [buttons/**, click]    # optional: its public files (below); without it, all are
@@ -103,6 +104,24 @@ plugin-info("trail")   # {"name" "trail" "version" "1.0" "kind" "ys" "requires" 
 
 A folder that has only a `plugin.yaml` is a plugin too: `plugins()` lists it.
 
+`license_file` names a file in the plugin's own folder (no `..`); `pkg pack` and
+`pkg add` stop when the package doesn't have it. Credits screens show its text
+next to the plugin's `license`.
+
+A native plugin compiled into the engine ([below](#native-plugins)) has no
+manifest, but `plugin-info` gives what it says about itself, with `kind: native`,
+and `native-plugins()` lists them:
+
+```yaml
+native-plugins()        # ["avg" "markdown" "nav" "spatial" "table" "tui" "yarn"]
+plugin-info("spatial")  # {"name" "spatial" "kind" "native" "version" "0.2.0" "license" "MIT"
+                        #  "description" "A spatial hash: ..." "functions" ["spatial-grid" ...]}
+```
+
+`"notice"` is there too when the plugin ships notice text (avg's is the licence
+of the avgc VM it includes). A built-in package with a native half (`yarn`,
+`avg`) gives its manifest, with the native half's info under `"native"`.
+
 ## Packages
 
 A package is a plugin you got from somewhere else. `gay-engine pkg` fetches it
@@ -119,6 +138,7 @@ gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
 gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
 gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing]
 gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
+gay-engine pkg update games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
 gay-engine pkg verify games/mygame    # do the folders still match the lock?
 gay-engine pkg install games/mygame   # fetch the locked version of any missing folder
 gay-engine pkg remove games/mygame trail
@@ -201,6 +221,21 @@ Rules worth knowing:
 - **A package is plain files:** no links, at most 10,000 files and 64 MB.
 - `npm:` and `oci://` sources are reserved for later engines, which will name
   what they can't fetch.
+
+### Packages online and in replays
+
+A package's files reach the game's state like the game's own, so players in
+one room, and a replay, need the same ones. The engine sums up `plugins.lock`
+as one id (16 hex digits from each package's name and hash, in name order),
+the same wherever the packages were fetched from:
+
+- **Online**, each `hello` carries it as `packs` (desktop and browser), and
+  the relay turns away a player whose id differs from the room's, naming
+  both ([multiplayer](multiplayer.md)). A game without packages, and an
+  engine from before 0.3, send none and play as before.
+- **Recordings** keep it in the header line (`"packs"`, null without
+  packages). `replay` and `shot --input` warn, and play on, when the game's
+  packages changed since the recording was made.
 
 ### Asset packs: `kind: assets`
 
@@ -286,6 +321,8 @@ images, config's `icon`, tile sheets and particle sprites. In code,
   is part of a name, `**` any folders). Without it every file is public. It
   isn't enforced when the game runs; the editor's Assets tab shows only
   exported files unless its **internal** toggle is on.
+- The editor's Code tool and the [LSP](lsp.md) complete `pack://` addresses
+  from the game's packages (only what each `exports:`).
 - A package is the game's `plugins/<name>/`, or a built-in package the game
   `requires:`. An address naming any other package is an error that says
   which, and how to add it. A built-in package's files are found next to the
@@ -323,6 +360,9 @@ defn config()::
 - An entry that isn't a `pack://` address, a replacement that isn't a plain
   name or an address, and an address of a package the game doesn't have each
   give a warning when the game loads.
+- The editor's Assets tool does this for you: **Override** on a package's
+  file copies it into the game's `assets/<package>/` and adds the entry
+  ([editor](editor.md)).
 
 ### Moving a package's files: `renamed:`
 
@@ -341,6 +381,24 @@ A game that still uses `pack://kenney-ui/buttons/blue` then reads
 data file (prefab, scene, ...) moved this way is in `env` under both
 addresses. The game's own override of the old address (above) comes first,
 and its override of the new address applies to the old one too.
+
+`gay-engine pkg update <game> --fix-addresses` (naming packages or not)
+updates them and then writes the new addresses into the game's own files
+(main.ys, and the `.ys` and `.yaml` files in `src/` and the data folders),
+printing each changed line as a diff:
+
+```
+--- prefabs/door.yaml
++++ prefabs/door.yaml
+@@ line 1 @@
+-sprite: pack://kenney-ui/buttons/blue
++sprite: pack://kenney-ui/ui/buttons/blue
+```
+
+It goes by the installed package's `renamed:`, so it also works on a
+package that is already up to date. An ending such as `.png` is kept, and
+nothing else in the files changes; commit first to have the old text to
+compare with.
 
 Keep earlier moves in the list when a file moves again: `a: b` then `b: c`
 sends `a` straight to `c`. A list that goes in a circle (`a: b, b: a`) stops
@@ -485,11 +543,13 @@ This engine has these:
 | `tui` | `tui(ui opts)`, `tui-hit(r x y)`, `tui-row(r id x y)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
 | `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
 | `table` | `table-csv(text opts)`, `table-of(data)`, `table-query(t q)`, `table-page(t idx from n cols)`, `table-row(t i)`, `table-column(t col idx)`, `table-stats(t col idx)`, `table-group(t idx by opts)`, `table-hist(t col idx opts)`, `table-xy(t idx x y opts)`, `table-csv-out(t idx cols)`, `table-text(v)` | [table.md](table.md) |
-| `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-words(text)` | [markdown.md](markdown.md) |
+| `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [packages/avg.md](packages/avg.md) |
+| `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
 
 A native plugin can come with a built-in package of the same name, its YS half:
 `requires: [yarn]` loads both, the Rust parser and `packages/yarn/`'s `dlg-*`
-functions that run what it parses.
+functions that run what it parses, and `requires: [avg]` loads avgc's story VM and
+`packages/avg/`'s `avg-*` runner.
 
 - They run on the desktop and in the browser alike. A plugin that has a YS
   reference (the spatial hash's is `crates/gay-spatial/reference.ys`) can be
@@ -506,8 +566,9 @@ functions that run what it parses.
 
 ### Writing one
 
-A native plugin is a crate in this repository (plugins from elsewhere are YS
-plugins, above). Make `crates/gay-<name>/` and:
+A native plugin is a crate in this repository, or one of an app's own built
+in without changing the engine's files ([A plugin of your
+own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
 
 1. Implement `gay_plugin::NativePlugin` (`crates/gay-plugin`): its `name` for
    `requires:`, a `description`, and `functions`, each a `NativeFunction` with
@@ -522,7 +583,13 @@ plugins, above). Make `crates/gay-<name>/` and:
 3. Test it in its crate, and against a YS reference if it has one
    (`crates/ysc-host/tests/spatial.rs`; `crates/ysc-host/tests/nav.rs` loads the
    prelude and a built-in package to test against those).
-4. Optionally, give it lint rules for mistakes in calls to its functions:
+4. Say what it is: `version` and `license` (an SPDX id) give back its crate's
+   (`Some(env!("CARGO_PKG_VERSION"))`, `Some(env!("CARGO_PKG_LICENSE"))`), and
+   `notice` any text it must ship with that the build's third-party notices
+   don't have, such as the licence of code it vendors
+   (`Some(include_str!("../LICENSE"))`). All three default to None. Games read
+   them with `plugin-info(name)`, and credits screens list them.
+5. Optionally, give it lint rules for mistakes in calls to its functions:
    `rules` returns `NativeRule`s, each an id (named `<plugin>/<id>` in the lint),
    a group, a pattern in YS saying which forms to look at (empty: every form),
    a summary, an explanation, and a `fn(&Value, &LintCtx) -> Option<LintHit>`
@@ -532,9 +599,151 @@ plugins, above). Make `crates/gay-<name>/` and:
 Keep each function pure and deterministic: no clocks, files or randomness of
 its own, the same float maths everywhere, lists in a fixed order. A function
 that reads outside input (a file format, say) parses it through `src/load.rs`'s
-`InputKind`s like the engine does (see CLAUDE.md). Effects whose answer comes in
-the next tick's input (a new kind of `http`, `physics`) are still the engine's
-own, in `src/main.rs` and `web/engine.js`.
+`InputKind`s like the engine does (see CLAUDE.md). A plugin that reads the live
+machine (a system monitor reading `/proc`, a serial port) gives a **source**
+instead of a function, so its answers are recorded: see [Sources](#sources).
+Other effects whose answer comes in the next tick's input (a new kind of
+`http`, `physics`) are the engine's own, in `src/main.rs` and `web/engine.js`.
+
+### Sources
+
+A **source** reads the outside world for a game: the machine's load, a device,
+a local database, a command's output. A function can't do that, since its
+answer would differ on every replay. So a game asks a source with a `source`
+effect and gets the answer in a later input, the way `http` works: `--record`
+keeps the answers, and `replay`, `shot`, `movie` and `test` never call a source
+(`shot` answers every call `{"ok" false "off" true ...}`, so the game falls back
+to sample data). The game's side is [the source module](prelude/source.md):
+
+```yaml
+defn config():: {requires: [sysstat]}
+defn update(s in):
+  cond:
+    source-ok?(in "cpu"): assoc(s "cpu" source-value(in "cpu"))
+    in.pressed.r: fx(s source-call("sysstat" "sample" "cpu"))
+    else: s
+```
+
+A call answers once (`{"ok" true "value" v}`); a stream, opened with
+`source-open` and closed with `source-close`, sends events in each input that
+has some (`{"ok" true "events" [...]}`) until it is closed or fails.
+
+A native plugin gives a source with two more methods of `NativePlugin`, both
+optional, so a plugin can have functions, a source, or both:
+
+```rust
+use gay_plugin::source::{Events, Json, SourceBackend, SourceOp, SourceOpKind};
+
+impl NativePlugin for SysStat {
+    // name, description, functions as above ...
+    fn source(&self) -> Option<Box<dyn SourceBackend>> {
+        Some(Box::new(Sampler::default()))       // a new one for each game
+    }
+    fn source_ops(&self) -> &'static [SourceOp] {
+        &[SourceOp { name: "sample", kind: SourceOpKind::Call, args: "", doc: "cpu and memory now" }]
+    }
+}
+
+impl SourceBackend for Sampler {
+    fn call(&mut self, op: &str, args: &Json) -> Result<Json, String> {
+        match op {
+            "sample" => Ok(read_proc()?),
+            _ => Err(format!("sysstat has no call {op}")),
+        }
+    }
+    // A stream: open(id, op, args, out) keeps `out` (an `Events`) and sends
+    // with out.emit(event) from a thread of its own or from poll(); close(id)
+    // stops it; out.fail(error) ends it.
+}
+```
+
+- Values are `serde_json` values: a backend runs off the game's thread. On the
+  desktop each source has a thread of its own, started the first time the game
+  uses it and stopped with the game, so a call may block (it holds up only that
+  source's other calls). `poll()` is called about every 10 ms while it is idle,
+  for a backend that streams without a thread of its own.
+- In the browser the same backend runs on the engine's worker between ticks:
+  keep its calls quick, and leave out with `#[cfg(target_arch = "wasm32")]` what
+  the browser can't do, answering an error there instead.
+- `source_ops` is what the lint (`unknown-source-op`), the docs and
+  `plugin-info(name)` (under `"sources"`) know of it.
+- A panic in a backend answers the call (or ends the stream) with an error.
+- `requires:` names the plugin, as for its functions. A game only reaches the
+  sources it requires.
+- An answer, or one input's events of a stream, is at most 256 KB as JSON, and
+  at most 16 calls are out at once. A stream should send changes, not a sample
+  every tick: its events go into recordings.
+- `echo` (`cargo build --features echo-source`) is a source for tests: `echo`
+  answers its args, `fail` fails with them, and the stream `count` sends 1 to
+  `args.n`.
+
+Later, a source can also be a program in the plugin's folder that answers JSON
+lines (no engine build needed), and a WebAssembly component
+([design](https://github.com/Bogay/ysengine/issues/490)).
+
+### A plugin of your own
+
+An app's native plugin doesn't need to be in this repository (#489). Write its
+crate as above, anywhere, depending on this repository's `gay-plugin`. Then make
+one more crate, named `gay-extra`, that lists the app's plugins:
+
+```toml
+# my-plugins/Cargo.toml
+[package]
+name = "gay-extra"
+version = "0.2.0"            # the engine's crates/gay-extra version
+edition = "2024"
+
+[dependencies]
+gay-plugin = { path = "../../ysengine/crates/gay-plugin" }  # the checkout you build
+gay-sysstat = { path = "../native/gay-sysstat" }
+```
+
+```rust
+// my-plugins/src/lib.rs
+use gay_plugin::NativePlugin;
+pub static PLUGINS: &[&dyn NativePlugin] = &[&gay_sysstat::SysStat];
+```
+
+The engine has an empty `gay-extra` (`crates/gay-extra`) and adds its `PLUGINS`
+after its own. Cargo's `[patch]` builds the engine with yours in its place, so
+nothing in the engine changes:
+
+```bash
+git clone https://github.com/Bogay/ysengine && cd ysengine && git checkout REV
+export GAY_PLUGINS=../my-app/my-plugins                 # the gay-extra crate's folder
+scripts/build.sh                                        # the engine (just build)
+scripts/build-web.sh engine                             # the browser's module
+cargo install --path . $(scripts/plugins.sh)            # or install it
+cargo test $(scripts/plugins.sh)                        # any cargo command
+```
+
+`scripts/plugins.sh` prints the `--config 'patch."file://<checkout>/crates/gay-extra"...'`
+flag the others pass to cargo. Build from a checkout: `cargo install --git` reads the
+engine's repository as a workspace of its own in cargo's cache, so a patch for one
+of its crates is left unused there.
+
+- `gay-plugin` (and `ysc`, if a plugin names it) has to be the checkout's own,
+  by path as above, in the plugin crates too. A copy from git or another folder
+  is another crate to Rust, and the build fails. So the plugin crates come by
+  path; their own dependencies (`procfs`) can come from anywhere.
+- The engine's own plugins come first: a plugin with one of their names is
+  left out.
+- In a checkout, cargo writes the app's crates into `Cargo.lock` and
+  `web/engine/Cargo.lock` while it builds with them; `git checkout` the two to
+  go back.
+- The third-party notices of an engine and a browser module built this way
+  (`gay-engine licenses`, bundles' `THIRD_PARTY_NOTICES`, `engine://notices.yaml`)
+  are made while they build, from the lockfile with the app's crates, so the
+  plugin crates and their dependencies are listed with their licences, and the
+  plugins under `plugins:` with what `version`, `license` and `notice` say.
+  `scripts/plugins.sh` hands the build scripts the folder for this
+  (`GAY_PLUGINS_DIR`, through cargo's `[env]`), so use its flags rather than
+  writing the `[patch]` by hand.
+- An engine and its browser module built this way have the plugins everywhere:
+  `requires:`, the editor's completion and lint rules, and `gay-engine bundle
+  --web`, which copies the module built last. A stock engine still stops a game
+  that `requires:` one with *unknown capability or package*.
 
 Plugins are compiled in, not loaded at run time. `NativePlugin::install` is the
 one place a plugin meets the runtime, so a loader for WebAssembly components

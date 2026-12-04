@@ -6,16 +6,13 @@ See README.md for the game API.
 ## Setup
 
 - Games run on ysc, the engine's own YS runtime (crates/ysc), and nothing else (0.3.0 removed libys;
-  0.2.0 was the last release with `--runtime libys`). Only the optional parity tools (scripts/parity.sh and
-  the ys-front parity check) use libys, as upstream's reference: `scripts/get-libys.sh` downloads it into
-  `./lib` and checks the wheel against a pinned SHA-256 (`LIBYS_SHA256=<hex>` for an unpinned version).
-  They skip without it, and scripts/check.sh runs them only with `--full`.
-- In cloud sessions the environment setup script already does this, installs the packages below, and pre-builds.
+  0.2.0 was the last release with `--runtime libys`). Nothing in the repo uses libys any more.
+- In cloud sessions the environment setup script installs the packages below and pre-builds.
 
 ## Build and test
 
 The `justfile` is the front door: `just` lists every recipe (build, check, run, shot, web, serve, artifact,
-perf, parity, soak, libys, ...). Each is one call to cargo or a script in `scripts/`, so the commands below
+perf, soak, ...). Each is one call to cargo or a script in `scripts/`, so the commands below
 work without just too.
 
 ```bash
@@ -40,6 +37,7 @@ The container has no GPU and no display:
 - `mesa-vulkan-drivers` (lavapipe) gives wgpu a software Vulkan adapter. Without it you get "no GPU adapter found".
 - `xvfb` gives windowed mode a virtual X display.
 - `libudev-dev` is needed to build the default `gamepad` feature (gilrs). There are no gamepads in the container; games still see `"pads": []`.
+- `gnome-keyring` and `libsecret-tools` let `scripts/keychain-test.sh` (in `check.sh --full`) test the secret effect's OS keychain in a private D-Bus session; without them it is skipped. No new build dependency: the Secret Service store is pure Rust (zbus).
 - `libasound2-dev` (ALSA headers) is needed to build the default `audio` feature (rodio). Without it, build with `--no-default-features`. There is no sound card, so `run` falls back to logging `[sound] name`; to capture real output, point ALSA's default PCM at a file (`pcm.!default { type file; slave.pcm "null"; file "/abs/path/audio.raw"; format "raw" }` in `~/.asoundrc`).
 
 Headless rendering (no display needed) is the quickest way to check pixels:

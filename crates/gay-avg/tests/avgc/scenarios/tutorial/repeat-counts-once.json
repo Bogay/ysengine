@@ -1,0 +1,5 @@
+{
+  "name": "tutorial: repeating a lesson counts it once",
+  "inputs": ["Writing dialogue", "Writing dialogue", "Leave the workshop"],
+  "expect": { "ending": "dropout", "vars": { "lessons": 1, "seen_text": true } }
+}

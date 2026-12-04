@@ -1,0 +1,3 @@
+# A todo list with htmx (docs/server.md, "htmx").
+requires: [html]
+db: .data/todo.sqlite

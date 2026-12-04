@@ -1,0 +1,17 @@
+!ys-0
+
+# Lava tests: run with `gay-engine test games/lava`.
+
+s0 =: test-init(1)
+params =: get(first(test-view(s0)) "params")
+up =: test-run(s0 [{"pressed" ["up"]} {"pressed" ["up"]} {"pressed" ["up"]} {"pressed" ["up"]}])
+down =: test-run(s0 [{"pressed" ["down"]} {"pressed" ["down"]} {"pressed" ["down"]} {"pressed" ["down"]} {"pressed" ["down"]}])
+lit =: test-step(s0 {"mouse" {"x" 0 "y" 0}})
+
+=>: check(
+  expect("five blobs to start" get(params "n") 5)
+  expect("one [x y z radius] per blob" mapv(count get(params "blobs")) [4 4 4 4 4])
+  expect("up adds blobs, at most 8" get(up "n") 8)
+  expect("down takes them away, down to 1" get(down "n") 1)
+  expect("the blobs move" (get(params "blobs") == get(get(first(test-view(test-step(s0 {}))) "params") "blobs")) false)
+  expect("the mouse moves the light" get-in(first(test-view(lit)) ["params" "light"]) [-2 2 -3]))

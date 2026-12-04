@@ -193,6 +193,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             lang(d);
         }
         InputKind::Yarn => yarn(data),
+        InputKind::Story => story(data),
         InputKind::Markdown => markdown(data),
         InputKind::Csv => csv(data),
         InputKind::PluginManifest => plugin(data)?,
@@ -254,6 +255,13 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::GameData | InputKind::Save => {
+            // The desktop's secrets file (src/secrets.rs): a sealed one always
+            // has room for its tag.
+            if let Ok(load::SecretsFile::Sealed { data: d, .. }) = load::<load::SecretsFile>(data)
+                && d.len() < 16
+            {
+                return Err(Finding("a sealed secrets file read with data shorter than its tag".into()));
+            }
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             let _ = ys_call("fuzz-save", &[d]);
         }
@@ -319,10 +327,11 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let _ = ys_call("fuzz-aseprite", &[d]);
         }
         InputKind::Fs => {
-            // The first byte picks how the game asked for the file.
+            // The first byte picks how the game asked for the file, and
+            // whether its maps keep their order.
             let Some((&k, rest)) = data.split_first() else { return Ok(()) };
             let as_ = [None, Some("text"), Some("yaml"), Some("json"), Some("image"), Some("bogus")][k as usize % 6];
-            let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f" }) {
+            let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f", ordered: k & 0x80 != 0 }) {
                 Ok(FsRead(v)) => v,
                 Err(e) => json!({"error": e.0}),
             };
@@ -427,6 +436,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
         InputKind::Csv => glob(&["games/*/data", "crates/gay-table/tests"], &["csv", "tsv"]),
         InputKind::Yarn => glob(&["games/*/dialogue", "crates/gay-yarn/tests/yarn-spinner", "crates/gay-yarn/tests/yarn-spinner/ParseFailures"], &["yarn"]),
+        InputKind::Story => glob(&["games/*/story", "crates/gay-avg/tests/avgc"], &["json"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
         InputKind::LintConfig => glob(&["games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
         InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
@@ -650,6 +660,41 @@ fn yarn(data: &[u8]) {
     }
 }
 
+/// A story IR through the avg plugin's natives, as the avg package calls
+/// them: read, started, then played for a while, answering every
+/// suspension (the first option, each value an input may take in turn,
+/// each event or idle), the state going out to YS data and back each step.
+/// Errors are fine; a panic or a hang is the finding.
+fn story(data: &[u8]) {
+    use ysc_host::ysc::value::{Value as V, from_json, to_json};
+    let Some(text) = std::str::from_utf8(data).ok() else { return };
+    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the avg feature")).f;
+    let ir = V::str(text);
+    if native("avg-story")(&[ir.clone()]).is_err() {
+        return;
+    }
+    let Ok(mut st) = native("avg-start")(&[ir.clone()]) else { return };
+    let mut ans = V::Nil;
+    for i in 0..200usize {
+        let opts = from_json(&json!({"debug": i % 2 == 0}));
+        let Ok(r) = native("avg-step")(&[ir.clone(), st.clone(), ans.clone(), opts]) else { return };
+        let r = to_json(&r);
+        let s = &r["suspend"];
+        st = from_json(&r["state"]);
+        let pick = |n: usize| if n == 0 { 0 } else { i % n };
+        ans = from_json(&match s["kind"].as_str() {
+            Some("choice") => json!({"choose": pick(s["options"].as_array().map_or(0, Vec::len))}),
+            Some("input") => json!({"provide": s["values"].get(pick(s["values"].as_array().map_or(0, Vec::len))).cloned().unwrap_or(json!(0))}),
+            Some("dispatch") => match s["options"].get(pick(s["options"].as_array().map_or(0, Vec::len))) {
+                Some(o) if i % 3 != 0 || s["idle"] != true => json!({"go": o["name"]}),
+                _ => json!("idle"),
+            },
+            Some("end") => return,
+            _ => json!("advance"),
+        });
+    }
+}
+
 /// CSV text through the table plugin's natives, as a data tool calls them:
 /// read, then every column queried, summarised, grouped and binned, and the
 /// result written out and read back. Errors are fine; a panic, a hang or a
@@ -745,7 +790,7 @@ fn csv(data: &[u8]) {
 
 /// Markdown through the markdown plugin's natives, as a notes app calls
 /// them: parsed, searched for a word of its own, counted and written as
-/// HTML. Errors are fine; a panic or a hang is the finding.
+/// HTML, and as a web site calls md-page. Errors are fine; a panic or a hang is the finding.
 fn markdown(data: &[u8]) {
     use ysc_host::ysc::map::Map;
     use ysc_host::ysc::value::Value as V;
@@ -755,6 +800,15 @@ fn markdown(data: &[u8]) {
     let _ = native("md-parse")(std::slice::from_ref(&t));
     let _ = native("md-words")(std::slice::from_ref(&t));
     let _ = native("md-html")(std::slice::from_ref(&t));
+    // A web page: with raw HTML off (the default) no tag of the text's own
+    // gets through, whatever the text.
+    if let Ok(V::Map(p)) = &native("md-page")(std::slice::from_ref(&t)) {
+        if let Some(V::Str(h)) = p.get(&V::str("html")) {
+            assert!(!h.to_ascii_lowercase().contains("<script"), "md-page let a script tag through: {h:?}");
+        }
+    }
+    let opts = V::map(Map::from_distinct(vec![(V::str("raw-html"), V::Bool(true)), (V::str("md-links"), V::str(".html"))]));
+    let _ = native("md-page")(&[t.clone(), opts]);
     let query: String = text.chars().take(8).collect();
     let notes = V::map(Map::from_distinct(vec![(V::str("a"), t.clone()), (V::str(&format!("{query}.md")), V::str("x"))]));
     let _ = native("md-search")(&[notes, V::str(&query)]);

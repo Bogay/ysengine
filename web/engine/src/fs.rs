@@ -19,8 +19,9 @@ fn target(t: &Target) -> Value {
 /// Check one request (`has_user`: the page has a user:// folder) before any
 /// IO. Answers `{"id", "error"}`, or what to do:
 /// `{"id", "op", "user", "parts", "shown"}` plus `as` (read), `text`
-/// (write), `to` {user parts} and `clash` (rename), `paths` (watch) and
-/// `emptyIfMissing` (list).
+/// (write), `to` {user parts} and `clash` (rename), `paths` (watch),
+/// `emptyIfMissing` (list), `name` and `text` (save-as), `name` (offer) and
+/// `accept` and `as` (open-file).
 #[wasm_bindgen(js_name = fsCheck)]
 pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
     let r = parse(request)?;
@@ -33,15 +34,19 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
     let mut out = json!({ "id": id, "user": req.at.user, "parts": req.at.parts, "shown": req.shown, "emptyIfMissing": req.empty_if_missing() });
     let (op, extra) = match &req.op {
         Op::List => ("list", json!({})),
-        Op::Read { as_ } => ("read", json!({ "as": as_ })),
+        Op::Read { as_, ordered } => ("read", json!({ "as": as_, "ordered": ordered })),
         Op::Engine { as_ } => ("engine", json!({ "as": as_ })),
         Op::Write { text } => ("write", json!({ "text": text })),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
+        Op::Copy { to, clash } => ("copy", json!({ "to": target(to), "clash": clash })),
         Op::Delete => ("delete", json!({})),
         Op::Mkdir => ("mkdir", json!({})),
         Op::Watch { paths } => ("watch", json!({ "paths": paths })),
         Op::Code => ("code", json!({})),
         Op::Pkg => ("pkg", json!({})),
+        Op::SaveAs { name, text } => ("save-as", json!({ "name": name, "text": text })),
+        Op::Offer { name } => ("offer", json!({ "name": name })),
+        Op::OpenFile { accept, as_ } => ("open-file", json!({ "accept": accept, "as": as_ })),
     };
     out["op"] = op.into();
     if let (Value::Object(o), Value::Object(e)) = (&mut out, extra) {
@@ -65,14 +70,24 @@ pub fn fs_written(request: &str) -> Result<String, JsError> {
 /// A read's answer from the file's bytes: `{"text"}`, `{"data"}` or
 /// `{"error"}`.
 #[wasm_bindgen(js_name = fsRead)]
-pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>) -> String {
-    match fs_check::read_answer(bytes, as_.as_deref(), shown) {
+pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>, ordered: bool) -> String {
+    match fs_check::read_answer(bytes, as_.as_deref(), shown, ordered) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }
 }
 
-/// A read of an engine file (`engine://notices.yaml`): `{"text"}`, `{"data"}`
+/// An `open-file`'s answer from the picked file's name and bytes: `{"name"}`
+/// with `{"text"}` or `{"data"}`, or `{"error"}`.
+#[wasm_bindgen(js_name = fsOpened)]
+pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>) -> String {
+    match fs_check::opened_answer(name, bytes, as_.as_deref()) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e }).to_string(),
+    }
+}
+
+/// A read of an engine file (`engine://notices.yaml` or `packages.yaml`): `{"text"}`, `{"data"}`
 /// or `{"error"}`, from the module's own copy.
 #[wasm_bindgen(js_name = fsEngine)]
 pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
@@ -80,6 +95,17 @@ pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }
+}
+
+/// The `pack://` addresses for a `complete` request (src/fs_check.rs
+/// `pack_completions`): `plugins` is `[[name, plugin.yaml text or null,
+/// [file ...]] ...]`, `texts` the game's sources.
+#[wasm_bindgen(js_name = packCompletions)]
+pub fn pack_completions(plugins: &str, texts: &str) -> Result<String, JsError> {
+    let plugins: Vec<(String, Option<String>, Vec<String>)> = serde_json::from_value(parse(plugins)?).map_err(|e| JsError::new(&e.to_string()))?;
+    let texts: Vec<String> = serde_json::from_value(parse(texts)?).map_err(|e| JsError::new(&e.to_string()))?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    Ok(Value::Array(fs_check::pack_completions(plugins, &texts)).to_string())
 }
 
 /// A list's answer from `[[name, dir, size] ...]`, by name.

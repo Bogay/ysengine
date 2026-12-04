@@ -75,9 +75,17 @@ export class Folder {
       }
       const at = (parts) => [...req.parts, ...parts];
       const sub = { list: (parts) => base.list(at(parts)), read: (parts) => base.read(at(parts)) };
-      return this.codeIntel(r, await gameSources(sub));
+      const files = await gameSources(sub);
+      // Completing a package address: the game's addresses, as the desktop
+      // lists them (src/files.rs with_addresses).
+      if (r.op === 'complete' && String(r.prefix ?? '').startsWith('pack:') && r.addresses === undefined) {
+        const plugins = await packFiles(sub);
+        const texts = Object.entries(files).filter(([k]) => k.endsWith('.ys')).map(([, t]) => t);
+        r = { ...r, addresses: JSON.parse(m.packCompletions(JSON.stringify(plugins), JSON.stringify(texts))) };
+      }
+      return this.codeIntel(r, files);
     }
-    // engine://notices.yaml: the module's own copy, no folder (src/fs_check.rs).
+    // engine://notices.yaml and packages.yaml: the module's own copy, no folder (src/fs_check.rs).
     if (req.op === 'engine') return JSON.parse(m.fsEngine(req.as ?? undefined, req.shown));
     const f = req.user ? this.user : this;
     const parts = req.parts;
@@ -101,7 +109,7 @@ export class Folder {
         return JSON.parse(m.fsList(JSON.stringify(entries.map((e) => [e.name, e.dir, e.size]))));
       }
       case 'read':
-        return JSON.parse(m.fsRead(req.as ?? undefined, req.shown, await io('read', () => f.readBytes(parts))));
+        return JSON.parse(m.fsRead(req.as ?? undefined, req.shown, await io('read', () => f.readBytes(parts)), req.ordered === true));
       case 'write': {
         // Over a YAML file that is there, keep its key order (fs_check.rs `rewrite_over`).
         let text = req.text;
@@ -117,6 +125,13 @@ export class Folder {
         if (!await f.exists(parts)) throw new Error(m.fsIoError('rename', req.shown, true, ''));
         await io('rename', () => f.rename(parts, req.to.parts));
         return { ok: true };
+      case 'copy': {
+        // The bytes as they are: write() takes a Uint8Array in every folder.
+        if (await f.exists(req.to.parts)) throw new Error(req.clash);
+        const bytes = await io('copy', () => f.readBytes(parts));
+        await io('copy', () => f.write(req.to.parts, bytes));
+        return { ok: true };
+      }
       case 'delete':
         await io('delete', () => f.remove(parts));
         return { ok: true };
@@ -124,9 +139,124 @@ export class Folder {
         await io('mkdir', () => f.mkdir(parts));
         return { ok: true };
       default:
-        throw new Error(`fs: ${req.op}`);
+        // save-as, offer and open-file ask the player: web/engine.js.
+        throw new Error(DIALOG_OPS.has(req.op) ? `${req.op}: the engine asks the player, not the folder` : `fs: ${req.op}`);
     }
   }
+}
+
+// fs save-as, offer and open-file: the player's own files (src/dialogs.rs on
+// the desktop). The page asks with what it has: a save picker where the
+// browser offers one (else a download), and a file input. They need the
+// user gesture of the click or key press whose update asked, as fullscreen
+// does; web/engine.js puts their answers in a later input.
+
+/** The fs operations that ask the player (src/fs_check.rs DIALOG_OPS). */
+export const DIALOG_OPS = new Set(['save-as', 'open-file', 'offer']);
+
+/** The largest file an open-file reads (src/dialogs.rs MAX_OPEN). */
+export const MAX_OPEN = 64 << 20;
+
+/** Hand the player bytes as a file called name: a save picker where there
+ *  is one (the answer says if they cancelled), else a download. */
+export async function saveFile(name, bytes, win = globalThis) {
+  if (typeof win.showSaveFilePicker === 'function') {
+    try {
+      const handle = await win.showSaveFilePicker({ suggestedName: name });
+      const w = await handle.createWritable();
+      await w.write(bytes);
+      await w.close();
+      return { ok: true, name: handle.name };
+    } catch (e) {
+      if (e?.name === 'AbortError') return { cancelled: true };
+      // No user gesture left (SecurityError), or no picker here: download.
+      if (e?.name !== 'SecurityError' && e?.name !== 'NotAllowedError') throw e;
+    }
+  }
+  const url = URL.createObjectURL(new Blob([bytes]));
+  const a = win.document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.style.display = 'none';
+  win.document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { ok: true, name };
+}
+
+/** Ask the player for a file (accept: extensions like ".yaml"): the File,
+ *  or null when they cancelled. Browsers show a file picker only right after
+ *  a click or key press; without one it fails rather than wait forever. */
+export function pickFile(accept, win = globalThis) {
+  if (win.navigator?.userActivation && !win.navigator.userActivation.isActive) {
+    return Promise.reject(new Error('open-file: the browser shows a file picker only right after a click or key press'));
+  }
+  return new Promise((resolve) => {
+    const input = win.document.createElement('input');
+    input.type = 'file';
+    if (accept.length) input.accept = accept.join(',');
+    input.style.display = 'none';
+    const done = (file) => { input.remove(); resolve(file); };
+    input.addEventListener('change', () => done(input.files?.[0] ?? null));
+    input.addEventListener('cancel', () => done(null));
+    win.document.body.append(input);
+    input.click();
+  });
+}
+
+/** Carry out a checked save-as, offer or open-file (fsCheck's answer req,
+ *  for the folder) and answer as src/dialogs.rs does. */
+export async function fileDialog(m, folder, req, win = globalThis) {
+  if (req.op === 'open-file') {
+    const file = await pickFile(req.accept, win);
+    if (!file) return { cancelled: true };
+    if (file.size > MAX_OPEN) {
+      return { error: `open-file ${file.name}: ${file.size} bytes is more than the ${MAX_OPEN} an open-file reads` };
+    }
+    return JSON.parse(m.fsOpened(req.as ?? undefined, file.name, new Uint8Array(await file.arrayBuffer())));
+  }
+  let bytes;
+  if (req.op === 'offer') {
+    const f = req.user ? folder.user : folder;
+    if (!f) throw new Error(`offer ${req.shown}: there is no user:// folder here`);
+    try {
+      bytes = await f.readBytes(req.parts);
+    } catch (e) {
+      const notFound = e instanceof NotFound || e?.name === 'NotFoundError';
+      throw new Error(m.fsIoError('offer', req.shown, notFound, e.message ?? String(e)));
+    }
+  } else {
+    bytes = new TextEncoder().encode(req.text);
+  }
+  return saveFile(req.name, bytes, win);
+}
+
+/** Each plugin's name, plugin.yaml text (or null) and files under its
+ *  folder: assets/ at any depth, the data folders' top (src/files.rs
+ *  pack_files). */
+export async function packFiles(folder) {
+  const names = async (parts) => {
+    try { return await folder.list(parts); } catch { return []; }
+  };
+  const out = [];
+  for (const p of await names(['plugins'])) {
+    if (!p.dir) continue;
+    const at = ['plugins', p.name];
+    const files = [];
+    const walk = async (rel, depth) => {
+      for (const e of (await names([...at, ...rel])).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        if (e.dir && depth > 0) await walk([...rel, e.name], depth - 1);
+        else if (!e.dir) files.push([...rel, e.name].join('/'));
+      }
+    };
+    await walk(['assets'], 8);
+    for (const k of ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx']) await walk([k], 0);
+    let manifest = null;
+    try { manifest = await folder.read([...at, 'plugin.yaml']); } catch { /* none */ }
+    out.push([p.name, manifest, files]);
+  }
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
 /** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and
@@ -357,6 +487,35 @@ export class HandleFolder extends Folder {
   }
 }
 
+/** A file a web export ships (game/files.json, src/bundle.rs): MemoryFolder
+ * fetches it from `url` on its first read and keeps it. `size` is for list. */
+export class Shipped {
+  constructor(url, size) {
+    this.url = url;
+    this.size = size;
+  }
+
+  async load() {
+    if (!this.loaded) {
+      this.loaded = fetch(this.url).then(async (r) => {
+        if (!r.ok) throw new Error(`${this.url}: ${r.status}`);
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        // Text when it is UTF-8, as fs-read returns it; bytes otherwise.
+        try {
+          return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          return bytes;
+        }
+      });
+      // A failed fetch can be tried again on the next read.
+      this.loaded.catch(() => (this.loaded = null));
+    }
+    return this.loaded;
+  }
+}
+
+const sizeOf = (v) => (v instanceof Shipped ? v.size : v instanceof Uint8Array ? v.length : new TextEncoder().encode(v).length);
+
 /** Files kept in memory: {path: text}. Folders are implied by the paths
  *  (plus the empty ones mkdir made). What was written can be downloaded. */
 export class MemoryFolder extends Folder {
@@ -385,7 +544,7 @@ export class MemoryFolder extends Folder {
     for (const [k, text] of this.files) {
       if (!k.startsWith(pre)) continue;
       const [name, ...rest] = k.slice(pre.length).split('/');
-      if (!out.has(name)) out.set(name, rest.length ? { name, dir: true, size: 0 } : { name, dir: false, size: new TextEncoder().encode(text).length });
+      if (!out.has(name)) out.set(name, rest.length ? { name, dir: true, size: 0 } : { name, dir: false, size: sizeOf(text) });
     }
     for (const k of this.dirs) {
       if (!k.startsWith(pre)) continue;
@@ -398,7 +557,12 @@ export class MemoryFolder extends Folder {
   async read(parts) {
     const path = parts.join('/');
     if (!this.files.has(path)) throw new NotFound();
-    return this.files.get(path);
+    const v = this.files.get(path);
+    if (!(v instanceof Shipped)) return v;
+    const loaded = await v.load();
+    // Keep it, unless it was written, renamed or removed while it loaded.
+    if (this.files.get(path) === v) this.files.set(path, loaded);
+    return loaded;
   }
 
   async readBytes(parts) {
@@ -456,7 +620,8 @@ export class MemoryFolder extends Folder {
     for (const p of path == null ? [...this.changed] : [path]) {
       if (!this.files.has(p)) continue;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([this.files.get(p)], { type: 'text/plain' }));
+      const v = this.files.get(p);
+      a.href = v instanceof Shipped ? v.url : URL.createObjectURL(new Blob([v], { type: 'text/plain' }));
       a.download = p.split('/').pop();
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);

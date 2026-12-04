@@ -44,9 +44,12 @@
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.
 //!   {group: [...], ambient: color}   a lit group: what it draws is lit by
 //!     `ambient` plus every `light2d` inside it (LightSet)
-//!   {light2d: [x y], radius: 100, color, energy: 1, cone, rot, soft: 0.2}
+//!   {light2d: [x y], radius: 100, color, energy: 1, cone, rot, soft: 0.2, height, shadows, penumbra}
 //!     a point light, or with `cone` (its width in radians) a cone pointing
-//!     along `rot`; `unlit: true` on a command in a lit group skips lights.
+//!     along `rot`; `unlit: true` on a command in a lit group skips lights,
+//!     `occluder: true` makes its outline block them (LightSet::edges).
+//!     `normal: name` on a sprite, sprites or tilemap in one names its
+//!     normal map (Batch::normal), lit from the lights' `height`.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 //! `blend: add` on any command (or group) adds instead of covering (Blend).
 //!
@@ -57,6 +60,7 @@ use crate::node::{fixed, nums, Node};
 use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// How the logical canvas fills the window (`scale` in config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -110,6 +114,10 @@ pub struct Batch {
     /// Lit by this entry of `Builder::lights` (drawn in a lit group), or
     /// None: unlit.
     pub lit: Option<u32>,
+    /// A lit batch's normal map (`normal:` on a sprite, sprites or
+    /// tilemap): a texture laid out like `texture`, whose colours are
+    /// surface directions the lights shade by. None: lit flat.
+    pub normal: Option<u32>,
 }
 
 /// Most `light2d` lights one frame can have: the size of the renderer's
@@ -129,7 +137,19 @@ pub struct Light2d {
     /// fully lit where the angle's cosine is above the second, dark below
     /// the first. A point light has [-2 -1] (always lit).
     pub cone: [f32; 2],
+    /// How far above the canvas the light is, in pixels: only normal-mapped
+    /// sprites use it (the lower, the more their bumps catch it sideways).
+    pub height: f32,
+    /// Whether its group's occluders cast shadows from it (`shadows`).
+    pub shadows: bool,
+    /// How wide the lamp is, in pixels (`penumbra`): 0 casts hard shadows,
+    /// wider lamps soft edges that widen away from the occluder.
+    pub penumbra: f32,
 }
+
+/// Most occluder edges one frame can have (the renderer's edge texture,
+/// src/gpu.rs). Edges past it are left out, with a message.
+pub const MAX_EDGES: usize = 4096;
 
 /// The lights of one lit group (`group` with `ambient`): what it draws is
 /// multiplied by `ambient` plus the sum of `lights` at each pixel.
@@ -138,6 +158,13 @@ pub struct LightSet {
     /// Linear RGB.
     pub ambient: [f32; 3],
     pub lights: Vec<Light2d>,
+    /// The outlines of its `occluder: true` commands, in logical canvas
+    /// pixels: [ax ay bx by] each, one-sided. An edge blocks a light only
+    /// when the light is on its left (the side of a closed outline's
+    /// inside, see `closed_edges`), so an occluder's own body stays lit
+    /// and its shadow starts at its far side. Open lines have both
+    /// directions.
+    pub edges: Vec<[f32; 4]>,
 }
 
 /// One output block of a `{particles ...}` command, drawn on the GPU: its
@@ -189,7 +216,70 @@ impl Blend {
     }
 }
 
-pub const MAX_PARAMS: usize = 8;
+/// Floats a draw's shader parameters can take: with the lit groups' 8 after
+/// them, one 256-byte uniform slot (`gpu::PARAMS_SIZE`).
+pub const MAX_PARAMS: usize = 56;
+
+/// One parameter of a `defshader` shader, and where its floats go in a
+/// batch's `params` (laid out by `gpu::compile_shaders` as WGSL lays out the
+/// uniform struct).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderParam {
+    pub name: String,
+    /// Floats per value: 1 for a float, 2 to 4 for vec2 to vec4.
+    pub width: usize,
+    /// How many values in an array param; 0 for a single value.
+    pub len: usize,
+    /// Where its first float goes in `params`.
+    pub offset: usize,
+}
+
+impl ShaderParam {
+    /// What the parameter takes, for messages: "a number", "[x y]", ...
+    fn wants(&self) -> String {
+        let one = match self.width {
+            1 => "a number",
+            2 => "[x y]",
+            3 => "[x y z]",
+            _ => "[x y z w]",
+        };
+        match (self.len, self.width) {
+            (0, _) => one.to_string(),
+            (n, 1) => format!("a list of up to {n} numbers"),
+            (n, _) => format!("a list of up to {n} {one}"),
+        }
+    }
+
+    /// Write a draw command's value for this parameter into `params`.
+    /// Floats of an array param go one after another; vectors one per vec4.
+    pub fn fill<'v, N: Node<'v>>(&self, v: N, params: &mut [f32; MAX_PARAMS]) -> Result<(), String> {
+        let bad = || format!("param {} needs {}, not {}", self.name, self.wants(), v.to_json());
+        let one = |x: N, at: usize, params: &mut [f32; MAX_PARAMS]| -> Option<()> {
+            if self.width == 1 {
+                params[at] = x.as_f64()? as f32;
+                return Some(());
+            }
+            if x.len()? != self.width {
+                return None;
+            }
+            for (i, c) in x.items()?.enumerate() {
+                params[at + i] = c.as_f64()? as f32;
+            }
+            Some(())
+        };
+        if self.len == 0 {
+            return one(v, self.offset, params).ok_or_else(bad);
+        }
+        if v.len().is_none_or(|n| n > self.len) {
+            return Err(bad());
+        }
+        let stride = if self.width == 1 { 1 } else { 4 };
+        for (i, x) in v.items().into_iter().flatten().enumerate() {
+            one(x, self.offset + i * stride, params).ok_or_else(bad)?;
+        }
+        Ok(())
+    }
+}
 
 /// Texture 0 is the built-in atlas: 8x8 font glyphs (16x8 grid) plus a white
 /// block used for untextured shapes.
@@ -277,6 +367,52 @@ fn batch_nums<'a, N: Node<'a>>(v: N, per: usize, what: &str) -> Result<Vec<f32>,
     a.map(|x| x.as_f64().map(|x| x as f32).ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))).collect()
 }
 
+/// The points of a flat list `[x0 y0 x1 y1 ...]` (a list whose first item
+/// is a number): None for any other list. One vector for a whole shape, where
+/// `[[x y] ...]` costs one per point.
+fn flat_points<'a, N: Node<'a>>(v: N, what: &str) -> Option<Result<Vec<[f32; 2]>, String>> {
+    v.items()?.next()?.as_f64()?;
+    let n = v.len()?;
+    if n % 2 != 0 {
+        return Some(Err(format!("{what} needs x y pairs of numbers, got {n} numbers")));
+    }
+    Some(batch_nums(v, 2, what).map(|a| a.chunks_exact(2).map(|q| [q[0], q[1]]).collect()))
+}
+
+/// A `poly`'s points: flat, or `[[x y] ...]` (skipping what isn't a point).
+fn poly_points<'a, N: Node<'a>>(v: N) -> Result<Vec<[f32; 2]>, String> {
+    match flat_points(v, "poly") {
+        Some(r) => r,
+        None => Ok(v.items().into_iter().flatten().filter_map(|q| fixed(Some(q))).collect()),
+    }
+}
+
+/// A `polyline`'s points: flat, or `[[x y] ...]`, every one a point.
+fn line_points<'a, N: Node<'a>>(v: N, what: &str) -> Result<Vec<[f32; 2]>, String> {
+    if let Some(r) = flat_points(v, what) {
+        return r;
+    }
+    let Some(items) = v.items() else { return Err(format!("{what} needs [x0 y0 x1 y1 ...] or [[x y] ...]")) };
+    items.map(|q| fixed(Some(q)).ok_or_else(|| format!("{what}: {} is not [x y]", q.to_json()))).collect()
+}
+
+/// A polyline's `joint`, `cap` and `closed`.
+fn line_style<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<(Joint, Cap, bool), String> {
+    let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+        None | Some(Some("miter")) => Joint::Miter,
+        Some(Some("round")) => Joint::Round,
+        Some(Some("bevel")) => Joint::Bevel,
+        Some(_) => return Err(format!("{what} joint is miter, round or bevel, not {}", cmd.get("joint").unwrap().to_json())),
+    };
+    let cap = match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+        None | Some(Some("butt")) => Cap::Butt,
+        Some(Some("square")) => Cap::Square,
+        Some(Some("round")) => Cap::Round,
+        Some(_) => return Err(format!("{what} cap is butt, square or round, not {}", cmd.get("cap").unwrap().to_json())),
+    };
+    Ok((joint, cap, cmd.get("closed").and_then(N::as_bool).unwrap_or(false)))
+}
+
 /// A batch command's `colors`: one color per item, or None to use `color`.
 fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
     let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else { return Ok(None) };
@@ -351,8 +487,8 @@ pub trait Textures {
     fn glyph(&mut self, _font: &str, _c: char, _em_px: f32, _outline_px: f32) -> Option<Glyph> {
         None
     }
-    /// Looks up (pipeline index, parameter names) for a shader name.
-    fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
+    /// Looks up (pipeline index, parameters) for a shader name.
+    fn shader(&mut self, _name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
         None
     }
     /// The draw commands a `{particles: name ...}` command stands for (its
@@ -408,8 +544,27 @@ pub struct Draw3d {
     pub texture: u32,
     pub linear: bool,
     pub uv_rect: [f32; 4],
+    /// `repeat`: the texture wraps around (rather than taking its edge
+    /// pixels) outside 0..1 along x, y. Never with an atlas `region`.
+    pub repeat: [bool; 2],
+    /// `offset`, in uvs (the command's image pixels over the image's size):
+    /// added to the mesh's uvs before `uv_rect` places them.
+    pub uv_offset: [f32; 2],
     /// A `billboard`: the mesh is a quad turned to the camera when drawn.
     pub billboard: Option<Billboard>,
+}
+
+/// The image a `mesh` or `billboard` draws, as `texture3d` reads it.
+struct Tex3d {
+    texture: u32,
+    linear: bool,
+    uv_rect: [f32; 4],
+    /// The size in pixels of the part drawn (the region, or the image).
+    size: [f32; 2],
+    repeat: [bool; 2],
+    uv_offset: [f32; 2],
+    /// Drawn, but something in the command was ignored (repeat on a region).
+    problem: Option<String>,
 }
 
 /// Where and how big a camera-facing sprite is, in world units.
@@ -480,6 +635,9 @@ pub struct Builder<'a> {
     /// The current group transform, an affine map [a b c d e f]:
     /// x' = a*x + c*y + e, y' = b*x + d*y + f.
     xf: [f32; 6],
+    /// The enclosing 3D groups' transform (#550), applied to meshes and
+    /// billboards; None outside any.
+    xf3: Option<crate::mesh::Mat4>,
     /// `post` commands in view order: (pipeline, params) for each
     /// full-screen pass run over the finished frame.
     pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
@@ -529,6 +687,8 @@ pub struct Builder<'a> {
     /// The lit group `light2d` commands add to now (`unlit: true` doesn't
     /// change it: an unlit lamp sprite can still hold its light).
     light_set: Option<u32>,
+    /// The normal map of the sprite being drawn into a lit group (`normal:`).
+    normal: Option<u32>,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -571,7 +731,11 @@ fn apply(m: [f32; 6], [x, y]: [f32; 2]) -> [f32; 2] {
 }
 
 /// The transform of a `group` command: p -> (x, y) + origin + R*S*(p - origin).
+/// A 3D group (see `group_is_3d`) leaves 2D drawing where it is.
 fn group_transform<'a, N: Node<'a>>(cmd: N) -> [f32; 6] {
+    if group_is_3d(cmd) {
+        return IDENTITY;
+    }
     let (sx, sy) = match cmd.get("scale") {
         Some(v) if v.is_list() => match fixed(Some(v)) {
             Some([sx, sy]) => (sx, sy),
@@ -587,6 +751,23 @@ fn group_transform<'a, N: Node<'a>>(cmd: N) -> [f32; 6] {
     [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)]
 }
 
+/// Is this `group` a 3D one (#550)? It is when it has a `matrix`, a `pos` or
+/// `scale` of three numbers, or a `rot` of three (euler) or four (a
+/// quaternion). Its `pos`, `rot`, `scale` and `matrix` then read as a `mesh`
+/// command's (a number `rot` is a yaw, a number `scale` uniform) and move the
+/// meshes and billboards inside it; its 2D children are not moved (`x`, `y`
+/// and `origin` are not read). Every other group is 2D, as before.
+pub fn group_is_3d<'a, N: Node<'a>>(cmd: N) -> bool {
+    let len = |k: &str| cmd.get(k).and_then(N::len);
+    cmd.get("matrix").is_some_and(|m| !m.is_null()) || len("pos") == Some(3) || len("scale") == Some(3) || matches!(len("rot"), Some(3 | 4))
+}
+
+/// A 3D group's own matrix: `matrix`, else T * R * S from `pos`, `rot` and
+/// `scale`, as a `mesh` command reads them.
+fn group_matrix<'a, N: Node<'a>>(cmd: N) -> Result<crate::mesh::Mat4, String> {
+    crate::mesh::model_matrix(cmd).map_err(|e| e.replacen("mesh", "group", 1))
+}
+
 /// Texture 1 is plain white: untextured shapes bind it under a custom
 /// shader, so `sample(uv)` returns white instead of part of the font atlas.
 pub const WHITE_TEXTURE: u32 = 1;
@@ -600,6 +781,7 @@ impl<'a> Builder<'a> {
             params: [0.0; MAX_PARAMS],
             bbox: None,
             xf: IDENTITY,
+            xf3: None,
             scale: 1.0,
             posts: Vec::new(),
             scene: Scene3d::default(),
@@ -620,6 +802,7 @@ impl<'a> Builder<'a> {
             lights: Vec::new(),
             lit: None,
             light_set: None,
+            normal: None,
         }
     }
 
@@ -671,6 +854,16 @@ impl<'a> Builder<'a> {
         (self.batches.len(), self.batches.last().map_or(0, |b| b.verts.len()), self.extra.len())
     }
 
+    /// The vertices drawn since `mark`, in order.
+    fn verts_since(&self, (nb, nv, _): (usize, usize, usize)) -> Vec<[f32; 2]> {
+        let mut pts = Vec::new();
+        for (i, b) in self.batches.iter().enumerate().skip(nb.saturating_sub(1)) {
+            let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
+            pts.extend(b.verts[from..].iter().map(|v| v.pos));
+        }
+        pts
+    }
+
     /// Every point drawn since `mark` (vertices and measured boxes).
     fn points_since(&self, (nb, nv, ne): (usize, usize, usize)) -> Vec<[f32; 2]> {
         let mut pts: Vec<[f32; 2]> = self.extra[ne..].to_vec();
@@ -685,10 +878,10 @@ impl<'a> Builder<'a> {
     /// poly's inside too), for picking; empty for anything else.
     fn pick_tris<'v, N: Node<'v>>(&self, cmd: N, (nb, nv, _): (usize, usize, usize)) -> Vec<[[f32; 2]; 3]> {
         // The same test as `shape`'s: the first of these keys a command has.
-        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "line", "poly", "polyline"]
+        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "line", "poly", "polyline", "polylines"]
             .into_iter()
             .find(|&k| cmd.get(k).is_some_and(|v| k != "line" || v.is_list()));
-        if !matches!(first, Some("poly" | "polyline")) {
+        if !matches!(first, Some("poly" | "polyline" | "polylines")) {
             return Vec::new();
         }
         let poly = cmd.get("poly").filter(|_| first == Some("poly"));
@@ -697,10 +890,10 @@ impl<'a> Builder<'a> {
             let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
             tris.extend(b.verts[from..].chunks_exact(3).map(|t| [t[0].pos, t[1].pos, t[2].pos]));
         }
-        if let Some(p) = poly.and_then(N::items)
+        if let Some(Ok(pts)) = poly.filter(|p| p.is_list()).map(poly_points)
             && !cmd.get("fill").and_then(N::as_bool).unwrap_or(true)
         {
-            let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).map(|q| apply(self.xf, q)).collect();
+            let pts: Vec<[f32; 2]> = pts.into_iter().map(|q| apply(self.xf, q)).collect();
             tris.extend(triangulate(&pts).into_iter().map(|[a, b, c]| [pts[a], pts[b], pts[c]]));
         }
         tris
@@ -720,13 +913,15 @@ impl<'a> Builder<'a> {
 
     /// The batch to add vertices to, sampling `texture` smoothly or not.
     fn out_filtered(&mut self, texture: u32, linear: bool) -> &mut Vec<Vertex> {
-        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit);
+        // Only lit batches shade by a normal map.
+        let normal = self.normal.filter(|_| self.lit.is_some());
+        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit, normal);
         // 2D after a 3D scene starts a new batch: it draws on top.
         if std::mem::take(&mut self.cut)
-            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit)) != Some(key)
+            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit, b.normal)) != Some(key)
         {
             let (shader, params, clip, blend, lit) = (self.shader, self.params, self.clip, self.blend, self.lit);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit });
+            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit, normal });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -1068,6 +1263,19 @@ impl<'a> Builder<'a> {
 
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        match self.light_set {
+            Some(set) if cmd.get("occluder").and_then(N::as_bool) == Some(true) => {
+                let mark = self.mark();
+                let r = self.command_ids(cmd);
+                let r2 = self.occluder(cmd, mark, set as usize);
+                r.and(r2)
+            }
+            _ => self.command_ids(cmd),
+        }
+    }
+
+    /// `command`, recording where a command with an `id` was drawn.
+    fn command_ids<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         let id = match (&self.ids, cmd.get("id").and_then(N::as_str)) {
             (Some(_), Some(id)) if !self.no_ids => id.to_string(),
             _ => return self.draw_command(cmd),
@@ -1107,16 +1315,20 @@ impl<'a> Builder<'a> {
                 None => None,
                 Some(a) => Some(parse_color(a).ok_or_else(|| format!("group ambient: bad color {}", a.to_json()))?),
             };
+            let own3 = if group_is_3d(cmd) { Some(group_matrix(cmd)?) } else { None };
             let (outer, outer_clip, outer_rect, outer_pass, outer_blend) = (self.xf, self.clip, self.rect, self.pass, self.blend);
-            let (outer_lit, outer_set) = (self.lit, self.light_set);
+            let (outer_lit, outer_set, outer3) = (self.lit, self.light_set, self.xf3);
             self.blend = blend.unwrap_or(outer_blend);
             self.xf = compose(outer, group_transform(cmd));
+            if let Some(m) = own3 {
+                self.xf3 = Some(outer3.map_or(m, |o| crate::mesh::mul(&o, &m)));
+            }
             if let Some((rect, clip)) = own {
                 (self.clip, self.rect, self.pass) = (Some(clip), Some(rect), Some(None));
             }
             if let Some([r, g, b, _]) = ambient {
                 // A lit group: its own lights, the outer group's don't reach in.
-                self.lights.push(LightSet { ambient: [r, g, b], lights: Vec::new() });
+                self.lights.push(LightSet { ambient: [r, g, b], lights: Vec::new(), edges: Vec::new() });
                 let k = (self.lights.len() - 1) as u32;
                 (self.lit, self.light_set) = (Some(k), Some(k));
             }
@@ -1131,7 +1343,7 @@ impl<'a> Builder<'a> {
                 }
             }
             (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
-            (self.lit, self.light_set) = (outer_lit, outer_set);
+            (self.lit, self.light_set, self.xf3) = (outer_lit, outer_set, outer3);
             return problem;
         }
         if let Some(p) = cmd.get("light2d") {
@@ -1163,18 +1375,24 @@ impl<'a> Builder<'a> {
         if let Some(name) = cmd.get("shader").and_then(N::as_str) {
             problem = self.use_shader(name, cmd);
         }
-        let (outer_blend, outer_lit) = (self.blend, self.lit);
+        let (outer_blend, outer_lit, outer_normal) = (self.blend, self.lit, self.normal);
         if unlit(cmd) {
             self.lit = None;
         }
+        // A normal map that can't be read: drawn flat, and said.
+        let (normal, bad_normal) = match self.normal_map(cmd) {
+            Ok(n) => (n, Ok(())),
+            Err(e) => (None, Err(e)),
+        };
         let r = match Blend::of(cmd) {
             Ok(b) => {
                 self.blend = b.unwrap_or(outer_blend);
-                self.shape(cmd)
+                self.normal = normal;
+                self.shape(cmd).and(bad_normal)
             }
             Err(e) => Err(e),
         };
-        (self.blend, self.lit) = (outer_blend, outer_lit);
+        (self.blend, self.lit, self.normal) = (outer_blend, outer_lit, outer_normal);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
     }
@@ -1246,29 +1464,52 @@ impl<'a> Builder<'a> {
         } else if let Some(name) = cmd.get("mesh") {
             let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
             let model = mesh::model_matrix(cmd)?;
+            let model = self.xf3.map_or(model, |g| mesh::mul(&g, &model));
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh(&self.sc(name))?;
-            let (texture, linear, uv_rect, _) = self.texture3d(cmd, "mesh", "texture")?;
+            let t = self.texture3d(cmd, "mesh", "texture")?;
             let (scene, pass) = self.scene3d();
-            scene.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, billboard: None });
+            scene.draws.push(Draw3d {
+                mesh: id,
+                model,
+                tint,
+                unlit,
+                texture: t.texture,
+                linear: t.linear,
+                uv_rect: t.uv_rect,
+                repeat: t.repeat,
+                uv_offset: t.uv_offset,
+                billboard: None,
+            });
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
                 self.id_meshes.push((ids.len(), id, model, pass));
                 let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
                 ids.push(IdRecord { shape, layer, depth: 0.0 });
             }
+            return t.problem.map_or(Ok(()), Err);
         } else if cmd.get("billboard").is_some() {
-            let (texture, linear, mut uv_rect, [rw, rh]) = self.texture3d(cmd, "billboard", "billboard")?;
+            let t = self.texture3d(cmd, "billboard", "billboard")?;
+            let (texture, mut uv_rect, [rw, rh]) = (t.texture, t.uv_rect, t.size);
             if texture == 1 {
                 return Err("billboard needs an image name".into());
             }
-            let w = num(cmd, "w", 1.0);
-            let h = num(cmd, "h", if rw > 0.0 { w * rh / rw } else { w });
-            let pos = match cmd.get("pos") {
+            let mut w = num(cmd, "w", 1.0);
+            let mut h = num(cmd, "h", if rw > 0.0 { w * rh / rw } else { w });
+            let mut pos = match cmd.get("pos") {
                 None => [0.0; 3],
                 Some(p) => fixed(Some(p)).ok_or("billboard pos needs [x y z]")?,
             };
+            if let Some(g) = self.xf3 {
+                // Inside a 3D group: its position moves with the group, and
+                // its width and height scale by the group's x and y scale
+                // (the lengths of its first two columns); it still faces
+                // the camera, so the group's rotation doesn't turn it.
+                pos = mesh::transform_point(&g, pos);
+                w *= (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+                h *= (g[4] * g[4] + g[5] * g[5] + g[6] * g[6]).sqrt();
+            }
             let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
                 None => [0.5, 0.5],
                 Some(p) => fixed(Some(p)).ok_or("billboard pivot needs [px py]")?,
@@ -1287,16 +1528,20 @@ impl<'a> Builder<'a> {
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh("billboard")?;
             let billboard = Some(Billboard { pos, size: [w, h], pivot, lock_y });
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model: crate::mesh::IDENTITY, tint, unlit, texture, linear, uv_rect, billboard });
+            let (linear, repeat, uv_offset) = (t.linear, t.repeat, t.uv_offset);
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model: crate::mesh::IDENTITY, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard });
+            return t.problem.map_or(Ok(()), Err);
         }
         Ok(())
     }
 
     /// The image a 3D draw names under `key` (with the command's `region` and
-    /// `filter`): (texture id, smooth, uv rect, size in pixels of the part).
-    /// No image is the white texture, so a mesh keeps its own colours.
-    fn texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, key: &str) -> Result<(u32, bool, [f32; 4], [f32; 2]), String> {
-        let Some(name) = cmd.get(key).filter(|v| !v.is_null()) else { return Ok((1, false, [0.0, 0.0, 1.0, 1.0], [1.0, 1.0])) };
+    /// `filter`, `repeat` and `offset`). No image is the white texture, so a
+    /// mesh keeps its own colours.
+    fn texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, key: &str) -> Result<Tex3d, String> {
+        let Some(name) = cmd.get(key).filter(|v| !v.is_null()) else {
+            return Ok(Tex3d { texture: 1, linear: false, uv_rect: [0.0, 0.0, 1.0, 1.0], size: [1.0, 1.0], repeat: [false; 2], uv_offset: [0.0; 2], problem: None });
+        };
         let Some(name) = name.as_str() else { return Err(format!("{what} {key} needs an image name")) };
         let linear = self.filter(cmd, what)?;
         let sheet = self.sc(name);
@@ -1308,7 +1553,21 @@ impl<'a> Builder<'a> {
             None => None,
         };
         let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
-        Ok((tex, linear, [rx / tw, ry / th, rw / tw, rh / th], [rw, rh]))
+        let mut repeat = parse_repeat(cmd, what)?;
+        let mut problem = None;
+        if repeat != [false, false] && region.is_some() {
+            // Wrapping happens on the whole sheet, so a region would repeat
+            // its neighbours: drawn without repeat, and said.
+            problem = Some(format!("{what} {name}: an atlas region can't repeat (repeat ignored); give the image a file of its own"));
+            repeat = [false, false];
+        }
+        let [ox, oy] = parse_offset(cmd, what)?;
+        if !(ox.is_finite() && oy.is_finite()) {
+            return Err(format!("{what} offset needs [u v]"));
+        }
+        let uv_offset = [if rw > 0.0 { ox / rw } else { 0.0 }, if rh > 0.0 { oy / rh } else { 0.0 }];
+        let uv_rect = [rx / tw, ry / th, rw / tw, rh / th];
+        Ok(Tex3d { texture: tex, linear, uv_rect, size: [rw, rh], repeat, uv_offset, problem })
     }
 
     /// `{particles: name, t, seed, x, y, rot, scale, with, path}`: a
@@ -1423,6 +1682,7 @@ impl<'a> Builder<'a> {
                 blend,
                 particles: Some(Box::new(ParticleDraw { words: p.words, count: p.count })),
                 lit: self.lit,
+                normal: None,
             });
         }
         Some(Ok(()))
@@ -1502,6 +1762,84 @@ impl<'a> Builder<'a> {
         r
     }
 
+    /// `occluder: true` on a command in a lit group: its outline, placed by
+    /// the group transforms, blocks its group's lights (`LightSet::edges`).
+    /// Polys, polylines and lines use their own points (a poly may be
+    /// concave; an open polyline or line blocks from both sides), rects and
+    /// circles their shapes, and sprites, tilemaps and anything else the
+    /// boxes they drew: each quad of a `sprites` or `tilemap` its own box,
+    /// with the edges two touching boxes share left out, so a wall of
+    /// tiles is one outline.
+    fn occluder<'v, N: Node<'v>>(&mut self, cmd: N, mark: (usize, usize, usize), set: usize) -> Result<(), String> {
+        let m = self.xf;
+        let at = |ps: &[[f32; 2]]| ps.iter().map(|&p| apply(m, p)).collect::<Vec<_>>();
+        let rot = num(cmd, "rot", 0.0);
+        // The same polygon circle_shape draws, so the outline hugs the body.
+        let k = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
+        let ring = |[x, y, r]: [f32; 3]| {
+            let n = ((r * k * 0.8) as usize).clamp(12, 64);
+            (0..n).map(|i| {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                [x + r * a.cos(), y + r * a.sin()]
+            }).collect::<Vec<_>>()
+        };
+        let mut edges = Vec::new();
+        if let Some(r) = cmd.get("rect").filter(|r| r.is_list()) {
+            if let Some(r) = fixed(Some(r)) {
+                closed_edges(&at(&rotated(r, rot)), &mut edges);
+            }
+        } else if let Some(c) = cmd.get("circle").filter(|c| c.is_list()) {
+            if let Some(c) = fixed(Some(c)) {
+                closed_edges(&at(&ring(c)), &mut edges);
+            }
+        } else if let Some(r) = cmd.get("rects") {
+            let a = batch_nums(r, 4, "rects")?;
+            let rots = batch_rots(cmd, a.len() / 4, "rects")?;
+            let mut boxes = Vec::new();
+            for (i, q) in a.chunks_exact(4).enumerate() {
+                closed_edges(&at(&rotated([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]))), &mut boxes);
+            }
+            edges.extend(without_shared(boxes));
+        } else if let Some(c) = cmd.get("circles") {
+            for q in batch_nums(c, 3, "circles")?.chunks_exact(3) {
+                closed_edges(&at(&ring([q[0], q[1], q[2]])), &mut edges);
+            }
+        } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
+            if let Some([x1, y1, x2, y2]) = fixed(Some(l)) {
+                open_edges(&at(&[[x1, y1], [x2, y2]]), &mut edges);
+            }
+        } else if let Some(p) = cmd.get("poly").filter(|p| p.is_list()) {
+            closed_edges(&at(&poly_points(p)?), &mut edges);
+        } else if let Some(p) = cmd.get("polyline") {
+            let pts = at(&line_points(p, "polyline")?);
+            if cmd.get("closed").and_then(N::as_bool).unwrap_or(false) {
+                closed_edges(&pts, &mut edges);
+            } else {
+                open_edges(&pts, &mut edges);
+            }
+        } else if cmd.get("sprites").is_some() || cmd.get("tilemap").is_some() {
+            // Every quad drawn (6 vertices each, already transformed).
+            let mut boxes = Vec::new();
+            for q in self.verts_since(mark).chunks_exact(6) {
+                closed_edges(&convex_hull(q.to_vec()), &mut boxes);
+            }
+            edges.extend(without_shared(boxes));
+        } else if cmd.get("group").is_some() {
+            return Err("occluder: true works on shapes, sprites and tilemaps, not a group: put it on its children".into());
+        } else {
+            closed_edges(&convex_hull(self.verts_since(mark)), &mut edges);
+        }
+        let total: usize = self.lights.iter().map(|s| s.edges.len()).sum();
+        let room = MAX_EDGES.saturating_sub(total);
+        let over = edges.len() > room;
+        edges.truncate(room);
+        self.lights[set].edges.extend(edges);
+        if over {
+            return Err(format!("more than {MAX_EDGES} occluder edges in one frame: the rest cast no shadow"));
+        }
+        Ok(())
+    }
+
     /// `{light2d: [x y], radius, color, energy, cone, rot, soft}`: a light
     /// for the lit group it is in, placed by the group transforms.
     fn light2d<'v, N: Node<'v>>(&mut self, p: N, cmd: N) -> Result<(), String> {
@@ -1545,8 +1883,29 @@ impl<'a> Builder<'a> {
             color: [color[0] * energy, color[1] * energy, color[2] * energy],
             dir,
             cone,
+            height: num(cmd, "height", radius / 4.0).max(0.0) * k,
+            shadows: cmd.get("shadows").and_then(N::as_bool).unwrap_or(true),
+            penumbra: num(cmd, "penumbra", 0.0).max(0.0) * k,
         });
         Ok(())
+    }
+
+    /// `normal: name` on a sprite, sprites or tilemap: assets/name.png, laid
+    /// out like the command's image (same regions, same tiles), whose
+    /// colours are the surface's directions for the lit group's lights
+    /// (OpenGL style: red right, green up, blue out of the screen). Outside
+    /// a lit group it changes nothing.
+    fn normal_map<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<Option<u32>, String> {
+        let Some(v) = cmd.get("normal").filter(|v| !v.is_null()) else { return Ok(None) };
+        let Some(name) = v.as_str() else { return Err(format!("normal needs an image name, not {}", v.to_json())) };
+        if !["sprite", "sprites", "tilemap"].iter().any(|k| cmd.get(k).is_some()) {
+            return Err(format!("normal: {name} only works on sprite, sprites and tilemap"));
+        }
+        let scoped = self.sc(name);
+        match self.textures.sprite(&scoped) {
+            Some((tex, _, _)) => Ok(Some(tex)),
+            None => Err(format!("no normal map {}", asset_file(name, "png"))),
+        }
     }
 
     /// A sprite or tilemap's `filter:` (`nearest` or `linear`), else the
@@ -1565,36 +1924,41 @@ impl<'a> Builder<'a> {
 
     /// Select shader `name` for the next shape, with params from `cmd`.
     fn use_shader<'v, N: Node<'v>>(&mut self, name: &str, cmd: N) -> Result<(), String> {
-        let mut problem = Ok(());
-        match self.textures.shader(&self.sc(name)) {
-            Some((id, names)) => {
-                self.shader = id;
-                let given = cmd.get("params").filter(|g| g.is_map());
-                let mut missing = Vec::new();
-                for (i, n) in names.iter().enumerate().take(MAX_PARAMS) {
-                    match given.and_then(|g| g.get(n)).and_then(N::as_f64) {
-                        Some(x) => self.params[i] = x as f32,
-                        None => missing.push(n.as_str()),
+        let Some((id, params)) = self.textures.shader(&self.sc(name)) else {
+            return Err(format!("unknown or broken shader {name:?}"));
+        };
+        self.shader = id;
+        self.params = [0.0; MAX_PARAMS];
+        let given = cmd.get("params").filter(|g| g.is_map());
+        let (mut missing, mut bad) = (Vec::new(), Vec::new());
+        for p in params.iter() {
+            match given.and_then(|g| g.get(&p.name)) {
+                Some(v) => {
+                    if let Err(e) = p.fill(v, &mut self.params) {
+                        bad.push(e);
                     }
                 }
-                // Free names in a shader become parameters, so a typo shows
-                // up here as a missing or unknown parameter.
-                let unknown: Vec<String> = given
-                    .and_then(N::entries)
-                    .into_iter()
-                    .flatten()
-                    .map(|(k, _)| k.into_owned())
-                    .filter(|k| !names.iter().any(|n| n == k))
-                    .collect();
-                if !missing.is_empty() {
-                    problem = Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")));
-                } else if !unknown.is_empty() {
-                    problem = Err(format!("shader {name}: unknown params {}", unknown.join(", ")));
-                }
+                None => missing.push(p.name.as_str()),
             }
-            None => problem = Err(format!("unknown or broken shader {name:?}")),
         }
-        problem
+        // Free names in a shader become parameters, so a typo shows
+        // up here as a missing or unknown parameter.
+        let unknown: Vec<String> = given
+            .and_then(N::entries)
+            .into_iter()
+            .flatten()
+            .map(|(k, _)| k.into_owned())
+            .filter(|k| !params.iter().any(|p| &p.name == k))
+            .collect();
+        if !missing.is_empty() {
+            Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")))
+        } else if !unknown.is_empty() {
+            Err(format!("shader {name}: unknown params {}", unknown.join(", ")))
+        } else if !bad.is_empty() {
+            Err(format!("shader {name}: {}", bad.join("; ")))
+        } else {
+            Ok(())
+        }
     }
 
     fn rect_shape(&mut self, r: [f32; 4], rot: f32, fill: bool, lw: f32, color: [f32; 4]) {
@@ -1716,14 +2080,11 @@ impl<'a> Builder<'a> {
             // (A number is the outline width of a `poly`, below.)
             let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };
             self.line([x1, y1], [x2, y2], num(cmd, "width", 2.0), color);
-        } else if let Some(p) = cmd.get("poly").and_then(N::items) {
-            let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).collect();
+        } else if let Some(p) = cmd.get("poly").filter(|p| p.is_list()) {
+            let pts = poly_points(p)?;
             self.polygon(&pts, fill, lw, color);
         } else if let Some(p) = cmd.get("polyline") {
-            let Some(items) = p.items() else { return Err("polyline needs [[x y] ...]".into()) };
-            let pts = items
-                .map(|q| fixed(Some(q)).ok_or_else(|| format!("polyline: {} is not [x y]", q.to_json())))
-                .collect::<Result<Vec<[f32; 2]>, _>>()?;
+            let pts = line_points(p, "polyline")?;
             let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
                 None => vec![color; pts.len()],
                 Some(cs) => {
@@ -1734,20 +2095,29 @@ impl<'a> Builder<'a> {
                     cs.map(|c| parse_color(c).ok_or_else(|| format!("polyline: bad color {}", c.to_json()))).collect::<Result<_, _>>()?
                 }
             };
-            let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
-                None | Some(Some("miter")) => Joint::Miter,
-                Some(Some("round")) => Joint::Round,
-                Some(Some("bevel")) => Joint::Bevel,
-                Some(_) => return Err(format!("polyline joint is miter, round or bevel, not {}", cmd.get("joint").unwrap().to_json())),
-            };
-            let cap = match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
-                None | Some(Some("butt")) => Cap::Butt,
-                Some(Some("square")) => Cap::Square,
-                Some(Some("round")) => Cap::Round,
-                Some(_) => return Err(format!("polyline cap is butt, square or round, not {}", cmd.get("cap").unwrap().to_json())),
-            };
-            let closed = cmd.get("closed").and_then(N::as_bool).unwrap_or(false);
+            let (joint, cap, closed) = line_style(cmd, "polyline")?;
             self.polyline(&pts, &colors, num(cmd, "width", 2.0), joint, cap, closed);
+        } else if let Some(ls) = cmd.get("polylines") {
+            // Many lines of one style in one command, each its own list of
+            // points (flat or pairs), each in its own `colors` entry if given.
+            let Some(items) = ls.items() else { return Err("polylines needs a list of point lists".into()) };
+            let lines = items.map(|l| line_points(l, "polylines")).collect::<Result<Vec<_>, _>>()?;
+            let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
+                None => None,
+                Some(cs) => {
+                    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err("polylines: colors needs a list".into()) };
+                    if len != lines.len() {
+                        return Err(format!("polylines: {} lines but {len} colors", lines.len()));
+                    }
+                    Some(cs.map(|c| parse_color(c).ok_or_else(|| format!("polylines: bad color {}", c.to_json()))).collect::<Result<Vec<_>, _>>()?)
+                }
+            };
+            let (joint, cap, closed) = line_style(cmd, "polylines")?;
+            let width = num(cmd, "width", 2.0);
+            for (i, pts) in lines.iter().enumerate() {
+                let c = colors.as_ref().map_or(color, |cs| cs[i]);
+                self.polyline(pts, &vec![c; pts.len()], width, joint, cap, closed);
+            }
         } else if let Some(t) = cmd.get("text") {
             let s = match t.as_str() {
                 Some(s) => s.to_string(),
@@ -1824,24 +2194,12 @@ impl<'a> Builder<'a> {
                 },
                 None => region.and_then(|r| r.slice),
             };
-            let repeat = match cmd.get("repeat") {
-                None => [false, false],
-                Some(v) if v.is_null() => [false, false],
-                Some(v) => match (v.as_bool(), v.as_str()) {
-                    (Some(b), _) => [b, b],
-                    (_, Some("x")) => [true, false],
-                    (_, Some("y")) => [false, true],
-                    _ => return Err("sprite repeat needs true, false, \"x\" or \"y\"".into()),
-                },
-            };
+            let repeat = parse_repeat(cmd, "sprite")?;
             if slice.is_none() && repeat == [false, false] {
                 self.quad_filtered(tex, pts, region_uvs([rx, ry, rw, rh], [tw, th], fx, fy), color, linear);
                 return Ok(());
             }
-            let offset = match cmd.get("offset").filter(|v| !v.is_null()) {
-                Some(v) => fixed(Some(v)).ok_or("sprite offset needs [u v]")?,
-                None => [0.0, 0.0],
-            };
+            let offset = parse_offset(cmd, "sprite")?;
             let tile = match cmd.get("slice-mode").filter(|v| !v.is_null()).map(|v| v.as_str()) {
                 None | Some(Some("stretch")) => false,
                 Some(Some("tile")) => true,
@@ -1885,6 +2243,28 @@ pub struct TextFx {
 /// How far `italic: true` slants text: x moves this much right per pixel
 /// above the baseline (about 11 degrees). web/engine.js uses the same.
 pub const ITALIC_SLANT: f32 = 0.2;
+
+/// A command's `repeat`: `true` (both axes), `false`, `"x"` or `"y"`, as
+/// [repeat x, repeat y]. Sprites, meshes and billboards share it.
+fn parse_repeat<'v, N: Node<'v>>(cmd: N, what: &str) -> Result<[bool; 2], String> {
+    match cmd.get("repeat").filter(|v| !v.is_null()) {
+        None => Ok([false, false]),
+        Some(v) => match (v.as_bool(), v.as_str()) {
+            (Some(b), _) => Ok([b, b]),
+            (_, Some("x")) => Ok([true, false]),
+            (_, Some("y")) => Ok([false, true]),
+            _ => Err(format!("{what} repeat needs true, false, \"x\" or \"y\"")),
+        },
+    }
+}
+
+/// A command's `offset: [u v]` in image pixels ([0 0] when not given).
+fn parse_offset<'v, N: Node<'v>>(cmd: N, what: &str) -> Result<[f32; 2], String> {
+    match cmd.get("offset").filter(|v| !v.is_null()) {
+        Some(v) => fixed(Some(v)).ok_or(format!("{what} offset needs [u v]")),
+        None => Ok([0.0, 0.0]),
+    }
+}
 
 /// How far right `bold: true` draws each TTF glyph again, for em size
 /// `size`. The bitmap font uses one font pixel. web/engine.js uses the same.
@@ -2033,6 +2413,51 @@ pub fn sprite_pieces(
         return Err(format!("{} pieces is too many (at most {MAX_SPRITE_PIECES})", xs.len() * ys.len()));
     }
     Ok(ys.iter().flat_map(|y| xs.iter().map(move |x| ([x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]))).collect())
+}
+
+/// A closed outline's edges, wound so that its inside is on each edge's
+/// left (`LightSet::edges`), whichever way the points go round.
+fn closed_edges(pts: &[[f32; 2]], out: &mut Vec<[f32; 4]>) {
+    let pts: Vec<[f32; 2]> = pts.iter().copied().filter(|p| p[0].is_finite() && p[1].is_finite()).collect();
+    if pts.len() < 2 {
+        return;
+    }
+    let n = pts.len();
+    let area: f32 = (0..n).map(|i| {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum();
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        if a == b || (n == 2 && i == 1) {
+            continue;
+        }
+        out.push(if area >= 0.0 { [a[0], a[1], b[0], b[1]] } else { [b[0], b[1], a[0], a[1]] });
+    }
+    if n == 2 {
+        // Two points: a line, blocking from both sides.
+        let [ax, ay, bx, by] = out[out.len() - 1];
+        out.push([bx, by, ax, ay]);
+    }
+}
+
+/// An open line's edges, each both ways round (it blocks from both sides).
+fn open_edges(pts: &[[f32; 2]], out: &mut Vec<[f32; 4]>) {
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a != b && a.iter().chain(&b).all(|v| v.is_finite()) {
+            out.push([a[0], a[1], b[0], b[1]]);
+            out.push([b[0], b[1], a[0], a[1]]);
+        }
+    }
+}
+
+/// Edges without those two touching boxes share (the same edge, once each
+/// way round, to within 1/64 pixel): what is left outlines the boxes' union.
+fn without_shared(edges: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+    let key = |e: [f32; 4]| e.map(|v| (v * 64.0).round() as i64);
+    let all: std::collections::HashSet<[i64; 4]> = edges.iter().map(|&e| key(e)).collect();
+    edges.into_iter().filter(|&[ax, ay, bx, by]| !all.contains(&key([bx, by, ax, ay]))).collect()
 }
 
 /// The convex hull of `pts`, counter-clockwise in screen coordinates (y
@@ -2930,6 +3355,42 @@ mod tests {
         assert_eq!(p, vec![[10.0, 0.0], [30.0, 0.0], [30.0, 40.0], [10.0, 40.0]]);
     }
 
+    /// `occluder: true` adds a command's outline to its lit group, wound
+    /// with the inside on each edge's left; touching boxes share no edge;
+    /// open lines go both ways; outside a lit group it does nothing.
+    #[test]
+    fn occluder_edges() {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [
+            {"rect": [0, 0, 10, 10], "occluder": true},
+            {"rects": [20, 0, 10, 10, 30, 0, 10, 10], "occluder": true},
+            {"line": [0, 20, 10, 20], "occluder": true},
+            {"poly": [[0, 30], [0, 40], [10, 40]], "occluder": true},
+            {"rect": [50, 50, 5, 5]},
+        ], "ambient": "black", "x": 100})).unwrap();
+        let e = &b.lights[0].edges;
+        assert_eq!(e.len(), 4 + 6 + 2 + 3, "{e:?}");
+        // The inside of every closed outline is on its edges' left.
+        let left = |[ax, ay, bx, by]: [f32; 4], [px, py]: [f32; 2]| (bx - ax) * (py - ay) - (by - ay) * (px - ax) > 0.0;
+        assert!(e[..4].iter().all(|&ed| left(ed, [105.0, 5.0])), "{:?}", &e[..4]);
+        assert!(e[4..10].iter().all(|&ed| left(ed, [130.0, 5.0])), "{:?}", &e[4..10]);
+        assert!(!e[4..10].iter().any(|&[ax, _, bx, _]| ax == 130.0 && bx == 130.0), "the shared edge is gone");
+        assert_eq!(e[10], [100.0, 20.0, 110.0, 20.0]);
+        assert_eq!(e[11], [110.0, 20.0, 100.0, 20.0]);
+        assert!(e[12..].iter().all(|&ed| left(ed, [103.0, 37.0])), "{:?}", &e[12..]);
+        // Two tiles side by side and one empty cell: one 32 x 16 outline.
+        b.command(&json!({"group": [{"tilemap": [[0, 5, null]], "sheet": "hero", "tile": 16, "occluder": true}], "ambient": "black"})).unwrap();
+        let e = &b.lights[1].edges;
+        assert_eq!(e.len(), 6, "{e:?}");
+        assert!(e.iter().all(|&ed| left(ed, [16.0, 8.0])), "{e:?}");
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rect": [0, 0, 10, 10], "occluder": true})).unwrap();
+        assert!(b.lights.is_empty());
+        let e = b.command(&json!({"group": [{"group": [], "occluder": true}], "ambient": "black"})).unwrap_err();
+        assert!(e.contains("not a group"), "{e}");
+    }
+
     #[test]
     fn tilemap_batches_indices_and_regions() {
         let mut t = Sheet;
@@ -3066,6 +3527,47 @@ mod tests {
         let e = b.command(&json!({"group": many, "ambient": "black"})).unwrap_err();
         assert!(e.contains(&format!("more than {MAX_LIGHTS}")), "{e}");
         assert_eq!(b.lights.iter().map(|s| s.lights.len()).sum::<usize>(), MAX_LIGHTS);
+    }
+
+    /// `normal:` names a lit batch's normal map; sprites with different
+    /// ones (or none) don't share a batch, and outside a lit group it is
+    /// left out. A light's height defaults to a quarter of its radius and
+    /// grows with the group's scale.
+    #[test]
+    fn normal_maps() {
+        struct Two;
+        impl Textures for Two {
+            fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+                match name {
+                    "hero" => Some((2, 8.0, 8.0)),
+                    "hero-n" => Some((3, 8.0, 8.0)),
+                    _ => None,
+                }
+            }
+        }
+        let mut t = Two;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"sprite": "hero", "normal": "hero-n"})).unwrap();
+        b.command(&json!({"group": [
+            {"sprite": "hero", "normal": "hero-n"},
+            {"sprites": [0, 0, 8, 8], "sprite": "hero", "normal": "hero-n"},
+            {"tilemap": [[0]], "sheet": "hero", "tile": 8, "normal": "hero-n"},
+            {"sprite": "hero"},
+            {"sprite": "hero", "normal": "hero-n", "unlit": true},
+            {"light2d": [0, 0], "radius": 40},
+            {"light2d": [0, 0], "radius": 40, "height": 3},
+        ], "ambient": "black", "scale": 2})).unwrap();
+        let got: Vec<(Option<u32>, Option<u32>, usize)> = b.batches.iter().map(|x| (x.lit, x.normal, x.verts.len())).collect();
+        assert_eq!(got, [(None, None, 6), (Some(0), Some(3), 18), (Some(0), None, 6), (None, None, 6)]);
+        let heights: Vec<f32> = b.lights[0].lights.iter().map(|l| l.height).collect();
+        assert_eq!(heights, [20.0, 6.0]);
+        // Mistakes: still drawn, flat.
+        let mut b = Builder::new(&mut t);
+        let e = b.command(&json!({"group": [{"sprite": "hero", "normal": "nope"}], "ambient": "black"})).unwrap_err();
+        assert!(e.contains("no normal map assets/nope.png"), "{e}");
+        assert_eq!(b.batches.iter().map(|x| (x.normal, x.verts.len())).collect::<Vec<_>>(), [(None, 6)]);
+        assert!(b.command(&json!({"rect": [0, 0, 1, 1], "normal": "hero-n"})).unwrap_err().contains("only works on sprite"));
+        assert!(b.command(&json!({"sprite": "hero", "normal": 3})).unwrap_err().contains("needs an image name"));
     }
 
     #[test]
@@ -3315,6 +3817,52 @@ mod tests {
     }
 
     #[test]
+    fn flat_point_lists() {
+        let verts = |cmds: &[Value]| {
+            let mut t = NoTex;
+            let mut b = Builder::new(&mut t);
+            for c in cmds {
+                b.command(c).unwrap();
+            }
+            b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.color))).collect::<Vec<_>>()
+        };
+        // A flat list draws the same as its pairs.
+        let star = json!([[0, 0], [10, 0], [10, 10], [5, 4], [0, 10]]);
+        let flat = json!([0, 0, 10, 0, 10, 10, 5, 4, 0, 10]);
+        for extra in [json!({}), json!({"fill": false, "line": 3})] {
+            let with = |pts: &Value| {
+                let mut c = extra.clone();
+                c["poly"] = pts.clone();
+                c
+            };
+            assert_eq!(verts(&[with(&star)]), verts(&[with(&flat)]));
+        }
+        let style = json!({"width": 3, "joint": "round", "cap": "square", "colors": ["red", "blue", "#0f0", "white", "black"]});
+        let line = |pts: &Value| {
+            let mut c = style.clone();
+            c["polyline"] = pts.clone();
+            c
+        };
+        assert_eq!(verts(&[line(&star)]), verts(&[line(&flat)]));
+        // polylines: one command for many lines of one style, a color each.
+        let many = verts(&[json!({"polylines": [[0, 0, 10, 0], [[0, 5], [10, 5], [10, 9]]], "width": 2, "closed": true, "colors": ["red", "blue"]})]);
+        let each = verts(&[
+            json!({"polyline": [0, 0, 10, 0], "width": 2, "closed": true, "color": "red"}),
+            json!({"polyline": [[0, 5], [10, 5], [10, 9]], "width": 2, "closed": true, "color": "blue"}),
+        ]);
+        assert_eq!(many, each);
+        assert!(verts(&[json!({"polylines": []})]).is_empty());
+        let err = |c: Value| Builder::new(&mut NoTex).command(&c).unwrap_err();
+        assert!(err(json!({"poly": [0, 0, 10, 0, 10]})).contains("poly needs x y pairs of numbers, got 5 numbers"));
+        assert!(err(json!({"polyline": [0, 0, 1]})).contains("got 3 numbers"));
+        assert!(err(json!({"polyline": [0, 0, "a", 1]})).contains("\"a\" is not a number"));
+        assert!(err(json!({"polylines": [[0, 0, 1, 1]], "colors": ["red", "blue"]})).contains("1 lines but 2 colors"));
+        assert!(err(json!({"polylines": [[0, 0, 1]]})).contains("polylines needs x y pairs"));
+        assert!(err(json!({"polylines": [[0, 0, 1, 1]], "cap": "x"})).contains("polylines cap is"));
+        assert!(err(json!({"polylines": 4})).contains("polylines needs a list"));
+    }
+
+    #[test]
     fn pick_concave_polys_and_polylines() {
         let mut t = NoTex;
         let view = json!([
@@ -3337,6 +3885,17 @@ mod tests {
         // Through a group transform.
         assert_eq!(picks_of(&mut t, view.clone(), [155.0, 95.0]), ["moved", "back"]);
         assert_eq!(picks_of(&mut t, view.clone(), [180.0, 95.0]), ["back"]);
+        // Flat point lists pick the same, and a polylines batch by its strokes.
+        let flat = json!([
+            {"rect": [0, 0, 200, 100], "id": "back"},
+            {"poly": [40, 0, 70, 0, 70, 10, 50, 10, 50, 30, 40, 30], "fill": false, "line": 2, "id": "hollow"},
+            {"polylines": [[100, 10, 100, 50, 140, 50, 140, 10], [[160, 10], [190, 10]]], "width": 6, "id": "us"},
+        ]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [45.0, 20.0]), ["hollow", "back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [60.0, 20.0]), ["back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [101.0, 30.0]), ["us", "back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [120.0, 30.0]), ["back"]);
+        assert_eq!(picks_of(&mut t, flat.clone(), [175.0, 11.0]), ["us", "back"]);
     }
 
     #[test]
@@ -3505,8 +4064,13 @@ mod tests {
         fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
             None
         }
-        fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
-            (name == "glow").then(|| (1, vec!["glow-amt".to_string()]))
+        fn shader(&mut self, name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
+            let p = |name: &str, width, len, offset| ShaderParam { name: name.into(), width, len, offset };
+            match name {
+                "glow" => Some((1, vec![p("glow-amt", 1, 0, 0)].into())),
+                "shapes" => Some((2, vec![p("pts", 3, 4, 0), p("dir", 2, 0, 16), p("ws", 1, 6, 20), p("k", 1, 0, 28)].into())),
+                _ => None,
+            }
         }
     }
 
@@ -3532,6 +4096,35 @@ mod tests {
         assert!(lo > -0.1 && lo < 0.1 && hi > 0.9 && hi < 1.1, "{lo} {hi}");
         // ... with vertices in between; per-edge uv would only give 0 or 1.
         assert!(us.iter().any(|u| (0.3..0.7).contains(u)));
+    }
+
+    /// Vector and array params land where the shader's struct has them;
+    /// a short array leaves the rest 0, a wrong shape is reported.
+    #[test]
+    fn shader_vector_and_array_params() {
+        let mut t = OneShader;
+        let mut b = Builder::new(&mut t);
+        let cmd = json!({"rect": [0, 0, 10, 10], "shader": "shapes",
+            "params": {"pts": [[1, 2, 3], [4, 5, 6]], "dir": [7, 8], "ws": [0.5, 0.25, 9], "k": 2}});
+        b.command(&cmd).unwrap();
+        let p = b.batches[0].params;
+        assert_eq!(p[..8], [1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 0.0]);
+        assert_eq!(p[8..16], [0.0; 8]);
+        assert_eq!((p[16], p[17]), (7.0, 8.0));
+        assert_eq!(p[20..26], [0.5, 0.25, 9.0, 0.0, 0.0, 0.0]);
+        assert_eq!(p[28], 2.0);
+        for (params, msg) in [
+            (json!({"pts": [], "dir": [1, 2, 3], "ws": [], "k": 0}), "param dir needs [x y], not [1,2,3]"),
+            (json!({"pts": [[1, 2]], "dir": [1, 2], "ws": [], "k": 0}), "param pts needs a list of up to 4 [x y z]"),
+            (json!({"pts": [], "dir": [1, 2], "ws": [1, 2, 3, 4, 5, 6, 7], "k": 0}), "param ws needs a list of up to 6 numbers"),
+            (json!({"pts": [], "dir": [1, 2], "ws": [], "k": [1]}), "param k needs a number"),
+        ] {
+            let e = b.command(&json!({"rect": [0, 0, 1, 1], "shader": "shapes", "params": params})).unwrap_err();
+            assert!(e.contains(msg), "{e}");
+        }
+        // Each draw starts from zeros, not the last draw's values.
+        b.command(&json!({"rect": [0, 0, 10, 10], "shader": "shapes", "params": {"pts": [], "dir": [0, 0], "ws": [], "k": 1}})).unwrap();
+        assert_eq!(b.batches.last().unwrap().params[..8], [0.0; 8]);
     }
 
     #[test]
@@ -3674,6 +4267,176 @@ mod tests {
         // middle; a cube behind the camera is never picked.
         assert_eq!(picks_of(&mut t, view.clone(), [100.0, 65.0]), ["near", "sky"]);
         assert_eq!(picks_of(&mut t, view, [100.0, 80.0]), ["sky"]);
+    }
+
+    /// A cube mesh and a 16x32 image, for 3D groups' billboards.
+    struct CubeAndImage;
+    impl Textures for CubeAndImage {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            Some((2, 16.0, 32.0))
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(0)
+        }
+        fn mesh_bounds(&mut self, _: u32) -> Option<([f32; 3], [f32; 3])> {
+            Some(([-0.5; 3], [0.5; 3]))
+        }
+    }
+
+    /// `Sheet`'s image and regions, and a cube.
+    struct SheetAndCube;
+    impl Textures for SheetAndCube {
+        fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+            Sheet.sprite(name)
+        }
+        fn region(&mut self, sheet: &str, region: &str) -> Result<Region, String> {
+            Sheet.region(sheet, region)
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn mesh_and_billboard_repeat_and_offset() {
+        let mut t = SheetAndCube;
+        let draw = |t: &mut SheetAndCube, cmd: Value| {
+            let mut b = Builder::new(t);
+            let r = b.command(&cmd);
+            (b.scene.draws.first().cloned(), r)
+        };
+        // Spelled as on a sprite: true, x, y (false and null: no repeat).
+        for (rep, want) in [(json!(true), [true, true]), (json!("x"), [true, false]), (json!("y"), [false, true]), (json!(false), [false; 2]), (Value::Null, [false; 2])] {
+            let (d, r) = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "repeat": rep}));
+            r.unwrap();
+            assert_eq!(d.unwrap().repeat, want);
+            let (d, r) = draw(&mut t, json!({"billboard": "hero", "repeat": rep}));
+            r.unwrap();
+            assert_eq!(d.unwrap().repeat, want);
+        }
+        // offset is in image pixels, so it becomes uvs over the 64 x 32 image.
+        let (d, _) = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "repeat": true, "offset": [16, 8]}));
+        let d = d.unwrap();
+        assert_eq!((d.uv_offset, d.uv_rect), ([0.25, 0.25], [0.0, 0.0, 1.0, 1.0]));
+        let (d, _) = draw(&mut t, json!({"billboard": "hero", "offset": [-32, 64]}));
+        assert_eq!(d.unwrap().uv_offset, [-0.5, 2.0]);
+        // No offset (or no texture): none.
+        assert_eq!(draw(&mut t, json!({"mesh": "plane", "texture": "hero"})).0.unwrap().uv_offset, [0.0; 2]);
+        let (d, _) = draw(&mut t, json!({"mesh": "plane", "repeat": true, "offset": [3, 3]}));
+        assert_eq!((d.as_ref().unwrap().repeat, d.unwrap().uv_offset), ([false; 2], [0.0; 2]));
+        // Bad values are errors, as on a sprite.
+        let e = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "repeat": "z"})).1.unwrap_err();
+        assert_eq!(e, "mesh repeat needs true, false, \"x\" or \"y\"");
+        let e = draw(&mut t, json!({"billboard": "hero", "offset": [1]})).1.unwrap_err();
+        assert_eq!(e, "billboard offset needs [u v]");
+        // An atlas region can't repeat: drawn without it, and said. Its offset
+        // is in the region's pixels.
+        let (d, r) = draw(&mut t, json!({"mesh": "plane", "texture": "hero", "region": "idle", "repeat": true, "offset": [8, 0]}));
+        let d = d.unwrap();
+        assert_eq!((d.repeat, d.uv_offset, d.uv_rect), ([false; 2], [0.5, 0.0], [0.0, 0.0, 0.25, 1.0]));
+        assert!(r.unwrap_err().contains("an atlas region can't repeat"));
+        let (d, r) = draw(&mut t, json!({"billboard": "hero", "region": "idle", "repeat": "x"}));
+        assert_eq!(d.unwrap().repeat, [false; 2]);
+        assert!(r.unwrap_err().starts_with("billboard hero: an atlas region can't repeat"));
+    }
+
+    fn near3(a: [f32; 3], b: [f32; 3]) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < 1e-5)
+    }
+
+    #[test]
+    fn group_3d_moves_meshes_and_nests() {
+        use crate::mesh::{compose as m4, euler_matrix, mul, IDENTITY as I4};
+        use std::f32::consts::FRAC_PI_2;
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        // Outer: moved 1 along x. Inner: turned a quarter (yaw) and doubled.
+        // The mesh at [1 0 0] in the inner group's space: doubled to [2 0 0],
+        // turned to [0 0 -2], moved to [1 0 -2].
+        let inner = json!({"group": [{"mesh": "cube", "pos": [1, 0, 0]}], "pos": [0, 0, 0], "rot": FRAC_PI_2, "scale": 2});
+        b.command(&json!({"group": [inner, {"mesh": "cube", "matrix": I4}], "pos": [1, 0, 0]})).unwrap();
+        let at = |m: &crate::mesh::Mat4| [m[12], m[13], m[14]];
+        assert!(near3(at(&b.scene.draws[0].model), [1.0, 0.0, -2.0]), "{:?}", b.scene.draws[0].model);
+        // The same as the mesh's own transform composed under the groups'.
+        let want = mul(
+            &m4([1.0, 0.0, 0.0], &I4, [1.0; 3]),
+            &mul(&m4([0.0; 3], &euler_matrix([0.0, FRAC_PI_2, 0.0]), [2.0; 3]), &m4([1.0, 0.0, 0.0], &I4, [1.0; 3])),
+        );
+        assert_eq!(b.scene.draws[0].model, want);
+        // A `matrix` mesh in the outer group only.
+        assert!(near3(at(&b.scene.draws[1].model), [1.0, 0.0, 0.0]));
+        // A group `matrix`, and a quaternion rot, make a group 3D too.
+        let mut b = Builder::new(&mut t);
+        let m = m4([0.0, 5.0, 0.0], &I4, [1.0; 3]);
+        b.command(&json!({"group": [{"group": [{"mesh": "cube"}], "rot": [0, 0, 0, 1]}], "matrix": m})).unwrap();
+        assert!(near3(at(&b.scene.draws[0].model), [0.0, 5.0, 0.0]));
+        // A mesh after the group is not moved.
+        b.command(&json!({"mesh": "cube"})).unwrap();
+        assert_eq!(b.scene.draws[1].model, I4);
+        // Bad keys are the group's error.
+        let e = Builder::new(&mut t).command(&json!({"group": [], "matrix": [1, 2]})).unwrap_err();
+        assert!(e.contains("group matrix needs 16 numbers"), "{e}");
+        let e = Builder::new(&mut t).command(&json!({"group": [], "pos": [0, 0, 0], "rot": [1, 2, 3, 4, 5]})).unwrap_err();
+        assert!(e.starts_with("group rot needs"), "{e}");
+    }
+
+    #[test]
+    fn group_3d_moves_and_scales_billboards() {
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        let bb = json!({"billboard": "tree", "pos": [1, 0, 0], "w": 1, "pivot": [0.5, 1]});
+        b.command(&json!({"group": [{"group": [bb], "rot": [0, std::f32::consts::PI, 0]}], "pos": [0, 2, 0], "scale": [2, 3, 1]})).unwrap();
+        let bb = b.scene.draws[0].billboard.unwrap();
+        // [1 0 0] turned half round to [-1 0 0], scaled to [-2 0 0], moved up 2.
+        assert!(near3(bb.pos, [-2.0, 2.0, 0.0]), "{:?}", bb.pos);
+        // 1 wide and 2 high (the image's shape), by the group's x and y scale.
+        assert!((bb.size[0] - 2.0).abs() < 1e-5 && (bb.size[1] - 6.0).abs() < 1e-5, "{:?}", bb.size);
+        assert_eq!(bb.pivot, [0.5, 1.0]);
+        // Outside a 3D group nothing changes.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"billboard": "tree", "pos": [1, 0, 0]}], "x": 50, "scale": 3})).unwrap();
+        let bb = b.scene.draws[0].billboard.unwrap();
+        assert_eq!((bb.pos, bb.size), ([1.0, 0.0, 0.0], [1.0, 2.0]));
+    }
+
+    #[test]
+    fn group_2d_is_unchanged_and_3d_leaves_2d_alone() {
+        let mut t = CubeAndImage;
+        // 2D groups: rot a number and scale a number or two stay 2D; they
+        // move 2D shapes and never meshes.
+        for g in [json!({"x": 5, "y": 7}), json!({"rot": 1.0, "scale": 2}), json!({"scale": [2, 3], "origin": [1, 1]}), json!({"pos": [4, 4]})] {
+            assert!(!group_is_3d(&g), "{g}");
+            let mut cmd = g.clone();
+            cmd["group"] = json!([{"mesh": "cube", "pos": [1, 2, 3]}]);
+            let mut b = Builder::new(&mut t);
+            b.command(&cmd).unwrap();
+            assert_eq!(b.scene.draws[0].model, crate::mesh::compose([1.0, 2.0, 3.0], &crate::mesh::IDENTITY, [1.0; 3]));
+        }
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"rect": [0, 0, 1, 1]}], "x": 10})).unwrap();
+        assert_eq!(b.batches[0].verts[0].pos, [10.0, 0.0]);
+        // A 3D group moves its meshes but not its 2D children.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"rect": [0, 0, 1, 1]}], "pos": [10, 20, 30], "scale": 4, "x": 10})).unwrap();
+        assert_eq!(b.batches[0].verts[0].pos, [0.0, 0.0]);
+        for g in [json!({"pos": [0, 0, 0]}), json!({"scale": [1, 1, 1]}), json!({"rot": [0, 1, 0]}), json!({"matrix": crate::mesh::IDENTITY})] {
+            assert!(group_is_3d(&g), "{g}");
+            assert_eq!(group_transform(&g), IDENTITY);
+        }
+    }
+
+    #[test]
+    fn pick_meshes_in_3d_groups() {
+        let mut t = Cube;
+        // The cube at the origin of a group moved 3 along x is picked where
+        // a plain one at [3 0 0] is, and not in the middle.
+        let view = json!([
+            {"camera3d": [0, 0, 5], "target": [0, 0, 0], "fov": 60},
+            {"group": [{"mesh": "cube", "id": "moved"}], "pos": [3, 0, 0]},
+        ]);
+        let right = [100.0 + 3.0 / 5.0 / (30f32.to_radians().tan()) * 50.0, 50.0];
+        assert_eq!(picks_of(&mut t, view.clone(), right), ["moved"]);
+        assert!(picks_of(&mut t, view, [100.0, 50.0]).is_empty());
     }
 
     fn hosted_one(view: Value) -> Hosted {

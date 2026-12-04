@@ -1,0 +1,106 @@
+!ys-0
+
+# A shared whiteboard over pub/sub channels (docs/server.md, "Channels"):
+# each board is a channel. The page listens with server-sent events and
+# posts each stroke; the server publishes it to everyone else on the
+# board. Names show who is here (presence).
+#
+#   gay-server dev backend/live-board     then open localhost:8789/ in two windows
+#   gay-server test backend/live-board
+#   node backend/live-board/e2e.mjs       (two listeners over real HTTP)
+
+routes =::
+- [GET,  /,                     page]
+- [GET,  /boards,               boards]
+- [GET,  /boards/:board/events, events]
+- [POST, /boards/:board/strokes, stroke]
+- [GET,  /boards/:board/who,    who]
+
+defn channel(board): "board:$board"
+
+# Boards in use, with how many are drawing on each.
+defn boards(req):
+  ask channel-list('board:'):
+    fn(r):
+      json: hash-map("boards" mapv(\(hash-map("board" subs(_.name 6) "count" _.count)) r.channels))
+
+# The board's events: `subscribed` (with the id to send back as `from`),
+# then strokes (unnamed events) and `joined`/`left`.
+defn events(req):
+  name =: str(get(req.query "name" "someone"))
+  if (count(name) > 40) || (count(req.params.board) > 40):
+    json(400 hash-map("error" "a name or board is at most 40 characters"))
+    channel-events(channel(req.params.board) hash-map("as" hash-map("name" name)))
+
+# A stroke: {"points" [x y x y ..] "color" "#rrggbb" "from" id}. Everyone
+# on the board but its sender gets it.
+defn stroke(req):
+  b =: req.body
+  pts =: get(b "points")
+  ok =: map?(b) && vector?(pts) && even?(count(pts)) && (count(pts) <= 2000) && every?(number? pts)
+  if ok:
+    then:
+      color =: if(re-matches(/#[0-9a-fA-F]{6}/ str(get(b "color"))) get(b "color") "#222222")
+      data =: hash-map("points" pts "color" color)
+      ask publish(channel(req.params.board) data get(b "from")):
+        fn(r):
+          if r.ok:
+            json(hash-map("seen-by" r.subscribers))
+            json(400 hash-map("error" r.error))
+    else:
+      json(400 hash-map("error" "a stroke has points [x y ..], at most 1000 of them, and a color"))
+
+defn who(req):
+  ask channel-members(channel(req.params.board)):
+    fn(r): json(hash-map("count" r.count "names" mapv(\(_.name) r.members)))
+
+defn page(req): html(PAGE)
+
+PAGE =: |
+  <!doctype html>
+  <meta charset=utf-8>
+  <meta name=viewport content="width=device-width">
+  <title>Live board</title>
+  <style>
+    body { font: 15px system-ui, sans-serif; margin: 16px; }
+    canvas { border: 1px solid #888; touch-action: none; max-width: 100%; background: #fff; }
+    #who { color: #555; }
+  </style>
+  <p>Board <b id=board></b> as <b id=me></b>. Here: <span id=who></span></p>
+  <canvas id=c width=800 height=500></canvas>
+  <script>
+  const q = new URLSearchParams(location.search);
+  const board = q.get('board') || 'lobby';
+  const name = q.get('name') || 'guest-' + Math.floor(Math.random() * 1000);
+  const color = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+  document.getElementById('board').textContent = board;
+  document.getElementById('me').textContent = name;
+  const c = document.getElementById('c'), g = c.getContext('2d');
+  const here = new Map();
+  let me = null, line = null;
+  const showWho = () => document.getElementById('who').textContent = [name, ...here.values()].join(', ');
+  const draw = (s) => {
+    g.strokeStyle = s.color; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round';
+    g.beginPath();
+    for (let i = 0; i < s.points.length; i += 2) g[i ? 'lineTo' : 'moveTo'](s.points[i], s.points[i + 1]);
+    g.stroke();
+  };
+  const es = new EventSource(`/boards/${encodeURIComponent(board)}/events?name=${encodeURIComponent(name)}`);
+  es.addEventListener('subscribed', (e) => {
+    const r = JSON.parse(e.data);
+    me = r.id; here.clear();
+    for (const m of Object.values(r.members)[0] || []) here.set(m.name, m.name);
+    showWho();
+  });
+  es.addEventListener('joined', (e) => { const m = JSON.parse(e.data).joined; here.set(m.name, m.name); showWho(); });
+  es.addEventListener('left', (e) => { here.delete(JSON.parse(e.data).left.name); showWho(); });
+  es.onmessage = (e) => draw(JSON.parse(e.data).data);
+  const at = (e) => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * c.width / r.width), Math.round((e.clientY - r.top) * c.height / r.height)]; };
+  c.onpointerdown = (e) => { c.setPointerCapture(e.pointerId); line = { color, points: at(e) }; };
+  c.onpointermove = (e) => { if (!line || line.points.length >= 2000) return; line.points.push(...at(e)); draw(line); };
+  c.onpointerup = () => {
+    if (!line) return;
+    const s = line; line = null;
+    fetch(`/boards/${encodeURIComponent(board)}/strokes`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...s, from: me }) });
+  };
+  </script>

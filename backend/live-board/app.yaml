@@ -1,0 +1,5 @@
+# gay-server settings (docs/server.md).
+port: 8789
+limits:
+  # A stream's parts each get this long; the keepalive comes sooner.
+  deadline-ms: 30000

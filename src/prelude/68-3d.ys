@@ -31,9 +31,18 @@ defn m4-impl-cell(a b c r):
   k =: c * 4
   =>: (get(a r) * get(b k)) + (get(a (4 + r)) * get(b (k + 1))) + (get(a (8 + r)) * get(b (k + 2))) + (get(a (12 + r)) * get(b (k + 3)))
 
-# a * b: the transform that applies b first, then a.
-defn m4-mul(a b):
+# m4-mul and m4-compose are ysc natives (gay.m4/mul and gay.m4/compose in
+# crates/ysc/src/core.rs, #550): in YS they cost about 100 us a posed part.
+# The natives do the same arithmetic, in the same order, as these YS
+# definitions, which the prelude's tests compare them with.
+defn m4-impl-mul-ys(a b):
   vec: for([c range(4) r range(4)] m4-impl-cell(a b c r))
+
+m4-impl-mul-fn =: deref(resolve(symbol("gay.m4/mul")))
+m4-impl-compose-fn =: deref(resolve(symbol("gay.m4/compose")))
+
+# a * b: the transform that applies b first, then a.
+defn m4-mul(a b): m4-impl-mul-fn(a b)
 
 defn m4-translate(v):
   vector: 1 0 0 0 0 1 0 0 0 0 1 0 v.0 v.1 v.2 1
@@ -82,9 +91,12 @@ defn m4-rot(rot):
     (count(rot) == 4): m4-from-quat(rot)
     else: m4-euler(rot)
 
+# m4-compose in YS (see m4-impl-mul-ys).
+defn m4-impl-compose-ys(pos rot scale):
+  m4-impl-mul-ys(m4-translate(pos) m4-impl-mul-ys(m4-rot(rot) m4-scale(scale)))
+
 # T * R * S: the same matrix as a mesh command with pos, rot and scale.
-defn m4-compose(pos rot=nil scale=1):
-  m4-mul(m4-translate(pos) m4-mul(m4-rot(rot) m4-scale(scale)))
+defn m4-compose(pos rot=nil scale=1): m4-impl-compose-fn(pos rot scale)
 
 # Transform a point (with the perspective divide).
 defn m4-apply(m p):
@@ -361,14 +373,21 @@ defn ray3-plane(ray point n):
 # w * d numbers (row after row along +Z), cell the distance between
 # neighbours. Vertex (i, j) sits at [i*cell, height, j*cell]; each square is
 # two triangles facing up, shaded flat. The uvs run 0..1 across the field, so
-# a draw with a "texture" stretches the image over it. Return it with the state from init or
-# update, then draw {"mesh" name}:
+# a draw with a "texture" stretches the image over it; with uv-scale (a
+# number or [u v]) they run 0..uv-scale, so a draw with "repeat" true shows
+# the image that many times. Return it with the state from init or update,
+# then draw {"mesh" name}:
 #   fx(s mesh-heightfield("hills" hs 16 0.5))
+#   fx(s mesh-heightfield("hills" hs 16 0.5 8))   # draw with "repeat" true
 # Any other mesh is the same effect with your own "positions", "indices" and
 # optionally "normals", "uvs" and "colors" (see the README's 3D section).
-defn mesh-heightfield(name heights w cell):
-  d =: quot(count(heights) w)
-  pos =: for([k range(count(heights))] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
-  idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
-  uvs =: for([k range(count(heights))] vector((rem(k w) / (w - 1)) (quot(k w) / (d - 1))))
-  =>: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
+defn mesh-heightfield:
+  (name heights w cell): mesh-heightfield(name heights w cell 1)
+  (name heights w cell uv-scale):
+    d =: quot(count(heights) w)
+    su =: if(number?(uv-scale) uv-scale first(uv-scale))
+    sv =: if(number?(uv-scale) uv-scale second(uv-scale))
+    pos =: for([k range(count(heights))] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
+    idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
+    uvs =: for([k range(count(heights))] vector(((rem(k w) * su) / (w - 1)) ((quot(k w) * sv) / (d - 1))))
+    =>: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))

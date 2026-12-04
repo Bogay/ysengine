@@ -13,7 +13,7 @@
 //! player accounts (signed login tokens, see src/auth.rs), both, or neither.
 
 use crate::auth::{Account, Verifier};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// How long a started room holds a disconnected player's seat for them to
 /// come back (`serve --rejoin-timeout`), in seconds.
@@ -57,6 +57,36 @@ pub const BYTES_PER_SEC: f64 = (4u64 << 20) as f64;
 pub const BYTE_BURST: f64 = (2 * MAX_MESSAGE_BYTES) as f64;
 /// The longest room name or game title a hello may give, in bytes.
 pub const MAX_NAME_BYTES: usize = 200;
+
+/// A seat's `meta` (`check_meta`): at most this many keys...
+pub const MAX_META_KEYS: usize = 16;
+/// ...and this many bytes as JSON.
+pub const MAX_META_BYTES: usize = 256;
+
+/// A hello's `meta`: what a player tells the others about themselves, such
+/// as a display name or a colour (#486). The relay checks only its shape: a
+/// flat map (each value a string, number, true/false or null) of at most
+/// `MAX_META_KEYS` keys and `MAX_META_BYTES` bytes as JSON. What it means,
+/// and whether to trust it, is the game's call: anyone can send anything.
+/// None (or null) is an empty map.
+pub fn check_meta(v: Option<&Value>) -> Result<Map<String, Value>, String> {
+    let m = match v {
+        None | Some(Value::Null) => return Ok(Map::new()),
+        Some(Value::Object(m)) => m,
+        Some(other) => return Err(format!("meta must be a map, not {other}")),
+    };
+    if m.len() > MAX_META_KEYS {
+        return Err(format!("meta can have at most {MAX_META_KEYS} keys, not {}", m.len()));
+    }
+    if let Some((k, _)) = m.iter().find(|(_, v)| v.is_array() || v.is_object()) {
+        return Err(format!("meta is a flat map: {k:?} holds a list or a map"));
+    }
+    let n = Value::Object(m.clone()).to_string().len();
+    if n > MAX_META_BYTES {
+        return Err(format!("meta can be at most {MAX_META_BYTES} bytes as JSON, not {n}"));
+    }
+    Ok(m.clone())
+}
 /// Rooms a relay holds at once (`serve --max-rooms`). A new room past it is
 /// refused; joining a room that exists still works. (The Worker has a
 /// Durable Object per room and caps the rooms its lobby lists instead.)
@@ -194,12 +224,17 @@ pub struct Hello {
     pub from: u64,
     /// The player's account, on a relay with accounts.
     pub account: Option<Account>,
+    /// What the player says about themselves (`check_meta`), untrusted.
+    pub meta: Map<String, Value>,
     /// The YS runtime the player's engine runs games on (`runtime_of`).
     /// Players on different runtimes can't share a room: their states would
     /// drift apart (the desync check would stop the game at once).
     pub runtime: String,
     /// How the player's game keeps the machines together (`netcode_of`).
     pub netcode: String,
+    /// The id of the game's package files (src/package.rs `Lock::id`), ""
+    /// when it has none or the engine doesn't say (before 0.3).
+    pub packs: String,
 }
 
 /// Check a client's first message against the relay's protocol version and
@@ -222,6 +257,7 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
     if room == LOBBY_PATH {
         return Err(error(format!("{LOBBY_PATH} is the lobby, not a room; pick another room name")));
     }
+    let meta = check_meta(hello.get("meta")).map_err(error)?;
     Ok(Hello {
         room,
         players: n("players", 2).clamp(1, 16) as usize,
@@ -236,8 +272,10 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
         },
         from: n("from", 0),
         account,
+        meta,
         runtime: runtime_of(hello),
         netcode: netcode_of(hello),
+        packs: s("packs").chars().take(64).collect(),
     })
 }
 
@@ -357,10 +395,15 @@ pub struct Room {
     /// A seat freed before the start forgets its account; after the start
     /// it remembers who played it.
     pub accounts: Vec<Option<Account>>,
+    /// By player number: each seat's `meta` from its hello (empty for
+    /// none). Kept like `accounts`: a rejoin keeps the seat's.
+    pub metas: Vec<Map<String, Value>>,
     /// The YS runtime of the player who opened it (see `Hello::runtime`).
     pub runtime: String,
     /// The netcode of the player who opened it (see `Hello::netcode`).
     pub netcode: String,
+    /// The package files of the player who opened it (see `Hello::packs`).
+    pub packs: String,
 }
 
 /// A player just sat down: their number, their `welcome`, and the `start`
@@ -403,8 +446,10 @@ impl Room {
             password: hello.password.clone(),
             seed: None,
             accounts: vec![],
+            metas: vec![],
             runtime: hello.runtime.clone(),
             netcode: hello.netcode.clone(),
+            packs: hello.packs.clone(),
         }
     }
 
@@ -412,6 +457,9 @@ impl Room {
         let mut start = json!({"type": "start", "seed": self.seed.unwrap_or(0), "players": self.players, "delay": self.delay});
         if let Some(accounts) = self.accounts_json() {
             start["accounts"] = accounts;
+        }
+        if let Some(meta) = self.metas_json() {
+            start["meta"] = meta;
         }
         // Lockstep rooms say nothing, as before rollback.
         if self.netcode != "lockstep" {
@@ -444,6 +492,9 @@ impl Room {
         }
         if !hello.rejoin.is_empty() && self.netcode != hello.netcode {
             return Err(self.other_netcode(name, hello));
+        }
+        if !hello.rejoin.is_empty() && self.other_packs(hello) {
+            return Err(self.other_packs_error(name, hello));
         }
         if self.started && !self.over() && self.game == hello.game {
             let claimed = |away: bool| {
@@ -479,6 +530,9 @@ impl Room {
         if self.netcode != hello.netcode {
             return Err(self.other_netcode(name, hello));
         }
+        if self.other_packs(hello) {
+            return Err(self.other_packs_error(name, hello));
+        }
         if self.password != hello.password {
             let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
             return Err(error(format!("room {name} {why}")));
@@ -498,6 +552,8 @@ impl Room {
         self.seats[me] = seat;
         self.accounts.resize(self.seats.len(), None);
         self.accounts[me] = hello.account.clone();
+        self.metas.resize(self.seats.len(), Map::new());
+        self.metas[me] = hello.meta.clone();
         let mut welcome = json!({"type": "welcome", "player": me, "players": self.players, "room": name,
             "rejoin": self.seats[me].secret});
         if let Some(a) = &hello.account {
@@ -527,6 +583,22 @@ impl Room {
             "room {name} plays with {} netcode and your game uses {}; everyone in a room needs \
              the same version of the game",
             self.netcode, hello.netcode
+        ))
+    }
+
+    /// Whether the player's package files are not the room's. Only when
+    /// both say: an engine from before 0.3 and a game without packages say
+    /// nothing, and play as before.
+    fn other_packs(&self, hello: &Hello) -> bool {
+        !self.packs.is_empty() && !hello.packs.is_empty() && self.packs != hello.packs
+    }
+
+    /// The refusal for a player whose packages are not the room's.
+    fn other_packs_error(&self, name: &str, hello: &Hello) -> Value {
+        error(format!(
+            "room {name} plays with packages {} and your game has {}; everyone in a room needs \
+             the same plugins.lock and plugins/ (gay-engine pkg install, or the same version of the game)",
+            self.packs, hello.packs
         ))
     }
 
@@ -595,6 +667,10 @@ impl Room {
             && let Some(a) = self.accounts.get_mut(me) {
             *a = None;
         }
+        if !self.started
+            && let Some(m) = self.metas.get_mut(me) {
+            m.clear();
+        }
         Some(json!({"type": "leave", "player": me}))
     }
 
@@ -604,6 +680,14 @@ impl Room {
     pub fn accounts_json(&self) -> Option<Value> {
         self.accounts.iter().any(Option::is_some).then(|| {
             Value::Array((0..self.seats.len()).map(|i| self.account_json(i)).collect())
+        })
+    }
+
+    /// Every seat's `meta` by player number (`{}` for none), or None when
+    /// nobody sent one, so rooms without meta send what they always did.
+    pub fn metas_json(&self) -> Option<Value> {
+        self.metas.iter().any(|m| !m.is_empty()).then(|| {
+            Value::Array((0..self.seats.len()).map(|i| Value::Object(self.metas.get(i).cloned().unwrap_or_default())).collect())
         })
     }
 
@@ -654,8 +738,14 @@ impl Room {
         let mut v = json!({"players": self.players, "delay": self.delay, "game": self.game, "started": self.started,
             "seats": seats, "private": self.private, "password": self.password, "seed": self.seed,
             "runtime": self.runtime, "netcode": self.netcode});
+        if !self.packs.is_empty() {
+            v["packs"] = json!(self.packs);
+        }
         if let Some(a) = self.accounts_json() {
             v["accounts"] = a;
+        }
+        if let Some(m) = self.metas_json() {
+            v["meta"] = m;
         }
         v
     }
@@ -685,10 +775,17 @@ impl Room {
             runtime: v.get("runtime").and_then(Value::as_str).unwrap_or("libys").to_string(),
             // Rooms stored before rollback: lockstep.
             netcode: netcode_of(v),
+            // Rooms stored before 0.3, or of a game without packages: none.
+            packs: v.get("packs").and_then(Value::as_str).unwrap_or("").to_string(),
             // Nor do rooms on a relay without accounts.
             accounts: match v.get("accounts").and_then(Value::as_array) {
                 Some(a) => a.iter().map(Account::from_json).collect(),
                 None => vec![None; v.get("seats")?.as_array()?.len()],
+            },
+            // Nor rooms stored before meta, or where nobody sent one.
+            metas: match v.get("meta").and_then(Value::as_array) {
+                Some(m) => m.iter().map(|x| x.as_object().cloned().unwrap_or_default()).collect(),
+                None => vec![Map::new(); v.get("seats")?.as_array()?.len()],
             },
         })
     }
@@ -940,6 +1037,33 @@ mod tests {
             .unwrap()
     }
 
+    /// Players whose package files differ (src/package.rs `Lock::id`) can't
+    /// share a room; a hello that doesn't say (an older engine, a game
+    /// without packages) plays as before. The id survives storage.
+    #[test]
+    fn rooms_keep_to_one_set_of_packages() {
+        let on = |packs: Option<&str>, rejoin: Option<&str>| {
+            let mut h = json!({"type": "hello", "room": "r", "players": 3, "delay": 2, "game": "G", "version": VERSION});
+            if let Some(p) = packs {
+                h["packs"] = json!(p);
+            }
+            if let Some(r) = rejoin {
+                h["rejoin"] = json!(r);
+            }
+            check_hello(&h, &Gate::default(), 0).unwrap()
+        };
+        assert_eq!(on(None, None).packs, "");
+        let mut room = Room::new(&on(Some("aaaa"), None));
+        let first = room.seat("r", &on(Some("aaaa"), None), || 1, secret).unwrap();
+        let msg = room.seat("r", &on(Some("bbbb"), None), || 1, secret).unwrap_err()["message"].as_str().unwrap().to_string();
+        assert!(msg.contains("packages aaaa") && msg.contains("has bbbb") && msg.contains("pkg install"), "{msg}");
+        assert!(room.seat("r", &on(None, None), || 1, secret).is_ok(), "an older engine still plays");
+        assert_eq!(Room::from_json(&room.to_json()).unwrap().packs, "aaaa");
+        assert!(Room::new(&on(None, None)).to_json().get("packs").is_none());
+        let secret0 = first.welcome["rejoin"].as_str().unwrap().to_string();
+        assert!(room.seat("r", &on(Some("bbbb"), Some(&secret0)), || 1, secret).is_err());
+    }
+
     /// The first player's netcode is the room's (plan D7): a hello with
     /// another one is turned away, a rollback room says so in `start`, a
     /// lockstep room says nothing (as before rollback), and the mode
@@ -1064,7 +1188,7 @@ mod tests {
     #[test]
     fn hellos_are_checked() {
         let h = json!({"type": "hello", "version": VERSION, "token": "a"});
-        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, rejoin: vec![], from: 0, runtime: "libys".into(), netcode: "lockstep".into() };
+        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, meta: Map::new(), rejoin: vec![], from: 0, runtime: "libys".into(), netcode: "lockstep".into(), packs: "".into() };
         assert_eq!(check_hello(&h, &Gate::token(Some("a")), 0).unwrap(), want);
         assert!(check_hello(&json!({"type": "hello", "version": VERSION, "room": LOBBY_PATH}), &Gate::default(), 0).is_err());
         assert!(check_hello(&h, &Gate::token(Some("b")), 0).unwrap_err()["message"].as_str().unwrap().contains("token"));
@@ -1217,6 +1341,52 @@ mod tests {
         assert!(forward("{type: state, tick: 60, state: {a: 1}}", 0).is_some());
         assert_eq!(forward("{type: hello}", 1), None);
         assert_eq!(forward("not: [yaml", 1), None);
+    }
+
+    /// A hello's `meta` (#486): only its shape is checked; every machine
+    /// gets every seat's in `start`, a rejoin keeps the seat's, a seat
+    /// freed before the start forgets it, and it survives storage.
+    #[test]
+    fn seats_carry_their_meta() {
+        assert_eq!(check_meta(None), Ok(Map::new()));
+        assert_eq!(check_meta(Some(&Value::Null)), Ok(Map::new()));
+        let ok = json!({"name": "Ann", "hue": 210, "ready": true, "team": null});
+        assert_eq!(Value::Object(check_meta(Some(&ok)).unwrap()), ok);
+        assert!(check_meta(Some(&json!("Ann"))).unwrap_err().contains("must be a map"));
+        assert!(check_meta(Some(&json!({"name": ["A"]}))).unwrap_err().contains("flat map: \"name\""));
+        assert!(check_meta(Some(&json!({"x": {"y": 1}}))).unwrap_err().contains("flat map"));
+        let many: Map<String, Value> = (0..17).map(|i| (format!("k{i}"), json!(i))).collect();
+        assert!(check_meta(Some(&Value::Object(many))).unwrap_err().contains("at most 16 keys"));
+        assert!(check_meta(Some(&json!({"name": "x".repeat(250)}))).unwrap_err().contains("at most 256 bytes"));
+        let with = |meta: Value| {
+            check_hello(&json!({"type": "hello", "room": "r", "players": 3, "delay": 3, "game": "G", "version": VERSION, "meta": meta}), &Gate::default(), 0)
+        };
+        let bad = with(json!({"name": [1]})).unwrap_err();
+        assert!(bad["message"].as_str().unwrap().contains("flat map"), "{bad}");
+        let mut r = Room::new(&with(json!({"name": "Ann"})).unwrap());
+        let a = r.seat("r", &with(json!({"name": "Ann"})).unwrap(), || 1, secret).unwrap();
+        // A seat freed before the start forgets its meta.
+        let gone = r.seat("r", &with(json!({"name": "Gone"})).unwrap(), || 1, secret).unwrap();
+        r.leave(gone.me);
+        r.seat("r", &with(Value::Null).unwrap(), || 1, secret).unwrap();
+        let c = r.seat("r", &with(json!({"name": "Cy", "hue": 3})).unwrap(), || 1, || "sc".into()).unwrap();
+        let start = c.start.unwrap();
+        assert_eq!(start["meta"], json!([{"name": "Ann"}, {}, {"name": "Cy", "hue": 3}]));
+        assert_eq!(a.me, 0);
+        let stored = Room::from_json(&r.to_json()).unwrap();
+        assert_eq!(stored.metas, r.metas);
+        // Rejoining keeps the seat's meta, whatever the new hello says.
+        r.disconnect(2, 0, 30_000);
+        let mut back = rejoining(json!("sc"), 5);
+        back.meta = check_meta(Some(&json!({"name": "Mallory"}))).unwrap();
+        let again = r.seat("r", &back, || 1, secret).unwrap();
+        assert_eq!(again.rejoined.unwrap().start["meta"][2]["name"], json!("Cy"));
+        // No meta anywhere: start says nothing, as before.
+        let mut plain = Room::new(&hello("G"));
+        plain.seat("r", &hello("G"), || 1, secret).unwrap();
+        let s = plain.seat("r", &hello("G"), || 1, secret).unwrap().start.unwrap();
+        assert!(s.get("meta").is_none(), "{s}");
+        assert!(plain.to_json().get("meta").is_none());
     }
 
     fn rejoining(secrets: Value, from: u64) -> Hello {

@@ -1,0 +1,18 @@
+{
+  "name": "gullhaven: a week behind the counter; the ferry takes Theo; evenings with Aunt Marigold",
+  "inputs": [
+    "I came for the scones, but fine.",
+    "Work at the tea shop", "Work at the tea shop", "Sit with Aunt Marigold", { "go": "evening.album" }, "Go to bed",
+    "Work at the tea shop", "Work at the tea shop", "Go to bed",
+    "Work at the tea shop", "Work at the tea shop", "Sit with Aunt Marigold", { "go": "evening.first-fair" }, "Go to bed",
+    { "weather": "clear" }, "Work at the tea shop", "Work at the tea shop", "Go to bed",
+    "Walk around town", "Work at the tea shop", "Sit with Aunt Marigold", { "go": "evening.recipe" }, "Go to bed",
+    "Work at the tea shop", "Work at the tea shop", "Go to bed",
+    "Work at the tea shop", "Work at the tea shop", "Go to bed",
+    "Just enjoy the fair"
+  ],
+  "expect": {
+    "ending": "Marigold's Apprentice",
+    "vars": { "day": 8, "bond": 3, "coins": 30, "theo_in_town": false, "accused": "nobody" }
+  }
+}

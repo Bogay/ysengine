@@ -28,6 +28,23 @@ impl Saves {
         Saves { dir: None, slots }
     }
 
+    /// An online game's slots: none to start from, so every machine's init
+    /// sees the same env, but `save` effects (on settled ticks) still reach
+    /// `dir`, this machine's own slots, where a later offline start finds them.
+    pub fn online(dir: Option<PathBuf>) -> Saves {
+        Saves { dir, slots: Map::new() }
+    }
+
+    /// Take back the slots an online game (`online`) wrote: read again from
+    /// `dir`, or, kept in memory, the online ones over these.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn back_from_online(&mut self, online: Saves) {
+        match &self.dir {
+            Some(d) => self.slots = read_slots(d, false),
+            None => self.slots.extend(online.slots),
+        }
+    }
+
     /// Read every `<dir>/<slot>.json`. Missing dir means no saves yet. A slot
     /// that can't be read or parsed is skipped with a warning, so one corrupt
     /// save never stops the game from starting.
@@ -94,7 +111,7 @@ fn user_dir_from(name: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<Pa
 /// `name` as one safe folder name: anything but letters, digits, `-`, `_`,
 /// `.` and space becomes `_`, and leading dots go, so it can't climb out.
 /// Trailing dots go too, since Windows drops them from folder names.
-fn folder_name(name: &str) -> String {
+pub fn folder_name(name: &str) -> String {
     let s: String = name
         .chars()
         .map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' })
@@ -200,6 +217,32 @@ fn read_slots(dir: &Path, quarantine: bool) -> Map<String, Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// An online game starts with no slots but writes its saves to the
+    /// player's own folder; back offline, the slots read it again (#484).
+    #[test]
+    fn online_saves_reach_the_players_slots() {
+        let dir = std::env::temp_dir().join(format!("gay-online-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut offline = Saves::open(&dir).unwrap();
+        offline.apply(&json!({"save": {"prefs": 1}, "slot": "prefs"})).unwrap();
+        offline.apply(&json!({"save": {"old": true}, "slot": "gone"})).unwrap();
+        let mut online = Saves::online(offline.dir.clone());
+        assert!(online.slots.is_empty(), "init sees no slots online");
+        online.apply(&json!({"save": {"board": [1, 2]}, "slot": "live"})).unwrap();
+        online.apply(&json!({"save": null, "slot": "gone"})).unwrap();
+        assert!(dir.join("live.json").exists());
+        offline.back_from_online(online);
+        assert_eq!(Value::Object(offline.slots.clone()), json!({"prefs": {"prefs": 1}, "live": {"board": [1, 2]}}));
+        assert_eq!(Value::Object(Saves::open(&dir).unwrap().slots), Value::Object(offline.slots));
+        // Kept in memory (no folder): the online slots go over the offline ones.
+        let mut mem = Saves::memory(json!({"a": 1, "b": 2}).as_object().unwrap().clone());
+        let mut on = Saves::online(None);
+        on.apply(&json!({"save": 3, "slot": "b"})).unwrap();
+        mem.back_from_online(on);
+        assert_eq!(Value::Object(mem.slots), json!({"a": 1, "b": 3}));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// data/ holds JSON and YAML (`.yaml` and `.yml`), with map keys as strings
     /// as in scenes; a name in two files is an error, and other files are left.

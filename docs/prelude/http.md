@@ -76,10 +76,113 @@ running meanwhile, and a turn-based game is woken for it.
 |---|---|
 | `http-get(id url headers=nil)` | the GET effect |
 | `http-post(id url body headers=nil)` | the POST effect |
+| `http-secret(name)` | a header value naming a stored secret: `{"secret" name}` |
+| `secret-set(name value)` | the effect that keeps a secret (nil or `""` forgets it) |
 | `http-answer(in id)` | the whole answer, or nil when this input has none for `id` |
 | `http-ok?(in id)` | true for a 2xx answer, false for another answer, nil without one |
 | `http-body(in id)` | the JSON body of a 2xx answer, else nil |
 | `http-error(in id)` | the error, or `"HTTP 404"` for a status that isn't 2xx; nil when fine or unanswered |
+
+## Secrets: API tokens
+
+A token the player gives the game (a GitHub token, a backend's API key)
+shouldn't be in the state, where the F1 pane and state dumps show it, or in a
+file the game reads back, whose answer `--record` writes into recordings
+players attach to bug reports. Keep it as a **secret** instead, and name it in
+a header:
+
+```yaml
+defn update(s in):
+  cond:
+    # The player typed the token into a text field and pressed Enter.
+    s.token-entered: fx(dissoc(s "token" "token-entered") secret-set("github" s.token))
+    in.pressed.r:
+      fx: s http-get("runs" "https://api.github.com/repos/o/r/actions/runs"
+                    {"Authorization" http-secret("github")})
+    else: s
+```
+
+- `{"secret" "set" "name" "github" "value" "Bearer ghp_..."}` keeps it: on the
+  desktop in one file in the player's data folder, readable by them only
+  (`<data>/GAY Engine/secrets/<game folder>-<hash of its path>.json`, so a game
+  in another folder of the same name can't use them; `<data>/<game>/secrets.json`
+  for a bundled game), in the browser in the page's storage. Both seal it; see
+  [Where secrets are kept](#where-secrets-are-kept). Moving an unbundled
+  game's folder leaves its secrets behind: the player gives them again. A nil or empty
+  value forgets it. Names are 1 to 64 letters, digits, `-`, `_` and `.`; values are
+  one line of at most 8 KB, and a game keeps at most 64.
+- A header whose value is `{"secret" "github"}` gets it when the request goes
+  out. A secret that isn't kept answers the request at once:
+  `{"ok" false "status" 0 "error" "http: no secret named \"github\" ..."}`, which
+  is how a game finds out it should ask the player for one.
+- Only an interactive run keeps and sends them. Replays, `shot` and `test` run the
+  effect without touching the store, and online and hosted games have none.
+- The value passes through the game once, from the text field to `secret-set`:
+  drop it from the state in the same update, as above. The keys typed while
+  `--record` runs are in that recording.
+
+### Where secrets are kept
+
+**Desktop.** The engine keeps one random key per game in the OS keychain
+(macOS Keychain, Windows Credential Manager, the Secret Service on Linux, such
+as GNOME Keyring or KWallet), under the service `GAY Engine` and the game's id
+(the secrets file's name without `.json`, or a bundled game's name). The
+secrets file holds only `{"v" 1 "nonce" .. "data" ..}`: the secrets sealed
+with AES-256-GCM under that key, bound to the game's id so files can't be
+swapped between games.
+
+- The keychain is opened the first time the game needs a secret, on a thread
+  of its own, because it may ask the player to unlock it. Requests that name a
+  secret wait for it; nothing else does.
+- With no keychain (no session bus, a locked keyring that can't ask, a build
+  without the default `keychain` feature) the file stays plain JSON, readable
+  by its owner only, and the log says so once:
+  `[secret] no OS keychain (...); keeping secrets in <path>`. A plain file found
+  once a keychain works is sealed, once.
+- A sealed file whose key can't be read (the keyring is locked, another
+  machine, `--secrets file`) is never started over: requests answer
+  `http: secrets are locked: <why>` and `secret-set` is refused, until the
+  keychain is back or the player runs `gay-engine secrets forget`.
+- `run --secrets auto|keychain|file` (or `GAY_SECRETS`) picks one: `keychain`
+  refuses to go on without one, `file` never asks the keychain.
+- `gay-engine secrets` lists the games that keep secrets;
+  `gay-engine secrets forget <game-dir|id>` removes a game's file and its key.
+- Errors and log lines name the game and the secret, never a value. Replays,
+  `shot` and `test` never open the keychain, so a replay can't ask anyone to
+  unlock theirs.
+
+**Browser.** The page keeps a non-extractable AES-GCM key per game in IndexedDB
+(`gay-engine-keys`), and only the sealed envelope in localStorage
+(`gay-engine-secrets:<game>`). Script can use the key but not read it, so a
+storage dump or a devtools copy shows ciphertext. The origin is the boundary,
+not the game: games served from one origin (one itch.io host, one Pages site)
+can use each other's keys, as they can read each other's storage. Without
+IndexedDB the secrets stay in plain page storage (said once in the log). If the
+site's data is cleared in part and the key is gone, its secrets start over.
+
+**Passkeys (browser, opt-in).** A game that keeps something worth more, such as
+a paid API key, can ask for `secrets: passkey` in `config`. Its key is then kept
+in IndexedDB only wrapped, under a key that a passkey's WebAuthn PRF extension
+gives back after Touch ID, Windows Hello, a phone or a security key's PIN:
+
+- The first time the game needs a secret, the browser asks the player to make a
+  passkey; after that, once per page load. A script on the page or a copied
+  browser profile gets nothing without the player.
+- Secrets the game already kept under the plain IndexedDB key move under the
+  passkey the first time they open.
+- A cancelled prompt answers that request `http: secrets are locked: ...` and
+  refuses that `secret-set`; the next one asks again.
+- Where the browser or authenticator has no PRF (Chrome and Edge 116+, Firefox
+  135+ and Safari 18+ with iCloud Keychain have it; some password managers and
+  older Windows Hello don't) the game gets the IndexedDB key, said once in the
+  log.
+- A passkey belongs to the site's host name: a game moved to another host can't
+  unlock its old secrets, and the player gives them again. Some browsers (Safari)
+  show the prompt only right after a click or a key press.
+- A player who deletes the passkey from their password manager can't unlock
+  the secrets again; every request answers locked until the site's data is
+  cleared.
+- The desktop ignores it: there the OS keychain already asks when it should.
 
 ## Replays, tests and online play
 

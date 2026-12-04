@@ -90,6 +90,49 @@ defn ui-lt-under(u):
   =>: ui-lt-sc2([0 0] u)
 ui-lt-cunder =: ui-lt-frame(ui-new() ui-lt-mouse(10 110 "pressed" "down") ui-lt-under)
 
+# ---- transform: canvas at [100 50], scale 2 ----
+ui-lt-tf =:: {"x": 100, "y": 50, "scale": 2}
+defn ui-lt-tfb(t u):
+  u =: ui-transform-begin(u "cv" t)
+  u =: ui-button(u "b" [0 0 50 20] "B")
+  ui-transform-end: u
+ui-lt-t-hit =: ui-lt-frame(ui-new() ui-lt-mouse(190 85 "pressed" "released") partial(ui-lt-tfb ui-lt-tf))
+ui-lt-t-miss =: ui-lt-frame(ui-new() ui-lt-mouse(95 55 "pressed" "released") partial(ui-lt-tfb ui-lt-tf))
+ui-lt-t-clip =: ui-lt-frame(ui-new() ui-lt-mouse(190 85 "pressed" "released") partial(ui-lt-tfb assoc(ui-lt-tf "clip" [100 50 50 50])))
+ui-lt-t-group =: last(ui-view(ui-lt-t-hit))
+ui-lt-t-items =:: [a, b, c, d]
+defn ui-lt-tdd(u):
+  u =: ui-transform-begin(u "cv" ui-lt-tf)
+  u =: ui-dropdown(u "dd" [0 0 100 20] ui-lt-t-items 0)
+  ui-transform-end: u
+ui-lt-t-open =: ui-lt-frame(ui-new() ui-lt-mouse(110 60 "pressed" "released") ui-lt-tdd)
+ui-lt-t-opened =: ui-lt-frame(ui-lt-t-open {} ui-lt-tdd)
+# The list opens at screen size under the scaled field: rows 20 px from y 90.
+ui-lt-t-pick =: ui-lt-frame(ui-lt-t-opened ui-lt-mouse(110 120 "pressed" "released") ui-lt-tdd)
+ui-lt-t-pop =: last(get(ui-lt-t-opened "overlay"))
+defn ui-lt-ttf(u):
+  u =: ui-transform-begin(u "cv" ui-lt-tf)
+  u =: ui-text-field(u "f" [0 0 100 20] "ab")
+  ui-transform-end: u
+ui-lt-t-ime =: ui-lt-frame(ui-new({"focus" "f"}) {} ui-lt-ttf)
+# Nested: a transform at [10 10] scale 2 in a scroll view scrolled to y 20,
+# and a transform at [10 10] scale 2 in one at [100 50] scale 2.
+defn ui-lt-tsc(u):
+  u =: ui-scroll-begin(u "sc" [0 0 200 200] [0 20] {"content" [200 400]})
+  u =: ui-transform-begin(u "cv" {"x" 10 "y" 10 "scale" 2})
+  u =: ui-button(u "b" [0 0 50 20] "B")
+  ui-scroll-end: ui-transform-end(u)
+ui-lt-t-sc =: ui-lt-frame(ui-new() ui-lt-mouse(60 20 "pressed" "released") ui-lt-tsc)
+ui-lt-t-scmiss =: ui-lt-frame(ui-new() ui-lt-mouse(60 40 "pressed" "released") ui-lt-tsc)
+defn ui-lt-tt(u):
+  u =: ui-transform-begin(u "a" ui-lt-tf)
+  u =: ui-transform-begin(u "b" {"x" 10 "y" 10 "scale" 2})
+  u =: ui-button(u "b" [0 0 50 20] "B")
+  ui-transform-end: ui-transform-end(u)
+# Button corner [0 0] -> [10 10] -> [120 70]; [10 5] -> [30 20] -> [160 90].
+ui-lt-t-tt =: ui-lt-frame(ui-new() ui-lt-mouse(160 90 "pressed" "released") ui-lt-tt)
+ui-lt-t-ttmiss =: ui-lt-frame(ui-new() ui-lt-mouse(115 65 "pressed" "released") ui-lt-tt)
+
 =>: check(
   expect("rows" ui-lt-rows [[0 0 640 30] [0 30 640 350] [0 380 640 20]])
   expect("cols gap" ui-lt-cols [[10 0 45 50] [65 0 45 50]])
@@ -152,4 +195,18 @@ ui-lt-cunder =: ui-lt-frame(ui-new() ui-lt-mouse(10 110 "pressed" "down") ui-lt-
   expect("popup block in screen space" ui-lt-pp.blocks [["dd" [10 20 40 40]]])
   expect("drag inside" ui-value(ui-lt-ss0 "s") 4)
   expect("drag leaves the view" ui-value(ui-lt-ss1 "s") 4)
-  expect("scroll stack empty" contains?(ui-lt-n "ui-impl-layout-scrolls") false))
+  expect("scroll stack empty" contains?(ui-lt-n "ui-impl-layout-scrolls") false)
+  expect("transform maps a click" ui-clicked?(ui-lt-t-hit "b") true)
+  expect("transform misses outside" ui-clicked?(ui-lt-t-miss "b") false)
+  expect("transform clip keeps the mouse out" ui-clicked?(ui-lt-t-clip "b") false)
+  expect("transform group" mapv(\(get(ui-lt-t-group _)) ["x" "y" "scale"]) [100 50 2])
+  expect("transform stack empty" contains?(ui-lt-t-hit "ui-impl-layout-transforms") false)
+  expect("transform popup at screen size" mapv(\(get(ui-lt-t-pop _)) ["x" "y" "scale"]) [100 70 nil])
+  expect("transform popup block on screen" get(ui-lt-t-opened "blocks") [["dd" [100 90 100 80]]])
+  expect("transform popup takes the click unscaled" ui-value(ui-lt-t-pick "dd") 1)
+  expect("transform maps the ime" ui-effects(ui-lt-t-ime) [{"ime" {"x" 180 "y" 50 "w" 2 "h" 40}}])
+  expect("transform in a scroll view" ui-clicked?(ui-lt-t-sc "b") true)
+  expect("transform in a scroll view misses" ui-clicked?(ui-lt-t-scmiss "b") false)
+  expect("transform in a transform" ui-clicked?(ui-lt-t-tt "b") true)
+  expect("transform in a transform misses" ui-clicked?(ui-lt-t-ttmiss "b") false)
+  expect("transforms nest to one stack" contains?(ui-lt-t-tt "ui-impl-layout-transforms") false))

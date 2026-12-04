@@ -76,3 +76,29 @@ fn the_rest_of_clojure_math() {
     // Long/MIN_VALUE by -1 overflows to itself, as in Java, without a panic.
     same(&mut rt, "(let [m (- -9223372036854775807 1)] [(= m (clojure.math/floor-div m -1)) (clojure.math/floor-mod m -1)])", "[true 0]");
 }
+
+#[test]
+fn m4_mul_and_compose_natives() {
+    // The prelude's m4-mul and m4-compose call these (#550).
+    let mut rt = Runtime::new();
+    let id = "[1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1]";
+    let t = "[1 0 0 0 0 1 0 0 0 0 1 0 1 2 3 1]";
+    // Whole numbers stay integers (a cell with a float in it is a float,
+    // as YS's arithmetic makes it); a * b applies b first.
+    same(&mut rt, &format!("(gay.m4/mul {id} {t})"), t);
+    same(&mut rt, &format!("(gay.m4/mul {t} {t})"), "[1 0 0 0 0 1 0 0 0 0 1 0 2 4 6 1]");
+    same(&mut rt, &format!("(gay.m4/mul {t} [2.0 0 0 0 0 2 0 0 0 0 2 0 0 0 0 1])"), "[2.0 0.0 0.0 0.0 0 2 0 0 0 0 2 0 1 2 3 1]");
+    // T * R * S: a quarter yaw and scale 2 send [1 0 0] to [1 2 1].
+    rt.load("(def m (gay.m4/compose [1 2 3] (/ clojure.math/PI 2) 2))").unwrap();
+    near(&mut rt, "(+ (nth m 0) (nth m 12))", 1.0);
+    near(&mut rt, "(+ (nth m 2) (nth m 14))", 1.0);
+    same(&mut rt, "(gay.m4/compose [1 2 3] nil 1)", t);
+    // A zero quaternion is no turn, as quat-norm makes it.
+    same(&mut rt, "(gay.m4/compose [1 2 3] [0 0 0 0] 1)", t);
+    // nil or a short vector is an error, as in the YS versions.
+    assert!(rt.load(&format!("(gay.m4/mul nil {id})")).is_err());
+    assert!(rt.load(&format!("(gay.m4/mul {id} [1 2 3])")).is_err());
+    assert!(rt.load("(gay.m4/compose nil nil 1)").is_err());
+    assert!(rt.load("(gay.m4/compose [1 2 3] [1 2] 1)").is_err());
+    assert!(rt.load("(gay.m4/compose [1 2 3] nil nil)").is_err());
+}

@@ -20,9 +20,48 @@ pub const USER: &str = "user://";
 /// The prefix of the engine's own files, which games can only read.
 pub const ENGINE: &str = "engine://";
 
-/// `engine://notices.yaml`: the third-party notices (notices.yaml at the
-/// repo root, build/notices.rs), embedded in the binary and the web module.
-pub const ENGINE_NOTICES: &str = include_str!("../notices.yaml");
+/// The third-party notices this build embeds: notices.yaml at the repo
+/// root, or, in a build with an app's own native plugins, that file made
+/// again with their crates (build/notices.rs `write_yaml`).
+pub const NOTICES_BASE: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.yaml"));
+
+/// `engine://notices.yaml`: [`NOTICES_BASE`] and the native plugins
+/// compiled in ([`plugin_notices`]) as `plugins:`.
+pub fn engine_notices() -> &'static str {
+    static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    S.get_or_init(|| with_plugins(NOTICES_BASE, &plugin_notices()))
+}
+
+/// The native plugins compiled into this build, as the notices list them:
+/// `{name, version, license, description, notice}`, each key there when the
+/// plugin gives it (`ysc_host::plugins::info`).
+pub fn plugin_notices() -> Vec<Value> {
+    ysc_host::plugins::all()
+        .iter()
+        .map(|p| {
+            let mut v = ysc_host::plugins::info(*p);
+            if let Some(m) = v.as_object_mut() {
+                m.remove("kind");
+                m.remove("functions");
+            }
+            v
+        })
+        .collect()
+}
+
+/// Notices (`base`, YAML) with GAY Engine itself (`engine:`, its version,
+/// licence and LICENSE text, for a credits screen) and the `plugins:` list
+/// added at the end.
+pub fn with_plugins(base: &str, plugins: &[Value]) -> String {
+    let engine = json!({
+        "name": "GAY Engine",
+        "version": crate::version::VERSION,
+        "license": "MIT",
+        "repository": "https://github.com/Bogay/ysengine",
+        "text": include_str!("../LICENSE").trim_end(),
+    });
+    format!("{}\n{}", base.trim_end(), crate::yaml_out::to_yaml(&json!({ "engine": engine, "plugins": plugins })))
+}
 
 /// Is this effect an `fs` request?
 pub fn is_effect(e: &Value) -> bool {
@@ -128,8 +167,9 @@ pub fn rewrite_over(r: &Value, old: &str) -> Option<String> {
 pub enum Op {
     List,
     /// `as`: text (also when missing), yaml, json or image; checked when
-    /// the bytes are there (`read_answer`).
-    Read { as_: Option<String> },
+    /// the bytes are there (`read_answer`). `ordered`: yaml and json maps
+    /// keep the file's key order (#494).
+    Read { as_: Option<String>, ordered: bool },
     /// A read of an engine file (`engine://notices.yaml`): the caller
     /// answers it from `engine_answer`, with no folder.
     Engine { as_: Option<String> },
@@ -137,6 +177,9 @@ pub enum Op {
     Write { text: String },
     /// Fails with `clash` when `to` exists (the caller looks).
     Rename { to: Target, clash: String },
+    /// Copy a file's bytes to `to`, in the same folder (both under
+    /// `user://` or neither). Fails with `clash` when `to` exists.
+    Copy { to: Target, clash: String },
     Delete,
     Mkdir,
     /// The watched paths, each checked.
@@ -145,6 +188,89 @@ pub enum Op {
     Code,
     /// The editor's Packages tool (src/pkg.rs `answer`): the caller answers it.
     Pkg,
+    /// `save-as`: ask the player where to save `text`, offering `name`.
+    /// The answer (`dialog_answer`) comes in a later input.
+    SaveAs { name: String, text: String },
+    /// `offer`: hand the player the file at the request's path (save it
+    /// where they choose), offering `name`.
+    Offer { name: String },
+    /// `open-file`: ask the player for a file, read `as` a `read` would;
+    /// `accept` lists the extensions offered (".yaml"), or is empty for any.
+    OpenFile { accept: Vec<String>, as_: Option<String> },
+}
+
+/// The fs operations that ask the player through a dialog (desktop) or the
+/// page (download, file picker): answered in a later input, and only in a
+/// live run.
+pub const DIALOG_OPS: [&str; 3] = ["save-as", "open-file", "offer"];
+
+/// Does this request ask the player for a file (`DIALOG_OPS`)?
+pub fn is_dialog(r: &Value) -> bool {
+    r.get("fs").and_then(Value::as_str).is_some_and(|op| DIALOG_OPS.contains(&op))
+}
+
+/// A file name to offer in a save dialog: one name, no folders.
+fn file_name(v: &Value, what: &str) -> Result<String, String> {
+    let n = v.as_str().ok_or_else(|| format!("{what}: name must be a string, got {v}"))?;
+    if n.is_empty() || n == "." || n == ".." || n.chars().count() > 255 || n.chars().any(|c| c == '/' || c == '\\' || c.is_control()) {
+        return Err(format!("{what}: name {n:?} must be a file name (no folders), 1 to 255 characters"));
+    }
+    Ok(n.to_string())
+}
+
+/// The extensions an `open-file` offers: `[".yaml" ".yml"]`.
+fn accept_list(v: Option<&Value>) -> Result<Vec<String>, String> {
+    let list = match v {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(a)) => a,
+        Some(other) => return Err(format!("open-file: accept must be a list like [\".yaml\"], got {other}")),
+    };
+    if list.len() > 32 {
+        return Err("open-file: accept lists at most 32 extensions".into());
+    }
+    list.iter()
+        .map(|x| match x.as_str() {
+            Some(e) if e.len() >= 2 && e.len() <= 16 && e.starts_with('.') && e[1..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => {
+                Ok(e.to_ascii_lowercase())
+            }
+            _ => Err(format!("open-file: accept takes extensions like \".yaml\", not {x}")),
+        })
+        .collect()
+}
+
+/// The text a `write` or `save-as` puts down: `text`, or `yaml` (after its
+/// `header`) or `json` data written out.
+fn content(r: &Value, what: &str) -> Result<String, String> {
+    if let Some(t) = r.get("text") {
+        Ok(t.as_str().ok_or_else(|| format!("{what}: text must be a string"))?.to_string())
+    } else if let Some(d) = r.get("yaml") {
+        Ok(yaml_header(r.get("header"))? + &yaml_out::to_yaml(d))
+    } else if let Some(d) = r.get("json") {
+        Ok(yaml_out::to_json(d))
+    } else {
+        Err(format!("{what} needs text, yaml or json"))
+    }
+}
+
+/// The answer to a dialog the player closed without choosing.
+pub fn cancelled_answer() -> Value {
+    json!({ "cancelled": true })
+}
+
+/// The answer to a `save-as` or `offer` saved as the file `name` (the
+/// file's name only: where the player put it stays theirs).
+pub fn saved_answer(name: &str) -> Value {
+    json!({ "ok": true, "name": name })
+}
+
+/// The answer to an `open-file`: the file's name and what a `read` would
+/// answer for its bytes.
+pub fn opened_answer(name: &str, bytes: Vec<u8>, as_: Option<&str>) -> Result<Value, String> {
+    let mut a = read_answer(bytes, as_, name, false)?;
+    if let Value::Object(m) = &mut a {
+        m.insert("name".into(), name.into());
+    }
+    Ok(a)
 }
 
 /// A checked request: what to do, and where.
@@ -202,12 +328,15 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         }
         return Ok(Request { op: Op::Watch { paths }, path: path.into(), at: root(), shown: ".".into() });
     }
+    if DIALOG_OPS.contains(&op) {
+        return dialog(op, path, r, rules);
+    }
     if path.starts_with(ENGINE) {
         if op != "read" {
             return Err(format!("{path:?}: engine:// files are read-only; only read works"));
         }
-        if path != "engine://notices.yaml" {
-            return Err(format!("{path:?}: no such engine file (engine://notices.yaml is the one)"));
+        if !ENGINE_FILES.contains(&path) {
+            return Err(format!("{path:?}: no such engine file (engine://notices.yaml and engine://packages.yaml are the ones)"));
         }
         let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
         return Ok(Request { op: Op::Engine { as_ }, path: path.into(), at: root(), shown: path.into() });
@@ -216,18 +345,17 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
     let shown = if path.is_empty() { ".".to_string() } else { path.to_string() };
     let op = match op {
         "list" => Op::List,
-        "read" => Op::Read { as_: r.get("as").and_then(Value::as_str).map(str::to_string) },
+        "read" => {
+            let ordered = match r.get("ordered") {
+                None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) => true,
+                Some(other) => return Err(format!("read: \"ordered\" wants true or false, not {other}")),
+            };
+            Op::Read { as_: r.get("as").and_then(Value::as_str).map(str::to_string), ordered }
+        }
         "write" => {
             writable(path, rules)?;
-            let text = if let Some(t) = r.get("text") {
-                t.as_str().ok_or("write: text must be a string")?.to_string()
-            } else if let Some(d) = r.get("yaml") {
-                yaml_header(r.get("header"))? + &yaml_out::to_yaml(d)
-            } else if let Some(d) = r.get("json") {
-                yaml_out::to_json(d)
-            } else {
-                return Err("write needs text, yaml or json".into());
-            };
+            let text = content(r, "write")?;
             if at.is_root() {
                 return Err("write needs a path".into());
             }
@@ -246,6 +374,18 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             }
             Op::Rename { to: dest, clash: format!("rename: {to} already exists") }
         }
+        "copy" => {
+            let to = r.get("to").and_then(Value::as_str).ok_or("copy needs \"to\"")?;
+            writable(to, rules)?;
+            if path.starts_with(USER) != to.starts_with(USER) {
+                return Err("copy: both paths must be under user://, or neither".into());
+            }
+            let dest = target(to, rules)?;
+            if at.is_root() || dest.is_root() {
+                return Err("copy copies a file, not the folder itself".into());
+            }
+            Op::Copy { to: dest, clash: format!("copy: {to} already exists") }
+        }
         "delete" => {
             writable(path, rules)?;
             if at.is_root() {
@@ -257,9 +397,42 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             writable(path, rules)?;
             Op::Mkdir
         }
-        other => return Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code, pkg)")),
+        other => return Err(format!(
+            "unknown fs operation {other:?} (list, read, write, rename, copy, delete, mkdir, watch, code, pkg, save-as, open-file, offer)"
+        )),
     };
     Ok(Request { op, path: path.into(), at, shown })
+}
+
+/// Check a `save-as`, `offer` or `open-file` request.
+fn dialog(op: &str, path: &str, r: &Value, rules: &Rules) -> Result<Request, String> {
+    let root = Target { user: false, parts: Vec::new() };
+    match op {
+        "save-as" => {
+            let name = file_name(r.get("name").ok_or("save-as needs a name to offer, like \"level.yaml\"")?, "save-as")?;
+            let text = content(r, "save-as")?;
+            Ok(Request { op: Op::SaveAs { name, text }, path: String::new(), at: root, shown: ".".into() })
+        }
+        "offer" => {
+            if path.starts_with(ENGINE) {
+                return Err(format!("offer: {path:?} is the engine's file, not the game's"));
+            }
+            let at = target(path, rules)?;
+            if at.is_root() {
+                return Err("offer needs the path of a file".into());
+            }
+            let name = match r.get("name") {
+                None | Some(Value::Null) => at.parts.last().cloned().unwrap_or_default(),
+                Some(n) => file_name(n, "offer")?,
+            };
+            Ok(Request { op: Op::Offer { name }, path: path.into(), at, shown: path.into() })
+        }
+        _ => {
+            let accept = accept_list(r.get("accept"))?;
+            let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
+            Ok(Request { op: Op::OpenFile { accept, as_ }, path: String::new(), at: root, shown: ".".into() })
+        }
+    }
 }
 
 impl Request {
@@ -289,22 +462,78 @@ pub fn list_answer(mut entries: Vec<(String, bool, u64)>) -> Value {
 }
 
 /// A `read` answer from the file's bytes: text, data or a PNG's size
-/// (src/load.rs `FsRead`, the fuzzed parser).
-pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown }).map(|d| d.0).map_err(|e| e.0)
+/// (src/load.rs `FsRead`, the fuzzed parser). `ordered`: maps keep the
+/// file's key order, as `ysc::value::ORDERED` maps.
+pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool) -> Result<Value, String> {
+    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered }).map(|d| d.0).map_err(|e| e.0)
 }
 
-/// The answer to a read of an engine file (`Op::Engine`).
+/// The answer to a read of an engine file (`Op::Engine`; `shown` is its path).
 pub fn engine_answer(as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    read_answer(ENGINE_NOTICES.as_bytes().to_vec(), as_, shown)
+    let text = if shown == "engine://packages.yaml" { engine_packages() } else { engine_notices() };
+    read_answer(text.as_bytes().to_vec(), as_, shown, false)
 }
 
-/// The paths a write, rename or delete request changes.
+/// The engine's own files a game can read.
+pub const ENGINE_FILES: &[&str] = &["engine://notices.yaml", "engine://packages.yaml"];
+
+/// The built-in packages and their asset files (build/prelude.rs
+/// `packs_index`): `(name, plugin.yaml, [(path under assets/, size, atlas
+/// text)])`.
+#[allow(clippy::type_complexity)]
+pub const BUILTIN_PACKS: &[(&str, &str, &[(&str, u64, Option<&str>)])] = include!(concat!(env!("OUT_DIR"), "/builtin_packs.rs"));
+
+/// `engine://packages.yaml`: the built-in packages a game can `requires:`,
+/// for the editor's Assets tool. `packages:` lists each one's manifest
+/// (name, version, description, license, exports ...), `files:` (its
+/// assets/, as `{name, size}` with `/` paths) and `atlases:` (each
+/// `.atlas.json`'s data by its path without `.atlas.json`).
+pub fn engine_packages() -> &'static str {
+    static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    S.get_or_init(|| crate::yaml_out::to_yaml(&json!({ "packages": builtin_packs() })))
+}
+
+/// The `pack://` addresses a game can use (src/pack_exports.rs
+/// `completions`): its plugins (name, plugin.yaml text, files under the
+/// plugin's folder), then the built-in packages its sources (`texts`)
+/// `requires:` and it has no plugin of, from [`BUILTIN_PACKS`].
+pub fn pack_completions(mut plugins: Vec<(String, Option<String>, Vec<String>)>, texts: &[&str]) -> Vec<Value> {
+    let wanted: Vec<String> = texts.iter().flat_map(|t| crate::plugin_manifest::requires_in_source(t)).collect();
+    for (name, manifest, files) in BUILTIN_PACKS {
+        if wanted.iter().any(|w| w == name) && !plugins.iter().any(|(p, _, _)| p == name) {
+            plugins.push(((*name).to_string(), Some((*manifest).to_string()), files.iter().map(|(f, _, _)| format!("assets/{f}")).collect()));
+        }
+    }
+    crate::pack_exports::completions(&plugins)
+}
+
+fn builtin_packs() -> Vec<Value> {
+    BUILTIN_PACKS
+        .iter()
+        .map(|(name, manifest, files)| {
+            let mut m = match crate::plugin_manifest::parse(name, manifest) {
+                Ok(Value::Object(m)) => m,
+                _ => serde_json::Map::new(),
+            };
+            m.insert("name".into(), (*name).into());
+            m.insert("files".into(), files.iter().map(|(f, size, _)| json!({ "name": f, "size": size })).collect());
+            let atlases: serde_json::Map<String, Value> = files
+                .iter()
+                .filter_map(|(f, _, t)| Some((f.strip_suffix(".atlas.json")?.to_string(), crate::load::trusted_json((*t)?).ok()?)))
+                .collect();
+            m.insert("atlases".into(), Value::Object(atlases));
+            Value::Object(m)
+        })
+        .collect()
+}
+
+/// The paths a write, rename, copy or delete request changes.
 pub fn written_paths(r: &Value) -> Vec<String> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     match r.get("fs").and_then(Value::as_str) {
         Some("write" | "delete") => s("path").into_iter().collect(),
         Some("rename") => s("path").into_iter().chain(s("to")).collect(),
+        Some("copy") => s("to").into_iter().collect(),
         _ => Vec::new(),
     }
 }
@@ -433,6 +662,36 @@ mod tests {
     }
 
     #[test]
+    fn dialog_requests() {
+        let save = check(&json!({"fs": "save-as", "id": 1, "name": "tartan.yaml", "yaml": {"a": 1}}), &ALL).unwrap();
+        assert_eq!(save.op, Op::SaveAs { name: "tartan.yaml".into(), text: yaml_out::to_yaml(&json!({"a": 1})) });
+        let offer = check(&json!({"fs": "offer", "path": "user://exports/a.svg"}), &ALL).unwrap();
+        assert_eq!((offer.op, offer.at.user), (Op::Offer { name: "a.svg".into() }, true));
+        let renamed = check(&json!({"fs": "offer", "path": "out/a.svg", "name": "board.svg"}), &ALL).unwrap();
+        assert_eq!(renamed.op, Op::Offer { name: "board.svg".into() });
+        let open = check(&json!({"fs": "open-file", "accept": [".YAML", ".yml"], "as": "yaml"}), &ALL).unwrap();
+        assert_eq!(open.op, Op::OpenFile { accept: vec![".yaml".into(), ".yml".into()], as_: Some("yaml".into()) });
+        assert!(is_dialog(&json!({"fs": "offer"})) && !is_dialog(&json!({"fs": "read"})));
+        for (r, why) in [
+            (json!({"fs": "save-as", "text": "x"}), "needs a name"),
+            (json!({"fs": "save-as", "name": "a/b.txt", "text": "x"}), "no folders"),
+            (json!({"fs": "save-as", "name": "..", "text": "x"}), "no folders"),
+            (json!({"fs": "save-as", "name": "a.txt"}), "needs text, yaml or json"),
+            (json!({"fs": "offer"}), "path of a file"),
+            (json!({"fs": "offer", "path": "../x"}), ".."),
+            (json!({"fs": "offer", "path": "engine://notices.yaml"}), "engine's file"),
+            (json!({"fs": "open-file", "accept": "yaml"}), "must be a list"),
+            (json!({"fs": "open-file", "accept": ["yaml"]}), "extensions like"),
+        ] {
+            let e = err(r.clone(), &ALL);
+            assert!(e.contains(why), "{r}: {e}");
+        }
+        let opened = opened_answer("a.yaml", b"n: 1".to_vec(), Some("yaml")).unwrap();
+        assert_eq!(opened, json!({"data": {"n": 1}, "name": "a.yaml"}));
+        assert!(opened_answer("a.yaml", b"n: [".to_vec(), Some("yaml")).is_err());
+    }
+
+    #[test]
     fn engine_files_are_read_only_and_fixed() {
         let ok = check(&json!({"fs": "read", "path": "engine://notices.yaml", "as": "yaml"}), &Rules { read_only: true, ..ALL }).unwrap();
         assert_eq!(ok.op, Op::Engine { as_: Some("yaml".into()) });
@@ -441,6 +700,28 @@ mod tests {
         assert!(err(json!({"fs": "read", "path": "engine://other.yaml"}), &ALL).contains("no such engine file"));
         let d = engine_answer(Some("yaml"), "engine://notices.yaml").unwrap();
         assert!(d["data"]["native"]["crates"].as_array().is_some_and(|c| c.len() > 10), "{}", &d.to_string()[..100]);
+        let spatial = d["data"]["plugins"].as_array().unwrap().iter().find(|p| p["name"] == "spatial").cloned();
+        assert_eq!(spatial.map(|p| (p["license"].clone(), p.get("functions").is_none())), Some((json!("MIT"), true)));
+        assert_eq!((d["data"]["engine"]["license"].as_str(), d["data"]["engine"]["version"].as_str()), (Some("MIT"), Some(crate::version::VERSION)));
+        assert!(d["data"]["engine"]["text"].as_str().is_some_and(|t| t.starts_with("MIT License")));
+    }
+
+    #[test]
+    fn engine_packages_lists_the_built_in_packages() {
+        let d = engine_answer(Some("yaml"), "engine://packages.yaml").unwrap();
+        let packs = d["data"]["packages"].as_array().unwrap();
+        let names: Vec<&str> = packs.iter().filter_map(|p| p["name"].as_str()).collect();
+        assert_eq!(names, crate::game::builtin_names());
+        let hex = packs.iter().find(|p| p["name"] == "hex").unwrap();
+        assert!(hex["version"].is_string() && hex["files"].is_array() && hex["atlases"].is_object(), "{hex}");
+        // Every listed file is there, under the package's assets/.
+        for (name, _, files) in BUILTIN_PACKS {
+            for (f, size, atlas) in *files {
+                let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packages").join(name).join("assets").join(f);
+                assert_eq!(std::fs::metadata(&p).map(|m| m.len()).ok(), Some(*size), "{}", p.display());
+                assert_eq!(atlas.is_some(), f.ends_with(".atlas.json"));
+            }
+        }
     }
 
     #[test]
@@ -505,6 +786,11 @@ mod tests {
         assert!(err(json!({"fs": "rename", "path": "a", "to": "user://a"}), &ALL).contains("both paths"));
         assert_eq!(err(json!({"fs": "rename", "path": "a"}), &ALL), "rename needs \"to\"");
         assert_eq!(err(json!({"fs": "rename", "path": "a", "to": "."}), &ALL), "rename can't move the folder itself");
+        assert!(err(json!({"fs": "copy", "path": "user://a", "to": "a"}), &ALL).contains("both paths"));
+        assert_eq!(err(json!({"fs": "copy", "path": "a"}), &ALL), "copy needs \"to\"");
+        assert!(err(json!({"fs": "copy", "path": "a", "to": "b"}), &Rules { read_only: true, ..ALL }).contains("read-only"));
+        assert_eq!(check(&json!({"fs": "copy", "path": "plugins/ui/assets/b.png", "to": "assets/ui/b.png"}), &ALL).unwrap().op, Op::Copy { to: target("assets/ui/b.png", &ALL).unwrap(), clash: "copy: assets/ui/b.png already exists".into() });
+        assert_eq!(written_paths(&json!({"fs": "copy", "path": "a", "to": "b"})), vec!["b".to_string()]);
         assert_eq!(err(json!({"fs": "delete", "path": "user://"}), &ALL), "delete can't remove the folder itself");
         assert_eq!(err(json!({"fs": "list", "path": 3}), &ALL), "path must be a string, got 3");
         assert!(err(json!({"fs": "frobnicate"}), &ALL).starts_with("unknown fs operation \"frobnicate\""));
@@ -516,8 +802,8 @@ mod tests {
         let bundle = Rules { root_read_only: true, ..ALL };
         assert!(err(json!({"fs": "write", "path": "a", "text": ""}), &bundle).contains("write under user://"));
         assert!(check(&json!({"fs": "write", "path": "user://a", "text": ""}), &bundle).is_ok());
-        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x").unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json or image)");
-        assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png").unwrap_err(), "read a.png: not a PNG image");
+        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json or image)");
+        assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png", false).unwrap_err(), "read a.png: not a PNG image");
         assert_eq!(io_error("read", "user://a.json", true, ""), "read user://a.json: not found");
     }
 
@@ -571,8 +857,8 @@ mod tests {
         /// in the folder its path says (user:// or not), and changes
         /// nothing in a read-only place or the game's folder of a bundle.
         #[test]
-        fn a_checked_request_stays_in_its_folder(op in 0..7usize, p in path(), to in path(), user in any::<bool>(), ro in any::<bool>(), bundle in any::<bool>()) {
-            let op = ["list", "read", "write", "rename", "delete", "mkdir", "watch"][op];
+        fn a_checked_request_stays_in_its_folder(op in 0..8usize, p in path(), to in path(), user in any::<bool>(), ro in any::<bool>(), bundle in any::<bool>()) {
+            let op = ["list", "read", "write", "rename", "delete", "mkdir", "watch", "copy"][op];
             let rules = Rules { user, read_only: ro, root_read_only: bundle };
             let r = json!({"fs": op, "path": p, "to": to, "text": "x", "paths": [p, to]});
             let Ok(req) = check(&r, &rules) else { return Ok(()) };
@@ -580,10 +866,10 @@ mod tests {
             prop_assert!(plain(&req.at));
             prop_assert_eq!(req.at.user, p.starts_with(USER) && !matches!(req.op, Op::Watch { .. }));
             prop_assert!(user || !req.at.user);
-            let writes = matches!(req.op, Op::Write { .. } | Op::Rename { .. } | Op::Delete | Op::Mkdir);
+            let writes = matches!(req.op, Op::Write { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Delete | Op::Mkdir);
             prop_assert!(!(writes && ro));
             prop_assert!(!(writes && bundle && !req.at.user));
-            if let Op::Rename { to: dest, .. } = &req.op {
+            if let Op::Rename { to: dest, .. } | Op::Copy { to: dest, .. } = &req.op {
                 prop_assert_eq!(dest.user, req.at.user);
                 prop_assert!(plain(dest) && !dest.is_root() && !req.at.is_root());
             }

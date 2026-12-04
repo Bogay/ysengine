@@ -96,6 +96,12 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
 
 /// One test in a fresh isolate, so tests never see each other's globals.
 pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> {
+    // A file of the static: folder, as the server sends it.
+    if case.scheduled.is_none()
+        && let Some(r) = app.statics.serve(&case.method, &case.target, &case.headers)
+    {
+        return check_reply(&case.reply, &r);
+    }
     let mut iso = Isolate::load(app)?;
     let mut step = match &case.scheduled {
         Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, "test")),

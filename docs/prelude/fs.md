@@ -30,7 +30,12 @@ are inside the **root**:
   `games/` at `/fs/`, on this machine only); a folder the player picked with the
   File System Access API (`game.useFolder(await HandleFolder.pick())`, Chrome and
   Edge); or else the game's files kept in memory (static hosts, the artifact),
-  where `game.folder.download()` saves what was written.
+  where `game.folder.download()` saves what was written. A `bundle --web`
+  export (and the artifact) ships the game folder as it is, so reads and lists
+  there see the same files and names as `run`: `data/x.yaml` stays
+  `data/x.yaml`, and folders like `decks/` or `seed/` are there. Not `saves/`,
+  `user/`, `tests/`, `out/` or what `bundle.ignore` leaves out. A file is
+  fetched on its first read.
 
 ### The player's folder: `user://`
 
@@ -60,10 +65,19 @@ licenses (what `gay-engine licenses --yaml` prints), for a credits screen. It
 is built into the engine, so a `read` works in `run`, `replay`, `shot`, bundles
 and the browser alike, with `"as" "yaml"` giving the data
 (`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}] "other" [...]} "web" {...}}`;
-a crate's `files` name its license texts by `text` id) or as text. It takes
-no other operation, and no other `engine://` file exists.
+a crate's `files` name its license texts by `text` id; `"engine"` is GAY
+Engine's own name, version, licence and LICENSE text, and `"plugins"` the native
+plugins compiled in) or as text. The [credits package](../packages/credits.md)
+draws it as a credits screen.
 
-`rename` keeps a file in its folder: both paths are under `user://`, or neither.
+`engine://packages.yaml` lists the [built-in packages](../plugins.md#built-in-packages)
+this engine has (what the editor's Assets tool offers): `{"packages" [...]}`,
+each one's `plugin.yaml` with its `name`, its `files` (`{"name" "size"}`, the
+images, atlases, meshes, fonts and sounds under its `assets/`, by `/` path)
+and its `atlases` (each `.atlas.json`'s data by path without the ending).
+`engine://` files take no other operation, and no others exist.
+
+`rename` and `copy` keep a file in its folder: both paths are under `user://`, or neither.
 Watches work on `user://` paths too, and report changes under those names.
 
 Save slots or `user://`? A save slot is one JSON value that `init` gets in
@@ -77,17 +91,29 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "list" "id" i "path" p}` | `{"entries" [{"name" n "dir" bool "size" bytes} ...]}`, sorted by name |
 | `{"fs" "read" "id" i "path" p "as" "text"}` | `{"text" s}` |
 | `{"fs" "read" "id" i "path" p "as" "yaml"}` (or `"json"`) | `{"data" d}` |
+| `{"fs" "read" "id" i "path" p "as" "json" "ordered" true}` (or `"yaml"`) | `{"data" d}`, its maps' keys in the file's order |
 | `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
+| `{"fs" "copy" "id" i "path" p "to" q}` | `{"ok" true}`: a file's bytes as they are (an image, a sound), to a new path |
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
 | `{"fs" "code" "id" i "op" o ...}` | the game's YS checked without running it (see below) |
+| `{"fs" "save-as" "id" i "name" "board.yaml" "yaml" d}` (or `"text"`, `"json"`) | once the player chose: `{"ok" true "name" n}` or `{"cancelled" true}` (see [The player's own files](#the-players-own-files)) |
+| `{"fs" "offer" "id" i "path" "user://exports/a.svg" ["name" n]}` | the same, for a file the game wrote |
+| `{"fs" "open-file" "id" i "accept" [".yaml"] "as" "yaml"}` | once the player chose: what a read answers, with `"name"`, or `{"cancelled" true}` |
 
-A write, rename or delete under `assets/` makes the engine load that file
+A map read from YAML or JSON comes with its keys sorted, as `env.data` does.
+With `"ordered" true` (`fs-read-ordered`), every map in it keeps the file's key
+order instead, so a table shows a file's columns in the order the file has them
+(`keys`, `map` and `for` go through them in that order). The order is part of
+the answer, so recordings and replays keep it, and the browser gives the same.
+Nothing else changes: maps the game builds, `env.data` and saves are as before.
+
+A write, rename, copy or delete under `assets/` makes the engine load that file
 again: the sprite, atlas, font or mesh it holds (the editor's slicer saves an
 atlas and the game shows it; a game writes a mesh and draws it). Everything
 else stays loaded.
@@ -95,8 +121,8 @@ else stays loaded.
 Any failure answers `{"error" "message"}` instead. Several requests can go out
 in one update; they run in order, and a later one with the same id wins.
 Writes make missing parent folders, and go to a temp file that is then renamed
-over the target, so a crash never leaves half a file. `rename` refuses to
-replace an existing file.
+over the target, so a crash never leaves half a file. `rename` and `copy`
+refuse to replace an existing file.
 
 ## Checking code
 
@@ -143,6 +169,40 @@ gets an update for it. `fs-changed(in id)` reads the list.
 The scene editor watches `scenes/`, `prefabs/`, `main.ys` and `src/` this way
 (docs/editor.md).
 
+## The player's own files
+
+A game's files stay in its folder and `user://`, which a player rarely sees (a hidden data folder on the
+desktop, the page's private storage in the browser). Three requests reach the player's own files instead, by
+asking them:
+
+- `fs-save-as(id name data)` asks where to save `data`, offering the file name `name`. A string is saved as it
+  is; other data as JSON for a `.json` name, else as YAML (the effect takes `"text"`, `"yaml"` or `"json"` as a
+  write does).
+- `fs-offer(id path [name])` hands the player a file the game wrote (`user://exports/board.svg`), to save
+  where they choose: an export button.
+- `fs-open-file(id [accept] [as])` asks for a file to open, offering those with the `accept` extensions
+  (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json or image, as `fs-read` does (up to
+  64 MiB).
+
+The answer comes in a later input, once the player chose, so the game keeps running (and drawing) while the
+dialog is open, and a turn-based game gets an update for it. Saved: `{"ok" true "name" "board.yaml"}` (the
+file's name only; where the player put it stays theirs). Opened: `{"name" "level.yaml" "data" ...}`. Closed
+without choosing: `{"cancelled" true}` (`fs-cancelled?(in id)`). A bad request (no name, a name with a folder in
+it, a missing file to offer) is answered at once with `{"error" ...}`.
+
+- **Desktop:** the system's own save and open dialogs (rfd; on Linux through the xdg desktop portal, so the
+  desktop's own file chooser and no GTK in the engine). Without a portal the dialog can't open, and the answer
+  is `{"cancelled" true}`. An engine built without the `dialogs` feature answers `{"error" ...}`.
+- **Browser:** `save-as` and `offer` use the browser's save picker where it has one (Chrome, Edge), else a
+  download of the file. `open-file` shows a file picker. Browsers show a picker only right after a click or key
+  press, so send these from the update that handles one; without it `open-file` answers with an error. A
+  hosted game can't ask.
+- Only a live `run` asks. `replay` brings the recorded answer instead, and `shot` and `test` leave the request
+  unanswered (with a note).
+- Scripts and agents can answer for the player: with `GAY_ENGINE_DIALOG=/path/to/file` every desktop dialog
+  chooses that file at once (a save writes it, an open reads it), and with `GAY_ENGINE_DIALOG=cancel` every
+  dialog is cancelled.
+
 ## YAML out
 
 `"yaml"` writes go through one writer (`src/yaml_out.rs`), so scene files look
@@ -175,16 +235,18 @@ order (a JSON file's own order is not kept).
 
 ## Helpers
 
-- `fs-list(id [path])`, `fs-read(id path [as])`, `fs-write(id path data)`,
+- `fs-list(id [path])`, `fs-read(id path [as])`, `fs-read-ordered(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
-  `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)` make the effects. `fs-read` reads
+  `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
+  `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.
 - `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
   request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
   `fs-error`, `fs-data`, `fs-text` and `fs-entries` pick out one part (`nil` when
-  it isn't there). `fs-changed(in id)` is a watch's changed paths.
+  it isn't there). `fs-changed(in id)` is a watch's changed paths, and `fs-cancelled?(in id)` says
+  whether the player closed a dialog without choosing.
 
 ## Notes
 

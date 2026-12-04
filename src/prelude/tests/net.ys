@@ -12,6 +12,10 @@ net-test-accounts =::
   seed: 1
   net: {me: 0, players: 2, accounts: [{id: "test:ann", name: Ann}, {id: "test:bob", name: Bob}]}
 
+net-test-meta =::
+  seed: 1
+  net: {me: 0, players: 3, meta: [{name: "  Ann  ", hue: 210}, {}, {name: 7}], accounts: [null, {id: "test:bob", name: Bob}, null]}
+
 net-test-local =:: {"dt": 0.5, "tick": 3, "keys": {"w": true}}
 
 =>: check(
@@ -28,6 +32,12 @@ net-test-local =:: {"dt": 0.5, "tick": 3, "keys": {"w": true}}
   expect("name with accounts" net-name(net-test-accounts 1) "Bob")
   expect("name without accounts" net-name(net-test-env 1) "Player 2")
   expect("name offline" net-name({"seed" 1} 0) "Player 1")
+  expect("name from meta, trimmed" net-name(net-test-meta 0) "Ann")
+  expect("an account's name wins" net-name(net-test-meta 1) "Bob")
+  expect("a name that is not a string" net-name(net-test-meta 2) "Player 3")
+  expect("a long name is cut" count(net-name({"net" {"meta" [{"name" apply(str repeat(40 "x"))}]}} 0)) 32)
+  expect("meta" net-meta(net-test-meta 0) {"name" "  Ann  " "hue" 210})
+  expect("no meta" net-meta(net-test-env 1) {})
   expect("id with accounts" net-id(net-test-accounts 0) "test:ann")
   expect("id without accounts" net-id(net-test-env 0) nil)
   expect("count from input" net-count(net-test-in) 2)

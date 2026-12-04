@@ -42,6 +42,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("net.js", include_str!("../web/net.js")),
     ("fs.js", include_str!("../web/fs.js")),
     ("http.js", include_str!("../web/http.js")),
+    ("secrets.js", include_str!("../web/secrets.js")),
     ("frames.js", include_str!("../web/frames.js")),
     ("profile.js", include_str!("../web/profile.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
@@ -183,8 +184,8 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink, ignore: &mut Ignore) -> Result
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::NOTICES.as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::NOTICES_YAML.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::notices().as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::notices_yaml().as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -319,9 +320,31 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     let data = crate::save::read_data(&crate::platform::Native, game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
     // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
-    if !scenes.is_empty() {
-        sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
+    // Always, `{}` when there are none, so the page never asks for a missing file (#502).
+    sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
+    // The rest of the game folder, as a desktop bundle has it, so `fs` reads
+    // and lists in the page's in-memory folder see the same files and names
+    // (data/x.yaml stays data/x.yaml, decks/*.md and seed/ are there: #495,
+    // #508, #466). The page can't list a folder, so files.json lists every
+    // one with its size, and the page fetches a file on its first read.
+    // Not tests/ or out/, which a game doesn't read while it runs.
+    let mut listed = Vec::new();
+    for rel in game_files(game)? {
+        if ["tests", "out"].iter().any(|d| Path::new(&rel).starts_with(d)) {
+            continue;
+        }
+        if ["data.json", "scenes.json", "sources.json", "files.json"].contains(&rel.as_str()) {
+            eprintln!("note: the web export's own game/{rel} takes the place of the game's {rel}, so fs reads of it see that instead");
+            continue;
+        }
+        let bytes = fs::read(game.join(&rel))?;
+        let to = format!("game/{rel}");
+        if !sink.has(&to) {
+            sink.file(&to, &bytes, false)?;
+        }
+        listed.push(serde_json::json!([rel, bytes.len()]));
     }
+    sink.file("game/files.json", serde_json::to_string(&listed)?.as_bytes(), false)?;
 
     // Netlify and Cloudflare Pages read this; it makes the page cross-origin
     // isolated, which browsers without WebAssembly JSPI need.
@@ -340,8 +363,8 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::WEB_NOTICES.as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::WEB_NOTICES_YAML.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::web_notices().as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::web_notices_yaml().as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -489,6 +512,31 @@ fn copy_tree(
         }
     }
     Ok(())
+}
+
+/// Every file of a (staged) game folder, as `/`-separated paths, sorted;
+/// dotfiles and dot-folders left out, as copy_tree leaves them out.
+fn game_files(game: &Path) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    let mut stack = vec![PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        let dir = game.join(&rel);
+        for e in fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
+            let e = e?;
+            let Some(n) = e.file_name().to_str().map(str::to_string) else { continue };
+            if n.starts_with('.') {
+                continue;
+            }
+            let r = rel.join(&n);
+            if e.path().is_dir() {
+                stack.push(r);
+            } else if e.path().is_file() {
+                out.push(r.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
 }
 
 /// How many files `dir` holds, the ones copy_tree would skip anyway
@@ -652,6 +700,8 @@ enum Out {
 struct Sink {
     out: Out,
     count: usize,
+    /// Every path written so far.
+    written: std::collections::HashSet<String>,
     /// The output folder or zip, resolved, so copy_tree never reads it.
     path: Option<PathBuf>,
 }
@@ -674,15 +724,21 @@ impl Sink {
             fs::create_dir_all(path).with_context(|| format!("creating {}", path.display()))?;
             Out::Dir(path.to_path_buf())
         };
-        Ok(Sink { out, count: 0, path: path.canonicalize().ok() })
+        Ok(Sink { out, count: 0, written: Default::default(), path: path.canonicalize().ok() })
     }
 
     fn is_output(&self, p: &Path) -> bool {
         self.path.is_some() && p.canonicalize().ok() == self.path
     }
 
+    /// Whether `rel` was written already.
+    fn has(&self, rel: &str) -> bool {
+        self.written.contains(rel)
+    }
+
     fn file(&mut self, rel: &str, bytes: &[u8], exec: bool) -> Result<()> {
         self.count += 1;
+        self.written.insert(rel.to_string());
         match &mut self.out {
             Out::Dir(root) => {
                 let p = root.join(rel);
@@ -756,6 +812,11 @@ mod tests {
     fn web_export_to_folder() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g = sample_game("web");
+        fs::create_dir_all(g.join("decks")).unwrap();
+        fs::write(g.join("decks/talk.md"), "# Hi\n").unwrap();
+        fs::write(g.join("data/ferries.yaml"), "- a\n").unwrap();
+        fs::create_dir_all(g.join("tests")).unwrap();
+        fs::write(g.join("tests/t.ys"), "!ys-0\n").unwrap();
         let out = tmp("web");
         let made = run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]));
         // Every web export needs the engine's module, which draws it.
@@ -781,6 +842,20 @@ mod tests {
         assert_eq!(scenes["scenes"]["start"]["entities"][0]["id"], "hero");
         assert_eq!(scenes["prefabs"], serde_json::json!({}));
         assert_eq!(scenes["input"]["actions"]["jump"], serde_json::json!(["space", "pad-a"]));
+        // The rest of the game folder ships as it is, listed with sizes in
+        // files.json for the page's in-memory folder (#495, #508, #466):
+        // not saves/, user/, tests/ or dotfiles.
+        let files: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("game/files.json")).unwrap()).unwrap();
+        let listed: Vec<&str> = files.as_array().unwrap().iter().map(|f| f[0].as_str().unwrap()).collect();
+        assert_eq!(
+            listed,
+            ["assets/sub/a.png", "data/ferries.yaml", "data/level.json", "decks/talk.md", "input.yaml", "main.ys", "plugins/trail/05-trail.ys",
+             "plugins/trail/plugin.yaml", "scenes/start.yaml", "src/util.ys"]
+        );
+        assert_eq!(files[3], serde_json::json!(["decks/talk.md", 5]));
+        assert_eq!(fs::read_to_string(out.join("game/decks/talk.md")).unwrap(), "# Hi\n");
+        assert!(out.join("game/data/ferries.yaml").is_file() && out.join("game/scenes/start.yaml").is_file());
+        assert!(!out.join("game/tests").exists() && !out.join("game/user").exists() && !out.join("game/.hidden").exists());
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(html.contains(r#"<meta name="ysweb-game" content="game/">"#));
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
@@ -799,8 +874,8 @@ mod tests {
         assert!(!out.join("lib").exists() && !out.join("runtime").exists());
         assert!(!fs::read_to_string(out.join("README.txt")).unwrap().contains("libys"));
         // Both notices files, from the same data.
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::NOTICES);
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::NOTICES_YAML);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices());
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::notices_yaml());
         let _ = fs::remove_dir_all(&out);
         // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
         if find_engine_pkg().is_none() {
@@ -812,8 +887,8 @@ mod tests {
         assert!(out.join("engine/pkg/gay_engine_web_bg.wasm").is_file());
         assert!(out.join("wasm.js").is_file());
         assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::WEB_NOTICES);
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::WEB_NOTICES_YAML);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::web_notices());
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::web_notices_yaml());
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
         let _ = fs::remove_dir_all(&out);
@@ -996,6 +1071,8 @@ mod tests {
         let data = crate::load::trusted_json(&fs::read_to_string(out.join("game/data.json")).unwrap()).unwrap();
         assert_eq!(data["level"]["n"], 1);
         assert!(data.get("secret").is_none(), "{data}");
+        let files = fs::read_to_string(out.join("game/files.json")).unwrap();
+        assert!(files.contains("src/util.ys") && !["debug", "secret", "psd", "tests/"].iter().any(|n| files.contains(n)), "{files}");
         let _ = fs::remove_dir_all(&out);
     }
 

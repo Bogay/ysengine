@@ -76,7 +76,7 @@ sz-env =::
   scenes:
     stack:
       layers:
-      - {tilemap: back, sheet: tiles, tile: 16, rows: ['a'], filter: linear}
+      - {tilemap: back, sheet: tiles, tile: 16, rows: ['a'], filter: linear, occluder: true}
       - {tilemap: front, sheet: tiles, tile: 16, z: 1, rows: [[[1, 2, 3]]]}
       - {tilemap: mid, sheet: tiles, tile: 16, z: 0, rows: ['b']}
       - {tilemap: walls, sheet: tiles, tile: 16, hidden: true, rows: ['#.'], legend: {'#': wall, '.': null}}
@@ -256,10 +256,11 @@ lt-file =::
   name: lit
   ambient: '#202030'
   layers:
-  - {image: sky, parallax: 0.5}
+  - {image: sky, parallax: 0.5, normal: sky-n}
   entities:
-  - {id: lamp, pos: [10, 20], rot: 1.5707963, scale: 2, look: [{rect: [4, 4]}, {light: 50, at: [5, 0], cone: 1, color: orange, energy: 2}]}
+  - {id: lamp, pos: [10, 20], rot: 1.5707963, scale: 2, look: [{rect: [4, 4]}, {light: 50, at: [5, 0], cone: 1, color: orange, energy: 2, height: 7, penumbra: 3, shadows: false}]}
   - {id: bulb, pos: [0, 0], look: {light: 30}}
+  - {id: pillar, pos: [40, 40], look: {circle: 5, occluder: true}}
 lt-draw =: scene-draw(engine-split(scene-spawn({} lt-file)).0)
 lt-group =: get(first(lt-draw) "group")
 lt-light =: first(filter(\(get(_ "light2d")) lt-group))
@@ -276,9 +277,13 @@ lt-cam =: scene-camera-view({"camera" {"x" 100 "y" 0 "zoom" 1 "home" [0 0]}} 100
   expect("a look's parallax" get(nth(px-draw 3) "parallax") 0.3)
   expect("layers of a file not spawned yet" count(px-unspawned) 4)
   expect("a scene with ambient draws as one lit group" vector(count(lt-draw) get(first(lt-draw) "ambient")) [1 "#202030"])
-  expect("its layers and looks inside" mapv(\(get(_ "id")) lt-group) ["sky" "lamp" "lamp" "bulb"])
+  expect("its layers and looks inside" mapv(\(get(_ "id")) lt-group) ["sky" "lamp" "lamp" "bulb" "pillar"])
+  near("its penumbra scaled too" get(lt-light "penumbra") 6)
+  expect("shadows and occluder pass" vector(get(lt-light "shadows") get(last(lt-group) "occluder")) [false true])
   near("a light look is a light2d at the entity, moved by at" get(lt-light "light2d") [10 30])
   near("its radius scaled, pointing along the entity's rot" vector(get(lt-light "radius") get(lt-light "rot")) [100 1.5707963])
+  near("its height scaled too" get(lt-light "height") 14)
+  expect("an image layer's normal map" get(first(lt-group) "normal") "sky-n")
   expect("other fields pass" select-keys(lt-light ["cone" "color" "energy" "id"]) {"cone" 1 "color" "orange" "energy" 2 "id" "lamp"})
   expect("lights without ambient light a white scene" get(first(lt-plain) "ambient") "white")
   expect("no lights and no ambient, no group" get(first(lt-none) "group") nil)
@@ -319,12 +324,15 @@ lt-cam =: scene-camera-view({"camera" {"x" 100 "y" 0 "zoom" 1 "home" [0 0]}} 100
   expect("draw order, z last" map(\(get(_ "id")) sf-draw) ["ground" "crate1" "crate2" "level1/3" "hero"])
   near("draw poly" get(sf-draw.3 "poly") [[0 0] [10 0] [0 10]])
   near("draw polyline turned and scaled" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 1.5707963 2 "p") "polyline") [[5 5] [5 25]])
+  near("draw flat polyline stays flat" get(scene-impl-cmd({"polyline" [0 0 10 0] "width" 4} [5 5] 1.5707963 2 "p") "polyline") [5 5 5 25])
+  near("draw flat poly" get(scene-impl-cmd({"poly" [0 0 10 0 0 10]} [1 2] 0 1 "p") "poly") [1 2 11 2 1 12])
   expect("polyline fields pass" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 0 1 "p") "width") 4)
   near("draw scaled circle" get(sf-draw.4 "circle") [10 20 10])
   expect("layer z order" map(\(get(_ "id")) sz-draw) ["back" "low" "shadow" "mid" "coin" "front" "hero"])
   expect("flip cells pass through" get(nth(sz-draw 5) "tilemap") [[[1 2 3]]])
   expect("a tilemap layer's filter reaches its draw" get(sz-draw.0 "filter") "linear")
   expect("other layers have none" get(nth(sz-draw 3) "filter") nil)
+  expect("a tilemap layer's occluder reaches its draw" vector(get(sz-draw.0 "occluder") get(nth(sz-draw 3) "occluder")) [true nil])
   expect("a sprite look's filter reaches its draw" get(sl-draw.0 "filter") "linear")
   expect("a scaled sprite keeps it inside its group" get-in(sl-draw.1 ["group" 0 "filter"]) "linear")
   expect("region flip cells pass through" get(nth(sz-draw 1) "tilemap") [[{"region" "r" "flip" 1}]])
