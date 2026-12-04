@@ -30,7 +30,11 @@ pub const FILE: &str = "plugin.yaml";
 
 /// The kinds of plugin this engine runs. `assets` has no code: images,
 /// sounds, fonts and data files only.
-pub const KINDS: &[&str] = &["ys", "assets"];
+pub const KINDS: &[&str] = &["ys", "assets", "source"];
+
+/// The kind of plugin that is a program answering a source's calls (#490):
+/// `run:` names it, `ops:` its operations (src/process_source.rs).
+pub const SOURCE: &str = "source";
 
 /// The kind of plugin that may not have code.
 pub const ASSETS: &str = "assets";
@@ -85,16 +89,21 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     if kind == "component" {
         return Err(format!(
             "{file}: plugin {name} is a WebAssembly component (kind: component), which GAY Engine {} can't run yet: \
-             only kind: ys and kind: assets plugins run (see https://github.com/Bogay/ysengine/issues/101)",
+             only kind: ys, kind: assets and kind: source plugins run (see https://github.com/Bogay/ysengine/issues/101)",
             crate::version::VERSION
         ));
     }
     if !KINDS.contains(&kind.as_str()) {
         return Err(format!(
-            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys and kind: assets): \
+            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys, kind: assets and kind: source): \
              a newer engine may run it",
             crate::version::VERSION
         ));
+    }
+    if kind == SOURCE {
+        source_of(&file, &m)?;
+    } else if m.get("run").is_some() {
+        warnings.push(format!("{file}: run: is for kind: source plugins (a program that answers source effects); add kind: source"));
     }
     m.insert("kind".into(), json!(kind));
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
@@ -103,6 +112,81 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     license_file_of(&file, m.get("license_file"))?;
     crate::pack_exports::exports_of(&file, m.get("exports"))?;
     Ok((Value::Object(m), warnings))
+}
+
+/// A `kind: source` plugin's program and operations, from its manifest.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SourceSpec {
+    /// The program and its arguments on this platform (`run:`); None when
+    /// the manifest has none for it.
+    pub run: Option<Vec<String>>,
+    /// Its operations: name, `call` or `stream`, args and doc as the docs
+    /// show them.
+    pub ops: Vec<(String, String, String, String)>,
+}
+
+/// `run:` and `ops:` of a `kind: source` manifest (`file` names it in
+/// errors). `run:` is a list (`[python3, tail.py]`), one program's name, or
+/// a map from platform (`linux`, `macos`, `windows`) to either. Its program
+/// is a bare name (found in the plugin's folder, else on PATH) or a path
+/// inside the plugin's folder (`bin/tail`): never outside it.
+pub fn source_of(file: &str, m: &Map<String, Value>) -> Result<SourceSpec, String> {
+    let one = |v: &Value, at: &str| -> Result<Vec<String>, String> {
+        let words: Vec<String> = match v {
+            Value::String(s) => vec![s.clone()],
+            Value::Array(a) => a
+                .iter()
+                .map(|w| w.as_str().map(str::to_string).ok_or_else(|| format!("{file}: {at} wants text, like [python3, tail.py], got {w}")))
+                .collect::<Result<_, _>>()?,
+            other => return Err(format!("{file}: {at} wants a program and its arguments, like [python3, tail.py], got {other}")),
+        };
+        let Some(prog) = words.first().filter(|p| !p.trim().is_empty()) else {
+            return Err(format!("{file}: {at} names no program"));
+        };
+        if prog.contains(['/', '\\']) && !plain(prog) {
+            return Err(format!(
+                "{file}: {at} runs {prog:?}, outside the plugin's folder: name a program on PATH (python3) or one in the folder (bin/tail)"
+            ));
+        }
+        Ok(words)
+    };
+    let run = match m.get("run") {
+        None | Some(Value::Null) => return Err(format!("{file}: a kind: source plugin needs run:, the program that answers it, like run: [python3, tail.py]")),
+        Some(Value::Object(by)) => {
+            let mut mine = None;
+            for (os, v) in by {
+                if !["linux", "macos", "windows"].contains(&os.as_str()) {
+                    return Err(format!("{file}: run: has {os:?}; its platforms are linux, macos and windows"));
+                }
+                let words = one(v, &format!("run: {os}"))?;
+                if os == std::env::consts::OS {
+                    mine = Some(words);
+                }
+            }
+            mine
+        }
+        Some(v) => Some(one(v, "run:")?),
+    };
+    let mut ops = Vec::new();
+    match m.get("ops") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(o)) => {
+            for (name, v) in o {
+                let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                let kind = match v.get("kind") {
+                    None | Some(Value::Null) => "call".to_string(),
+                    Some(Value::String(k)) if k == "call" || k == "stream" => k.clone(),
+                    Some(other) => return Err(format!("{file}: ops: {name}: kind is call or stream, not {other}")),
+                };
+                if !(v.is_object() || v.is_null()) {
+                    return Err(format!("{file}: ops: {name} wants a map like {{kind: call, args: \"repo\", doc: \"...\"}}"));
+                }
+                ops.push((name.clone(), kind, text("args"), text("doc")));
+            }
+        }
+        Some(other) => return Err(format!("{file}: ops: wants a map of operations, like ops: {{status: {{kind: call}}}}, got {other}")),
+    }
+    Ok(SourceSpec { run, ops })
 }
 
 /// A path inside the package, as its manifest names one: `/`-separated,
@@ -449,6 +533,35 @@ mod tests {
         let u = e("kind: native");
         assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
         assert!(e("kind: 3").contains("kind should be text"));
+    }
+
+    #[test]
+    fn source_plugins_name_their_program_and_ops() {
+        let src = |t: &str| {
+            let Value::Object(m) = yaml(t) else { panic!() };
+            source_of("plugins/tail/plugin.yaml", &m)
+        };
+        let ok = src("kind: source\nrun: [python3, tail.py]\nops: {lines: {args: \"{file n}\", doc: last lines}, follow: {kind: stream}}").unwrap();
+        assert_eq!(ok.run, Some(vec!["python3".to_string(), "tail.py".to_string()]));
+        assert_eq!(ok.ops, [("follow".into(), "stream".into(), "".into(), "".into()), ("lines".into(), "call".into(), "{file n}".into(), "last lines".into())]);
+        assert_eq!(src("run: bin/tail").unwrap().run, Some(vec!["bin/tail".to_string()]));
+        // A map by platform: only this one's is used, but each is checked.
+        let by = src("run: {linux: bin/tail, macos: bin/tail-mac, windows: bin/tail.exe}").unwrap();
+        assert!(by.run.unwrap()[0].starts_with("bin/tail"));
+        assert_eq!(src("run: {plan9: x}").unwrap_err(), "plugins/tail/plugin.yaml: run: has \"plan9\"; its platforms are linux, macos and windows");
+        assert!(src("run: {linux: ../x}").unwrap_err().contains("outside the plugin's folder"));
+        for bad in ["run: /usr/bin/python3", "run: ../tail", "run: [\"a/../../b\"]", "run: \"C:\\\\x.exe\""] {
+            assert!(src(bad).unwrap_err().contains("outside the plugin's folder"), "{bad}");
+        }
+        assert!(src("ops: {}").unwrap_err().contains("needs run:"));
+        assert!(src("run: []").unwrap_err().contains("names no program"));
+        assert!(src("run: 3").unwrap_err().contains("a program and its arguments"));
+        assert!(src("run: x\nops: {a: {kind: poll}}").unwrap_err().contains("call or stream"));
+        assert!(src("run: x\nops: [a]").unwrap_err().contains("a map of operations"));
+        // check() takes kind: source and checks run:; other kinds warn about one.
+        assert_eq!(check("tail", &yaml("kind: source\nrun: x")).unwrap().0["kind"], "source");
+        assert!(check("tail", &yaml("kind: source")).unwrap_err().contains("needs run:"));
+        assert!(check("tail", &yaml("run: x")).unwrap().1[0].contains("add kind: source"));
     }
 
     #[test]

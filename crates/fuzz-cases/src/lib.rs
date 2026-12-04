@@ -61,7 +61,7 @@ mod server_config;
 mod router;
 
 pub use load::InputKind;
-use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, Yaml};
+use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, SourceLine, Yaml};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -354,6 +354,15 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             // A game may load the text itself (ysc's json/load).
             let _ = ys_call("fuzz-json-load", &[json!(body)]);
         }
+        InputKind::SourceLine => {
+            let Ok(t) = std::str::from_utf8(data) else { return Ok(()) };
+            if let Ok(SourceLine(m)) = load::<SourceLine>(t) {
+                // As src/process_source.rs hands it on: a stream's event or
+                // a call's value, into a later input's sources.
+                let a = json!({"ok": m.get("ok").and_then(Value::as_bool).unwrap_or(true), "value": m.get("value").cloned().unwrap_or(Value::Null), "events": [m.get("event").cloned().unwrap_or(Value::Null)]});
+                strict(ys_call("fuzz-source", &[a]), "reading a source answer threw")?;
+            }
+        }
         InputKind::RichText => {
             let Some(t) = text().filter(|t| t.len() <= 1024) else { return Ok(()) };
             strict(ys_call("fuzz-rich", &[json!(t)]), "rich text threw (unknown tags should stay text)")?;
@@ -452,7 +461,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Ldtk => glob(&["games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
         InputKind::Aseprite => glob(&["games/*/aseprite"], &["json"]),
         InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
-        InputKind::Http => vec![],
+        InputKind::Http | InputKind::SourceLine => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
         InputKind::Markdown => glob(&["docs", "docs/prelude", "crates/gay-markdown/tests/seeds"], &["md"]),
         InputKind::Recording => glob(&["games/*/"], &["jsonl"]),

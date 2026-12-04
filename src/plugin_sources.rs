@@ -230,8 +230,12 @@ pub struct Sources {
     pub mode: Mode,
     /// The names the game's config `requires:`: the only sources it may use.
     pub allowed: Vec<String>,
-    /// Where backends come from: the compiled-in plugins'.
+    /// Where backends come from: the game's process sources
+    /// (src/process_source.rs) on the desktop, then the compiled-in plugins'.
     pub backends: Backends,
+    /// Sources this engine can't run that only the desktop's can (a
+    /// program, in the browser): their effects say so.
+    pub desktop_only: Vec<String>,
     workers: HashMap<String, Worker>,
     /// Calls out: tag -> id.
     calls: HashMap<u64, String>,
@@ -253,6 +257,7 @@ impl Default for Sources {
         Sources {
             mode: Mode::Quiet,
             allowed: Vec::new(),
+            desktop_only: Vec::new(),
             backends: Box::new(ysc_host::plugins::source_backend),
             workers: HashMap::new(),
             calls: HashMap::new(),
@@ -401,6 +406,9 @@ impl Sources {
         }
         if !self.workers.contains_key(source) {
             let Some(b) = (self.backends)(source) else {
+                if self.desktop_only.iter().any(|d| d == source) {
+                    return Err(format!("source {source} runs a program, which only the desktop engine does (not the browser)"));
+                }
                 return Err(format!("no source {source} in this engine"));
             };
             eprintln!("[source] started {source}");
