@@ -1,0 +1,5 @@
+{
+  "name": "wuxia: the bounty only appears with some fame",
+  "inputs": ["下山闖蕩", { "go": "escort.chief" }],
+  "expect": { "error_contains": "event \"escort.chief\" cannot happen now" }
+}

@@ -21,6 +21,10 @@ down =: lobby-update(typed {"dt" 0 "pressed" {"down" true} "lobby" lobby-test-se
 chose =: lobby-update(down {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-seen})
 # Open a new room (the button at x 386..754, y 364..398 in the default rect).
 opened =: lobby-update(assoc(f1 "name" "my room!" "private" true) {"dt" 0 "mouse" {"x" 500 "y" 380 "pressed" true "released" true} "lobby" lobby-test-seen})
+# With "meta", every join carries it.
+m1 =: lobby-update(lobby-new({"players" 3 "delay" 6 "meta" {"name" "Ann"}}) {"dt" 0.5 "lobby" lobby-test-seen})
+m-chose =: lobby-update(lobby-update(assoc(m1 "password" "pw") {"dt" 0 "pressed" {"down" true} "lobby" lobby-test-seen}) {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-seen})
+m-opened =: lobby-update(assoc(m1 "name" "my room!") {"dt" 0 "mouse" {"x" 500 "y" 380 "pressed" true "released" true} "lobby" lobby-test-seen})
 # Waiting: Cancel has the focus, and enter stands up again.
 waiting =: lobby-update(f1 {"dt" 0 "lobby" lobby-test-waiting})
 cancel =: lobby-update(waiting {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-waiting})
@@ -41,6 +45,8 @@ cancel =: lobby-update(waiting {"dt" 0 "pressed" {"enter" true} "lobby" lobby-te
   expect("lists again after 2 s" lobby-fx(f5) [{"lobby" "list"}])
   expect("menu highlight" ui-value(get(down "ui") "lobby-rooms") 1)
   expect("choosing joins" lobby-fx(chose) [{"lobby" "join" "room" "b" "password" "pw"}])
+  expect("choosing joins with meta" lobby-fx(m-chose) [{"lobby" "join" "room" "b" "password" "pw" "meta" {"name" "Ann"}}])
+  expect("opening a room with meta" get(first(lobby-fx(m-opened)) "meta") {"name" "Ann"})
   expect("opening a room" lobby-fx(opened)
     [{"lobby" "join" "room" "my-room-" "players" 3 "delay" 6 "private" true "password" ""}])
   expect("no back" lobby-back?(f1) false)

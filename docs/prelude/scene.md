@@ -164,7 +164,7 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
 - **Looks.** `pos` is the entity's centre and `rot`/`scale` turn and size the
   look around it. A look is one map (or a list of them) with one of:
   `rect: [w h]` (centred), `circle: r`, `poly: [[x y] ...]`,
-  `polyline: [[x y] ...]` and `line: [x1 y1 x2 y2]` (relative to `pos`; widths
+  `polyline: [[x y] ...]` (either also as a flat `[x0 y0 x1 y1 ...]`) and `line: [x1 y1 x2 y2]` (relative to `pos`; widths
   are not scaled), `light: radius` (a 2D light, see "Lights"), `sprite: name` (`pos` is where
   its pivot lands, the top left without one; scaled through `w`/`h`, or a
   `group` without them), `text: "..."` (`size` times the scale), or
@@ -617,10 +617,23 @@ entities:
   flicker or pulse (`games/lantern` flickers its torches and sweeps its
   searchlight by turning the entity). `s["scene-files"][name]["ambient"]` is
   the ambient `scene-draw` uses: change it there for day and night.
+- Normal maps ([README](../../README.md#normal-maps)): `normal: name` on a
+  sprite look, an image layer or a tilemap layer gives it one, and `height`
+  on a light look says how far above the scene the light is (default a
+  quarter of its radius; it grows with the entity's scale like the radius).
+  `games/relief` has a normal-mapped wall and shields.
+- Shadows ([README](../../README.md#shadows)): `occluder: true` on a rect,
+  circle, poly, polyline, line or sprite look, or on a tilemap layer, makes
+  it block the scene's lights (its shadow starts at its far side; its own
+  body stays lit). `shadows: false` on a light look ignores occluders, and
+  `penumbra` (the lamp's width in pixels, growing with the entity's scale)
+  softens its shadows. `games/umbra` is a crypt with a wall layer, pillars
+  and crates that cast them.
 - In the [editor](../editor.md) a light look shows its radius (a wedge for a
   cone), and the selected light has a handle on its edge to resize it or
-  turn the cone; the inspector edits its radius, colour, cone and energy,
-  and the Scene section sets `ambient`.
+  turn the cone; the inspector edits its radius, colour, cone, energy,
+  height, penumbra and shadows, a sprite look's normal map, a shape or
+  sprite look's Occluder, and the Scene section sets `ambient`.
 
 ### Tilemap layers with a tileset
 

@@ -50,6 +50,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `math-interop` | correctness | `Math/sin`, `Math/PI` and other `Math/` host calls: ysc stops the game on them (host interop); write `clojure::math/sin` (not checked in `defshader`) |
 | `unbounded-iterate` | correctness | `count`, `vec`, `reduce` and the like on `iterate(...)`, which never ends; `take` first |
 | `core-update` | correctness | `update(m :k f)` in a game whose own `update` replaces clojure.core's; write `update-in(m [:k] f)` |
+| `unknown-source-op` | correctness | a `source` effect asking a native plugin's source for an operation it doesn't have, or a stream with `source-call` (a call with `source-open`); see [Sources](plugins.md#sources) |
 | `unknown-name` | correctness | a name nothing defines |
 | `wrong-arity` | correctness | a call with a number of arguments the function doesn't take |
 | `unused-local` | suspicious | a local (`x =: ...`) nothing reads; `_x` is never flagged |

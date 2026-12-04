@@ -83,3 +83,40 @@ defn grid-pairs:
     xs =: get(g "xs")
     ys =: get(g "ys")
     =>: vec(for([i range(count(xs)) j grid-near(g get(xs i) get(ys i) r) :when (j > i)] vector(i j)))
+
+# How far to push each of the grid's entities, [dx dy], away from the others
+# within r of it: share (default 0.5) of the overlap r - d for each, along
+# the line from the other one. Two at one spot (closer than 0.01) move
+# nudge (default r / 16) apart along x, the lower index left. With every
+# [n k], only entities whose index is k mod n move; the rest get [0 0].
+defn grid-separate:
+  (g r): grid-separate(g r nil)
+  (g r opts):
+    r =: double(r)
+    share =: double(get(opts "share" 0.5))
+    nudge =: double(get(opts "nudge" (r / 16)))
+    every =: get(opts "every" [1 0])
+    n =: first(every)
+    k =: mod(second(every) n)
+    xs =: get(g "xs")
+    ys =: get(g "ys")
+    =>: mapv(partial(spatial-impl-push g xs ys r share nudge n k) range(count(xs)))
+
+defn spatial-impl-push(g xs ys r share nudge n k i):
+  if (rem(i n) == k):
+    then:
+      x =: get(xs i)
+      y =: get(ys i)
+      =>: reduce(partial(spatial-impl-push-from xs ys r share nudge i x y) vector(0.0 0.0) grid-near(g x y r))
+    else: vector(0.0 0.0)
+
+defn spatial-impl-push-from(xs ys r share nudge i x y acc j):
+  dx =: x - get(xs j)
+  dy =: y - get(ys j)
+  d =: clojure::math/sqrt(((dx * dx) + (dy * dy)))
+  cond:
+    (j == i): acc
+    (d < 0.01): vector((acc.0 + if((i < j) (0.0 - nudge) nudge)) acc.1)
+    else:
+      k =: ((r - d) / d) * share
+      =>: vector((acc.0 + (dx * k)) (acc.1 + (dy * k)))

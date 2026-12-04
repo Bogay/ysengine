@@ -206,7 +206,9 @@ widgets.
   `when(not(ui-over?(ui)) place-tower(s))`.
 - `ui-effect(ui e)` asks for an effect, such as `{"copy" text}`, and
   `ui-effects(ui)` lists the frame's. Return them from `update`:
-  `apply(fx s ui-effects(ui))`.
+  `apply(fx s ui-effects(ui))`. In a turn-based game, a frame with events also
+  asks for `{"update-again" true}`, so the widgets show what the events changed
+  at once instead of on the next key or mouse move.
 - `ui-cursor(ui name)` asks for a mouse cursor shape for this frame (the last call
   wins). When the shape changes, `ui-end` adds a `{"cursor" name}` effect, and
   `"default"` when nothing asked.

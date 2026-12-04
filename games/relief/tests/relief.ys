@@ -1,0 +1,22 @@
+!ys-0
+
+# Relief tests: run with `gay-engine test games/relief`.
+
+s0 =: test-init(1)
+v0 =: test-view(s0)
+cmds =: get(first(v0) "group")
+defn by-id(id): first(filter(\(get(_ "id") == id) cmds))
+moved =: test-run(s0 [{"keys" ["right"]} {"keys" ["right"]}])
+raised =: test-run(s0 [{"keys" ["w"]} {"keys" ["w"]}])
+flat =: test-step(s0 {"pressed" ["n"]})
+fcmds =: get(first(test-view(flat)) "group")
+
+=>: check(
+  expect("the hall is one lit group" get(first(v0) "ambient") "#1c1c26")
+  expect("the wall has its normal map" get(first(filter(\(get(_ "tilemap")) cmds)) "normal") "bricks-n")
+  expect("so do the shields" mapv(\(get(by-id(_) "normal")) ["shield" "mirrored"]) ["shield-n" "shield-n"])
+  expect("the mirrored shield is flipped" get(by-id("mirrored") "flip-x") true)
+  expect("the lamp has a height" get(first(filter(\(get(_ "light2d")) cmds)) "height") 60.0)
+  expect("arrows move the lamp" (get-in(moved ["entities" "lamp" "pos"]).0 > 320) true)
+  expect("W raises it" (get-in(raised ["entities" "lamp" "look" 1 "height"]) > 60) true)
+  expect("N draws without normal maps" some(\(contains?(_ "normal")) fcmds) nil))

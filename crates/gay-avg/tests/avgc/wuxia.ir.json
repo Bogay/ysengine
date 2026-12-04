@@ -1,0 +1,2520 @@
+{
+  "ir_version": "1.1-poc",
+  "script_id": "wuxia",
+  "content_hash": "ce70c71a071092b8a7ae2d3542968825",
+  "vars": {
+    "battle_result": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "none",
+          "win",
+          "lose",
+          "flee"
+        ]
+      },
+      "init": "none",
+      "external": true,
+      "writes": [
+        "win",
+        "lose",
+        "flee"
+      ]
+    },
+    "bond": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 6
+      },
+      "init": 0
+    },
+    "chief_defeated": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "fame": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 6
+      },
+      "init": 0
+    },
+    "fired_bamboo_beggar": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "fired_escort_chief": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "fired_rumor_village": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "fired_teahouse_sister1": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "fired_teahouse_sister2": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "fired_teahouse_sister3": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "hp": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 10
+      },
+      "init": 10
+    },
+    "hp_after": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 10
+      },
+      "init": 10,
+      "external": true
+    },
+    "inner": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 10
+      },
+      "init": 0
+    },
+    "knows_palm": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "month": {
+      "type": {
+        "kind": "int",
+        "min": 1,
+        "max": 13
+      },
+      "init": 1
+    },
+    "sword": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 10
+      },
+      "init": 0
+    }
+  },
+  "ops": [
+    {
+      "op": "scene_begin",
+      "name": "opening",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "sect_courtyard",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "L3d17fad30897",
+      "plain": "你十六歲那年拜入青竹門。師父閉關前只留下一句話：「一年之後，讓我看看你成了什麼樣的人。」",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你十六歲那年拜入青竹門。師父閉關前只留下一句話：「一年之後，讓我看看你成了什麼樣的人。」"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "senior",
+        "pose": "normal",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師兄",
+      "speaker_ref": "senior",
+      "mood": "smile",
+      "line_id": "L8947449f9039",
+      "plain": "一年很短。練劍、練功、下山見識見識江湖，你自己安排。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "一年很短。練劍、練功、下山見識見識江湖，你自己安排。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "senior",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "jump",
+      "target": "month",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "opening"
+    },
+    {
+      "op": "scene_begin",
+      "name": "month",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "label",
+      "name": "month.start"
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "sect_courtyard",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "Ld4106012c416",
+      "plain": "第 {month} 個月。氣血 {hp}／10，劍法 {sword}，內功 {inner}，名聲 {fame}。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "第 "
+          },
+          {
+            "t": "var",
+            "name": "month"
+          },
+          {
+            "t": "text",
+            "s": " 個月。氣血 "
+          },
+          {
+            "t": "var",
+            "name": "hp"
+          },
+          {
+            "t": "text",
+            "s": "／10，劍法 "
+          },
+          {
+            "t": "var",
+            "name": "sword"
+          },
+          {
+            "t": "text",
+            "s": "，內功 "
+          },
+          {
+            "t": "var",
+            "name": "inner"
+          },
+          {
+            "t": "text",
+            "s": "，名聲 "
+          },
+          {
+            "t": "var",
+            "name": "fame"
+          },
+          {
+            "t": "text",
+            "s": "。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "練劍"
+              }
+            ]
+          },
+          "to": "month.sword",
+          "when": [
+            "<",
+            [
+              "var",
+              "sword"
+            ],
+            10
+          ],
+          "line_id": "L25261baae424",
+          "plain": "練劍"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "修習內功"
+              }
+            ]
+          },
+          "to": "month.inner",
+          "when": [
+            "<",
+            [
+              "var",
+              "inner"
+            ],
+            10
+          ],
+          "line_id": "L06265e975557",
+          "plain": "修習內功"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "下山闖蕩"
+              }
+            ]
+          },
+          "to": "month.out",
+          "when": [
+            ">=",
+            [
+              "var",
+              "hp"
+            ],
+            3
+          ],
+          "line_id": "Ld38cd73f5d08",
+          "plain": "下山闖蕩"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "靜養"
+              }
+            ]
+          },
+          "to": "month.rest",
+          "when": null,
+          "line_id": "L026f49aa87d8",
+          "plain": "靜養"
+        }
+      ],
+      "op_id": "Caa5bb2daf575"
+    },
+    {
+      "op": "label",
+      "name": "month.sword"
+    },
+    {
+      "op": "narrate",
+      "line_id": "La918916d2666",
+      "plain": "你在竹林裡練了一個月的劍，出手越來越快。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你在竹林裡練了一個月的劍，出手越來越快。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "sword",
+      "expr": [
+        "+",
+        [
+          "var",
+          "sword"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "jump",
+      "target": "month.next",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "month.inner"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L3ce8a535a273",
+      "plain": "你每天打坐調息，丹田漸漸有了一絲暖意。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你每天打坐調息，丹田漸漸有了一絲暖意。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "inner",
+      "expr": [
+        "+",
+        [
+          "var",
+          "inner"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "jump",
+      "target": "month.next",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "month.out"
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "jianghu_road",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "dispatch",
+      "hook": "jianghu",
+      "idle": true,
+      "title": "江湖",
+      "op_id": "D0f92b1957728"
+    },
+    {
+      "op": "jump",
+      "target": "month.next",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "month.rest"
+    },
+    {
+      "op": "narrate",
+      "line_id": "Lece181e24a4a",
+      "plain": "你靜養了一個月，傷勢盡復。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你靜養了一個月，傷勢盡復。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "hp",
+      "expr": 10
+    },
+    {
+      "op": "label",
+      "name": "month.next"
+    },
+    {
+      "op": "set",
+      "var": "month",
+      "expr": [
+        "+",
+        [
+          "var",
+          "month"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "jump",
+      "target": "month.start",
+      "when": [
+        "<=",
+        [
+          "var",
+          "month"
+        ],
+        12
+      ]
+    },
+    {
+      "op": "finale"
+    },
+    {
+      "op": "scene_end",
+      "name": "month"
+    },
+    {
+      "op": "scene_begin",
+      "name": "teahouse.sister1",
+      "requires": null,
+      "ensures": null,
+      "event": {
+        "hook": "jianghu",
+        "at": "茶館",
+        "title": "茶館裡的熟面孔",
+        "when": [
+          "not",
+          [
+            "var",
+            "fired_teahouse_sister1"
+          ]
+        ],
+        "auto": false,
+        "priority": 0
+      }
+    },
+    {
+      "op": "set",
+      "var": "fired_teahouse_sister1",
+      "expr": true
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "teahouse",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "sister",
+        "pose": "smile",
+        "at": "left",
+        "transition": "slide"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師妹",
+      "speaker_ref": "sister",
+      "mood": "smile",
+      "line_id": "L4a630d122951",
+      "plain": "師兄！你也下山了？這家的桂花糕可好吃了，我請你。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "師兄！你也下山了？這家的桂花糕可好吃了，我請你。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<=",
+        [
+          "var",
+          "bond"
+        ],
+        4
+      ]
+    },
+    {
+      "op": "set",
+      "var": "bond",
+      "expr": [
+        "+",
+        [
+          "var",
+          "bond"
+        ],
+        2
+      ]
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "sister",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "back"
+    },
+    {
+      "op": "scene_end",
+      "name": "teahouse.sister1"
+    },
+    {
+      "op": "scene_begin",
+      "name": "teahouse.sister2",
+      "requires": null,
+      "ensures": null,
+      "event": {
+        "hook": "jianghu",
+        "at": "茶館",
+        "title": "師妹的心事",
+        "when": [
+          "and",
+          [
+            "not",
+            [
+              "var",
+              "fired_teahouse_sister2"
+            ]
+          ],
+          [
+            "and",
+            [
+              "var",
+              "fired_teahouse_sister1"
+            ],
+            [
+              ">=",
+              [
+                "var",
+                "month"
+              ],
+              4
+            ]
+          ]
+        ],
+        "auto": false,
+        "priority": 0
+      }
+    },
+    {
+      "op": "set",
+      "var": "fired_teahouse_sister2",
+      "expr": true
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "teahouse",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "sister",
+        "pose": "worried",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師妹",
+      "speaker_ref": "sister",
+      "mood": "worried",
+      "line_id": "L4d1ee1a4203b",
+      "plain": "我爹要我明年嫁去城裡……可我還想練劍。你說，我該怎麼辦？",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "我爹要我明年嫁去城裡……可我還想練劍。"
+          },
+          {
+            "t": "fx",
+            "k": "whisper",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "你說，我該怎麼辦？"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<=",
+        [
+          "var",
+          "bond"
+        ],
+        4
+      ]
+    },
+    {
+      "op": "set",
+      "var": "bond",
+      "expr": [
+        "+",
+        [
+          "var",
+          "bond"
+        ],
+        2
+      ]
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "sister",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "back"
+    },
+    {
+      "op": "scene_end",
+      "name": "teahouse.sister2"
+    },
+    {
+      "op": "scene_begin",
+      "name": "teahouse.sister3",
+      "requires": null,
+      "ensures": null,
+      "event": {
+        "hook": "jianghu",
+        "at": "茶館",
+        "title": "月下",
+        "when": [
+          "and",
+          [
+            "not",
+            [
+              "var",
+              "fired_teahouse_sister3"
+            ]
+          ],
+          [
+            "and",
+            [
+              "var",
+              "fired_teahouse_sister2"
+            ],
+            [
+              ">=",
+              [
+                "var",
+                "month"
+              ],
+              8
+            ]
+          ]
+        ],
+        "auto": false,
+        "priority": 0
+      }
+    },
+    {
+      "op": "set",
+      "var": "fired_teahouse_sister3",
+      "expr": true
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "teahouse_moonlit",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "sister",
+        "pose": "shy",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "L691bc62ab4d1",
+      "plain": "月色很好。你們誰都沒有說話，只是並肩坐了很久。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "月色很好。你們誰都沒有說話，只是並肩坐了很久。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "assume",
+      "expr": [
+        "<=",
+        [
+          "var",
+          "bond"
+        ],
+        4
+      ]
+    },
+    {
+      "op": "set",
+      "var": "bond",
+      "expr": [
+        "+",
+        [
+          "var",
+          "bond"
+        ],
+        2
+      ]
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "sister",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "back"
+    },
+    {
+      "op": "scene_end",
+      "name": "teahouse.sister3"
+    },
+    {
+      "op": "scene_begin",
+      "name": "bamboo.beggar",
+      "requires": null,
+      "ensures": null,
+      "event": {
+        "hook": "jianghu",
+        "at": "竹林",
+        "title": "竹林裡的老乞丐",
+        "when": [
+          "and",
+          [
+            "not",
+            [
+              "var",
+              "fired_bamboo_beggar"
+            ]
+          ],
+          [
+            ">=",
+            [
+              "var",
+              "inner"
+            ],
+            3
+          ]
+        ],
+        "auto": false,
+        "priority": 0
+      }
+    },
+    {
+      "op": "set",
+      "var": "fired_bamboo_beggar",
+      "expr": true
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "bamboo_grove",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "anim",
+      "args": {
+        "name": "leaves",
+        "at": "center"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "beggar",
+        "pose": "smile",
+        "at": "right",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "老乞丐",
+      "speaker_ref": "beggar",
+      "mood": "smile",
+      "line_id": "L9867b13c4e1d",
+      "plain": "小子，內功底子不錯。老叫化教你一招，看好了——",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "小子，內功底子不錯。老叫化教你一招，看好了——"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "anim",
+      "args": {
+        "name": "palm",
+        "at": "center"
+      },
+      "wait": true,
+      "op_id": "W4c15867900f6"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L2936be7be61e",
+      "plain": "他一掌拍出，竹葉簌簌而落。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "他一掌拍出，竹葉"
+          },
+          {
+            "t": "fx",
+            "k": "shake",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "簌簌"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": "而落。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "beggar",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "set",
+      "var": "knows_palm",
+      "expr": true
+    },
+    {
+      "op": "jump",
+      "target": "bamboo.done",
+      "when": [
+        ">",
+        [
+          "var",
+          "inner"
+        ],
+        8
+      ]
+    },
+    {
+      "op": "set",
+      "var": "inner",
+      "expr": [
+        "+",
+        [
+          "var",
+          "inner"
+        ],
+        2
+      ]
+    },
+    {
+      "op": "label",
+      "name": "bamboo.done"
+    },
+    {
+      "op": "back"
+    },
+    {
+      "op": "scene_end",
+      "name": "bamboo.beggar"
+    },
+    {
+      "op": "scene_begin",
+      "name": "road.bandits",
+      "requires": null,
+      "ensures": null,
+      "event": {
+        "hook": "jianghu",
+        "at": "山道",
+        "title": "攔路的山賊",
+        "when": null,
+        "auto": false,
+        "priority": 0
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "mountain_road",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "bandit",
+        "pose": "angry",
+        "at": "center",
+        "transition": "slide"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "山賊",
+      "speaker_ref": "bandit",
+      "mood": "angry",
+      "line_id": "Lb41b39c5eca0",
+      "plain": "留下買路財！",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "留下買路財！"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "anim",
+      "args": {
+        "name": "flash",
+        "at": "center"
+      },
+      "wait": true,
+      "op_id": "W942e276a4fbd"
+    },
+    {
+      "op": "stage",
+      "kind": "battle",
+      "args": {
+        "enemies": [
+          "bandit",
+          "bandit"
+        ],
+        "allies": [],
+        "hp": "tenths",
+        "with": {
+          "atk": [
+            "*",
+            [
+              "var",
+              "sword"
+            ],
+            6
+          ],
+          "def": [
+            "*",
+            [
+              "var",
+              "inner"
+            ],
+            3
+          ],
+          "hp_pct": [
+            "*",
+            [
+              "var",
+              "hp"
+            ],
+            10
+          ]
+        }
+      },
+      "wait": true,
+      "op_id": "W42be0a79a5ac"
+    },
+    {
+      "op": "input",
+      "var": "battle_result",
+      "op_id": "If7214247af20"
+    },
+    {
+      "op": "input",
+      "var": "hp_after",
+      "op_id": "Id69ca5bcf60a"
+    },
+    {
+      "op": "set",
+      "var": "hp",
+      "expr": [
+        "var",
+        "hp_after"
+      ]
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "bandit",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "battle_result"
+        ],
+        "win"
+      ],
+      "then": "road.win",
+      "else": "road.lost"
+    },
+    {
+      "op": "label",
+      "name": "road.win"
+    },
+    {
+      "op": "narrate",
+      "line_id": "Ld5b89159fe97",
+      "plain": "山賊落荒而逃。這件事很快在附近傳開了。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "山賊落荒而逃。這件事很快在附近傳開了。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jump",
+      "target": "road.done",
+      "when": [
+        ">=",
+        [
+          "var",
+          "fame"
+        ],
+        6
+      ]
+    },
+    {
+      "op": "set",
+      "var": "fame",
+      "expr": [
+        "+",
+        [
+          "var",
+          "fame"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "jump",
+      "target": "road.done",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "road.lost"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L3d5631fce0ed",
+      "plain": "你帶著一身傷逃回了山門。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "你帶著一身傷逃回了山門。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "label",
+      "name": "road.done"
+    },
+    {
+      "op": "back"
+    },
+    {
+      "op": "scene_end",
+      "name": "road.bandits"
+    },
+    {
+      "op": "scene_begin",
+      "name": "escort.chief",
+      "requires": null,
+      "ensures": null,
+      "event": {
+        "hook": "jianghu",
+        "at": "鏢局",
+        "title": "懸賞：山賊頭目",
+        "when": [
+          "and",
+          [
+            "not",
+            [
+              "var",
+              "fired_escort_chief"
+            ]
+          ],
+          [
+            ">=",
+            [
+              "var",
+              "fame"
+            ],
+            2
+          ]
+        ],
+        "auto": false,
+        "priority": 0
+      }
+    },
+    {
+      "op": "set",
+      "var": "fired_escort_chief",
+      "expr": true
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "escort_office",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "escort",
+        "pose": "normal",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "鏢頭",
+      "speaker_ref": "escort",
+      "mood": null,
+      "line_id": "Lc36cd9dd02c5",
+      "plain": "山賊頭目在黑風寨。你若敢去，賞銀百兩。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "山賊頭目在黑風寨。你若敢去，賞銀百兩。"
+          }
+        ]
+      },
+      "terms": [
+        {
+          "term": "heifeng",
+          "text": "黑風寨",
+          "how": "text"
+        }
+      ]
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "escort",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "bandit_fort",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "chief",
+        "pose": "angry",
+        "at": "right",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "branch",
+      "cond": [
+        ">=",
+        [
+          "var",
+          "bond"
+        ],
+        4
+      ],
+      "then": "chief.together",
+      "else": "chief.alone"
+    },
+    {
+      "op": "label",
+      "name": "chief.together"
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "sister",
+        "pose": "normal",
+        "at": "left",
+        "transition": "slide"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師妹",
+      "speaker_ref": "sister",
+      "mood": null,
+      "line_id": "L91afac08efc3",
+      "plain": "我跟你一起去。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "我跟你一起去。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "anim",
+      "args": {
+        "name": "flash",
+        "at": "center"
+      },
+      "wait": true,
+      "op_id": "W649e31b841d9"
+    },
+    {
+      "op": "stage",
+      "kind": "battle",
+      "args": {
+        "enemies": [
+          "bandit_chief"
+        ],
+        "allies": [
+          "junior"
+        ],
+        "hp": "tenths",
+        "with": {
+          "atk": [
+            "*",
+            [
+              "var",
+              "sword"
+            ],
+            6
+          ],
+          "def": [
+            "*",
+            [
+              "var",
+              "inner"
+            ],
+            3
+          ],
+          "hp_pct": [
+            "*",
+            [
+              "var",
+              "hp"
+            ],
+            10
+          ]
+        }
+      },
+      "wait": true,
+      "op_id": "W5bf6ee308357"
+    },
+    {
+      "op": "input",
+      "var": "battle_result",
+      "op_id": "I9f260ba1e254"
+    },
+    {
+      "op": "input",
+      "var": "hp_after",
+      "op_id": "I18e7239bcb54"
+    },
+    {
+      "op": "set",
+      "var": "hp",
+      "expr": [
+        "var",
+        "hp_after"
+      ]
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "sister",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "jump",
+      "target": "chief.after",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "chief.alone"
+    },
+    {
+      "op": "stage",
+      "kind": "anim",
+      "args": {
+        "name": "flash",
+        "at": "center"
+      },
+      "wait": true,
+      "op_id": "Wd5684792da65"
+    },
+    {
+      "op": "stage",
+      "kind": "battle",
+      "args": {
+        "enemies": [
+          "bandit_chief"
+        ],
+        "allies": [],
+        "hp": "tenths",
+        "with": {
+          "atk": [
+            "*",
+            [
+              "var",
+              "sword"
+            ],
+            6
+          ],
+          "def": [
+            "*",
+            [
+              "var",
+              "inner"
+            ],
+            3
+          ],
+          "hp_pct": [
+            "*",
+            [
+              "var",
+              "hp"
+            ],
+            10
+          ]
+        }
+      },
+      "wait": true,
+      "op_id": "W18285867bd28"
+    },
+    {
+      "op": "input",
+      "var": "battle_result",
+      "op_id": "I67a0d229c0c6"
+    },
+    {
+      "op": "input",
+      "var": "hp_after",
+      "op_id": "I4475223357d1"
+    },
+    {
+      "op": "set",
+      "var": "hp",
+      "expr": [
+        "var",
+        "hp_after"
+      ]
+    },
+    {
+      "op": "label",
+      "name": "chief.after"
+    },
+    {
+      "op": "branch",
+      "cond": [
+        "==",
+        [
+          "var",
+          "battle_result"
+        ],
+        "win"
+      ],
+      "then": "chief.win",
+      "else": "chief.lost"
+    },
+    {
+      "op": "label",
+      "name": "chief.win"
+    },
+    {
+      "op": "stage",
+      "kind": "pose",
+      "args": {
+        "who": "chief",
+        "pose": "surprised"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "anim",
+      "args": {
+        "name": "slash",
+        "at": "right"
+      },
+      "wait": true,
+      "op_id": "W3eb5e5ffba4a"
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "chief",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "L1f22998c5d61",
+      "plain": "黑風寨一戰，你的名字傳遍了整條官道。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "黑風寨一戰，你的名字傳遍了整條官道。"
+          }
+        ]
+      },
+      "terms": [
+        {
+          "term": "heifeng",
+          "text": "黑風寨",
+          "how": "text"
+        }
+      ]
+    },
+    {
+      "op": "set",
+      "var": "chief_defeated",
+      "expr": true
+    },
+    {
+      "op": "jump",
+      "target": "chief.done",
+      "when": [
+        ">",
+        [
+          "var",
+          "fame"
+        ],
+        3
+      ]
+    },
+    {
+      "op": "set",
+      "var": "fame",
+      "expr": [
+        "+",
+        [
+          "var",
+          "fame"
+        ],
+        3
+      ]
+    },
+    {
+      "op": "jump",
+      "target": "chief.done",
+      "when": null
+    },
+    {
+      "op": "label",
+      "name": "chief.lost"
+    },
+    {
+      "op": "stage",
+      "kind": "hide",
+      "args": {
+        "who": "chief",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "L9f7530607e83",
+      "plain": "頭目的刀太快了。你撿回一條命，卻再也沒臉提這件事。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "頭目的刀太快了。你撿回一條命，卻再也沒臉提這件事。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "label",
+      "name": "chief.done"
+    },
+    {
+      "op": "back"
+    },
+    {
+      "op": "scene_end",
+      "name": "escort.chief"
+    },
+    {
+      "op": "scene_begin",
+      "name": "rumor.village",
+      "requires": null,
+      "ensures": null,
+      "event": {
+        "hook": "jianghu",
+        "at": null,
+        "title": null,
+        "when": [
+          "and",
+          [
+            "not",
+            [
+              "var",
+              "fired_rumor_village"
+            ]
+          ],
+          [
+            "and",
+            [
+              ">=",
+              [
+                "var",
+                "month"
+              ],
+              9
+            ],
+            [
+              "not",
+              [
+                "var",
+                "chief_defeated"
+              ]
+            ]
+          ]
+        ],
+        "auto": true,
+        "priority": 10
+      }
+    },
+    {
+      "op": "set",
+      "var": "fired_rumor_village",
+      "expr": true
+    },
+    {
+      "op": "narrate",
+      "line_id": "L25432c2f5ef7",
+      "plain": "山腳的村子傳來消息：山上有個黑風寨，寨裡的人昨夜下山搶了糧。村民們看你的眼神，帶著一點期待。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "山腳的村子傳來消息：山上有個黑風寨，寨裡的人昨夜下山搶了糧。村民們看你的眼神，帶著一點期待。"
+          }
+        ]
+      },
+      "terms": [
+        {
+          "term": "heifeng",
+          "text": "黑風寨",
+          "how": "text"
+        }
+      ]
+    },
+    {
+      "op": "back"
+    },
+    {
+      "op": "scene_end",
+      "name": "rumor.village"
+    },
+    {
+      "op": "scene_begin",
+      "name": "一代大俠",
+      "requires": null,
+      "ensures": null,
+      "ending": {
+        "when": [
+          "and",
+          [
+            "var",
+            "chief_defeated"
+          ],
+          [
+            ">=",
+            [
+              "var",
+              "fame"
+            ],
+            5
+          ]
+        ],
+        "priority": 3
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "sect_hall",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "master",
+        "pose": "smile",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師父",
+      "speaker_ref": "master",
+      "mood": "smile",
+      "line_id": "L61ef18c101cb",
+      "plain": "一年之間，名動一方。你沒讓我失望。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "一年之間，名動一方。你沒讓我失望。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "一代大俠",
+      "op_id": "E2a81af39c6a0"
+    },
+    {
+      "op": "scene_end",
+      "name": "一代大俠"
+    },
+    {
+      "op": "scene_begin",
+      "name": "神仙眷侶",
+      "requires": null,
+      "ensures": null,
+      "ending": {
+        "when": [
+          ">=",
+          [
+            "var",
+            "bond"
+          ],
+          6
+        ],
+        "priority": 2
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "bamboo_grove",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "anim",
+      "args": {
+        "name": "leaves",
+        "at": "center"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "sister",
+        "pose": "smile",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "L29d22bcda283",
+      "plain": "後來師妹沒有嫁去城裡。有人說，常看見你們兩個在竹林裡練劍。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "後來師妹沒有嫁去城裡。有人說，常看見你們兩個在竹林裡練劍。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "神仙眷侶",
+      "op_id": "E5c6261c5b25c"
+    },
+    {
+      "op": "scene_end",
+      "name": "神仙眷侶"
+    },
+    {
+      "op": "scene_begin",
+      "name": "武林新秀",
+      "requires": null,
+      "ensures": null,
+      "ending": {
+        "when": [
+          ">=",
+          [
+            "var",
+            "fame"
+          ],
+          2
+        ],
+        "priority": 1
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "sect_hall",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "master",
+        "pose": "normal",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師父",
+      "speaker_ref": "master",
+      "mood": null,
+      "line_id": "L1dc9a7ae6c76",
+      "plain": "有點名氣了。路還長，別急。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "有點名氣了。路還長，別急。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "武林新秀",
+      "op_id": "Ea2ae33b1c9ff"
+    },
+    {
+      "op": "scene_end",
+      "name": "武林新秀"
+    },
+    {
+      "op": "scene_begin",
+      "name": "平凡弟子",
+      "requires": null,
+      "ensures": null,
+      "ending": {
+        "when": null,
+        "priority": 0
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "sect_hall",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "stage",
+      "kind": "show",
+      "args": {
+        "who": "master",
+        "pose": "stern",
+        "at": "center",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "say",
+      "speaker": "師父",
+      "speaker_ref": "master",
+      "mood": "stern",
+      "line_id": "L1d626f4fdcca",
+      "plain": "這一年……就這樣吧。明年再看。",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "這一年……就這樣吧。明年再看。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "平凡弟子",
+      "op_id": "E9ef1790096e6"
+    },
+    {
+      "op": "scene_end",
+      "name": "平凡弟子"
+    }
+  ],
+  "labels": {
+    "bamboo.beggar": 63,
+    "bamboo.done": 75,
+    "chief.after": 124,
+    "chief.alone": 118,
+    "chief.done": 138,
+    "chief.lost": 135,
+    "chief.together": 108,
+    "chief.win": 126,
+    "escort.chief": 99,
+    "month": 8,
+    "month.inner": 17,
+    "month.next": 28,
+    "month.out": 21,
+    "month.rest": 25,
+    "month.start": 9,
+    "month.sword": 13,
+    "opening": 0,
+    "road.bandits": 78,
+    "road.done": 96,
+    "road.lost": 94,
+    "road.win": 89,
+    "rumor.village": 141,
+    "teahouse.sister1": 33,
+    "teahouse.sister2": 43,
+    "teahouse.sister3": 53,
+    "一代大俠": 146,
+    "平凡弟子": 165,
+    "武林新秀": 159,
+    "神仙眷侶": 152
+  },
+  "op_ids": {
+    "Caa5bb2daf575": 12,
+    "D0f92b1957728": 23,
+    "E2a81af39c6a0": 150,
+    "E5c6261c5b25c": 157,
+    "E9ef1790096e6": 169,
+    "Ea2ae33b1c9ff": 163,
+    "I18e7239bcb54": 114,
+    "I4475223357d1": 122,
+    "I67a0d229c0c6": 121,
+    "I9f260ba1e254": 113,
+    "Id69ca5bcf60a": 85,
+    "If7214247af20": 84,
+    "L1d626f4fdcca": 168,
+    "L1dc9a7ae6c76": 162,
+    "L1f22998c5d61": 130,
+    "L25432c2f5ef7": 143,
+    "L2936be7be61e": 70,
+    "L29d22bcda283": 156,
+    "L3ce8a535a273": 18,
+    "L3d17fad30897": 2,
+    "L3d5631fce0ed": 95,
+    "L4a630d122951": 37,
+    "L4d1ee1a4203b": 47,
+    "L61ef18c101cb": 149,
+    "L691bc62ab4d1": 57,
+    "L8947449f9039": 4,
+    "L91afac08efc3": 110,
+    "L9867b13c4e1d": 68,
+    "L9f7530607e83": 137,
+    "La918916d2666": 14,
+    "Lb41b39c5eca0": 81,
+    "Lc36cd9dd02c5": 103,
+    "Ld4106012c416": 11,
+    "Ld5b89159fe97": 90,
+    "Lece181e24a4a": 26,
+    "W18285867bd28": 120,
+    "W3eb5e5ffba4a": 128,
+    "W42be0a79a5ac": 83,
+    "W4c15867900f6": 69,
+    "W5bf6ee308357": 112,
+    "W649e31b841d9": 111,
+    "W942e276a4fbd": 82,
+    "Wd5684792da65": 119
+  },
+  "scenes": [
+    {
+      "name": "opening",
+      "begin": 0,
+      "end": 7
+    },
+    {
+      "name": "month",
+      "begin": 8,
+      "end": 32
+    },
+    {
+      "name": "teahouse.sister1",
+      "begin": 33,
+      "end": 42
+    },
+    {
+      "name": "teahouse.sister2",
+      "begin": 43,
+      "end": 52
+    },
+    {
+      "name": "teahouse.sister3",
+      "begin": 53,
+      "end": 62
+    },
+    {
+      "name": "bamboo.beggar",
+      "begin": 63,
+      "end": 77
+    },
+    {
+      "name": "road.bandits",
+      "begin": 78,
+      "end": 98
+    },
+    {
+      "name": "escort.chief",
+      "begin": 99,
+      "end": 140
+    },
+    {
+      "name": "rumor.village",
+      "begin": 141,
+      "end": 145
+    },
+    {
+      "name": "一代大俠",
+      "begin": 146,
+      "end": 151
+    },
+    {
+      "name": "神仙眷侶",
+      "begin": 152,
+      "end": 158
+    },
+    {
+      "name": "武林新秀",
+      "begin": 159,
+      "end": 164
+    },
+    {
+      "name": "平凡弟子",
+      "begin": 165,
+      "end": 170
+    }
+  ],
+  "events": [
+    {
+      "name": "teahouse.sister1",
+      "hook": "jianghu",
+      "at": "茶館",
+      "title": "茶館裡的熟面孔",
+      "when": [
+        "not",
+        [
+          "var",
+          "fired_teahouse_sister1"
+        ]
+      ],
+      "auto": false,
+      "priority": 0,
+      "entry": 33
+    },
+    {
+      "name": "teahouse.sister2",
+      "hook": "jianghu",
+      "at": "茶館",
+      "title": "師妹的心事",
+      "when": [
+        "and",
+        [
+          "not",
+          [
+            "var",
+            "fired_teahouse_sister2"
+          ]
+        ],
+        [
+          "and",
+          [
+            "var",
+            "fired_teahouse_sister1"
+          ],
+          [
+            ">=",
+            [
+              "var",
+              "month"
+            ],
+            4
+          ]
+        ]
+      ],
+      "auto": false,
+      "priority": 0,
+      "entry": 43
+    },
+    {
+      "name": "teahouse.sister3",
+      "hook": "jianghu",
+      "at": "茶館",
+      "title": "月下",
+      "when": [
+        "and",
+        [
+          "not",
+          [
+            "var",
+            "fired_teahouse_sister3"
+          ]
+        ],
+        [
+          "and",
+          [
+            "var",
+            "fired_teahouse_sister2"
+          ],
+          [
+            ">=",
+            [
+              "var",
+              "month"
+            ],
+            8
+          ]
+        ]
+      ],
+      "auto": false,
+      "priority": 0,
+      "entry": 53
+    },
+    {
+      "name": "bamboo.beggar",
+      "hook": "jianghu",
+      "at": "竹林",
+      "title": "竹林裡的老乞丐",
+      "when": [
+        "and",
+        [
+          "not",
+          [
+            "var",
+            "fired_bamboo_beggar"
+          ]
+        ],
+        [
+          ">=",
+          [
+            "var",
+            "inner"
+          ],
+          3
+        ]
+      ],
+      "auto": false,
+      "priority": 0,
+      "entry": 63
+    },
+    {
+      "name": "road.bandits",
+      "hook": "jianghu",
+      "at": "山道",
+      "title": "攔路的山賊",
+      "when": null,
+      "auto": false,
+      "priority": 0,
+      "entry": 78
+    },
+    {
+      "name": "escort.chief",
+      "hook": "jianghu",
+      "at": "鏢局",
+      "title": "懸賞：山賊頭目",
+      "when": [
+        "and",
+        [
+          "not",
+          [
+            "var",
+            "fired_escort_chief"
+          ]
+        ],
+        [
+          ">=",
+          [
+            "var",
+            "fame"
+          ],
+          2
+        ]
+      ],
+      "auto": false,
+      "priority": 0,
+      "entry": 99
+    },
+    {
+      "name": "rumor.village",
+      "hook": "jianghu",
+      "at": null,
+      "title": null,
+      "when": [
+        "and",
+        [
+          "not",
+          [
+            "var",
+            "fired_rumor_village"
+          ]
+        ],
+        [
+          "and",
+          [
+            ">=",
+            [
+              "var",
+              "month"
+            ],
+            9
+          ],
+          [
+            "not",
+            [
+              "var",
+              "chief_defeated"
+            ]
+          ]
+        ]
+      ],
+      "auto": true,
+      "priority": 10,
+      "entry": 141
+    }
+  ],
+  "endings": [
+    {
+      "name": "一代大俠",
+      "when": [
+        "and",
+        [
+          "var",
+          "chief_defeated"
+        ],
+        [
+          ">=",
+          [
+            "var",
+            "fame"
+          ],
+          5
+        ]
+      ],
+      "priority": 3,
+      "entry": 146
+    },
+    {
+      "name": "神仙眷侶",
+      "when": [
+        ">=",
+        [
+          "var",
+          "bond"
+        ],
+        6
+      ],
+      "priority": 2,
+      "entry": 152
+    },
+    {
+      "name": "武林新秀",
+      "when": [
+        ">=",
+        [
+          "var",
+          "fame"
+        ],
+        2
+      ],
+      "priority": 1,
+      "entry": 159
+    },
+    {
+      "name": "平凡弟子",
+      "when": null,
+      "priority": 0,
+      "entry": 165
+    }
+  ],
+  "characters": {
+    "bandit": {
+      "name": "山賊",
+      "poses": {
+        "angry": "characters/bandit/angry.png",
+        "normal": "characters/bandit/normal.png"
+      }
+    },
+    "beggar": {
+      "name": "老乞丐",
+      "poses": {
+        "normal": "characters/beggar/normal.png",
+        "smile": "characters/beggar/smile.png"
+      }
+    },
+    "chief": {
+      "name": "山賊頭目",
+      "poses": {
+        "angry": "characters/chief/angry.png",
+        "normal": "characters/chief/normal.png",
+        "surprised": "characters/chief/surprised.png"
+      }
+    },
+    "escort": {
+      "name": "鏢頭",
+      "poses": {
+        "normal": "characters/escort/normal.png",
+        "smile": "characters/escort/smile.png"
+      }
+    },
+    "master": {
+      "name": "師父",
+      "poses": {
+        "normal": "characters/master/normal.png",
+        "smile": "characters/master/smile.png",
+        "stern": "characters/master/stern.png"
+      }
+    },
+    "senior": {
+      "name": "師兄",
+      "poses": {
+        "normal": "characters/senior/normal.png",
+        "smile": "characters/senior/smile.png",
+        "stern": "characters/senior/stern.png"
+      }
+    },
+    "sister": {
+      "name": "師妹",
+      "poses": {
+        "normal": "characters/sister/normal.png",
+        "shy": "characters/sister/shy.png",
+        "smile": "characters/sister/smile.png",
+        "worried": "characters/sister/worried.png"
+      }
+    }
+  },
+  "animations": {
+    "flash": {
+      "sheet": "fx/flash.png",
+      "frames": 6,
+      "fps": 18,
+      "loop": false
+    },
+    "leaves": {
+      "sheet": "fx/leaves.png",
+      "frames": 12,
+      "fps": 8,
+      "loop": true
+    },
+    "palm": {
+      "sheet": "fx/palm.png",
+      "frames": 8,
+      "fps": 14,
+      "loop": false
+    },
+    "slash": {
+      "sheet": "fx/slash.png",
+      "frames": 8,
+      "fps": 20,
+      "loop": false
+    }
+  },
+  "terms": {
+    "heifeng": {
+      "names": [
+        "黑風寨"
+      ],
+      "known": [
+        "or",
+        [
+          "var",
+          "fired_escort_chief"
+        ],
+        [
+          "var",
+          "fired_rumor_village"
+        ]
+      ]
+    }
+  }
+}

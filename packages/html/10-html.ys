@@ -1,0 +1,237 @@
+# ---- html: HTML as YAML data, Pug-style (docs/packages/html.md) ----
+# Elements are keys (`div.card#main(href=/x)`), content is their value, and
+# a list holds children in order. Text and attribute values are escaped.
+# Two ways to use it:
+#   html-string(tree)                    data built in code: every string is text
+#   html-render(tree data opts)          a template: strings may hold {{ }} tags,
+#                                        and keys may be if / each / include /
+#                                        extends / block (the template package)
+#   html-render-block(tree "list" data opts)   one block alone (htmx fragments)
+# Runs in games (requires: [html]) and gay-server apps (app.yaml requires: [html]).
+
+# Text with & < > " ' as entities, safe in text and in quoted attributes.
+defn html-escape(s):
+  clojure::string/replace str(s) /[&<>"']/:
+    \(get(html-impl-entities _))
+
+html-impl-entities =: hash-map("&" "&amp;" "<" "&lt;" ">" "&gt;" "\"" "&quot;" "'" "&#39;")
+
+# Elements that never have content or a closing tag.
+html-void =: hash-set("area" "base" "br" "col" "embed" "hr" "img" "input" "link" "meta" "source" "track" "wbr")
+
+# A tree as HTML. Every string is text (escaped), never a template, so
+# this is the one for data you didn't write, such as what a player typed.
+defn html-string(tree): html-impl-node(tree false)
+
+# A tree as template text (template package syntax), for html-parse.
+defn html-template(tree): html-impl-node(tree true)
+
+# A tree parsed as a template (template-parse), to render many times.
+defn html-parse:
+  (tree): html-parse(tree "html")
+  (tree name): if(template?(tree) tree template-parse(html-template(tree) name))
+
+# Every value of a name -> tree map parsed (for "partials"). Text values
+# are template text already, as template-parse-all takes them.
+defn html-parse-all(m):
+  reduce-kv(fn([acc k v] assoc(acc k html-impl-parse-part(v k))) hash-map() (m || hash-map()))
+
+# A tree (or html-parse's template) rendered with data: values escaped with
+# html-escape unless opts gives "escape"; "partials" may hold trees.
+defn html-render:
+  (t data): html-render(t data hash-map())
+  (t data opts): template-render(html-parse(t) data html-impl-opts(opts))
+
+# Only one {{#block}} (a `block name:` key) of a tree or its layouts.
+defn html-render-block:
+  (t name data): html-render-block(t name data hash-map())
+  (t name data opts): template-render-block(html-parse(t) name data html-impl-opts(opts))
+
+# ---- inside ----
+
+defn html-impl-parse-part(v k):
+  if(string?(v) template-parse(v k) html-parse(v k))
+
+defn html-impl-opts(opts):
+  o =: opts || hash-map()
+  parts =: get(o "partials")
+  o2 =: if(contains?(o "escape") o assoc(o "escape" html-escape))
+  =>: if(parts assoc(o2 "partials" html-parse-all(parts)) o2)
+
+# Text: escaped, but in a template the {{ }} tags are kept as they are.
+defn html-impl-text(s tpl):
+  if tpl:
+    then: clojure::string/replace(str(s) /\{\{\{[\s\S]*?\}\}\}|\{\{[\s\S]*?\}\}|[&<>"']/ html-impl-keep-tags)
+    else: html-escape(s)
+
+defn html-impl-keep-tags(m):
+  if(clojure::string/starts-with?(m "{{") m get(html-impl-entities m))
+
+defn html-impl-fail(msg):
+  throw: ex-info(str("html" ":" " " msg) hash-map())
+
+defn html-impl-node(x tpl):
+  cond:
+    nil?(x): ""
+    string?(x): html-impl-text(x tpl)
+    (number?(x) || boolean?(x)): str(x)
+    map?(x): html-impl-list(mapv(\(hash-map(key(_) val(_))) x) tpl)
+    sequential?(x): html-impl-list(vec(x) tpl)
+    else: html-impl-fail(str("can't draw " pr-str(x)))
+
+# The key of a one-entry map, and its value.
+defn html-impl-entry(x):
+  when (map?(x) && (count(x) == 1)):
+    e =: first(x)
+    vector: str(key(e)) val(e)
+
+defn html-impl-word(k): first(clojure::string/split(clojure::string/trim(k) /\s+/))
+
+defn html-impl-rest(k): clojure::string/trim(subs(clojure::string/trim(k) count(html-impl-word(k))))
+
+# Items in order; an if / unless / each / with takes the else and
+# else if items right after it.
+defn html-impl-list(items tpl):
+  n =: count(items)
+  loop [i 0 out []]:
+    if (i >= n):
+      then: clojure::string/join(out)
+      else:
+        e =: html-impl-entry(get(items i))
+        w =: e && html-impl-word(e.0)
+        if (e && contains?(hash-set("if" "unless" "each" "with") w)):
+          then:
+            j =: html-impl-elses(items (i + 1))
+            recur: j conj(out html-impl-control(subvec(items i j) tpl))
+          else:
+            when (e && (w == "else")):
+              html-impl-fail(str(pr-str(e.0) " comes after no if, unless, each or with"))
+            recur: (i + 1) conj(out html-impl-node1(get(items i) tpl))
+
+defn html-impl-elses(items i):
+  loop [j i]:
+    e =: html-impl-entry(get(items j))
+    if (e && (html-impl-word(e.0) == "else")):
+      then: recur((j + 1))
+      else: j
+
+defn html-impl-tpl-only(k tpl f):
+  do(html-impl-need-tpl(k tpl) f())
+
+defn html-impl-need-tpl(k tpl):
+  when-not tpl:
+    html-impl-fail(str(pr-str(k) " needs a template (html-render), not html-string"))
+
+# An if / unless / each / with and its else parts, as template tags.
+defn html-impl-control(group tpl):
+  e =: html-impl-entry(first(group))
+  when-not tpl: html-impl-need-tpl(e.0 tpl)
+  w =: html-impl-word(e.0)
+  args =: html-impl-rest(e.0)
+  open =: if((w == "each") str("{{#each " html-impl-each-args(args) "}}") str("{{#" w " " args "}}"))
+  elses =: map(\(html-impl-else(_ w tpl)) rest(group))
+  str: open html-impl-node(e.1 tpl) clojure::string/join(elses) "{{/" w "}}"
+
+defn html-impl-else(item w tpl):
+  e =: html-impl-entry(item)
+  r =: html-impl-rest(e.0)
+  when (seq(r) && not((w == "if") || (w == "unless"))):
+    html-impl-fail(str(pr-str(e.0) " only goes after if or unless"))
+  str: if(empty?(r) "{{else}}" str("{{else " r "}}")) html-impl-node(e.1 tpl)
+
+# `each x in xs`, `each x, i in xs` or `each xs`.
+defn html-impl-each-args(args):
+  m =: re-matches(/([A-Za-z_][\w-]*)(?:\s*,\s*([A-Za-z_][\w-]*))?\s+in\s+(.+)/ args)
+  cond:
+    nil?(m): args
+    get(m 2): str(get(m 3) " as " get(m 1) ", " get(m 2))
+    else: str(get(m 3) " as " get(m 1))
+
+# One item: a map entry (element or keyword), or anything else.
+defn html-impl-node1(x tpl):
+  e =: html-impl-entry(x)
+  =>: if(e html-impl-key(e.0 e.1 tpl) html-impl-node(x tpl))
+
+defn html-impl-key(k v tpl):
+  w =: html-impl-word(k)
+  r =: html-impl-rest(k)
+  cond:
+    w == "doctype": str("<!DOCTYPE " html-impl-text((v || "html") tpl) ">")
+    w == "raw": if(nil?(v) "" str(v))
+    w == "comment": str("<!-- " clojure::string/replace(str(v) "--" "- -") " -->")
+    w == "include": html-impl-tpl-only(k tpl \(str("{{> " r "}}")))
+    w == "block": html-impl-tpl-only(k tpl \(str("{{#block " r "}}" html-impl-node(v tpl) "{{/block}}")))
+    w == "extends": html-impl-tpl-only(k tpl \(str("{{#extends " r "}}" html-impl-node(v tpl) "{{/extends}}")))
+    w == "&": html-impl-fail("a & map of attributes goes first in an element's list")
+    else: html-impl-element(k v tpl)
+
+# `tag.class#id(a=1 b="x y")`; a tag of only classes and an id is a div.
+defn html-impl-selector(k):
+  m =: re-matches(/([A-Za-z][\w:-]*)?((?:[.#][\w-]+)*)(?:\((.*)\))?/ clojure::string/trim(k))
+  when nil?(m):
+    html-impl-fail(str("can't read " pr-str(k) " as an element (tag.class#id(attr=value))"))
+  bits =: re-seq(/[.#][\w-]+/ (get(m 2) || ""))
+  classes =: mapv(\(subs(_ 1)) filter(\(clojure::string/starts-with?(_ ".")) bits))
+  id =: some(\(when(clojure::string/starts-with?(_ "#") subs(_ 1))) bits)
+  =>: hash-map("tag" (get(m 1) || "div") "classes" classes "id" id "attrs" html-impl-attr-list((get(m 3) || "")))
+
+# Attributes in parentheses: name=value, name="quoted value", name. Values
+# may hold {{ }} tags with spaces.
+defn html-impl-attr-list(s):
+  ws =: re-seq(/[^\s=,"']+(?:=(?:"(?:[^"\\]|\\.)*"|'[^']*'|(?:\{\{.*?\}\}|[^\s,"'])+))?/ s)
+  mapv: html-impl-attr-pair ws
+
+# name?=expr is there only when expr is true (in a template).
+defn html-impl-attr-pair(w):
+  i =: clojure::string/index-of(w "=")
+  k =: if(nil?(i) w subs(w 0 i))
+  v =: if(nil?(i) true html-impl-unquote(subs(w (i + 1))))
+  =>: if(clojure::string/ends-with?(k "?") vector(subs(k 0 (count(k) - 1)) hash-map("if" v)) vector(k v))
+
+defn html-impl-unquote(v):
+  q =: (count(v) >= 2) && contains?(hash-set("\"" "'") subs(v 0 1)) && (subs(v (count(v) - 1)) == subs(v 0 1))
+  =>: if(q subs(v 1 (count(v) - 1)) v)
+
+# Attributes as text: true is bare, false and nil are left out, a list is
+# joined with spaces. class from the selector and from attributes join.
+defn html-impl-attrs(pairs tpl):
+  clojure::string/join: map(\(html-impl-attr(_ tpl)) pairs)
+
+# Attribute names: anything HTML allows (hx-on:click, @click, :class), but
+# no space, quote, <, >, /, =, & or braces, so a name from data can't end
+# the tag.
+html-impl-attr-name =: re-pattern("[^\\s\"'<>/=&{}]+")
+
+defn html-impl-attr(kv tpl):
+  k =: str(kv.0)
+  v =: kv.1
+  when-not re-matches(html-impl-attr-name k):
+    html-impl-fail(str("can't use " pr-str(k) " as an attribute name"))
+  cond:
+    (nil?(v) || false?(v)): ""
+    true?(v): str(" " k)
+    map?(v) && contains?(v "if"): html-impl-tpl-only(str(k "?=") tpl \(str("{{#if " get(v "if") "}} " k "{{/if}}")))
+    sequential?(v): str(" " k "=\"" html-impl-text(clojure::string/join(" " map(str remove(nil? v))) tpl) "\"")
+    else: str(" " k "=\"" html-impl-text(str(v) tpl) "\"")
+
+defn html-impl-element(k v tpl):
+  sel =: html-impl-selector(k)
+  tag =: get(sel "tag")
+  kids =: if(nil?(v) vector() if(sequential?(v) vec(v) vector(v)))
+  first-e =: html-impl-entry(first(kids))
+  dyn =: if((first-e && (first-e.0 == "&")) first-e.1 hash-map())
+  body =: if((first-e && (first-e.0 == "&")) vec(rest(kids)) kids)
+  when-not map?(dyn): html-impl-fail(str(pr-str(k) " wants a map of attributes after &"))
+  dyn-class =: get(dyn "class")
+  classes =: concat(get(sel "classes") if(sequential?(dyn-class) dyn-class if(dyn-class vector(dyn-class) vector())))
+  named =: concat(get(sel "attrs") map(\(vector(key(_) val(_))) dissoc(dyn "class" "id")))
+  own-class =: some(\(when((_.0 == "class") _.1)) get(sel "attrs"))
+  all-classes =: concat(if(own-class vector(own-class) vector()) classes)
+  id =: get(dyn "id") || get(sel "id")
+  pairs =: concat(vector(vector("id" id) vector("class" if(empty?(all-classes) nil vec(all-classes)))) remove(\(_.0 == "class") named))
+  open =: str("<" tag html-impl-attrs(pairs tpl) ">")
+  if contains?(html-void tag):
+    then:
+      when-not empty?(body): html-impl-fail(str("<" tag "> can't have content"))
+      =>: open
+    else: str(open html-impl-list(body tpl) "</" tag ">")

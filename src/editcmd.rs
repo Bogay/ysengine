@@ -50,6 +50,7 @@ impl Runner {
         self.game.answer_fs(&mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
+        self.game.answer_sources(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(g) = self.gpu.as_mut().filter(|_| !written.is_empty()) {
             g.invalidate_assets(&written);
@@ -162,6 +163,7 @@ impl Runner {
         gpu.set_particles(&self.hosts.particles(&self.game.particles));
         gpu.time = self.game.time();
         gpu.linear = self.game.config.linear;
+        gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let img = gpu.render_to_image(self.size, self.game.config.background, self.game.view.nodes(), self.game.error.as_deref())?;
         if let Some(dir) = std::path::Path::new(&out).parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;

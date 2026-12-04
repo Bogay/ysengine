@@ -42,6 +42,7 @@ pub struct YscKeyCache {
     pub touches: YscValue,
     pub screen: YscValue,
     pub paste: YscValue,
+    pub woke: YscValue,
     pub music: YscValue,
     pub physics: YscValue,
     pub view: YscValue,
@@ -83,6 +84,7 @@ impl Default for YscKeyCache {
             touches: YscValue::str("touches"),
             screen: YscValue::str("screen"),
             paste: YscValue::str("paste"),
+            woke: YscValue::str("woke"),
             music: YscValue::str("music"),
             physics: YscValue::str("physics"),
             view: YscValue::str("view"),
@@ -155,11 +157,28 @@ pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
         Value::Object(o) => {
             if o.is_empty() {
                 keys.empty_map.clone()
+            } else if let Some(pairs) = ordered_pairs(o) {
+                // A map that keeps its file's key order (`fs` read
+                // `"ordered" true`, src/load.rs ordered_map).
+                let mut m = YscMap::default();
+                for kv in pairs.chunks(2) {
+                    m.insert(from_json_interned(&kv[0], keys), from_json_interned(&kv[1], keys));
+                }
+                YscValue::map(m)
             } else {
                 YscValue::map(from_json_object_interned(o, keys))
             }
         }
     }
+}
+
+/// The key-value pairs of an ordered map (`{ORDERED [k v ...]}`), as
+/// ysc::value::from_json reads it too.
+fn ordered_pairs(o: &Map<String, Value>) -> Option<&[Value]> {
+    if o.len() != 1 {
+        return None;
+    }
+    o.get(crate::load::ORDERED)?.as_array().filter(|p| p.len() % 2 == 0).map(Vec::as_slice)
 }
 
 pub fn from_json_object_interned(o: &Map<String, Value>, keys: &mut YscKeyCache) -> YscMap {
@@ -318,6 +337,10 @@ pub struct Input {
     pub moved: bool,
     /// Clipboard text pasted (Ctrl+V / Cmd+V) since the last update.
     pub paste: String,
+    /// Why a turn-based game updates with nothing else happening:
+    /// "again" (an `update-again` effect) or "timer" (`wake-in`), as
+    /// input.woke (#477, #492).
+    pub woke: Option<&'static str>,
     /// The IME's in-progress text (input.preedit): its text and the cursor
     /// or selection in it as character indexes. A level, not an edge: it
     /// stays until the IME changes it. Not shared online or by hosted games.
@@ -398,6 +421,9 @@ impl Input {
         }
         if !self.paste.is_empty() {
             v["paste"] = json!(self.paste);
+        }
+        if let Some(w) = self.woke {
+            v["woke"] = json!(w);
         }
         if let Some((t, c)) = &self.preedit {
             v["preedit"] = json!({"text": t, "cursor": c.map(|(a, b)| [a, b])});
@@ -515,6 +541,9 @@ impl Input {
         }
         if !self.paste.is_empty() {
             m.insert(keys.paste.clone(), YscValue::str(&self.paste));
+        }
+        if let Some(w) = self.woke {
+            m.insert(keys.woke.clone(), YscValue::str(w));
         }
         if let Some((t, c)) = &self.preedit {
             let cur = match c {
@@ -689,6 +718,7 @@ impl Input {
         self.resized = false;
         self.moved = false;
         self.paste.clear();
+        self.woke = None;
         self.preedit_changed = false;
         self.clicks = 0;
         for p in self.pads.values_mut() {

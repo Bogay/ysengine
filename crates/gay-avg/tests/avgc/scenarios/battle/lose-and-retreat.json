@@ -1,0 +1,5 @@
+{
+  "name": "battle: untrained, lose, get rescued, go home",
+  "inputs": ["直接上路", { "battle_result": "lose" }, { "battle_hp": "low" }, "回山覆命"],
+  "expect": { "ending": "知難而退", "vars": { "sword": 0, "rescued": true } }
+}

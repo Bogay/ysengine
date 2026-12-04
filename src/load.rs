@@ -88,6 +88,10 @@ input_kinds! {
     /// yarn native plugin (crates/gay-yarn, `yarn-compile`), and their lines
     /// filled in by `yarn-line` and `yarn-command`.
     Yarn = "yarn",
+    /// `story/<name>.ir.json`: AVG stories built and verified by avgc,
+    /// read by the avg native plugin (crates/gay-avg, `avg-story`) and
+    /// played by avgc's VM (`avg-start`, `avg-step`).
+    Story = "story",
     /// CSV (and TSV) text a game reads with `fs` and hands to the table
     /// native plugin (crates/gay-table, `table-csv`), then queries.
     Csv = "csv",
@@ -121,7 +125,8 @@ input_kinds! {
     PackageArchive = "package-archive",
 
     // ---- What the player and the world hand a running game
-    /// Save slots, `saves/<slot>.json` and the player's data folder.
+    /// Save slots, `saves/<slot>.json` and the player's data folder, and
+    /// the `secret` effect's store there (src/secrets.rs).
     Save = "save",
     /// The `fs` effect's reads: text, YAML, JSON and PNG sizes.
     Fs = "fs",
@@ -131,7 +136,7 @@ input_kinds! {
     /// player names and chat put into markup reach it.
     RichText = "rich-text",
     /// Markdown text, such as a player's notes, through the markdown native
-    /// plugin (crates/gay-markdown: `md-parse`, `md-search`, `md-html`).
+    /// plugin (crates/gay-markdown: `md-parse`, `md-search`, `md-html`, `md-page`).
     Markdown = "markdown",
     /// `--input` recordings: a header line and one input per line.
     Recording = "recording",
@@ -263,7 +268,7 @@ impl Fuzzable for Yaml {
     type Input<'a> = &'a str;
     fn parse(text: &str) -> Result<Yaml, LoadError> {
         let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).map_err(bad)?;
-        yaml_to_json(v).map(Yaml)
+        yaml_to_json(v, false).map(Yaml)
     }
 }
 
@@ -326,7 +331,9 @@ pub fn yaml_order(text: &str) -> Option<Order> {
     Some(of(&v))
 }
 
-fn yaml_to_json(v: serde_yaml_ng::Value) -> Result<Value, LoadError> {
+/// YAML as JSON. `ordered`: each map as `{ORDERED [k v ...]}`, in the
+/// file's order (see [`ordered_map`]).
+fn yaml_to_json(v: serde_yaml_ng::Value, ordered: bool) -> Result<Value, LoadError> {
     use serde_yaml_ng::Value as Y;
     Ok(match v {
         Y::Null => Value::Null,
@@ -345,23 +352,98 @@ fn yaml_to_json(v: serde_yaml_ng::Value) -> Result<Value, LoadError> {
             }
         }
         Y::String(s) => Value::String(s),
-        Y::Sequence(items) => Value::Array(items.into_iter().map(yaml_to_json).collect::<Result<_, _>>()?),
+        Y::Sequence(items) => Value::Array(items.into_iter().map(|i| yaml_to_json(i, ordered)).collect::<Result<_, _>>()?),
+        Y::Mapping(m) if ordered => {
+            let mut pairs = Vec::with_capacity(m.len() * 2);
+            for (k, v) in m {
+                pairs.push(Value::String(yaml_key(k)?));
+                pairs.push(yaml_to_json(v, true)?);
+            }
+            ordered_map(pairs)
+        }
         Y::Mapping(m) => {
             let mut out = Map::new();
             for (k, v) in m {
-                let key = match k {
-                    Y::String(s) => s,
-                    Y::Number(n) => n.to_string(),
-                    Y::Bool(b) => b.to_string(),
-                    Y::Null => "null".to_string(),
-                    other => return Err(LoadError(format!("map keys must be plain values, got {other:?}"))),
-                };
-                out.insert(key, yaml_to_json(v)?);
+                out.insert(yaml_key(k)?, yaml_to_json(v, false)?);
             }
             Value::Object(out)
         }
-        Y::Tagged(t) => yaml_to_json(t.value)?,
+        Y::Tagged(t) => yaml_to_json(t.value, ordered)?,
     })
+}
+
+fn yaml_key(k: serde_yaml_ng::Value) -> Result<String, LoadError> {
+    use serde_yaml_ng::Value as Y;
+    Ok(match k {
+        Y::String(s) => s,
+        Y::Number(n) => n.to_string(),
+        Y::Bool(b) => b.to_string(),
+        Y::Null => "null".to_string(),
+        other => return Err(LoadError(format!("map keys must be plain values, got {other:?}"))),
+    })
+}
+
+/// `ysc::value::ORDERED` (crates/ysc), the key of an [`ordered_map`].
+pub const ORDERED: &str = "\u{0}ordered";
+
+/// A map that keeps its keys' order through the engine's JSON, which sorts
+/// them: `{ORDERED [k1 v1 k2 v2 ...]}`, which ysc turns back into a map in
+/// that order (`ysc::value::from_json`). A key written twice keeps its
+/// first place and its last value, as YS's own maps do.
+fn ordered_map(pairs: Vec<Value>) -> Value {
+    json!({ ORDERED: pairs })
+}
+
+/// JSON with every object as an [`ordered_map`], in the text's order.
+struct OrderedJson(Value);
+
+impl<'de> serde::Deserialize<'de> for OrderedJson {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<OrderedJson, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = OrderedJson;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("JSON")
+            }
+            fn visit_unit<E>(self) -> Result<OrderedJson, E> {
+                Ok(OrderedJson(Value::Null))
+            }
+            fn visit_bool<E>(self, b: bool) -> Result<OrderedJson, E> {
+                Ok(OrderedJson(Value::Bool(b)))
+            }
+            fn visit_i64<E>(self, n: i64) -> Result<OrderedJson, E> {
+                Ok(OrderedJson(json!(n)))
+            }
+            fn visit_u64<E>(self, n: u64) -> Result<OrderedJson, E> {
+                Ok(OrderedJson(json!(n)))
+            }
+            fn visit_f64<E>(self, n: f64) -> Result<OrderedJson, E> {
+                Ok(OrderedJson(json!(n)))
+            }
+            fn visit_str<E>(self, s: &str) -> Result<OrderedJson, E> {
+                Ok(OrderedJson(Value::String(s.to_string())))
+            }
+            fn visit_string<E>(self, s: String) -> Result<OrderedJson, E> {
+                Ok(OrderedJson(Value::String(s)))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<OrderedJson, A::Error> {
+                let mut items = Vec::new();
+                while let Some(OrderedJson(v)) = a.next_element()? {
+                    items.push(v);
+                }
+                Ok(OrderedJson(Value::Array(items)))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<OrderedJson, A::Error> {
+                let mut pairs = Vec::new();
+                while let Some((k, OrderedJson(v))) = a.next_entry::<String, OrderedJson>()? {
+                    pairs.push(Value::String(k));
+                    pairs.push(v);
+                }
+                Ok(OrderedJson(ordered_map(pairs)))
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// A JSON document from outside: a save slot, a data file, an atlas, a glTF
@@ -487,6 +569,21 @@ mod mesh_verts_tests {
     }
 
     #[test]
+    fn ordered_reads_keep_the_file_order() {
+        let read = |text: &str, as_: &str| load::<FsRead>(FsInput { bytes: text.as_bytes().to_vec(), as_: Some(as_), shown: "f", ordered: true }).map(|r| r.0["data"].clone());
+        let o = |pairs: Value| json!({ ORDERED: pairs });
+        assert_eq!(read(r#"{"z": 1, "a": [{"y": 2, "b": null}], "a2": 1.5}"#, "json").unwrap(), o(json!(["z", 1, "a", [o(json!(["y", 2, "b", null]))], "a2", 1.5])));
+        assert_eq!(read("z: 1\na:\n  y: true\n  b: x\n", "yaml").unwrap(), o(json!(["z", 1, "a", o(json!(["y", true, "b", "x"]))])));
+        assert_eq!(read("[1, \"a\"]", "json").unwrap(), json!([1, "a"]));
+        assert!(read("{\"a\": ", "json").unwrap_err().0.starts_with("read f: "));
+        assert!(read("a: [", "yaml").is_err());
+        // Without it, the maps come sorted as before.
+        let plain = load::<FsRead>(FsInput { bytes: br#"{"z": 1, "a": 2}"#.to_vec(), as_: Some("json"), shown: "f", ordered: false }).unwrap();
+        assert_eq!(plain.0["data"], json!({"a": 2, "z": 1}));
+        assert_eq!(ORDERED, ysc_host::ysc::value::ORDERED);
+    }
+
+    #[test]
     fn bad_data_is_refused() {
         let p = json!([0, 0, 0, 1, 0, 0, 0, 1, 0]);
         let bad = |v: Value| parse(v).unwrap_err().0;
@@ -583,6 +680,47 @@ impl Fuzzable for HttpAnswer {
             }
         }
         Ok(HttpAnswer(a))
+    }
+}
+
+/// A game's secrets file on the desktop (src/secrets.rs): `{name: value}`
+/// as #493 wrote it (a value that isn't a string is dropped), or the sealed
+/// envelope `{"v" 1 "nonce" <base64 of 12 bytes> "data" <base64>}`, AES-256-GCM
+/// under a key in the OS keychain. A plain map can't be taken for an
+/// envelope: its values are all strings, and `v` is a number.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SecretsFile {
+    Plain(std::collections::BTreeMap<String, String>),
+    Sealed { nonce: [u8; 12], data: Vec<u8> },
+}
+
+/// The largest secrets file read: 64 secrets of 8 KB, sealed and in base64.
+pub const MAX_SECRETS_FILE: usize = 1 << 20;
+
+impl Fuzzable for SecretsFile {
+    const KINDS: &'static [InputKind] = &[InputKind::Save];
+    type Input<'a> = &'a [u8];
+    fn parse(bytes: &[u8]) -> Result<SecretsFile, LoadError> {
+        if bytes.len() > MAX_SECRETS_FILE {
+            return Err(LoadError(format!("larger than {} KB", MAX_SECRETS_FILE >> 10)));
+        }
+        let v: Value = serde_json::from_slice(bytes).map_err(bad)?;
+        let m = v.as_object().ok_or_else(|| LoadError("not a map of secrets".into()))?;
+        match m.get("v") {
+            Some(Value::Number(n)) => {
+                if n.as_u64() != Some(1) {
+                    return Err(LoadError(format!("a sealed secrets file of version {n}, which this engine doesn't know")));
+                }
+                let b64 = |k: &str| m.get(k).and_then(Value::as_str).and_then(pem_base64).ok_or_else(|| LoadError(format!("a sealed secrets file without its {k:?}")));
+                let nonce = b64("nonce")?.try_into().map_err(|_| LoadError("a sealed secrets file's nonce is not 12 bytes".into()))?;
+                let data = b64("data")?;
+                if data.len() < 16 {
+                    return Err(LoadError("a sealed secrets file's data is too short".into()));
+                }
+                Ok(SecretsFile::Sealed { nonce, data })
+            }
+            _ => Ok(SecretsFile::Plain(m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())),
+        }
     }
 }
 
@@ -862,12 +1000,15 @@ pub struct FsInput<'a> {
     pub bytes: Vec<u8>,
     pub as_: Option<&'a str>,
     pub shown: &'a str,
+    /// `"ordered" true`: yaml and json maps keep the file's key order, as
+    /// [`ordered_map`]s.
+    pub ordered: bool,
 }
 
 impl Fuzzable for FsRead {
     const KINDS: &'static [InputKind] = &[InputKind::Fs];
     type Input<'a> = FsInput<'a>;
-    fn parse(FsInput { bytes, as_, shown }: FsInput<'_>) -> Result<FsRead, LoadError> {
+    fn parse(FsInput { bytes, as_, shown, ordered }: FsInput<'_>) -> Result<FsRead, LoadError> {
         if as_ == Some("image") {
             let (w, h) = png_size(&bytes).ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
             return Ok(FsRead(json!({ "data": { "size": [w, h] } })));
@@ -875,6 +1016,14 @@ impl Fuzzable for FsRead {
         let text = String::from_utf8(bytes).map_err(|_| LoadError(format!("read {shown}: not UTF-8 text")))?;
         match as_.unwrap_or("text") {
             "text" => Ok(FsRead(json!({ "text": text }))),
+            "yaml" if ordered => serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
+                .map_err(bad)
+                .and_then(|v| yaml_to_json(v, true))
+                .map(|d| FsRead(json!({ "data": d })))
+                .map_err(|e| LoadError(format!("read {shown}: {e}"))),
+            "json" if ordered => serde_json::from_str::<OrderedJson>(&text)
+                .map(|d| FsRead(json!({ "data": d.0 })))
+                .map_err(|e| LoadError(format!("read {shown}: {e}"))),
             "yaml" => match load::<Yaml>(&text) {
                 Ok(Yaml(d)) => Ok(FsRead(json!({ "data": d }))),
                 Err(e) => Err(LoadError(format!("read {shown}: {e}"))),

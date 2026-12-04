@@ -68,6 +68,13 @@ static FUNCTIONS: &[NativeFunction] = &[
         doc: "Every pair [i j] with i < j of the grid's entities within r of each other (r defaults to the cell size), sorted.",
         f: grid_pairs,
     },
+    NativeFunction {
+        name: "grid-separate",
+        args: "g r opts?",
+        min_args: 2,
+        doc: "How far to push each of the grid's entities, [dx dy], away from the others within r: share (default 0.5) of the overlap r - d from each. Options: \"share\", \"nudge\" (two at one spot move this far apart along x, default r / 16), \"every\" [n k] (only entities whose index is k mod n move; the rest get [0 0]).",
+        f: grid_separate,
+    },
 ];
 
 impl NativePlugin for Spatial {
@@ -76,7 +83,15 @@ impl NativePlugin for Spatial {
     }
 
     fn description(&self) -> &'static str {
-        "A spatial hash: entities near a point and near each other, in Rust (spatial-grid, grid-near, grid-pairs)."
+        "A spatial hash: entities near a point and near each other, and pushing a crowd apart, in Rust (spatial-grid, grid-near, grid-pairs, grid-separate)."
+    }
+
+    fn version(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn license(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_LICENSE"))
     }
 
     fn functions(&self) -> &'static [NativeFunction] {
@@ -402,6 +417,63 @@ fn grid_pairs(a: &[Value]) -> R<Value> {
     ))
 }
 
+/// Pushes that move entities apart: each entity `i` (of those `pick`
+/// takes) gets, for every other `j` within `r`, `share` of the overlap
+/// `r - d` along the line from `j` to `i`. Two at one spot (closer than
+/// 0.01) move `nudge` along x, the lower index left. The same sums, in the
+/// same order, as reference.ys.
+fn separate(g: &Grid, r: f64, share: f64, nudge: f64, pick: impl Fn(usize) -> bool) -> Vec<(f64, f64)> {
+    (0..g.xs.len())
+        .map(|i| {
+            if !pick(i) {
+                return (0.0, 0.0);
+            }
+            let (x, y) = (g.xs[i], g.ys[i]);
+            let mut acc = (0.0, 0.0);
+            for j in g.near(x, y, r) {
+                if j == i {
+                    continue;
+                }
+                let (dx, dy) = (x - g.xs[j], y - g.ys[j]);
+                let d = (dx * dx + dy * dy).sqrt();
+                if d < 0.01 {
+                    acc.0 += if i < j { -nudge } else { nudge };
+                } else {
+                    let k = ((r - d) / d) * share;
+                    acc = (acc.0 + dx * k, acc.1 + dy * k);
+                }
+            }
+            acc
+        })
+        .collect()
+}
+
+fn grid_separate(a: &[Value]) -> R<Value> {
+    const F: &str = "grid-separate";
+    let gv = grid_value(F, &a[0])?;
+    let r = num(|| format!("{F}: r"), &a[1])?;
+    let o = match a.get(2) {
+        None | Some(Value::Nil) => None,
+        Some(Value::Map(m)) => Some(m),
+        Some(other) => return err(format!("{F}: opts must be a map, got {}", other.type_name())),
+    };
+    let opt = |k: &str| o.and_then(|m| m.get(&Value::str(k)));
+    let share = opt("share").map(|v| num(|| format!("{F}: share"), v)).transpose()?.unwrap_or(0.5);
+    let nudge = opt("nudge").map(|v| num(|| format!("{F}: nudge"), v)).transpose()?.unwrap_or(r / 16.0);
+    let bad_every = || err(format!("{F}: every must be [n k], whole numbers with n above 0"));
+    let (n, k) = match opt("every") {
+        None | Some(Value::Nil) => (1, 0),
+        Some(Value::Vec(v)) if v.len() == 2 => match (v.get(0), v.get(1)) {
+            (Some(Value::Int(n)), Some(Value::Int(k))) if *n > 0 => (*n as usize, k.rem_euclid(*n) as usize),
+            _ => return bad_every(),
+        },
+        Some(_) => return bad_every(),
+    };
+    let g = gv.grid(F)?;
+    let out = separate(&g, r, share, nudge, |i| i % n == k);
+    Ok(Value::Vec(out.into_iter().map(|(x, y)| Value::vec(vec![Value::Float(x), Value::Float(y)])).collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,6 +518,18 @@ mod tests {
             assert_eq!(g.near(x, y, r), want);
         }
         assert!(g.near(xs[0], ys[0], -1.0).is_empty());
+    }
+
+    #[test]
+    fn separate_pushes_apart() {
+        // Two 4 apart with r 8: each moves half the overlap, 2, away.
+        let g = Grid::build(8.0, vec![0.0, 4.0, 100.0], vec![0.0, 0.0, 0.0]).unwrap();
+        assert_eq!(separate(&g, 8.0, 0.5, 0.5, |_| true), vec![(-2.0, 0.0), (2.0, 0.0), (0.0, 0.0)]);
+        // Only the odd ones move.
+        assert_eq!(separate(&g, 8.0, 0.5, 0.5, |i| i % 2 == 1), vec![(0.0, 0.0), (2.0, 0.0), (0.0, 0.0)]);
+        // Two at one spot: the lower index goes left.
+        let g = Grid::build(8.0, vec![3.0, 3.0], vec![1.0, 1.0]).unwrap();
+        assert_eq!(separate(&g, 8.0, 0.5, 0.5, |_| true), vec![(-0.5, 0.0), (0.5, 0.0)]);
     }
 
     #[test]

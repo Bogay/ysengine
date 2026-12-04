@@ -1,4 +1,4 @@
-// The "sound", "sound-stop", "music" and "volume" effects in the browser.
+// The "sound", "sound-make", "sound-stop", "music" and "volume" effects in the browser.
 // The rules are the engine's own (src/audio_rules.rs's Mixer, the one the
 // desktop plays from, as AudioRules in the engine's wasm module): which
 // voice an effect steers, what replaces what, fades, crossfades, levels,
@@ -44,6 +44,7 @@ export class GameAudio {
     this.closed = false;
     this.wasRunning = false;  // what the rules were last told
     this.buffers = new Map(); // name -> Promise<AudioBuffer|null>
+    this.made = new Map();    // name -> {rate, channels, samples}: sound-make's sounds
     this.musicKey = null;     // the key the music track plays under
     this.nodes = new Map();   // key -> { want: {gain, pitch, pan}, src?, gain?, panner? }
   }
@@ -78,11 +79,13 @@ export class GameAudio {
   }
 
   /** One effect; any that isn't about audio is ignored. `quiet`: catching
-   *  up on past ticks (no one-shots). `muted`: a hosted game its host muted. */
-  effect(fx, quiet = false, muted = false) {
-    if (!('sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx)) return;
+   *  up on past ticks (no one-shots). `muted`: a hosted game its host muted.
+   *  `tick`: the nominal time (seconds) of the tick that made it, for a
+   *  sound with `at` (undefined in a turn-based game). */
+  effect(fx, quiet = false, muted = false, tick = undefined) {
+    if (!('sound' in fx || 'sound-make' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx)) return;
     const text = JSON.stringify(fx);
-    this.with((r) => r.effect(text, quiet, muted));
+    this.with((r) => r.effect(text, quiet, muted, tick, ctx?.currentTime));
   }
 
   /** Call from a user gesture (key or mouse press). */
@@ -138,6 +141,7 @@ export class GameAudio {
   apply(text) {
     for (const c of JSON.parse(text)) {
       if (c.op === 'note') this.log(c.text);
+      else if (c.op === 'make') this.make(c);
       else if (c.op === 'play') this.play(c);
       else if (c.op === 'start') this.start(c);
       else if (c.op === 'set') this.set(c);
@@ -145,9 +149,28 @@ export class GameAudio {
     }
   }
 
-  /** Fetch and decode a sound once; null when it is missing or can't be decoded. */
+  /** Keep a sound made from samples (sound-make) under its name: later
+   *  plays of that name use it, in place of any file. */
+  make(c) {
+    this.made.set(c.name, c);
+    this.buffers.delete(c.name);
+  }
+
+  /** Fetch and decode a sound once; null when it is missing or can't be
+   *  decoded. A made sound is copied into an AudioBuffer instead. */
   buffer(c) {
     let p = this.buffers.get(c.name);
+    const made = !c.music && this.made.get(c.name);
+    if (!p && made) {
+      const n = made.samples.length / made.channels;
+      const buf = ctx.createBuffer(made.channels, n, made.rate);
+      for (let ch = 0; ch < made.channels; ch++) {
+        const data = buf.getChannelData(ch);
+        for (let i = 0; i < n; i++) data[i] = made.samples[i * made.channels + ch];
+      }
+      p = Promise.resolve(buf);
+      this.buffers.set(c.name, p);
+    }
     if (!p) {
       p = (async () => {
         for (const file of c.files) {
@@ -193,7 +216,9 @@ export class GameAudio {
   async play(c) {
     const buf = await this.buffer(c);
     if (!buf || !this.audible()) return;
-    this.connect(buf, c, false, c.pan !== 0).src.start();
+    // `when` (a sound with `at`) is on ctx's clock; one in the past (the
+    // file was still loading) starts at once.
+    this.connect(buf, c, false, c.pan !== 0).src.start(c.when ?? 0);
   }
 
   /** A voice or the music: the rules hear when it ends. */
@@ -211,9 +236,11 @@ export class GameAudio {
     }
     // Steered while loading: the latest wishes count.
     const n = this.connect(buf, entry.want, c.loop, !c.music);
+    // `when` (a voice with `at`) is on ctx's clock; once past, at once.
+    const when = Math.max(c.when ?? 0, ctx.currentTime);
     if (c.fade > 0) {
-      n.gain.gain.setValueAtTime(0, ctx.currentTime);
-      n.gain.gain.linearRampToValueAtTime(entry.want.gain, ctx.currentTime + c.fade);
+      n.gain.gain.setValueAtTime(0, when);
+      n.gain.gain.linearRampToValueAtTime(entry.want.gain, when + c.fade);
     }
     n.src.onended = () => {
       if (this.nodes.get(c.key) !== entry) return;
@@ -221,8 +248,8 @@ export class GameAudio {
       this.rules.ended(c.key);
     };
     Object.assign(entry, n);
-    n.src.start();
-    entry.startedAt = ctx.currentTime;
+    n.src.start(when);
+    entry.startedAt = when;
   }
 
   set(c) {

@@ -1,0 +1,19 @@
+{
+  "name": "wuxia: train a little, win 師妹's trust, clear the road, take the fort together",
+  "inputs": [
+    "練劍", "練劍",
+    "下山闖蕩", { "go": "teahouse.sister1" },
+    "下山闖蕩", { "go": "teahouse.sister2" },
+    "下山闖蕩", { "go": "road.bandits" }, { "battle_result": "win" }, { "hp_after": 8 },
+    "下山闖蕩", { "go": "road.bandits" }, { "battle_result": "win" }, { "hp_after": 6 },
+    "靜養",
+    "下山闖蕩", { "go": "escort.chief" }, { "battle_result": "win" }, { "hp_after": 5 },
+    "下山闖蕩", { "go": "teahouse.sister3" },
+    "練劍", "練劍", "練劍"
+  ],
+  "expect": {
+    "ending": "一代大俠",
+    "vars": { "month": 13, "sword": 5, "bond": 6, "fame": 5, "chief_defeated": true, "hp": 5 },
+    "lines": ["師妹: 我跟你一起去。", "(黑風寨一戰，你的名字傳遍了整條官道。)"]
+  }
+}

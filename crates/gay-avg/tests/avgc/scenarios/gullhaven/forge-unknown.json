@@ -1,0 +1,5 @@
+{
+  "name": "gullhaven: the forge is not on the map before anyone has named Juno",
+  "inputs": ["Of course I'll help.", "Walk around town", { "go": "forge.meet" }],
+  "expect": { "error_contains": "event \"forge.meet\" cannot happen now" }
+}

@@ -89,6 +89,13 @@ static FUNCTIONS: &[NativeFunction] = &[
         f: nav_step,
     },
     NativeFunction {
+        name: "nav-move",
+        args: "nav flow x y step opts",
+        min_args: 6,
+        doc: "One step of a unit at world point [x y] along a flow field, on square cells of opts \"cell\" pixels: toward the middle of nav-step's next cell, or straight to opts \"goal\" [x y] once within \"near\" pixels of it (default 1.5 cells), sliding along closed cells. \"slow\" true divides step by the cost of the cell it is on. Gives [x y], or nil when the field has no way from there.",
+        f: nav_move,
+    },
+    NativeFunction {
         name: "nav-dist",
         args: "flow cell",
         min_args: 2,
@@ -110,7 +117,15 @@ impl NativePlugin for Nav {
     }
 
     fn description(&self) -> &'static str {
-        "Pathfinding on square and hex grids, in Rust: A* paths, flow fields and reachable cells (nav-grid, nav-path, nav-flow, nav-step, nav-reach, nav-cuts?)."
+        "Pathfinding on square and hex grids, in Rust: A* paths, flow fields, moving along them and reachable cells (nav-grid, nav-path, nav-flow, nav-step, nav-move, nav-reach, nav-cuts?)."
+    }
+
+    fn version(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn license(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_LICENSE"))
     }
 
     fn functions(&self) -> &'static [NativeFunction] {
@@ -910,6 +925,99 @@ fn nav_step(a: &[Value]) -> R<Value> {
     }
     let (bx, by) = best.map_or(c, |(_, v)| v);
     Ok(Value::vec(vec![Value::Int(bx), Value::Int(by)]))
+}
+
+/// The cost of entering the cell under a world point, read from the grid's
+/// cost vector in place (None: closed or off the grid).
+fn cost_at(fname: &str, at: &Field, cv: &ysc::Vector, cell: f64, x: f64, y: f64) -> R<Option<Num>> {
+    let c = ((x / cell).floor(), (y / cell).floor());
+    if !(c.0.abs() < FAR as f64 && c.1.abs() < FAR as f64) {
+        return Ok(None);
+    }
+    match at.index((c.0 as i64, c.1 as i64)) {
+        Some(i) => step_cost(|| format!("{fname}: the grid's cost {i}"), &cv[i]),
+        None => Ok(None),
+    }
+}
+
+fn nav_move(a: &[Value]) -> R<Value> {
+    const F: &str = "nav-move";
+    let m = the_map(F, &a[0], A_GRID)?;
+    let (w, h, shape) = dims(F, m, A_GRID)?;
+    if shape != Shape::Square {
+        return err(format!("{F}: works on square cells only"));
+    }
+    let Some(Value::Vec(cv)) = m.get(&key("cost")) else { return err(format!("{F}: want {A_GRID}")) };
+    if cv.len() as i64 != w * h {
+        return err(format!("{F}: want {A_GRID} (its cost list is not w x h long)"));
+    }
+    let at = Field { w, h, shape, cost: vec![] };
+    let fl = flow(F, &a[1])?;
+    if (fl.at.w, fl.at.h) != (w, h) || fl.at.shape != shape {
+        return err(format!("{F}: the flow field is not the grid's size and shape"));
+    }
+    let f = |what: &'static str, v: &Value| -> R<f64> { Ok(num(|| format!("{F}: {what}"), v)?.f()) };
+    let (x, y, step) = (f("x", &a[2])?, f("y", &a[3])?, f("step", &a[4])?);
+    let o = the_map(F, &a[5], "an options map")?;
+    const TAKES: [&str; 4] = ["cell", "goal", "near", "slow"];
+    for k in o.keys() {
+        if !matches!(k, Value::Str(k) if TAKES.contains(&k.as_ref())) {
+            return err(format!("{F}: unknown option {} (it takes {})", show(k), TAKES.join(", ")));
+        }
+    }
+    let cell = match o.get(&key("cell")) {
+        Some(c) => f("cell", c)?,
+        None => return err(format!("{F}: opts needs \"cell\", a cell's size in pixels")),
+    };
+    if cell.is_nan() || cell <= 0.0 {
+        return err(format!("{F}: cell must be more than 0"));
+    }
+    let open = |x: f64, y: f64| -> R<bool> { Ok(cost_at(F, &at, cv, cell, x, y)?.is_some()) };
+    let step = match (o.get(&key("slow")).is_some_and(Value::truthy), cost_at(F, &at, cv, cell, x, y)?) {
+        (true, Some(c)) if c.f() > 0.0 => step / c.f(),
+        _ => step,
+    };
+    let near = match o.get(&key("near")) {
+        Some(n) => f("near", n)?,
+        None => cell * 1.5,
+    };
+    let goal = match o.get(&key("goal")) {
+        None | Some(Value::Nil) => None,
+        Some(g) => {
+            let g = items(F, "goal", g)?;
+            let [gx, gy] = g.as_slice() else { return err(format!("{F}: goal must be [x y]")) };
+            Some((f("goal x", gx)?, f("goal y", gy)?))
+        }
+    };
+    let target = match goal {
+        Some((gx, gy)) if (gx - x).powi(2) + (gy - y).powi(2) < near * near => (gx, gy),
+        _ => {
+            let c = ((x / cell).floor() as i64, (y / cell).floor() as i64);
+            let Some(i) = fl.at.index(c) else { return Ok(Value::Nil) };
+            let n = match &fl.next[i] {
+                Value::Nil => return Ok(Value::Nil),
+                Value::Int(n) if *n >= 0 && (*n as usize) < fl.next.len() => *n as usize,
+                other => return err(format!("{F}: want {A_FLOW} (its next {i} is {})", show(other))),
+            };
+            let (nx, ny) = fl.at.cell(n);
+            ((nx as f64 + 0.5) * cell, (ny as f64 + 0.5) * cell)
+        }
+    };
+    // Toward the target, then along x or y alone when the way is closed.
+    let (dx, dy) = (target.0 - x, target.1 - y);
+    let d = (dx * dx + dy * dy).sqrt().max(0.001);
+    let k = (step / d).min(1.0);
+    let (nx, ny) = (x + dx * k, y + dy * k);
+    let (rx, ry) = if open(nx, ny)? {
+        (nx, ny)
+    } else if open(nx, y)? {
+        (nx, y)
+    } else if open(x, ny)? {
+        (x, ny)
+    } else {
+        (x, y)
+    };
+    Ok(Value::vec(vec![Value::Float(rx), Value::Float(ry)]))
 }
 
 fn nav_reach(a: &[Value]) -> R<Value> {

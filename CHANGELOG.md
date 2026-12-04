@@ -9,6 +9,236 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-server export`: an app as a static site.** Every page is requested from the app and written as a
+  file (`/` is `index.html`, `/about` is `about.html`, `/docs/` is `docs/index.html`), starting from main.ys's
+  `export-paths()` (or `/`) and following the links and assets in the HTML; the `static:` folder is copied.
+  Broken links are reported with the page they are on, and export fails. `backend/docs-site` is a
+  documentation site from Markdown pages and templates in `content/`. See
+  [docs/server.md](docs/server.md#static-export).
+
+- **gay-server: content and static files.** app.yaml `content: [content]` reads folders of text when the
+  app loads (`content-file("content/guide.md")`, `content-paths("content/docs/")`), and `static: public`
+  serves a folder's files before the routes, with their type, an ETag (304s) and `cache-control`
+  (`static-cache`). `gay-server test` serves them too; as a Worker, content goes into app.js and the
+  static folder into Cloudflare's static assets. `backend/pages` reads `/about` from `content/about.md`.
+  See [docs/server.md](docs/server.md#content-and-static-files).
+
+- **Markdown web pages, and Markdown in gay-server.** The markdown plugin has `md-page(text opts?)`:
+  `{"html" "meta" "title" "summary" "outline"}` with an id on every heading (the outline's ids, so a
+  table of contents links to them), the front matter's text, and `"md-links"` to point links to `.md`
+  files at the pages made from them. HTML in the text shows as text and `javascript:` links are emptied
+  unless `{"raw-html" true}`. gay-server apps can now say `requires: [markdown]` (any native plugin's
+  name) and have `yaml/load` for front matter; `/about` in `backend/pages` uses them. Heading ids from
+  `md-parse` and `md-outline` are now unique in a document (`setup`, `setup-1`), as GitHub makes them.
+  See [docs/markdown.md](docs/markdown.md#web-pages).
+
+- **Shadows for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `occluder: true` on a
+  shape, sprite, `sprites` or `tilemap` in a lit group blocks its group's lights: its own body stays lit and
+  its shadow starts at its far side (open lines block from both sides; touching tiles make one outline).
+  `light2d` takes `shadows: false` (shine through) and `penumbra` (the lamp's width in pixels, for soft edges).
+  Scene files take `occluder` on shape and sprite looks and tilemap layers and `shadows`/`penumbra` on light
+  looks; the editor's inspector has Occluder, Penumbra and Casts shadows. `games/umbra` shows it. Lit groups
+  without occluders draw as before.
+
+- **Cloud saves: the `cloud-save` package and `backend/cloud-saves`.** `requires: [cloud-save]`,
+  `cloud-save-start(s env {"url" .. "game" ..})` and `cloud-save-game(s data slot)` keep save slots
+  on a server as well as on the machine: saved here at once, sent once they settle, pulled at start.
+  Accounts are tokens kept as http secrets; `cloud-save-link-code` and `cloud-save-link` sign in a
+  second device with a short code. Every slot has a version, so two machines that changed it apart
+  get a `"conflict"` event (or `"on-conflict"` `"local"` / `"cloud"`). The server is a gay-server app,
+  `backend/cloud-saves`; `games/keepsake` uses both. See
+  [docs/packages/cloud-save.md](docs/packages/cloud-save.md).
+
+- **A credits screen: the `credits` package.** `requires: [credits]` and
+  `credits-view(ui id r value)` list everything the game ships with, beside the selected entry's
+  licence and full text: the game's own credits (`"own"`), its packages that name a licence (with
+  their `license_file`), GAY Engine, the native plugins and every crate and asset in
+  `engine://notices.yaml` (which now also has `engine:`, the engine's own licence). The editor's Aa
+  menu shows the same under **Third-party notices**, and `games/widgets` has a Credits page. See
+  [docs/packages/credits.md](docs/packages/credits.md).
+
+- **Notices list native plugins, and an app's own.** `gay-engine licenses`, bundles'
+  `THIRD_PARTY_NOTICES` and `engine://notices.yaml` list the native plugins compiled in (`plugins:`,
+  with version, licence and notice). An engine or browser module built with an app's plugins
+  (`GAY_PLUGINS`) makes its notices while it builds, so those plugins' crates are listed too. See
+  [README.md](README.md#third-party-notices).
+
+- **2D signed distance field shapes: the `sdf` package.** `requires: [sdf]` adds shapes as data
+  (`["smooth-union" 12 ["circle" 30] ["move" 40 0 ["box" 50 30]]]`: circles, boxes, segments and triangles,
+  moved, turned, scaled, rounded and ringed, joined with union, intersect and subtract, plain or smooth).
+  `sdf-define(name shape)` makes a shader for a shape's structure at load; `sdf-draw(name shape opts)` draws
+  any shape of that structure with a fill, an outline and a glow, its numbers sent as params; and
+  `sdf-distance`, `sdf-inside?` and `sdf-bounds` measure the same data on the CPU, for hit tests that match
+  the pixels. The shader helpers (`sdf-circle`, `sdf-box`, `sdf-smin`, ...) work in any `defshader`.
+  See [docs/packages/sdf.md](docs/packages/sdf.md) and `games/putty`.
+
+- **Shaders: helper functions, loops, and vector and array parameters.** `defshader-fn name(args): body`
+  defines a helper any shader can call (inlined at each call, so it works on floats and vectors alike).
+  `reduce(fn([acc i] ...) start range(n))` in a shader is a loop of a fixed count (at most 1024); at the end
+  of its body `if`/`cond` run only the branch taken and `reduced(x)` stops the loop, so a shader can raymarch
+  a 3D signed distance field (`games/lava`). `name =: param(vec2)`/`vec3`/`vec4` declares a vector parameter
+  and `param(vec4 8)` or `param(float 8)` an array one, given as lists in `params:` and indexed with
+  `xs.0`, `xs.$i` or `get(xs i)`. A shader's parameters now share 56 floats instead of 8 (float params work
+  as before). See the README's "Helper functions and loops".
+
+- **Plugins say their licence.** Native plugins give a `version`, an SPDX `license` and `notice` text
+  (all optional on `gay_plugin::NativePlugin`; the engine's own give their crate's), which
+  `plugin-info(name)` returns with `kind: native`; `native-plugins()` lists them. A plugin.yaml can name
+  its licence text with `license_file:` (a file in its folder, which `pkg pack` and `pkg add` check is
+  there), and `license` and `repository` must be text. See
+  [docs/plugins.md](docs/plugins.md#the-manifest).
+
+- **htmx in gay-server.** The server prelude reads htmx's request headers (`htmx?(req)`, `htmx-target`)
+  and sets the ones it acts on (`htmx-trigger`, `htmx-retarget`, `htmx-reswap`, `htmx-push-url`,
+  `htmx-redirect`, `htmx-refresh`); `htmx-view(req page part)` answers htmx with the part and others with
+  the page. The html package takes `name?=expr` for an attribute that is there only when expr is true
+  (`input(type=checkbox checked?=t.done)`). `backend/htmx-todo` is a todo list that updates in place. See
+  [docs/server.md](docs/server.md#htmx).
+
+- **HTML as YAML data: the `html` package.** `requires: [html]` (which loads `template` too) writes HTML
+  Pug-style: keys are elements (`div.card#main(href=/x hx-post=/like)`), values are their content, and
+  text and attributes are escaped. `html-string(tree)` renders data built in code; `html-render(tree data
+  opts)` treats the tree as a template, where strings hold `{{ }}` tags and keys can be `if`, `else`,
+  `each x in xs`, `with`, `include card title="New"`, `extends layout` and `block name`;
+  `html-render-block` renders one block alone. Values are escaped with `html-escape` unless opts says
+  otherwise. Also in gay-server apps (`requires: [html]`). See [docs/packages/html.md](docs/packages/html.md).
+
+- **3D: repeating and scrolling textures on meshes and billboards** ([#549](https://github.com/Bogay/ysengine/issues/549)).
+  `repeat: true | x | y` and `offset: [u v]` on `mesh` and `billboard`, spelled as on a sprite: with
+  `repeat` uvs outside 0..1 wrap around the image instead of taking its edge pixels, so tiled ground is one
+  mesh with uvs 0..n rather than four vertices a tile; `offset` (image pixels) moves the image across the
+  mesh, for scrolling water. `mesh-heightfield` takes an optional `uv-scale` (a number or `[u v]`) so its
+  uvs run 0..uv-scale. An atlas `region` can't repeat: a draw with both is drawn without `repeat` and
+  reports an error. Draws without them look as before.
+
+- **Text templates: the `template` package.** `requires: [template]` adds `template-render(t data opts)`:
+  `{{ value | filter }}` tags, `{{#if}}`/`{{else if}}`/`{{#unless}}`, `{{#each xs as x, i}}`, `{{#with}}`,
+  partials with locals (`{{> card title="New"}}`), layouts (`{{#extends layout}}` with `{{#block}}`s),
+  `template-render-block` for one block alone (an htmx-style fragment), and an `"escape"` hook for values.
+  Block tags on their own lines leave no blank lines. gay-server apps load built-in packages with a new
+  app.yaml `requires:` key; `backend/pages` renders pages with it. See
+  [docs/packages/template.md](docs/packages/template.md).
+
+- **3D groups: one transform for a model made of parts; native `m4-mul` and `m4-compose`** ([#550](https://github.com/Bogay/ysengine/issues/550)).
+  A `group` with `pos: [x y z]`, `matrix`, a three-number `scale` or a `rot` list is a 3D group: its
+  `pos`, `rot`, `scale` or `matrix` (read as a `mesh`'s) move, turn and scale the meshes and billboards
+  inside it, nested 3D groups compose, and picking sees the moved meshes. A billboard's position moves
+  and its size scales with the group; it still faces the camera. Every other group stays 2D as before.
+  The prelude's `m4-mul` and `m4-compose` are now ysc natives giving the same numbers: posing 36 parts
+  with them went from 4.3 ms to 0.1 ms a tick, and as one 3D group per model to 0.02 ms.
+  `games/cubes` has a drone drawn this way. See [3D groups](README.md#3d-groups).
+
+- **Normal maps for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `normal: name` on a
+  `sprite`, `sprites` or `tilemap` in a lit group names a normal map laid out like its image, and the group's
+  lights shade its bumps from the side they shine from; normals turn with `rot`, flips and groups. `light2d`
+  takes `height` (default a quarter of its radius). Scene files take `normal` on sprite looks, image and
+  tilemap layers and `height` on light looks, and the editor's inspector edits both.
+  `scripts/normal-map.py` makes a normal map from a height map; `games/relief` shows it. Sprites without a
+  normal map draw as before.
+
+- **Reading YAML and JSON in the file's key order** ([#494](https://github.com/Bogay/ysengine/issues/494)).
+  `{"fs" "read" ... "as" "json" "ordered" true}` (`fs-read-ordered`) gives maps whose keys keep the file's order, on
+  the desktop, in the browser and in replays, so a data tool shows a file's columns as written. Other reads,
+  `env.data` and the game's own maps are unchanged.
+
+- **Secrets for API tokens** ([#493](https://github.com/Bogay/ysengine/issues/493)).
+  `{"secret" "set" "name" "github" "value" v}` (`secret-set`) keeps a token the player gave, in a file only they can
+  read in their data folder on the desktop and in page storage in the browser, and an `http` header value
+  `{"secret" "github"}` (`http-secret`) is filled in from it as the request goes out. The token is never in the
+  state, the F1 pane, a save or a recording; a missing secret answers the request with an error. Also, a `log`
+  effect of a map prints JSON in the browser, as on the desktop, instead of `[object Object]`.
+
+- **Native plugins from outside the engine's repository** ([#489](https://github.com/Bogay/ysengine/issues/489)).
+  An app lists its own plugin crates in a crate named `gay-extra`, and the engine builds with it in
+  place of its empty `crates/gay-extra` through cargo's `[patch]`: in a checkout, `GAY_PLUGINS=<folder>
+  scripts/build.sh`, `scripts/build-web.sh` and `cargo install --path . $(scripts/plugins.sh)`. Nothing in the engine is edited,
+  and the desktop engine, the browser module and `bundle --web` all have the plugins. See
+  [docs/plugins.md](docs/plugins.md#a-plugin-of-your-own).
+
+- **GAY Engine now stands for Great Animated Yaml Engine** (was Great Autoload Yaml Engine). Only the
+  expanded name changes: the `gay-engine` crate and binary keep their names.
+
+- **The libys parity tools are gone.** `scripts/parity.sh`, `scripts/get-libys.sh` and the ys-front parity
+  check, with their `just` recipes (`parity`, `front-parity`, `libys`) and `check.sh --full` steps, are removed:
+  nothing in the repo downloads libys any more. ys-front's golden files, made from libys 0.3.7's answers, still
+  run in `cargo test`. To compare with a new upstream release, restore the tools from git history.
+
+- **Save-as, offer and open-file** ([#480](https://github.com/Bogay/ysengine/issues/480),
+  [#487](https://github.com/Bogay/ysengine/issues/487)). `{"fs" "save-as" "name" "board.yaml" "yaml" d}`,
+  `{"fs" "offer" "path" "user://exports/a.svg"}` and `{"fs" "open-file" "accept" [".yaml"] "as" "yaml"}`
+  (`fs-save-as`, `fs-offer`, `fs-open-file`) ask the player for a file of their own: the system's save and open
+  dialogs on the desktop (rfd, through the xdg desktop portal on Linux, no GTK), a save picker or download and a
+  file picker in the browser. The answer comes in a later input once the player chose, and is recorded, so
+  replays never open a dialog. `GAY_ENGINE_DIALOG` answers for the player in scripts.
+
+- **Sounds from samples** ([#476](https://github.com/Bogay/ysengine/issues/476)).
+  `{"sound-make" "blip" "rate" 22050 "samples" [...]}` (`make-sound` in the prelude) makes a sound from a list of
+  samples, mono or interleaved stereo, and `sound` then plays it under that name like a file, on the desktop and in
+  the browser. A game can render a synth's instruments in `init` instead of shipping them as files.
+
+- **A sound can start at a set time within its tick** ([#474](https://github.com/Bogay/ysengine/issues/474)).
+  `{"sound" "kick" "at" 0.0042}` starts 4.2 ms after the tick's nominal time (ticks times `dt`), however late or
+  bunched the frame ran it, on the desktop (counted in the mixer's frames) and in the browser (the AudioContext's
+  clock). Such sounds play a fixed 50 ms late; sounds without `at` start at once. A sequencer at 60 ticks a second
+  with steps 125 ms apart now lands them exactly 125 ms apart, where they were 114 or 142 ms.
+
+- **Frames are drawn only when the picture may have changed** ([#471](https://github.com/Bogay/ysengine/issues/471),
+  [#492](https://github.com/Bogay/ysengine/issues/492)). The window drew a frame on every vsync whatever happened. Now it
+  draws after an update, a reload, a window event, and while the dev tools, hosted games or online play are on.
+  An idle turn-based game (delve, Xvfb + lavapipe) went from 263% CPU to 0.5%, and pong (60 ticks) from 229% to 46%.
+- **`update-again` and `wake-in`** ([#477](https://github.com/Bogay/ysengine/issues/477),
+  [#492](https://github.com/Bogay/ysengine/issues/492)). A turn-based game can ask for one more update now
+  (`{"update-again" true}`) or after some seconds (`{"wake-in" 1.0}`); the update's `input.woke` says `"again"` or
+  `"timer"`. The ui prelude asks for one after a frame with events, so turn-based ui shows a click's result at once.
+
+- **`env.mode`** ([#490](https://github.com/Bogay/ysengine/issues/490)). `init` sees how the game runs:
+  `"run"` (`run`, `edit`, bundles, the browser), `"replay"`, `"shot"` (`shot`, `movie`, `vfx-strip`) or `"test"`.
+  A game whose plugin reads the live machine can use recorded data when it isn't `"run"`.
+
+- **Fallback fonts** ([#507](https://github.com/Bogay/ysengine/issues/507)). An entry of the config's `fonts`
+  list can be `{name: mono, fallback: [huninn, noto-kr]}`: a character `mono` lacks is drawn with the first of
+  those fonts that has it, and `text-width` measures it that way, on the desktop and in the browser (which loads
+  the fallback fonts too). Mixed-script text such as CJK in a monospace code span keeps its own font for the rest.
+
+- **The browser catches up when a page falls behind** ([#475](https://github.com/Bogay/ysengine/issues/475)).
+  The page ran one tick per frame, so a slow page slowed the game (and a music game's tempo). It now keeps up
+  like the desktop: up to 5 ticks in a row, then one render, dropping time only when that isn't enough.
+
+- **Characters ride rising platforms without sinking** ([#548](https://github.com/Bogay/ysengine/issues/548)).
+  A `character` whose `phys-move` pressed it down onto a rising `kinematic` lift (the docs' "stay pressed to
+  the floor") sank through it, even with `ride: true`. `ride` now adds the lift's motion after the move, so the
+  lift carries the character up, and a move first pushes the character out of anything that moved into it.
+
+- **avg: stories built and verified by avgc.** `requires: [avg]` plays a story written in
+  Typst for [avgc](https://github.com/Bogay/avgc) from `story/<name>.ir.json`, with avgc's
+  own VM (copied into `crates/avg-vm`, refreshed by `scripts/sync-avgc.sh`), so the game
+  runs the code avgc's verifier checked. The native plugin (`avg-story`, `avg-start`,
+  `avg-step`) keeps nothing; the `avg` package keeps the story's state in `s["avg"]` and
+  draws a stage, a typewriter box with avgc's rich text, menus and endings
+  (`avg-load`, `avg-update`, `avg-view`), and hands waiting stage commands to the game's
+  own modes (`avg-mode`, `avg-finish`). `story/` files reach `init` as `env.story` and
+  reload while the game runs, staying on the same line. `games/avg-tutorial` plays avgc's
+  tutorial. See [docs/packages/avg.md](docs/packages/avg.md).
+
+- **`run` no longer warns "no mesh" for meshes `init` makes** ([#551](https://github.com/Bogay/ysengine/issues/551)).
+  A window now applies init's `mesh-make` effects when it opens, so the first frame (drawn before the first
+  update in a turn-based game) finds them.
+
+- **Crowds: `grid-separate` (spatial) and `nav-move` (nav).** `grid-separate(g r opts)` gives
+  every entity's push away from the ones within `r` in one call (`share`, `nudge`, and `every
+  [n k]` to move part of the crowd each tick). `nav-move(nav flow x y step opts)` takes one
+  step along a flow field toward the next cell's middle, or straight to a `goal` point when
+  near it, sliding along closed cells, with `slow` for costly cells. On Saltmarch's battles
+  they cut a tick by about a quarter: 400 units from 13.8 to 10.2 ms, 800 from 27.3 to 19.8 ms
+  (#419).
+- **Widgets on a zoomed canvas: `ui-transform-begin` / `ui-transform-end`**
+  ([#479](https://github.com/Bogay/ysengine/issues/479)). Widgets between them are laid out in
+  canvas coordinates shown at `[x y] + canvas * scale`: their pictures are scaled in one group, and
+  the mouse, a text field's cursor and the IME's place are mapped back, so a node editor can put
+  number fields, dropdowns and text fields on its nodes. Popups opened inside (dropdown lists,
+  colour pickers) show at screen size under the scaled widget. `"clip"` keeps the canvas and its
+  mouse inside a screen rect. See [ui-layout](docs/prelude/ui-layout.md).
+
 - **Text input from the app examples.**
   - **Enter keeps its place** ([#522](https://github.com/Bogay/ysengine/issues/522)): `input.text`
     now holds Enter as `"\n"`, so Enter and a letter typed in the same update reach a
@@ -27,6 +257,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
     long lines at the box's width (at spaces and between CJK characters), with up / down and home
     / end by row and line numbers per source line. Both text widgets also get ctrl+left / right by
     word, and the area ctrl+home / end.
+
 - **`tilemap-colliders` turns solid tiles into physics bodies** ([#352](https://github.com/Bogay/ysengine/issues/352)).
   `tilemap-colliders(grid size solid opts)` gives `phys-add` effects for fixed boxes: runs of
   solid cells on a row join, and so do runs with the same columns on the rows below, so a wall

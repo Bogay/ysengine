@@ -1,0 +1,6 @@
+{
+  "name": "battle: win hurt, then lose to the chief",
+  "inputs": ["直接上路", { "battle_result": "win" }, { "battle_hp": "low" },
+             "與師兄同去挑了寨子", { "battle_result": "lose" }, { "battle_hp": "low" }],
+  "expect": { "ending": "鎩羽而歸", "lines": ["(山賊落荒而逃，你也掛了彩，左臂隱隱作痛。)"] }
+}

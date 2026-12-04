@@ -1,0 +1,839 @@
+{
+  "ir_version": "1.1-poc",
+  "script_id": "heist",
+  "content_hash": "03202642e8125a4283035add558a2638",
+  "vars": {
+    "guard": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "awake",
+          "asleep"
+        ]
+      },
+      "init": "awake"
+    },
+    "has_key": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "knows_password": {
+      "type": {
+        "kind": "bool"
+      },
+      "init": false
+    },
+    "stealth": {
+      "type": {
+        "kind": "enum",
+        "values": [
+          "none",
+          "win",
+          "lose"
+        ]
+      },
+      "init": "none",
+      "external": true
+    },
+    "trust": {
+      "type": {
+        "kind": "int",
+        "min": 0,
+        "max": 5
+      },
+      "init": 0
+    }
+  },
+  "ops": [
+    {
+      "op": "scene_begin",
+      "name": "intro",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "stage",
+      "kind": "bg",
+      "args": {
+        "name": "corridor_night",
+        "transition": "fade"
+      },
+      "wait": false
+    },
+    {
+      "op": "narrate",
+      "line_id": "Le6d4006531dc",
+      "plain": "The archive closes at midnight. You have one hour.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The archive closes at midnight. You have "
+          },
+          {
+            "t": "style",
+            "k": "bold",
+            "c": [
+              {
+                "t": "text",
+                "s": "one"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " hour."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "mira",
+      "mood": "nervous",
+      "line_id": "L80afd81abdc2",
+      "plain": "You made it. Quiet, the guard is right there.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You made it. "
+          },
+          {
+            "t": "fx",
+            "k": "shake",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "Quiet"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": ", the guard is right there."
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Go to the library first"
+              }
+            ]
+          },
+          "to": "library",
+          "when": null,
+          "line_id": "L7c5751ac44bb",
+          "plain": "Go to the library first"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Skip the library"
+              }
+            ]
+          },
+          "to": "hallway",
+          "when": null,
+          "line_id": "L0f729100e25f",
+          "plain": "Skip the library"
+        }
+      ],
+      "op_id": "C6a38fa64ab79"
+    },
+    {
+      "op": "scene_end",
+      "name": "intro"
+    },
+    {
+      "op": "scene_begin",
+      "name": "library",
+      "requires": null,
+      "ensures": [
+        "==",
+        [
+          "var",
+          "knows_password"
+        ],
+        true
+      ]
+    },
+    {
+      "op": "narrate",
+      "line_id": "L583bfaefb041",
+      "plain": "A sticky note under the desk reads “tide-42” – finally…",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A sticky note under the desk reads "
+          },
+          {
+            "t": "style",
+            "k": "italic",
+            "c": [
+              {
+                "t": "text",
+                "s": "“tide-42”"
+              }
+            ]
+          },
+          {
+            "t": "text",
+            "s": " – finally…"
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "knows_password",
+      "expr": true
+    },
+    {
+      "op": "set",
+      "var": "trust",
+      "expr": [
+        "+",
+        [
+          "var",
+          "trust"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "jump",
+      "target": "hallway",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "library"
+    },
+    {
+      "op": "scene_begin",
+      "name": "hallway",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "mira",
+      "mood": null,
+      "line_id": "Ld62181325b23",
+      "plain": "What now?",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "What now?"
+          }
+        ]
+      }
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Talk to Mira"
+              }
+            ]
+          },
+          "to": "talk",
+          "when": [
+            "<",
+            [
+              "var",
+              "trust"
+            ],
+            5
+          ],
+          "line_id": "L4ca2112083b8",
+          "plain": "Talk to Mira"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Ask Mira for the key"
+              }
+            ]
+          },
+          "to": "key",
+          "when": [
+            "and",
+            [
+              ">=",
+              [
+                "var",
+                "trust"
+              ],
+              2
+            ],
+            [
+              "not",
+              [
+                "var",
+                "has_key"
+              ]
+            ]
+          ],
+          "line_id": "L8fa912fae5d7",
+          "plain": "Ask Mira for the key"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Use the terminal"
+              }
+            ]
+          },
+          "to": "terminal",
+          "when": [
+            "var",
+            "knows_password"
+          ],
+          "line_id": "Lb340fafa3c3c",
+          "plain": "Use the terminal"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Open the vault"
+              }
+            ]
+          },
+          "to": "vault",
+          "when": [
+            "and",
+            [
+              "var",
+              "has_key"
+            ],
+            [
+              "==",
+              [
+                "var",
+                "guard"
+              ],
+              "asleep"
+            ]
+          ],
+          "line_id": "Lcea6896fb33f",
+          "plain": "Open the vault"
+        },
+        {
+          "text": {
+            "t": "seq",
+            "c": [
+              {
+                "t": "text",
+                "s": "Sneak past the guard"
+              }
+            ]
+          },
+          "to": "sneak",
+          "when": [
+            "==",
+            [
+              "var",
+              "guard"
+            ],
+            "awake"
+          ],
+          "line_id": "L8c8f0d55236f",
+          "plain": "Sneak past the guard"
+        }
+      ],
+      "op_id": "C12e3d84c2045"
+    },
+    {
+      "op": "scene_end",
+      "name": "hallway"
+    },
+    {
+      "op": "scene_begin",
+      "name": "talk",
+      "requires": null,
+      "ensures": [
+        ">=",
+        [
+          "var",
+          "trust"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "say",
+      "speaker": "mira",
+      "mood": "smile",
+      "line_id": "L079e1403d03b",
+      "plain": "You know, I almost didn't come tonight.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You know, I almost didn't come tonight."
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "trust",
+      "expr": [
+        "+",
+        [
+          "var",
+          "trust"
+        ],
+        1
+      ]
+    },
+    {
+      "op": "branch",
+      "cond": [
+        ">=",
+        [
+          "var",
+          "trust"
+        ],
+        3
+      ],
+      "then": "talk.guard_sleeps",
+      "else": "talk.done"
+    },
+    {
+      "op": "label",
+      "name": "talk.guard_sleeps"
+    },
+    {
+      "op": "narrate",
+      "line_id": "L36f53bcb8824",
+      "plain": "Somewhere down the hall, the guard starts snoring.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Somewhere down the hall, the guard starts snoring."
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "guard",
+      "expr": "asleep"
+    },
+    {
+      "op": "label",
+      "name": "talk.done"
+    },
+    {
+      "op": "jump",
+      "target": "hallway",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "talk"
+    },
+    {
+      "op": "scene_begin",
+      "name": "key",
+      "requires": [
+        ">=",
+        [
+          "var",
+          "trust"
+        ],
+        2
+      ],
+      "ensures": null
+    },
+    {
+      "op": "say",
+      "speaker": "mira",
+      "mood": null,
+      "line_id": "L4e159cbe2dbd",
+      "plain": "Fine. Take it.  Don't make me regret it.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Fine. Take it. "
+          },
+          {
+            "t": "pause",
+            "ms": 300
+          },
+          {
+            "t": "text",
+            "s": " Don't make me regret it."
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "has_key",
+      "expr": true
+    },
+    {
+      "op": "jump",
+      "target": "hallway",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "key"
+    },
+    {
+      "op": "scene_begin",
+      "name": "terminal",
+      "requires": [
+        "==",
+        [
+          "var",
+          "knows_password"
+        ],
+        true
+      ],
+      "ensures": null
+    },
+    {
+      "op": "narrate",
+      "line_id": "L5bb6eb693211",
+      "plain": "You type the password. The screen blinks green.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You type the password. The screen blinks green."
+          }
+        ]
+      }
+    },
+    {
+      "op": "say",
+      "speaker": "mira",
+      "mood": "smile",
+      "line_id": "La06877bab486",
+      "plain": "Records deleted. Let's go.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "Records deleted. "
+          },
+          {
+            "t": "fx",
+            "k": "whisper",
+            "a": {},
+            "c": [
+              {
+                "t": "text",
+                "s": "Let's go."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "hacker",
+      "op_id": "Eb2130007064f"
+    },
+    {
+      "op": "scene_end",
+      "name": "terminal"
+    },
+    {
+      "op": "scene_begin",
+      "name": "vault",
+      "requires": [
+        "and",
+        [
+          "var",
+          "has_key"
+        ],
+        [
+          "==",
+          [
+            "var",
+            "guard"
+          ],
+          "asleep"
+        ]
+      ],
+      "ensures": null
+    },
+    {
+      "op": "narrate",
+      "line_id": "La592b5f13296",
+      "plain": "The vault door swings open without a sound.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The vault door swings open without a sound."
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "vault",
+      "op_id": "Ed70b3966cdcb"
+    },
+    {
+      "op": "scene_end",
+      "name": "vault"
+    },
+    {
+      "op": "scene_begin",
+      "name": "sneak",
+      "requires": null,
+      "ensures": [
+        "or",
+        [
+          "==",
+          [
+            "var",
+            "guard"
+          ],
+          "asleep"
+        ],
+        [
+          "==",
+          [
+            "var",
+            "stealth"
+          ],
+          "lose"
+        ]
+      ]
+    },
+    {
+      "op": "narrate",
+      "line_id": "L19f25617fdbe",
+      "plain": "You hold your breath and creep along the wall.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "You hold your breath and creep along the wall."
+          }
+        ]
+      }
+    },
+    {
+      "op": "stage",
+      "kind": "minigame",
+      "args": {
+        "game": "stealth"
+      },
+      "wait": true,
+      "op_id": "Wbe5db0ec90a2"
+    },
+    {
+      "op": "input",
+      "var": "stealth",
+      "op_id": "I0974501ec445"
+    },
+    {
+      "op": "jump",
+      "target": "caught",
+      "when": [
+        "==",
+        [
+          "var",
+          "stealth"
+        ],
+        "lose"
+      ]
+    },
+    {
+      "op": "narrate",
+      "line_id": "L6b0a29902ad0",
+      "plain": "The guard yawns, slumps in his chair, and nods off.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "The guard yawns, slumps in his chair, and nods off."
+          }
+        ]
+      }
+    },
+    {
+      "op": "set",
+      "var": "guard",
+      "expr": "asleep"
+    },
+    {
+      "op": "jump",
+      "target": "hallway",
+      "when": null
+    },
+    {
+      "op": "scene_end",
+      "name": "sneak"
+    },
+    {
+      "op": "scene_begin",
+      "name": "caught",
+      "requires": null,
+      "ensures": null
+    },
+    {
+      "op": "narrate",
+      "line_id": "Ld19f9c84e031",
+      "plain": "A flashlight beam hits your face.",
+      "text": {
+        "t": "seq",
+        "c": [
+          {
+            "t": "text",
+            "s": "A flashlight beam hits your face."
+          }
+        ]
+      }
+    },
+    {
+      "op": "end",
+      "ending": "caught",
+      "op_id": "Ea020b50d9c85"
+    },
+    {
+      "op": "scene_end",
+      "name": "caught"
+    }
+  ],
+  "labels": {
+    "caught": 49,
+    "hallway": 12,
+    "intro": 0,
+    "key": 26,
+    "library": 6,
+    "sneak": 40,
+    "talk": 16,
+    "talk.done": 23,
+    "talk.guard_sleeps": 20,
+    "terminal": 31,
+    "vault": 36
+  },
+  "op_ids": {
+    "C12e3d84c2045": 14,
+    "C6a38fa64ab79": 4,
+    "Ea020b50d9c85": 51,
+    "Eb2130007064f": 34,
+    "Ed70b3966cdcb": 38,
+    "I0974501ec445": 43,
+    "L079e1403d03b": 17,
+    "L19f25617fdbe": 41,
+    "L36f53bcb8824": 21,
+    "L4e159cbe2dbd": 27,
+    "L583bfaefb041": 7,
+    "L5bb6eb693211": 32,
+    "L6b0a29902ad0": 45,
+    "L80afd81abdc2": 3,
+    "La06877bab486": 33,
+    "La592b5f13296": 37,
+    "Ld19f9c84e031": 50,
+    "Ld62181325b23": 13,
+    "Le6d4006531dc": 2,
+    "Wbe5db0ec90a2": 42
+  },
+  "scenes": [
+    {
+      "name": "intro",
+      "begin": 0,
+      "end": 5
+    },
+    {
+      "name": "library",
+      "begin": 6,
+      "end": 11
+    },
+    {
+      "name": "hallway",
+      "begin": 12,
+      "end": 15
+    },
+    {
+      "name": "talk",
+      "begin": 16,
+      "end": 25
+    },
+    {
+      "name": "key",
+      "begin": 26,
+      "end": 30
+    },
+    {
+      "name": "terminal",
+      "begin": 31,
+      "end": 35
+    },
+    {
+      "name": "vault",
+      "begin": 36,
+      "end": 39
+    },
+    {
+      "name": "sneak",
+      "begin": 40,
+      "end": 48
+    },
+    {
+      "name": "caught",
+      "begin": 49,
+      "end": 52
+    }
+  ],
+  "events": [],
+  "endings": []
+}

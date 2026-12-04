@@ -16,6 +16,7 @@ walked =: test-run(by-crate repeat(30 {"keys" ["w"]}))
 # Moving a crate in scenes/yard.yaml while the game runs moves it in the
 # state, so the walk is blocked where it is now.
 yard =: get(get(engine-env "scenes") "yard")
+drone =: first(filter(fn([c] get(c "group")) test-view(s0)))
 edited =: test-edit(s0 {"scenes" {"yard" assoc-in(yard ["entities" 0 "pos"] [5 0.5 5])}})
 
 =>: check(
@@ -32,4 +33,6 @@ edited =: test-edit(s0 {"scenes" {"yard" assoc-in(yard ["entities" 0 "pos"] [5 0
   truthy("the crate stops the walk" fn([z] (z >= -1.4)) walked.pos.2)
   expect("an edited crate moves" first(crates(edited)) [5 0.5 5])
   expect("the others stay" count(crates(edited)) 5)
-  expect("view draws the scene" count(filter(fn([c] get(c "mesh")) test-view(s0))) (2 + 5 + 8)))
+  expect("view draws the scene" count(filter(fn([c] get(c "mesh")) test-view(s0))) (2 + 5 + 8))
+  expect("the drone follows the robot as one 3D group" [get(drone "pos") get(drone "rot")] [s0.pos s0.yaw])
+  expect("its parts are in its own space" count(get(first(get(drone "group")) "group")) 5))

@@ -38,6 +38,8 @@ pub enum Type {
     NameOrNames,
     /// A map of names to anything.
     Map,
+    /// `fonts`: names, or maps like `{name: mono, fallback: [huninn]}`.
+    Fonts,
 }
 
 impl Type {
@@ -53,6 +55,16 @@ impl Type {
             Type::Names => v.as_array().is_some_and(names),
             Type::NameOrNames => v.is_string() || v.as_array().is_some_and(names),
             Type::Map => v.is_object(),
+            Type::Fonts => v.as_array().is_some_and(|a| {
+                a.iter().all(|e| {
+                    e.is_string()
+                        || e.as_object().is_some_and(|m| {
+                            m.get("name").is_some_and(Value::is_string)
+                                && m.get("fallback").is_none_or(|f| f.as_array().is_some_and(names))
+                                && m.keys().all(|k| k == "name" || k == "fallback")
+                        })
+                })
+            }),
         }
     }
 
@@ -67,6 +79,7 @@ impl Type {
             Type::Names => "a list like [a, b]",
             Type::NameOrNames => "a name or a list of names",
             Type::Map => "a map like {trail: {length: 16}}",
+            Type::Fonts => "a list like [outfit, {name: mono, fallback: [huninn]}]",
         }
     }
 }
@@ -106,7 +119,7 @@ pub const KEYS: &[Key] = &[
     key("tick-rate", Type::Whole, "0.1.0", "updates per second (60); 0 is turn-based"),
     key("wake", Type::Names, "0.1.0", "what else wakes a turn-based game: mouse-move, resize"),
     key("background", Type::Color, "0.1.0", "the clear colour"),
-    key("fonts", Type::Names, "0.1.0", "TTF fonts the browser loads"),
+    key("fonts", Type::Fonts, "0.1.0", "TTF fonts the browser loads, and each one's fallback fonts"),
     key("scale", Type::Text, "0.1.0", "fit, integer or stretch"),
     key("filter", Type::Text, "0.2.0", "nearest or linear sprite sampling"),
     key("resizable", Type::Bool, "0.1.0", "the logical size follows the window"),
@@ -117,6 +130,7 @@ pub const KEYS: &[Key] = &[
     start_only(key("netcode", Type::Text, "0.2.0", "online: lockstep (default) or rollback (ysc)")),
     start_only(key("rollback-window", Type::Whole, "0.2.0", "ticks a rollback game may run on guessed inputs (8)")),
     key("http", Type::NameOrNames, "0.2.0", "hosts the http effect may reach"),
+    key("secrets", Type::Text, UNRELEASED, "passkey: the browser unlocks the secret effect's secrets with a passkey (WebAuthn PRF)"),
     key("engine", Type::Text, "0.1.0", "the GAY Engine version the game was made for"),
     key("memory-limit", Type::Whole, "0.2.0", "MB the game may use (ysc)"),
     key("default-locale", Type::Text, "0.2.0", "the language of lang/*.yaml every key has"),
@@ -272,7 +286,7 @@ mod tests {
         assert!(warn(json!({})).is_empty());
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
-            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "http": "a.example.com",
+            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "http": "a.example.com", "secrets": "passkey",
             "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "history": 120, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "assets": {"override": {"pack://ui/blue": "my-blue"}}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());
@@ -310,6 +324,9 @@ mod tests {
         assert!(warn(json!({"width": 1.5}))[0].contains("whole number"));
         assert!(warn(json!({"fullscreen": "yes"}))[0].contains("true or false"));
         assert!(warn(json!({"fonts": "outfit"}))[0].contains("a list like"));
+        assert!(warn(json!({"fonts": ["outfit", {"name": "mono", "fallback": ["huninn"]}, {"name": "x"}]})).is_empty());
+        assert!(warn(json!({"fonts": [{"name": "mono", "fallbak": ["huninn"]}]}))[0].contains("fallback: [huninn]"));
+        assert!(warn(json!({"fonts": [{"fallback": ["huninn"]}]}))[0].contains("a list like"));
         assert!(warn(json!({"http": [1]}))[0].contains("a name or a list"));
         assert!(warn(json!({"background": {"r": 1}}))[0].contains("colour"));
         assert_eq!(warn(json!([1, 2])), vec!["config() should return a map of settings, not [1,2]"]);

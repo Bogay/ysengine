@@ -1,0 +1,5 @@
+{
+  "name": "inputs may be visible-option indices; key appears only on the second loop",
+  "inputs": [1, 0, 0, 1],
+  "expect": { "vars": { "trust": 2, "has_key": true }, "error_contains": "inputs exhausted" }
+}

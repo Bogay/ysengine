@@ -19,6 +19,10 @@
 //!   `{"changed" [path ...]}` under the watch's id (see `poll_watches`).
 //!   The game's own writes are not reported. A new watch with the same id
 //!   replaces it; `paths` [] stops it.
+//! - `save-as` `name` with `text`, `yaml` or `json`, `offer` path, and
+//!   `open-file` `accept` `as`: ask the player for a file of their own
+//!   (src/dialogs.rs, which `Game::answer_fs` hands them to); answered in a
+//!   later input
 //! - any failure → `{"error" "message"}`
 //!
 //! Paths are relative and `/`-separated, with no `..`, inside the root: the
@@ -188,6 +192,26 @@ impl Files {
         Ok(full)
     }
 
+    /// What a `save-as`, `offer` or `open-file` asks the player for, with
+    /// an offered file's bytes read now. The game opens the dialog
+    /// (src/dialogs.rs); only a live run may (`Access::Write`).
+    pub fn dialog_job(&self, r: &Value) -> Result<crate::dialogs::Job, String> {
+        let req = fs_check::check(r, &self.rules())?;
+        if self.access == Access::Read {
+            return Err(format!("{}: no dialogs here (replay, shot or test)", req_op(r)));
+        }
+        Ok(match req.op.clone() {
+            Op::SaveAs { name, text } => crate::dialogs::Job::Save { name, bytes: text.into_bytes() },
+            Op::Offer { name } => {
+                let at = self.place(&req.path, &req.at)?;
+                let bytes = std::fs::read(&at).map_err(|e| req.io_error("offer", e.kind() == std::io::ErrorKind::NotFound, &e.to_string()))?;
+                crate::dialogs::Job::Save { name, bytes }
+            }
+            Op::OpenFile { accept, as_ } => crate::dialogs::Job::Open { accept, as_ },
+            _ => return Err(format!("{}: not a dialog", req_op(r))),
+        })
+    }
+
     /// Where a path is on disk (see `place`).
     fn resolve(&self, p: &str) -> Result<PathBuf, String> {
         self.place(p, &fs_check::target(p, &self.rules())?)
@@ -235,9 +259,9 @@ impl Files {
                 }
                 Ok(fs_check::list_answer(entries))
             }
-            Op::Read { as_ } => {
+            Op::Read { as_, ordered } => {
                 let bytes = std::fs::read(&at).map_err(|e| io("read", e))?;
-                fs_check::read_answer(bytes, as_.as_deref(), &req.shown)
+                fs_check::read_answer(bytes, as_.as_deref(), &req.shown, *ordered)
             }
             Op::Write { text } => {
                 // Over a YAML file that is there, keep its key order.
@@ -261,6 +285,22 @@ impl Files {
                 std::fs::rename(&at, &dest).map_err(|e| io("rename", e))?;
                 Ok(json!({ "ok": true }))
             }
+            Op::Copy { to, clash } => {
+                let to_path = r.get("to").and_then(Value::as_str).unwrap_or_default();
+                let dest = self.place(to_path, to)?;
+                if dest.exists() {
+                    return Err(clash.clone());
+                }
+                if !at.is_file() {
+                    return Err(req.io_error("copy", !at.exists(), "not a file"));
+                }
+                let bytes = std::fs::read(&at).map_err(|e| io("copy", e))?;
+                if let Some(up) = dest.parent() {
+                    std::fs::create_dir_all(up).map_err(|e| io("copy", e))?;
+                }
+                write_atomic(&dest, &bytes).map_err(|e| io("copy", e))?;
+                Ok(json!({ "ok": true }))
+            }
             Op::Delete => {
                 let meta = std::fs::symlink_metadata(&at).map_err(|e| io("delete", e))?;
                 if meta.is_dir() {
@@ -279,6 +319,9 @@ impl Files {
                 Ok(json!({ "ok": true }))
             }
             Op::Code | Op::Pkg | Op::Watch { .. } | Op::Engine { .. } => unreachable!("answered above"),
+            Op::SaveAs { .. } | Op::Offer { .. } | Op::OpenFile { .. } => {
+                Err(format!("{}: the game opens dialogs (Game::answer_fs), not the folder", req_op(r)))
+            }
         }
     }
 }
@@ -306,6 +349,7 @@ impl Files {
             .collect();
         crate::game::add_builtin_texts(&mut disk);
         let r = with_lint_config(r, &self.root);
+        let r = with_addresses(&r, &dir, &disk);
         crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
 }
@@ -404,9 +448,65 @@ pub fn code_paths(root: &Path) -> Vec<String> {
     paths
 }
 
+/// A `complete` request for a package address (`pack://...`) with the
+/// game's addresses in it (`addresses`, src/fs_check.rs `pack_completions`):
+/// its plugins' files under `root` and the built-in packages `texts` (its
+/// sources) require.
+pub fn with_addresses(r: &Value, root: &Path, texts: &[(String, String)]) -> Value {
+    let wants = r.get("op").and_then(Value::as_str) == Some("complete")
+        && r.get("prefix").and_then(Value::as_str).is_some_and(|p| p.starts_with("pack:"))
+        && r.get("addresses").is_none();
+    if !wants {
+        return r.clone();
+    }
+    let mut r = r.clone();
+    let texts: Vec<&str> = texts.iter().map(|(_, t)| t.as_str()).collect();
+    r["addresses"] = Value::Array(fs_check::pack_completions(pack_files(root), &texts));
+    r
+}
+
+/// Each plugin of the game in `root`: its name, plugin.yaml's text, and its
+/// files (`/` paths under its folder) in `assets/` (any depth) and at the top
+/// of the data folders. Links aren't followed.
+pub fn pack_files(root: &Path) -> Vec<(String, Option<String>, Vec<String>)> {
+    fn walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut es: Vec<_> = rd.flatten().collect();
+        es.sort_by_key(|e| e.file_name());
+        for e in es {
+            let (Some(name), Ok(t)) = (e.file_name().to_str().map(str::to_string), e.file_type()) else { continue };
+            let r = format!("{rel}/{name}");
+            if t.is_dir() && depth > 0 {
+                walk(&e.path(), &r, depth - 1, out);
+            } else if t.is_file() {
+                out.push(r);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(root.join("plugins")) else { return out };
+    let mut ps: Vec<_> = rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).filter_map(|e| e.file_name().to_str().map(str::to_string)).collect();
+    ps.sort();
+    for p in ps {
+        let dir = root.join("plugins").join(&p);
+        let mut files = Vec::new();
+        walk(&dir.join("assets"), "assets", 8, &mut files);
+        for k in ["scenes", "prefabs", "animations", "tilesets", "particles", "vfx"] {
+            walk(&dir.join(k), k, 0, &mut files);
+        }
+        out.push((p, std::fs::read_to_string(dir.join("plugin.yaml")).ok(), files));
+    }
+    out
+}
+
+/// The operation a request names, for messages.
+fn req_op(r: &Value) -> &str {
+    r.get("fs").and_then(Value::as_str).unwrap_or("fs")
+}
+
 /// Write to a temp file beside `p`, then rename it over `p`, so a crash
 /// never leaves half a file. Missing parent folders are made.
-fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = p.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
@@ -643,6 +743,20 @@ mod tests {
         assert_eq!(a["inner"], json!({"ok": true}));
         assert_eq!(a["d"], json!({"ok": true}));
         assert!(a["root"]["error"].is_string());
+        // copy: the bytes as they are, into a new folder; never over a file.
+        std::fs::write(root.join("pic.png"), [0u8, 159, 146, 150, 255]).unwrap();
+        let a = ask(&mut f, json!([
+            {"fs": "copy", "id": "c", "path": "pic.png", "to": "assets/ui/pic.png"},
+            {"fs": "copy", "id": "again", "path": "pic.png", "to": "assets/ui/pic.png"},
+            {"fs": "copy", "id": "none", "path": "nope.png", "to": "x.png"},
+            {"fs": "copy", "id": "dir", "path": "scenes", "to": "x"},
+        ]));
+        assert_eq!(a["c"], json!({"ok": true}));
+        assert_eq!(std::fs::read(root.join("assets/ui/pic.png")).unwrap(), vec![0u8, 159, 146, 150, 255]);
+        assert!(root.join("pic.png").exists());
+        assert_eq!(a["again"], json!({"error": "copy: assets/ui/pic.png already exists"}));
+        assert_eq!(a["none"], json!({"error": "copy nope.png: not found"}));
+        assert!(a["dir"]["error"].as_str().is_some_and(|e| e.contains("not a file")), "{}", a["dir"]);
         // No temp files left behind.
         let left: Vec<_> = std::fs::read_dir(root.join("scenes")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, vec!["one.yaml"]);

@@ -4,3 +4,6 @@ db: .data/e2e.sqlite
 limits:
   body-kb: 1
 cron: ['*/10 * * * *']
+content: [content]
+static: public
+requires: [markdown]

@@ -774,3 +774,16 @@ defn input-double-click?(in):
 # Change the tick rate while running; 0 is turn-based again. A turn-based
 # tool can go real-time while the player drags, and back when they let go.
 defn input-tick-rate(n): hash-map("tick-rate" n)
+
+# A turn-based game: one more update straight away, with nothing pressed
+# and input.woke "again" (#477). For a ui whose widgets were built before
+# this update's change, so they show it without waiting for the next key.
+defn input-update-again(): hash-map("update-again" true)
+
+# A turn-based game: one more update after secs seconds, with input.woke
+# "timer" (#492); a later one replaces it, and nil cancels it. An app that
+# changes once a second can stay turn-based and draw only then.
+defn input-wake-in(secs): hash-map("wake-in" secs)
+
+# Why this update ran with nothing else happening: "again", "timer" or nil.
+defn input-woke(in): get(in "woke")

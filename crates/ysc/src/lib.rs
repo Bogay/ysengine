@@ -11,8 +11,8 @@
 //! - Errors ([`Error`]) carry the message and the call sites the error
 //!   passed, with file, line and column.
 //!
-//! The YAML -> Clojure step is not here yet: for now the Clojure comes from
-//! upstream YS (see `scripts/parity.sh`); a Rust front end replaces it.
+//! The YAML -> Clojure step is not here: the Rust front end
+//! (`crates/ys-front`) does it.
 
 /// The crate version: `ysc <VERSION>` names the runtime in the engine
 /// (compiled-code keys, the online version gate).
@@ -33,8 +33,6 @@ pub mod reader;
 mod unicode_names;
 pub mod value;
 pub mod vector;
-#[cfg(feature = "web")]
-pub mod web;
 
 use eval::{Compiler, Env, Flow, Thrown, call, enter, env, find_var, flow_msg};
 use std::fmt;
@@ -611,8 +609,8 @@ impl Runtime {
     }
 }
 
-/// The first 16 hex digits of a SHA-256: the per-tick hashes parity runs
-/// compare.
+/// The first 16 hex digits of a SHA-256: the per-tick hashes `ysc run`
+/// writes.
 pub fn sha(s: &str) -> String {
     use sha2::{Digest, Sha256};
     let h = Sha256::digest(s.as_bytes());

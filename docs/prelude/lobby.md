@@ -36,6 +36,9 @@ from the lobby.
 - `lobby-create(opts)` opens a new room: `"room"` (a made-up name when left out),
   `"players"` (2), `"delay"` (4), `"private"` (left out of the list; others join
   by name) and `"password"` (everyone after you must send it).
+- Both take `"meta"`, a flat map the other players get in `env.net.meta`, such as
+  `{"name" "Ann"}` for `net-name` (see [player meta](../multiplayer.md#player-meta)).
+  `lobby-new` takes a `"meta"` option that goes with every join it makes.
 - `lobby-leave()` stands up again. Online, it ends the game for everyone and goes
   back to the lobby: every machine runs the same update, so they all leave on the
   same tick. Send it from `update` when any player asks (`net-inputs`), never from

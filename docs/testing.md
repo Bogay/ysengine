@@ -73,7 +73,9 @@ comes in the way the engine delivers it (see [http](prelude/http.md)):
 as `input.http`, and `{"ok" false "status" 0 "error" "connection refused"}` is a failed
 request. `games/leaderboard/tests/board.ys` does this. A `shot --input` recording keeps
 the answers it recorded the same way (a replay never sends requests, and `shot` runs
-faster than real time, so a live answer would not arrive).
+faster than real time, so a live answer would not arrive). A plugin's source answers the same way, in `input.sources`
+(see [source](prelude/source.md)): `test-step(s {"sources" {"cpu" {"ok" true "value" {...}}}})`;
+`test` never calls a source.
 
 Write `{}` for "no input": `test-step(s {})`. In YS code mode a bare `{}` as a
 whole value is read as YAML, so use `hash-map()` there.

@@ -1,0 +1,4 @@
+# avgc's VM, copied as is (UPSTREAM). It parses a story IR and a saved state
+# with serde_json; the engine's only callers are crates/gay-avg's `parse` and
+# `state_of`, which the `story` fuzz case covers (src/load.rs InputKind::Story).
+disallowed-methods = []

@@ -1,0 +1,5 @@
+{
+  "name": "a negative option index fails this scenario only",
+  "inputs": [-1],
+  "expect": { "error_contains": "option -1 not visible" }
+}

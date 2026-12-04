@@ -157,7 +157,7 @@ impl Server {
             "initialize" => json!({
                 "capabilities": {
                     "textDocumentSync": {"openClose": true, "change": 1, "save": {"includeText": true}},
-                    "completionProvider": {"triggerCharacters": []},
+                    "completionProvider": {"triggerCharacters": ["/"]},
                     "signatureHelpProvider": {"triggerCharacters": ["(", " "], "retriggerCharacters": [")"]},
                     "definitionProvider": true,
                     "referencesProvider": true,
@@ -299,6 +299,7 @@ impl Server {
         req["files"] = Value::Object(files);
         if let Some(root) = &place.root {
             req = crate::files::with_lint_config(&req, root);
+            req = crate::files::with_addresses(&req, root, &disk);
         }
         code::answer(&req, &disk, crate::game::PRELUDE)
     }
@@ -348,7 +349,7 @@ impl Server {
         let (path, text, line, col) = self.at(p)?;
         let l = line_of(&text, line);
         let chars: Vec<char> = l.chars().collect();
-        let start = word_start(&chars, col);
+        let start = address_start(&chars, col).unwrap_or_else(|| word_start(&chars, col));
         let prefix: String = chars[start..col].iter().collect();
         let place = self.place(&path);
         let a = self.ask(&path, json!({"op": "complete", "prefix": prefix, "file": place.rel, "line": line + 1, "limit": COMPLETIONS})).ok()?;
@@ -564,6 +565,7 @@ fn completion_kind(kind: &str) -> u32 {
         "local" => 6,  // Variable
         "def" => 21,   // Constant
         "macro" => 14, // Keyword
+        "address" => 17, // File
         _ => 3,        // Function
     }
 }
@@ -595,6 +597,22 @@ fn from_lsp(line: &str, u: u32) -> usize {
 /// The characters of a YS name, as the Code tool counts them.
 fn name_char(c: char) -> bool {
     c.is_alphanumeric() || "_?!*+<>'$%&-/".contains(c)
+}
+
+/// Where a package address the cursor is in or just after starts
+/// (`"pack://ui/b|"`), so completion offers addresses.
+fn address_start(chars: &[char], col: usize) -> Option<usize> {
+    let mut s = col.min(chars.len());
+    while s > 0 && (name_char(chars[s - 1]) || ":.".contains(chars[s - 1])) {
+        s -= 1;
+    }
+    let run: String = chars[s..col.min(chars.len())].iter().collect();
+    let i = run.rfind("pack:")?;
+    // `unpack:` is a name, not an address.
+    if run[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "_-".contains(c)) {
+        return None;
+    }
+    Some(s + run[..i].chars().count())
 }
 
 fn word_start(chars: &[char], col: usize) -> usize {
@@ -878,6 +896,33 @@ mod tests {
         assert_eq!(out[0]["params"]["diagnostics"], json!([]));
         assert_eq!(s.handle(&json!({"jsonrpc": "2.0", "id": 10, "method": "shutdown"}), &mut out), None);
         assert_eq!(s.handle(&json!({"jsonrpc": "2.0", "method": "exit"}), &mut out), Some(0));
+    }
+
+    #[test]
+    fn completes_package_addresses_in_strings() {
+        let d = tmp("packs");
+        std::fs::write(d.join("main.ys"), "!ys-0\ndefn config()::\n  requires: [hex]\n").unwrap();
+        std::fs::create_dir_all(d.join("plugins/ui/assets/buttons")).unwrap();
+        std::fs::create_dir_all(d.join("plugins/ui/prefabs")).unwrap();
+        std::fs::write(d.join("plugins/ui/plugin.yaml"), "name: ui\n").unwrap();
+        std::fs::write(d.join("plugins/ui/assets/buttons/blue.png"), "x").unwrap();
+        std::fs::write(d.join("plugins/ui/prefabs/button.yaml"), "look: {}\n").unwrap();
+        let mut s = Server::new(None);
+        let main = path_to_uri(&d.join("main.ys"));
+        let text = "!ys-0\ndefn view(s):: [{sprite: 'pack://ui/b'}]\n";
+        let out = send(&mut s, &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            open(&main, text),
+            at(2, "textDocument/completion", &main, 1, 37),
+        ]);
+        let items = result(&out, 2)["items"].as_array().unwrap().clone();
+        let labels: Vec<&str> = items.iter().map(|i| i["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["pack://ui/button", "pack://ui/buttons/blue"], "{items:?}");
+        assert_eq!(items[0]["kind"], 17);
+        assert_eq!(items[0]["textEdit"]["range"]["start"]["character"], 26, "the address is replaced whole");
+        assert_eq!(address_start(&"x 'pack://ui/".chars().collect::<Vec<_>>(), 13), Some(3));
+        assert_eq!(address_start(&"x clamp".chars().collect::<Vec<_>>(), 7), None);
+        assert_eq!(address_start(&"{unpack:".chars().collect::<Vec<_>>(), 8), None);
     }
 
     #[test]

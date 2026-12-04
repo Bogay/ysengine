@@ -8,7 +8,9 @@ server for YS games. It gives any editor with an LSP client the same checks as t
   unused locals (shown faded), names that replace a clojure.core or prelude name, and duplicate
   definitions.
 - **Completion**: locals in scope, then the game's definitions, the prelude's and clojure.core's, each
-  with its signature and doc comment.
+  with its signature and doc comment. In a [package address](plugins.md#package-assets)
+  (`pack://ui/b`, `/` triggers it) it offers the game's package files instead: its `plugins/` and
+  the built-in packages it `requires:`, only what each package `exports:`.
 - **Signature help** for the call the cursor is in, with the current argument marked.
 - **Hover**: a name's signature, its doc comment and where it is defined.
 - **Go to definition**: across the game's files and into the prelude.

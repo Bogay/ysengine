@@ -1,0 +1,21 @@
+!ys-0
+
+# Umbra tests: run with `gay-engine test games/umbra`.
+
+s0 =: test-init(1)
+v0 =: test-view(s0)
+cmds =: get(first(v0) "group")
+defn by-id(id): first(filter(\(get(_ "id") == id) cmds))
+lights =: filter(\(get(_ "light2d")) cmds)
+moved =: test-run(s0 [{"keys" ["right"]} {"keys" ["right"]}])
+off =: test-step(s0 {"pressed" ["h"]})
+olights =: filter(\(get(_ "light2d")) get(first(test-view(off)) "group"))
+
+=>: check(
+  expect("the crypt is one lit group" get(first(v0) "ambient") "#16141c")
+  expect("the wall layer is an occluder" get(by-id("walls") "occluder") true)
+  expect("so are the pillars, crates, statue and railing" mapv(\(get(by-id(_) "occluder")) ["pillar1" "crate1" "statue" "railing"]) [true true true true])
+  expect("the floor isn't" get(by-id("floor") "occluder") nil)
+  expect("the hanging lamp is a wide lamp" some(\(get(_ "penumbra")) lights) 18.0)
+  expect("arrows move the lantern" (get-in(moved ["entities" "hero" "pos"]).0 > 80) true)
+  expect("H switches every light's shadows off" mapv(\(get(_ "shadows")) olights) [false false false]))

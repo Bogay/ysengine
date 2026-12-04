@@ -1,0 +1,90 @@
+# gay-server test backend/pages
+- name: home, through the layout
+  request: {path: /?who=Ann}
+  reply:
+    status: 200
+    html: |
+      <!doctype html>
+      <title>Library</title>
+      <main>
+      <h1>Hello, Ann!</h1>
+      <p><a href="/books">3 books</a></p>
+      </main>
+
+- name: values are escaped
+  request: {path: "/?who=%3Cscript%3E"}
+  reply: {html: "<!doctype html>\n<title>Library</title>\n<main>\n<h1>Hello, &lt;script&gt;!</h1>\n<p><a href=\"/books\">3 books</a></p>\n</main>\n"}
+
+- name: a list with a partial per row
+  request: {path: /books?q=o}
+  reply:
+    html: |
+      <!doctype html>
+      <title>Books</title>
+      <main>
+      <ul id="books">
+      <li><a href="/books/2">Solaris</a> (1961)</li>
+      <li><a href="/books/3">Tom &amp; Jerry &lt;comics&gt;</a> (1940)</li>
+      </ul>
+      </main>
+
+- name: HX-Request gets only the list block
+  request: {path: /books?q=dune, headers: {HX-Request: "true"}}
+  reply: {html: "<li><a href=\"/books/1\">Dune</a> (1965)</li>\n"}
+
+- name: the else part of each
+  request: {path: "/books?q=%22x%22", headers: {HX-Request: "true"}}
+  reply: {html: "  <li>No books match \"&quot;x&quot;\".</li>\n"}
+
+- name: one book, its title block in the layout
+  request: {path: /books/1}
+  reply:
+    html: |
+      <!doctype html>
+      <title>Dune</title>
+      <main>
+      <h1>Dune</h1>
+      <p>Frank Herbert, 1965</p>
+      </main>
+
+- name: missing author takes the default filter
+  request: {path: /books/3}
+  reply: {status: 200}
+
+- name: no such book
+  request: {path: /books/9}
+  reply: {status: 404}
+
+- name: the shelf, an html tree in the template layout
+  request: {path: /shelf}
+  reply:
+    html: |
+      <!doctype html>
+      <title>Shelf</title>
+      <main>
+      <h1 class="shelf">3 on the shelf</h1><ul id="books"><li data-year="1965"><a href="/books/1">Dune</a> by <em>Frank Herbert</em></li><li data-year="1961"><a href="/books/2">Solaris</a> by <em>Stanisław Lem</em></li><li data-year="1940"><a href="/books/3">Tom &amp; Jerry &lt;comics&gt;</a> by <em>someone</em></li></ul></main>
+
+- name: a Markdown page from content/, with front matter, heading ids and .md links
+  request: {path: /about}
+  reply:
+    html: |
+      <!doctype html>
+      <title>About the library</title>
+      <main>
+      <nav><a href="#about">About</a> <a href="#hours">Hours</a> </nav>
+      <h1 id="about">About</h1>
+      <p>A small library of <strong>three</strong> books. See <a href="books">the books</a>.</p>
+      <h2 id="hours">Hours</h2>
+      <p>Open &lt;em&gt;every&lt;/em&gt; day.</p>
+      </main>
+
+- name: a static file, with its type and cache headers
+  request: {path: /site.css}
+  reply:
+    status: 200
+    headers: {content-type: text/css; charset=utf-8, cache-control: "public, max-age=0, must-revalidate"}
+    text: "body { font-family: sans-serif; max-width: 40em; margin: auto; }\n"
+
+- name: routes still answer what the static folder doesn't have
+  request: {path: /site.js}
+  reply: {status: 404}

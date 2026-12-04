@@ -44,7 +44,9 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
 - **Aa** (the toolbar's right end): zoom the whole editor (100% to 200%) and switch
   to a high-contrast theme. The choice is yours, not the folder's: it is kept in the
   editor's own save slot and comes back next time (see
-  [accessibility](accessibility.md#in-the-editor)).
+  [accessibility](accessibility.md#in-the-editor)). Its **Third-party notices** lists
+  everything the engine ships (its plugins, crates and fonts) with their licences and
+  texts, in the [credits package](packages/credits.md)'s view.
 - **Scenes** (top left): the scenes in `scenes/`. Click one to open it; with
   unsaved changes it asks first (Save, Discard or Cancel). **New** makes an
   empty scene file, **Rename** renames the open one's file, **Delete** deletes
@@ -104,7 +106,8 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   field, a number field or a list with the focus keeps the arrows.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
   scale and tags; its look's shape (none, rect, circle or light), size and colour
-  (a light's radius, plus its cone width and energy);
+  (a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](../README.md#normal-maps), typed and set with Enter;
+  **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](../README.md#shadows));
   and its `props`. Dragging a number or the colour is one undo step. Enter
   keeps a new id, tag list or prop value; renaming an entity fixes the joints
   that name it. A value the entity gets from its prefab shows grey; editing it
@@ -178,11 +181,23 @@ still selects and moves things):
   own), a mesh a `look` `mesh` at `[0 0 0]`, a font a `text` look in that
   font. Ctrl-click picks several, which land a little apart. Sounds can't be
   dropped. Refresh reads the folder again.
-  When the game has `plugins/`, a picker above the thumbnails switches to a
-  package's `assets/` (shown with its version and licence). Its files are
+  A picker above the thumbnails switches to a package's `assets/` (shown
+  with its version and licence): the game's `plugins/`, then the
+  [built-in packages](plugins.md#built-in-packages) its config
+  `requires:`, then the other built-in ones, marked *(built-in)*. One the
+  game doesn't require shows how to add it instead of its files. Its files are
   read-only (no Slice, Terrains or Clip) and a dropped one names its
   [pack address](plugins.md#package-assets), `pack://<package>/<path>`. A
   package with `exports:` shows only those files unless **internal** is on.
+  **Override** (for a `plugins/` package's file) copies it, with its
+  `.atlas.json`, into the game's `assets/<package>/<path>` and adds
+  `pack://<package>/<path>: <package>/<path>` to config()'s
+  [`assets: override:`](plugins.md#overriding-a-packages-files) in
+  `main.ys`, so the game reads the copy, which is its own to change. It edits
+  a `defn config()::` data block and keeps the rest of the file as written;
+  a config written another way (or an `assets:` on one line) is left alone
+  and the status line says what to add. A file the game already copied is
+  used as it is. An overridden file says what replaces it.
 - **Prefabs**: a thumbnail of every prefab in `prefabs/`. Drag one into the
   view to add an entity that uses it (as Add does). Click one to edit it
   below: rotation, scale, colour and tags, with what else it has listed
@@ -549,7 +564,11 @@ prelude and clojure.core define:
 - **Completions** pop up after two letters of a name, or at once with
   ctrl+space: the locals there, then the game's, the prelude's and
   clojure.core's names, each with its signature. Up / down choose, enter or
-  tab takes one, escape closes the list.
+  tab takes one, escape closes the list. Typing a
+  [package address](plugins.md#package-assets) (`pack://ui/b`) lists the
+  game's package files by address instead (images, sounds, fonts, meshes and
+  data files of its `plugins/` and the built-in packages it `requires:`,
+  only what a package `exports:`), each with what it is and its file.
 - The strip under the code shows the **signature** and first doc line of the
   call the cursor is in (`clamp(x lo hi) - Clamp x into [lo, hi].`), or the
   problem on the cursor's line.
@@ -749,7 +768,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay-engine lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
 | `{cmd: def-of, name: clamp}` | where a name is defined: `file` (`prelude.ys` for the prelude's), `line`, `col`, `kind` (`defn`, `def`, `macro`, `local`, `core`), `sig` and `doc`. With `file` and `line`, a local in scope there comes first |
 | `{cmd: refs, name: clamp}` | where what a name means is used: `refs`, each with `file`, `line`, `col`, `end` and `decl` (true at the definition itself). With `file` and `line`, a local in scope there is the one looked for; the prelude is searched too for a prelude definition. `decl: false` leaves the definition out. `col` (1-based) picks the name on a line like `x =: x + 1`. Not in strings, comments or `.key`s (a `.name(` call counts) |
-| `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40) |
+| `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40). A `prefix` starting `pack:` gives the game's package addresses (`kind: address`) |
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
 | `{cmd: aseprite-info, file: aseprite/hero.json}` / `{cmd: aseprite-import, file: ..., dry-run: true}` | Aseprite sprite-sheet exports to an atlas and clips, from the `aseprite-import` plugin: see [Aseprite](aseprite.md#commands) |
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
@@ -910,6 +929,7 @@ name order before `main.ys`:
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |
+| `53-assets-override.ys` | The Assets tool's Override: a package's file copied into the game and mapped in config()'s `assets: override:`. |
 | `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |

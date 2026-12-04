@@ -1,0 +1,11 @@
+{{#extends layout}}
+{{#block content}}
+<h1>Lantern docs</h1>
+<p>A small manual for a made-up lantern, written in Markdown and built with gay-server.</p>
+<ul class="cards">
+{{#each pages as p}}
+<li><a href="/docs/{{p.name}}">{{p.title}}</a><p>{{p.summary}}</p></li>
+{{/each}}
+</ul>
+{{/block}}
+{{/extends}}

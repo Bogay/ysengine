@@ -16,15 +16,19 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # Native plugins (#101, docs/plugins.md "Native plugins"): crates that give
 # YS native functions. Each is a feature, on by default; `plugins` lists them.
 gay-plugin = { path = "../gay-plugin" }
+# Plugins from outside this repository (#489): an empty list here, which an
+# app replaces with its own crate of this name (docs/plugins.md).
+gay-extra = { path = "../gay-extra" }
 gay-spatial = { path = "../gay-spatial", optional = true }
 gay-tui = { path = "../gay-tui", optional = true }
 gay-nav = { path = "../gay-nav", optional = true }
 gay-yarn = { path = "../gay-yarn", optional = true }
 gay-table = { path = "../gay-table", optional = true }
 gay-markdown = { path = "../gay-markdown", optional = true }
+gay-avg = { path = "../gay-avg", optional = true }
 
 [features]
-default = ["spatial", "tui", "nav", "yarn", "table", "markdown"]
+default = ["spatial", "tui", "nav", "yarn", "table", "markdown", "avg"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
 # Terminal-style UIs with ratatui: tui-buffer, tui-text.
@@ -35,5 +39,9 @@ nav = ["dep:gay-nav"]
 yarn = ["dep:gay-yarn"]
 # Tables: table-csv, table-query, table-stats, table-group, table-hist.
 table = ["dep:gay-table"]
-# Markdown with pulldown-cmark: md-parse, md-search, md-outline, md-html.
+# Markdown with pulldown-cmark: md-parse, md-search, md-outline, md-html, md-page.
 markdown = ["dep:gay-markdown"]
+# AVG stories built by avgc: avg-story, avg-start, avg-step.
+avg = ["dep:gay-avg"]
+# `echo`, a source for tests (#490, gay_plugin::source::echo). Off by default.
+echo = ["gay-plugin/echo"]

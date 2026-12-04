@@ -19,6 +19,8 @@ mod audio_rules;
 mod capabilities;
 #[path = "../../../src/config_keys.rs"]
 mod config_keys;
+#[path = "../../../src/dialogs.rs"]
+mod dialogs;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/files.rs"]
@@ -55,6 +57,8 @@ mod physics;
 pub mod platform;
 #[path = "../../../src/plugin_manifest.rs"]
 mod plugin_manifest;
+#[path = "../../../src/plugin_sources.rs"]
+mod plugin_sources;
 #[path = "../../../src/profiler.rs"]
 mod profiler;
 #[path = "../../../src/save.rs"]
@@ -69,6 +73,8 @@ mod sources;
 mod version;
 #[path = "../../../src/view.rs"]
 mod view;
+#[path = "../../../src/yaml_fns.rs"]
+mod yaml_fns;
 #[path = "../../../src/yaml_out.rs"]
 mod yaml_out;
 #[path = "../../../src/ys.rs"]

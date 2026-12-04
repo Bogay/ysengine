@@ -33,6 +33,7 @@ defn update(s in):
 | `nav-path(nav from to opts)` | the cells from `from` to `to`, both included (so the next step is `second(way)`), or nil when there is no way. Options: `"diagonal"` (square cells: corners too, never across a closed corner), `"blocked"` (cells to go around, such as other units; never `to`), `"max"` (give up after looking at that many cells; default 10,000). |
 | `nav-flow(nav goals opts)` | a flow field toward a goal cell, or a list of goals (whichever is nearest). Options: `"diagonal"`, `"blocked"` (cells left out), `"max"` (leave out cells further than that). |
 | `nav-step(flow cell blocked)` | the next cell from `cell` toward the goal (the cell itself at a goal), or nil when there is no way. With `blocked` (a list or set of cells, such as where the other chasers are), a blocked next cell is swapped for the best free neighbour that is still closer, or the cell itself (wait). A set is quicker to look in when it holds every chaser. |
+| `nav-move(nav flow x y step opts)` | one step, `step` pixels long, for a unit at world point `[x y]` following `flow` on square cells of `"cell"` pixels: toward the middle of `nav-step`'s next cell, or straight to `"goal"` `[x y]` once within `"near"` pixels of it (default 1.5 cells). Where the way is closed it slides along x or y alone, or stays. `"slow"` true divides `step` by the cost of the cell it is on. Gives the new `[x y]`, or nil when the field has no way from there. |
 | `nav-dist(flow cell)` | what getting from `cell` to the goal costs, or nil. |
 | `nav-cuts?(nav cells goals starts opts)` | would closing `cells` (a cell or a list) leave any of `starts` (a cell or a list) with no way to any of `goals`? For "can the player build here?" in a maze game. One search from the goals that stops once every start is reached, with no flow field made. A start that is itself closed (and not a goal), or off the grid, counts as cut off, as `nav-dist` gives nil for it. Options: `"diagonal"` (a closed corner is never cut across, as in `nav-flow`), `"blocked"`. |
 | `nav-reach(nav from budget opts)` | every cell reachable from `from` for at most `budget`, `from` included, cheapest first: where a unit can move this turn. Options: `"diagonal"`, `"blocked"`. |
@@ -60,6 +61,18 @@ single cells with `nav-set`. The other functions read the grid as it is.
 **One flow field, many chasers.** A flow field is one search from the goal that every chaser
 reads with a cheap `nav-step`. Make it when the goal moves to another cell (or on a timer, as
 `games/horde` does), not once per chaser.
+
+**Moving many units along fields.** `nav-move` is the whole "walk along the field" step for a
+unit that moves in pixels: it reads `nav-step`, aims at the next cell's middle and slides
+along walls, in one call instead of a dozen YS ones. Saltmarch's 400-unit battle spent 3.4 ms
+a tick on this in YS and 1.7 ms with `nav-move`; with `grid-separate` from the
+[spatial plugin](spatial.md#keeping-a-crowd-apart) for pushing units apart, a tick went from
+13.8 to 10.2 ms (800 units: 27.3 to 19.8 ms).
+
+```yaml
+p =: nav-move(s.nav flow u.x u.y (u.speed * in.dt) {"cell" 12 "goal" [gx gy] "slow" true})
+u =: if(p assoc(u "x" p.0 "y" p.1) u)          # nil: no way from here
+```
 
 **Closing cells next to a route.** Two traps for "build only off the route" checks (use
 `nav-cuts?` when you can, it answers the real question):

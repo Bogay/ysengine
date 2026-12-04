@@ -115,7 +115,7 @@ def yaml_texts(d):
 def game_scenes(game_dir):
     """scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and
     lang/*.yaml and data/*.yaml as text, {"yaml": {kind: {name: text}}}, plus input.yaml's
-    text as "input" when there is one and dialogue/*.yarn as "dialogue": the page parses them with js-yaml
+    text as "input" when there is one and dialogue/*.yarn as "dialogue" (story/*.ir.json as "story"): the page parses them with js-yaml
     (src/scenes.rs reads them natively). A package's data files come in
     under their pack://<pack>/<name> address, and its string tables as
     "pack-lang": [{locale: text}], which the page puts under the game's."""
@@ -142,4 +142,33 @@ def game_scenes(game_dir):
     if os.path.isdir(d):
         out['dialogue'] = {f[:-5]: open(os.path.join(d, f), encoding='utf-8').read()
                            for f in sorted(os.listdir(d)) if f.endswith('.yarn') and os.path.isfile(os.path.join(d, f))}
+    # story/*.ir.json: AVG stories from avgc, as text (src/scenes.rs read_text).
+    d = os.path.join(game_dir, 'story')
+    if os.path.isdir(d):
+        out['story'] = {f[:-len('.ir.json')]: open(os.path.join(d, f), encoding='utf-8').read()
+                        for f in sorted(os.listdir(d))
+                        if f.endswith('.ir.json') and len(f) > len('.ir.json') and os.path.isfile(os.path.join(d, f))}
     return {'yaml': out}
+
+
+# Folders a web export leaves out of files.json (src/bundle.rs web): the
+# player's own (saves/, user/) and what a game doesn't read while it runs.
+NOT_SHIPPED = ('saves', 'user', 'tests', 'out')
+# The export's own files in game/, which take the place of the game's.
+EXPORT_FILES = ('data.json', 'scenes.json', 'sources.json', 'files.json')
+
+
+def game_files(game_dir):
+    """[[path, size]] of the game folder's files a web export ships and lists
+    in files.json, sorted (src/bundle.rs game_files); no dotfiles."""
+    out = []
+    for root, dirs, files in os.walk(game_dir):
+        rel = os.path.relpath(root, game_dir)
+        rel = '' if rel == '.' else rel.replace(os.sep, '/') + '/'
+        dirs[:] = [d for d in dirs if not d.startswith('.') and not (rel == '' and d in NOT_SHIPPED)]
+        for f in files:
+            p = rel + f
+            if f.startswith('.') or p in EXPORT_FILES or p == 'bundle.ignore':
+                continue
+            out.append([p, os.path.getsize(os.path.join(root, f))])
+    return sorted(out)

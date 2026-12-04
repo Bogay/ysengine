@@ -44,14 +44,27 @@ pub fn login_param(url: &str) -> Option<String> {
 }
 
 /// What init sees as env.net: `{"me" n "players" n}`, plus `accounts`
-/// (`[{"id" "name"} ...]` by player number) when the relay has accounts.
-/// Every machine gets the same `accounts` from `start`.
+/// (`[{"id" "name"} ...]` by player number) when the relay has accounts,
+/// and `meta` (`[{...} ...]` by player number, untrusted) when a player
+/// sent one in their hello. Every machine gets the same from `start`.
 pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
     let mut env = json!({"me": me, "players": players});
     if let Some(a) = start.get("accounts").filter(|a| a.is_array()) {
         env["accounts"] = a.clone();
     }
+    if let Some(m) = start.get("meta").filter(|m| m.is_array()) {
+        env["meta"] = m.clone();
+    }
     env
+}
+
+/// A hello with what the player says about themselves (`relay::check_meta`;
+/// nothing when it is empty, as before meta).
+pub fn with_meta(mut hello: Value, meta: &serde_json::Map<String, Value>) -> Value {
+    if !meta.is_empty() {
+        hello["meta"] = Value::Object(meta.clone());
+    }
+    hello
 }
 
 /// One player's input as it travels: the input map without `dt` and `tick`,
@@ -697,6 +710,28 @@ pub fn hello_message(room: &str, game: &str, players: usize, delay: u64, url: &s
 pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
     if rollback {
         hello["netcode"] = json!("rollback");
+    }
+    hello
+}
+
+/// What the id of a game's package files is the SHA-256 of
+/// (src/package.rs `Lock::id`, which the desktop computes; web/engine.js
+/// hashes this for the browser): each package's name and lock hash, one
+/// per line, in name order. "" for no packages.
+// The browser's (web/engine/src/net.rs); the desktop hashes its Lock.
+#[allow(dead_code)]
+pub fn packs_text<'a>(packages: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let mut v: Vec<(&str, &str)> = packages.into_iter().collect();
+    v.sort();
+    v.iter().map(|(n, h)| format!("{n} {h}\n")).collect()
+}
+
+/// A hello for a game with packages carries their id (src/package.rs
+/// `Lock::id`), so the relay keeps players with other package files out of
+/// its room; a game without says nothing, as before.
+pub fn with_packs(mut hello: Value, packs: Option<&str>) -> Value {
+    if let Some(p) = packs.filter(|p| !p.is_empty()) {
+        hello["packs"] = json!(p);
     }
     hello
 }

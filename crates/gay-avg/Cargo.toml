@@ -1,0 +1,19 @@
+[package]
+name = "gay-avg"
+version = "0.2.0"
+edition = "2024"
+description = "AVG stories built by avgc for GAY Engine, a native plugin: story/*.ir.json played by avgc's own VM (avg-vm), one call per player action, the state kept by the game."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+ysc = { path = "../ysc", default-features = false }
+# avgc's VM, copied from github.com/Bogay/avgc (crates/avg-vm/UPSTREAM;
+# scripts/sync-avgc.sh refreshes it).
+avg-vm = { path = "../avg-vm" }
+serde = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -1,11 +1,12 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback]] [--relay URL] [--locale CODE] [--vfx-quality Q]
+//!   gay-engine run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]
 //!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
+//!   gay-engine secrets [list] | forget <game-dir|id>   (the secret effect's store; src/secrets.rs)
 //!   gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
 //!   gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
@@ -40,6 +41,7 @@ mod cache;
 mod config_keys;
 mod crash;
 mod devtools;
+mod dialogs;
 mod doc;
 mod draw;
 mod editcmd;
@@ -60,6 +62,7 @@ mod mesh;
 mod movie;
 mod net;
 mod node;
+mod opener;
 #[cfg(test)]
 mod packed;
 mod pack_exports;
@@ -76,9 +79,11 @@ mod wt;
 mod physics;
 mod platform;
 mod plugin_manifest;
+mod plugin_sources;
 mod memprof;
 mod profiler;
 mod save;
+mod secrets;
 mod save_slot;
 mod slots;
 mod sources;
@@ -115,7 +120,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
@@ -138,7 +143,8 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
 }
 
 /// Perform effects returned by update. Returns false if the game asked to
-/// quit. Without a clipboard (shot, replays) `copy` does nothing; without a
+/// quit. Only a `live` window (not a replay) opens an `open` effect's
+/// address; without a clipboard (shot, replays) `copy` does nothing; without a
 /// window the cursor stays as it is; without gamepads (shot, a hosted game,
 /// no gamepad support) a rumble is printed. `mesh-make` and `mesh-free` go
 /// to the renderer, when there is one.
@@ -150,12 +156,15 @@ fn apply_effects(
     clip: Option<&mut clipboard::Clipboard>,
     pads: Option<&mut gamepad::Gamepads>,
     cursors: Option<&mut windowfx::Cursors>,
+    live: bool,
 ) -> bool {
     let (mut clip, mut pads, mut cursors, mut gpu) = (clip, pads, cursors, gpu);
     let mut keep = true;
     for e in fx {
         if e.get("sound").is_some_and(Value::is_string) {
             audio.sound(e);
+        } else if e.get("sound-make").is_some() {
+            audio.make(e);
         } else if e.get("sound-stop").is_some() {
             audio.stop(e);
         } else if e.get("music").is_some() {
@@ -188,6 +197,12 @@ fn apply_effects(
             if let Some(c) = clip.as_deref_mut() {
                 c.copy(t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string()).as_str());
             }
+        } else if let Some(u) = e.get("open") {
+            match opener::url(u) {
+                Ok(u) if live => opener::open(u),
+                Ok(u) => println!("[open] {u} (not opened: not a live window)"),
+                Err(m) => eprintln!("{m}"),
+            }
         } else if let Some(c) = e.get("cursor") {
             match windowfx::parse_cursor(c) {
                 Ok(c) => {
@@ -212,10 +227,13 @@ fn apply_effects(
             || e.get("ask-close").is_some()
             || e.get("ime").is_some()
             || e.get("content-scale").is_some()
+            || e.get("update-again").is_some()
+            || e.get("wake-in").is_some()
             || host::Hosts::is_effect(e)
         {
             // Game::update handles saves, App::finish_tick the lobby,
-            // ask-close and content-scale, and host_after the hosted games.
+            // ask-close, content-scale, update-again and wake-in (schedule),
+            // and host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -468,6 +486,15 @@ const SENT_KEPT: usize = 600;
 /// How long to keep trying to get back to the relay after a drop.
 const RECONNECT_FOR: Duration = Duration::from_secs(60);
 
+/// The shortest gap between two `update-again` updates in a row (#477): a
+/// game that asks every time runs about 60 a second, not as fast as it can.
+const AGAIN_EVERY: Duration = Duration::from_millis(16);
+/// The longest `wake-in`, in seconds (a day).
+const MAX_WAKE_IN: f64 = 86_400.0;
+/// How often an idle turn-based game's loop looks at pads, reloads, files
+/// and http answers. It draws nothing unless something changed (#471).
+const IDLE_POLL: Duration = Duration::from_millis(16);
+
 impl NetPlay {
     /// `rollback`: the window of a game that plays by rollback, when the
     /// room's `start` agrees (`rollback_mode`); None for lockstep.
@@ -663,6 +690,17 @@ struct App {
     cursors: windowfx::Cursors,
     last: Instant,
     acc: f64,
+    /// The picture may have changed since the last frame drawn (an update,
+    /// a reload, a window event): `about_to_wait` asks for a frame only
+    /// then (#471, #492).
+    dirty: bool,
+    /// A turn-based game asked for one more update (`update-again`, #477).
+    again: bool,
+    /// When the last `update-again` update ran, so a game that asks every
+    /// time still runs at most about 60 of them a second.
+    again_last: Option<Instant>,
+    /// When a turn-based game asked to update again (`wake-in`, #492).
+    wake_at: Option<Instant>,
     last_reload_check: Instant,
     record: Option<std::fs::File>,
     replay: Option<VecDeque<Value>>,
@@ -791,6 +829,7 @@ impl App {
         self.game.answer_fs(&mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
+        self.game.answer_sources(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
             w.gpu.invalidate_assets(&written);
@@ -812,7 +851,34 @@ impl App {
         self.finish_tick(fx);
     }
 
+    /// `update-again` and `wake-in` effects (#477, #492): one more update
+    /// of a turn-based game straight away, or after some seconds. Only for
+    /// a live, offline, turn-based game: one that ticks updates anyway, a
+    /// replay plays its recorded inputs, and online games run in turns.
+    fn schedule(&mut self, fx: &[Value]) {
+        if self.game.config.tick_rate != 0 || self.net.is_some() || self.replay.is_some() {
+            return;
+        }
+        for e in fx {
+            if e.get("update-again").is_some_and(|v| v.as_bool() != Some(false)) {
+                self.again = true;
+            }
+            match e.get("wake-in") {
+                None => {}
+                Some(v) => match v.as_f64() {
+                    Some(secs) if secs.is_finite() && secs >= 0.0 => {
+                        self.wake_at = Some(Instant::now() + Duration::from_secs_f64(secs.min(MAX_WAKE_IN)));
+                    }
+                    _ if v.is_null() || v.as_bool() == Some(false) => self.wake_at = None,
+                    _ => eprintln!("wake-in wants seconds (0 or more), or null to cancel, not {v}"),
+                },
+            }
+        }
+    }
+
     fn finish_tick(&mut self, fx: Vec<Value>) {
+        self.dirty = true;
+        self.schedule(&fx);
         if let Some(c) = fx.iter().rev().find_map(|e| e.get("content-scale")) {
             match content_scale(c) {
                 Ok(k) if k != self.content_scale => {
@@ -835,8 +901,12 @@ impl App {
         let fx: Vec<Value> =
             if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
         self.audio.game_started(self.game.starts);
-        // A replay leaves the clipboard alone.
-        let clip = if self.replay.is_none() { Some(&mut self.clipboard) } else { None };
+        // Sounds with `at` are timed from the nominal time of the tick that made them.
+        let rate = self.game.config.tick_rate;
+        self.audio.set_tick((rate > 0).then(|| self.game.tick as f64 / f64::from(rate)));
+        // A replay leaves the clipboard alone, and opens no addresses.
+        let live = self.replay.is_none();
+        let clip = if live { Some(&mut self.clipboard) } else { None };
         if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
@@ -846,7 +916,7 @@ impl App {
         } else {
             fx
         };
-        if !apply_effects(gpu, &fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
+        if !apply_effects(gpu, &fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors), live) {
             // Leave through the event loop, so the end-of-run output (the
             // --profile table) is printed by run_window.
             self.closing = true;
@@ -863,6 +933,7 @@ impl App {
 
     fn can_fast_tick(&mut self) -> bool {
         !self.game.http_waiting()
+            && !self.game.sources_waiting()
             && self.record.is_none()
             && self.net.is_none()
             && self.replay.is_none()
@@ -970,7 +1041,9 @@ impl App {
             l.close();
             self.game.lobby = l.env(Some(&room));
         }
-        self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
+        // Init sees no slots online; saves still go to the player's own.
+        let dir = self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves)).dir.clone();
+        self.game.saves = Saves::online(dir);
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
         let net_env = net::net_env(joined.me, players, &joined.start);
         let rollback = rollback_mode(&self.game, &joined.start);
@@ -996,7 +1069,8 @@ impl App {
         self.net = None;
         self.dev.net = None;
         if let Some(s) = self.offline_saves.take() {
-            self.game.saves = s;
+            let online = std::mem::replace(&mut self.game.saves, s);
+            self.game.saves.back_from_online(online);
         }
         self.game.net = Value::Null;
         self.game.seed = time_seed();
@@ -1019,6 +1093,7 @@ impl App {
                 "seed": self.game.seed,
                 "saves": self.game.saves.slots,
                 "scenes": self.game.scenes.hash(),
+                "packs": package::game_packs(&self.game.dir),
                 "locales": game::player_locales(),
             });
             if !self.game.net.is_null() {
@@ -1039,13 +1114,18 @@ impl App {
         let elapsed = (now - self.last).as_secs_f64().min(0.25);
         self.last = now;
 
+        if self.game.poll_dialogs() {
+            self.dirty = true;
+        }
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.last_reload_check = now;
             if self.game.poll_scenes() {
+                self.dirty = true;
                 println!("[reload] scenes");
             }
             self.game.poll_watches();
             if self.game.poll_reload() {
+                self.dirty = true;
                 println!("[reload] code");
                 self.reported_draw.clear(); // report again after an edit
                 self.audio.reload();
@@ -1064,6 +1144,7 @@ impl App {
         }
         if self.game.error.is_some() {
             if self.game.error != self.reported_error {
+                self.dirty = true;
                 let e = self.game.error.as_deref().unwrap_or("");
                 eprintln!("{e}");
                 if self.bundled {
@@ -1116,9 +1197,25 @@ impl App {
                 || self.game.has_fs_requests()
                 || self.game.has_load_requests()
                 || self.game.http_waiting()
+                || self.game.sources_waiting()
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
-            if woke || lobby_moved || self.game.has_scene_edit() || asked {
+            // init's update-again and wake-in.
+            if !self.game.init_wake.is_empty() {
+                let w = std::mem::take(&mut self.game.init_wake);
+                self.schedule(&w);
+            }
+            // update-again (at most about 60 a second in a row) and wake-in.
+            let now = Instant::now();
+            let again = self.again && self.again_last.is_none_or(|t| now - t >= AGAIN_EVERY);
+            let timer = self.wake_at.is_some_and(|t| now >= t);
+            if woke || lobby_moved || self.game.has_scene_edit() || asked || again || timer {
+                if timer {
+                    self.wake_at = None;
+                }
+                self.input.woke = if again { Some("again") } else if timer { Some("timer") } else { None };
+                self.again_last = if again { Some(now) } else { None };
+                self.again = false;
                 self.tick_local(0.0);
             }
             return;
@@ -1496,10 +1593,14 @@ impl App {
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
         w.gpu.linear = self.game.config.linear;
+        w.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
                 w.surface.configure(&w.gpu.device, &w.surface_config);
+                // No frame this time: try again on the next wake, or an
+                // idle game would show a stale picture until an event.
+                self.dirty = true;
                 return;
             }
         };
@@ -1576,7 +1677,7 @@ impl App {
         self.cfg_fullscreen = cfg.fullscreen;
         let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
         let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
-        let (gpu, adapter) =
+        let (mut gpu, adapter) =
             pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
                 .context(NO_GPU)?;
         let size = window.inner_size();
@@ -1586,6 +1687,10 @@ impl App {
         surface_config.format = gpu.format;
         surface.configure(&gpu.device, &surface_config);
         self.last = Instant::now();
+        // init's meshes exist before the first frame draws the view that names them.
+        for e in self.game.take_init_meshes() {
+            gpu.mesh_effect(&e);
+        }
         self.win = Some(Win { window, surface, surface_config, gpu });
         self.update_screen();
         Ok(())
@@ -1650,6 +1755,12 @@ impl App {
     }
 
     fn on_window_event(&mut self, el: &ActiveEventLoop, event: WindowEvent) {
+        // Anything but the pointer moving may change the picture (a resize,
+        // a dev-tools key, focus): draw the next frame. A mouse move that
+        // wakes the game draws through its update.
+        if !matches!(event, WindowEvent::CursorMoved { .. } | WindowEvent::AxisMotion { .. } | WindowEvent::RedrawRequested) {
+            self.dirty = true;
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if self.asks_before_close() {
@@ -1781,12 +1892,50 @@ impl App {
                 };
                 self.input.scroll(x, y);
             }
+            // The game steps in about_to_wait; a frame only draws.
             WindowEvent::RedrawRequested => {
-                self.step();
+                self.dirty = false;
                 self.redraw();
             }
             _ => {}
         }
+    }
+
+    /// Whether to draw a frame now: after anything that may have changed the
+    /// picture, and always while the dev tools, hosted games, online play or
+    /// the crash screen show things that change on their own (#471, #492).
+    fn wants_frame(&self) -> bool {
+        self.dirty
+            || self.dev.overlay
+            || self.dev.paused
+            || self.hosts.used
+            || self.net.is_some()
+            || (self.crashed.is_some() && self.crash_frames > 0)
+    }
+
+    /// When the loop should look again: the next tick of a game that ticks,
+    /// a pending `update-again` or `wake-in`, else after IDLE_POLL.
+    fn next_wake(&self) -> Instant {
+        let now = Instant::now();
+        // The accumulator's next tick: offline, online and in a replay
+        // (which plays a turn-based recording at 4 inputs a second).
+        let per = match self.game.config.tick_rate {
+            0 if self.replay.is_some() => 0.25,
+            0 => 0.0,
+            r => 1.0 / r as f64,
+        };
+        if per > 0.0 && !self.dev.paused {
+            let left = (per - self.acc).max(0.0);
+            return now + Duration::from_secs_f64(left).min(IDLE_POLL);
+        }
+        let mut at = now + IDLE_POLL;
+        if self.again {
+            at = at.min(self.again_last.map_or(now, |t| t + AGAIN_EVERY));
+        }
+        if let Some(w) = self.wake_at {
+            at = at.min(w);
+        }
+        at.max(now)
     }
 
 }
@@ -1847,12 +1996,23 @@ impl ApplicationHandler for App {
         if let Some(w) = &self.win {
             self.cursors.flush(el, &w.window);
         }
-        // After its first few frames, the crash screen is drawn when the
-        // window asks (resize, expose).
+        // Step the game here, not when a frame draws, so a frame is drawn
+        // only when the picture may have changed (#471, #492). After its
+        // first few frames, the crash screen is drawn when the window asks
+        // (resize, expose).
+        if self.crashed.is_none() && self.win.is_some() {
+            if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.step())) {
+                return self.crash(el, p);
+            }
+            if self.closing {
+                return el.exit();
+            }
+        }
         if let Some(w) = &self.win
-            && (self.crashed.is_none() || self.crash_frames > 0) {
+            && self.wants_frame() {
             w.window.request_redraw();
         }
+        el.set_control_flow(ControlFlow::WaitUntil(self.next_wake()));
     }
 }
 
@@ -1863,7 +2023,8 @@ impl ApplicationHandler for App {
 /// update. "format" is `version::RECORDING_FORMAT` (missing is 1, a newer one
 /// is refused), "engine" the version that recorded it (only shown). "saves" holds the save slots
 /// the game started with, "scenes" a hash of its scene and prefab files,
-/// "locales" the player's languages (`tr` text can reach the state).
+/// "locales" the player's languages (`tr` text can reach the state),
+/// "packs" the id of its package files (`package::Lock::id`, null for none).
 /// An online game's header also has "net" ({"me": n, "players": n}, what
 /// init saw as env.net), and its inputs are the merged ones, with "players".
 pub(crate) struct Recording {
@@ -1879,6 +2040,9 @@ pub(crate) struct Recording {
     /// The player's languages when it was recorded. Older recordings don't
     /// have them.
     pub locales: Option<Vec<String>>,
+    /// The id of the package files it was recorded with (Some(None): the
+    /// game had none). Recordings from before 0.3 don't say.
+    pub packs: Option<Option<String>>,
 }
 
 impl Recording {
@@ -1888,6 +2052,16 @@ impl Recording {
         if let Some(h) = &self.scenes
             && *h != game.scenes.hash() {
             eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
+        }
+    }
+
+    /// Say so when the game's packages (plugins.lock) are not the ones
+    /// recorded with: their files reach the state, so it may play out
+    /// differently.
+    pub fn check_packs(&self, game: &Game) {
+        if let Some(rec) = &self.packs
+            && *rec != package::game_packs(&game.dir) {
+            eprintln!("warning: the game's packages (plugins.lock) changed since this was recorded, so the replay may differ");
         }
     }
 
@@ -1913,7 +2087,8 @@ pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
     let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
     let runtime = head.get("runtime").and_then(Value::as_str).map(str::to_string);
     let locales = head.get("locales").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
-    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales })
+    let packs = head.get("packs").map(|p| p.as_str().map(str::to_string));
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales, packs })
 }
 
 //--------------------------------------------------------------------- CLI
@@ -1942,6 +2117,9 @@ struct Args {
     netcode: Option<bool>,
     /// `run --relay URL`: start in that relay's lobby.
     relay: Option<String>,
+    /// `run --name N` and `--meta JSON`: what this player tells the others
+    /// in their hello (env.net.meta; `--name` is its "name").
+    meta: serde_json::Map<String, Value>,
     /// `edit --editor DIR`: run the editor game from DIR instead of the
     /// one built into the binary.
     editor: Option<PathBuf>,
@@ -1967,10 +2145,13 @@ struct Args {
     vfx_quality: Option<f64>,
     /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (src/vfxstrip.rs).
     strip: vfxstrip::Opts,
+    /// `run --secrets auto|keychain|file`: where the secret effect keeps
+    /// secrets (src/secrets.rs); `GAY_SECRETS` without it.
+    secrets: Option<String>,
 }
 
 /// `gay-engine --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
+const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -1980,7 +2161,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
     let usage = USAGE;
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -2006,6 +2187,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
                 a.profile = true;
             }
             "--seed" => a.seed = Some(val()?.parse()?),
+            "--secrets" if a.cmd == "run" => a.secrets = Some(val()?),
             "--locale" => a.locale = Some(val()?.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()),
             "--record" => a.record = Some(val()?.into()),
             "--replay" if a.cmd == "run" => {
@@ -2024,6 +2206,15 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--saves" => a.saves = Some(val()?.into()),
             "--net" => a.net = Some(val()?),
             "--relay" => a.relay = Some(val()?),
+            "--name" => {
+                a.meta.insert("name".into(), json!(val()?));
+                relay::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--name: {e}"))?;
+            }
+            "--meta" => {
+                let m = load::load::<load::Json>(val()?.as_bytes()).map_err(|e| anyhow::anyhow!("--meta wants a JSON map: {e}"))?.0;
+                a.meta.extend(relay::check_meta(Some(&m)).map_err(|e| anyhow::anyhow!("--meta: {e}"))?);
+                relay::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--meta: {e}"))?;
+            }
             "--editor" => a.editor = Some(val()?.into()),
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
             "--players" => a.players = val()?.parse()?,
@@ -2076,8 +2267,8 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
 /// loads and passes for this game: the YS programs (`prelude`; `source`, the
 /// game's files with the plugins line and the driver; `test_assert` and
 /// `test_game` for test files), init's `env`, the `fonts` metrics handed to
-/// the prelude and the `tick_rate`. scripts/parity.sh runs games on libys
-/// and on ysc from it.
+/// the prelude and the `tick_rate`, for running a game outside the engine
+/// (such as on the `ysc` binary).
 fn dump(args: Args) -> Result<()> {
     let game = Game::open(&args.dir, args.seed.unwrap_or(1), Saves::default())?;
     if let Some(e) = &game.error {
@@ -2086,7 +2277,8 @@ fn dump(args: Args) -> Result<()> {
     let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
     let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
-    let (fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
+    let (mut fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
+    fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
     println!(
         "{}",
         json!({
@@ -2167,6 +2359,9 @@ fn main() -> Result<()> {
     if cli_args().nth(1).as_deref() == Some("bundle") {
         return bundle::run(cli_args().skip(2));
     }
+    if cli_args().nth(1).as_deref() == Some("secrets") {
+        return secrets::cli(&cli_args().skip(2).collect::<Vec<_>>());
+    }
     if cli_args().nth(1).as_deref() == Some("pkg") {
         return pkg::run(cli_args().skip(2));
     }
@@ -2200,7 +2395,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -2209,6 +2404,7 @@ fn main() -> Result<()> {
         });
     }
     let args = parse_args()?;
+    game::set_mode(&args.cmd);
     // A recording plays back in the languages it was made in, since `tr`
     // text can reach the state. shot, movie, test and dump stay on the game's
     // default-locale unless told, so their output doesn't depend on the
@@ -2443,8 +2639,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         }
         ("replay", None) => bail!("replay needs a recording file"),
         // Online games start from the slots of nobody's disk, so every
-        // machine's init sees the same env.
-        _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::default(), Value::Null, None),
+        // machine's init sees the same env; their saves still go to the
+        // player's own slots.
+        _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::online(Some(saves_dir(&args.dir, bundled))), Value::Null, None),
         // The editor's own slots (its settings) are the user's, not the
         // folder's: they live in the user's data folder.
         _ if edit_root.is_some() => (args.seed.unwrap_or_else(time_seed), editor_saves()?, Value::Null, None),
@@ -2457,6 +2654,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     };
     if let Some(r) = &recording {
         r.check_scenes(&game);
+        r.check_packs(&game);
         r.check_runtime(&game);
     }
     if args.cmd == "run" {
@@ -2464,6 +2662,10 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // Only a run sends http requests (src/http.rs): replays bring the
         // recorded answers. Online, one player sends from settled ticks.
         game.http.live = true;
+        game.sources.mode = plugin_sources::Mode::Live;
+        let bundle_data = if is_bundle { bundle_data_dir() } else { None };
+        let backend = secrets::Backend::choose(args.secrets.as_deref()).map_err(anyhow::Error::msg)?;
+        game.use_secrets(secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(secrets::Store::new(f, backend)) as Box<dyn http::SecretStore>));
     }
     // A bundle's game folder may be read-only, shared or replaced by an
     // update: its fs writes go under user://, in the player's data folder
@@ -2484,6 +2686,8 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     if let Some(r) = args.netcode {
         game.config.rollback = r;
     }
+    // Online, the relay keeps players with other package files apart.
+    net::set_packs(package::game_packs(&game.dir));
     let mut net_play = None;
     if let Some(url) = &args.net {
         if let Some(e) = &game.error {
@@ -2494,7 +2698,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         let secrets = net::Secrets::for_room(url, &game.config.title);
         let wants = wanted_rollback(&game, true);
         let delay = args.delay.unwrap_or(if wants.is_some() { net::ROLLBACK_DELAY } else { net::DEFAULT_DELAY });
-        let joined = net::join_with(url, &game.config.title, args.players, delay, wants.is_some(), &secrets.all())?;
+        let joined = net::join_with(url, &game.config.title, args.players, delay, wants.is_some(), &secrets.all(), &args.meta)?;
         let rollback = rollback_mode(&game, &joined.start);
         game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
@@ -2517,6 +2721,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     let lobby = relay.map(|r| {
         let mut l = net::Lobby::new(&r, &game.config.title);
         l.rollback = wanted_rollback(&game, true).is_some();
+        l.meta = args.meta.clone();
         l
     });
     if let Some(l) = &lobby {
@@ -2537,6 +2742,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
                 "seed": seed,
                 "saves": start_saves,
                 "scenes": game.scenes.hash(),
+                "packs": package::game_packs(&game.dir),
                 "locales": game::player_locales(),
             });
             if !game.net.is_null() {
@@ -2569,6 +2775,10 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         cursors,
         last: Instant::now(),
         acc: 0.0,
+        dirty: true,
+        again: false,
+        again_last: None,
+        wake_at: None,
         last_reload_check: Instant::now(),
         record,
         audio: if args.cmd == "replay" || args.mute { Audio::silent() } else { Audio::open(args.dir.join("assets")) },
@@ -2649,6 +2859,9 @@ impl Headless {
         let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
         if let Some(r) = &recording {
             r.check_scenes(&game);
+            r.check_packs(&game);
+            game.recorded = true;
+            game.sources.replaying();
         }
         if args.profile {
             game.profile(true);
@@ -2672,7 +2885,7 @@ impl Headless {
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
     pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
-        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default() };
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
         Headless::open(&a)
     }
 
@@ -2705,6 +2918,7 @@ impl Headless {
         game.answer_fs(&mut input);
         game.answer_load(&mut input);
         game.answer_http(&mut input);
+        game.answer_sources(&mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             self.size = s; // a resizable game renders at the size its input saw
         }
@@ -2713,7 +2927,7 @@ impl Headless {
         host_after(hosts, game, Some(&mut self.gpu), &input, &fx, &places);
         self.frames.set_rate(game.config.tick_rate);
         self.frames.tick(game.tick, started.elapsed().as_secs_f64() * 1000.0, game.ys_time.as_secs_f64() * 1000.0);
-        apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None);
+        apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None, false);
         true
     }
 
@@ -2734,6 +2948,7 @@ impl Headless {
         self.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         self.gpu.time = self.game.time();
         self.gpu.linear = self.game.config.linear;
+        self.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let game = &self.game;
         let px = |n: u32| ((n as f64 * scale).round() as u32).max(1);
         let out = (px(self.size.0), px(self.size.1));
@@ -2902,6 +3117,11 @@ mod cli_tests {
         assert_eq!(rec.locales, None, "older recordings have no locales");
         std::fs::write(&p, "{\"seed\":1,\"locales\":[\"fr-CA\",\"en\"]}\n").unwrap();
         assert_eq!(read_recording(&p).unwrap().locales, Some(vec!["fr-CA".to_string(), "en".to_string()]));
+        assert_eq!(rec.packs, None, "older recordings don't say which packages");
+        std::fs::write(&p, "{\"seed\":1,\"packs\":null}\n").unwrap();
+        assert_eq!(read_recording(&p).unwrap().packs, Some(None));
+        std::fs::write(&p, "{\"seed\":1,\"packs\":\"0123456789abcdef\"}\n").unwrap();
+        assert_eq!(read_recording(&p).unwrap().packs, Some(Some("0123456789abcdef".to_string())));
         let _ = std::fs::remove_file(&p);
     }
 }

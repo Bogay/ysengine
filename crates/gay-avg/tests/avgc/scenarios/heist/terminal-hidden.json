@@ -1,0 +1,5 @@
+{
+  "name": "terminal is not offered without the password",
+  "inputs": ["Skip the library", "Use the terminal"],
+  "expect": { "error_contains": "option \"Use the terminal\" not visible" }
+}

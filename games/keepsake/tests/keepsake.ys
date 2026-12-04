@@ -1,0 +1,21 @@
+!ys-0
+
+# Keepsake tests: run with `gay-engine test games/keepsake`. The server's
+# answers are plain input (input.http), so a test hands them in.
+
+PULL =: "cloud-save/pull"
+s0 =: test-init(1)
+first-fx =: test-effects(s0 {})
+started =: test-step(s0 {})
+NO-SECRET =: 'http: no secret named "cloud-save"'
+out =: test-step(started {"http" {PULL {"ok" false "status" 0 "error" NO-SECRET}}})
+planted =: test-update(out {"mouse" {"x" 40 "y" 90 "pressed" true}})
+grown =: test-run(planted.0 [{} {"mouse" {"x" 40 "y" 90 "pressed" true}} {} {"mouse" {"x" 40 "y" 90 "pressed" true}} {} {"mouse" {"x" 40 "y" 90 "pressed" true}}])
+online =: test-step(started {"http" {PULL {"ok" true "status" 200 "body" {"main" {"version" 3 "at" 9 "data" {"beds" [3] "picked" 5}}}}}})
+
+=>: check(
+  expect("it asks the server for the garden" get(first(first-fx) "url") "http://localhost:8788/games/keepsake/saves?slot=main")
+  expect("no account yet" cloud-save-status(out) "signed-out")
+  expect("a click plants, saved here at once" [nth(planted.0.garden.beds 0) first(planted.1)] [1 {"save" {"beds" assoc(vec(repeat(24 0)) 0 1) "picked" 0} "slot" "main"}])
+  expect("water twice, then pick" [nth(grown.garden.beds 0) grown.garden.picked] [0 1])
+  expect("a garden from the cloud" [online.garden.picked online.note] [5 "the garden came from the cloud"]))
