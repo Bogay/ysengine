@@ -44,9 +44,11 @@
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.
 //!   {group: [...], ambient: color}   a lit group: what it draws is lit by
 //!     `ambient` plus every `light2d` inside it (LightSet)
-//!   {light2d: [x y], radius: 100, color, energy: 1, cone, rot, soft: 0.2}
+//!   {light2d: [x y], radius: 100, color, energy: 1, cone, rot, soft: 0.2, height}
 //!     a point light, or with `cone` (its width in radians) a cone pointing
 //!     along `rot`; `unlit: true` on a command in a lit group skips lights.
+//!     `normal: name` on a sprite, sprites or tilemap in one names its
+//!     normal map (Batch::normal), lit from the lights' `height`.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 //! `blend: add` on any command (or group) adds instead of covering (Blend).
 //!
@@ -110,6 +112,10 @@ pub struct Batch {
     /// Lit by this entry of `Builder::lights` (drawn in a lit group), or
     /// None: unlit.
     pub lit: Option<u32>,
+    /// A lit batch's normal map (`normal:` on a sprite, sprites or
+    /// tilemap): a texture laid out like `texture`, whose colours are
+    /// surface directions the lights shade by. None: lit flat.
+    pub normal: Option<u32>,
 }
 
 /// Most `light2d` lights one frame can have: the size of the renderer's
@@ -129,6 +135,9 @@ pub struct Light2d {
     /// fully lit where the angle's cosine is above the second, dark below
     /// the first. A point light has [-2 -1] (always lit).
     pub cone: [f32; 2],
+    /// How far above the canvas the light is, in pixels: only normal-mapped
+    /// sprites use it (the lower, the more their bumps catch it sideways).
+    pub height: f32,
 }
 
 /// The lights of one lit group (`group` with `ambient`): what it draws is
@@ -578,6 +587,8 @@ pub struct Builder<'a> {
     /// The lit group `light2d` commands add to now (`unlit: true` doesn't
     /// change it: an unlit lamp sprite can still hold its light).
     light_set: Option<u32>,
+    /// The normal map of the sprite being drawn into a lit group (`normal:`).
+    normal: Option<u32>,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -691,6 +702,7 @@ impl<'a> Builder<'a> {
             lights: Vec::new(),
             lit: None,
             light_set: None,
+            normal: None,
         }
     }
 
@@ -791,13 +803,15 @@ impl<'a> Builder<'a> {
 
     /// The batch to add vertices to, sampling `texture` smoothly or not.
     fn out_filtered(&mut self, texture: u32, linear: bool) -> &mut Vec<Vertex> {
-        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit);
+        // Only lit batches shade by a normal map.
+        let normal = self.normal.filter(|_| self.lit.is_some());
+        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit, normal);
         // 2D after a 3D scene starts a new batch: it draws on top.
         if std::mem::take(&mut self.cut)
-            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit)) != Some(key)
+            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit, b.normal)) != Some(key)
         {
             let (shader, params, clip, blend, lit) = (self.shader, self.params, self.clip, self.blend, self.lit);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit });
+            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit, normal });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -1238,18 +1252,24 @@ impl<'a> Builder<'a> {
         if let Some(name) = cmd.get("shader").and_then(N::as_str) {
             problem = self.use_shader(name, cmd);
         }
-        let (outer_blend, outer_lit) = (self.blend, self.lit);
+        let (outer_blend, outer_lit, outer_normal) = (self.blend, self.lit, self.normal);
         if unlit(cmd) {
             self.lit = None;
         }
+        // A normal map that can't be read: drawn flat, and said.
+        let (normal, bad_normal) = match self.normal_map(cmd) {
+            Ok(n) => (n, Ok(())),
+            Err(e) => (None, Err(e)),
+        };
         let r = match Blend::of(cmd) {
             Ok(b) => {
                 self.blend = b.unwrap_or(outer_blend);
-                self.shape(cmd)
+                self.normal = normal;
+                self.shape(cmd).and(bad_normal)
             }
             Err(e) => Err(e),
         };
-        (self.blend, self.lit) = (outer_blend, outer_lit);
+        (self.blend, self.lit, self.normal) = (outer_blend, outer_lit, outer_normal);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
     }
@@ -1508,6 +1528,7 @@ impl<'a> Builder<'a> {
                 blend,
                 particles: Some(Box::new(ParticleDraw { words: p.words, count: p.count })),
                 lit: self.lit,
+                normal: None,
             });
         }
         Some(Ok(()))
@@ -1630,8 +1651,27 @@ impl<'a> Builder<'a> {
             color: [color[0] * energy, color[1] * energy, color[2] * energy],
             dir,
             cone,
+            height: num(cmd, "height", radius / 4.0).max(0.0) * k,
         });
         Ok(())
+    }
+
+    /// `normal: name` on a sprite, sprites or tilemap: assets/name.png, laid
+    /// out like the command's image (same regions, same tiles), whose
+    /// colours are the surface's directions for the lit group's lights
+    /// (OpenGL style: red right, green up, blue out of the screen). Outside
+    /// a lit group it changes nothing.
+    fn normal_map<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<Option<u32>, String> {
+        let Some(v) = cmd.get("normal").filter(|v| !v.is_null()) else { return Ok(None) };
+        let Some(name) = v.as_str() else { return Err(format!("normal needs an image name, not {}", v.to_json())) };
+        if !["sprite", "sprites", "tilemap"].iter().any(|k| cmd.get(k).is_some()) {
+            return Err(format!("normal: {name} only works on sprite, sprites and tilemap"));
+        }
+        let scoped = self.sc(name);
+        match self.textures.sprite(&scoped) {
+            Some((tex, _, _)) => Ok(Some(tex)),
+            None => Err(format!("no normal map {}", asset_file(name, "png"))),
+        }
     }
 
     /// A sprite or tilemap's `filter:` (`nearest` or `linear`), else the
@@ -3157,6 +3197,47 @@ mod tests {
         let e = b.command(&json!({"group": many, "ambient": "black"})).unwrap_err();
         assert!(e.contains(&format!("more than {MAX_LIGHTS}")), "{e}");
         assert_eq!(b.lights.iter().map(|s| s.lights.len()).sum::<usize>(), MAX_LIGHTS);
+    }
+
+    /// `normal:` names a lit batch's normal map; sprites with different
+    /// ones (or none) don't share a batch, and outside a lit group it is
+    /// left out. A light's height defaults to a quarter of its radius and
+    /// grows with the group's scale.
+    #[test]
+    fn normal_maps() {
+        struct Two;
+        impl Textures for Two {
+            fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+                match name {
+                    "hero" => Some((2, 8.0, 8.0)),
+                    "hero-n" => Some((3, 8.0, 8.0)),
+                    _ => None,
+                }
+            }
+        }
+        let mut t = Two;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"sprite": "hero", "normal": "hero-n"})).unwrap();
+        b.command(&json!({"group": [
+            {"sprite": "hero", "normal": "hero-n"},
+            {"sprites": [0, 0, 8, 8], "sprite": "hero", "normal": "hero-n"},
+            {"tilemap": [[0]], "sheet": "hero", "tile": 8, "normal": "hero-n"},
+            {"sprite": "hero"},
+            {"sprite": "hero", "normal": "hero-n", "unlit": true},
+            {"light2d": [0, 0], "radius": 40},
+            {"light2d": [0, 0], "radius": 40, "height": 3},
+        ], "ambient": "black", "scale": 2})).unwrap();
+        let got: Vec<(Option<u32>, Option<u32>, usize)> = b.batches.iter().map(|x| (x.lit, x.normal, x.verts.len())).collect();
+        assert_eq!(got, [(None, None, 6), (Some(0), Some(3), 18), (Some(0), None, 6), (None, None, 6)]);
+        let heights: Vec<f32> = b.lights[0].lights.iter().map(|l| l.height).collect();
+        assert_eq!(heights, [20.0, 6.0]);
+        // Mistakes: still drawn, flat.
+        let mut b = Builder::new(&mut t);
+        let e = b.command(&json!({"group": [{"sprite": "hero", "normal": "nope"}], "ambient": "black"})).unwrap_err();
+        assert!(e.contains("no normal map assets/nope.png"), "{e}");
+        assert_eq!(b.batches.iter().map(|x| (x.normal, x.verts.len())).collect::<Vec<_>>(), [(None, 6)]);
+        assert!(b.command(&json!({"rect": [0, 0, 1, 1], "normal": "hero-n"})).unwrap_err().contains("only works on sprite"));
+        assert!(b.command(&json!({"sprite": "hero", "normal": 3})).unwrap_err().contains("needs an image name"));
     }
 
     #[test]

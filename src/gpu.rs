@@ -56,15 +56,44 @@ struct U { size: vec2<f32>, time: f32, _pad: f32 };
 
 struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32>, @location(2) xy: vec2<f32> };
 
-// 2D lights (draw::Light2d): a: x y radius, c: linear rgb, d: dir x y and
-// the cone's two cosines.
+// 2D lights (draw::Light2d): a: x y radius height, c: linear rgb, d: dir
+// x y and the cone's two cosines.
 struct YsLight { a: vec4<f32>, c: vec4<f32>, d: vec4<f32> };
 struct YsLights { l: array<YsLight, MAX_LIGHTS> };
 @group(0) @binding(1) var<uniform> ys_lights: YsLights;
+// A lit batch's normal map (draw::Batch::normal), laid out like `tex`.
+@group(3) @binding(0) var ys_ntex: texture_2d<f32>;
+@group(3) @binding(1) var ys_nsamp: sampler;
+
+// The normal map's direction at `uv`, turned into canvas space (x right,
+// y down, z out of the screen). The image's axes on screen come from how
+// uv changes across the pixel, so rotated, flipped and scaled sprites turn
+// their normals with them. The map is OpenGL style: green points up.
+fn ys_normal(uv: vec2<f32>, xy: vec2<f32>) -> vec3<f32> {
+    // Sprites are sRGB textures: undo the decode to get the stored bytes.
+    let s = textureSample(ys_ntex, ys_nsamp, uv).xyz;
+    let e = select(1.055 * pow(s, vec3<f32>(1.0 / 2.4)) - 0.055, s * 12.92, s <= vec3<f32>(0.0031308));
+    let t = e * 2.0 - 1.0;
+    let ux = dpdx(uv);
+    let uy = dpdy(uv);
+    let px = dpdx(xy);
+    let py = dpdy(xy);
+    let det = ux.x * uy.y - uy.x * ux.y;
+    if abs(det) < 1e-12 {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    // Canvas pixels per step along u and along v.
+    let du = (px * uy.y - py * ux.y) / det;
+    let dv = (py * ux.x - px * uy.x) / det;
+    let side = t.x * normalize(du) - t.y * normalize(dv);
+    return normalize(vec3<f32>(side, max(t.z, 0.0)));
+}
 
 // A lit batch's colour times its group's ambient plus each of its lights
-// (ys_params.ys_lit: 1, first light, how many). Unlit batches as they are.
-fn ys_light(c: vec4<f32>, xy: vec2<f32>) -> vec4<f32> {
+// (ys_params.ys_lit: 1, first light, how many, normal-mapped). Unlit
+// batches as they are. With a normal map each light is also scaled by how
+// much the surface faces it, from `height` above the canvas.
+fn ys_light(c: vec4<f32>, xy: vec2<f32>, uv: vec2<f32>) -> vec4<f32> {
     let info = ys_params.ys_lit;
     if info.x < 0.5 {
         return c;
@@ -72,6 +101,22 @@ fn ys_light(c: vec4<f32>, xy: vec2<f32>) -> vec4<f32> {
     var sum = ys_params.ys_ambient.rgb;
     let first = u32(info.y);
     let n = u32(info.z);
+    if info.w > 0.5 {
+        let nrm = ys_normal(uv, xy);
+        for (var i = 0u; i < n; i = i + 1u) {
+            let l = ys_lights.l[min(first + i, MAX_LIGHTS - 1u)];
+            let v = xy - l.a.xy;
+            let d = length(v);
+            let t = clamp(d / l.a.z, 0.0, 1.0);
+            let fall = (1.0 - t * t) * (1.0 - t * t);
+            let along = select(1.0, dot(v / max(d, 1e-6), l.d.xy), d > 1e-4);
+            let cone = smoothstep(l.d.z, l.d.w, along);
+            let to = vec3<f32>(-v, l.a.w);
+            let face = max(dot(nrm, to / max(length(to), 1e-6)), 0.0);
+            sum = sum + l.c.rgb * (fall * cone * face);
+        }
+        return vec4<f32>(c.rgb * sum, c.a);
+    }
     for (var i = 0u; i < n; i = i + 1u) {
         let l = ys_lights.l[min(first + i, MAX_LIGHTS - 1u)];
         let v = xy - l.a.xy;
@@ -99,7 +144,7 @@ const DEFAULT_FS: &str = r#"
 struct YsParams { p0: vec4<f32>, p1: vec4<f32>, ys_ambient: vec4<f32>, ys_lit: vec4<f32> };
 @group(2) @binding(0) var<uniform> ys_params: YsParams;
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
-    return ys_light(textureSample(tex, samp, i.uv) * i.color, i.xy);
+    return ys_light(textureSample(tex, samp, i.uv) * i.color, i.xy, i.uv);
 }
 "#;
 
@@ -124,7 +169,7 @@ fn shader_module_source(body: &str, fields: &[String]) -> String {
         "{}struct YsParams {{ {decl}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
-         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy);\n}}\n",
+         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy, in.uv);\n}}\n",
         common()
     )
 }
@@ -691,7 +736,8 @@ impl Gpu {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout)],
+            // Group 3: a lit batch's normal map, bound like a texture.
+            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout), Some(&tex_layout)],
             ..Default::default()
         });
         let pipeline = make_pipelines(&device, &layout, format, &format!("{}{DEFAULT_FS}", common()));
@@ -1189,7 +1235,7 @@ impl Gpu {
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
             let batch =
-                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None, lit: None };
+                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None, lit: None, normal: None };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
@@ -1336,6 +1382,9 @@ impl Gpu {
     ) {
         for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
             self.ensure_smooth(b.texture);
+            if let Some(n) = b.normal {
+                self.ensure_smooth(n);
+            }
         }
         for d in scenes3d.iter().flat_map(|s| &s.draws).filter(|d| d.linear) {
             self.ensure_smooth(d.texture);
@@ -1358,7 +1407,7 @@ impl Gpu {
         for set in lights {
             firsts.push(packed.len() / 12);
             for l in &set.lights {
-                packed.extend([l.pos[0], l.pos[1], l.radius, 0.0, l.color[0], l.color[1], l.color[2], 0.0]);
+                packed.extend([l.pos[0], l.pos[1], l.radius, l.height, l.color[0], l.color[1], l.color[2], 0.0]);
                 packed.extend([l.dir[0], l.dir[1], l.cone[0], l.cone[1]]);
             }
         }
@@ -1375,7 +1424,8 @@ impl Gpu {
                 let first = firsts[b.lit.unwrap() as usize].min(draw::MAX_LIGHTS);
                 let n = set.lights.len().min(draw::MAX_LIGHTS - first);
                 let [r, g, bl] = set.ambient;
-                slot[draw::MAX_PARAMS..].copy_from_slice(&[r, g, bl, 1.0, 1.0, first as f32, n as f32, 0.0]);
+                let bump = if b.normal.is_some() { 1.0 } else { 0.0 };
+                slot[draw::MAX_PARAMS..].copy_from_slice(&[r, g, bl, 1.0, 1.0, first as f32, n as f32, bump]);
             }
             params[at..at + PARAMS_SIZE as usize].copy_from_slice(bytemuck::cast_slice(&slot));
         }
@@ -1447,6 +1497,8 @@ impl Gpu {
                 pass.set_pipeline(&self.pipelines[b.shader as usize][b.blend.index()]);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
+                // Batches without a normal map never read it: any texture.
+                pass.set_bind_group(3, self.tex_bind(b.normal.filter(|_| b.lit.is_some()).unwrap_or(0), b.linear), &[]);
                 pass.draw(starts[i]..starts[i + 1], 0..1);
             }
         };
@@ -1479,6 +1531,7 @@ impl Gpu {
                 usage: wgpu::BufferUsages::VERTEX,
             });
             pass.set_bind_group(1, &self.textures[0].bind, &[]);
+            pass.set_bind_group(3, &self.textures[0].bind, &[]);
             pass.set_vertex_buffer(0, bgbuf.slice(..));
             pass.draw(0..6, 0..1);
             draw_range(&mut pass, 0..scenes.first().map_or(batches.len(), |s| s.0));
@@ -2832,6 +2885,71 @@ mod tests {
         assert_eq!(px(31, 29), [255; 4], "unlit");
         assert_eq!(px(1, 29), amb, "a defshader shader is lit too");
         assert_eq!(px(61, 1), [255; 4], "outside the group: unlit");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A normal-mapped sprite in a lit group is lit by the lights it faces;
+    /// its normals turn with flips and rotation; a flat normal map under a
+    /// light right above it, and a normal map outside a lit group, draw as
+    /// a plain sprite does.
+    #[test]
+    fn normal_maps_2d() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-normals-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fill = |name: &str, c: [u8; 4]| image::RgbaImage::from_pixel(4, 4, image::Rgba(c)).save(dir.join(format!("{name}.png"))).unwrap();
+        fill("wall", [255, 255, 255, 255]);
+        // Every pixel's surface faces right (+x); and one facing the viewer.
+        fill("right", [255, 128, 128, 255]);
+        fill("flat", [128, 128, 255, 255]);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // The red channel at the sprite's centre (8, 16), lit by one white
+        // light at `light` (height 4) over an ambient of 0.2 grey.
+        let lit_by = |gpu: &mut Gpu, sprite: serde_json::Value, light: [f32; 2], energy: f32| {
+            let view = serde_json::json!([{"group": [sprite, {"light2d": light, "radius": 100, "height": 4, "energy": energy}], "ambient": [0.2, 0.2, 0.2, 1]}]);
+            let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            img.get_pixel(8, 16).0[0]
+        };
+        let lit = |gpu: &mut Gpu, sprite: serde_json::Value, light: [f32; 2]| lit_by(gpu, sprite, light, 1.0);
+        let sprite = |more: serde_json::Value| {
+            let mut s = serde_json::json!({"sprite": "wall", "x": 8, "y": 16, "w": 16, "h": 16, "pivot": [0.5, 0.5], "normal": "right"});
+            s.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            s
+        };
+        let (right, left, below) = ([40.0, 16.0], [-24.0, 16.0], [8.0, 48.0]);
+        let amb = 51;
+        assert!(lit(&mut gpu, sprite(serde_json::json!({})), right) > 200, "facing the light");
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({})), left), amb, "facing away: ambient only");
+        assert!(lit(&mut gpu, sprite(serde_json::json!({"flip-x": true})), left) > 200, "flipped, it faces left");
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({"flip-x": true})), right), amb);
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({"flip-y": true})), left), amb, "flip-y keeps it facing right");
+        assert!(lit(&mut gpu, sprite(serde_json::json!({"rot": std::f32::consts::PI})), left) > 200, "turned half round");
+        assert!(lit(&mut gpu, sprite(serde_json::json!({"rot": std::f32::consts::FRAC_PI_2})), below) > 200, "a quarter turn faces down");
+        assert_eq!(lit(&mut gpu, sprite(serde_json::json!({"rot": std::f32::consts::FRAC_PI_2})), right), amb);
+        // A group's turn turns it too.
+        let turned = serde_json::json!({"group": [sprite(serde_json::json!({}))], "rot": std::f32::consts::PI, "origin": [8, 16]});
+        assert!(lit(&mut gpu, turned, left) > 200, "in a turned group");
+        // Batches: sprites and tilemap take it as sprite does.
+        let many = serde_json::json!({"sprites": [0, 8, 16, 16], "sprite": "wall", "normal": "right"});
+        assert_eq!(lit(&mut gpu, many.clone(), left), amb, "sprites");
+        assert!(lit(&mut gpu, many, right) > 200);
+        let tiles = serde_json::json!({"tilemap": [[0]], "sheet": "wall", "tile": 4, "size": 16, "x": 0, "y": 8, "normal": "right"});
+        assert_eq!(lit(&mut gpu, tiles.clone(), left), amb, "tilemap");
+        assert!(lit(&mut gpu, tiles, right) > 200);
+        // Flat, right under the light: as bright as without a normal map.
+        let plain = serde_json::json!({"sprite": "wall", "x": 0, "y": 8, "w": 16, "h": 16});
+        let flat = serde_json::json!({"sprite": "wall", "x": 0, "y": 8, "w": 16, "h": 16, "normal": "flat"});
+        let (flat, plain) = (lit_by(&mut gpu, flat, [8.5, 16.5], 0.3), lit_by(&mut gpu, plain, [8.5, 16.5], 0.3));
+        assert!(flat > amb + 40 && flat.abs_diff(plain) <= 1, "flat {flat}, plain {plain}");
+        // Outside a lit group a normal map changes nothing.
+        let unlit = |gpu: &mut Gpu, cmd: serde_json::Value| {
+            let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], &[cmd], None).unwrap();
+            img.into_raw()
+        };
+        assert_eq!(unlit(&mut gpu, sprite(serde_json::json!({}))), unlit(&mut gpu, sprite(serde_json::json!({"normal": null}))));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -157,11 +157,28 @@ pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
         Value::Object(o) => {
             if o.is_empty() {
                 keys.empty_map.clone()
+            } else if let Some(pairs) = ordered_pairs(o) {
+                // A map that keeps its file's key order (`fs` read
+                // `"ordered" true`, src/load.rs ordered_map).
+                let mut m = YscMap::default();
+                for kv in pairs.chunks(2) {
+                    m.insert(from_json_interned(&kv[0], keys), from_json_interned(&kv[1], keys));
+                }
+                YscValue::map(m)
             } else {
                 YscValue::map(from_json_object_interned(o, keys))
             }
         }
     }
+}
+
+/// The key-value pairs of an ordered map (`{ORDERED [k v ...]}`), as
+/// ysc::value::from_json reads it too.
+fn ordered_pairs(o: &Map<String, Value>) -> Option<&[Value]> {
+    if o.len() != 1 {
+        return None;
+    }
+    o.get(crate::load::ORDERED)?.as_array().filter(|p| p.len() % 2 == 0).map(Vec::as_slice)
 }
 
 pub fn from_json_object_interned(o: &Map<String, Value>, keys: &mut YscKeyCache) -> YscMap {

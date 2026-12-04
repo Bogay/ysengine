@@ -30,7 +30,7 @@ await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm
 // The module's side, as the page sees it.
 const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { body: '{"name":"ann","score":3}', headers: [['Authorization', 'Bearer x']], id: 'send', post: true, timeout: 2, url: 'https://h.dev/s' } });
+  { request: { body: '{"name":"ann","score":3}', headers: [['Authorization', 'Bearer x']], id: 'send', post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
 check('refused', checked({ http: 'get', id: 7, url: 'https://x.dev/' }, ['h.dev']),
   { answer: { error: 'http: x.dev is not in config() http', ok: false, status: 0 }, id: '7' });
 check('config hosts', JSON.parse(m.httpHosts(JSON.stringify(['a.dev', ' b.dev:80 ', 3]))).hosts, ['a.dev', 'b.dev:80']);
@@ -76,6 +76,21 @@ await off.request({ http: 'get', id: 'x', url: 'https://h.dev/' }, undefined);
 const none = {};
 off.answer(none);
 has('off without config http', none.http.x.error, 'requests are off');
+
+// Secrets (#493): a header naming one gets the stored value only as the
+// request goes out; a missing one answers at once.
+const keyHeaders = [];
+const keyed = new Http(async (url, init) => { keyHeaders.push(init.headers); return { status: 200, headers: new Map(), text: async () => '{}' }; }, async () => m);
+const stored = { api: 'k1' };
+await keyed.request({ http: 'get', id: 'k', url: 'https://h.dev/', headers: { 'X-Key': { secret: 'api' } } }, ['h.dev'], () => {}, () => stored);
+await keyed.request({ http: 'get', id: 'gone', url: 'https://h.dev/', headers: { 'X-Key': { secret: 'nope' } } }, ['h.dev'], () => {}, () => stored);
+check('the secret went in the header', keyHeaders.map((h) => h['X-Key']), ['k1']);
+const keyedIn = {};
+keyed.answer(keyedIn);
+check('sent with a secret', keyedIn.http.k.ok, true);
+has('no such secret', keyedIn.http.gone.error, 'no secret named "nope"');
+check('secret set', JSON.parse(m.secretSet('{"secret":"set","name":"api","value":"k2"}')), { most: 64, name: 'api', value: 'k2' });
+has('secret set checks', JSON.parse(m.secretSet('{"secret":"set","name":"a b","value":"x"}')).error, 'name');
 
 if (failed) {
   console.log(`${failed} failed`);

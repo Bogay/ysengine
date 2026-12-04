@@ -184,7 +184,8 @@ defn ed-field-rows(s e):
       vector(vector("head" "Look") vector("shape"))
       if(some(\(_ == shape) ED-EDIT-SHAPES) vector(vector("size")) [])
       if(shape vector(vector("color")) [])
-      if((shape == "light") [["cone"] ["energy"]] [])
+      if((shape == "light") [["cone"] ["energy"] ["height"]] [])
+      if((shape == "sprite") [["normal"]] [])
       vector(vector("head" "Props"))
       map(\(vector("prop" _)) pkeys)
       vector(vector("new-prop") vector("head" "Body") vector("body") vector("buttons"))
@@ -296,6 +297,19 @@ defn ed-field-row(ctx ui i row):
       o =: ed-origin(pf e ["look" "energy"])
       ui =: ed-label-from(ui ctx "Energy" i o "f-energy")
       ed-greyed: ui (get(o "from") == "prefab") "f-energy" \(ui-number(_ "f-energy" ed-row-r(b i) ed-num(get-in(m ["look" "energy"]) 1) {"min" 0 "step" 0.05 "decimals" 2}))
+    (kind == "height"):
+      o =: ed-origin(pf e ["look" "height"])
+      ui =: ed-label-from(ui ctx "Height" i o "f-height")
+      r =: ed-num(get-in(m ["look" "light"]) 0)
+      ui =: ed-greyed(ui (get(o "from") == "prefab") "f-height" \(ui-number(_ "f-height" ed-row-r(b i) ed-num(get-in(m ["look" "height"]) (r / 4)) {"label" "px" "min" 0 "step" 1 "decimals" 0})))
+      ui-tooltip: ui "f-height-hint" ed-row-r(b i) "How far above the scene the light is, for normal-mapped sprites; lower lights rake across their bumps (default a quarter of the radius)"
+    (kind == "normal"):
+      o =: ed-origin(pf e ["look" "normal"])
+      ui =: ed-label-from(ui ctx "Normal" i o "f-normal")
+      d =: get(s "normal-draft")
+      d =: when((d && (first(d) == s.sel)) second(d))
+      ui =: ed-greyed(ui ((get(o "from") == "prefab") && not(d)) "f-normal" \(ui-text-field(_ "f-normal" ed-row-r(b i) (d || get-in(m ["look" "normal"]) || "") {"placeholder" "normal map image"})))
+      ui-tooltip: ui "f-normal-hint" ed-row-r(b i) "An image laid out like the sprite whose colours are its surface's directions; in a lit scene its bumps catch the lights (Enter sets it, empty removes it)"
     (kind == "prop"): ed-prop-row(ctx ui i second(row))
     (kind == "new-prop"): ed-new-prop-row(ctx ui i)
     (kind == "body"):

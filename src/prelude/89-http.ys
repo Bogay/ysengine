@@ -19,6 +19,15 @@ defn http-post(id url body headers=nil):
   r =: hash-map("http" "post" "id" id "url" url "body" body)
   =>: if(headers assoc(r "headers" headers) r)
 
+# A header value that names a stored secret (an API token): the engine puts
+# the token in as the request goes out, so it never enters the state.
+#   http-get("runs" url {"Authorization" http-secret("github")})
+defn http-secret(name): hash-map("secret" name)
+
+# Keep a secret (the player's token) under name, out of the state, saves
+# and recordings; a nil or empty value forgets it. Only a live run keeps it.
+defn secret-set(name value): hash-map("secret" "set" "name" name "value" value)
+
 # The answer to the request with this id, or nil when this input brings no
 # such answer: {"ok" bool "status" n "body" data}, plus "text" when the
 # response was not JSON and "error" when no response came (status 0).

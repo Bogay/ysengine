@@ -7,6 +7,8 @@ http-test-in =:: {"http": {"top": {"ok": true, "status": 200, "body": [{"name": 
   expect("http-get headers" get(http-get("top" "https://s.dev/" {"X-Key" "k"}) "headers") {"X-Key" "k"})
   expect("http-post" http-post("send" "https://s.dev/scores" {"score" 3}) {"http" "post" "id" "send" "url" "https://s.dev/scores" "body" {"score" 3}})
   expect("http-post headers" get(http-post("send" "u" nil {"A" "b"}) "headers") {"A" "b"})
+  expect("http-secret" get(http-get("r" "u" {"Authorization" http-secret("github")}) "headers") {"Authorization" {"secret" "github"}})
+  expect("secret-set" secret-set("github" "ghp_x") {"secret" "set" "name" "github" "value" "ghp_x"})
   expect("http-answer" get(http-answer(http-test-in "gone") "status") 404)
   expect("http-answer none" http-answer(http-test-in "other") nil)
   expect("http-answer no http" http-answer({} "top") nil)

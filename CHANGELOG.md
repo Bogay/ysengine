@@ -18,6 +18,26 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   with them went from 4.3 ms to 0.1 ms a tick, and as one 3D group per model to 0.02 ms.
   `games/cubes` has a drone drawn this way. See [3D groups](README.md#3d-groups).
 
+- **Normal maps for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `normal: name` on a
+  `sprite`, `sprites` or `tilemap` in a lit group names a normal map laid out like its image, and the group's
+  lights shade its bumps from the side they shine from; normals turn with `rot`, flips and groups. `light2d`
+  takes `height` (default a quarter of its radius). Scene files take `normal` on sprite looks, image and
+  tilemap layers and `height` on light looks, and the editor's inspector edits both.
+  `scripts/normal-map.py` makes a normal map from a height map; `games/relief` shows it. Sprites without a
+  normal map draw as before.
+
+- **Reading YAML and JSON in the file's key order** ([#494](https://github.com/Bogay/ysengine/issues/494)).
+  `{"fs" "read" ... "as" "json" "ordered" true}` (`fs-read-ordered`) gives maps whose keys keep the file's order, on
+  the desktop, in the browser and in replays, so a data tool shows a file's columns as written. Other reads,
+  `env.data` and the game's own maps are unchanged.
+
+- **Secrets for API tokens** ([#493](https://github.com/Bogay/ysengine/issues/493)).
+  `{"secret" "set" "name" "github" "value" v}` (`secret-set`) keeps a token the player gave, in a file only they can
+  read in their data folder on the desktop and in page storage in the browser, and an `http` header value
+  `{"secret" "github"}` (`http-secret`) is filled in from it as the request goes out. The token is never in the
+  state, the F1 pane, a save or a recording; a missing secret answers the request with an error. Also, a `log`
+  effect of a map prints JSON in the browser, as on the desktop, instead of `[object Object]`.
+
 - **Native plugins from outside the engine's repository** ([#489](https://github.com/Bogay/ysengine/issues/489)).
   An app lists its own plugin crates in a crate named `gay-extra`, and the engine builds with it in
   place of its empty `crates/gay-extra` through cargo's `[patch]`: in a checkout, `GAY_PLUGINS=<folder>

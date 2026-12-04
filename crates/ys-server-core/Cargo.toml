@@ -10,6 +10,8 @@ publish = false
 ysc = { path = "../ysc", default-features = false, features = ["json-order"] }
 ysc-host = { path = "../ysc-host" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+serde = "1"
 # src/load.rs (included) reads app.yaml and test files.
 serde_yaml_ng = "0.10"
 # src/http.rs (included): the fetch ask's checks (allow-list, headers).

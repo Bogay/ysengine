@@ -320,10 +320,11 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let _ = ys_call("fuzz-aseprite", &[d]);
         }
         InputKind::Fs => {
-            // The first byte picks how the game asked for the file.
+            // The first byte picks how the game asked for the file, and
+            // whether its maps keep their order.
             let Some((&k, rest)) = data.split_first() else { return Ok(()) };
             let as_ = [None, Some("text"), Some("yaml"), Some("json"), Some("image"), Some("bogus")][k as usize % 6];
-            let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f" }) {
+            let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f", ordered: k & 0x80 != 0 }) {
                 Ok(FsRead(v)) => v,
                 Err(e) => json!({"error": e.0}),
             };

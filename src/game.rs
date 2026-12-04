@@ -489,6 +489,10 @@ pub struct Game {
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
     /// (src/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
+    /// Where an interactive run keeps the game's secrets (src/secrets.rs).
+    secrets_file: Option<std::path::PathBuf>,
+    /// `secret` effects from init, kept once the run turns live.
+    init_secrets: Vec<Value>,
     /// The inputs come from a recording (`replay`, `shot --input`), which
     /// brings the dialogs' answers: no note that a request waits unanswered.
     pub recorded: bool,
@@ -631,6 +635,8 @@ impl Game {
             assets_written: Vec::new(),
             dialogs: Default::default(),
             recorded: false,
+            secrets_file: None,
+            init_secrets: Vec::new(),
             edit: Value::Null,
         };
         Ok(game)
@@ -1040,6 +1046,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
+                let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
@@ -1197,6 +1204,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
+                let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
@@ -1290,6 +1298,65 @@ engine-lang =: lang-impl-load(engine-lang-in)
             return self.http.take(fx, &self.config.http);
         }
         if settled { self.send_online_http(fx) } else { fx }
+    }
+
+    /// Keep the secrets of the `secret` effects among fx (src/http.rs,
+    /// src/secrets.rs); returns the rest. Only an interactive run keeps them:
+    /// a replay, `shot` or `test` runs the effects without touching the
+    /// player's store, and online games have none.
+    fn take_secrets(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (sets, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::http::is_secret_effect);
+        if sets.is_empty() {
+            return rest;
+        }
+        if !self.net.is_null() {
+            eprintln!("[secret] secrets are off in online games: {} dropped", sets.len());
+            return rest;
+        }
+        if !self.http.live {
+            // init runs before a run turns live (use_secrets): keep its
+            // secrets for then. Other runs never keep any.
+            if self.tick == 0 {
+                self.init_secrets.extend(sets);
+            }
+            return rest;
+        }
+        self.keep_secrets(&sets);
+        rest
+    }
+
+    /// Keep the secrets of these `secret` effects, and write them out.
+    fn keep_secrets(&mut self, sets: &[Value]) {
+        for e in sets {
+            let kept = crate::http::secret_effect(e).and_then(|(name, value)| crate::secrets::set(&mut self.http.secrets, name, value));
+            if let Err(err) = kept {
+                eprintln!("[secret] {err}");
+            }
+        }
+        match &self.secrets_file {
+            Some(f) => {
+                if let Err(e) = crate::secrets::save(f, &self.http.secrets) {
+                    eprintln!("[secret] could not keep the secrets in {}: {e}", f.display());
+                }
+            }
+            None => eprintln!("[secret] no user data folder: the secrets last until the game closes"),
+        }
+    }
+
+    /// An interactive run: the game's secrets are kept in `file` (None:
+    /// only until it closes), and read from it now.
+    pub fn use_secrets(&mut self, file: Option<std::path::PathBuf>) {
+        if let Some(f) = &file {
+            match crate::secrets::load(f) {
+                Ok(m) => self.http.secrets = m,
+                Err(e) => eprintln!("[secret] {e}"),
+            }
+        }
+        self.secrets_file = file;
+        let init = std::mem::take(&mut self.init_secrets);
+        if !init.is_empty() {
+            self.keep_secrets(&init);
+        }
     }
 
     /// Online: send the `http` effects among fx, those whose `"from"` player
@@ -2107,6 +2174,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 self.picks = picks;
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx, false);
+                let fx = self.take_secrets(fx);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
