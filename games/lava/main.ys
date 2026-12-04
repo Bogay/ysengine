@@ -1,0 +1,98 @@
+!ys-0
+
+# A lava lamp raymarched in 3D: wax blobs as a signed distance field,
+# with a shader helper, loops and an array parameter (see README, "Helper
+# functions and loops"). The blobs move in update, so state stays plain
+# numbers; the shader only draws them. Up and Down change how many there
+# are; the mouse moves the light.
+
+defn config()::
+  title: Lava lamp
+  width: 480
+  height: 320
+  tick-rate: 60
+  background: '#0b0710'
+
+# Smooth minimum: joins two distances with a rounded seam k wide.
+defshader-fn smin(a b k):
+  h =: clamp((0.5 + (0.5 * ((b - a) / k))) 0 1)
+  =>: mix(b a h) - (k * h * (1 - h))
+
+# Distance from p to the wax: the first n blobs [x y z radius], joined.
+defshader-fn wax(p blobs n):
+  =>:
+    reduce _ 100 range(8):
+      fn(d i):
+        b =: blobs.$i
+        =>: if((i < n) smin(d (length(p - b.xyz) - b.w) 0.5) d)
+
+defshader-fn wax-normal(p blobs n):
+  e =: vec2(0.002 0)
+  dx =: wax((p + e.xyy) blobs n) - wax((p - e.xyy) blobs n)
+  dy =: wax((p + e.yxy) blobs n) - wax((p - e.yxy) blobs n)
+  dz =: wax((p + e.yyx) blobs n) - wax((p - e.yyx) blobs n)
+  =>: normalize(vec3(dx dy dz))
+
+defshader lamp(uv color):
+  blobs =: param(vec4 8)
+  light =: param(vec3)
+  q =: (xy - (size * 0.5)) / size.y
+  ro =: vec3(0 0 -4)
+  rd =: normalize(vec3(q.x (- q.y) 1.6))
+  t =:
+    reduce _ 0 range(80):
+      fn(t i):
+        d =: wax((ro + (rd * t)) blobs n)
+        cond:
+          (d < 0.002): reduced(t)
+          (t > 10): reduced(10)
+          else: t + d
+  p =: ro + (rd * t)
+  nn =: wax-normal(p blobs n)
+  l =: normalize(light - p)
+  diffuse =: clamp(dot(nn l) 0 1)
+  rim =: pow((1 - clamp(dot(nn (- rd)) 0 1)) 3)
+  spec =: pow(clamp(dot(reflect((- l) nn) (- rd)) 0 1) 24)
+  wax-col =: (color.rgb * (0.25 + (0.75 * diffuse))) + (vec3(1 0.8 0.4) * rim * 0.6) + vec3(spec)
+  glow =: vec3(0.2 0.04 0.08) * (1 - smoothstep(0 1.2 length(q)))
+  =>: vec4(mix(wax-col glow step(9.9 t)) 1)
+
+# Blob i's place at tick: each drifts up and down at its own pace.
+defn blob(i tick):
+  s =: tick / 60
+  k =: i + 1
+  x =: 0.7 * clojure::math/sin((s * (0.2 + (0.07 * k))) + (k * k * 1.3))
+  y =: 1.0 * clojure::math/sin((s * (0.23 + (0.05 * k))) + (k * 2.3))
+  z =: 0.5 * clojure::math/cos((s * 0.4) + k)
+  =>: vector(x y z (0.3 + (0.06 * (k % 3))))
+
+defn init(env)::
+  tick: 0
+  n: 5
+  mx: 360
+
+defn update(s input):
+  keys =: input.pressed
+  n =:
+    cond:
+      keys.up: min(8 (s.n + 1))
+      keys.down: max(1 (s.n - 1))
+      else: s.n
+  mx =: get-in(input ["mouse" "x"]) || s.mx
+  =>: assoc(s "tick" inc(s.tick) "n" n "mx" mx)
+
+defn view(s):
+  params =::
+    n:: s.n
+    light:: vector(((s.mx / 120) - 2) 2 -3)
+    blobs:: mapv(fn([i] blob(i s.tick)) range(s.n))
+  label =: str("blobs " s.n "   up/down")
+  =>::
+  - rect: [0, 0, 480, 320]
+    shader: lamp
+    color: '#ff5a3c'
+    params:: params
+  - text:: label
+    x: 10
+    y: 300
+    color: '#ffffff80'

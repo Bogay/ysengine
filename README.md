@@ -245,6 +245,9 @@ building, no window, no GPU, no sound, and the browser.
   sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
   and a trail that follows the ball. Its HUD pops and slides with [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
+- **`games/lava`**: a lava lamp raymarched in 3D: wax blobs as a signed distance field, drawn by one
+  `defshader` with helper functions, loops and an array parameter. Up and Down change how many
+  blobs there are; the mouse moves the light.
 - **`games/lantern`**: [2D lights](#2d-lights) from a scene file: a dark cellar, a lantern
   that follows the hero, flickering torches and a sweeping searchlight cone. Space toggles
   the daylight. Open it in the editor to see and drag the light gizmos.
