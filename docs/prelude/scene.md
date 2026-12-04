@@ -458,7 +458,7 @@ defn update(s in):
 | `scene-detach(s id)` | Makes it a root again, keeping where it is. |
 | `scene-remove(s id)` | Removes it and its subtree, with `phys-remove` for their bodies: `fx(s ...)`. |
 | `scene-follow-bodies(s)` | `phys-set` effects that put each kinematic child body where its parent has it. |
-| `scene-check(s)` | Problems with the live tree, as strings: orphans and cycles. |
+| `scene-check(s)` | Problems with the live tree, as strings: orphans, cycles, and timeline targets that aren't below the entity playing the clip. |
 
 Picking up and dropping, with a [tween](tween.md) to snap into the hand:
 
@@ -468,6 +468,41 @@ s =: tween-to(s "sword" "pos" [0 0] 0.15)  # then slides into the hand
 ...
 s =: scene-detach(s "sword")               # dropped where it is
 ```
+
+#### Timeline targets
+
+A [timeline](timeline.md) track with `target: <id>` writes on a descendant of
+the entity that plays the clip instead of on the entity itself, so one clip
+animates a whole rig: the tank rocks, the turret recoils and the muzzle
+flashes, all from the tank's `anim`.
+
+```yaml
+# animations/fire.yaml, played by the tank (anim: {clip: fire})
+length: 0.4
+tracks:
+- {path: rot, add: true, keys: [{t: 0, v: 0}, {t: 0.1, v: -0.05}, {t: 0.4, v: 0}]}
+- {path: pos, target: turret, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.05, v: [-6, 0]}, {t: 0.4, v: [0, 0]}]}
+- {path: look.color, target: muzzle, keys: [{t: 0, v: '#ffffff'}, {t: 0.1, v: '#ffd166'}]}
+events:
+- {t: 0, name: shot}
+```
+
+- `target` names a child or any deeper descendant by its id. For an instance
+  of a prefab with `children`, the child's name in the prefab works too:
+  `turret` in a clip played by `rival` targets `rival/turret`, so a clip in
+  the prefab's files works on every instance. That goes for clips played by
+  a prefab child too: `muzzle` in a clip played by `rival/turret` targets
+  `rival/muzzle` (a sibling in the prefab, parented to the turret).
+- A target that isn't in the player's subtree is left alone; `scene-check(s)`
+  lists it.
+- The values are posed, not stored, like the entity's own clip: `scene-posed`
+  and `scene-draw` see them, and the stored fields stay as written. A child's
+  own clip applies first, then its ancestors' tracks that target it, the
+  nearest ancestor last (so it wins).
+- Events stay on the entity that plays the clip.
+- In the editor, the hosted game draws targeted children moving while the
+  Timeline panel previews the parent's clip; the selection box of a child
+  stays at its unanimated place.
 
 #### Prefab children
 

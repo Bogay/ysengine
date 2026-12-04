@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Parent and child entities: inherited tint and timeline targets.** An entity's `tint` multiplies the
+  colours of its looks and its whole subtree's ([#612](https://github.com/Bogay/ysengine/pull/612)). A
+  timeline track with `target: <id>` in a clip played on an entity moves a descendant instead (a prefab
+  child by its name in the prefab), so one clip on a tank recoils its turret; the values are posed, not
+  stored, and the nearest ancestor's clip wins. `tl-apply-target`, `tl-targets?`; `scene-check` lists
+  targets that aren't below the player. See [docs/prelude/scene.md](docs/prelude/scene.md#timeline-targets).
 - **Fix and Fix all in the editor's Code tool**: the strip under the code has a Fix button (or
   mod+.) for the lint's rewrite of the problem on the cursor's line, and Fix all by the Problems
   title makes every fix in the file that keeps its meaning, as `gay-engine lint --fix` does. See
