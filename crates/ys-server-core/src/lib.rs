@@ -26,6 +26,7 @@ pub mod asks;
 pub mod config;
 pub mod crypto;
 pub mod isolate;
+pub mod packages;
 pub mod request;
 pub mod router;
 pub mod sql;

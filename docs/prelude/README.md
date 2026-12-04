@@ -60,6 +60,7 @@ client.
 | measure and wrap text | `text-width`, `text-wrap` | [text](text.md) |
 | coloured and styled text (`[b]`, `[color]`) | `rich-text`, `rich-layout` | [rich](rich.md) |
 | translate the game | `tr`, string tables in `lang/` | [lang](lang.md) |
+| fill text or HTML from `{{ }}` templates | `template-render` (config `requires: [template]`) | [docs/packages/template.md](../packages/template.md) |
 | mix, lighten or convert colours | `color-mix`, `color-lighten`, `color-darken`, `hsl` | [color](color.md) |
 
 ### Movement, collision and space
