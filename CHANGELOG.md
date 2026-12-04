@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Shadows for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `occluder: true` on a
+  shape, sprite, `sprites` or `tilemap` in a lit group blocks its group's lights: its own body stays lit and
+  its shadow starts at its far side (open lines block from both sides; touching tiles make one outline).
+  `light2d` takes `shadows: false` (shine through) and `penumbra` (the lamp's width in pixels, for soft edges).
+  Scene files take `occluder` on shape and sprite looks and tilemap layers and `shadows`/`penumbra` on light
+  looks; the editor's inspector has Occluder, Penumbra and Casts shadows. `games/umbra` shows it. Lit groups
+  without occluders draw as before.
+
 - **Cloud saves: the `cloud-save` package and `backend/cloud-saves`.** `requires: [cloud-save]`,
   `cloud-save-start(s env {"url" .. "game" ..})` and `cloud-save-game(s data slot)` keep save slots
   on a server as well as on the machine: saved here at once, sent once they settle, pulled at start.

@@ -613,10 +613,18 @@ entities:
   on a light look says how far above the scene the light is (default a
   quarter of its radius; it grows with the entity's scale like the radius).
   `games/relief` has a normal-mapped wall and shields.
+- Shadows ([README](../../README.md#shadows)): `occluder: true` on a rect,
+  circle, poly, polyline, line or sprite look, or on a tilemap layer, makes
+  it block the scene's lights (its shadow starts at its far side; its own
+  body stays lit). `shadows: false` on a light look ignores occluders, and
+  `penumbra` (the lamp's width in pixels, growing with the entity's scale)
+  softens its shadows. `games/umbra` is a crypt with a wall layer, pillars
+  and crates that cast them.
 - In the [editor](../editor.md) a light look shows its radius (a wedge for a
   cone), and the selected light has a handle on its edge to resize it or
-  turn the cone; the inspector edits its radius, colour, cone, energy and
-  height, a sprite look's normal map, and the Scene section sets `ambient`.
+  turn the cone; the inspector edits its radius, colour, cone, energy,
+  height, penumbra and shadows, a sprite look's normal map, a shape or
+  sprite look's Occluder, and the Scene section sets `ambient`.
 
 ### Tilemap layers with a tileset
 

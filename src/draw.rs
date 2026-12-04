@@ -44,9 +44,10 @@
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.
 //!   {group: [...], ambient: color}   a lit group: what it draws is lit by
 //!     `ambient` plus every `light2d` inside it (LightSet)
-//!   {light2d: [x y], radius: 100, color, energy: 1, cone, rot, soft: 0.2, height}
+//!   {light2d: [x y], radius: 100, color, energy: 1, cone, rot, soft: 0.2, height, shadows, penumbra}
 //!     a point light, or with `cone` (its width in radians) a cone pointing
-//!     along `rot`; `unlit: true` on a command in a lit group skips lights.
+//!     along `rot`; `unlit: true` on a command in a lit group skips lights,
+//!     `occluder: true` makes its outline block them (LightSet::edges).
 //!     `normal: name` on a sprite, sprites or tilemap in one names its
 //!     normal map (Batch::normal), lit from the lights' `height`.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
@@ -139,7 +140,16 @@ pub struct Light2d {
     /// How far above the canvas the light is, in pixels: only normal-mapped
     /// sprites use it (the lower, the more their bumps catch it sideways).
     pub height: f32,
+    /// Whether its group's occluders cast shadows from it (`shadows`).
+    pub shadows: bool,
+    /// How wide the lamp is, in pixels (`penumbra`): 0 casts hard shadows,
+    /// wider lamps soft edges that widen away from the occluder.
+    pub penumbra: f32,
 }
+
+/// Most occluder edges one frame can have (the renderer's edge texture,
+/// src/gpu.rs). Edges past it are left out, with a message.
+pub const MAX_EDGES: usize = 4096;
 
 /// The lights of one lit group (`group` with `ambient`): what it draws is
 /// multiplied by `ambient` plus the sum of `lights` at each pixel.
@@ -148,6 +158,13 @@ pub struct LightSet {
     /// Linear RGB.
     pub ambient: [f32; 3],
     pub lights: Vec<Light2d>,
+    /// The outlines of its `occluder: true` commands, in logical canvas
+    /// pixels: [ax ay bx by] each, one-sided. An edge blocks a light only
+    /// when the light is on its left (the side of a closed outline's
+    /// inside, see `closed_edges`), so an occluder's own body stays lit
+    /// and its shadow starts at its far side. Open lines have both
+    /// directions.
+    pub edges: Vec<[f32; 4]>,
 }
 
 /// One output block of a `{particles ...}` command, drawn on the GPU: its
@@ -837,6 +854,16 @@ impl<'a> Builder<'a> {
         (self.batches.len(), self.batches.last().map_or(0, |b| b.verts.len()), self.extra.len())
     }
 
+    /// The vertices drawn since `mark`, in order.
+    fn verts_since(&self, (nb, nv, _): (usize, usize, usize)) -> Vec<[f32; 2]> {
+        let mut pts = Vec::new();
+        for (i, b) in self.batches.iter().enumerate().skip(nb.saturating_sub(1)) {
+            let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
+            pts.extend(b.verts[from..].iter().map(|v| v.pos));
+        }
+        pts
+    }
+
     /// Every point drawn since `mark` (vertices and measured boxes).
     fn points_since(&self, (nb, nv, ne): (usize, usize, usize)) -> Vec<[f32; 2]> {
         let mut pts: Vec<[f32; 2]> = self.extra[ne..].to_vec();
@@ -1236,6 +1263,19 @@ impl<'a> Builder<'a> {
 
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        match self.light_set {
+            Some(set) if cmd.get("occluder").and_then(N::as_bool) == Some(true) => {
+                let mark = self.mark();
+                let r = self.command_ids(cmd);
+                let r2 = self.occluder(cmd, mark, set as usize);
+                r.and(r2)
+            }
+            _ => self.command_ids(cmd),
+        }
+    }
+
+    /// `command`, recording where a command with an `id` was drawn.
+    fn command_ids<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         let id = match (&self.ids, cmd.get("id").and_then(N::as_str)) {
             (Some(_), Some(id)) if !self.no_ids => id.to_string(),
             _ => return self.draw_command(cmd),
@@ -1288,7 +1328,7 @@ impl<'a> Builder<'a> {
             }
             if let Some([r, g, b, _]) = ambient {
                 // A lit group: its own lights, the outer group's don't reach in.
-                self.lights.push(LightSet { ambient: [r, g, b], lights: Vec::new() });
+                self.lights.push(LightSet { ambient: [r, g, b], lights: Vec::new(), edges: Vec::new() });
                 let k = (self.lights.len() - 1) as u32;
                 (self.lit, self.light_set) = (Some(k), Some(k));
             }
@@ -1722,6 +1762,84 @@ impl<'a> Builder<'a> {
         r
     }
 
+    /// `occluder: true` on a command in a lit group: its outline, placed by
+    /// the group transforms, blocks its group's lights (`LightSet::edges`).
+    /// Polys, polylines and lines use their own points (a poly may be
+    /// concave; an open polyline or line blocks from both sides), rects and
+    /// circles their shapes, and sprites, tilemaps and anything else the
+    /// boxes they drew: each quad of a `sprites` or `tilemap` its own box,
+    /// with the edges two touching boxes share left out, so a wall of
+    /// tiles is one outline.
+    fn occluder<'v, N: Node<'v>>(&mut self, cmd: N, mark: (usize, usize, usize), set: usize) -> Result<(), String> {
+        let m = self.xf;
+        let at = |ps: &[[f32; 2]]| ps.iter().map(|&p| apply(m, p)).collect::<Vec<_>>();
+        let rot = num(cmd, "rot", 0.0);
+        // The same polygon circle_shape draws, so the outline hugs the body.
+        let k = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
+        let ring = |[x, y, r]: [f32; 3]| {
+            let n = ((r * k * 0.8) as usize).clamp(12, 64);
+            (0..n).map(|i| {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                [x + r * a.cos(), y + r * a.sin()]
+            }).collect::<Vec<_>>()
+        };
+        let mut edges = Vec::new();
+        if let Some(r) = cmd.get("rect").filter(|r| r.is_list()) {
+            if let Some(r) = fixed(Some(r)) {
+                closed_edges(&at(&rotated(r, rot)), &mut edges);
+            }
+        } else if let Some(c) = cmd.get("circle").filter(|c| c.is_list()) {
+            if let Some(c) = fixed(Some(c)) {
+                closed_edges(&at(&ring(c)), &mut edges);
+            }
+        } else if let Some(r) = cmd.get("rects") {
+            let a = batch_nums(r, 4, "rects")?;
+            let rots = batch_rots(cmd, a.len() / 4, "rects")?;
+            let mut boxes = Vec::new();
+            for (i, q) in a.chunks_exact(4).enumerate() {
+                closed_edges(&at(&rotated([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]))), &mut boxes);
+            }
+            edges.extend(without_shared(boxes));
+        } else if let Some(c) = cmd.get("circles") {
+            for q in batch_nums(c, 3, "circles")?.chunks_exact(3) {
+                closed_edges(&at(&ring([q[0], q[1], q[2]])), &mut edges);
+            }
+        } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
+            if let Some([x1, y1, x2, y2]) = fixed(Some(l)) {
+                open_edges(&at(&[[x1, y1], [x2, y2]]), &mut edges);
+            }
+        } else if let Some(p) = cmd.get("poly").filter(|p| p.is_list()) {
+            closed_edges(&at(&poly_points(p)?), &mut edges);
+        } else if let Some(p) = cmd.get("polyline") {
+            let pts = at(&line_points(p, "polyline")?);
+            if cmd.get("closed").and_then(N::as_bool).unwrap_or(false) {
+                closed_edges(&pts, &mut edges);
+            } else {
+                open_edges(&pts, &mut edges);
+            }
+        } else if cmd.get("sprites").is_some() || cmd.get("tilemap").is_some() {
+            // Every quad drawn (6 vertices each, already transformed).
+            let mut boxes = Vec::new();
+            for q in self.verts_since(mark).chunks_exact(6) {
+                closed_edges(&convex_hull(q.to_vec()), &mut boxes);
+            }
+            edges.extend(without_shared(boxes));
+        } else if cmd.get("group").is_some() {
+            return Err("occluder: true works on shapes, sprites and tilemaps, not a group: put it on its children".into());
+        } else {
+            closed_edges(&convex_hull(self.verts_since(mark)), &mut edges);
+        }
+        let total: usize = self.lights.iter().map(|s| s.edges.len()).sum();
+        let room = MAX_EDGES.saturating_sub(total);
+        let over = edges.len() > room;
+        edges.truncate(room);
+        self.lights[set].edges.extend(edges);
+        if over {
+            return Err(format!("more than {MAX_EDGES} occluder edges in one frame: the rest cast no shadow"));
+        }
+        Ok(())
+    }
+
     /// `{light2d: [x y], radius, color, energy, cone, rot, soft}`: a light
     /// for the lit group it is in, placed by the group transforms.
     fn light2d<'v, N: Node<'v>>(&mut self, p: N, cmd: N) -> Result<(), String> {
@@ -1766,6 +1884,8 @@ impl<'a> Builder<'a> {
             dir,
             cone,
             height: num(cmd, "height", radius / 4.0).max(0.0) * k,
+            shadows: cmd.get("shadows").and_then(N::as_bool).unwrap_or(true),
+            penumbra: num(cmd, "penumbra", 0.0).max(0.0) * k,
         });
         Ok(())
     }
@@ -2293,6 +2413,51 @@ pub fn sprite_pieces(
         return Err(format!("{} pieces is too many (at most {MAX_SPRITE_PIECES})", xs.len() * ys.len()));
     }
     Ok(ys.iter().flat_map(|y| xs.iter().map(move |x| ([x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]))).collect())
+}
+
+/// A closed outline's edges, wound so that its inside is on each edge's
+/// left (`LightSet::edges`), whichever way the points go round.
+fn closed_edges(pts: &[[f32; 2]], out: &mut Vec<[f32; 4]>) {
+    let pts: Vec<[f32; 2]> = pts.iter().copied().filter(|p| p[0].is_finite() && p[1].is_finite()).collect();
+    if pts.len() < 2 {
+        return;
+    }
+    let n = pts.len();
+    let area: f32 = (0..n).map(|i| {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum();
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        if a == b || (n == 2 && i == 1) {
+            continue;
+        }
+        out.push(if area >= 0.0 { [a[0], a[1], b[0], b[1]] } else { [b[0], b[1], a[0], a[1]] });
+    }
+    if n == 2 {
+        // Two points: a line, blocking from both sides.
+        let [ax, ay, bx, by] = out[out.len() - 1];
+        out.push([bx, by, ax, ay]);
+    }
+}
+
+/// An open line's edges, each both ways round (it blocks from both sides).
+fn open_edges(pts: &[[f32; 2]], out: &mut Vec<[f32; 4]>) {
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a != b && a.iter().chain(&b).all(|v| v.is_finite()) {
+            out.push([a[0], a[1], b[0], b[1]]);
+            out.push([b[0], b[1], a[0], a[1]]);
+        }
+    }
+}
+
+/// Edges without those two touching boxes share (the same edge, once each
+/// way round, to within 1/64 pixel): what is left outlines the boxes' union.
+fn without_shared(edges: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+    let key = |e: [f32; 4]| e.map(|v| (v * 64.0).round() as i64);
+    let all: std::collections::HashSet<[i64; 4]> = edges.iter().map(|&e| key(e)).collect();
+    edges.into_iter().filter(|&[ax, ay, bx, by]| !all.contains(&key([bx, by, ax, ay]))).collect()
 }
 
 /// The convex hull of `pts`, counter-clockwise in screen coordinates (y
@@ -3188,6 +3353,42 @@ mod tests {
         assert_eq!(p, vec![[0.0, 10.0], [40.0, 10.0], [40.0, 30.0], [0.0, 30.0]]);
         let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 0, "y": 0, "w": 40, "h": 40, "fit": true}));
         assert_eq!(p, vec![[10.0, 0.0], [30.0, 0.0], [30.0, 40.0], [10.0, 40.0]]);
+    }
+
+    /// `occluder: true` adds a command's outline to its lit group, wound
+    /// with the inside on each edge's left; touching boxes share no edge;
+    /// open lines go both ways; outside a lit group it does nothing.
+    #[test]
+    fn occluder_edges() {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [
+            {"rect": [0, 0, 10, 10], "occluder": true},
+            {"rects": [20, 0, 10, 10, 30, 0, 10, 10], "occluder": true},
+            {"line": [0, 20, 10, 20], "occluder": true},
+            {"poly": [[0, 30], [0, 40], [10, 40]], "occluder": true},
+            {"rect": [50, 50, 5, 5]},
+        ], "ambient": "black", "x": 100})).unwrap();
+        let e = &b.lights[0].edges;
+        assert_eq!(e.len(), 4 + 6 + 2 + 3, "{e:?}");
+        // The inside of every closed outline is on its edges' left.
+        let left = |[ax, ay, bx, by]: [f32; 4], [px, py]: [f32; 2]| (bx - ax) * (py - ay) - (by - ay) * (px - ax) > 0.0;
+        assert!(e[..4].iter().all(|&ed| left(ed, [105.0, 5.0])), "{:?}", &e[..4]);
+        assert!(e[4..10].iter().all(|&ed| left(ed, [130.0, 5.0])), "{:?}", &e[4..10]);
+        assert!(!e[4..10].iter().any(|&[ax, _, bx, _]| ax == 130.0 && bx == 130.0), "the shared edge is gone");
+        assert_eq!(e[10], [100.0, 20.0, 110.0, 20.0]);
+        assert_eq!(e[11], [110.0, 20.0, 100.0, 20.0]);
+        assert!(e[12..].iter().all(|&ed| left(ed, [103.0, 37.0])), "{:?}", &e[12..]);
+        // Two tiles side by side and one empty cell: one 32 x 16 outline.
+        b.command(&json!({"group": [{"tilemap": [[0, 5, null]], "sheet": "hero", "tile": 16, "occluder": true}], "ambient": "black"})).unwrap();
+        let e = &b.lights[1].edges;
+        assert_eq!(e.len(), 6, "{e:?}");
+        assert!(e.iter().all(|&ed| left(ed, [16.0, 8.0])), "{e:?}");
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rect": [0, 0, 10, 10], "occluder": true})).unwrap();
+        assert!(b.lights.is_empty());
+        let e = b.command(&json!({"group": [{"group": [], "occluder": true}], "ambient": "black"})).unwrap_err();
+        assert!(e.contains("not a group"), "{e}");
     }
 
     #[test]

@@ -262,6 +262,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/relief`**: [normal maps](#normal-maps) on 2D lights: a brick wall and two
   shields (one turning, one flipped) whose bumps catch a lamp you move with the mouse.
   W and S raise and lower it, N switches the normal maps off to compare.
+- **`games/umbra`**: [shadows](#shadows) on 2D lights: a crypt whose walls (a tilemap
+  layer), pillars, crates, statue and railing cast shadows from your lantern, a wide
+  hanging lamp with soft shadows and a sweeping searchlight. H switches shadows off to compare.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
   language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
@@ -752,7 +755,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](#3d-groups). |
-| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`). See [2D lights](#2d-lights) |
+| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](#shadows); default 0). See [2D lights](#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
 
@@ -1059,6 +1062,51 @@ bricks from the side they shine from, and the shading turns as the light moves.
 - Scene files take `normal` on sprite looks, image layers and tilemap layers, and
   `height` on light looks ([scene](docs/prelude/scene.md#lights)). `games/relief` is a
   brick hall with two shields and a lamp you carry.
+
+#### Shadows
+
+`occluder: true` on a shape, sprite or tilemap in a lit group makes it block its group's
+lights: past it, away from each light, there is only the ambient (and the lights it doesn't
+block).
+
+```yaml
+- group:
+  - tilemap: [[1, 1, 1], [1, null, null]]
+    sheet: tiles
+    tile: 32
+    occluder: true                 # a wall: each tile a box, touching tiles one outline
+  - circle: [200, 120, 14]         # a pillar
+    occluder: true
+  - rect: [300, 200, 40, 40]
+    color: [0, 0, 0, 0]            # an invisible occluder
+    occluder: true
+  - light2d: [320, 90]
+    radius: 300
+    penumbra: 16                   # a wide lamp: soft shadow edges
+  ambient: '#16141c'
+```
+
+- What blocks is the command's outline: a `poly`'s points (it may be concave), a `rect`'s
+  or `circle`'s shape (`rects` and `circles` each item's), an open `polyline` or a `line`
+  as a thin wall that blocks from both sides (a `closed: true` polyline as a polygon), and
+  the box each sprite or tile is drawn in for `sprite`, `sprites` and `tilemap` (transparent
+  pixels block too). Boxes of a `rects`, `sprites` or `tilemap` that touch share no edge,
+  so a wall of tiles is one outline. Groups move, scale and turn occluders as they draw them;
+  `occluder: true` on a group is an error (put it on its children).
+- An occluder's own body stays lit: its shadow starts at its far side. So a lamp lights the
+  faces of the walls and pillars around it, and the floor behind them is dark. A light
+  inside a closed occluder lights only that inside.
+- An occluder blocks every light of its lit group, those before it in the view too; outside
+  a lit group `occluder` does nothing. `shadows: false` on a light lets it shine through.
+- `penumbra` on a light is how wide the lamp is, in pixels (default 0, sharp shadows): the
+  shadow's edges soften the farther they are from the occluder, as a wide lamp's do.
+- Shadows are worked out on the GPU once a frame: each light with occluders gets a ring of
+  1024 distances (how far it reaches each way), from up to 4096 occluder edges a frame. They
+  cost little per pixel (one or two reads per light, nine more with a `penumbra`), so
+  WebGPU, WebGL2 and the desktop draw them the same.
+- Scene files take `occluder: true` on rect, circle, poly, polyline, line and sprite looks
+  and on tilemap layers, and `shadows` and `penumbra` on light looks
+  ([scene](docs/prelude/scene.md#lights)). `games/umbra` is a crypt full of shadows.
 
 ### Shaders: `defshader`
 

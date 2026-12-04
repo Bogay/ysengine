@@ -88,6 +88,7 @@ const ABOUT = {
   putty: 'Shapes as data from the sdf package: drag the ball into the box and triangle, up/down make them melt together. Hover shows the distance the CPU measures.',
   lava: 'A lava lamp raymarched in 3D by one shader: wax blobs as a signed distance field. Up/down change how many, the mouse moves the light.',
   relief: 'Normal maps on 2D lights: a brick wall and two shields catch the lamp you move with the mouse. W/S raise and lower it, N switches the normal maps off.',
+  umbra: 'Shadows on 2D lights: walls, pillars, crates and a statue block a lantern you move with the mouse, a wide lamp with soft shadows and a sweeping searchlight. H switches shadows off.',
   lantern: '2D lights: arrows move the hero and its lantern through a dark cellar, torches flicker and a searchlight sweeps. Space toggles the daylight.',
   timeline: 'Keyframe clips: a sliding platform fires bump events, a coin bobs and flashes, a sign steps through words. Space pops the box.',
   sparks: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain.',

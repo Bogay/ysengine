@@ -876,7 +876,7 @@ defn scene-impl-tilemap-layer(name tilesets layer):
     then: scene-impl-terrain-layer(name tilesets layer grid)
     else:
       size =: get(layer "size" get(layer "tile"))
-      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter" "normal"])
+      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter" "normal" "occluder"])
       cmd =: scene-impl-parallax-of(layer assoc(tilemap-view(grid opts) "id" get(layer "tilemap")))
       =>: assoc(layer "grid" grid "size" size "draw" cmd)
 
@@ -895,7 +895,7 @@ defn scene-impl-terrain-layer(name tilesets layer grid):
   tile =: get(layer "tile" get(ts "tile"))
   size =: get(layer "size" tile)
   base =: hash-map("tilemap" drawn "sheet" sheet "tile" tile "size" size "id" get(layer "tilemap"))
-  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax" "normal"]))
+  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax" "normal" "occluder"]))
   assoc: layer "grid" grid "drawn" drawn "size" size "draw" cmd
 
 # cmd with the layer's or look's "parallax", when it has one.
@@ -1348,14 +1348,15 @@ defn scene-impl-cmd(look pos rot scale id):
     else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text, light or mesh") {}))
 
 # A light look {light: radius, at: [dx dy], rot, cone, color, energy,
-# soft, height}: a light2d at the entity (moved by "at" in its space),
-# pointing along the entity's rot plus the look's own. Its radius and
-# height grow with the entity's scale.
+# soft, height, shadows, penumbra}: a light2d at the entity (moved by "at"
+# in its space), pointing along the entity's rot plus the look's own. Its
+# radius, height and penumbra grow with the entity's scale.
 defn scene-impl-light(base x y r sx sy):
   at =: scene-impl-xform(get(base "at" [0 0]) x y r sx sy)
   k =: clojure::math/sqrt(abs(sx * sy))
   l =: dissoc(base "light" "at")
   l =: if(number?(get(l "height")) assoc(l "height" (get(l "height") * k)) l)
+  l =: if(number?(get(l "penumbra")) assoc(l "penumbra" (get(l "penumbra") * k)) l)
   assoc: l "light2d" at "radius" (get(base "light") * k) "rot" (r + get(base "rot" 0))
 
 defn scene-impl-rect(base x y r sx sy):
