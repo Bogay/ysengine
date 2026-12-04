@@ -1,0 +1,45 @@
+# Tests for timeline tracks with "target" (45-scene.ys, 72-timeline.ys).
+
+tg-clips =::
+  wave:
+    length: 1
+    tracks:
+    - {path: pos, add: true, keys: [{t: 0, v: [0, 0]}, {t: 1, v: [10, 0]}]}
+    - {path: rot, target: arm, keys: [{t: 0, v: 0}, {t: 1, v: 1}]}
+    - {path: look.color, target: hand, keys: [{t: 0, v: '#ffffff'}]}
+    - {path: pos, target: hand, keys: [{t: 0, v: [9, 9]}]}
+    - {path: pos, target: stranger, keys: [{t: 0, v: [7, 7]}]}
+  nudge:
+    tracks:
+    - {path: pos, target: hand, keys: [{t: 0, v: [5, 5]}]}
+  lift:
+    tracks:
+    - {path: pos, target: barrel, keys: [{t: 0, v: [0, -4]}]}
+
+tg-s =::
+  animations:: tg-clips
+  entities:
+    rig: {id: rig, pos: [100, 0], anim: {clip: wave, t: 0.5}, look: {rect: [4, 4]}}
+    arm: {id: arm, parent: rig, pos: [10, 0], look: {rect: [2, 2]}}
+    hand: {id: hand, parent: arm, pos: [1, 0], look: {rect: [1, 1], color: '#000000'}}
+    stranger: {id: stranger, pos: [0, 0]}
+    t2: {id: t2, pos: [0, 0], anim: {clip: lift}}
+    t2/barrel: {id: t2/barrel, parent: t2, pos: [3, 0]}
+
+tg-s2 =: assoc-in(tg-s ["entities" "arm" "anim"] {"clip" "nudge"})
+tg-own =: tl-apply({"pos" [0 0] "rot" 0} get(tg-clips "wave") 0.5)
+tg-bad =: tl-check({"tracks" [{"path" "pos" "target" 3 "keys" [{"t" 0 "v" [0 0]}]}]})
+
+=>: check(
+  near("the owner's own tracks still play" get(scene-posed(tg-s "rig") "pos") [105 0])
+  near("a targeted track turns the child" get(scene-entity(tg-s "arm") "rot" 0) 0)
+  near("as it is posed" get(scene-posed(tg-s "arm") "rot") 0.5)
+  near("and its children with it" get(scene-posed(tg-s "arm") "pos") [115 0])
+  expect("the stored value stays as written" get(scene-entity(tg-s "arm") "rot") nil)
+  expect("a grandchild can be a target" get-in(scene-posed(tg-s "hand") ["look" "color"]) "#ffffff")
+  expect("tl-apply leaves targeted tracks out" vector(get(tg-own "pos") get(tg-own "rot")) [[5.0 0.0] 0])
+  near("a target that isn't a descendant is left alone" get(scene-posed(tg-s "stranger") "pos") [0 0])
+  near("the nearest ancestor's clip wins" get(scene-entity(assoc-in(tg-s2 ["entities" "hand"] scene-impl-posed(tg-s2 scene-clips(tg-s2) scene-entity(tg-s2 "hand"))) "hand") "pos") [5 5])
+  near("a prefab child is named without its instance" get(scene-posed(tg-s "t2/barrel") "pos") [0 -4])
+  expect("the draw follows" get(first(filter(\(get(_ "id") == "arm") scene-draw(tg-s))) "rot") 0.5)
+  expect("tl-check checks target" tg-bad ["track 1 (pos) target must be an entity id or a prefab child's name"]))

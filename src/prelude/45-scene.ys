@@ -1308,12 +1308,43 @@ defn scene-impl-timeline(clips e):
   clip =: name && anim-clip(clips name)
   when tl-clip?(clip): clip
 
-# The entity where its body is, posed by its timeline clip.
+# The entity where its body is, posed by its timeline clip, then by the
+# tracks of its ancestors' clips that target it.
 defn scene-impl-posed(s clips e):
   pose =: scene-impl-pose(s e)
   placed =: if(phys-body(s get(e "id")) assoc(e "pos" pose.0 "rot" pose.1) e)
   tl =: scene-impl-timeline(clips e)
-  if tl: tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed
+  own =: if(tl tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed)
+  if get(e "parent"): scene-impl-targeted(s clips e own) own
+
+# ---- timeline targets: a track with "target": id in a clip played on an
+# entity writes on that entity's descendant id (or <player>/id, a prefab
+# child), so one clip on a parent moves its parts. The nearest ancestor's
+# tracks are applied last and win.
+defn scene-impl-targeted(s clips e posed):
+  id =: get(e "id")
+  ups =: scene-impl-target-ancestors(s id)
+  reduce _ posed reverse(ups):
+    fn(acc a):
+      aid =: get(a "id")
+      tl =: scene-impl-timeline(clips a)
+      if (tl && tl-targets?(tl)):
+        then:
+          pre =: str(aid "/")
+          names =: if(clojure::string/starts-with?(id pre) set([id subs(id count(pre))]) set([id]))
+          tl-apply-target: acc tl get(scene-impl-player(a) "t" 0) names
+        else: acc
+
+# The ancestors of id, nearest first, stopping at a cycle (which draws
+# nothing anyway; scene-check names it).
+defn scene-impl-target-ancestors(s id):
+  scene-impl-target-up: s scene-parent(s id) [] set([id])
+
+defn scene-impl-target-up(s p out seen):
+  a =: p && scene-entity(s p)
+  if (a && not(contains?(seen p))):
+    then: scene-impl-target-up(s get(a "parent") conj(out a) conj(seen p))
+    else: out
 
 defn scene-impl-look-clip(e):
   some: \(map?(_) && get(_ "anim")) scene-impl-looks(e)
