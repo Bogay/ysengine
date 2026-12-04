@@ -25,8 +25,8 @@ Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶
   clojure.math and ys.std.
 - `src/value.rs`: values. `src/map.rs` is the persistent insertion-ordered
   map.
-- `src/lib.rs`: `Runtime`, the API. `src/web.rs` has the same API for
-  JavaScript (`YsRuntime`). `src/main.rs` is the `ysc` command line.
+- `src/lib.rs`: `Runtime`, the API. `src/main.rs` is the `ysc` command
+  line.
 
 ## API
 
@@ -102,7 +102,7 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   recursion, but a tree-walking evaluator uses the native stack, and the
   browser's (about 1 MB in Chromium) is what sets the budget. On the
   desktop, run ysc on a thread with at least 8 MB of stack (the main
-  thread has that); `web/build.sh` links the wasm with a 16 MB shadow stack.
+  thread has that); `scripts/build-web.sh` links the browser's wasm with a 16 MB shadow stack.
   Use `loop`/`recur` for long iterations.
 - **Limits**: code run under `eval::with_time_limit` stops with an error
   `try` can't catch when it runs past the time (an endless loop; kind

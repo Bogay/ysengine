@@ -33,8 +33,6 @@ pub mod reader;
 mod unicode_names;
 pub mod value;
 pub mod vector;
-#[cfg(feature = "web")]
-pub mod web;
 
 use eval::{Compiler, Env, Flow, Thrown, call, enter, env, find_var, flow_msg};
 use std::fmt;

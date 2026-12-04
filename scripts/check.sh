@@ -135,7 +135,6 @@ fi
 parse_guard_allowed=(
   src/load.rs src/load_media.rs src/load_archive.rs   # the loader
   crates/ysc/src/core.rs          # ys::json/load; the http fuzz case covers it
-  crates/ysc/src/web.rs           # JSON from the engine's own page
   crates/ysc/src/main.rs          # the ysc CLI, a developer tool
   build/notices.rs                # cargo metadata's output
   crates/gay-avg/src/lib.rs       # a story IR (InputKind::Story; the story fuzz case covers it)
