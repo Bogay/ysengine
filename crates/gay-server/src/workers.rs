@@ -6,9 +6,10 @@
 //!   for every app: it reads requests and does the asks (fetch, sleep, D1).
 //! - `gay-server.wasm`: crates/gay-server/workers/wasm, ys-server-core as a
 //!   wasm module: routes, YS, crypto, the fetch allow-list.
-//! - `app.js`: the app as data: app.yaml, main.ys, and migrations/*.sql
-//!   split into statements (D1 runs a migration as one batch;
-//!   ys-server-core's [`split_sql`]).
+//! - `app.js`: the app as data: app.yaml, main.ys, the `content:` folders'
+//!   files, and migrations/*.sql split into statements (D1 runs a migration
+//!   as one batch; ys-server-core's [`split_sql`]).
+//! - `public/`: the `static:` folder, as Cloudflare's static assets.
 //! - `wrangler.toml`, written only when the folder has none, so edits stay
 //!   (app.yaml `cron` becomes its `[triggers] crons`).
 
@@ -73,6 +74,11 @@ tag = \"channels-v1\"
 new_sqlite_classes = [\"Channel\"]
 ",
     );
+    if app.config.static_dir.is_some() {
+        t.push_str(
+            "\n# app.yaml static: the folder's files, copied to public/ by gay-server build.\n# Cloudflare serves them before the Worker runs (static-cache isn't applied:\n# use a _headers file in the static folder for that).\n[assets]\ndirectory = \"./public\"\n",
+        );
+    }
     if !app.config.cron.is_empty() {
         let crons: Vec<String> = app.config.cron.iter().map(|c| format!("\"{}\"", c.expr)).collect();
         t.push_str(&format!(
@@ -134,7 +140,20 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     };
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let write = |name: &str, bytes: &[u8]| std::fs::write(out.join(name), bytes).map_err(|e| format!("{}: {e}", out.join(name).display()));
-    let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs});
+    let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs, "content": *app.content});
+    // The static: folder, as Cloudflare's static assets: served before the
+    // Worker runs, with their own ETags and caching.
+    let assets = out.join("public");
+    let _ = std::fs::remove_dir_all(&assets);
+    if app.config.static_dir.is_some() {
+        for (url, f) in &app.statics.files {
+            let p = assets.join(&url[1..]);
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            std::fs::write(&p, &f.body).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+    }
     write(
         "app.js",
         format!("// The app, for worker.js: written by gay-server build from {}.\nexport default {data};\n", dir.display()).as_bytes(),
@@ -148,6 +167,9 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
         let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
         if !t.contains("CHANNELS") {
             eprintln!("[gay-server] note: {} binds no CHANNELS Durable Object, so channel asks fail (see docs/server.md)", out.join("wrangler.toml").display());
+        }
+        if app.config.static_dir.is_some() && !t.contains("[assets]") {
+            eprintln!("[gay-server] note: {} has no [assets] directory = \"./public\", so app.yaml static isn't served", out.join("wrangler.toml").display());
         }
         if let Some(c) = app.config.cron.iter().find(|c| !t.contains(&format!("\"{}\"", c.expr))) {
             eprintln!("[gay-server] note: app.yaml cron {:?} isn't in {}'s [triggers] crons", c.expr, out.join("wrangler.toml").display());

@@ -1,1 +1,5 @@
 requires: [template, html, markdown]
+# Read when the app loads: content-file("content/about.md").
+content: [content]
+# Served as they are, before the routes: /site.css.
+static: public

@@ -4,7 +4,7 @@
 //! `crypto.getRandomValues`). worker.js is the JavaScript side.
 //!
 //!   gs_alloc(len) -> ptr                   a buffer for the caller to fill
-//!   gs_load(app) -> 0 | 1                  {"config": app.yaml text | null, "main": name, "src": text}
+//!   gs_load(app) -> 0 | 1                  {"config": app.yaml text | null, "main": name, "src": text, "content": {path text}}
 //!   gs_begin(meta, body) -> 0 | 1          {"method" "target" "headers" [[k v]] "ip" "id" "now" "env"}, raw body
 //!   gs_scheduled(event) -> 0 | 1          {"cron" "time" "id" "now" "env"}: main.ys's scheduled(event)
 //!   gs_resume(k, answers) -> 0 | 1         [[i answer] ..] for the jobs of ask k
@@ -122,7 +122,13 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
             None => AppConfig::default(),
         };
         let main_src = v.get("src").and_then(Json::as_str).ok_or("the app has no main.ys")?.to_string();
-        let app = App { dir: ".".into(), main_name: config.main.clone(), config: config.clone(), main_src };
+        let mut app = App::from_source(config.clone(), main_src);
+        // The content: folders, which gay-server build put in app.js. The
+        // static: folder is Cloudflare's to serve ([assets] in wrangler.toml).
+        if let Some(Json::Object(files)) = v.get("content") {
+            let content = files.iter().filter_map(|(k, t)| Some((k.clone(), t.as_str()?.to_string()))).collect();
+            app.content = std::sync::Arc::new(content);
+        }
         let iso = Isolate::load(&app)?;
         let out = json!({
             "env": config.env,

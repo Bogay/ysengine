@@ -18,6 +18,7 @@ routes =::
 - [GET,  /channel, channel-steps]
 - [GET,  /channels, channels]
 - [GET,  /channel-again, channel-again]
+- [GET,  /content, content-page]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -129,3 +130,8 @@ defn channel-again(req):
       ask subscribe(['e2e-again'] hash-map('n' 2)):
         fn(_):
           ask channel-members('e2e-again'): \(json(_))
+
+# app.yaml content: (read at load) through md-page and yaml/load.
+defn content-page(req):
+  page =: md-page(content-file("content/notes/tea.md"))
+  json: hash-map('paths' content-paths('content/notes/') 'meta' yaml/load(page.meta) 'html' page.html 'none' content-file('nope'))

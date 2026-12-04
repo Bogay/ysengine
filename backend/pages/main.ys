@@ -5,8 +5,8 @@
 # request that only wants the list (as htmx asks for a fragment). /shelf
 # is the same list written with the html package (docs/packages/html.md):
 # HTML as YAML data, using the template layout as its partial. /about is
-# Markdown (docs/markdown.md, md-page) with YAML front matter, put into the
-# same layout.
+# Markdown (docs/markdown.md, md-page) with YAML front matter, read from
+# content/about.md and put into the same layout; /site.css comes from public/.
 #
 #   gay-server dev backend/pages        then  open localhost:8787/
 #   gay-server test backend/pages
@@ -114,22 +114,12 @@ shelf-view =:
 defn shelf(req):
   html: html-render(shelf-view {"books" library "count" count(library)} {"partials" views})
 
-# Markdown with front matter. md-page gives the HTML (raw HTML in the text
-# shows as text, unless {"raw-html" true}), an id on each heading, the
-# headings for the nav, and the front matter's text for yaml/load.
-about-md =: |
-  ---
-  title: About the library
-  ---
-  # About
-
-  A small library of **three** books. See [the books](books.md).
-
-  ## Hours
-
-  Open <em>every</em> day.
-
+# Markdown with front matter, from content/ (app.yaml content: folders are
+# read when the app loads; content-file gives a file's text). md-page gives
+# the HTML (raw HTML in the text shows as text, unless {"raw-html" true}),
+# an id on each heading, the headings for the nav, and the front matter's
+# text for yaml/load. public/ (app.yaml static:) is served as it is.
 defn about(req):
-  page =: md-page(about-md {"md-links" ""})
+  page =: md-page(content-file("content/about.md") {"md-links" ""})
   meta =: yaml/load(page.meta)
   html: view("page" hash-map("title" meta.title "outline" page.outline "body" page.html))

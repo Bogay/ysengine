@@ -131,6 +131,12 @@ impl Instance {
         self.rt.define(name, v);
     }
 
+    /// Define a value under its full name (`clojure.core/app-content`), for
+    /// data the host gives the program before it loads.
+    pub fn define(&mut self, name: &str, v: ysc::value::Value) {
+        self.rt.define(name, v);
+    }
+
 
     /// The time one call (a tick, an init) may run before it stops as an
     /// endless loop; at most [`CALL_LIMIT_MS`].

@@ -323,3 +323,14 @@ defn server-impl-part(x):
     contains?(x "chunk"): vector('chunk' str(get(x "chunk")) get(x "then"))
     contains?(x "end"): vector('end')
     else: vector('bad' x)
+
+# ---- content: app.yaml content: folders, read when the app loads
+
+# The text of a file in a content: folder, by its path from the app folder
+# ("content/guide.md"), or nil.
+defn content-file(path): get(app-content path)
+
+# The paths of the content files that start with prefix, sorted:
+# content-paths("content/docs/") lists that folder and the ones in it.
+defn content-paths(prefix):
+  vec: sort(filter(\(clojure::string/starts-with?(_ prefix) ) keys(app-content)))
