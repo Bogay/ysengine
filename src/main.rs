@@ -159,6 +159,8 @@ fn apply_effects(
     for e in fx {
         if e.get("sound").is_some_and(Value::is_string) {
             audio.sound(e);
+        } else if e.get("sound-make").is_some() {
+            audio.make(e);
         } else if e.get("sound-stop").is_some() {
             audio.stop(e);
         } else if e.get("music").is_some() {

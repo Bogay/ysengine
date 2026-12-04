@@ -1022,12 +1022,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     fn finish_start(&mut self, r: Result<Value, YsError>) {
         match self.take_step(r, "init") {
             // Only save, physics, fs, game, locale, volume, content-scale,
-            // font-fallback, mesh, update-again and wake-in effects are honoured from init (the web build applies all of
+            // font-fallback, mesh, sound-make, update-again and wake-in effects are honoured from init (the web build applies all of
             // them; saves and physics must match so both keep the same slots
             // and the same world). fs requests are answered in the first
-            // update's input, and volume, content-scale, font-fallback and mesh effects come
+            // update's input, and volume, content-scale, font-fallback, mesh and sound-make effects come
             // out with the first update's effects (a game sets the player's
-            // saved levels and zoom, and makes its meshes, in init).
+            // saved levels and zoom, and makes its meshes and sounds, in init).
             Ok(fx) => {
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
@@ -1035,7 +1035,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some()).cloned().collect();
+                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some() || e.get("sound-make").is_some()).cloned().collect();
                 self.init_wake = fx.iter().filter(|e| e.get("update-again").is_some() || e.get("wake-in").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }

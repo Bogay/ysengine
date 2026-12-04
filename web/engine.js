@@ -301,7 +301,7 @@ export function fxClass(fx, engine = rules) {
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
-  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
+  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'sound-make' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
   return audio || 'commit';
 }
 

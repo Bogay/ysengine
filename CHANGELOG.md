@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sounds from samples** ([#476](https://github.com/Bogay/ysengine/issues/476)).
+  `{"sound-make" "blip" "rate" 22050 "samples" [...]}` (`make-sound` in the prelude) makes a sound from a list of
+  samples, mono or interleaved stereo, and `sound` then plays it under that name like a file, on the desktop and in
+  the browser. A game can render a synth's instruments in `init` instead of shipping them as files.
+
 - **A sound can start at a set time within its tick** ([#474](https://github.com/Bogay/ysengine/issues/474)).
   `{"sound" "kick" "at" 0.0042}` starts 4.2 ms after the tick's nominal time (ticks times `dt`), however late or
   bunched the frame ran it, on the desktop (counted in the mixer's frames) and in the browser (the AudioContext's

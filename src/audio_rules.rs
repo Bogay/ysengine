@@ -54,6 +54,71 @@ pub struct Sound {
     pub at: Option<f32>,
 }
 
+/// The most samples a `sound-make` may hold, over all its channels: about
+/// three minutes of mono at 44.1 kHz.
+pub const MAX_MADE_SAMPLES: usize = 1 << 23;
+
+/// The sample rates a `sound-make` may have.
+pub const MADE_RATES: std::ops::RangeInclusive<u32> = 1000..=192_000;
+
+/// A parsed `sound-make` effect: a sound from samples, which `sound` then
+/// plays under `name` as it would a file (instead of a file of that name).
+/// `samples` are from -1 to 1, interleaved when there are 2 channels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundMake {
+    pub name: String,
+    pub rate: u32,
+    pub channels: u16,
+    pub samples: Vec<f32>,
+}
+
+impl SoundMake {
+    /// None when `e` is no `sound-make` effect; Err says what is wrong with one.
+    pub fn parse(e: &Value) -> Option<Result<SoundMake, String>> {
+        let name = e.get("sound-make")?;
+        Some(Self::parse_fields(name, e))
+    }
+
+    fn parse_fields(name: &Value, e: &Value) -> Result<SoundMake, String> {
+        let bad = |why: String| Err(format!("sound-make: {why}"));
+        let Some(name) = name.as_str().filter(|n| !n.is_empty()) else {
+            return bad(format!("wants a name, not {name}"));
+        };
+        let rate = match e.get("rate") {
+            None => 44_100,
+            Some(r) => match r.as_u64().and_then(|r| u32::try_from(r).ok()).filter(|r| MADE_RATES.contains(r)) {
+                Some(r) => r,
+                None => return bad(format!("{name:?}: rate wants a whole number from 1000 to 192000, not {r}")),
+            },
+        };
+        let channels = match e.get("channels") {
+            None => 1,
+            Some(c) => match c.as_u64() {
+                Some(1) => 1,
+                Some(2) => 2,
+                _ => return bad(format!("{name:?}: channels is 1 or 2 (interleaved), not {c}")),
+            },
+        };
+        let Some(list) = e.get("samples").and_then(Value::as_array) else {
+            return bad(format!("{name:?} wants \"samples\", a list of numbers from -1 to 1"));
+        };
+        if list.is_empty() || list.len() > MAX_MADE_SAMPLES || list.len() % usize::from(channels) != 0 {
+            return bad(format!(
+                "{name:?} has {} samples: it wants 1 to {MAX_MADE_SAMPLES}, a whole number of frames of {channels}",
+                list.len()
+            ));
+        }
+        let mut samples = Vec::with_capacity(list.len());
+        for (i, v) in list.iter().enumerate() {
+            match v.as_f64() {
+                Some(x) => samples.push(if x.is_finite() { (x as f32).clamp(-1.0, 1.0) } else { 0.0 }),
+                None => return bad(format!("{name:?}: sample {i} is {v}, not a number")),
+            }
+        }
+        Ok(SoundMake { name: name.to_string(), rate, channels, samples })
+    }
+}
+
 /// A parsed `music` effect: `None` stops the music.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Music {
@@ -269,6 +334,9 @@ pub enum Cmd {
     Set { key: u32, gain: f32, pitch: f32, pan: f32, fade: f32 },
     /// Fade out over `fade`, then stop for good.
     Stop { key: u32, fade: f32 },
+    /// Keep this sound from samples under its name (a `sound-make`), in
+    /// place of any file or earlier one of that name, for later plays.
+    Make(SoundMake),
     /// A note about a bad effect, given once.
     Note(String),
 }
@@ -294,6 +362,9 @@ impl Cmd {
                 json!({"op": "set", "key": key, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade})
             }
             Cmd::Stop { key, fade } => json!({"op": "stop", "key": key, "fade": fade}),
+            Cmd::Make(m) => json!({
+                "op": "make", "name": m.name, "rate": m.rate, "channels": m.channels, "samples": m.samples,
+            }),
             Cmd::Note(text) => json!({"op": "note", "text": text}),
         }
     }
@@ -402,6 +473,18 @@ impl Mixer {
         let k = self.next_key;
         self.next_key = self.next_key.wrapping_add(1).max(1);
         k
+    }
+
+    /// A `sound-make` effect: a sound from samples, made whether or not
+    /// audio can play yet, so it is there when it can.
+    pub fn make(&mut self, e: &Value) -> Vec<Cmd> {
+        let mut out = Vec::new();
+        match SoundMake::parse(e) {
+            None => {}
+            Some(Ok(m)) => out.push(Cmd::Make(m)),
+            Some(Err(why)) => self.note(why, &mut out),
+        }
+        out
     }
 
     /// A `sound` effect: a one-shot, or a voice (an id, or a loop).
@@ -679,6 +762,40 @@ mod tests {
         let s = Sound::parse(&json!({"sound": "hit", "volume": 9, "pitch": 0, "pan": -3})).unwrap();
         assert_eq!((s.volume, s.pitch, s.pan), (4.0, 0.05, -1.0));
         assert!(Sound::parse(&json!({"sound": 3})).is_none());
+    }
+
+    #[test]
+    fn parse_sound_make() {
+        let m = |e: Value| SoundMake::parse(&e).unwrap();
+        let ok = m(json!({"sound-make": "blip", "rate": 8000, "samples": [0, 0.5, -2, 1]})).unwrap();
+        assert_eq!(ok, SoundMake { name: "blip".into(), rate: 8000, channels: 1, samples: vec![0.0, 0.5, -1.0, 1.0] });
+        let st = m(json!({"sound-make": "st", "channels": 2, "samples": [0.1, 0.2]})).unwrap();
+        assert_eq!((st.rate, st.channels), (44_100, 2));
+        assert!(SoundMake::parse(&json!({"sound": "x"})).is_none());
+        for (e, why) in [
+            (json!({"sound-make": "", "samples": [0]}), "wants a name"),
+            (json!({"sound-make": "a", "rate": 10, "samples": [0]}), "rate wants"),
+            (json!({"sound-make": "a", "channels": 3, "samples": [0]}), "channels is 1 or 2"),
+            (json!({"sound-make": "a", "samples": []}), "has 0 samples"),
+            (json!({"sound-make": "a", "channels": 2, "samples": [0, 0, 0]}), "has 3 samples"),
+            (json!({"sound-make": "a", "samples": [0, "x"]}), "sample 1 is"),
+            (json!({"sound-make": "a"}), "wants \"samples\""),
+        ] {
+            let err = m(e).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
+    }
+
+    #[test]
+    fn make_before_audio_runs() {
+        let mut m = Mixer::new();
+        m.set_running(false);
+        let c = m.make(&json!({"sound-make": "blip", "samples": [0.5]}));
+        assert!(matches!(&c[..], [Cmd::Make(s)] if s.name == "blip"), "{c:?}");
+        assert_eq!(c[0].to_json()["samples"], json!([0.5]));
+        let bad = json!({"sound-make": "blip"});
+        assert!(matches!(&m.make(&bad)[..], [Cmd::Note(_)]));
+        assert!(m.make(&bad).is_empty(), "noted once");
     }
 
     #[test]
