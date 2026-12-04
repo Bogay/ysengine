@@ -451,11 +451,20 @@ const PER_SUBSCRIBER = 64;
 const QUEUE = 256;
 const QUEUE_BYTES = 1 << 20;
 const LIST_MAX = 1000;
-// The object that knows which channels have subscribers (channel-list).
-const INDEX = '\u0000index';
+// The object that knows which channels have subscribers (channel-list). A
+// channel's object is named '#' + its name, so no channel can be the index.
+const INDEX = 'index';
+// While a channel has subscribers, its object recounts them this often and
+// tells the index: sockets a deploy or restart dropped send no close.
+const RECOUNT_MS = 5 * 60_000;
+const utf8 = new TextEncoder();
 
-const channelStub = (env, name) => env.CHANNELS.get(env.CHANNELS.idFromName(name));
+const stubNamed = (env, id) => env.CHANNELS.get(env.CHANNELS.idFromName(id));
+const channelStub = (env, name) => stubNamed(env, '#' + name);
 const channelUrl = (path, name) => `https://channel/${path}?name=${encodeURIComponent(name)}`;
+
+// A channel in Sub.sockets whose socket is still opening.
+const OPENING = 'opening';
 
 class Sub {
   constructor(env) {
@@ -472,10 +481,12 @@ class Sub {
   }
 
   push(text) {
-    this.queue.push(text);
-    this.bytes += text.length;
+    // Bytes as UTF-8, as gay-server counts them.
+    const n = utf8.encode(text).length;
+    this.queue.push([text, n]);
+    this.bytes += n;
     while (this.queue.length > 1 && (this.queue.length > QUEUE || this.bytes > QUEUE_BYTES)) {
-      this.bytes -= this.queue.shift().length;
+      this.bytes -= this.queue.shift()[1];
       this.missed++;
     }
     this.poke();
@@ -487,12 +498,27 @@ class Sub {
     if (w) w();
   }
 
-  /** Join one channel: open its socket, say who we are, get the others. */
+  /** Join one channel: open its socket, say who we are, get the others.
+   * join reserved the name in `sockets` (as OPENING) before calling. */
   async open(name) {
-    const res = await channelStub(this.env, name).fetch(channelUrl('join', name), { headers: { upgrade: 'websocket' } });
+    let res;
+    try {
+      res = await channelStub(this.env, name).fetch(channelUrl('join', name), { headers: { upgrade: 'websocket' } });
+    } catch (e) {
+      if (this.sockets.get(name) === OPENING) this.sockets.delete(name);
+      throw e;
+    }
     const ws = res.webSocket;
-    if (!ws) throw new Error(`channel ${name}: the Channel object answered ${res.status}`);
+    if (!ws) {
+      if (this.sockets.get(name) === OPENING) this.sockets.delete(name);
+      throw new Error(`channel ${name}: the Channel object answered ${res.status}`);
+    }
     ws.accept();
+    // Unsubscribed (or the request ended) while the socket was opening.
+    if (this.sockets.get(name) !== OPENING) {
+      try { ws.close(1000, 'unsubscribed'); } catch {}
+      return [];
+    }
     let welcome;
     const others = new Promise((ok) => { welcome = ok; });
     ws.addEventListener('message', (e) => {
@@ -513,11 +539,19 @@ class Sub {
   }
 
   async join(names, member) {
-    if (member !== null && member !== undefined) this.member = member;
     const fresh = [...new Set(names.filter((n) => !this.sockets.has(n)))];
     if (this.sockets.size + fresh.length > PER_SUBSCRIBER) return failed(`channel subscribe: at most ${PER_SUBSCRIBER} channels per request`);
+    if (member !== null && member !== undefined && JSON.stringify(member) !== JSON.stringify(this.member)) {
+      this.member = member;
+      // As in gay-server, one member for all of the request's channels:
+      // the ones it is already in show the new one (no `joined` again).
+      const hello = JSON.stringify({ id: this.id, member });
+      for (const ws of this.sockets.values()) if (ws !== OPENING) try { ws.send(hello); } catch {}
+    }
+    // Reserved now, so a name twice (or two subscribes at once) opens one socket.
+    for (const n of fresh) this.sockets.set(n, OPENING);
     const members = {};
-    await Promise.all(names.map(async (name) => {
+    await Promise.all([...new Set(names)].map(async (name) => {
       if (fresh.includes(name)) {
         members[name] = await this.open(name);
       } else {
@@ -534,7 +568,7 @@ class Sub {
     for (const n of names) {
       const ws = this.sockets.get(n);
       this.sockets.delete(n);
-      if (ws) try { ws.close(1000, 'unsubscribed'); } catch {}
+      if (ws && ws !== OPENING) try { ws.close(1000, 'unsubscribed'); } catch {}
     }
   }
 
@@ -550,7 +584,7 @@ class Sub {
     const until = Math.min(Date.now() + ms, deadline - 20);
     for (;;) {
       if (this.queue.length) {
-        const messages = this.queue.map((t) => JSON.parse(t));
+        const messages = this.queue.map(([t]) => JSON.parse(t));
         const missed = this.missed;
         this.queue = [];
         this.bytes = 0;
@@ -593,7 +627,7 @@ async function channel(a, env, deadline, req) {
     return { ok: true, count: r.count, members: r.members.map((m) => m.member).filter((m) => m !== null) };
   }
   if ('list' in a) {
-    const r = await channelStub(env, INDEX).fetch(`https://channel/list?prefix=${encodeURIComponent(a.list)}`);
+    const r = await stubNamed(env, INDEX).fetch(`https://channel/list?prefix=${encodeURIComponent(a.list)}`);
     return r.json();
   }
   return failed(`not a channel ask: ${JSON.stringify(a)}`);
@@ -659,14 +693,19 @@ export class Channel {
     return this.state.getTags(ws)[0];
   }
 
-  /** The subscriber's first (and only) message: {id, member}. */
+  /** The subscriber's messages, {id, member}: the first says who it is,
+   * later ones change its member (a subscribe with a new `as`). */
   async webSocketMessage(ws, text) {
-    if (ws.deserializeAttachment()) return;
     let hello;
     try {
       hello = JSON.parse(text);
     } catch {
       return ws.close(1003, 'not JSON');
+    }
+    const was = ws.deserializeAttachment();
+    if (was) {
+      ws.serializeAttachment({ ...was, member: hello.member ?? null });
+      return;
     }
     const name = this.name(ws);
     const others = this.joined(ws);
@@ -685,6 +724,8 @@ export class Channel {
     const a = ws.deserializeAttachment();
     try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch {}
     if (!a) return;
+    // Announced once, though an error may come with the close.
+    ws.serializeAttachment(null);
     const name = this.name(ws);
     const others = this.joined(ws);
     if (a.member !== null) {
@@ -698,9 +739,20 @@ export class Channel {
     return this.webSocketClose(ws, 1011);
   }
 
+  /** Recount (RECOUNT_MS while anyone is here), for the sockets that went
+   * without a close: a deploy or a restart drops them silently. */
+  async alarm() {
+    const name = await this.state.storage.get('name');
+    if (name !== undefined) this.count(name, this.joined().length);
+  }
+
   /** Tell the index how many subscribe here now (in order). */
   count(name, n) {
-    const index = channelStub(this.env, INDEX);
+    if (n > 0) {
+      if (!this.named) this.named = this.state.storage.put('name', name);
+      this.state.storage.getAlarm().then((t) => t ?? this.state.storage.setAlarm(Date.now() + RECOUNT_MS));
+    }
+    const index = stubNamed(this.env, INDEX);
     this.indexing = this.indexing
       .then(() => index.fetch(`https://channel/count?name=${encodeURIComponent(name)}&count=${n}`))
       .catch((e) => console.error(`[gay-server] channel index: ${e}`));

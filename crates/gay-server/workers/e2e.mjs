@@ -118,6 +118,7 @@ async function checks(base, where) {
   check(`${where}: channels`, await getJson(base, '/channel'), [200, {
     members: { e2e: [] }, sent: 1, got: [{ channel: 'e2e', data: 'hi' }], who: { ok: true, count: 1, members: [{ n: 1 }] },
   }]);
+  check(`${where}: a channel named twice, then a new member`, await getJson(base, '/channel-again'), [200, { ok: true, count: 1, members: [{ n: 2 }] }]);
   // The reply ended the request, which left the channel.
   let chans;
   for (let i = 0; i < 50; i++) {
