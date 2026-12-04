@@ -1,7 +1,7 @@
 // node web/secrets.test.mjs: the browser's secrets store (web/secrets.js)
 // with page storage and the key store in memory. web/secrets.e2e.mjs runs it
 // against IndexedDB in Chromium.
-import { SecretVault, SECRET_PREFIX, newKey, seal } from './secrets.js';
+import { Passkey, SecretVault, SECRET_PREFIX, newKey, seal } from './secrets.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -24,6 +24,7 @@ class Keys {
   constructor() { this.m = new Map(); this.broken = false; }
   async get(n) { if (this.broken) throw new Error('IndexedDB is blocked'); return this.m.get(n); }
   async put(n, k) { if (this.broken) throw new Error('IndexedDB is blocked'); this.m.set(n, k); }
+  async delete(n) { this.m.delete(n); }
 }
 const locked = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
 
@@ -97,6 +98,104 @@ const locked = async (p) => { try { await p; return null; } catch (e) { return e
   storage.setItem(SECRET_PREFIX + 'q', await seal(k, 'q', { k: 'v' }));
   check('start over', await new SecretVault('q', { storage, keys: new Keys(), log: (m) => logs.push(m) }).all(), {});
   has('said so', logs[0], 'gone from this browser');
+}
+
+// Passkeys: an authenticator in memory whose PRF is an HMAC of the salt
+// under a secret per credential. `prf: false` is one without PRF; `cancel`
+// makes the next prompt fail as a player's "no" does.
+class Authenticator {
+  constructor({ prf = true } = {}) { this.prfOn = prf; this.creds = new Map(); this.cancel = false; this.prompts = 0; }
+  async eval(id, salt) {
+    const k = await crypto.subtle.importKey('raw', this.creds.get(new Uint8Array(id).join()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return crypto.subtle.sign('HMAC', k, salt);
+  }
+  no() { if (this.cancel) { this.cancel = false; throw Object.assign(new Error('The operation either timed out or was not allowed.'), { name: 'NotAllowedError' }); } }
+  get credentials() {
+    return {
+      create: async ({ publicKey }) => {
+        this.prompts++; this.no();
+        const id = crypto.getRandomValues(new Uint8Array(16)).buffer;
+        this.creds.set(new Uint8Array(id).join(), crypto.getRandomValues(new Uint8Array(32)));
+        // Some authenticators enable PRF at create and give results only at get.
+        return { rawId: id, getClientExtensionResults: () => ({ prf: { enabled: this.prfOn } }) };
+      },
+      get: async ({ publicKey }) => {
+        this.prompts++; this.no();
+        const first = await this.eval(publicKey.allowCredentials[0].id, publicKey.extensions.prf.eval.first);
+        return { getClientExtensionResults: () => (this.prfOn ? { prf: { results: { first } } } : {}) };
+      },
+    };
+  }
+  passkey(game) { return new Passkey(game, { credentials: this.credentials, PKC: { getClientCapabilities: async () => ({ 'extension:prf': this.prfOn }) } }); }
+}
+
+{
+  const storage = new Storage(), keys = new Keys(), auth = new Authenticator(), logs = [];
+  const v = new SecretVault('pk', { storage, keys, passkey: auth.passkey('pk'), log: (m) => logs.push(m) });
+  check('passkey: set', await v.set('api', 'pk-value', 64), null);
+  check('passkey: made and read once', auth.prompts, 2);
+  check('passkey: no plain key in IndexedDB', keys.m.has('pk'), false);
+  const rec = keys.m.get('passkey:pk');
+  check('passkey: only the wrapped key is kept', rec && rec.wrapped instanceof ArrayBuffer && !('key' in rec), true);
+  check('passkey: nothing logged', logs, []);
+  // A new page load asks once, then reads.
+  const again = new SecretVault('pk', { storage, keys, passkey: auth.passkey('pk') });
+  check('passkey: read back', await again.all(), { api: 'pk-value' });
+  check('passkey: asked once more', auth.prompts, 3);
+  await again.all();
+  check('passkey: once per page load', auth.prompts, 3);
+  // Cancelled: locked for that request only, the entry left alone.
+  const was = storage.getItem(SECRET_PREFIX + 'pk');
+  auth.cancel = true;
+  const later = new SecretVault('pk', { storage, keys, passkey: auth.passkey('pk'), log: () => {} });
+  has('passkey: cancelled', await locked(later.all()), 'cancelled');
+  check('passkey: entry kept', storage.getItem(SECRET_PREFIX + 'pk'), was);
+  check('passkey: asked again next time', await later.all(), { api: 'pk-value' });
+  // Another passkey's PRF can't unwrap it.
+  const other = new Authenticator();
+  const stolen = new SecretVault('pk', { storage, keys: Object.assign(new Keys(), { m: new Map([['passkey:pk', { id: (await other.passkey('pk').create()).id, wrapped: rec.wrapped }]]) }), passkey: other.passkey('pk'), log: () => {} });
+  check('passkey: another passkey opens nothing', (await locked(stolen.all())) !== null, true);
+}
+
+// No PRF here: the IndexedDB key, said once.
+{
+  const storage = new Storage(), keys = new Keys(), auth = new Authenticator({ prf: false }), logs = [];
+  const v = new SecretVault('nopk', { storage, keys, passkey: auth.passkey('nopk'), log: (m) => logs.push(m) });
+  check('no PRF: kept', await v.set('a', 'b', 64), null);
+  check('no PRF: an IndexedDB key', keys.m.has('nopk'), true);
+  has('no PRF: said so', logs[0], 'no passkey with PRF here');
+  check('no PRF: no prompt', auth.prompts, 0);
+}
+
+// PRF listed but the authenticator gives none: the IndexedDB key too.
+{
+  const keys = new Keys(), auth = new Authenticator({ prf: false }), logs = [];
+  const pk = new Passkey('half', { credentials: auth.credentials, PKC: {} });
+  const v = new SecretVault('half', { storage: new Storage(), keys, passkey: pk, log: (m) => logs.push(m) });
+  check('PRF missing at create: kept', await v.set('a', 'b', 64), null);
+  check('PRF missing at create: an IndexedDB key', keys.m.has('half'), true);
+}
+
+// Secrets under an IndexedDB key move under a passkey once the game asks.
+{
+  const storage = new Storage(), keys = new Keys(), auth = new Authenticator(), logs = [];
+  await new SecretVault('mv', { storage, keys }).set('t', 'v1', 64);
+  const v = new SecretVault('mv', { storage, keys, passkey: auth.passkey('mv'), log: (m) => logs.push(m) });
+  check('move: read', await v.all(), { t: 'v1' });
+  check('move: IndexedDB key gone', keys.m.has('mv'), false);
+  check('move: passkey record', keys.m.has('passkey:mv'), true);
+  has('move: said so', logs.join(' '), 'moved under a passkey');
+  check('move: read back with the passkey', await new SecretVault('mv', { storage, keys, passkey: auth.passkey('mv') }).all(), { t: 'v1' });
+}
+
+// The player cancels making the passkey: nothing kept, asked again.
+{
+  const storage = new Storage(), keys = new Keys(), auth = new Authenticator();
+  auth.cancel = true;
+  const v = new SecretVault('c', { storage, keys, passkey: auth.passkey('c'), log: () => {} });
+  has('cancel make: refused', await v.set('a', 'b', 64), 'no passkey was made');
+  check('cancel make: nothing stored', storage.getItem(SECRET_PREFIX + 'c'), null);
+  check('cancel make: kept next time', await v.set('a', 'b', 64), null);
 }
 
 if (failed) {
