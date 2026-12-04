@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D groups: one transform for a model made of parts; native `m4-mul` and `m4-compose`** ([#550](https://github.com/Bogay/ysengine/issues/550)).
+  A `group` with `pos: [x y z]`, `matrix`, a three-number `scale` or a `rot` list is a 3D group: its
+  `pos`, `rot`, `scale` or `matrix` (read as a `mesh`'s) move, turn and scale the meshes and billboards
+  inside it, nested 3D groups compose, and picking sees the moved meshes. A billboard's position moves
+  and its size scales with the group; it still faces the camera. Every other group stays 2D as before.
+  The prelude's `m4-mul` and `m4-compose` are now ysc natives giving the same numbers: posing 36 parts
+  with them went from 4.3 ms to 0.1 ms a tick, and as one 3D group per model to 0.02 ms.
+  `games/cubes` has a drone drawn this way. See [3D groups](README.md#3d-groups).
+
 - **Normal maps for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `normal: name` on a
   `sprite`, `sprites` or `tilemap` in a lit group names a normal map laid out like its image, and the group's
   lights shade its bumps from the side they shine from; normals turn with `rot`, flips and groups. `light2d`
