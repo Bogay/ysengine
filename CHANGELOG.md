@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Normal maps for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `normal: name` on a
+  `sprite`, `sprites` or `tilemap` in a lit group names a normal map laid out like its image, and the group's
+  lights shade its bumps from the side they shine from; normals turn with `rot`, flips and groups. `light2d`
+  takes `height` (default a quarter of its radius). Scene files take `normal` on sprite looks, image and
+  tilemap layers and `height` on light looks, and the editor's inspector edits both.
+  `scripts/normal-map.py` makes a normal map from a height map; `games/relief` shows it. Sprites without a
+  normal map draw as before.
+
 - **GAY Engine now stands for Great Animated Yaml Engine** (was Great Autoload Yaml Engine). Only the
   expanded name changes: the `gay-engine` crate and binary keep their names.
 

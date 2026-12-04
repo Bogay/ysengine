@@ -85,6 +85,7 @@ const ABOUT = {
   hexes: 'Hex grids from the hex package: point at a hex to see the way there and how far it is, click to walk it. Tab switches pointy and flat tops.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
   glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
+  relief: 'Normal maps on 2D lights: a brick wall and two shields catch the lamp you move with the mouse. W/S raise and lower it, N switches the normal maps off.',
   lantern: '2D lights: arrows move the hero and its lantern through a dark cellar, torches flicker and a searchlight sweeps. Space toggles the daylight.',
   timeline: 'Keyframe clips: a sliding platform fires bump events, a coin bobs and flashes, a sign steps through words. Space pops the box.',
   sparks: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain.',

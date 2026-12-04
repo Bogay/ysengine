@@ -160,6 +160,9 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-changed?(ui "f-size") ed-edit(s ed-set-size(pf sc ed-doc(s) id ui-value(ui "f-size" nil)) str("Size " id) str("size:" id)) s)
   s =: if(ui-changed?(ui "f-cone") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "cone"] max(0 ui-value(ui "f-cone" 0))) str("Cone " id) str("cone:" id)) s)
   s =: if(ui-changed?(ui "f-energy") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "energy"] max(0 ui-value(ui "f-energy" 1))) str("Energy " id) str("energy:" id)) s)
+  s =: if(ui-changed?(ui "f-height") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "height"] max(0 ui-value(ui "f-height" 0))) str("Light height " id) str("height:" id)) s)
+  s =: if(ui-submitted?(ui "f-normal") dissoc(ed-set-normal(s id clojure::string/trim(ui-value(ui "f-normal" ""))) "normal-draft") s)
+  s =: if((ui-changed?(ui "f-normal") && not(ui-submitted?(ui "f-normal"))) assoc(s "normal-draft" vector(id ui-value(ui "f-normal" ""))) s)
   s =: if(ui-changed?(ui "f-parent") ed-pick-parent(s id ui-value(ui "f-parent" 0)) s)
   pi =: ui-value(ui "f-prefab" 0)
   prefab =: if((pi > 0) nth(get(s "prefab-names") (pi - 1)) nil)
@@ -186,6 +189,13 @@ defn ed-set-size(prefabs scene doc id v):
   shape =: ed-shape(get(ed-merged(prefabs e) "look"))
   if (shape && not(nil?(v))): ed-set-in(scene doc id ["look" shape] v) doc
 
+# A sprite look's normal map (docs/prelude/scene.md "Lights"): a name sets
+# it, "" takes it off.
+defn ed-set-normal(s id name):
+  sc =: s.scene
+  doc =: if(blank?(name) ed-unset(sc ed-doc(s) id ["look" "normal"]) ed-set-in(sc ed-doc(s) id ["look" "normal"] name))
+  ed-edit: s doc str("Normal map " id) nil
+
 # The reset buttons: drop the entity's own value, so the prefab's shows.
 ED-RESETS =::
   f-rot-reset: [rot]
@@ -194,6 +204,8 @@ ED-RESETS =::
   f-color-reset: [look, color]
   f-cone-reset: [look, cone]
   f-energy-reset: [look, energy]
+  f-height-reset: [look, height]
+  f-normal-reset: [look, normal]
 
 defn ed-reset-edits(s ui id):
   sc =: s.scene
