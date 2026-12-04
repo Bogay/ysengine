@@ -3,7 +3,7 @@
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
 //!                                fullscreen, scale, resizable, zoom, engine, memory-limit)
-//!   init(env)           -> state           (env has "seed", "engine", "platform", "width", "height", "saves", "data",
+//!   init(env)           -> state           (env has "seed", "engine", "platform", "mode", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs", "animations",
 //!                                             "tilesets", "particles", "vfx", "input"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
@@ -215,6 +215,31 @@ fn wake_list<'a>(v: Option<&'a Value>, warn: &mut Vec<String>) -> Vec<&'a str> {
 /// `{"locale": code-or-null}`, from `set-locale` (76-lang.ys).
 pub fn is_locale_effect(e: &Value) -> bool {
     e.as_object().is_some_and(|m| m.len() == 1 && m.get("locale").is_some_and(|v| v.is_string() || v.is_null()))
+}
+
+/// How this process runs games, for `env.mode` (#490): "run" (`run`,
+/// `edit`, a bundle, the browser), "replay", "shot" (`shot`, `movie`,
+/// `vfx-strip`, `dump`) or "test". A game that reads the outside world
+/// through a plugin can use recorded data instead when it isn't "run".
+static MODE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// The `env.mode` for a command (see [`MODE`]).
+pub fn mode_of(cmd: &str) -> &'static str {
+    match cmd {
+        "replay" => "replay",
+        "shot" | "movie" | "vfx-strip" | "dump" => "shot",
+        "test" => "test",
+        _ => "run",
+    }
+}
+
+/// Set `env.mode` for every game this process opens; the first call wins.
+pub fn set_mode(cmd: &str) {
+    let _ = MODE.set(mode_of(cmd));
+}
+
+pub fn mode() -> &'static str {
+    MODE.get().copied().unwrap_or("run")
 }
 
 static PLAYER_LOCALES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -924,6 +949,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
             // "desktop" for every run of this binary: run, shot, test, replay, dump.
             // The browser page says "web" (web/engine.js initEnv).
             "platform": "desktop",
+            // run, replay, shot or test (#490): what kind of run this is.
+            "mode": mode(),
             "width": self.config.width,
             "height": self.config.height,
             "saves": self.saves.slots,
@@ -4536,7 +4563,7 @@ defn view(s): vector()
         for (name, text) in [
             (
                 "main.ys",
-                "!ys-0\ndefn init(env)::\n  n:: 0\n  items:: game-data(env \"items\")\n  level:: env.scenes.level.n\n  more:: more()\n  platform:: env.platform\n\ndefn update(s in):\n  s2 =: assoc(s \"n\" (s.n + 1))\n  save-game: s2 {\"n\" s2.n}\n\ndefn view(s):: []\n",
+                "!ys-0\ndefn init(env)::\n  n:: 0\n  items:: game-data(env \"items\")\n  level:: env.scenes.level.n\n  more:: more()\n  platform:: env.platform\n  mode:: env.mode\n\ndefn update(s in):\n  s2 =: assoc(s \"n\" (s.n + 1))\n  save-game: s2 {\"n\" s2.n}\n\ndefn view(s):: []\n",
             ),
             ("src/10-more.ys", "!ys-0\ndefn more(): 42\n"),
             ("data/items.json", "[\"sword\"]"),
@@ -4550,6 +4577,9 @@ defn view(s): vector()
         let state = game.state().clone();
         assert_eq!((&state["items"], &state["level"], &state["more"]), (&json!(["sword"]), &json!(3), &json!(42)), "{state}");
         assert_eq!(state["platform"], "desktop");
+        // Unit tests set no command: "run", as a bundle runs.
+        assert_eq!(state["mode"], "run");
+        assert_eq!(["run", "edit", "replay", "shot", "movie", "vfx-strip", "dump", "test"].map(mode_of), ["run", "run", "replay", "shot", "shot", "shot", "shot", "test"]);
         game.update(&Input::default().to_json(1.0 / 60.0, 0));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["n"], 1);
