@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **GAY Engine now stands for Great Animated Yaml Engine** (was Great Autoload Yaml Engine). Only the
+  expanded name changes: the `gay-engine` crate and binary keep their names.
+
 - **The libys parity tools are gone.** `scripts/parity.sh`, `scripts/get-libys.sh` and the ys-front parity
   check, with their `just` recipes (`parity`, `front-parity`, `libys`) and `check.sh --full` steps, are removed:
   nothing in the repo downloads libys any more. ys-front's golden files, made from libys 0.3.7's answers, still
