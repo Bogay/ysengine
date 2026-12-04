@@ -1,0 +1,59 @@
+# Channel asks get their answers from the test, as any ask does; the e2e
+# test (e2e.mjs) runs them for real.
+- name: a stroke is published to the board's channel, except its sender
+  request:
+    method: POST
+    path: /boards/art/strokes
+    body: {points: [1, 2, 3, 4], color: '#ff0000', from: 7}
+  answers:
+  - ask: {channel: {publish: 'board:art', data: {points: [1, 2, 3, 4], color: '#ff0000'}, except: 7}}
+    answer: {ok: true, subscribers: 2}
+  reply: {status: 200, json: {seen-by: 2}}
+
+- name: a bad color becomes dark grey
+  request: {method: POST, path: /boards/art/strokes, body: {points: [1, 2], color: red}}
+  answers:
+  - ask: {channel: {publish: 'board:art', data: {points: [1, 2], color: '#222222'}}}
+    answer: {ok: true, subscribers: 0}
+  reply: {json: {seen-by: 0}}
+
+- name: a bad stroke is refused without an ask
+  request: {method: POST, path: /boards/art/strokes, body: {points: [1, 2, 3]}}
+  reply: {status: 400}
+
+- name: events subscribe with the name, then stream until the client goes
+  request: {method: GET, path: "/boards/art/events?name=ann"}
+  answers:
+  - ask: {channel: {subscribe: 'board:art', as: {name: ann}}}
+    answer: {ok: true, id: 3, members: {'board:art': [{name: bo}]}}
+  - ask: {channel: {receive: 15000}}
+    answer: {ok: true, messages: [{channel: 'board:art', data: {points: [1, 2]}}, {channel: 'board:art', left: {name: bo}}], missed: 0}
+  - ask: {channel: {receive: 15000}}
+    answer: {ok: true, messages: [], missed: 0}
+  - ask: {channel: {receive: 15000}}
+    answer: {ok: true, messages: [], missed: 0, gone: true}
+  reply:
+    status: 200
+    headers: {content-type: text/event-stream}
+    text: "event: subscribed\ndata: {\"ok\":true,\"id\":3,\"members\":{\"board:art\":[{\"name\":\"bo\"}]}}\n\ndata: {\"channel\":\"board:art\",\"data\":{\"points\":[1,2]}}\n\nevent: left\ndata: {\"channel\":\"board:art\",\"left\":{\"name\":\"bo\"}}\n\n: keepalive\n\n"
+
+- name: a refused subscribe is a 400, not a stream
+  request: {method: GET, path: /boards/art/events}
+  answers:
+  - ask: {channel: {subscribe: 'board:art', as: {name: someone}}}
+    answer: {ok: false, error: too many}
+  reply: {status: 400, json: {error: too many}}
+
+- name: who and boards
+  request: {method: GET, path: /boards/art/who}
+  answers:
+  - ask: {channel: {members: 'board:art'}}
+    answer: {ok: true, count: 3, members: [{name: ann}, {name: bo}]}
+  reply: {json: {count: 3, names: [ann, bo]}}
+
+- name: boards lists the channels
+  request: {method: GET, path: /boards}
+  answers:
+  - ask: {channel: {list: 'board:'}}
+    answer: {ok: true, channels: [{name: 'board:art', count: 2}]}
+  reply: {json: {boards: [{board: art, count: 2}]}}

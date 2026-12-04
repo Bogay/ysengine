@@ -15,7 +15,8 @@
 //! workers (a *generation*); new requests go to it, and the old workers
 //! stop once their requests are done.
 
-use crate::asks::{perform, perform_all, Ctx};
+use crate::asks::{has_channel, perform, perform_all, Ctx};
+use crate::channels::{Hub, Me, Subscription};
 use crate::metrics::Metrics;
 use crate::storage::Slot;
 use crate::config::AppConfig;
@@ -78,7 +79,7 @@ enum Job {
 }
 
 /// A part of a streamed reply's body, or why it broke off.
-type Part = Result<Bytes, std::io::Error>;
+pub type Part = Result<Bytes, std::io::Error>;
 
 /// What a worker hands back for a request: the reply, and for a streamed
 /// one the body's parts as they come.
@@ -151,8 +152,9 @@ impl Drop for Pool {
 
 impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
-    pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, metrics: Arc<Metrics>) -> Result<Pool, String> {
-        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics });
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Result<Pool, String> {
+        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics, hub });
         let app = Arc::new(app);
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut workers = Vec::new();
@@ -209,6 +211,9 @@ struct Pending {
     asks: usize,
     deadline: Instant,
     id: String,
+    /// Its channel subscription, once it makes a channel ask; dropped
+    /// (leaving the channels) when the request ends.
+    sub: Option<Arc<Subscription>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -243,7 +248,7 @@ fn worker(
             return;
         }
         let Ok(job) = rx.recv() else { return };
-        let (step, out, asks, deadline, id) = match job {
+        let (step, out, asks, deadline, id, sub) = match job {
             Job::Stop => {
                 stopping = true;
                 continue;
@@ -251,12 +256,12 @@ fn worker(
             Job::Request { req, reply } => {
                 let id = req.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id)
+                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id, None)
             }
             Job::Scheduled { event, reply } => {
                 let id = event.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id)
+                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id, None)
             }
             Job::Answer { id, answer } => {
                 let Some(p) = pending.remove(&id) else { continue };
@@ -268,17 +273,17 @@ fn worker(
                     Out::Reply(_) => catch_unwind(AssertUnwindSafe(|| iso.resume(p.k, &answer))),
                     Out::Stream(_) => catch_unwind(AssertUnwindSafe(|| iso.part(p.k, &answer))),
                 };
-                (step, p.out, p.asks, p.deadline, p.id)
+                (step, p.out, p.asks, p.deadline, p.id, p.sub)
             }
         };
         for line in iso.take_log() {
             eprintln!("[{}] {line}", app.main_name);
         }
         // Wait for `k` again: as the answer to an ask, or to pull a part.
-        let mut wait = |k, out, asks, deadline, id| {
+        let mut wait = |k, out, asks, deadline, id, sub| {
             let n = next;
             next += 1;
-            pending.insert(n, Pending { k, out, asks, deadline, id });
+            pending.insert(n, Pending { k, out, asks, deadline, id, sub });
             n
         };
         match step {
@@ -300,7 +305,7 @@ fn worker(
                 let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
                 let _ = tx.send(Answer { reply, parts: Some(prx) });
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                let n = wait(k, Out::Stream(ptx), 0, deadline, id);
+                let n = wait(k, Out::Stream(ptx), 0, deadline, id, sub);
                 let _ = self_tx.send(Job::Answer { id: n, answer: Json::Null });
             }
             Ok(Ok(Step::Chunk { text, k })) => {
@@ -312,7 +317,7 @@ fn worker(
                 // The next part is pulled once this one is on its way, so a
                 // slow client holds the stream back, not the isolate.
                 let n = match k {
-                    Some(k) => Some(wait(k, Out::Stream(ptx.clone()), 0, Instant::now() + Duration::from_millis(config.deadline_ms), id)),
+                    Some(k) => Some(wait(k, Out::Stream(ptx.clone()), 0, Instant::now() + Duration::from_millis(config.deadline_ms), id, sub)),
                     None => {
                         done(&load);
                         None
@@ -338,10 +343,24 @@ fn worker(
                     done(&load);
                     continue;
                 }
-                let n = wait(k, out, asks + 1, deadline, id);
+                // A channel ask: the request's subscription (made on the
+                // first), and for a streamed reply its body, to notice the
+                // client leave while it waits.
+                let sub = match sub {
+                    None if has_channel(&effect, all) => Some(ctx.hub.subscriber()),
+                    s => s,
+                };
+                let chan = sub.as_ref().map(|s| Me {
+                    sub: s.clone(),
+                    stream: match &out {
+                        Out::Stream(tx) => Some(tx.clone()),
+                        Out::Reply(_) => None,
+                    },
+                });
+                let n = wait(k, out, asks + 1, deadline, id, sub);
                 let (me, ctx) = (self_tx.clone(), ctx.clone());
                 rt.spawn(async move {
-                    let answer = if all { perform_all(effect, ctx, deadline).await } else { perform(effect, ctx, deadline).await };
+                    let answer = if all { perform_all(effect, ctx, deadline, chan).await } else { perform(effect, ctx, deadline, chan).await };
                     let _ = me.send(Job::Answer { id: n, answer });
                 });
             }
@@ -394,6 +413,8 @@ struct State {
     next_id: AtomicU64,
     started: u64,
     metrics: Arc<Metrics>,
+    /// Pub/sub channels, kept across reloads.
+    hub: Arc<Hub>,
 }
 
 /// A running server; dropping it stops it at once.
@@ -464,11 +485,12 @@ fn isolates(config: &AppConfig, opts: &Options) -> usize {
 pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
     let metrics = Arc::new(Metrics::default());
+    let hub = Hub::new();
     let (pool, broken, config) = match App::read(dir) {
         Ok(app) => {
             let config = app.config.clone();
             let n = isolates(&config, &opts);
-            match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref(), metrics.clone()) {
+            match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref(), metrics.clone(), hub.clone()) {
                 Ok(p) => (Some(Arc::new(p)), None, config),
                 Err(e) if opts.dev => (None, Some(e), config),
                 Err(e) => return Err(e),
@@ -504,6 +526,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         next_id: AtomicU64::new(0),
         started: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         metrics,
+        hub,
     });
     let (stop, mut stopping) = watch::channel(false);
     let (drained_tx, drained) = oneshot::channel();
@@ -541,6 +564,8 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
             });
         }
         drop(listener);
+        // Streams waiting on a channel get `"closing" true` and can end.
+        st.hub.close();
         let drain = Duration::from_millis(st.config.read().unwrap().drain_ms);
         let all = tokio::time::timeout(drain, graceful.shutdown()).await.is_ok();
         let _ = drained_tx.send(all);
@@ -651,13 +676,13 @@ async fn test_scheduled(st: &Arc<State>, req: &Map<String, Json>) -> Reply {
 /// Load the app again into a new generation of workers; on an error keep
 /// the old one.
 async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
-    let (dir2, opts, dev, metrics) = (dir.to_path_buf(), st.opts.clone(), st.opts.dev, st.metrics.clone());
+    let (dir2, opts, dev, metrics, hub) = (dir.to_path_buf(), st.opts.clone(), st.opts.dev, st.metrics.clone(), st.hub.clone());
     let started = Instant::now();
     let r = tokio::task::spawn_blocking(move || {
         let app = App::read(&dir2)?;
         let config = app.config.clone();
         let n = isolates(&config, &opts);
-        Pool::start(app, n, rt, dev, opts.db.as_deref(), metrics).map(|p| (p, config))
+        Pool::start(app, n, rt, dev, opts.db.as_deref(), metrics, hub).map(|p| (p, config))
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()));

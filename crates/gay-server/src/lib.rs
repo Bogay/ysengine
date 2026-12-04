@@ -8,6 +8,7 @@
 //! - [`server`]: worker threads, one isolate each, behind hyper; asks run
 //!   on tokio; hot reload swaps in a new set of isolates.
 //! - [`asks`], [`storage`]: what the app asks for (fetch, sleep, SQLite).
+//! - [`channels`]: pub/sub channels between requests.
 //! - [`testrun`]: `gay-server test`, requests with scripted answers.
 //! - [`workers`]: `gay-server build --target workers`.
 
@@ -15,6 +16,7 @@ pub use ys_server_core::{auth, config, crypto, http, isolate, load, request, rou
 
 pub mod asks;
 pub mod bundle;
+pub mod channels;
 pub mod metrics;
 pub mod server;
 pub mod storage;

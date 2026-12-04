@@ -227,6 +227,75 @@ defn server-impl-sse-text(data):
   t =: if(string?(data) data json/dump(data))
   =>: clojure::string/replace(t "\n" str("\n" "data:" " "))
 
+# ---- channels: pub/sub between requests (docs/server.md, "Channels")
+
+# Join channels (a name or a list of names); with `member` (any data), the
+# others see it in their presence. Answer: {"ok" true "id" n "members"
+# {channel [the others' members]}}. The request stays subscribed until it
+# ends; messages wait for `receive`.
+defn subscribe:
+  (channels): hash-map("channel" hash-map("subscribe" channels))
+  (channels member): hash-map("channel" hash-map("subscribe" channels "as" member))
+
+defn unsubscribe(channels): hash-map("channel" hash-map("unsubscribe" channels))
+
+# Send data to a channel's subscribers (except the one with id `except`,
+# from its subscribe). Answer: {"ok" true "subscribers" n}.
+defn publish:
+  (channel data): hash-map("channel" hash-map("publish" channel "data" data))
+  (channel data except): hash-map("channel" hash-map("publish" channel "data" data "except" except))
+
+# Wait up to ms (and the request's deadline) for messages. Answer: {"ok"
+# true "messages" [..] "missed" n}; a message is {"channel" c "data" d},
+# {"channel" c "joined" member} or {"channel" c "left" member}. Empty when
+# the time ran out; "gone" true when the client left, "closing" true when
+# the server is stopping.
+defn receive(ms): hash-map("channel" hash-map("receive" ms))
+
+# Who is in a channel: {"ok" true "count" n "members" [..]} (count has the
+# subscribers that gave no member too).
+defn channel-members(channel): hash-map("channel" hash-map("members" channel))
+
+# Channels with subscribers whose names start with prefix: {"ok" true
+# "channels" [{"name" "count"}]}.
+defn channel-list(prefix): hash-map("channel" hash-map("list" prefix))
+
+# Server-sent events from channels: subscribe (as opts "as"), then send
+# each message as it comes, and a comment every opts "keepalive" seconds
+# (15) so proxies keep the connection. The first event is `subscribed`
+# with subscribe's answer (its id is what publish's `except` takes). A data
+# message is an unnamed event (EventSource onmessage) of the whole message,
+# presence is a `joined` or `left` event; opts "event" replaces that: a
+# function from a message to sse text, or nil to skip it.
+defn channel-events:
+  (channels): channel-events(channels {})
+  (channels opts):
+    ask subscribe(channels get(opts "as")):
+      fn(r):
+        if r.ok:
+          event-stream(\(chunk(sse("subscribed" r) server-impl-pump(opts))))
+          json(400 hash-map("error" r.error))
+
+defn server-impl-pump(opts):
+  ms =: 1000 * get(opts "keepalive" 15)
+  fmt =: get(opts "event" server-impl-channel-event)
+  fn(_):
+    ask receive(ms):
+      fn(r):
+        cond:
+          not(r.ok): chunk(sse("error" r))
+          r.gone || r.closing: done()
+          else:
+            lost =: if((r.missed > 0) sse("missed" r.missed) "")
+            text =: str(lost apply(str remove(nil? map(fmt r.messages))))
+            =>: chunk(if(empty?(text) str(":" " keepalive\n\n") text) server-impl-pump(opts))
+
+defn server-impl-channel-event(m):
+  cond:
+    contains?(m "joined"): sse("joined" m)
+    contains?(m "left"): sse("left" m)
+    else: sse(m)
+
 # ---- for the server
 
 defn server-impl-normalize(x):

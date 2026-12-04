@@ -1,8 +1,9 @@
 //! Doing what an app asks, natively: ys-server-core's asks module sorts an
 //! ask, and this does the ones that need I/O on tokio (fetch through
 //! src/http.rs, sleep, the database through [`crate::storage`], random
-//! through the OS).
+//! through the OS, channels through [`crate::channels`]).
 
+use crate::channels::Me;
 use crate::config::AppConfig;
 use crate::storage::Slot;
 use crate::{crypto, http};
@@ -17,6 +18,8 @@ pub struct Ctx {
     pub config: AppConfig,
     pub db: Slot,
     pub metrics: Arc<crate::metrics::Metrics>,
+    /// The server's channels (shared by every reload).
+    pub hub: Arc<crate::channels::Hub>,
 }
 
 fn now_ms() -> u64 {
@@ -37,8 +40,9 @@ pub fn local(effect: &Value, db: &Slot, now_ms: u64) -> Option<Value> {
     crypto::perform(effect, now_ms).or_else(|| db.perform(effect, now_ms))
 }
 
-/// Do one ask; the answer comes back by `deadline` at the latest.
-pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant) -> Value {
+/// Do one ask; the answer comes back by `deadline` at the latest. `me`:
+/// the request's channel subscription, when it makes channel asks.
+pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>) -> Value {
     let left = deadline.saturating_duration_since(Instant::now());
     match sort(&effect, &ctx.config, left.as_secs_f64() * 1000.0, now_ms()) {
         Sorted::Done(a) => a,
@@ -47,6 +51,7 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant) -> Value {
             Ok(a) => reword(a),
             Err(e) => failed(format!("fetch: {e}")),
         },
+        Sorted::Channel(ask) => crate::channels::perform(ask, me.as_ref(), deadline).await,
         Sorted::Sleep(ms) => {
             tokio::time::sleep(Duration::from_secs_f64(ms / 1000.0)).await;
             Value::Null
@@ -65,12 +70,21 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant) -> Value {
 }
 
 /// Do every ask at once; their answers in order.
-pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant) -> Value {
+pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>) -> Value {
     let Value::Array(list) = effects else { return failed("ask-all wants a list of asks") };
-    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline))).collect();
+    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline, me.clone()))).collect();
     let mut out = Vec::new();
     for t in tasks {
         out.push(t.await.unwrap_or_else(failed));
     }
     Value::Array(out)
+}
+
+/// Does `effect` (one ask, or a list of them for ask-all) hold a channel ask?
+pub fn has_channel(effect: &Value, all: bool) -> bool {
+    let one = |e: &Value| e.get("channel").is_some();
+    match (all, effect) {
+        (true, Value::Array(l)) => l.iter().any(one),
+        _ => one(effect),
+    }
 }

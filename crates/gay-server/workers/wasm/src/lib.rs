@@ -322,6 +322,11 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
                     }})
                 }
                 Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
+                Sorted::Channel(_) => {
+                    // A Durable Object per channel would keep them (#595 follow-up).
+                    answers.push(Some(failed("channels are native gay-server only for now: the Workers build has none yet")));
+                    continue;
+                }
                 Sorted::Store(e) => {
                     // D1 would run a second statement; SQLite refuses it.
                     if let Some(a) = ys_server_core::sql::more_than_one(&e) {
