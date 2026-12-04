@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Frames are drawn only when the picture may have changed** ([#471](https://github.com/Bogay/ysengine/issues/471),
+  [#492](https://github.com/Bogay/ysengine/issues/492)). The window drew a frame on every vsync whatever happened. Now it
+  draws after an update, a reload, a window event, and while the dev tools, hosted games or online play are on.
+  An idle turn-based game (delve, Xvfb + lavapipe) went from 263% CPU to 0.5%, and pong (60 ticks) from 229% to 46%.
+- **`update-again` and `wake-in`** ([#477](https://github.com/Bogay/ysengine/issues/477),
+  [#492](https://github.com/Bogay/ysengine/issues/492)). A turn-based game can ask for one more update now
+  (`{"update-again" true}`) or after some seconds (`{"wake-in" 1.0}`); the update's `input.woke` says `"again"` or
+  `"timer"`. The ui prelude asks for one after a frame with events, so turn-based ui shows a click's result at once.
+
 - **Fallback fonts** ([#507](https://github.com/Bogay/ysengine/issues/507)). An entry of the config's `fonts`
   list can be `{name: mono, fallback: [huninn, noto-kr]}`: a character `mono` lacks is drawn with the first of
   those fonts that has it, and `text-width` measures it that way, on the desktop and in the browser (which loads

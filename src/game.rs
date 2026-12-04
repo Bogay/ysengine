@@ -431,6 +431,9 @@ pub struct Game {
     /// init's `volume` and `content-scale` effects, put before the first
     /// update's effects.
     init_volume: Vec<Value>,
+    /// init's `update-again` and `wake-in` effects, for the window to
+    /// schedule the first update of a turn-based game by (#477, #492).
+    pub init_wake: Vec<Value>,
     /// How many times init has run: a restart stops the game's sound voices.
     pub starts: u64,
     /// The language a `locale` effect chose (`set-locale`), ahead of the
@@ -585,6 +588,7 @@ impl Game {
             config_rate: 60,
             init_games: Vec::new(),
             init_volume: Vec::new(),
+            init_wake: Vec::new(),
             starts: 0,
             locale_choice: None,
             lang_set: false,
@@ -991,7 +995,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     fn finish_start(&mut self, r: Result<Value, YsError>) {
         match self.take_step(r, "init") {
             // Only save, physics, fs, game, locale, volume, content-scale,
-            // font-fallback and mesh effects are honoured from init (the web build applies all of
+            // font-fallback, mesh, update-again and wake-in effects are honoured from init (the web build applies all of
             // them; saves and physics must match so both keep the same slots
             // and the same world). fs requests are answered in the first
             // update's input, and volume, content-scale, font-fallback and mesh effects come
@@ -1005,6 +1009,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
                 self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some()).cloned().collect();
+                self.init_wake = fx.iter().filter(|e| e.get("update-again").is_some() || e.get("wake-in").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),

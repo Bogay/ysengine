@@ -33,8 +33,16 @@ scrolled =: test-step(layout {"mouse" {"x" 60 "y" 200 "wheel" 3}})
 picked =: test-step(scrolled {"mouse" {"x" 60 "y" 210 "pressed" true "released" true}})
 # The second tab.
 tabbed =: test-step(layout {"pressed" ["right"]})
+# A turn-based frame (dt 0) with a click asks for one more update (#477); a
+# ticking one, or the update that was that one, doesn't.
+click =: hash-map("mouse" hash-map("x" 10 "y" 10 "pressed" true "released" true))
+clicked-fx =: fn([in] ui-effects(ui-end(ui-button(ui-begin(ui-new({}) in) "b" [0 0 50 20] "x"))))
 
 =>: check(
+  expect("turn-based ui asks for one more update" clicked-fx(assoc(click "dt" 0)) [{"update-again" true}])
+  expect("a ticking ui doesn't" clicked-fx(assoc(click "dt" 0.016)) [])
+  expect("nor does the update it asked for" clicked-fx(assoc(click "dt" 0 "woke" "again")) [])
+  expect("nor a frame without events" clicked-fx(hash-map("dt" 0)) [])
   expect("starts on the title" s0.page "title")
   expect("menu opens settings" settings.page "settings")
   expect("settings focuses volume" settings.ui.focus "volume")

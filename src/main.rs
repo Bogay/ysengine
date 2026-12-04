@@ -116,7 +116,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
@@ -221,10 +221,13 @@ fn apply_effects(
             || e.get("ask-close").is_some()
             || e.get("ime").is_some()
             || e.get("content-scale").is_some()
+            || e.get("update-again").is_some()
+            || e.get("wake-in").is_some()
             || host::Hosts::is_effect(e)
         {
             // Game::update handles saves, App::finish_tick the lobby,
-            // ask-close and content-scale, and host_after the hosted games.
+            // ask-close, content-scale, update-again and wake-in (schedule),
+            // and host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -477,6 +480,15 @@ const SENT_KEPT: usize = 600;
 /// How long to keep trying to get back to the relay after a drop.
 const RECONNECT_FOR: Duration = Duration::from_secs(60);
 
+/// The shortest gap between two `update-again` updates in a row (#477): a
+/// game that asks every time runs about 60 a second, not as fast as it can.
+const AGAIN_EVERY: Duration = Duration::from_millis(16);
+/// The longest `wake-in`, in seconds (a day).
+const MAX_WAKE_IN: f64 = 86_400.0;
+/// How often an idle turn-based game's loop looks at pads, reloads, files
+/// and http answers. It draws nothing unless something changed (#471).
+const IDLE_POLL: Duration = Duration::from_millis(16);
+
 impl NetPlay {
     /// `rollback`: the window of a game that plays by rollback, when the
     /// room's `start` agrees (`rollback_mode`); None for lockstep.
@@ -672,6 +684,17 @@ struct App {
     cursors: windowfx::Cursors,
     last: Instant,
     acc: f64,
+    /// The picture may have changed since the last frame drawn (an update,
+    /// a reload, a window event): `about_to_wait` asks for a frame only
+    /// then (#471, #492).
+    dirty: bool,
+    /// A turn-based game asked for one more update (`update-again`, #477).
+    again: bool,
+    /// When the last `update-again` update ran, so a game that asks every
+    /// time still runs at most about 60 of them a second.
+    again_last: Option<Instant>,
+    /// When a turn-based game asked to update again (`wake-in`, #492).
+    wake_at: Option<Instant>,
     last_reload_check: Instant,
     record: Option<std::fs::File>,
     replay: Option<VecDeque<Value>>,
@@ -821,7 +844,34 @@ impl App {
         self.finish_tick(fx);
     }
 
+    /// `update-again` and `wake-in` effects (#477, #492): one more update
+    /// of a turn-based game straight away, or after some seconds. Only for
+    /// a live, offline, turn-based game: one that ticks updates anyway, a
+    /// replay plays its recorded inputs, and online games run in turns.
+    fn schedule(&mut self, fx: &[Value]) {
+        if self.game.config.tick_rate != 0 || self.net.is_some() || self.replay.is_some() {
+            return;
+        }
+        for e in fx {
+            if e.get("update-again").is_some_and(|v| v.as_bool() != Some(false)) {
+                self.again = true;
+            }
+            match e.get("wake-in") {
+                None => {}
+                Some(v) => match v.as_f64() {
+                    Some(secs) if secs.is_finite() && secs >= 0.0 => {
+                        self.wake_at = Some(Instant::now() + Duration::from_secs_f64(secs.min(MAX_WAKE_IN)));
+                    }
+                    _ if v.is_null() || v.as_bool() == Some(false) => self.wake_at = None,
+                    _ => eprintln!("wake-in wants seconds (0 or more), or null to cancel, not {v}"),
+                },
+            }
+        }
+    }
+
     fn finish_tick(&mut self, fx: Vec<Value>) {
+        self.dirty = true;
+        self.schedule(&fx);
         if let Some(c) = fx.iter().rev().find_map(|e| e.get("content-scale")) {
             match content_scale(c) {
                 Ok(k) if k != self.content_scale => {
@@ -1055,10 +1105,12 @@ impl App {
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.last_reload_check = now;
             if self.game.poll_scenes() {
+                self.dirty = true;
                 println!("[reload] scenes");
             }
             self.game.poll_watches();
             if self.game.poll_reload() {
+                self.dirty = true;
                 println!("[reload] code");
                 self.reported_draw.clear(); // report again after an edit
                 self.audio.reload();
@@ -1077,6 +1129,7 @@ impl App {
         }
         if self.game.error.is_some() {
             if self.game.error != self.reported_error {
+                self.dirty = true;
                 let e = self.game.error.as_deref().unwrap_or("");
                 eprintln!("{e}");
                 if self.bundled {
@@ -1131,7 +1184,22 @@ impl App {
                 || self.game.http_waiting()
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
-            if woke || lobby_moved || self.game.has_scene_edit() || asked {
+            // init's update-again and wake-in.
+            if !self.game.init_wake.is_empty() {
+                let w = std::mem::take(&mut self.game.init_wake);
+                self.schedule(&w);
+            }
+            // update-again (at most about 60 a second in a row) and wake-in.
+            let now = Instant::now();
+            let again = self.again && self.again_last.is_none_or(|t| now - t >= AGAIN_EVERY);
+            let timer = self.wake_at.is_some_and(|t| now >= t);
+            if woke || lobby_moved || self.game.has_scene_edit() || asked || again || timer {
+                if timer {
+                    self.wake_at = None;
+                }
+                self.input.woke = if again { Some("again") } else if timer { Some("timer") } else { None };
+                self.again_last = if again { Some(now) } else { None };
+                self.again = false;
                 self.tick_local(0.0);
             }
             return;
@@ -1668,6 +1736,12 @@ impl App {
     }
 
     fn on_window_event(&mut self, el: &ActiveEventLoop, event: WindowEvent) {
+        // Anything but the pointer moving may change the picture (a resize,
+        // a dev-tools key, focus): draw the next frame. A mouse move that
+        // wakes the game draws through its update.
+        if !matches!(event, WindowEvent::CursorMoved { .. } | WindowEvent::AxisMotion { .. } | WindowEvent::RedrawRequested) {
+            self.dirty = true;
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if self.asks_before_close() {
@@ -1799,12 +1873,50 @@ impl App {
                 };
                 self.input.scroll(x, y);
             }
+            // The game steps in about_to_wait; a frame only draws.
             WindowEvent::RedrawRequested => {
-                self.step();
+                self.dirty = false;
                 self.redraw();
             }
             _ => {}
         }
+    }
+
+    /// Whether to draw a frame now: after anything that may have changed the
+    /// picture, and always while the dev tools, hosted games, online play or
+    /// the crash screen show things that change on their own (#471, #492).
+    fn wants_frame(&self) -> bool {
+        self.dirty
+            || self.dev.overlay
+            || self.dev.paused
+            || self.hosts.used
+            || self.net.is_some()
+            || (self.crashed.is_some() && self.crash_frames > 0)
+    }
+
+    /// When the loop should look again: the next tick of a game that ticks,
+    /// a pending `update-again` or `wake-in`, else after IDLE_POLL.
+    fn next_wake(&self) -> Instant {
+        let now = Instant::now();
+        // The accumulator's next tick: offline, online and in a replay
+        // (which plays a turn-based recording at 4 inputs a second).
+        let per = match self.game.config.tick_rate {
+            0 if self.replay.is_some() => 0.25,
+            0 => 0.0,
+            r => 1.0 / r as f64,
+        };
+        if per > 0.0 && !self.dev.paused {
+            let left = (per - self.acc).max(0.0);
+            return now + Duration::from_secs_f64(left).min(IDLE_POLL);
+        }
+        let mut at = now + IDLE_POLL;
+        if self.again {
+            at = at.min(self.again_last.map_or(now, |t| t + AGAIN_EVERY));
+        }
+        if let Some(w) = self.wake_at {
+            at = at.min(w);
+        }
+        at.max(now)
     }
 
 }
@@ -1865,12 +1977,23 @@ impl ApplicationHandler for App {
         if let Some(w) = &self.win {
             self.cursors.flush(el, &w.window);
         }
-        // After its first few frames, the crash screen is drawn when the
-        // window asks (resize, expose).
+        // Step the game here, not when a frame draws, so a frame is drawn
+        // only when the picture may have changed (#471, #492). After its
+        // first few frames, the crash screen is drawn when the window asks
+        // (resize, expose).
+        if self.crashed.is_none() && self.win.is_some() {
+            if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.step())) {
+                return self.crash(el, p);
+            }
+            if self.closing {
+                return el.exit();
+            }
+        }
         if let Some(w) = &self.win
-            && (self.crashed.is_none() || self.crash_frames > 0) {
+            && self.wants_frame() {
             w.window.request_redraw();
         }
+        el.set_control_flow(ControlFlow::WaitUntil(self.next_wake()));
     }
 }
 
@@ -2602,6 +2725,10 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         cursors,
         last: Instant::now(),
         acc: 0.0,
+        dirty: true,
+        again: false,
+        again_last: None,
+        wake_at: None,
         last_reload_check: Instant::now(),
         record,
         audio: if args.cmd == "replay" || args.mute { Audio::silent() } else { Audio::open(args.dir.join("assets")) },

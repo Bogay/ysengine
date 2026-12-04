@@ -52,6 +52,9 @@ const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back'
 const CLICK_TIME = 500, CLICK_SLOP = 4;
 // Ticks the local loop runs in one go to catch up before it drops time (src/main.rs step).
 const MAX_CATCH_UP = 5;
+// update-again updates in a row at most this often (ms), and the longest
+// wake-in (s), as src/main.rs AGAIN_EVERY and MAX_WAKE_IN.
+const AGAIN_EVERY_MS = 16, MAX_WAKE_IN = 86400;
 // The `cursor` effect's names (CSS cursors).
 const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
 
@@ -295,7 +298,7 @@ export function isLocaleEffect(fx) {
  *  with the game; src/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
-  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
+  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
   const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
@@ -1169,6 +1172,7 @@ export class Game {
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
     if ('open' in fx) this.openEffect(fx.open);
+    if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx);
     if ('cursor' in fx) this.setCursor(fx);
     if ('ime' in fx) this.setIme(fx.ime);
     if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
@@ -1176,6 +1180,23 @@ export class Game {
     // Like sounds, no rumbles from the past while catching up.
     if ('rumble' in fx && !this.quiet) this.rumble(fx);
   }
+
+  /** `update-again` and `wake-in` (#477, #492): one more update of a
+   *  turn-based game straight away, or after some seconds, as on the
+   *  desktop (src/main.rs schedule). Online games run in turns: not there. */
+  schedule(fx) {
+    if (this.config['tick-rate'] !== 0 || this.net) return;
+    if ('update-again' in fx && fx['update-again'] !== false) this.again = true;
+    if ('wake-in' in fx) {
+      const v = fx['wake-in'];
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) this.wakeAt = performance.now() + Math.min(v, MAX_WAKE_IN) * 1000;
+      else if (v == null || v === false) this.wakeAt = null;
+      else this.log(`wake-in wants seconds (0 or more), or null to cancel, not ${JSON.stringify(v)}`);
+    }
+  }
+
+  againDue(now) { return !!this.again && (this.againLast == null || now - this.againLast >= AGAIN_EVERY_MS); }
+  timerDue(now) { return this.wakeAt != null && now >= this.wakeAt; }
 
   /** The `open` effect: an http, https or mailto address in a new tab. Not
    *  while catching up or online (every machine runs every player's update).
@@ -1465,6 +1486,8 @@ export class Game {
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     if (this.pasted) input.paste = this.pasted;
+    if (this.woke) input.woke = this.woke;
+    this.woke = null;
     if (this.preedit) input.preedit = { text: this.preedit.text, cursor: this.preedit.cursor };
     const music = this.audio.music();
     if (music) input.music = music;
@@ -2563,7 +2586,13 @@ export class Game {
         }
         if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
         if (steps) this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()))) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
+        // update-again (at most about 60 a second in a row) and wake-in say why in input.woke.
+        const again = this.againDue(now), timer = this.timerDue(now);
+        this.woke = again ? 'again' : timer ? 'timer' : null;
+        if (timer) this.wakeAt = null;
+        this.againLast = again ? now : null;
+        this.again = false;
         await this.exclusive(() => this.update(0));
         this.render();
       } else if (rate === 0 && this.hosts.used && this.hosts.dirty) {

@@ -64,6 +64,8 @@ for (const [fx, want] of [
   [{ game: 'start', id: 'g' }, 'offline'],
   [{ pick: [1, 2], id: 'p' }, 'offline'],
   [{ open: 'https://example.com' }, 'offline'],
+  [{ 'update-again': true }, 'offline'],
+  [{ 'wake-in': 1 }, 'offline'],
 ]) check(fx, want);
 
 console.log(`${cases - failed}/${cases} rollback effect checks passed`);
