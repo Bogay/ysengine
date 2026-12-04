@@ -23,7 +23,11 @@ pub const MAX_FILES: usize = 20_000;
 
 /// The files under `dir/sub`, as paths from the app folder with `/`
 /// (`content/guide.md`), sorted, with their bytes. Hidden files and folders
-/// (`.git`, `.DS_Store`) are left out.
+/// (`.git`, `.DS_Store`) are left out, except `.well-known/`.
+///
+/// Links are followed (the app's author made them: `content/docs` may link
+/// to a docs folder elsewhere), but a folder linked from inside itself is an
+/// error rather than a loop.
 pub fn read_folder(dir: &Path, sub: &str, max_total: u64) -> Result<Vec<(String, Vec<u8>)>, String> {
     let root = dir.join(sub);
     let md = std::fs::metadata(&root).map_err(|e| format!("{}: {e}", root.display()))?;
@@ -32,13 +36,14 @@ pub fn read_folder(dir: &Path, sub: &str, max_total: u64) -> Result<Vec<(String,
     }
     let mut out = Vec::new();
     let mut total = 0u64;
-    let mut stack = vec![(root, sub.trim_end_matches('/').to_string())];
-    while let Some((d, rel)) = stack.pop() {
+    let real = |p: &Path| p.canonicalize().map_err(|e| format!("{}: {e}", p.display()));
+    let mut stack = vec![(real(&root)?, root, sub.trim_end_matches('/').to_string())];
+    while let Some((real_d, d, rel)) = stack.pop() {
         let rd = std::fs::read_dir(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         for e in rd {
             let e = e.map_err(|e| format!("{}: {e}", d.display()))?;
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
+            if name.starts_with('.') && name != ".well-known" {
                 continue;
             }
             let p = e.path();
@@ -46,7 +51,12 @@ pub fn read_folder(dir: &Path, sub: &str, max_total: u64) -> Result<Vec<(String,
             // Follows links, as reading the file would.
             let md = std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display()))?;
             if md.is_dir() {
-                stack.push((p, path));
+                let r = real(&p)?;
+                // A link back up the folders above it would never end.
+                if real_d.starts_with(&r) {
+                    return Err(format!("{path} links to a folder above it"));
+                }
+                stack.push((r, p, path));
                 continue;
             }
             if md.len() > MAX_FILE {
@@ -161,7 +171,8 @@ impl Statics {
         let not_modified = headers
             .iter()
             .filter(|(k, _)| k == "if-none-match")
-            .any(|(_, v)| v.split(',').any(|t| t.trim() == found.etag || t.trim() == "*"));
+            // Weak comparison (RFC 9110 13.1.2): W/"x" matches "x".
+            .any(|(_, v)| v.split(',').map(str::trim).any(|t| t.strip_prefix("W/").unwrap_or(t) == found.etag || t == "*"));
         let mut h = vec![
             ("content-type".to_string(), found.content_type.to_string()),
             ("etag".to_string(), found.etag.clone()),
@@ -282,6 +293,25 @@ mod tests {
         assert!(r.body.is_empty());
         assert!(r.headers.iter().any(|(k, v)| k == "etag" && *v == tag));
         assert_eq!(s.serve("GET", "/", &[("if-none-match".into(), "\"other\"".into())]).unwrap().status, 200);
+        assert_eq!(s.serve("GET", "/", &[("if-none-match".into(), format!("W/{tag}"))]).unwrap().status, 304);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folders() {
+        let d = std::env::temp_dir().join(format!("gs-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("public/.well-known")).unwrap();
+        std::fs::create_dir_all(d.join("public/.git")).unwrap();
+        std::fs::write(d.join("public/.well-known/security.txt"), "x").unwrap();
+        std::fs::write(d.join("public/.git/HEAD"), "x").unwrap();
+        std::fs::write(d.join("public/.env"), "x").unwrap();
+        std::fs::write(d.join("public/a.css"), "x").unwrap();
+        let s = Statics::read(&d, "public", None).unwrap();
+        assert_eq!(s.files.keys().collect::<Vec<_>>(), ["/.well-known/security.txt", "/a.css"]);
+        std::os::unix::fs::symlink("..", d.join("public/up")).unwrap();
+        assert!(Statics::read(&d, "public", None).unwrap_err().contains("above it"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
