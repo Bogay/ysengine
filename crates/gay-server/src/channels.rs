@@ -17,9 +17,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 use ys_server_core::asks::failed;
-use ys_server_core::channels::{Ask, LIST_MAX, PER_SUBSCRIBER, QUEUE};
+use ys_server_core::channels::{Ask, LIST_MAX, PER_SUBSCRIBER, QUEUE, QUEUE_BYTES};
 
 /// Every channel of the server.
 #[derive(Default)]
@@ -44,18 +44,35 @@ struct State {
     channels: BTreeSet<String>,
     /// Presence data (`subscribe`'s `as`), shown to the others.
     member: Option<Json>,
-    queue: VecDeque<Json>,
+    /// Messages, shared with the other subscribers they went to, and
+    /// their size as JSON.
+    queue: VecDeque<(Arc<Json>, usize)>,
+    /// The sizes in `queue`, added up.
+    bytes: usize,
     missed: u64,
 }
 
+/// A message to queue on subscribers: built once, shared by all of them.
+struct Msg(Arc<Json>, usize);
+
+impl Msg {
+    fn new(v: Json) -> Msg {
+        let n = v.to_string().len();
+        Msg(Arc::new(v), n)
+    }
+}
+
 impl Shared {
-    fn push(&self, msg: Json) {
+    fn push(&self, msg: &Msg) {
         let mut st = self.state.lock().unwrap();
-        if st.queue.len() >= QUEUE {
-            st.queue.pop_front();
+        st.queue.push_back((msg.0.clone(), msg.1));
+        st.bytes += msg.1;
+        // Drop the oldest past either limit, but always keep the newest.
+        while st.queue.len() > 1 && (st.queue.len() > QUEUE || st.bytes > QUEUE_BYTES) {
+            let (_, n) = st.queue.pop_front().unwrap();
+            st.bytes -= n;
             st.missed += 1;
         }
-        st.queue.push_back(msg);
         drop(st);
         self.notify.notify_one();
     }
@@ -108,7 +125,7 @@ impl Hub {
         if member.is_some() {
             st.member = member;
         }
-        let new: Vec<&String> = names.iter().filter(|n| !st.channels.contains(*n)).collect();
+        let new: BTreeSet<&String> = names.iter().filter(|n| !st.channels.contains(*n)).collect();
         if st.channels.len() + new.len() > PER_SUBSCRIBER {
             return failed(format!("channel subscribe: at most {PER_SUBSCRIBER} channels per request"));
         }
@@ -122,9 +139,9 @@ impl Hub {
             members.insert(name.clone(), Json::Array(others));
             if fresh {
                 if let Some(m) = &member {
-                    let msg = json!({"channel": name, "joined": m});
+                    let msg = Msg::new(json!({"channel": name, "joined": m}));
                     for s in subs.values() {
-                        s.push(msg.clone());
+                        s.push(&msg);
                     }
                 }
                 subs.insert(me.id, me.clone());
@@ -146,9 +163,9 @@ impl Hub {
             if subs.is_empty() {
                 ch.remove(name);
             } else if let Some(m) = &st.member {
-                let msg = json!({"channel": name, "left": m});
+                let msg = Msg::new(json!({"channel": name, "left": m}));
                 for s in subs.values() {
-                    s.push(msg.clone());
+                    s.push(&msg);
                 }
             }
         }
@@ -158,9 +175,9 @@ impl Hub {
         let ch = self.channels.lock().unwrap();
         let mut n = 0;
         if let Some(subs) = ch.get(name) {
-            let msg = json!({"channel": name, "data": data});
+            let msg = Msg::new(json!({"channel": name, "data": data}));
             for s in subs.values().filter(|s| Some(s.id) != except) {
-                s.push(msg.clone());
+                s.push(&msg);
                 n += 1;
             }
         }
@@ -183,9 +200,9 @@ impl Hub {
     }
 }
 
-/// Wait for messages, at most until `until`, or until `closed` says the
-/// client went away.
-async fn receive(hub: &Hub, me: &Shared, until: Instant, closed: Option<&tokio::sync::mpsc::Sender<Part>>) -> Json {
+/// Wait for messages, at most until `until`, until `closed` says the
+/// client went away, or until `retired` says a reload replaced this app.
+async fn receive(hub: &Hub, me: &Shared, until: Instant, closed: Option<&tokio::sync::mpsc::Sender<Part>>, retired: Option<&watch::Receiver<bool>>) -> Json {
     let gone = async {
         match closed {
             Some(tx) => tx.closed().await,
@@ -193,11 +210,21 @@ async fn receive(hub: &Hub, me: &Shared, until: Instant, closed: Option<&tokio::
         }
     };
     tokio::pin!(gone);
+    let mut retired = retired.cloned();
+    let replaced = async {
+        match retired.as_mut() {
+            // A dropped sender (the app is gone) counts as replaced too.
+            Some(rx) => drop(rx.wait_for(|r| *r).await),
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(replaced);
     loop {
         {
             let mut st = me.state.lock().unwrap();
             if !st.queue.is_empty() {
-                let messages: Vec<Json> = st.queue.drain(..).collect();
+                let messages: Vec<Json> = st.queue.drain(..).map(|(m, _)| Arc::unwrap_or_clone(m)).collect();
+                st.bytes = 0;
                 let missed = std::mem::take(&mut st.missed);
                 return json!({"ok": true, "messages": messages, "missed": missed});
             }
@@ -212,6 +239,9 @@ async fn receive(hub: &Hub, me: &Shared, until: Instant, closed: Option<&tokio::
             _ = me.notify.notified() => {}
             _ = tokio::time::sleep_until(until.into()) => return json!({"ok": true, "messages": [], "missed": 0}),
             _ = &mut gone => return json!({"ok": true, "messages": [], "missed": 0, "gone": true}),
+            // Streams end, so their clients (an EventSource reconnects)
+            // come back to the new version instead of holding the old one.
+            _ = &mut replaced => return json!({"ok": true, "messages": [], "missed": 0, "closing": true}),
         }
     }
 }
@@ -222,6 +252,8 @@ async fn receive(hub: &Hub, me: &Shared, until: Instant, closed: Option<&tokio::
 pub struct Me {
     pub sub: Arc<Subscription>,
     pub stream: Option<tokio::sync::mpsc::Sender<Part>>,
+    /// Turns true when a reload replaces the app this request runs in.
+    pub retired: Option<watch::Receiver<bool>>,
 }
 
 /// Do a channel ask.
@@ -237,7 +269,7 @@ pub async fn perform(ask: Ask, me: Option<&Me>, deadline: Instant) -> Json {
         Ask::Publish { name, data, except } => hub.publish(&name, data, except),
         Ask::Receive { ms } => {
             let until = (Instant::now() + Duration::from_secs_f64(ms / 1000.0)).min(deadline);
-            receive(hub, shared, until, me.stream.as_ref()).await
+            receive(hub, shared, until, me.stream.as_ref(), me.retired.as_ref()).await
         }
         Ask::Members { name } => hub.members(&name),
         Ask::List { prefix } => hub.list(&prefix),
@@ -253,7 +285,7 @@ mod tests {
     }
 
     fn me(hub: &Arc<Hub>) -> Me {
-        Me { sub: hub.subscriber(), stream: None }
+        Me { sub: hub.subscriber(), stream: None, retired: None }
     }
 
     fn later() -> Instant {
@@ -312,6 +344,48 @@ mod tests {
             assert_eq!(r["missed"], 3);
             assert_eq!(r["messages"][0]["data"], 3);
             assert_eq!(r["messages"].as_array().unwrap().len(), QUEUE);
+        });
+    }
+
+    #[test]
+    fn a_queue_keeps_at_most_queue_bytes() {
+        run(async {
+            let hub = Hub::new();
+            let (a, b) = (me(&hub), me(&hub));
+            for m in [&a, &b] {
+                perform(Ask::Subscribe { names: vec!["r".into()], member: None }, Some(m), later()).await;
+            }
+            let big = "x".repeat(60 << 10);
+            for _ in 0..40 {
+                hub.publish("r", json!(big), None);
+            }
+            // One message, shared by both queues, not copied for each.
+            let q = a.sub.me.state.lock().unwrap().queue.back().unwrap().0.clone();
+            assert!(Arc::ptr_eq(&q, &b.sub.me.state.lock().unwrap().queue.back().unwrap().0));
+            drop(q);
+            let r = perform(Ask::Receive { ms: 0.0 }, Some(&a), later()).await;
+            let kept = r["messages"].as_array().unwrap().len();
+            assert_eq!(kept as u64 + r["missed"].as_u64().unwrap(), 40);
+            assert!(kept * (60 << 10) <= QUEUE_BYTES && kept >= 16, "{kept}");
+            assert_eq!(a.sub.me.state.lock().unwrap().bytes, 0);
+        });
+    }
+
+    #[test]
+    fn receive_ends_when_a_reload_retires_the_app() {
+        run(async {
+            let hub = Hub::new();
+            let (tx, rx) = watch::channel(false);
+            let a = Me { sub: hub.subscriber(), stream: None, retired: Some(rx) };
+            perform(Ask::Subscribe { names: vec!["r".into()], member: None }, Some(&a), later()).await;
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                tx.send_replace(true);
+            });
+            let t = Instant::now();
+            let r = perform(Ask::Receive { ms: 5000.0 }, Some(&a), later()).await;
+            assert_eq!(r["closing"], true);
+            assert!(t.elapsed() < Duration::from_secs(2));
         });
     }
 

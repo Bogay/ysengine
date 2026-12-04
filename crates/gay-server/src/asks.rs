@@ -20,6 +20,9 @@ pub struct Ctx {
     pub metrics: Arc<crate::metrics::Metrics>,
     /// The server's channels (shared by every reload).
     pub hub: Arc<crate::channels::Hub>,
+    /// Set when a reload replaces this generation of the app: its channel
+    /// receives end, so streams move to the new one.
+    pub retired: tokio::sync::watch::Sender<bool>,
 }
 
 fn now_ms() -> u64 {

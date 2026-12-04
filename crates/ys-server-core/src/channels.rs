@@ -22,6 +22,10 @@ pub const PER_SUBSCRIBER: usize = 64;
 /// Messages kept for a subscriber between receives; past this the oldest
 /// go (the next receive says how many as `missed`).
 pub const QUEUE: usize = 256;
+/// The most bytes (as JSON) of messages kept for a subscriber; past this,
+/// too, the oldest go. It bounds a slow client's queue to 1 MiB rather
+/// than [`QUEUE`] × [`DATA_MAX`] (16 MiB).
+pub const QUEUE_BYTES: usize = 1 << 20;
 /// The largest message (`data`, or a member, as JSON), in bytes.
 pub const DATA_MAX: usize = 64 << 10;
 /// The most channels `list` gives back.

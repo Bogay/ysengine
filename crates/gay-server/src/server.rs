@@ -140,10 +140,12 @@ struct Worker {
 pub struct Pool {
     workers: Vec<Worker>,
     pub app: Arc<App>,
+    ctx: Arc<Ctx>,
 }
 
 impl Drop for Pool {
     fn drop(&mut self) {
+        self.ctx.retired.send_replace(true);
         for w in &self.workers {
             let _ = w.tx.send(Job::Stop);
         }
@@ -154,7 +156,7 @@ impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
     #[allow(clippy::too_many_arguments)]
     pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Result<Pool, String> {
-        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics, hub });
+        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics, hub, retired: tokio::sync::watch::Sender::new(false) });
         let app = Arc::new(app);
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut workers = Vec::new();
@@ -170,7 +172,7 @@ impl Pool {
             workers.push(Worker { tx, load });
         }
         drop(ready_tx);
-        let pool = Pool { workers, app };
+        let pool = Pool { workers, app, ctx };
         for _ in 0..pool.workers.len() {
             match ready_rx.recv() {
                 Ok(Ok(())) => {}
@@ -356,6 +358,7 @@ fn worker(
                         Out::Stream(tx) => Some(tx.clone()),
                         Out::Reply(_) => None,
                     },
+                    retired: Some(ctx.retired.subscribe()),
                 });
                 let n = wait(k, out, asks + 1, deadline, id, sub);
                 let (me, ctx) = (self_tx.clone(), ctx.clone());
@@ -514,7 +517,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         .map_err(|e| format!("listening on {host}:{port}: {e}"))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let metrics_addr = match opts.metrics.clone().or(config.metrics.clone()) {
-        Some(a) => Some(rt.block_on(serve_metrics(&a, metrics.clone()))?),
+        Some(a) => Some(rt.block_on(serve_metrics(&a, metrics.clone(), hub.clone()))?),
         None => None,
     };
     let state = Arc::new(State {
@@ -788,7 +791,7 @@ fn respond(a: Answer, head: bool) -> Response<Body> {
 }
 
 /// Serve `/metrics` on `addr`; the address it got.
-async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, String> {
+async fn serve_metrics(addr: &str, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Result<SocketAddr, String> {
     let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| format!("metrics on {addr}: {e}"))?;
     let at = listener.local_addr().map_err(|e| e.to_string())?;
     tokio::spawn(async move {
@@ -798,13 +801,13 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, 
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
-            let m = metrics.clone();
+            let (m, h) = (metrics.clone(), hub.clone());
             tokio::spawn(async move {
                 let svc = service_fn(move |req: Request<Incoming_>| {
-                    let m = m.clone();
+                    let (m, h) = (m.clone(), h.clone());
                     async move {
                         let r = if req.uri().path() == "/metrics" {
-                            Response::builder().header("content-type", "text/plain; version=0.0.4").body(Full::new(Bytes::from(m.render())))
+                            Response::builder().header("content-type", "text/plain; version=0.0.4").body(Full::new(Bytes::from(m.render(h.counts()))))
                         } else {
                             Response::builder().status(404).body(Full::new(Bytes::from_static(b"metrics are at /metrics\n")))
                         };

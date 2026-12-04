@@ -228,15 +228,16 @@ Underneath are asks, for streams of your own or a long poll:
 - `receive(ms)`: the messages that came since the last receive, waiting up to `ms` (and the
   request's deadline) for one. Answers `{"ok" true "messages" [..] "missed" n}`; a message
   is `{"channel" c "data" d}`, `{"channel" c "joined" member}` or `{"channel" c "left"
-  member}`. `"gone" true`: the client left; `"closing" true`: the server is stopping (end the
-  stream so the drain doesn't wait for it).
+  member}`. `"gone" true`: the client left; `"closing" true`: the server is stopping, or a reload
+  replaced the app (end the stream: the drain doesn't wait for it, and an EventSource
+  reconnects to the new version).
 - `channel-members(channel)`: `{"ok" true "count" n "members" [..]}` (`count` includes
   subscribers with no member).
 - `channel-list(prefix)`: `{"ok" true "channels" [{"name" "count"}]}`, by name.
 
 Limits: names up to 200 bytes, 64 channels per request, messages and members up to 64 KiB
-as JSON, and 256 messages waiting per subscriber (past that the oldest go, counted in
-`missed`). Channels live in the server process: every isolate and every reload shares them,
+as JSON, and 256 messages or 1 MiB waiting per subscriber, whichever comes first (past
+that the oldest go, counted in `missed`, so a slow client can't grow the server's memory). Channels live in the server process: every isolate and every reload shares them,
 but several machines behind a load balancer don't (that needs a broker; not built). In
 `gay-server test`, channel asks get answers from the test like fetch; `backend/live-board` is
 a whiteboard built on them, and its `e2e.mjs` runs two listeners against a real server.
@@ -415,8 +416,8 @@ the log with the request's id), and:
   read them again; restart for a new certificate.
 - **Metrics:** `--metrics 127.0.0.1:9090` (or app.yaml `metrics:`) serves Prometheus text
   at `/metrics` on an address of its own, away from the app's: requests by status class,
-  in flight, a latency histogram, asks by kind, reloads, isolate restarts and the memory
-  the process holds.
+  in flight, a latency histogram, asks by kind, reloads, isolate restarts, channels and
+  their subscribers, and the memory the process holds.
 
 ### One file, and Docker
 
