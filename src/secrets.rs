@@ -420,8 +420,11 @@ fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = file.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".secrets.{}.tmp", std::process::id()));
+    // A stale one (a crash, a reused pid) would keep its own mode: `mode`
+    // only applies to a file this call creates.
+    let _ = std::fs::remove_file(&tmp);
     let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
+    o.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     std::io::Write::write_all(&mut o.open(&tmp)?, bytes)?;
