@@ -34,7 +34,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
     let mut out = json!({ "id": id, "user": req.at.user, "parts": req.at.parts, "shown": req.shown, "emptyIfMissing": req.empty_if_missing() });
     let (op, extra) = match &req.op {
         Op::List => ("list", json!({})),
-        Op::Read { as_ } => ("read", json!({ "as": as_ })),
+        Op::Read { as_, ordered } => ("read", json!({ "as": as_, "ordered": ordered })),
         Op::Engine { as_ } => ("engine", json!({ "as": as_ })),
         Op::Write { text } => ("write", json!({ "text": text })),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
@@ -69,8 +69,8 @@ pub fn fs_written(request: &str) -> Result<String, JsError> {
 /// A read's answer from the file's bytes: `{"text"}`, `{"data"}` or
 /// `{"error"}`.
 #[wasm_bindgen(js_name = fsRead)]
-pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>) -> String {
-    match fs_check::read_answer(bytes, as_.as_deref(), shown) {
+pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>, ordered: bool) -> String {
+    match fs_check::read_answer(bytes, as_.as_deref(), shown, ordered) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }

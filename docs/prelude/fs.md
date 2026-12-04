@@ -82,6 +82,7 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "list" "id" i "path" p}` | `{"entries" [{"name" n "dir" bool "size" bytes} ...]}`, sorted by name |
 | `{"fs" "read" "id" i "path" p "as" "text"}` | `{"text" s}` |
 | `{"fs" "read" "id" i "path" p "as" "yaml"}` (or `"json"`) | `{"data" d}` |
+| `{"fs" "read" "id" i "path" p "as" "json" "ordered" true}` (or `"yaml"`) | `{"data" d}`, its maps' keys in the file's order |
 | `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
@@ -94,6 +95,13 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "save-as" "id" i "name" "board.yaml" "yaml" d}` (or `"text"`, `"json"`) | once the player chose: `{"ok" true "name" n}` or `{"cancelled" true}` (see [The player's own files](#the-players-own-files)) |
 | `{"fs" "offer" "id" i "path" "user://exports/a.svg" ["name" n]}` | the same, for a file the game wrote |
 | `{"fs" "open-file" "id" i "accept" [".yaml"] "as" "yaml"}` | once the player chose: what a read answers, with `"name"`, or `{"cancelled" true}` |
+
+A map read from YAML or JSON comes with its keys sorted, as `env.data` does.
+With `"ordered" true` (`fs-read-ordered`), every map in it keeps the file's key
+order instead, so a table shows a file's columns in the order the file has them
+(`keys`, `map` and `for` go through them in that order). The order is part of
+the answer, so recordings and replays keep it, and the browser gives the same.
+Nothing else changes: maps the game builds, `env.data` and saves are as before.
 
 A write, rename or delete under `assets/` makes the engine load that file
 again: the sprite, atlas, font or mesh it holds (the editor's slicer saves an
@@ -217,7 +225,7 @@ order (a JSON file's own order is not kept).
 
 ## Helpers
 
-- `fs-list(id [path])`, `fs-read(id path [as])`, `fs-write(id path data)`,
+- `fs-list(id [path])`, `fs-read(id path [as])`, `fs-read-ordered(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
   `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
   `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads

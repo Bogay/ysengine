@@ -128,8 +128,9 @@ pub fn rewrite_over(r: &Value, old: &str) -> Option<String> {
 pub enum Op {
     List,
     /// `as`: text (also when missing), yaml, json or image; checked when
-    /// the bytes are there (`read_answer`).
-    Read { as_: Option<String> },
+    /// the bytes are there (`read_answer`). `ordered`: yaml and json maps
+    /// keep the file's key order (#494).
+    Read { as_: Option<String>, ordered: bool },
     /// A read of an engine file (`engine://notices.yaml`): the caller
     /// answers it from `engine_answer`, with no folder.
     Engine { as_: Option<String> },
@@ -223,7 +224,7 @@ pub fn saved_answer(name: &str) -> Value {
 /// The answer to an `open-file`: the file's name and what a `read` would
 /// answer for its bytes.
 pub fn opened_answer(name: &str, bytes: Vec<u8>, as_: Option<&str>) -> Result<Value, String> {
-    let mut a = read_answer(bytes, as_, name)?;
+    let mut a = read_answer(bytes, as_, name, false)?;
     if let Value::Object(m) = &mut a {
         m.insert("name".into(), name.into());
     }
@@ -302,7 +303,14 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
     let shown = if path.is_empty() { ".".to_string() } else { path.to_string() };
     let op = match op {
         "list" => Op::List,
-        "read" => Op::Read { as_: r.get("as").and_then(Value::as_str).map(str::to_string) },
+        "read" => {
+            let ordered = match r.get("ordered") {
+                None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) => true,
+                Some(other) => return Err(format!("read: \"ordered\" wants true or false, not {other}")),
+            };
+            Op::Read { as_: r.get("as").and_then(Value::as_str).map(str::to_string), ordered }
+        }
         "write" => {
             writable(path, rules)?;
             let text = content(r, "write")?;
@@ -400,14 +408,15 @@ pub fn list_answer(mut entries: Vec<(String, bool, u64)>) -> Value {
 }
 
 /// A `read` answer from the file's bytes: text, data or a PNG's size
-/// (src/load.rs `FsRead`, the fuzzed parser).
-pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown }).map(|d| d.0).map_err(|e| e.0)
+/// (src/load.rs `FsRead`, the fuzzed parser). `ordered`: maps keep the
+/// file's key order, as `ysc::value::ORDERED` maps.
+pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool) -> Result<Value, String> {
+    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered }).map(|d| d.0).map_err(|e| e.0)
 }
 
 /// The answer to a read of an engine file (`Op::Engine`).
 pub fn engine_answer(as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    read_answer(ENGINE_NOTICES.as_bytes().to_vec(), as_, shown)
+    read_answer(ENGINE_NOTICES.as_bytes().to_vec(), as_, shown, false)
 }
 
 /// The paths a write, rename or delete request changes.
@@ -657,8 +666,8 @@ mod tests {
         let bundle = Rules { root_read_only: true, ..ALL };
         assert!(err(json!({"fs": "write", "path": "a", "text": ""}), &bundle).contains("write under user://"));
         assert!(check(&json!({"fs": "write", "path": "user://a", "text": ""}), &bundle).is_ok());
-        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x").unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json or image)");
-        assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png").unwrap_err(), "read a.png: not a PNG image");
+        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json or image)");
+        assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png", false).unwrap_err(), "read a.png: not a PNG image");
         assert_eq!(io_error("read", "user://a.json", true, ""), "read user://a.json: not found");
     }
 
