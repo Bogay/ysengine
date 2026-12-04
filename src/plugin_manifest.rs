@@ -65,7 +65,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         }
     }
     m.insert("name".into(), json!(name));
-    for key in ["version", "description"] {
+    for key in ["version", "description", "license", "repository"] {
         match m.get(key) {
             None | Some(Value::Null) | Some(Value::String(_)) => {}
             Some(other) => return Err(format!("{file}: {key} should be text (in quotes, like \"1.0\"), got {other}")),
@@ -100,8 +100,26 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
     m.insert("requires".into(), Value::Array(requires));
     renamed_of(&file, m.get("renamed"))?;
+    license_file_of(&file, m.get("license_file"))?;
     crate::pack_exports::exports_of(&file, m.get("exports"))?;
     Ok((Value::Object(m), warnings))
+}
+
+/// A path inside the package, as its manifest names one: `/`-separated,
+/// with no empty, `.` or `..` part, no `\\` and no `:`.
+fn plain(p: &str) -> bool {
+    !p.is_empty() && !p.contains(['\\', ':', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+}
+
+/// A manifest's `license_file:`, the file in the package with its licence
+/// and notice text (`LICENSE`, `legal/NOTICE.txt`), which credits screens
+/// show and `pkg pack` checks is there. None when it has none.
+pub fn license_file_of(file: &str, v: Option<&Value>) -> Result<Option<String>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(p)) if plain(p) => Ok(Some(p.clone())),
+        Some(other) => Err(format!("{file}: license_file should be a file in the plugin's folder, like LICENSE, got {other}")),
+    }
 }
 
 /// A manifest's `renamed:`, the files a package moved: `{old path: new
@@ -109,7 +127,6 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
 /// (`buttons/blue`, for `pack://<name>/buttons/blue`). Games that still use
 /// the old address get the new file and a warning (src/pack_override.rs).
 pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>, String> {
-    let plain = |p: &str| !p.is_empty() && !p.contains(['\\', ':', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..");
     let m = match v {
         None | Some(Value::Null) => return Ok(vec![]),
         Some(Value::Object(m)) => m,
@@ -385,6 +402,8 @@ mod tests {
         assert_eq!(m["requires"], json!(["math"]));
         // A key this engine doesn't know is kept (stability rule 4).
         assert_eq!(m["extra"], json!({"a": 1}));
+        let (m, _) = check("trail", &yaml("license: MIT OR Apache-2.0\nlicense_file: legal/LICENSE.txt\n")).unwrap();
+        assert_eq!((m["license"].as_str(), m["license_file"].as_str()), (Some("MIT OR Apache-2.0"), Some("legal/LICENSE.txt")));
     }
 
     /// The plugins that ship with the engine are kept at its release line:
@@ -415,6 +434,10 @@ mod tests {
         assert!(e("[1, 2]").contains("must be a map"), "{}", e("[1, 2]"));
         assert!(e("name: other").contains("plugins/trail"));
         assert!(e("version: 1.2").contains("in quotes"));
+        assert!(e("license: 3").contains("license should be text"));
+        for bad in ["license_file: ../LICENSE", "license_file: /etc/passwd", "license_file: [LICENSE]", "license_file: a//b", "license_file: \"C:x\""] {
+            assert!(e(bad).contains("license_file should be a file in the plugin's folder"), "{bad}: {}", e(bad));
+        }
         assert!(e("requires: trail").contains("list of plugin names"));
         assert!(e("requires: [\"a/b\"]").contains("plugin names"));
         assert!(e("format: 99").contains("format 99"));

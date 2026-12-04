@@ -57,6 +57,27 @@ pub trait NativePlugin: Sync {
     /// Its functions.
     fn functions(&self) -> &'static [NativeFunction];
 
+    /// Its own version, as text: its crate's is
+    /// `Some(env!("CARGO_PKG_VERSION"))`. None: not given.
+    fn version(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Its licence as an SPDX expression (`MIT`, `MIT OR Apache-2.0`): its
+    /// crate's is `Some(env!("CARGO_PKG_LICENSE"))`. None: not given.
+    fn license(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Notice text it must ship with: its copyright and licence text, or
+    /// those of code it includes that the build's third-party notices don't
+    /// list (a vendored copy of another project), usually
+    /// `Some(include_str!("../LICENSE"))`. Credits screens show it under its
+    /// name. None: nothing beyond its licence id.
+    fn notice(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Its lint rules: checks of the code that calls its functions, which
     /// `gay-engine lint`, the LSP and the editor run with the built-in ones.
     fn rules(&self) -> &'static [NativeRule] {

@@ -53,11 +53,33 @@ pub fn names() -> Vec<&'static str> {
     all().iter().map(|p| p.name()).collect()
 }
 
-/// Put every plugin's functions into `rt`.
+/// Put every plugin's functions into `rt`, and what they are
+/// ([`info`]) as `engine-native-plugins`, which the prelude's
+/// `plugin-info` and `native-plugins` read.
 pub fn install(rt: &mut ysc::Runtime) {
     for p in all() {
         p.install(rt);
     }
+    static INFO: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let info = INFO.get_or_init(|| serde_json::Value::Object(all().iter().map(|p| (p.name().to_string(), info(*p))).collect()));
+    rt.define("clojure.core/engine-native-plugins", ysc::value::from_json(info));
+}
+
+/// What a plugin is, as a game's `plugin-info` gives it: `{"name", "kind":
+/// "native", "description", "functions"}` and, when the plugin gives them,
+/// `"version"`, `"license"` (SPDX) and `"notice"` (text to ship with it).
+pub fn info(p: &dyn NativePlugin) -> serde_json::Value {
+    let mut m = serde_json::Map::new();
+    m.insert("name".into(), p.name().into());
+    m.insert("kind".into(), "native".into());
+    m.insert("description".into(), p.description().into());
+    for (k, v) in [("version", p.version()), ("license", p.license()), ("notice", p.notice())] {
+        if let Some(v) = v.filter(|v| !v.is_empty()) {
+            m.insert(k.into(), v.into());
+        }
+    }
+    m.insert("functions".into(), p.functions().iter().map(|f| serde_json::Value::from(f.name)).collect());
+    serde_json::Value::Object(m)
 }
 
 /// The plugin function of this name, if one is in this build: the editor
@@ -110,5 +132,18 @@ mod tests {
         assert!(std::ptr::eq(got[0] as *const dyn NativePlugin as *const u8, &A as *const Named as *const u8));
         // This repository's own gay-extra adds nothing.
         assert_eq!(all().len(), built_in().len());
+    }
+
+    #[test]
+    fn info_gives_what_a_plugin_says_and_leaves_out_what_it_doesnt() {
+        static N: Named = Named("bare");
+        let v = info(&N);
+        assert_eq!(v, serde_json::json!({"name": "bare", "kind": "native", "description": "", "functions": []}));
+        for p in all() {
+            let v = info(*p);
+            assert_eq!(v["version"], env!("CARGO_PKG_VERSION"), "{}", p.name());
+            assert_eq!(v["license"], "MIT", "{}", p.name());
+            assert!(!v["functions"].as_array().unwrap().is_empty(), "{}", p.name());
+        }
     }
 }

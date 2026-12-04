@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Plugins say their licence.** Native plugins give a `version`, an SPDX `license` and `notice` text
+  (all optional on `gay_plugin::NativePlugin`; the engine's own give their crate's), which
+  `plugin-info(name)` returns with `kind: native`; `native-plugins()` lists them. A plugin.yaml can name
+  its licence text with `license_file:` (a file in its folder, which `pkg pack` and `pkg add` check is
+  there), and `license` and `repository` must be text. See
+  [docs/plugins.md](docs/plugins.md#the-manifest).
+
 - **htmx in gay-server.** The server prelude reads htmx's request headers (`htmx?(req)`, `htmx-target`)
   and sets the ones it acts on (`htmx-trigger`, `htmx-retarget`, `htmx-reswap`, `htmx-push-url`,
   `htmx-redirect`, `htmx-refresh`); `htmx-view(req page part)` answers htmx with the part and others with
