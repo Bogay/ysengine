@@ -1,0 +1,23 @@
+!ys-0
+
+# Putty tests: run with `gay-engine test games/putty`.
+
+s0 =: test-init(1)
+v0 =: test-view(s0)
+blob-cmd =: second(v0)
+on-ball =: hash-map("mouse" {"x" 170 "y" 125 "pressed" true})
+dragged =: test-run(s0 [on-ball {"mouse" {"x" 200 "y" 140}} {"mouse" {"x" 200 "y" 140 "released" true}} {"mouse" {"x" 260 "y" 40}}])
+missed =: test-run(s0 [{"mouse" {"x" 20 "y" 300 "pressed" true}} {"mouse" {"x" 60 "y" 300}}])
+melted =: test-run(s0 [{"keys" ["up"]} {"keys" ["up"]}])
+hover =: test-step(s0 {"mouse" {"x" 170 "y" 125}})
+away =: test-step(s0 {"mouse" {"x" 20 "y" 300}})
+
+=>: check(
+  expect("two shapes and two lines of text" mapv(\(get(_ "shader" "text")) v0) ["putty-nut" "putty-blob" "text" "text"])
+  expect("the blob sends its numbers" take(3 get-in(blob-cmd ["params" "vals"])) [24 170 125])
+  expect("dragging the ball moves it with the mouse" dragged.ball [200 140])
+  expect("and letting go leaves it there" dragged.drag nil)
+  expect("dragging empty space moves nothing" missed.ball [170 125])
+  near("up melts the parts more" melted.k 25)
+  expect("the pointer on the blob outlines it" get-in(second(test-view(hover)) ["params" "line"]) 3)
+  expect("off it, no outline" get-in(second(test-view(away)) ["params" "line"]) 0))

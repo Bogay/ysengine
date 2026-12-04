@@ -2636,6 +2636,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The sdf package draws a shape where its CPU distance says it is:
+    /// every pixel 2 pixels inside is filled, every one 2 outside is not.
+    /// Between them the shapes use every op, and each is drawn a second time
+    /// with other numbers through the same shader.
+    #[test]
+    fn sdf_package_gpu_matches_cpu() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-sdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // (shader name, shape, the same structure with other numbers)
+        let shapes = [
+            (
+                "blob",
+                r#"+["smooth-union" 6 ["move" 20 30 ["rotate" 0.5 ["box" 24 12]]] ["subtract" ["move" 44 24 ["circle" 14]] ["move" 50 20 ["circle" 6]]] ["move" 30 50 ["ring" 3 ["triangle" -10 0 10 0 0 -12]]]]"#,
+                r#"+["smooth-union" 10 ["move" 24 26 ["rotate" -1.2 ["box" 30 10]]] ["subtract" ["move" 40 30 ["circle" 16]] ["move" 36 34 ["circle" 5]]] ["move" 26 48 ["ring" 5 ["triangle" 12 0 -10 4 2 -14]]]]"#,
+            ),
+            (
+                "rest",
+                r#"+["move" 32 32 ["union" ["smooth-subtract" 4 ["scale" 1.5 ["round" 2 ["box" 16 12]]] ["circle" 5]] ["smooth-intersect" 3 ["move" -14 -14 ["circle" 11]] ["move" -10 -10 ["box" 16 16]]] ["intersect" ["move" 14 14 ["circle" 10]] ["move" 18 14 ["circle" 10]]] ["round" 4 ["segment" -22 20 -8 8]]]]"#,
+                r#"+["move" 30 34 ["union" ["smooth-subtract" 2 ["scale" 0.8 ["round" 4 ["box" 20 24]]] ["circle" 7]] ["smooth-intersect" 6 ["move" -12 -16 ["circle" 12]] ["move" -16 -12 ["box" 14 18]]] ["intersect" ["move" 16 12 ["circle" 12]] ["move" 12 16 ["circle" 9]]] ["round" 3 ["segment" -24 24 -10 6]]]]"#,
+            ),
+        ];
+        let mut src = String::from("!ys-0\ndefn config()::\n  requires: [sdf]\n");
+        for (i, (name, shape, other)) in shapes.iter().enumerate() {
+            src += &format!("shape-{i} =: {shape}\nother-{i} =: {other}\nname-{i} =: sdf-define(\"{name}\" shape-{i})\n");
+        }
+        src += "defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+        for (i, (name, _, _)) in shapes.iter().enumerate() {
+            for var in ["shape", "other"] {
+                let cmd = game.eval(&format!("!ys-0\n=>: sdf-draw(\"{name}\" {var}-{i} {{\"color\" \"#fff\"}})\n")).unwrap();
+                let dist = game
+                    .eval(&format!(
+                        "!ys-0\n=>: mapv(fn([y] mapv(fn([x] sdf-distance({var}-{i} [(x + 0.5) (y + 0.5)])) range(64))) range(64))\n"
+                    ))
+                    .unwrap();
+                let img = gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], &[cmd], None).unwrap();
+                let (mut inside, mut wrong) = (0, Vec::new());
+                for y in 0..64u32 {
+                    for x in 0..64u32 {
+                        let d = dist[y as usize][x as usize].as_f64().unwrap();
+                        let r = img.get_pixel(x, y).0[0];
+                        // The antialiased edge is about a pixel wide each way.
+                        inside += (d < -2.0) as u32;
+                        if (d < -2.0 && r < 250) || (d > 2.0 && r > 5) {
+                            wrong.push((x, y, d, r));
+                        }
+                    }
+                }
+                assert!(inside > 300, "{var}-{i} covers {inside} pixels");
+                assert_eq!(wrong, [], "pixels the GPU and CPU disagree on in {var}-{i}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// `post` runs a shader over the finished frame; two chain in order.
     #[test]
     fn post_passes() {

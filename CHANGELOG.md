@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **2D signed distance field shapes: the `sdf` package.** `requires: [sdf]` adds shapes as data
+  (`["smooth-union" 12 ["circle" 30] ["move" 40 0 ["box" 50 30]]]`: circles, boxes, segments and triangles,
+  moved, turned, scaled, rounded and ringed, joined with union, intersect and subtract, plain or smooth).
+  `sdf-define(name shape)` makes a shader for a shape's structure at load; `sdf-draw(name shape opts)` draws
+  any shape of that structure with a fill, an outline and a glow, its numbers sent as params; and
+  `sdf-distance`, `sdf-inside?` and `sdf-bounds` measure the same data on the CPU, for hit tests that match
+  the pixels. The shader helpers (`sdf-circle`, `sdf-box`, `sdf-smin`, ...) work in any `defshader`.
+  See [docs/packages/sdf.md](docs/packages/sdf.md) and `games/putty`.
+
 - **Shaders: helper functions, loops, and vector and array parameters.** `defshader-fn name(args): body`
   defines a helper any shader can call (inlined at each call, so it works on floats and vectors alike).
   `reduce(fn([acc i] ...) start range(n))` in a shader is a loop of a fixed count (at most 1024); at the end

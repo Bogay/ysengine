@@ -1,0 +1,69 @@
+!ys-0
+
+# Shapes as data from the sdf package: a blob made of a circle you drag, a
+# turning box and a triangle, smoothly joined, and a nut with a hole cut
+# out. The same shape data is drawn by a generated shader and measured on
+# the CPU (sdf-distance), so hovering, dragging and the readout agree with
+# what is on screen. Drag the circle; Up and Down change how much the
+# parts melt together.
+
+defn config()::
+  title: Putty
+  width: 480
+  height: 320
+  tick-rate: 60
+  background: '#14161f'
+  engine: '0.2'
+  requires: [sdf]
+
+# The blob, from the state: the structure is fixed, the numbers move.
+defn blob(s):
+  t =: s.tick / 60
+  =>: +["smooth-union" s.k ["move" s.ball.0 s.ball.1 ["circle" 34]] ["move" 250 150 ["rotate" (t * 0.8) ["round" 6 ["box" 90 40]]]] ["move" 215 220 ["triangle" -40 25 40 25 0 -40]]]
+
+# A nut: a rounded hexagon-ish box pair with a hole, turning slowly.
+defn nut(s):
+  t =: s.tick / 60
+  =>: +["move" 400 90 ["rotate" (t * -0.5) ["subtract" ["smooth-union" 4 ["box" 70 40] ["rotate" 1.0472 ["box" 70 40]] ["rotate" 2.0944 ["box" 70 40]]] ["circle" 14]]]]
+
+# One shader each, made once from a shape of the same structure.
+blob-shader =: sdf-define("putty-blob" blob({"tick" 0 "k" 20 "ball" [120 120]}))
+nut-shader =: sdf-define("putty-nut" nut({"tick" 0}))
+
+defn init(env)::
+  tick: 0
+  k: 24
+  ball: [170, 125]
+  drag: null
+
+defn update(s input):
+  m =: input.mouse
+  p =: vector(get(m "x" 0) get(m "y" 0))
+  ball =: +["circle" 34]
+  grab =: m.pressed && sdf-inside?(["move" s.ball.0 s.ball.1 ball] p 4)
+  drag =:
+    cond:
+      grab: vector((s.ball.0 - p.0) (s.ball.1 - p.1))
+      m.released: nil
+      else: s.drag
+  k =:
+    cond:
+      input.keys.up: min(40 (s.k + 0.5))
+      input.keys.down: max(0 (s.k - 0.5))
+      else: s.k
+  pos =: if(drag vector((p.0 + drag.0) (p.1 + drag.1)) s.ball)
+  =>: merge(s {"tick" inc(s.tick) "k" k "ball" pos "drag" drag "mouse" p})
+
+defn view(s):
+  b =: blob(s)
+  p =: get(s "mouse" [0 0])
+  d =: sdf-distance(b p)
+  over =: d <= 0
+  pulse =: 6 + (3 * clojure::math/sin(s.tick / 20))
+  label =: format("melt %.0f  distance %.1f" s.k d)
+  =>:
+    vector:
+      sdf-draw(nut-shader nut(s) {"color" "#59c2ff" "line" 2 "line-color" "#d8f0ff"})
+      sdf-draw(blob-shader b {"color" "#ff7a59" "glow" pulse "line" (if over 3 0) "line-color" "#ffffff"})
+      hash-map("text" label "x" 10 "y" 300 "color" "#ffffff99")
+      hash-map("text" "drag the ball; up/down melts" "x" 10 "y" 10 "color" "#ffffff66")
