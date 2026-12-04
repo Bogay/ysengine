@@ -248,6 +248,10 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/lava`**: a lava lamp raymarched in 3D: wax blobs as a signed distance field, drawn by one
   `defshader` with helper functions, loops and an array parameter. Up and Down change how many
   blobs there are; the mouse moves the light.
+- **`games/keepsake`**: a small garden whose save follows you, with the
+  [cloud-save](docs/packages/cloud-save.md) package and `backend/cloud-saves` (run with
+  `gay-server dev backend/cloud-saves`): sign up, link a second machine with a code, and pick
+  which garden to keep when both changed.
 - **`games/putty`**: 2D shapes as data from the [sdf](docs/packages/sdf.md) package: a ball you
   drag, a turning box and a triangle melt together, and a nut has a hole cut out. The shapes are
   drawn by generated shaders and measured on the CPU, so hovering and dragging match the pixels.
@@ -383,7 +387,9 @@ Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
 (both also in gay-server apps), and [sdf](docs/packages/sdf.md) draws 2D shapes kept as data
 (signed distance fields, smoothly joined) and measures them for hit tests, and
 [credits](docs/packages/credits.md) is a credits screen listing every third-party part the
-game ships with and its licence. Copy one into a game's `plugins/` to use it.
+game ships with and its licence, and [cloud-save](docs/packages/cloud-save.md) keeps save slots
+on a server too (the gay-server app `backend/cloud-saves`), so progress follows the player to
+another device. Copy one into a game's `plugins/` to use it.
 
 ### `config()` (optional)
 
@@ -1523,7 +1529,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, flame graphs, traces, the JSON profile report, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
-| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md), [docs/packages/credits.md](docs/packages/credits.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes, a credits screen |
+| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md), [docs/packages/credits.md](docs/packages/credits.md), [docs/packages/cloud-save.md](docs/packages/cloud-save.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes, a credits screen, cloud saves |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
