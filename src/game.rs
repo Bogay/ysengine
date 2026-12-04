@@ -3,7 +3,7 @@
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
 //!                                fullscreen, scale, resizable, zoom, engine, memory-limit)
-//!   init(env)           -> state           (env has "seed", "engine", "platform", "width", "height", "saves", "data",
+//!   init(env)           -> state           (env has "seed", "engine", "platform", "mode", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs", "animations",
 //!                                             "tilesets", "particles", "vfx", "input"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
@@ -103,6 +103,9 @@ pub struct Config {
     /// `rollback-window`: how many ticks a rollback game may run ahead of
     /// the inputs it has (net::ROLLBACK_WINDOW when not set).
     pub rollback_window: Option<u64>,
+    /// `fonts` entries like `{name: mono, fallback: [huninn]}`: the fonts
+    /// that draw what a font lacks (src/fonts.rs fallbacks).
+    pub font_fallbacks: crate::fonts::Fallbacks,
 }
 
 impl Config {
@@ -149,6 +152,7 @@ impl Config {
                 }
             },
             rollback_window: v.get("rollback-window").and_then(Value::as_u64).map(|w| w.min(MAX_ROLLBACK_WINDOW)),
+            font_fallbacks: crate::fonts::fallbacks(v.get("fonts"), warn),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
@@ -211,6 +215,31 @@ fn wake_list<'a>(v: Option<&'a Value>, warn: &mut Vec<String>) -> Vec<&'a str> {
 /// `{"locale": code-or-null}`, from `set-locale` (76-lang.ys).
 pub fn is_locale_effect(e: &Value) -> bool {
     e.as_object().is_some_and(|m| m.len() == 1 && m.get("locale").is_some_and(|v| v.is_string() || v.is_null()))
+}
+
+/// How this process runs games, for `env.mode` (#490): "run" (`run`,
+/// `edit`, a bundle, the browser), "replay", "shot" (`shot`, `movie`,
+/// `vfx-strip`, `dump`) or "test". A game that reads the outside world
+/// through a plugin can use recorded data instead when it isn't "run".
+static MODE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// The `env.mode` for a command (see [`MODE`]).
+pub fn mode_of(cmd: &str) -> &'static str {
+    match cmd {
+        "replay" => "replay",
+        "shot" | "movie" | "vfx-strip" | "dump" => "shot",
+        "test" => "test",
+        _ => "run",
+    }
+}
+
+/// Set `env.mode` for every game this process opens; the first call wins.
+pub fn set_mode(cmd: &str) {
+    let _ = MODE.set(mode_of(cmd));
+}
+
+pub fn mode() -> &'static str {
+    MODE.get().copied().unwrap_or("run")
 }
 
 static PLAYER_LOCALES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -427,6 +456,9 @@ pub struct Game {
     /// init's `volume` and `content-scale` effects, put before the first
     /// update's effects.
     init_volume: Vec<Value>,
+    /// init's `update-again` and `wake-in` effects, for the window to
+    /// schedule the first update of a turn-based game by (#477, #492).
+    pub init_wake: Vec<Value>,
     /// How many times init has run: a restart stops the game's sound voices.
     pub starts: u64,
     /// The language a `locale` effect chose (`set-locale`), ahead of the
@@ -454,6 +486,12 @@ pub struct Game {
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
+    /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
+    /// (src/dialogs.rs), whose answers come in a later input's fs.
+    dialogs: crate::dialogs::Dialogs,
+    /// The inputs come from a recording (`replay`, `shot --input`), which
+    /// brings the dialogs' answers: no note that a request waits unanswered.
+    pub recorded: bool,
     /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -581,6 +619,7 @@ impl Game {
             config_rate: 60,
             init_games: Vec::new(),
             init_volume: Vec::new(),
+            init_wake: Vec::new(),
             starts: 0,
             locale_choice: None,
             lang_set: false,
@@ -590,6 +629,8 @@ impl Game {
             http,
             fs_events: Map::new(),
             assets_written: Vec::new(),
+            dialogs: Default::default(),
+            recorded: false,
             edit: Value::Null,
         };
         Ok(game)
@@ -886,9 +927,16 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// `text-width` and friends (`engine-fonts` in 75-text.ys).
     fn load_font_metrics(&mut self) {
         let fonts = game_fonts(&*self.platform, &self.dir);
-        let (metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));
+        let (mut metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));
         for p in problems {
             eprintln!("{p}");
+        }
+        // Each font's fallback fonts (config `fonts`), for text-width; a
+        // problem is said once a game, not on every reload.
+        for p in crate::fonts::add_fallbacks(&mut metrics, &self.config.font_fallbacks) {
+            if self.config_warned.insert(p.clone()) {
+                eprintln!("warning: config: {p}");
+            }
         }
         if metrics.as_object().is_some_and(|m| !m.is_empty())
             && let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\nreset!: rich-impl-cache {{}}\n=>: nil\n")) {
@@ -905,7 +953,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
-    /// The env init gets (`gay-engine dump` prints it, for scripts/parity.sh).
+    /// The env init gets (`gay-engine dump` prints it).
     pub fn env(&self) -> Value {
         let mut env = json!({
             "seed": self.seed % 2147483648,
@@ -913,6 +961,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
             // "desktop" for every run of this binary: run, shot, test, replay, dump.
             // The browser page says "web" (web/engine.js initEnv).
             "platform": "desktop",
+            // run, replay, shot or test (#490): what kind of run this is.
+            "mode": mode(),
             "width": self.config.width,
             "height": self.config.height,
             "saves": self.saves.slots,
@@ -980,12 +1030,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     fn finish_start(&mut self, r: Result<Value, YsError>) {
         match self.take_step(r, "init") {
             // Only save, physics, fs, game, locale, volume, content-scale,
-            // font-fallback and mesh effects are honoured from init (the web build applies all of
+            // font-fallback, mesh, sound-make, update-again and wake-in effects are honoured from init (the web build applies all of
             // them; saves and physics must match so both keep the same slots
             // and the same world). fs requests are answered in the first
-            // update's input, and volume, content-scale, font-fallback and mesh effects come
+            // update's input, and volume, content-scale, font-fallback, mesh and sound-make effects come
             // out with the first update's effects (a game sets the player's
-            // saved levels and zoom, and makes its meshes, in init).
+            // saved levels and zoom, and makes its meshes and sounds, in init).
             Ok(fx) => {
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
@@ -993,7 +1043,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some()).cloned().collect();
+                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some() || e.get("sound-make").is_some()).cloned().collect();
+                self.init_wake = fx.iter().filter(|e| e.get("update-again").is_some() || e.get("wake-in").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),
@@ -1291,6 +1342,15 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
+    /// Did the player close a dialog (`fs` save-as, offer, open-file)? Its
+    /// answer waits for the next input's fs. Cheap: call it every frame.
+    pub fn poll_dialogs(&mut self) -> bool {
+        let closed = self.dialogs.poll();
+        let any = !closed.is_empty();
+        self.fs_events.extend(closed);
+        any
+    }
+
     /// Answer the waiting `fs` requests as input.fs. An input that already
     /// has fs (a replay) keeps its recorded answers: replays never touch
     /// the files again.
@@ -1301,6 +1361,26 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let reqs = std::mem::take(&mut self.fs_requests);
         let events = std::mem::take(&mut self.fs_events);
         if input.get("fs").is_none() {
+            // Dialogs answer in a later input, once the player chose (a bad
+            // request at once, with the error). Outside a live run nothing
+            // answers them: a replay's recording brings the player's answer.
+            let (dialogs, reqs): (Vec<Value>, Vec<Value>) = reqs.into_iter().partition(crate::fs_check::is_dialog);
+            let mut failed = Map::new();
+            for r in dialogs {
+                let id = crate::files::request_id(&r);
+                if self.files.access == crate::files::Access::Read {
+                    if mode() != "replay" && !self.recorded {
+                        eprintln!("[fs] {}: only a live run asks the player; the request waits unanswered", r["fs"].as_str().unwrap_or("fs"));
+                    }
+                    continue;
+                }
+                match self.files.dialog_job(&r) {
+                    Ok(job) => self.dialogs.start(id, job),
+                    Err(e) => {
+                        failed.insert(id, json!({ "error": e }));
+                    }
+                }
+            }
             let mut fs = match self.files.answer(&reqs) {
                 Value::Object(m) => m,
                 _ => Map::new(),
@@ -1310,9 +1390,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     self.assets_written.extend(crate::files::written_paths(r).into_iter().filter(|p| p.starts_with("assets/")));
                 }
             }
+            fs.extend(failed);
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
-            input["fs"] = Value::Object(fs);
+            if !fs.is_empty() {
+                input["fs"] = Value::Object(fs);
+            }
         }
     }
 
@@ -2675,6 +2758,38 @@ mod tests {
             assert_eq!(got[i].as_f64(), want, "U+{n:04X}");
         }
         game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
+
+    /// A character a font lacks measures as in its first fallback font that
+    /// has it (config `fonts`, #507), else as before.
+    #[test]
+    fn fallback_fonts_reach_text_width() {
+        let dir = std::env::temp_dir().join(format!("gay-font-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        std::fs::copy(root.join("games/typeset/assets/outfit.ttf"), dir.join("assets/outfit.ttf")).unwrap();
+        std::fs::copy(root.join("tests/fonts/cjk-test.ttf"), dir.join("assets/cjk.ttf")).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn config(): hash-map(\"fonts\" [hash-map(\"name\" \"outfit\" \"fallback\" [\"cjk\"]) \"cjk\"])\n\
+             defn init(env): 0\ndefn update(s in): s\ndefn view(s): vector()\n",
+        )
+        .unwrap();
+        let game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.config.font_fallbacks["outfit"], ["cjk"]);
+        let w = |t: &str, f: &str| game.ys.eval(&format!("!ys-0\n=>: text-width(\"{t}\" {{\"font\" \"{f}\" \"size\" 20}})\n")).unwrap().as_f64().unwrap();
+        let font = crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
+        let a = crate::fonts::advance(&font, 'a') as f64 * 20.0;
+        // U+4E01 is 0.8 em and U+3041 0.9 em in cjk; outfit has neither.
+        assert!((w("a\u{4E01}\u{3041}", "outfit") - (a + 16.0 + 18.0)).abs() < 0.01, "{}", w("a\u{4E01}\u{3041}", "outfit"));
+        // Hangul is in neither: its cell, one em, as without a fallback.
+        assert!((w("\u{AC00}", "outfit") - 20.0).abs() < 0.01);
+        // cjk has no fallback, so 'a' is still its own.
+        assert!((w("a", "cjk") - 10.0).abs() < 0.01);
+        game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4493,7 +4608,7 @@ defn view(s): vector()
         for (name, text) in [
             (
                 "main.ys",
-                "!ys-0\ndefn init(env)::\n  n:: 0\n  items:: game-data(env \"items\")\n  level:: env.scenes.level.n\n  more:: more()\n  platform:: env.platform\n\ndefn update(s in):\n  s2 =: assoc(s \"n\" (s.n + 1))\n  save-game: s2 {\"n\" s2.n}\n\ndefn view(s):: []\n",
+                "!ys-0\ndefn init(env)::\n  n:: 0\n  items:: game-data(env \"items\")\n  level:: env.scenes.level.n\n  more:: more()\n  platform:: env.platform\n  mode:: env.mode\n\ndefn update(s in):\n  s2 =: assoc(s \"n\" (s.n + 1))\n  save-game: s2 {\"n\" s2.n}\n\ndefn view(s):: []\n",
             ),
             ("src/10-more.ys", "!ys-0\ndefn more(): 42\n"),
             ("data/items.json", "[\"sword\"]"),
@@ -4507,6 +4622,9 @@ defn view(s): vector()
         let state = game.state().clone();
         assert_eq!((&state["items"], &state["level"], &state["more"]), (&json!(["sword"]), &json!(3), &json!(42)), "{state}");
         assert_eq!(state["platform"], "desktop");
+        // Unit tests set no command: "run", as a bundle runs.
+        assert_eq!(state["mode"], "run");
+        assert_eq!(["run", "edit", "replay", "shot", "movie", "vfx-strip", "dump", "test"].map(mode_of), ["run", "run", "replay", "shot", "shot", "shot", "shot", "test"]);
         game.update(&Input::default().to_json(1.0 / 60.0, 0));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["n"], 1);

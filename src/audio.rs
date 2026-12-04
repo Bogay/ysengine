@@ -3,6 +3,8 @@
 //!   {"sound" "hit" "volume" 0.8 "pitch" 1.2 "pan" -0.5}   one-shot, from assets/hit.(wav|ogg|mp3)
 //!   {"sound" "engine" "id" "car" "loop" true}               a voice: the same id again changes its
 //!                                                           volume, pitch and pan live
+//!   {"sound" "kick" "at" 0.0042}                           start 4.2 ms after this tick's nominal time
+//!   {"sound-make" "blip" "rate" 22050 "samples" [0 0.4 ...]} a sound from samples, which `sound` then plays
 //!   {"sound-stop" "car" "fade" 0.3}                         stop a voice (nil: every voice)
 //!   {"music" "theme" "volume" 0.5}                         loop a track (same track: only the volume changes)
 //!   {"music" "boss" "fade" 1.5}                            crossfade to another track
@@ -14,6 +16,21 @@
 //! restarts (init runs again). A voice that has ended is forgotten, so its id
 //! plays again. `fade` (seconds) fades a voice in when it starts, ramps a
 //! live volume change, fades it out on `sound-stop` and crossfades music.
+//!
+//! `at` (seconds, 0 to 10) times a one-shot or a new voice within its tick:
+//! the sound starts that long after the time the tick stands for (ticks
+//! times dt since the game started), not when the frame happened to run
+//! it. Such sounds play a fixed latency late ([`AT_LATENCY`], 50 ms) so a
+//! tick that runs late, or in a burst with others, still sounds on time;
+//! sounds without `at` start at once. A turn-based game (`tick-rate` 0) has no
+//! nominal time, so there `at` counts from the effect. See
+//! [`Timeline`](crate::audio_rules::Timeline).
+//!
+//! `sound-make` keeps a sound made from samples (-1 to 1, mono or
+//! interleaved stereo with `"channels" 2`, at `"rate"`, 44100 by default)
+//! under its name: a `sound` of that name plays it, as a one-shot or a voice,
+//! in place of any file of that name. Making it again replaces it for later
+//! plays; a hot reload keeps it.
 //!
 //! The `volume` levels (0 to 1, each 1 at start) scale every later sound,
 //! the voices and the music, which change at once: a game's options menu sets them and
@@ -38,7 +55,9 @@
 //! and falls back to the same silent mode.
 
 pub use crate::audio_rules::{is_one_shot, is_volume_effect};
-use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, file_names, missing_note};
+use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
+#[cfg(doc)]
+use crate::audio_rules::AT_LATENCY;
 use crate::input::MusicState;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -69,10 +88,16 @@ pub struct Audio {
     warned: HashSet<String>,
     /// What the silent mode last logged for music, to log changes only.
     silent_music: Option<String>,
+    /// The sounds the silent mode logged as made, to log each name once.
+    silent_made: HashSet<String>,
     /// Without a device: seconds of update time since the music was set.
     silent_pos: f64,
     /// The game's start count when the voices began (see `game_started`).
     starts: u64,
+    /// Where sounds with `at` go on the audio clock.
+    timeline: Timeline,
+    /// The nominal time of the tick whose effects come next (None: turn-based).
+    tick: Option<f64>,
 }
 
 impl Audio {
@@ -85,8 +110,11 @@ impl Audio {
             handles: HashMap::new(),
             warned: HashSet::new(),
             silent_music: None,
+            silent_made: HashSet::new(),
             silent_pos: 0.0,
             starts: 0,
+            timeline: Timeline::default(),
+            tick: None,
         }
     }
 
@@ -120,6 +148,12 @@ impl Audio {
         }
     }
 
+    /// The nominal time (seconds) of the tick whose effects come next, for
+    /// sounds with `at`; None in a turn-based game.
+    pub fn set_tick(&mut self, tick: Option<f64>) {
+        self.tick = tick;
+    }
+
     fn warn(&mut self, name: &str, msg: String) {
         if self.warned.insert(name.to_string()) {
             eprintln!("[audio] {msg}");
@@ -139,23 +173,28 @@ impl Audio {
     fn run(&mut self, cmds: Vec<Cmd>) {
         for c in cmds {
             match c {
-                Cmd::Play { name, gain, pitch, pan } => {
+                Cmd::Play { name, gain, pitch, pan, at } => {
                     let Some(out) = &mut self.out else {
                         println!("[sound] {name}");
                         continue;
                     };
-                    let path = match find_file(&self.assets, &name, "sound") {
-                        Ok(p) => p,
-                        Err(e) => {
-                            self.warn(&name, e);
-                            continue;
+                    let what = if out.has_made(&name) {
+                        backend::What::Made(&name)
+                    } else {
+                        match find_file(&self.assets, &name, "sound") {
+                            Ok(p) => backend::What::File(p),
+                            Err(e) => {
+                                self.warn(&name, e);
+                                continue;
+                            }
                         }
                     };
-                    if let Err(err) = out.play(&path, gain, pitch, pan) {
+                    let when = at.map(|at| self.timeline.when(self.tick, at, out.now()));
+                    if let Err(err) = out.play(what, gain, pitch, pan, when) {
                         self.warn(&name, format!("sound {name:?}: {err}"));
                     }
                 }
-                Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade } => {
+                Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade, at } => {
                     let Some(out) = &mut self.out else {
                         if !music {
                             println!("[sound] {name} id={id}{}", if looping { " loop" } else { "" });
@@ -163,18 +202,24 @@ impl Audio {
                         continue;
                     };
                     let what = if music { "music" } else { "sound" };
-                    let path = match find_file(&self.assets, &name, what) {
-                        Ok(p) => p,
-                        Err(e) => {
-                            self.mixer.ended(key);
-                            self.warn(&name, e);
-                            continue;
+                    let src = if !music && out.has_made(&name) {
+                        backend::What::Made(&name)
+                    } else {
+                        match find_file(&self.assets, &name, what) {
+                            Ok(p) => backend::What::File(p),
+                            Err(e) => {
+                                self.mixer.ended(key);
+                                self.warn(&name, e);
+                                continue;
+                            }
                         }
                     };
-                    let started = if music {
-                        out.start_music(&path, gain, fade)
-                    } else {
-                        out.start(&path, looping, gain, pitch, pan, fade)
+                    let started = match src {
+                        backend::What::File(path) if music => out.start_music(&path, gain, fade),
+                        src => {
+                            let when = at.map(|at| self.timeline.when(self.tick, at, out.now()));
+                            out.start(src, looping, gain, pitch, pan, fade, when)
+                        }
                     };
                     match started {
                         Ok(h) => {
@@ -196,6 +241,14 @@ impl Audio {
                         h.stop(fade);
                     }
                 }
+                Cmd::Make(m) => match &mut self.out {
+                    Some(out) => out.make(&m),
+                    None => {
+                        if self.silent_made.insert(m.name.clone()) {
+                            println!("[sound-make] {} ({} samples at {} Hz)", m.name, m.samples.len(), m.rate);
+                        }
+                    }
+                },
                 Cmd::Note(n) => self.warn(&n.clone(), n),
             }
         }
@@ -205,6 +258,12 @@ impl Audio {
     pub fn sound(&mut self, e: &Value) {
         self.forget_ended();
         let cmds = self.mixer.sound(e);
+        self.run(cmds);
+    }
+
+    /// A `sound-make` effect: keep a sound made from samples under its name.
+    pub fn make(&mut self, e: &Value) {
+        let cmds = self.mixer.make(e);
         self.run(cmds);
     }
 
@@ -281,7 +340,9 @@ impl Audio {
 mod backend {
     use crate::audio_rules::pan_gains;
     use anyhow::{Context, Result};
-    use rodio::source::{Buffered, ChannelVolume, Source, Speed};
+    use rodio::source::{Buffered, ChannelVolume, Source, Speed, UniformSourceIterator};
+    use crate::audio_rules::SoundMake;
+    use rodio::buffer::SamplesBuffer;
     use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Sample, SampleRate};
     use std::collections::HashMap;
     use std::io::Cursor;
@@ -293,10 +354,20 @@ mod backend {
     type Bytes = Cursor<Arc<[u8]>>;
     type Clip = Buffered<Decoder<Bytes>>;
 
+    /// What a sound plays: a file, or a sound made from samples (`sound-make`).
+    pub enum What<'a> {
+        File(PathBuf),
+        Made(&'a str),
+    }
+
     pub struct Out {
         sink: MixerDeviceSink,
         /// Decoded once on first play, then shared by every later play.
         clips: HashMap<PathBuf, Clip>,
+        /// The frame the mixer is making, from its [`Clock`].
+        clock: Arc<AtomicU64>,
+        /// Sounds made from samples, by name.
+        made: HashMap<String, SamplesBuffer>,
     }
 
     fn read(path: &Path) -> Result<Bytes> {
@@ -308,11 +379,40 @@ mod backend {
         pub fn open() -> Result<Out> {
             let mut sink = DeviceSinkBuilder::open_default_sink().context("no audio output device")?;
             sink.log_on_drop(false);
-            Ok(Out { sink, clips: HashMap::new() })
+            let clock = Arc::new(AtomicU64::new(0));
+            let c = sink.config();
+            let (channels, rate) = (c.channel_count(), c.sample_rate());
+            sink.mixer().add(Clock { frames: clock.clone(), made: 0, ch: 0, channels, rate });
+            Ok(Out { sink, clips: HashMap::new(), clock, made: HashMap::new() })
         }
 
         pub fn clear_cache(&mut self) {
             self.clips.clear();
+        }
+
+        /// Keep a sound made from samples, replacing one of that name.
+        pub fn make(&mut self, m: &SoundMake) {
+            let channels = ChannelCount::new(m.channels).expect("1 or 2");
+            let rate = SampleRate::new(m.rate).expect("at least 1000");
+            self.made.insert(m.name.clone(), SamplesBuffer::new(channels, rate, m.samples.clone()));
+        }
+
+        pub fn has_made(&self, name: &str) -> bool {
+            self.made.contains_key(name)
+        }
+
+        /// A sound to play once, or to loop: a file's decoded clip, or a made sound.
+        fn source(&mut self, what: What, looping: bool) -> Result<Box<dyn Source + Send>> {
+            Ok(match what {
+                What::File(path) => {
+                    let clip = self.clip(&path)?;
+                    if looping { Box::new(clip.repeat_infinite()) } else { Box::new(clip) }
+                }
+                What::Made(name) => {
+                    let buf = self.made.get(name).context("no such made sound")?.clone();
+                    if looping { Box::new(buf.repeat_infinite()) } else { Box::new(buf) }
+                }
+            })
         }
 
         fn clip(&mut self, path: &Path) -> Result<Clip> {
@@ -326,24 +426,58 @@ mod backend {
             })
         }
 
-        /// A one-shot sound: nothing steers it once it plays.
-        pub fn play(&mut self, path: &Path, gain: f32, pitch: f32, pan: f32) -> Result<()> {
-            let src = self.clip(path)?.speed(pitch).amplify(gain);
-            let mixer = self.sink.mixer();
+        /// The mixer's rate and channels.
+        fn format(&self) -> (SampleRate, ChannelCount) {
+            let c = self.sink.config();
+            (c.sample_rate(), c.channel_count())
+        }
+
+        /// The audio clock now, in seconds: the frames the mixer has made.
+        pub fn now(&self) -> f64 {
+            self.clock.load(Ordering::Relaxed) as f64 / f64::from(self.format().0.get())
+        }
+
+        /// Mix `src` in, now or (`when`, on the audio clock) later.
+        fn mix(&mut self, src: impl Source + Send + 'static, when: Option<f64>) {
+            match when {
+                None => self.sink.mixer().add(src),
+                Some(when) => {
+                    let (rate, channels) = self.format();
+                    let clock = self.clock.clone();
+                    let start = (when.max(0.0) * f64::from(rate.get())).round() as u64;
+                    let inner = UniformSourceIterator::new(src, channels, rate);
+                    self.sink.mixer().add(Delayed { inner, clock, start, pad: None, channels, rate });
+                }
+            }
+        }
+
+        /// A one-shot sound: nothing steers it once it plays. `when`: start
+        /// then, on the audio clock (`now`), rather than at once.
+        pub fn play(&mut self, what: What, gain: f32, pitch: f32, pan: f32, when: Option<f64>) -> Result<()> {
+            let src = self.source(what, false)?.speed(pitch).amplify(gain);
             if pan == 0.0 {
-                mixer.add(src);
+                self.mix(src, when);
             } else {
-                mixer.add(ChannelVolume::new(src, pan_gains(pan).to_vec()));
+                self.mix(ChannelVolume::new(src, pan_gains(pan).to_vec()), when);
             }
             Ok(())
         }
 
-        /// A voice at `gain` (the sound's volume times the levels), fading in over `fade`.
-        pub fn start(&mut self, path: &Path, looping: bool, gain: f32, pitch: f32, pan: f32, fade: f32) -> Result<Handle> {
-            let clip = self.clip(path)?;
-            let src: Box<dyn Source + Send> =
-                if looping { Box::new(clip.repeat_infinite()) } else { Box::new(clip) };
-            Ok(self.add(src, gain, pitch, pan, fade))
+        /// A voice at `gain` (the sound's volume times the levels), fading in
+        /// over `fade`, starting at `when` as for `play`.
+        #[allow(clippy::too_many_arguments)]
+        pub fn start(
+            &mut self,
+            what: What,
+            looping: bool,
+            gain: f32,
+            pitch: f32,
+            pan: f32,
+            fade: f32,
+            when: Option<f64>,
+        ) -> Result<Handle> {
+            let src = self.source(what, looping)?;
+            Ok(self.add(src, gain, pitch, pan, fade, when))
         }
 
         /// A music track: looped and streamed, not decoded whole (a long
@@ -351,7 +485,7 @@ mod backend {
         pub fn start_music(&mut self, path: &Path, gain: f32, fade: f32) -> Result<Handle> {
             let bytes = read(path)?;
             let src = crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes.clone())?.0;
-            let h = self.add(Box::new(src), gain, 1.0, 0.0, fade);
+            let h = self.add(Box::new(src), gain, 1.0, 0.0, fade, None);
             // The length, for the position after the loop: read off the
             // audio thread, since some formats only tell it by decoding.
             let ctl = h.0.clone();
@@ -371,12 +505,104 @@ mod backend {
             Ok(h)
         }
 
-        fn add(&mut self, src: Box<dyn Source + Send>, gain: f32, pitch: f32, pan: f32, fade: f32) -> Handle {
+        #[allow(clippy::too_many_arguments)]
+        fn add(
+            &mut self,
+            src: Box<dyn Source + Send>,
+            gain: f32,
+            pitch: f32,
+            pan: f32,
+            fade: f32,
+            when: Option<f64>,
+        ) -> Handle {
             let ctl = Arc::new(Ctl::default());
             let h = Handle(ctl.clone());
             h.set(gain, pitch, pan, fade);
-            self.sink.mixer().add(Steered::new(src, ctl, if fade > 0.0 { 0.0 } else { gain }));
+            self.mix(Steered::new(src, ctl, if fade > 0.0 { 0.0 } else { gain }), when);
             h
+        }
+    }
+
+    /// A silent source that counts the frames the mixer makes: the audio
+    /// clock that sounds with `at` start by. `frames` is the frame being
+    /// made now.
+    struct Clock {
+        frames: Arc<AtomicU64>,
+        made: u64,
+        ch: u16,
+        channels: ChannelCount,
+        rate: SampleRate,
+    }
+
+    impl Iterator for Clock {
+        type Item = Sample;
+
+        fn next(&mut self) -> Option<Sample> {
+            if self.ch == 0 {
+                self.frames.store(self.made, Ordering::Relaxed);
+                self.made += 1;
+            }
+            self.ch = (self.ch + 1) % self.channels.get();
+            Some(0.0)
+        }
+    }
+
+    impl Source for Clock {
+        fn current_span_len(&self) -> Option<usize> {
+            None
+        }
+        fn channels(&self) -> ChannelCount {
+            self.channels
+        }
+        fn sample_rate(&self) -> SampleRate {
+            self.rate
+        }
+        fn total_duration(&self) -> Option<Duration> {
+            None
+        }
+    }
+
+    /// A source in the mixer's format that stays silent until the clock
+    /// reaches frame `start`. The mixer starts a source on its next frame,
+    /// which may be a whole device buffer before that frame is heard; the
+    /// silence counted from the clock makes the start exact to the frame.
+    struct Delayed<S> {
+        inner: S,
+        clock: Arc<AtomicU64>,
+        start: u64,
+        /// Silent samples still to give, once known (on the first one asked for).
+        pad: Option<u64>,
+        channels: ChannelCount,
+        rate: SampleRate,
+    }
+
+    impl<S: Iterator<Item = Sample>> Iterator for Delayed<S> {
+        type Item = Sample;
+
+        fn next(&mut self) -> Option<Sample> {
+            let pad = self.pad.get_or_insert_with(|| {
+                self.start.saturating_sub(self.clock.load(Ordering::Relaxed)) * u64::from(self.channels.get())
+            });
+            if *pad > 0 {
+                *pad -= 1;
+                return Some(0.0);
+            }
+            self.inner.next()
+        }
+    }
+
+    impl<S: Iterator<Item = Sample>> Source for Delayed<S> {
+        fn current_span_len(&self) -> Option<usize> {
+            None // the format never changes: the inner source is already the mixer's
+        }
+        fn channels(&self) -> ChannelCount {
+            self.channels
+        }
+        fn sample_rate(&self) -> SampleRate {
+            self.rate
+        }
+        fn total_duration(&self) -> Option<Duration> {
+            None
         }
     }
 
@@ -574,7 +800,6 @@ mod backend {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use rodio::buffer::SamplesBuffer;
 
         /// A voice over `frames` frames of 1.0 at 1000 Hz, steered by a
         /// fresh handle, starting at `gain`.
@@ -620,6 +845,30 @@ mod backend {
         }
 
         #[test]
+        fn delayed_waits_for_its_frame() {
+            let clock = Arc::new(AtomicU64::new(100));
+            let src = SamplesBuffer::new(ChannelCount::new(2).unwrap(), SampleRate::new(1000).unwrap(), vec![1.0; 4]);
+            let (channels, rate) = (src.channels(), src.sample_rate());
+            let mut d = Delayed { inner: src, clock: clock.clone(), start: 103, pad: None, channels, rate };
+            let got: Vec<f32> = d.by_ref().collect();
+            assert_eq!(got, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], "3 frames of silence first");
+            // Asked for after its frame: it starts at once.
+            let src = SamplesBuffer::new(channels, rate, vec![1.0; 2]);
+            let mut d = Delayed { inner: src, clock, start: 50, pad: None, channels, rate };
+            assert_eq!(d.next(), Some(1.0));
+        }
+
+        #[test]
+        fn clock_counts_frames() {
+            let frames = Arc::new(AtomicU64::new(0));
+            let mut c = Clock { frames: frames.clone(), made: 0, ch: 0, channels: ChannelCount::new(2).unwrap(), rate: SampleRate::new(1000).unwrap() };
+            for _ in 0..7 {
+                c.next();
+            }
+            assert_eq!(frames.load(Ordering::Relaxed), 3, "the 4th frame (index 3) is being made");
+        }
+
+        #[test]
         fn a_sound_that_ends_is_ended() {
             let (mut v, h) = voice(1, 10, 1.0);
             h.set(1.0, 1.0, 0.0, 0.0);
@@ -639,8 +888,15 @@ mod backend {
 
 #[cfg(not(feature = "audio"))]
 mod backend {
+    use crate::audio_rules::SoundMake;
     use anyhow::{bail, Result};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+
+    #[allow(dead_code)] // built without audio, nothing is ever played
+    pub enum What<'a> {
+        File(PathBuf),
+        Made(&'a str),
+    }
 
     pub enum Out {}
     pub enum Handle {}
@@ -650,10 +906,20 @@ mod backend {
             bail!("built without the `audio` feature")
         }
         pub fn clear_cache(&mut self) {}
-        pub fn play(&mut self, _: &Path, _: f32, _: f32, _: f32) -> Result<()> {
+        pub fn now(&self) -> f64 {
             match *self {}
         }
-        pub fn start(&mut self, _: &Path, _: bool, _: f32, _: f32, _: f32, _: f32) -> Result<Handle> {
+        pub fn make(&mut self, _: &SoundMake) {
+            match *self {}
+        }
+        pub fn has_made(&self, _: &str) -> bool {
+            match *self {}
+        }
+        pub fn play(&mut self, _: What, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<()> {
+            match *self {}
+        }
+        #[allow(clippy::too_many_arguments)]
+        pub fn start(&mut self, _: What, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<Handle> {
             match *self {}
         }
         pub fn start_music(&mut self, _: &Path, _: f32, _: f32) -> Result<Handle> {

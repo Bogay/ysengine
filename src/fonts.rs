@@ -59,6 +59,54 @@ pub fn has(font: &FontArc, c: char) -> bool {
     font.glyph_id(c).0 != 0
 }
 
+/// The fallback fonts of each font, from the config's `fonts` list: an
+/// entry may be a map, `{name: mono, fallback: [huninn, noto-kr]}`, and a
+/// character `mono` lacks is drawn and measured with the first of those
+/// fonts that has it (#507). Plain names have no fallback.
+pub type Fallbacks = std::collections::BTreeMap<String, Vec<String>>;
+
+/// [`Fallbacks`] from the config's `fonts` value; what is wrong with an
+/// entry goes to `warn` (config_keys checks the shape too).
+pub fn fallbacks(v: Option<&Value>, warn: &mut Vec<String>) -> Fallbacks {
+    let mut out = Fallbacks::new();
+    for e in v.and_then(Value::as_array).into_iter().flatten() {
+        let Some(m) = e.as_object() else { continue };
+        let Some(name) = m.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) else {
+            warn.push(format!("fonts: an entry like {{name: mono, fallback: [huninn]}} needs a name, got {e}"));
+            continue;
+        };
+        let list: Vec<String> = m.get("fallback").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        if list.iter().any(|f| f == name) {
+            warn.push(format!("fonts: {name} falls back to itself"));
+        }
+        out.insert(name.to_string(), list.into_iter().filter(|f| f != name).collect());
+    }
+    out
+}
+
+/// `metrics` ([`metrics_of`]) with each font's fallback list as
+/// `"fallback" [names]`, for the prelude's text-width; a fallback that is
+/// not among the fonts is left out and reported.
+pub fn add_fallbacks(metrics: &mut Value, fallbacks: &Fallbacks) -> Vec<String> {
+    let mut problems = Vec::new();
+    let Some(m) = metrics.as_object_mut() else { return problems };
+    let known: std::collections::HashSet<String> = m.keys().cloned().collect();
+    for (name, list) in fallbacks {
+        if !known.contains(name) {
+            problems.push(format!("fonts: no font {name} for its fallback list (put assets/{name}.ttf in the game folder)"));
+            continue;
+        }
+        let (ok, missing): (Vec<&String>, Vec<&String>) = list.iter().partition(|f| known.contains(*f));
+        for f in missing {
+            problems.push(format!("fonts: {name}'s fallback {f} is not a font (put assets/{f}.ttf in the game folder)"));
+        }
+        if let Some(entry) = m.get_mut(name).and_then(Value::as_object_mut) {
+            entry.insert("fallback".into(), json!(ok));
+        }
+    }
+    problems
+}
+
 /// The advance per em of a CJK character a font doesn't have: 1 for wide
 /// ones (Han, kana, Hangul, CJK punctuation, fullwidth forms), 1/2 for
 /// halfwidth katakana and Hangul; None for any other character, which
@@ -288,6 +336,25 @@ mod tests {
         // The ring of the 'o' fills its hole a little: the centre is no emptier.
         assert!(a(&d, d.w / 2, d.h / 2) >= a(&r, r.w / 2, r.h / 2));
         assert_eq!(dilate(&r, 0.0).rgba, r.rgba);
+    }
+
+    /// The config's `fonts` entries: names, and maps with a fallback list.
+    #[test]
+    fn fallback_lists_from_config() {
+        let v = json!(["outfit", {"name": "mono", "fallback": ["huninn", "mono", "noto"]}, {"name": "huninn"}, {"fallback": ["x"]}]);
+        let mut warn = Vec::new();
+        let f = fallbacks(Some(&v), &mut warn);
+        assert_eq!(f, Fallbacks::from([("mono".into(), vec!["huninn".into(), "noto".into()]), ("huninn".into(), vec![])]));
+        assert_eq!(warn.len(), 2, "{warn:?}");
+        assert!(warn[0].contains("itself") && warn[1].contains("needs a name"), "{warn:?}");
+        assert!(fallbacks(None, &mut warn).is_empty());
+        // Into the metrics, for text-width: only fonts there are.
+        let mut m = json!({"mono": {"line": 1}, "huninn": {"line": 1}});
+        let problems = add_fallbacks(&mut m, &f);
+        assert_eq!(m["mono"]["fallback"], json!(["huninn"]));
+        assert_eq!(m["huninn"]["fallback"], json!([]));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("noto"), "{problems:?}");
     }
 
     /// tests/fonts/cjk-test.ttf has 1203 characters (see make-cjk-test.py).

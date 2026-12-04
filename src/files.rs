@@ -19,6 +19,10 @@
 //!   `{"changed" [path ...]}` under the watch's id (see `poll_watches`).
 //!   The game's own writes are not reported. A new watch with the same id
 //!   replaces it; `paths` [] stops it.
+//! - `save-as` `name` with `text`, `yaml` or `json`, `offer` path, and
+//!   `open-file` `accept` `as`: ask the player for a file of their own
+//!   (src/dialogs.rs, which `Game::answer_fs` hands them to); answered in a
+//!   later input
 //! - any failure → `{"error" "message"}`
 //!
 //! Paths are relative and `/`-separated, with no `..`, inside the root: the
@@ -188,6 +192,26 @@ impl Files {
         Ok(full)
     }
 
+    /// What a `save-as`, `offer` or `open-file` asks the player for, with
+    /// an offered file's bytes read now. The game opens the dialog
+    /// (src/dialogs.rs); only a live run may (`Access::Write`).
+    pub fn dialog_job(&self, r: &Value) -> Result<crate::dialogs::Job, String> {
+        let req = fs_check::check(r, &self.rules())?;
+        if self.access == Access::Read {
+            return Err(format!("{}: no dialogs here (replay, shot or test)", req_op(r)));
+        }
+        Ok(match req.op.clone() {
+            Op::SaveAs { name, text } => crate::dialogs::Job::Save { name, bytes: text.into_bytes() },
+            Op::Offer { name } => {
+                let at = self.place(&req.path, &req.at)?;
+                let bytes = std::fs::read(&at).map_err(|e| req.io_error("offer", e.kind() == std::io::ErrorKind::NotFound, &e.to_string()))?;
+                crate::dialogs::Job::Save { name, bytes }
+            }
+            Op::OpenFile { accept, as_ } => crate::dialogs::Job::Open { accept, as_ },
+            _ => return Err(format!("{}: not a dialog", req_op(r))),
+        })
+    }
+
     /// Where a path is on disk (see `place`).
     fn resolve(&self, p: &str) -> Result<PathBuf, String> {
         self.place(p, &fs_check::target(p, &self.rules())?)
@@ -279,6 +303,9 @@ impl Files {
                 Ok(json!({ "ok": true }))
             }
             Op::Code | Op::Pkg | Op::Watch { .. } | Op::Engine { .. } => unreachable!("answered above"),
+            Op::SaveAs { .. } | Op::Offer { .. } | Op::OpenFile { .. } => {
+                Err(format!("{}: the game opens dialogs (Game::answer_fs), not the folder", req_op(r)))
+            }
         }
     }
 }
@@ -404,9 +431,14 @@ pub fn code_paths(root: &Path) -> Vec<String> {
     paths
 }
 
+/// The operation a request names, for messages.
+fn req_op(r: &Value) -> &str {
+    r.get("fs").and_then(Value::as_str).unwrap_or("fs")
+}
+
 /// Write to a temp file beside `p`, then rename it over `p`, so a crash
 /// never leaves half a file. Missing parent folders are made.
-fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = p.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");

@@ -21,6 +21,21 @@ pub const EXTENSIONS: [&str; 3] = ["wav", "ogg", "mp3"];
 /// The longest fade, in seconds.
 pub const MAX_FADE: f32 = 600.0;
 
+/// The latest a sound's `at` may be, in seconds after its tick.
+pub const MAX_AT: f32 = 10.0;
+
+/// How long after its tick's nominal time a sound with `at` starts (plus its
+/// `at`): the fixed latency that lets a tick run a little late, or in a burst
+/// with others, and still sound on time. Sounds without `at` start at once.
+pub const AT_LATENCY: f64 = 0.05;
+
+/// A tick whose sounds would start further ahead of the audio clock than this
+/// (seconds) means the game's time and the audio's have parted (a restart, a
+/// `tick-rate` change, an audio device that started late): the timeline is
+/// set again. It leaves room for the tick the timeline was set from to have
+/// run late.
+pub const MAX_LEAD: f64 = AT_LATENCY + 0.1;
+
 /// A parsed `sound` effect.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sound {
@@ -34,6 +49,74 @@ pub struct Sound {
     pub looping: bool,
     /// Seconds to fade in (a new voice) or to ramp to the new volume.
     pub fade: f32,
+    /// Seconds after its tick's nominal time to start (see [`Timeline`]);
+    /// None starts it at once. A voice already playing ignores it.
+    pub at: Option<f32>,
+}
+
+/// The most samples a `sound-make` may hold, over all its channels: about
+/// three minutes of mono at 44.1 kHz.
+pub const MAX_MADE_SAMPLES: usize = 1 << 23;
+
+/// The sample rates a `sound-make` may have.
+pub const MADE_RATES: std::ops::RangeInclusive<u32> = 1000..=192_000;
+
+/// A parsed `sound-make` effect: a sound from samples, which `sound` then
+/// plays under `name` as it would a file (instead of a file of that name).
+/// `samples` are from -1 to 1, interleaved when there are 2 channels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundMake {
+    pub name: String,
+    pub rate: u32,
+    pub channels: u16,
+    pub samples: Vec<f32>,
+}
+
+impl SoundMake {
+    /// None when `e` is no `sound-make` effect; Err says what is wrong with one.
+    pub fn parse(e: &Value) -> Option<Result<SoundMake, String>> {
+        let name = e.get("sound-make")?;
+        Some(Self::parse_fields(name, e))
+    }
+
+    fn parse_fields(name: &Value, e: &Value) -> Result<SoundMake, String> {
+        let bad = |why: String| Err(format!("sound-make: {why}"));
+        let Some(name) = name.as_str().filter(|n| !n.is_empty()) else {
+            return bad(format!("wants a name, not {name}"));
+        };
+        let rate = match e.get("rate") {
+            None => 44_100,
+            Some(r) => match r.as_u64().and_then(|r| u32::try_from(r).ok()).filter(|r| MADE_RATES.contains(r)) {
+                Some(r) => r,
+                None => return bad(format!("{name:?}: rate wants a whole number from 1000 to 192000, not {r}")),
+            },
+        };
+        let channels = match e.get("channels") {
+            None => 1,
+            Some(c) => match c.as_u64() {
+                Some(1) => 1,
+                Some(2) => 2,
+                _ => return bad(format!("{name:?}: channels is 1 or 2 (interleaved), not {c}")),
+            },
+        };
+        let Some(list) = e.get("samples").and_then(Value::as_array) else {
+            return bad(format!("{name:?} wants \"samples\", a list of numbers from -1 to 1"));
+        };
+        if list.is_empty() || list.len() > MAX_MADE_SAMPLES || list.len() % usize::from(channels) != 0 {
+            return bad(format!(
+                "{name:?} has {} samples: it wants 1 to {MAX_MADE_SAMPLES}, a whole number of frames of {channels}",
+                list.len()
+            ));
+        }
+        let mut samples = Vec::with_capacity(list.len());
+        for (i, v) in list.iter().enumerate() {
+            match v.as_f64() {
+                Some(x) => samples.push(if x.is_finite() { (x as f32).clamp(-1.0, 1.0) } else { 0.0 }),
+                None => return bad(format!("{name:?}: sample {i} is {v}, not a number")),
+            }
+        }
+        Ok(SoundMake { name: name.to_string(), rate, channels, samples })
+    }
 }
 
 /// A parsed `music` effect: `None` stops the music.
@@ -76,6 +159,7 @@ impl Sound {
             id: id_of(e.get("id")),
             looping: e.get("loop").and_then(Value::as_bool).unwrap_or(false),
             fade: num(e, "fade", 0.0, 0.0, MAX_FADE),
+            at: e.get("at").and_then(Value::as_f64).filter(|v| v.is_finite()).map(|v| (v as f32).clamp(0.0, MAX_AT)),
         })
     }
 
@@ -146,6 +230,37 @@ pub fn missing_note(what: &str, name: &str) -> String {
     format!("{what} {name:?}: no assets/{name}.(wav|ogg|mp3)")
 }
 
+/// Places sounds with `at` on a player's audio clock. A tick stands for a
+/// time (its nominal time: ticks times dt since the game started), which the
+/// timeline maps onto the audio clock [`AT_LATENCY`] ahead of when it first
+/// sees a tick, so every later tick's sounds keep their spacing however late
+/// or bunched the ticks run. When a tick's sounds would start in the past (the
+/// game fell behind by more than the latency, or was paused) or more than
+/// [`MAX_LEAD`] ahead, the mapping is set again from that tick.
+#[derive(Debug, Clone, Default)]
+pub struct Timeline {
+    /// The audio clock's time at nominal time 0.
+    offset: Option<f64>,
+}
+
+impl Timeline {
+    /// When to start a sound `at` seconds after the tick whose nominal time is
+    /// `tick` (None in a turn-based game, which has none: the sound is
+    /// placed from now), `now` being the audio clock's time now, in seconds.
+    pub fn when(&mut self, tick: Option<f64>, at: f32, now: f64) -> f64 {
+        let at = f64::from(at);
+        let Some(t) = tick else { return now + AT_LATENCY + at };
+        let base = self.offset.map_or(f64::NAN, |o| o + t);
+        let base = if (0.0..=MAX_LEAD).contains(&(base - now)) {
+            base
+        } else {
+            self.offset = Some(now + AT_LATENCY - t);
+            now + AT_LATENCY
+        };
+        base + at
+    }
+}
+
 /// The player's volume settings, from `volume` effects: each from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Levels {
@@ -208,16 +323,20 @@ impl Levels {
 /// and starts again (after a mute, say) gets a new key.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
-    /// A one-shot: nothing steers it once it plays.
-    Play { name: String, gain: f32, pitch: f32, pan: f32 },
+    /// A one-shot: nothing steers it once it plays. `at`: the sound's `at`,
+    /// which the player places on its audio clock with a [`Timeline`].
+    Play { name: String, gain: f32, pitch: f32, pan: f32, at: Option<f32> },
     /// Start a voice, or the music (`music`: it loops, and is streamed
     /// rather than decoded whole), fading in over `fade`. `id` is the
-    /// voice's id (empty for the music).
-    Start { key: u32, id: String, name: String, looping: bool, music: bool, gain: f32, pitch: f32, pan: f32, fade: f32 },
+    /// voice's id (empty for the music). `at` as for Play.
+    Start { key: u32, id: String, name: String, looping: bool, music: bool, gain: f32, pitch: f32, pan: f32, fade: f32, at: Option<f32> },
     /// Steer a playing voice: ramp to `gain` over `fade`; pitch and pan at once.
     Set { key: u32, gain: f32, pitch: f32, pan: f32, fade: f32 },
     /// Fade out over `fade`, then stop for good.
     Stop { key: u32, fade: f32 },
+    /// Keep this sound from samples under its name (a `sound-make`), in
+    /// place of any file or earlier one of that name, for later plays.
+    Make(SoundMake),
     /// A note about a bad effect, given once.
     Note(String),
 }
@@ -230,19 +349,22 @@ impl Cmd {
     pub fn to_json(&self) -> Value {
         let files = |name: &str| file_names(name).unwrap_or_default();
         match self {
-            Cmd::Play { name, gain, pitch, pan } => json!({
+            Cmd::Play { name, gain, pitch, pan, at } => json!({
                 "op": "play", "name": name, "files": files(name), "missing": missing_note("sound", name),
-                "gain": gain, "pitch": pitch, "pan": pan,
+                "gain": gain, "pitch": pitch, "pan": pan, "at": at,
             }),
-            Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade } => json!({
+            Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade, at } => json!({
                 "op": "start", "key": key, "id": id, "name": name, "files": files(name),
                 "missing": missing_note(if *music { "music" } else { "sound" }, name),
-                "loop": looping, "music": music, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade,
+                "loop": looping, "music": music, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade, "at": at,
             }),
             Cmd::Set { key, gain, pitch, pan, fade } => {
                 json!({"op": "set", "key": key, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade})
             }
             Cmd::Stop { key, fade } => json!({"op": "stop", "key": key, "fade": fade}),
+            Cmd::Make(m) => json!({
+                "op": "make", "name": m.name, "rate": m.rate, "channels": m.channels, "samples": m.samples,
+            }),
             Cmd::Note(text) => json!({"op": "note", "text": text}),
         }
     }
@@ -353,6 +475,18 @@ impl Mixer {
         k
     }
 
+    /// A `sound-make` effect: a sound from samples, made whether or not
+    /// audio can play yet, so it is there when it can.
+    pub fn make(&mut self, e: &Value) -> Vec<Cmd> {
+        let mut out = Vec::new();
+        match SoundMake::parse(e) {
+            None => {}
+            Some(Ok(m)) => out.push(Cmd::Make(m)),
+            Some(Err(why)) => self.note(why, &mut out),
+        }
+        out
+    }
+
     /// A `sound` effect: a one-shot, or a voice (an id, or a loop).
     pub fn sound(&mut self, e: &Value) -> Vec<Cmd> {
         let mut out = Vec::new();
@@ -363,7 +497,7 @@ impl Mixer {
                 self.voice(id, s, &mut out);
             }
             None if self.audible() => {
-                out.push(Cmd::Play { gain: self.levels.sound(s.volume), name: s.name, pitch: s.pitch, pan: s.pan });
+                out.push(Cmd::Play { gain: self.levels.sound(s.volume), name: s.name, pitch: s.pitch, pan: s.pan, at: s.at });
             }
             None => {} // a one-shot before audio can play is dropped
         }
@@ -389,7 +523,15 @@ impl Mixer {
         }
         let v = Voice { name: s.name, looping: s.looping, volume: s.volume, pitch: s.pitch, pan: s.pan, fade: s.fade, key: None };
         self.voices.insert(id.clone(), v);
+        let from = out.len();
         self.start_voice(&id, out);
+        // Only this effect's start is timed: a loop that waits for audio
+        // starts at once when it can.
+        for c in &mut out[from..] {
+            if let Cmd::Start { at, .. } = c {
+                *at = s.at;
+            }
+        }
     }
 
     /// Start a waiting voice if audio can play. Otherwise a loop waits for it,
@@ -420,6 +562,7 @@ impl Mixer {
             pitch: v.pitch,
             pan: v.pan,
             fade: v.fade,
+            at: None,
         });
     }
 
@@ -496,6 +639,7 @@ impl Mixer {
             pitch: 1.0,
             pan: 0.0,
             fade: t.fade,
+            at: None,
         });
     }
 
@@ -613,11 +757,91 @@ mod tests {
     #[test]
     fn parse_sound() {
         let s = Sound::parse(&json!({"sound": "hit"})).unwrap();
-        assert_eq!(s, Sound { name: "hit".into(), volume: 1.0, pitch: 1.0, pan: 0.0, id: None, looping: false, fade: 0.0 });
+        assert_eq!(s, Sound { name: "hit".into(), volume: 1.0, pitch: 1.0, pan: 0.0, id: None, looping: false, fade: 0.0, at: None });
         assert_eq!(s.voice(), None);
         let s = Sound::parse(&json!({"sound": "hit", "volume": 9, "pitch": 0, "pan": -3})).unwrap();
         assert_eq!((s.volume, s.pitch, s.pan), (4.0, 0.05, -1.0));
         assert!(Sound::parse(&json!({"sound": 3})).is_none());
+    }
+
+    #[test]
+    fn parse_sound_make() {
+        let m = |e: Value| SoundMake::parse(&e).unwrap();
+        let ok = m(json!({"sound-make": "blip", "rate": 8000, "samples": [0, 0.5, -2, 1]})).unwrap();
+        assert_eq!(ok, SoundMake { name: "blip".into(), rate: 8000, channels: 1, samples: vec![0.0, 0.5, -1.0, 1.0] });
+        let st = m(json!({"sound-make": "st", "channels": 2, "samples": [0.1, 0.2]})).unwrap();
+        assert_eq!((st.rate, st.channels), (44_100, 2));
+        assert!(SoundMake::parse(&json!({"sound": "x"})).is_none());
+        for (e, why) in [
+            (json!({"sound-make": "", "samples": [0]}), "wants a name"),
+            (json!({"sound-make": "a", "rate": 10, "samples": [0]}), "rate wants"),
+            (json!({"sound-make": "a", "channels": 3, "samples": [0]}), "channels is 1 or 2"),
+            (json!({"sound-make": "a", "samples": []}), "has 0 samples"),
+            (json!({"sound-make": "a", "channels": 2, "samples": [0, 0, 0]}), "has 3 samples"),
+            (json!({"sound-make": "a", "samples": [0, "x"]}), "sample 1 is"),
+            (json!({"sound-make": "a"}), "wants \"samples\""),
+        ] {
+            let err = m(e).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
+    }
+
+    #[test]
+    fn make_before_audio_runs() {
+        let mut m = Mixer::new();
+        m.set_running(false);
+        let c = m.make(&json!({"sound-make": "blip", "samples": [0.5]}));
+        assert!(matches!(&c[..], [Cmd::Make(s)] if s.name == "blip"), "{c:?}");
+        assert_eq!(c[0].to_json()["samples"], json!([0.5]));
+        let bad = json!({"sound-make": "blip"});
+        assert!(matches!(&m.make(&bad)[..], [Cmd::Note(_)]));
+        assert!(m.make(&bad).is_empty(), "noted once");
+    }
+
+    #[test]
+    fn parse_at() {
+        let at = |e: Value| Sound::parse(&e).unwrap().at;
+        assert_eq!(at(json!({"sound": "kick", "at": 0.0042})), Some(0.0042));
+        assert_eq!(at(json!({"sound": "kick", "at": -1})), Some(0.0));
+        assert_eq!(at(json!({"sound": "kick", "at": 99})), Some(MAX_AT));
+        assert_eq!(at(json!({"sound": "kick", "at": "soon"})), None);
+        assert_eq!(at(json!({"sound": "kick"})), None);
+    }
+
+    #[test]
+    fn timeline_keeps_ticks_apart() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let mut tl = Timeline::default();
+        // The first tick (nominal 2.0 s) is placed the latency after now.
+        assert!(close(tl.when(Some(2.0), 0.0, 10.0), 10.0 + AT_LATENCY));
+        // Later ticks keep their spacing however late they run: the tick at
+        // 2.1 s plays 0.1 s after the first, though it runs 0.13 s after it.
+        assert!(close(tl.when(Some(2.1), 0.004, 10.13), 10.1 + AT_LATENCY + 0.004));
+        // Fallen behind by more than the latency: placed again from now.
+        assert!(close(tl.when(Some(2.2), 0.0, 10.4), 10.4 + AT_LATENCY));
+        assert!(close(tl.when(Some(2.25), 0.0, 10.41), 10.45 + AT_LATENCY));
+        // A restart (nominal time back to 0) is placed again too.
+        assert!(close(tl.when(Some(0.0), 0.0, 11.0), 11.0 + AT_LATENCY));
+        // A turn-based game has no nominal time: from now.
+        assert!(close(tl.when(None, 0.01, 20.0), 20.0 + AT_LATENCY + 0.01));
+    }
+
+    #[test]
+    fn at_times_a_voice_start_only() {
+        let mut m = Mixer::new();
+        let c = m.sound(&json!({"sound": "kick", "at": 0.01}));
+        assert!(matches!(&c[..], [Cmd::Play { at: Some(a), .. }] if (*a - 0.01).abs() < 1e-6), "{c:?}");
+        let c = m.sound(&json!({"sound": "pad", "id": "p", "at": 0.02}));
+        assert!(matches!(&c[..], [Cmd::Start { at: Some(a), .. }] if (*a - 0.02).abs() < 1e-6), "{c:?}");
+        // Steering the voice it started is at once.
+        let c = m.sound(&json!({"sound": "pad", "id": "p", "volume": 0.5, "at": 0.02}));
+        assert!(matches!(&c[..], [Cmd::Set { .. }]), "{c:?}");
+        // A loop that waited for audio starts at once when it can.
+        let mut m = Mixer::new();
+        m.set_running(false);
+        assert!(m.sound(&json!({"sound": "rain", "loop": true, "at": 0.03})).is_empty());
+        let c = m.set_running(true);
+        assert!(matches!(&c[..], [Cmd::Start { at: None, .. }]), "{c:?}");
     }
 
     #[test]
@@ -713,7 +937,7 @@ mod tests {
         assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.5, pan: -0.5, fade: 0.0 }], "the same id steers it live");
         a.sound(&json!({"sound": "rain", "loop": true}));
         let c = a.sound(&json!({"sound": "hit"}));
-        assert_eq!(c, [Cmd::Play { name: "hit".into(), gain: 1.0, pitch: 1.0, pan: 0.0 }], "a one-shot is no voice");
+        assert_eq!(c, [Cmd::Play { name: "hit".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }], "a one-shot is no voice");
         assert_eq!(a.voice_names(), [pair("car", "engine"), pair("rain", "rain")]);
         // Another sound under the same id replaces it.
         let c = a.sound(&json!({"sound": "horn", "id": "car"}));
@@ -827,13 +1051,13 @@ mod tests {
 
     #[test]
     fn commands_as_json() {
-        let c = Cmd::Start { key: 7, id: "car".into(), name: "engine".into(), looping: true, music: false, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 0.0 };
+        let c = Cmd::Start { key: 7, id: "car".into(), name: "engine".into(), looping: true, music: false, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 0.0, at: None };
         let j = c.to_json();
         assert_eq!(j["op"], "start");
         assert_eq!(j["files"], json!(["engine.wav", "engine.ogg", "engine.mp3"]));
         assert_eq!(j["loop"], true);
         assert_eq!(j["missing"], "sound \"engine\": no assets/engine.(wav|ogg|mp3)");
-        assert_eq!(Cmd::Play { name: "../x".into(), gain: 1.0, pitch: 1.0, pan: 0.0 }.to_json()["files"], json!([]));
+        assert_eq!(Cmd::Play { name: "../x".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }.to_json()["files"], json!([]));
         assert_eq!(Cmd::Stop { key: 1, fade: 0.5 }.to_json(), json!({"op": "stop", "key": 1, "fade": 0.5}));
     }
 }

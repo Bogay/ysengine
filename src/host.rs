@@ -294,7 +294,9 @@ impl Child_ {
                     let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts);
-                    crate::apply_effects(None, &fx, None, &mut self.audio, None, None, None);
+                    let rate = g.config.tick_rate;
+                    self.audio.set_tick((rate > 0).then(|| g.tick as f64 / f64::from(rate)));
+                    crate::apply_effects(None, &fx, None, &mut self.audio, None, None, None, false);
                     if let Some(id) = g.last_kept
                         && self.timeline.back().map(|(t, _)| *t) != Some(g.tick)
                     {

@@ -8,7 +8,7 @@ import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
+import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
@@ -50,6 +50,11 @@ const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back'
 // Presses of the same button this close (ms, logical px) are a double or
 // triple click: input.mouse.clicks, as in src/input.rs.
 const CLICK_TIME = 500, CLICK_SLOP = 4;
+// Ticks the local loop runs in one go to catch up before it drops time (src/main.rs step).
+const MAX_CATCH_UP = 5;
+// update-again updates in a row at most this often (ms), and the longest
+// wake-in (s), as src/main.rs AGAIN_EVERY and MAX_WAKE_IN.
+const AGAIN_EVERY_MS = 16, MAX_WAKE_IN = 86400;
 // The `cursor` effect's names (CSS cursors).
 const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
 
@@ -66,6 +71,17 @@ export function cursorCss(c, url) {
     hot = c.hot.map(Math.floor);
   }
   return `url(${JSON.stringify(url(c.image))}) ${hot[0]} ${hot[1]}, auto`;
+}
+
+/** The `open` effect's address, checked as the desktop does (src/opener.rs):
+ *  http, https or mailto, no spaces or control characters, at most 2048
+ *  bytes. Else {error}. */
+export function openUrl(v) {
+  if (typeof v !== 'string') return { error: `open wants an address (http, https or mailto), not ${JSON.stringify(v)}` };
+  if (new TextEncoder().encode(v).length > 2048) return { error: 'open: the address is longer than 2048 bytes' };
+  if (/[\s\p{Cc}]/u.test(v)) return { error: `open: the address has a space or a control character: ${JSON.stringify(v)}` };
+  if (!/^(https?:\/\/.|mailto:.)/i.test(v)) return { error: `open takes http, https and mailto addresses only, not ${JSON.stringify(v)}` };
+  return v;
 }
 
 /** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
@@ -239,6 +255,24 @@ export function gpuParticles(search = globalThis.location?.search ?? '') {
 // The folders of scene data files, as in src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
+/** The config's `fonts` list: the names of every font it names, fallbacks
+ *  included (the fonts the page loads), and each `{name, fallback}`
+ *  entry's fallback list, as src/fonts.rs fallbacks reads it (#507). */
+export function fontList(fonts) {
+  const names = [], fallbacks = {};
+  const add = (n) => { if (typeof n === 'string' && n && !names.includes(n)) names.push(n); };
+  for (const e of Array.isArray(fonts) ? fonts : []) {
+    if (typeof e === 'string') add(e);
+    else if (e && typeof e === 'object' && typeof e.name === 'string' && e.name) {
+      add(e.name);
+      const list = (Array.isArray(e.fallback) ? e.fallback : []).filter((f) => typeof f === 'string' && f !== e.name);
+      list.forEach(add);
+      fallbacks[e.name] = list;
+    }
+  }
+  return { names, fallbacks };
+}
+
 // The player's languages, best first: ?locale=es,fr on the page, else the
 // browser's. The desktop uses --locale or the system's (src/game.rs).
 function playerLocales() {
@@ -264,10 +298,10 @@ export function isLocaleEffect(fx) {
  *  with the game; src/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
-  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
+  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
-  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
+  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'sound-make' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
   return audio || 'commit';
 }
 
@@ -945,7 +979,7 @@ export class Game {
   // What init(env) sees.
   initEnv(seed = this.seed ?? 1) {
     const env = {
-      seed: seed % 2147483648, engine: rules.engineVersion(), platform: 'web', width: this.config.width, height: this.config.height,
+      seed: seed % 2147483648, engine: rules.engineVersion(), platform: 'web', mode: 'run', width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
       scenes: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.scenes, ...this.sceneOverrides?.scenes }),
@@ -1117,7 +1151,9 @@ export class Game {
     if ('log' in fx) this.log(String(fx.log));
     // sound, sound-stop, music and volume. Catching up plays no one-shots
     // from the past (voices still follow); a muted hosted game plays nothing.
-    this.audio.effect(fx, this.quiet, !!this.muted);
+    // A sound's `at` counts from the nominal time of the tick that made it.
+    const rate = this.config['tick-rate'];
+    this.audio.effect(fx, this.quiet, !!this.muted, rate ? this.tick / rate : undefined);
     if ('tick-rate' in fx) {
       const n = fx['tick-rate'];
       if (Number.isInteger(n) && n >= 0 && n <= 1000) this.config['tick-rate'] = this.rateOverride = n;
@@ -1137,12 +1173,60 @@ export class Game {
       const t = typeof fx.copy === 'string' ? fx.copy : JSON.stringify(fx.copy);
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
+    if ('open' in fx) this.openEffect(fx.open);
+    if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx);
     if ('cursor' in fx) this.setCursor(fx);
     if ('ime' in fx) this.setIme(fx.ime);
     if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
     if ('font-fallback' in fx) this.setFontFallback(fx['font-fallback']);
     // Like sounds, no rumbles from the past while catching up.
     if ('rumble' in fx && !this.quiet) this.rumble(fx);
+  }
+
+  /** `update-again` and `wake-in` (#477, #492): one more update of a
+   *  turn-based game straight away, or after some seconds, as on the
+   *  desktop (src/main.rs schedule). Online games run in turns: not there. */
+  schedule(fx) {
+    if (this.config['tick-rate'] !== 0 || this.net) return;
+    if ('update-again' in fx && fx['update-again'] !== false) this.again = true;
+    if ('wake-in' in fx) {
+      const v = fx['wake-in'];
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) this.wakeAt = performance.now() + Math.min(v, MAX_WAKE_IN) * 1000;
+      else if (v == null || v === false) this.wakeAt = null;
+      else this.log(`wake-in wants seconds (0 or more), or null to cancel, not ${JSON.stringify(v)}`);
+    }
+  }
+
+  againDue(now) { return !!this.again && (this.againLast == null || now - this.againLast >= AGAIN_EVERY_MS); }
+  timerDue(now) { return this.wakeAt != null && now >= this.wakeAt; }
+
+  /** The `open` effect: an http, https or mailto address in a new tab. Not
+   *  while catching up or online (every machine runs every player's update).
+   *  A browser opens a tab only soon after a click or key press, so when it
+   *  blocks this one the next press on the page opens it. */
+  openEffect(v) {
+    const url = openUrl(v);
+    if (typeof url !== 'string') { this.log(url.error); return; }
+    if (this.net) { this.log(`[open] ${url}: off in online games`); return; }
+    if (this.quiet) return;
+    this.log(`[open] ${url}`);
+    // Not the `noopener` feature: with it, window.open says null even when
+    // it opened the tab, so a blocked one could not be told apart.
+    const w = window.open(url, '_blank');
+    if (w) { w.opener = null; return; }
+    if (this.pendingOpen === undefined) {
+      const go = () => {
+        const u = this.pendingOpen;
+        this.pendingOpen = undefined;
+        removeEventListener('pointerdown', go, true);
+        removeEventListener('keydown', go, true);
+        const w = u ? window.open(u, '_blank') : null;
+        if (w) w.opener = null;
+      };
+      addEventListener('pointerdown', go, true);
+      addEventListener('keydown', go, true);
+    }
+    this.pendingOpen = url;
   }
 
   /** The `ime` effect: {x y w h}, the text caret in canvas pixels, allows the
@@ -1404,6 +1488,8 @@ export class Game {
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     if (this.pasted) input.paste = this.pasted;
+    if (this.woke) input.woke = this.woke;
+    this.woke = null;
     if (this.preedit) input.preedit = { text: this.preedit.text, cursor: this.preedit.cursor };
     const music = this.audio.music();
     if (music) input.music = music;
@@ -1482,7 +1568,7 @@ export class Game {
     if (!this.folder) {
       this.folder = await ServerFolder.probe(this.gameUrl);
       if (!this.folder) {
-        this.folder = new MemoryFolder(this.memoryFiles(await loadEngine()));
+        this.folder = new MemoryFolder(this.memoryFiles(await loadEngine(), await this.shippedFiles()));
         this.log('fs: files are kept in memory here (game.folder.download() saves what was written)');
       }
     }
@@ -1524,16 +1610,18 @@ export class Game {
   /** The game's files as the page has them, for an in-memory folder; data
    *  the page has no text of is written by the engine's writer
    *  (src/yaml_out.rs, through `m`, the engine's module). */
-  memoryFiles(m) {
+  memoryFiles(m, shipped = {}) {
     const toYaml = (v) => m.yamlDump(JSON.stringify(v));
     const toJson = (v) => m.jsonDump(JSON.stringify(v));
     const files = {};
+    // A data file the export ships keeps its own name: data/x.yaml is not also data/x.json (#495).
+    const shippedData = new Set(Object.keys(shipped).filter((f) => /^data\/[^/]+\.(json|ya?ml)$/.test(f)).map((f) => f.slice(5).replace(/\.[^.]+$/, '')));
     for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) {
       const file = this.dataYamlFiles?.[name];
       if (file) files[`data/${file}`] = this.sceneTexts.data[file];
-      else files[`data/${name}.json`] = toJson(d);
+      else if (!shippedData.has(name)) files[`data/${name}.json`] = toJson(d);
     }
     // A package's data file (pack://<pack>/<name>) is in its own folder.
     const names = Object.keys(files);
@@ -1557,7 +1645,32 @@ export class Game {
     else if (Object.keys(this.scenes.input ?? {}).length) files['input.yaml'] = toYaml(this.scenes.input);
     for (const [name, text] of Object.entries(this.scenes.dialogue ?? {})) files[`dialogue/${name}.yarn`] = text;
     for (const [name, text] of Object.entries(this.scenes.story ?? {})) files[`story/${name}.ir.json`] = text;
+    // The files themselves, where the export ships them, in place of the
+    // ones written from parsed data above (and the folders only they have).
+    for (const [name, f] of Object.entries(shipped)) {
+      if (name !== 'main.ys' && !this.sources?.some((s) => s.name === name) && !this.pluginManifests?.some((s) => s.name === name)) files[name] = f;
+    }
     return files;
+  }
+
+  /** The game folder's files that `gay-engine bundle --web` ships, from its
+   *  game/files.json ([path, size] pairs), each fetched on its first read
+   *  (fs.js Shipped). None where there is no files.json (the REPL's games). */
+  async shippedFiles() {
+    try {
+      const r = await fetch(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
+      if (!r.ok) return {};
+      const files = {};
+      for (const [path, size] of await r.json()) {
+        if (typeof path === 'string' && !path.split('/').some((p) => p === '' || p === '.' || p === '..')) {
+          files[path] = new Shipped(new URL(path.split('/').map(encodeURIComponent).join('/'), this.gameUrl), Number(size) || 0);
+        }
+      }
+      return files;
+    } catch (e) {
+      this.log(`files.json: ${e.message}`);
+      return {};
+    }
   }
 
   /** Answer the last update's fs requests as input.fs. The update waits
@@ -1572,13 +1685,17 @@ export class Game {
     // The id each request is answered under (src/fs_check.rs request_id).
     const m = await loadEngine();
     const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
+    // save-as, offer and open-file ask the player: answered in a later input.
+    const plain = reqs.filter((r) => !DIALOG_OPS.has(r.fs));
+    for (const r of reqs) if (DIALOG_OPS.has(r.fs)) this.fileDialog(m, r);
     try {
-      input.fs = await (await this.getFolder()).answer(reqs, this.watches);
+      input.fs = plain.length ? await (await this.getFolder()).answer(plain, this.watches) : {};
     } catch (e) {
-      input.fs = Object.fromEntries(ids.map((id) => [id, { error: `fs: ${e.message ?? e}` }]));
+      input.fs = Object.fromEntries(plain.map((r) => [m.fsId(JSON.stringify(r)), { error: `fs: ${e.message ?? e}` }]));
     }
     // A change wins over the watch's own "ok" in the same input.
     Object.assign(input.fs, events);
+    if (!Object.keys(input.fs).length) delete input.fs;
     // Code written (the editor's Code tool): hosted games hot reload, as a
     // hosted game on the desktop notices its files changing.
     const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
@@ -1590,6 +1707,24 @@ export class Game {
       && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
       && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
+  }
+
+  /** Ask the player for a file (fs save-as, offer, open-file: web/fs.js
+   *  fileDialog), and put the answer in a later input's fs, as a watched
+   *  file's change. A hosted game can't. */
+  async fileDialog(m, r) {
+    const id = m.fsId(JSON.stringify(r));
+    let answer;
+    try {
+      if (this.headless) throw new Error(`${r.fs}: a hosted game can't ask the player for files`);
+      const folder = await this.getFolder();
+      const req = JSON.parse(m.fsCheck(JSON.stringify(r), !!folder.user));
+      if (req.error != null) throw new Error(req.error);
+      answer = await fileDialog(m, folder, req);
+    } catch (e) {
+      answer = { error: e.message ?? String(e) };
+    }
+    this.fsEvents[id] = answer;
   }
 
   /** Forget the renderer's loaded assets (this game's and its hosted
@@ -2443,6 +2578,11 @@ export class Game {
   /** The local loop. It returns when a room the lobby joined starts. */
   async runOffline() {
     let last = performance.now();
+    // Real time not yet run as ticks, in seconds: as on the desktop
+    // (src/main.rs step), up to 5 ticks run in one go to catch up, and then
+    // one render, so a slow frame doesn't slow the game down (#475).
+    let acc = 0;
+    let prev = last;
     while (this.running && !this.net) {
       const started = this.lobby?.poll();
       if (started) {
@@ -2455,13 +2595,28 @@ export class Game {
       // moves keeps up with the pointer.
       const period = rate > 0 ? 1000 / rate : 16;
       const now = performance.now();
+      acc += (now - prev) / 1000;
+      prev = now;
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
       const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
+      let steps = 0;
       if (rate > 0 && !this.paused) {
-        await this.exclusive(() => this.update(1 / rate));
-        this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()))) {
+        const dt = 1 / rate;
+        while (acc >= dt && steps < MAX_CATCH_UP && this.running && !this.net) {
+          await this.exclusive(() => this.update(dt));
+          acc -= dt;
+          steps++;
+        }
+        if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
+        if (steps) this.render();
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
+        // update-again (at most about 60 a second in a row) and wake-in say why in input.woke.
+        const again = this.againDue(now), timer = this.timerDue(now);
+        this.woke = again ? 'again' : timer ? 'timer' : null;
+        if (timer) this.wakeAt = null;
+        this.againLast = again ? now : null;
+        this.again = false;
         await this.exclusive(() => this.update(0));
         this.render();
       } else if (rate === 0 && this.hosts.used && this.hosts.dirty) {
@@ -2469,11 +2624,17 @@ export class Game {
         // wait for each other): show its new view.
         this.render();
       }
-      const wait = Math.max(0, period - (performance.now() - now));
+      if (rate === 0 || this.paused) acc = 0;
+      // Until the next tick is due (the time left of a frame, turn-based).
+      const wait = rate > 0 && !this.paused
+        ? Math.max(0, (1 / rate - acc) * 1000 - (performance.now() - now))
+        : Math.max(0, period - (performance.now() - now));
       await new Promise((r) => setTimeout(r, wait));
-      this.stats.fps = 1000 / (performance.now() - last);
-      if (rate > 0 && !this.paused) this.stats.frames.frame(performance.now() - last);
-      last = performance.now();
+      if (steps || rate === 0 || this.paused) {
+        this.stats.fps = 1000 / (performance.now() - last);
+        if (steps) this.stats.frames.frame(performance.now() - last);
+        last = performance.now();
+      }
     }
   }
 
@@ -2614,7 +2775,7 @@ export class Game {
    *  src/game.rs does for every font in assets/. A page can't list a folder,
    *  so the browser needs the list. */
   async loadFonts() {
-    const names = Array.isArray(this.config.fonts) ? this.config.fonts.map(String) : [];
+    const { names, fallbacks } = fontList(this.config.fonts);
     for (const name of names) {
       if (this.fonts.has(name)) continue;
       try {
@@ -2634,8 +2795,15 @@ export class Game {
         this.log(`font ${name}: ${e.message ?? e}`);
       }
     }
+    // Each font's fallback fonts, for the renderer and text-width (src/fonts.rs add_fallbacks).
+    this.renderer?.setFontFallbacks?.(JSON.stringify(fallbacks));
     if (!this.fonts.size) return;
-    const metrics = JSON.stringify(Object.fromEntries(this.fonts));
+    const withFallbacks = [...this.fonts].map(([name, m]) => {
+      const { fallback: _, ...own } = m;
+      const list = fallbacks[name]?.filter((f) => this.fonts.has(f));
+      return [name, list ? { ...own, fallback: list } : own];
+    });
+    const metrics = JSON.stringify(Object.fromEntries(withFallbacks));
     const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\nreset!: rich-impl-cache {}\n=>: nil\n`);
     if (r.error) this.error = `font metrics: ${r.error}`;
   }

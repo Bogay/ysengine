@@ -1,4 +1,4 @@
-//! The rules of the `sound`, `sound-stop`, `music` and `volume` effects for
+//! The rules of the `sound`, `sound-make`, `sound-stop`, `music` and `volume` effects for
 //! the page: src/audio_rules.rs's `Mixer`, the same one the desktop plays
 //! from. It decides; web/audio.js only carries out its commands with Web
 //! Audio (fetching and decoding the files, the nodes, the ramps) and tells it
@@ -7,13 +7,13 @@
 //! Every call that can change what plays returns the commands as JSON text:
 //! a list of `{"op" ...}` maps (`Cmd::to_json`).
 
-use crate::audio_rules::{Cmd, Mixer, is_one_shot, is_volume_effect};
+use crate::audio_rules::{Cmd, Mixer, Timeline, is_one_shot, is_volume_effect};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 /// How rollback treats an audio effect (src/net.rs fx_class): "one-shot"
 /// (a sound with no voice: played on a tick's first run only), "voice"
-/// (named or looping sounds, sound-stop, music, volume: they follow every
+/// (named or looping sounds, sound-stop, sound-make, music, volume: they follow every
 /// run, and the mixer steers a voice already playing rather than restarting
 /// it), or "" for anything else.
 #[wasm_bindgen(js_name = audioFxKind)]
@@ -23,6 +23,7 @@ pub fn audio_fx_kind(fx: &str) -> String {
         "one-shot"
     } else if e.get("sound").is_some_and(Value::is_string)
         || e.get("sound-stop").is_some()
+        || e.get("sound-make").is_some()
         || e.get("music").is_some()
         || is_volume_effect(&e)
     {
@@ -36,6 +37,8 @@ pub fn audio_fx_kind(fx: &str) -> String {
 #[wasm_bindgen]
 pub struct AudioRules {
     mixer: Mixer,
+    /// Where sounds with `at` go on the AudioContext's clock.
+    timeline: Timeline,
 }
 
 impl Default for AudioRules {
@@ -55,14 +58,18 @@ impl AudioRules {
     pub fn new() -> AudioRules {
         let mut mixer = Mixer::new();
         mixer.set_running(false);
-        AudioRules { mixer }
+        AudioRules { mixer, timeline: Timeline::default() }
     }
 
-    /// One effect (JSON text): a `sound`, `sound-stop`, `music` or `volume`
-    /// effect; any other is ignored. `quiet`: the game is catching up on past
+    /// One effect (JSON text): a `sound`, `sound-make`, `sound-stop`, `music`
+    /// or `volume` effect; any other is ignored. `quiet`: the game is catching up on past
     /// ticks, so one-shots are skipped (voices still follow). `muted`: a
     /// hosted game its host has muted, whose sounds and music are dropped.
-    pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool) -> String {
+    /// `tick`: the nominal time (seconds) of the tick that made the effect
+    /// (none in a turn-based game) and `now` the AudioContext's
+    /// `currentTime`, for a sound with `at`: its command then has `when`,
+    /// the time to start it on that clock (src/audio_rules.rs `Timeline`).
+    pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool, tick: Option<f64>, now: Option<f64>) -> String {
         let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
         let mut out = Vec::new();
         if e.get("sound").is_some() && !(quiet && is_one_shot(&e)) && !muted {
@@ -71,13 +78,25 @@ impl AudioRules {
         if e.get("sound-stop").is_some() {
             out.extend(self.mixer.stop(&e).0);
         }
+        // Made even when muted, so it is there once sound plays.
+        if e.get("sound-make").is_some() {
+            out.extend(self.mixer.make(&e));
+        }
         if e.get("music").is_some() && !muted {
             out.extend(self.mixer.music(&e));
         }
         if is_volume_effect(&e) {
             out.extend(self.mixer.volume(&e).0);
         }
-        json(out)
+        let mut cmds: Vec<Value> = Vec::with_capacity(out.len());
+        for c in &out {
+            let mut j = c.to_json();
+            if let (Cmd::Play { at: Some(at), .. } | Cmd::Start { at: Some(at), .. }, Some(now)) = (c, now) {
+                j["when"] = self.timeline.when(tick, *at, now).into();
+            }
+            cmds.push(j);
+        }
+        Value::Array(cmds).to_string()
     }
 
     /// Whether the page's AudioContext runs. Once it does, the music and

@@ -1,4 +1,4 @@
-# GAY Engine (Great Autoload Yaml Engine)
+# GAY Engine (Great Animated Yaml Engine)
 
 Write 2D games entirely in [YAMLScript](https://github.com/yaml/yamlscript).
 The engine is a generic Rust program (winit + wgpu) that owns the window,
@@ -64,7 +64,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--history N] [--profile-out F.json] [--flame F.svg] [--trace F.json] [--vfx-quality Q]` | Play. `--history N` keeps N states for F2 time travel (default 600, `0` turns it off; the game's `history` config key sets the same). `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](docs/testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) and [what takes the memory](docs/performance.md#what-takes-the-memory) when the window closes; `--flame` writes a flame graph, `--trace` a timeline for Perfetto and `--profile-out` a JSON report ([docs](docs/performance.md#where-the-time-goes-call-by-call---flame-and---trace)). |
-| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). See [Online multiplayer](#online-multiplayer). |
+| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback] [--name N] [--meta JSON]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). `--name` and `--meta` tell the others who you are ([player meta](docs/multiplayer.md#player-meta); they work with `--relay` too). See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
@@ -380,7 +380,7 @@ defn config()::
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
   wake: [mouse-move] # optional: a turn-based game also updates when the mouse moves
   background: '#101018'
-  fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
+  fonts: [outfit]    # optional: TTF fonts the browser should load, and fallbacks (see Text and fonts)
   # Window options, all optional:
   scale: fit         # fit (default) | integer | stretch, see below
   filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
@@ -475,6 +475,12 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 `env` holds `seed` (an integer), `width` and `height`, `engine` (the engine version,
 like `"0.1.0"`), plus:
 
+- `mode`: how the game is running. `"run"` for `run`, `edit`, a bundle and the browser;
+  `"replay"` for `replay`; `"shot"` for `shot`, `movie` and `vfx-strip`; `"test"` for `test`.
+  A game that reads the outside world through a native plugin (a clock, `/proc`, a sensor),
+  which recordings don't keep, can use recorded or sample data when it isn't `"run"`, so
+  shots, tests and replays come out the same every time.
+
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
   `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
@@ -552,6 +558,7 @@ them for changes yet.
            "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
+ "woke": "timer",                   // turn-based, only on an update-again ("again") or wake-in ("timer") update
  "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing, see Text
  "close": true,                     // only when the window was closed after an ask-close effect
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
@@ -651,7 +658,8 @@ show its own "leave site?" prompt instead.
 
 | Effect | Meaning |
 |---|---|
-| `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up) and `"pan"` (-1 left .. 1 right) |
+| `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up), `"pan"` (-1 left .. 1 right) and `"at"` (start that many seconds after the tick's nominal time, for sequencers: see [sound](docs/prelude/sound.md#timing-a-sound-within-its-tick)) |
+| `{"sound-make" "blip" "rate" 22050 "samples" [0 0.3 0.6 ...]}` | make a sound from samples (-1 to 1; `"channels" 2` for interleaved stereo; `"rate"` 44100 by default): `{"sound" "blip"}` then plays it, as a one-shot or a voice, instead of a file. Also honoured from `init`. See [sound](docs/prelude/sound.md#sounds-from-samples) |
 | `{"sound" "engine" "id" "car" "loop" true}` | a voice: plays (`"loop"` loops it) until it ends or is stopped; the same `"id"` again changes its volume, pitch and pan live; `"fade"` fades it in or ramps a change (seconds). A loop without an id is its own id. A restart stops every voice. See [sound](docs/prelude/sound.md#voices) |
 | `{"sound-stop" "car" "fade" 0.3}` | stop a voice, fading out over `"fade"` seconds; `nil` stops every voice |
 | `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
@@ -665,13 +673,16 @@ show its own "leave site?" prompt instead.
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
+| `{"update-again" true}` | a turn-based game: one more update straight away, with `input.woke` `"again"` and nothing pressed. For widgets built before this update changed the state (the ui prelude asks for it itself after a frame with ui events). A game that asks every time runs at most about 60 of them a second. Not online |
+| `{"wake-in" 1.0}` | a turn-based game: one more update after that many seconds, with `input.woke` `"timer"`; a later one replaces it, `null` cancels it. An app that changes once a second can stay turn-based. Not online |
 | `{"mesh-make" "chunk" "positions" [x y z ...] "indices" [...]}` | make a 3D mesh from vertex data and draw it by name afterwards (also `normals`, `uvs`, `colors`; `{"mesh-free" "chunk"}` removes it). See [Meshes made at run time](#meshes-made-at-run-time) |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
+| `{"open" "https://example.com"}` | open a web address in the player's browser (`http`, `https`) or a `mailto:` address in their mail app, through the system's opener (`xdg-open`, macOS `open`, Windows' URL handler); in the browser a new tab, then or on the player's next click or key press if the browser blocked it. For links in notes, credits, "report a bug" and store pages. Other schemes (files, `javascript:`) are refused with a log line. Replays, `shot` and hosted games only print `[open] address`; online games drop it, since every machine runs every player's update |
 | `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"font-fallback" "auto"}` | draw the CJK characters a font lacks with a font the player has installed instead of the missing glyph (the browser uses its own fonts). The value picks the style, since Han characters look different in Chinese, Japanese and Korean: `auto` (the player's language), `zh-hans`, `zh-hant`, `ja`, `ko`, or `off`. They measure one em either way (see [text](docs/prelude/text.md)). What it draws depends on the player's fonts, so use it for tools and debug text, not for a game's own art; the editor turns it on. Also honoured from `init` |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
-| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list); the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](docs/prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
@@ -680,7 +691,8 @@ show its own "leave site?" prompt instead.
 
 Save slots go to `<game>/saves/<slot>.json` under `run`, to the player's data folder
 (`~/.local/share/<game>/saves/` on Linux) in a desktop bundle, and to `localStorage` in
-the browser. `run --record` stores the slots the game started with in the
+the browser. Online games start with none (every machine's `init` sees the same), but
+their saves go to the same slots, so the next offline start sees them. `run --record` stores the slots the game started with in the
 recording, and `replay` and `shot` start from those and never write, so replays
 stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
 
@@ -893,6 +905,12 @@ Text uses the built-in 8px bitmap font unless the command names a font:
 - Any TTF or OTF file in the game's `assets/` folder is a font, named by its file name.
   A CJK character the font lacks takes one em and draws as the missing glyph, or with an
   installed font after a `font-fallback` effect (see Effects).
+- **Fallback fonts.** An entry of the config's `fonts` list can name a font's fallbacks:
+  `fonts: [huninn, {name: mono, fallback: [huninn, noto-kr]}]`. A character `mono` lacks
+  then comes from the first of those fonts that has it, with that font's advance, on
+  `mono`'s baseline, and `text-width` measures it the same way. So `綠茶` in a monospace
+  code span draws in the CJK font, and the rest of the span stays monospace. A character
+  none of them has falls back as above. The browser loads the fallback fonts too.
   Glyphs are rasterized on first use at the window's real pixel size, so text stays sharp
   when the window is scaled.
 - Lines are the font's line height apart. Kerning and ligatures are not applied, so widths
@@ -1305,9 +1323,7 @@ Until 0.3.0 the engine could also run games on libys, the stock YAMLScript share
 `bundle --libys` and `bundle --web --wasm`). 0.2.0 was the last release with it. Those flags now
 stop with a message that says so (`?runtime=libys` only logs a warning). What ysc does
 differently from libys, and what to change, is in [crates/ysc/README.md](crates/ysc/README.md)
-("Semantics, and where they differ from libys"). The parity tools (`scripts/parity.sh`,
-`crates/ys-front/parity`) still use libys (`scripts/get-libys.sh`) as an optional reference
-for developers.
+("Semantics, and where they differ from libys"). The tools that compared ysc with libys (`scripts/parity.sh`, `get-libys.sh`) are gone too.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
@@ -1406,8 +1422,6 @@ GAY Engine is released under the [MIT License](LICENSE). The four Rust crates (`
 
 Third-party code keeps its own license:
 
-- `libys` (YAMLScript), used only by the optional parity tools, is MIT. `scripts/get-libys.sh`
-  downloads it; it is not committed and not shipped.
 - `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
 - Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
   except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is

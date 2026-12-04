@@ -8,14 +8,12 @@
 #                               # tests, Rust tests with debug assertions
 #                               # on, clippy, the parse guard, 30 s of
 #                               # fuzzing per input kind, the browser e2e
-#                               # test, a short desktop + browser physics
-#                               # match and scripts/parity.sh (ysc vs libys)
+#                               # test and a short desktop + browser
+#                               # physics match
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
-# Steps that need something missing (libys, node, Playwright) are
-# reported as "skip", not as a failure. The engine no longer runs libys; the
-# parity tools that compare against it (ys-front-parity, parity) run only
-# with --full. The full run takes about 12 minutes in
+# Steps that need something missing (node, Playwright) are reported as
+# "skip", not as a failure. The full run takes about 12 minutes in
 # a cloud container, most of it `cargo test`. Logs go to out/check/.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -58,15 +56,6 @@ skip() {
   printf '%-24s skip  (%s)\n' "$1" "$2"
   results+=("skip  $1: $2")
 }
-
-have_libys=0
-if ls lib/libys.* >/dev/null 2>&1 || [ -n "${YS_LIBYS:-}" ]; then have_libys=1; fi
-# The parity tools compare against libys (removed from the engine in 0.3.0):
-# they run only with --full.
-if [ $full = 0 ] && [ $have_libys = 1 ]; then
-  have_libys=0
-  libys_why="libys parity: only with --full"
-fi
 
 # --- Build -------------------------------------------------------------------
 step build cargo build --release
@@ -133,19 +122,6 @@ else
   skip core-wasm "no wasm32 target (rustup target add wasm32-unknown-unknown)"
 fi
 
-# The YS front end against libys on every .ys file in the repo: each stage,
-# and the Clojure text it compiles to (about 25 seconds).
-if [ -d crates/ys-front ]; then
-  if [ -n "${libys_why:-}" ]; then
-    skip ys-front-parity "$libys_why"
-  elif [ -f lib/libys.so.0.3.7 ] && command -v python3 >/dev/null; then
-    ys_front_parity() { python3 crates/ys-front/parity/parity.py && python3 crates/ys-front/parity/parity.py --compile; }
-    step ys-front-parity ys_front_parity
-  else
-    skip ys-front-parity "needs lib/libys.so.0.3.7 and python3"
-  fi
-fi
-
 if [ $full = 1 ]; then
   step clippy cargo clippy --release --quiet
 fi
@@ -159,8 +135,7 @@ fi
 parse_guard_allowed=(
   src/load.rs src/load_media.rs src/load_archive.rs   # the loader
   crates/ysc/src/core.rs          # ys::json/load; the http fuzz case covers it
-  crates/ysc/src/web.rs           # JSON from the engine's own page
-  crates/ysc/src/main.rs          # the ysc CLI reading its own parity files
+  crates/ysc/src/main.rs          # the ysc CLI, a developer tool
   build/notices.rs                # cargo metadata's output
   crates/gay-avg/src/lib.rs       # a story IR (InputKind::Story; the story fuzz case covers it)
 )
@@ -293,22 +268,6 @@ if [ $full = 1 ]; then
   # The relay's connection count under every thread interleaving (loom, a
   # few seconds after its first build in target/loom).
   step loom scripts/loom.sh
-fi
-
-# --- ysc vs libys on every game and test file (only with --full) ---------------
-if [ $full = 1 ]; then
-  if [ $have_libys = 0 ]; then
-    skip parity "${libys_why:-no libys}"
-  else
-    parity_args=()
-    if command -v wasm-bindgen >/dev/null && rustup target list --installed 2>/dev/null | grep -q wasm32 &&
-       NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; then
-      parity_args=(--browser)
-    else
-      echo "note: no wasm32 target, wasm-bindgen or Playwright: parity runs without --browser"
-    fi
-    step parity scripts/parity.sh "${parity_args[@]}"
-  fi
 fi
 
 # --- Browser e2e (only with --full) ----------------------------------------------

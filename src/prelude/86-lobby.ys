@@ -23,6 +23,8 @@ defn lobby-status(in): get-in(in ["lobby" "status"])
 # Effects: ask for the open rooms; sit in a room (opts: "password");
 # open a new room (opts: "room" (a made-up name when left out),
 # "players" (2), "delay", "private" (not listed), "password"); stand up.
+# Both take "meta", a flat map the other players get in env.net.meta, such
+# as {"name" "Ann"} (net-name reads it).
 defn lobby-list(): hash-map("lobby" "list")
 defn lobby-join:
   (room): lobby-join(room {})
@@ -42,7 +44,7 @@ defn lobby-leave(): hash-map("lobby" "leave")
 # chosen, opens a room (named, private, with a password), and shows the
 # room it waits in with a Cancel button. opts: "rect" [x y w h] (the area
 # it fills, at least 480 x 400), "players", "delay", "title", "ui" (ui-new
-# opts, such as a "theme").
+# opts, such as a "theme"), "meta" (sent with every join, see lobby-join).
 
 lobby-every =: 2
 
@@ -51,7 +53,7 @@ defn lobby-new:
   (opts):
     ui =: ui-new(assoc(get(opts "ui" {}) "focus" "lobby-rooms"))
     =>: hash-map("ui" ui "rect" get(opts "rect" [40 40 720 520]) "title" get(opts "title" "ONLINE LOBBY")
-      "players" get(opts "players" 2) "delay" get(opts "delay") "name" "" "password" "" "private" false
+      "players" get(opts "players" 2) "delay" get(opts "delay") "meta" get(opts "meta") "name" "" "password" "" "private" false
       "t" 0 "next" 0 "seen" hash-map() "fx" [] "back" false)
 
 # The effects the last lobby-update asked for.
@@ -78,16 +80,18 @@ defn lobby-update(lb in):
   named =: not(empty?(lobby-clean-name(name)))
   join-named =: named && (ui-clicked?(ui "lobby-join") || ui-submitted?(ui "lobby-name"))
   relist =: not(busy) && ((t >= get(lb "next" 0)) || ui-clicked?(ui "lobby-refresh"))
+  me =: if(map?(get(lb "meta")) hash-map("meta" get(lb "meta")) hash-map())
   opened =:
     merge:
       hash-map("players" get(lb "players") "private" private "password" password)
+      me
       if(named hash-map("room" lobby-clean-name(name)) hash-map())
       if(get(lb "delay") hash-map("delay" get(lb "delay")) hash-map())
   effects =:
     concat:
       when(relist [lobby-list()])
-      when(room [lobby-join(get(room "room") if(get(room "locked") {"password" password} {}))])
-      when(join-named [lobby-join(lobby-clean-name(name) {"password" password})])
+      when(room [lobby-join(get(room "room") merge(me if(get(room "locked") {"password" password} {})))])
+      when(join-named [lobby-join(lobby-clean-name(name) merge(me {"password" password}))])
       when(ui-clicked?(ui "lobby-create") [lobby-create(opened)])
       when(ui-clicked?(ui "lobby-cancel") [lobby-leave()])
   merge lb:

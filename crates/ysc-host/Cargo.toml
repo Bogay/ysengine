@@ -16,6 +16,9 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # Native plugins (#101, docs/plugins.md "Native plugins"): crates that give
 # YS native functions. Each is a feature, on by default; `plugins` lists them.
 gay-plugin = { path = "../gay-plugin" }
+# Plugins from outside this repository (#489): an empty list here, which an
+# app replaces with its own crate of this name (docs/plugins.md).
+gay-extra = { path = "../gay-extra" }
 gay-spatial = { path = "../gay-spatial", optional = true }
 gay-tui = { path = "../gay-tui", optional = true }
 gay-nav = { path = "../gay-nav", optional = true }

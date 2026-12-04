@@ -12,13 +12,21 @@ defn sound-impl-name(name):
 # recorded), "pitch" (2 is an octave up and twice as fast), "pan" (-1 left
 # .. 1 right). "id" makes it a voice that the same id again changes live
 # and stop-sound stops; "loop" true loops it (its id is its name unless it
-# has one); "fade" fades a voice in, or ramps a live change, over seconds.
+# has one); "fade" fades a voice in, or ramps a live change, over seconds;
+# "at" starts it that many seconds after its tick's nominal time.
 # A list of names plays one of them, picked by fx with the state's seed.
 #   play-sound("hit")   play-sound("hit" "volume" 0.5 "pan" -0.3)
 #   play-sound("engine" "id" "car" "loop" true "pitch" 1.2)
 #   play-sound(["step1" "step2" "step3"])
 defn play-sound(name & opts):
   merge: apply(hash-map opts) sound-impl-name(name)
+
+# Make a sound from samples (-1 .. 1, mono) at rate samples a second;
+# play-sound(name) then plays it like a file. Make it once, in init or
+# when it changes, not every update.
+#   make-sound("beep" mapv(\(clojure::math/sin(_ * 0.0626)) range(4410)) 44100)
+defn make-sound(name samples rate=44100):
+  hash-map("sound-make" name "rate" rate "samples" samples)
 
 # Stop a voice (its id, or the name of a loop without one), fading out over
 # fade seconds. With no id it stops every voice.

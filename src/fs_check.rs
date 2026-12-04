@@ -145,6 +145,89 @@ pub enum Op {
     Code,
     /// The editor's Packages tool (src/pkg.rs `answer`): the caller answers it.
     Pkg,
+    /// `save-as`: ask the player where to save `text`, offering `name`.
+    /// The answer (`dialog_answer`) comes in a later input.
+    SaveAs { name: String, text: String },
+    /// `offer`: hand the player the file at the request's path (save it
+    /// where they choose), offering `name`.
+    Offer { name: String },
+    /// `open-file`: ask the player for a file, read `as` a `read` would;
+    /// `accept` lists the extensions offered (".yaml"), or is empty for any.
+    OpenFile { accept: Vec<String>, as_: Option<String> },
+}
+
+/// The fs operations that ask the player through a dialog (desktop) or the
+/// page (download, file picker): answered in a later input, and only in a
+/// live run.
+pub const DIALOG_OPS: [&str; 3] = ["save-as", "open-file", "offer"];
+
+/// Does this request ask the player for a file (`DIALOG_OPS`)?
+pub fn is_dialog(r: &Value) -> bool {
+    r.get("fs").and_then(Value::as_str).is_some_and(|op| DIALOG_OPS.contains(&op))
+}
+
+/// A file name to offer in a save dialog: one name, no folders.
+fn file_name(v: &Value, what: &str) -> Result<String, String> {
+    let n = v.as_str().ok_or_else(|| format!("{what}: name must be a string, got {v}"))?;
+    if n.is_empty() || n == "." || n == ".." || n.chars().count() > 255 || n.chars().any(|c| c == '/' || c == '\\' || c.is_control()) {
+        return Err(format!("{what}: name {n:?} must be a file name (no folders), 1 to 255 characters"));
+    }
+    Ok(n.to_string())
+}
+
+/// The extensions an `open-file` offers: `[".yaml" ".yml"]`.
+fn accept_list(v: Option<&Value>) -> Result<Vec<String>, String> {
+    let list = match v {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(a)) => a,
+        Some(other) => return Err(format!("open-file: accept must be a list like [\".yaml\"], got {other}")),
+    };
+    if list.len() > 32 {
+        return Err("open-file: accept lists at most 32 extensions".into());
+    }
+    list.iter()
+        .map(|x| match x.as_str() {
+            Some(e) if e.len() >= 2 && e.len() <= 16 && e.starts_with('.') && e[1..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => {
+                Ok(e.to_ascii_lowercase())
+            }
+            _ => Err(format!("open-file: accept takes extensions like \".yaml\", not {x}")),
+        })
+        .collect()
+}
+
+/// The text a `write` or `save-as` puts down: `text`, or `yaml` (after its
+/// `header`) or `json` data written out.
+fn content(r: &Value, what: &str) -> Result<String, String> {
+    if let Some(t) = r.get("text") {
+        Ok(t.as_str().ok_or_else(|| format!("{what}: text must be a string"))?.to_string())
+    } else if let Some(d) = r.get("yaml") {
+        Ok(yaml_header(r.get("header"))? + &yaml_out::to_yaml(d))
+    } else if let Some(d) = r.get("json") {
+        Ok(yaml_out::to_json(d))
+    } else {
+        Err(format!("{what} needs text, yaml or json"))
+    }
+}
+
+/// The answer to a dialog the player closed without choosing.
+pub fn cancelled_answer() -> Value {
+    json!({ "cancelled": true })
+}
+
+/// The answer to a `save-as` or `offer` saved as the file `name` (the
+/// file's name only: where the player put it stays theirs).
+pub fn saved_answer(name: &str) -> Value {
+    json!({ "ok": true, "name": name })
+}
+
+/// The answer to an `open-file`: the file's name and what a `read` would
+/// answer for its bytes.
+pub fn opened_answer(name: &str, bytes: Vec<u8>, as_: Option<&str>) -> Result<Value, String> {
+    let mut a = read_answer(bytes, as_, name)?;
+    if let Value::Object(m) = &mut a {
+        m.insert("name".into(), name.into());
+    }
+    Ok(a)
 }
 
 /// A checked request: what to do, and where.
@@ -202,6 +285,9 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         }
         return Ok(Request { op: Op::Watch { paths }, path: path.into(), at: root(), shown: ".".into() });
     }
+    if DIALOG_OPS.contains(&op) {
+        return dialog(op, path, r, rules);
+    }
     if path.starts_with(ENGINE) {
         if op != "read" {
             return Err(format!("{path:?}: engine:// files are read-only; only read works"));
@@ -219,15 +305,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         "read" => Op::Read { as_: r.get("as").and_then(Value::as_str).map(str::to_string) },
         "write" => {
             writable(path, rules)?;
-            let text = if let Some(t) = r.get("text") {
-                t.as_str().ok_or("write: text must be a string")?.to_string()
-            } else if let Some(d) = r.get("yaml") {
-                yaml_header(r.get("header"))? + &yaml_out::to_yaml(d)
-            } else if let Some(d) = r.get("json") {
-                yaml_out::to_json(d)
-            } else {
-                return Err("write needs text, yaml or json".into());
-            };
+            let text = content(r, "write")?;
             if at.is_root() {
                 return Err("write needs a path".into());
             }
@@ -257,9 +335,42 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             writable(path, rules)?;
             Op::Mkdir
         }
-        other => return Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code, pkg)")),
+        other => return Err(format!(
+            "unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code, pkg, save-as, open-file, offer)"
+        )),
     };
     Ok(Request { op, path: path.into(), at, shown })
+}
+
+/// Check a `save-as`, `offer` or `open-file` request.
+fn dialog(op: &str, path: &str, r: &Value, rules: &Rules) -> Result<Request, String> {
+    let root = Target { user: false, parts: Vec::new() };
+    match op {
+        "save-as" => {
+            let name = file_name(r.get("name").ok_or("save-as needs a name to offer, like \"level.yaml\"")?, "save-as")?;
+            let text = content(r, "save-as")?;
+            Ok(Request { op: Op::SaveAs { name, text }, path: String::new(), at: root, shown: ".".into() })
+        }
+        "offer" => {
+            if path.starts_with(ENGINE) {
+                return Err(format!("offer: {path:?} is the engine's file, not the game's"));
+            }
+            let at = target(path, rules)?;
+            if at.is_root() {
+                return Err("offer needs the path of a file".into());
+            }
+            let name = match r.get("name") {
+                None | Some(Value::Null) => at.parts.last().cloned().unwrap_or_default(),
+                Some(n) => file_name(n, "offer")?,
+            };
+            Ok(Request { op: Op::Offer { name }, path: path.into(), at, shown: path.into() })
+        }
+        _ => {
+            let accept = accept_list(r.get("accept"))?;
+            let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
+            Ok(Request { op: Op::OpenFile { accept, as_ }, path: String::new(), at: root, shown: ".".into() })
+        }
+    }
 }
 
 impl Request {
@@ -430,6 +541,36 @@ mod tests {
         for rules in [Rules { read_only: true, ..ALL }, Rules { root_read_only: true, ..ALL }] {
             assert!(check(&json!({"fs": "pkg"}), &rules).unwrap_err().contains("being edited"));
         }
+    }
+
+    #[test]
+    fn dialog_requests() {
+        let save = check(&json!({"fs": "save-as", "id": 1, "name": "tartan.yaml", "yaml": {"a": 1}}), &ALL).unwrap();
+        assert_eq!(save.op, Op::SaveAs { name: "tartan.yaml".into(), text: yaml_out::to_yaml(&json!({"a": 1})) });
+        let offer = check(&json!({"fs": "offer", "path": "user://exports/a.svg"}), &ALL).unwrap();
+        assert_eq!((offer.op, offer.at.user), (Op::Offer { name: "a.svg".into() }, true));
+        let renamed = check(&json!({"fs": "offer", "path": "out/a.svg", "name": "board.svg"}), &ALL).unwrap();
+        assert_eq!(renamed.op, Op::Offer { name: "board.svg".into() });
+        let open = check(&json!({"fs": "open-file", "accept": [".YAML", ".yml"], "as": "yaml"}), &ALL).unwrap();
+        assert_eq!(open.op, Op::OpenFile { accept: vec![".yaml".into(), ".yml".into()], as_: Some("yaml".into()) });
+        assert!(is_dialog(&json!({"fs": "offer"})) && !is_dialog(&json!({"fs": "read"})));
+        for (r, why) in [
+            (json!({"fs": "save-as", "text": "x"}), "needs a name"),
+            (json!({"fs": "save-as", "name": "a/b.txt", "text": "x"}), "no folders"),
+            (json!({"fs": "save-as", "name": "..", "text": "x"}), "no folders"),
+            (json!({"fs": "save-as", "name": "a.txt"}), "needs text, yaml or json"),
+            (json!({"fs": "offer"}), "path of a file"),
+            (json!({"fs": "offer", "path": "../x"}), ".."),
+            (json!({"fs": "offer", "path": "engine://notices.yaml"}), "engine's file"),
+            (json!({"fs": "open-file", "accept": "yaml"}), "must be a list"),
+            (json!({"fs": "open-file", "accept": ["yaml"]}), "extensions like"),
+        ] {
+            let e = err(r.clone(), &ALL);
+            assert!(e.contains(why), "{r}: {e}");
+        }
+        let opened = opened_answer("a.yaml", b"n: 1".to_vec(), Some("yaml")).unwrap();
+        assert_eq!(opened, json!({"data": {"n": 1}, "name": "a.yaml"}));
+        assert!(opened_answer("a.yaml", b"n: [".to_vec(), Some("yaml")).is_err());
     }
 
     #[test]

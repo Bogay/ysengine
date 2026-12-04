@@ -42,6 +42,7 @@ pub struct YscKeyCache {
     pub touches: YscValue,
     pub screen: YscValue,
     pub paste: YscValue,
+    pub woke: YscValue,
     pub music: YscValue,
     pub physics: YscValue,
     pub view: YscValue,
@@ -83,6 +84,7 @@ impl Default for YscKeyCache {
             touches: YscValue::str("touches"),
             screen: YscValue::str("screen"),
             paste: YscValue::str("paste"),
+            woke: YscValue::str("woke"),
             music: YscValue::str("music"),
             physics: YscValue::str("physics"),
             view: YscValue::str("view"),
@@ -318,6 +320,10 @@ pub struct Input {
     pub moved: bool,
     /// Clipboard text pasted (Ctrl+V / Cmd+V) since the last update.
     pub paste: String,
+    /// Why a turn-based game updates with nothing else happening:
+    /// "again" (an `update-again` effect) or "timer" (`wake-in`), as
+    /// input.woke (#477, #492).
+    pub woke: Option<&'static str>,
     /// The IME's in-progress text (input.preedit): its text and the cursor
     /// or selection in it as character indexes. A level, not an edge: it
     /// stays until the IME changes it. Not shared online or by hosted games.
@@ -398,6 +404,9 @@ impl Input {
         }
         if !self.paste.is_empty() {
             v["paste"] = json!(self.paste);
+        }
+        if let Some(w) = self.woke {
+            v["woke"] = json!(w);
         }
         if let Some((t, c)) = &self.preedit {
             v["preedit"] = json!({"text": t, "cursor": c.map(|(a, b)| [a, b])});
@@ -515,6 +524,9 @@ impl Input {
         }
         if !self.paste.is_empty() {
             m.insert(keys.paste.clone(), YscValue::str(&self.paste));
+        }
+        if let Some(w) = self.woke {
+            m.insert(keys.woke.clone(), YscValue::str(w));
         }
         if let Some((t, c)) = &self.preedit {
             let cur = match c {
@@ -689,6 +701,7 @@ impl Input {
         self.resized = false;
         self.moved = false;
         self.paste.clear();
+        self.woke = None;
         self.preedit_changed = false;
         self.clicks = 0;
         for p in self.pads.values_mut() {

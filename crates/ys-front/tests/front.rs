@@ -2,8 +2,8 @@
 //!
 //! `upstream.json` holds the YS inputs of YAMLScript 0.3.7's own tests
 //! (`core/test/*.yaml` and its `.ys` files) and a few hundred mutants of them,
-//! each with what libys 0.3.7 prints for it through
-//! `crates/ys-front/parity/oracle.clj`. Regenerate it with
+//! each with what libys 0.3.7 printed for it through
+//! `crates/ys-front/parity/oracle.clj` (removed after 0.3.0; commit d8922b0 has it). It was made with
 //! `crates/ys-front/parity/parity.py --upstream DIR --fuzz 400 --seed 3 --golden crates/ys-front/tests/upstream.json`.
 
 use std::path::{Path, PathBuf};

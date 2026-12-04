@@ -18,6 +18,62 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   with them went from 4.3 ms to 0.1 ms a tick, and as one 3D group per model to 0.02 ms.
   `games/cubes` has a drone drawn this way. See [3D groups](README.md#3d-groups).
 
+- **Native plugins from outside the engine's repository** ([#489](https://github.com/Bogay/ysengine/issues/489)).
+  An app lists its own plugin crates in a crate named `gay-extra`, and the engine builds with it in
+  place of its empty `crates/gay-extra` through cargo's `[patch]`: in a checkout, `GAY_PLUGINS=<folder>
+  scripts/build.sh`, `scripts/build-web.sh` and `cargo install --path . $(scripts/plugins.sh)`. Nothing in the engine is edited,
+  and the desktop engine, the browser module and `bundle --web` all have the plugins. See
+  [docs/plugins.md](docs/plugins.md#a-plugin-of-your-own).
+
+- **GAY Engine now stands for Great Animated Yaml Engine** (was Great Autoload Yaml Engine). Only the
+  expanded name changes: the `gay-engine` crate and binary keep their names.
+
+- **The libys parity tools are gone.** `scripts/parity.sh`, `scripts/get-libys.sh` and the ys-front parity
+  check, with their `just` recipes (`parity`, `front-parity`, `libys`) and `check.sh --full` steps, are removed:
+  nothing in the repo downloads libys any more. ys-front's golden files, made from libys 0.3.7's answers, still
+  run in `cargo test`. To compare with a new upstream release, restore the tools from git history.
+
+- **Save-as, offer and open-file** ([#480](https://github.com/Bogay/ysengine/issues/480),
+  [#487](https://github.com/Bogay/ysengine/issues/487)). `{"fs" "save-as" "name" "board.yaml" "yaml" d}`,
+  `{"fs" "offer" "path" "user://exports/a.svg"}` and `{"fs" "open-file" "accept" [".yaml"] "as" "yaml"}`
+  (`fs-save-as`, `fs-offer`, `fs-open-file`) ask the player for a file of their own: the system's save and open
+  dialogs on the desktop (rfd, through the xdg desktop portal on Linux, no GTK), a save picker or download and a
+  file picker in the browser. The answer comes in a later input once the player chose, and is recorded, so
+  replays never open a dialog. `GAY_ENGINE_DIALOG` answers for the player in scripts.
+
+- **Sounds from samples** ([#476](https://github.com/Bogay/ysengine/issues/476)).
+  `{"sound-make" "blip" "rate" 22050 "samples" [...]}` (`make-sound` in the prelude) makes a sound from a list of
+  samples, mono or interleaved stereo, and `sound` then plays it under that name like a file, on the desktop and in
+  the browser. A game can render a synth's instruments in `init` instead of shipping them as files.
+
+- **A sound can start at a set time within its tick** ([#474](https://github.com/Bogay/ysengine/issues/474)).
+  `{"sound" "kick" "at" 0.0042}` starts 4.2 ms after the tick's nominal time (ticks times `dt`), however late or
+  bunched the frame ran it, on the desktop (counted in the mixer's frames) and in the browser (the AudioContext's
+  clock). Such sounds play a fixed 50 ms late; sounds without `at` start at once. A sequencer at 60 ticks a second
+  with steps 125 ms apart now lands them exactly 125 ms apart, where they were 114 or 142 ms.
+
+- **Frames are drawn only when the picture may have changed** ([#471](https://github.com/Bogay/ysengine/issues/471),
+  [#492](https://github.com/Bogay/ysengine/issues/492)). The window drew a frame on every vsync whatever happened. Now it
+  draws after an update, a reload, a window event, and while the dev tools, hosted games or online play are on.
+  An idle turn-based game (delve, Xvfb + lavapipe) went from 263% CPU to 0.5%, and pong (60 ticks) from 229% to 46%.
+- **`update-again` and `wake-in`** ([#477](https://github.com/Bogay/ysengine/issues/477),
+  [#492](https://github.com/Bogay/ysengine/issues/492)). A turn-based game can ask for one more update now
+  (`{"update-again" true}`) or after some seconds (`{"wake-in" 1.0}`); the update's `input.woke` says `"again"` or
+  `"timer"`. The ui prelude asks for one after a frame with events, so turn-based ui shows a click's result at once.
+
+- **`env.mode`** ([#490](https://github.com/Bogay/ysengine/issues/490)). `init` sees how the game runs:
+  `"run"` (`run`, `edit`, bundles, the browser), `"replay"`, `"shot"` (`shot`, `movie`, `vfx-strip`) or `"test"`.
+  A game whose plugin reads the live machine can use recorded data when it isn't `"run"`.
+
+- **Fallback fonts** ([#507](https://github.com/Bogay/ysengine/issues/507)). An entry of the config's `fonts`
+  list can be `{name: mono, fallback: [huninn, noto-kr]}`: a character `mono` lacks is drawn with the first of
+  those fonts that has it, and `text-width` measures it that way, on the desktop and in the browser (which loads
+  the fallback fonts too). Mixed-script text such as CJK in a monospace code span keeps its own font for the rest.
+
+- **The browser catches up when a page falls behind** ([#475](https://github.com/Bogay/ysengine/issues/475)).
+  The page ran one tick per frame, so a slow page slowed the game (and a music game's tempo). It now keeps up
+  like the desktop: up to 5 ticks in a row, then one render, dropping time only when that isn't enough.
+
 - **Characters ride rising platforms without sinking** ([#548](https://github.com/Bogay/ysengine/issues/548)).
   A `character` whose `phys-move` pressed it down onto a rising `kinematic` lift (the docs' "stay pressed to
   the floor") sank through it, even with `ride: true`. `ride` now adds the lift's motion after the move, so the
@@ -45,6 +101,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   near it, sliding along closed cells, with `slow` for costly cells. On Saltmarch's battles
   they cut a tick by about a quarter: 400 units from 13.8 to 10.2 ms, 800 from 27.3 to 19.8 ms
   (#419).
+- **Widgets on a zoomed canvas: `ui-transform-begin` / `ui-transform-end`**
+  ([#479](https://github.com/Bogay/ysengine/issues/479)). Widgets between them are laid out in
+  canvas coordinates shown at `[x y] + canvas * scale`: their pictures are scaled in one group, and
+  the mouse, a text field's cursor and the IME's place are mapped back, so a node editor can put
+  number fields, dropdowns and text fields on its nodes. Popups opened inside (dropdown lists,
+  colour pickers) show at screen size under the scaled widget. `"clip"` keeps the canvas and its
+  mouse inside a screen rect. See [ui-layout](docs/prelude/ui-layout.md).
 
 - **Text input from the app examples.**
   - **Enter keeps its place** ([#522](https://github.com/Bogay/ysengine/issues/522)): `input.text`

@@ -40,9 +40,14 @@ defn update(s in):
 - `net-me(env)` is the player this machine controls, from 0 (0 offline). It also
   reads a state that kept `env.net` under `"net"`.
 - `net-name(env p)` is player `p`'s name: their account's name on a relay with
-  [accounts](../multiplayer.md#player-accounts) (`env.net.accounts`), else
-  "Player 1", "Player 2", ... It reads a state that kept `env.net` too. Every
-  machine sees the same names; use them in `view`.
+  [accounts](../multiplayer.md#player-accounts) (`env.net.accounts`), else the
+  `"name"` in their [meta](../multiplayer.md#player-meta) (trimmed, at most 32
+  characters), else "Player 1", "Player 2", ... It reads a state that kept
+  `env.net` too. Every machine sees the same names; use them in `view`.
+- `net-meta(env p)` is the flat map player `p` sent about themselves
+  (`env.net.meta`), `{}` when they sent none. Anyone can send anything of the
+  right shape, so check what you read from it (a colour that is a colour, a
+  name you would show).
 - `net-id(env p)` is player `p`'s account id (nil without accounts).
 - `net-count(x)` is the number of players, from an input's `players` or
   `env.net.players` (1 offline).

@@ -12,6 +12,9 @@ anyhow = "1"
 thiserror = "2"
 # The system clipboard: the copy effect and input.paste (src/clipboard.rs).
 arboard = { version = "3", optional = true, default-features = false }
+# Native save and open dialogs for fs save-as, open-file and offer (src/dialogs.rs, the
+# `dialogs` feature): through the xdg desktop portal on Linux (no GTK), the system's own elsewhere.
+rfd = { version = "0.18", optional = true, default-features = false, features = ["xdg-portal"] }
 # Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (src/auth.rs,
 # shared with the Cloudflare relay, so pure Rust that builds for wasm32).
 base64 = "0.22"
@@ -81,10 +84,11 @@ serde_yaml_ng = "0.10"
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [features]
-default = ["audio", "gamepad", "clipboard"]
+default = ["audio", "gamepad", "clipboard", "dialogs"]
 audio = ["dep:rodio"]
 gamepad = ["dep:gilrs"]
 clipboard = ["dep:arboard"]
+dialogs = ["dep:rfd"]
 
 # One workspace for the engine and its Rust YS runtime: one Cargo.lock and
 # one target/. web/* and relay/cloudflare stay their own workspaces (wasm32
@@ -94,7 +98,9 @@ clipboard = ["dep:arboard"]
 [workspace]
 members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-particles", "crates/gay-nav", "crates/gay-plugin", "crates/gay-spatial", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/ys-front", "crates/ys-server-core", "crates/ysc", "crates/ysc-host"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
-exclude = ["fuzz", "crates/game-core"]
+# crates/gay-extra stays out, so an app's own crate of that name can take its
+# place (scripts/plugins.sh): a member would be picked with it and clash.
+exclude = ["fuzz", "crates/game-core", "crates/gay-extra"]
 
 # Dependencies build optimised in dev builds too: games are slow otherwise.
 [profile.dev.package."*"]

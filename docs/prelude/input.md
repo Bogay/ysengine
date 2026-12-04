@@ -300,6 +300,10 @@ For editors and other tools. The effects go back with the state, as in
 - `input-tick-rate(n)` is the effect that changes the update rate while the game
   runs, until the next `init`; 0 is turn-based. A turn-based tool can go
   real-time while something is dragged and back when it is let go.
+- `input-update-again()` is the effect that runs one more update of a turn-based
+  game straight away (`input-woke(in)` is then `"again"`), and `input-wake-in(secs)`
+  one after `secs` seconds (`"timer"`; `nil` cancels it). Neither does anything in a
+  game that ticks, or online.
 
 A turn-based game (`tick-rate: 0`) updates only on presses, typing and pastes.
 With `wake: [mouse-move]` in `config()` it also updates when the mouse moves (at

@@ -19,7 +19,8 @@ globalThis.fetch = async (u, init) => {
   if (url.protocol !== 'file:') return netFetch(u, init);
   return new Response(await readFile(url));
 };
-const { MemoryFolder, Watches } = await import('./fs.js');
+const { MemoryFolder, Shipped, Watches, fileDialog } = await import('./fs.js');
+const { loadEngine } = await import('./wasm.js');
 
 let failed = 0;
 /** JSON with sorted keys: answers come with the desktop's (sorted) key order. */
@@ -189,6 +190,71 @@ check('code root a file', a.file, { error: 'code: root "main.ys" is not a folder
 check('code root out', /^code: root "\.\.\/x": no empty/.test(a.up.error), true);
 check('code root a number', a.num, { error: 'code: root must be a string, got 3' });
 check('code unchecked files', /machine\/src\/bot\.ys.*not checked/.test(a.ignored.error), true);
+
+// A web export's shipped files (game/files.json): listed with their sizes,
+// fetched on the first read only, text when UTF-8, else bytes (#466, #508).
+const served = { 'http://x/game/decks/a.md': new TextEncoder().encode('# Hi\n'), 'http://x/game/b.bin': new Uint8Array([0xff, 0, 1]) };
+const fetched = [];
+globalThis.fetch = async (url) => {
+  fetched.push(String(url));
+  const body = served[String(url)];
+  return { ok: !!body, status: body ? 200 : 404, arrayBuffer: async () => body.buffer };
+};
+const shipped = new MemoryFolder({
+  'decks/a.md': new Shipped('http://x/game/decks/a.md', 5),
+  'b.bin': new Shipped('http://x/game/b.bin', 3),
+  'gone.txt': new Shipped('http://x/game/gone.txt', 1),
+});
+a = await shipped.answer([{ fs: 'list', id: 'l', path: 'decks' }, { fs: 'list', id: 'r' }, { fs: 'read', id: 't', path: 'decks/a.md' }]);
+check('shipped list', a.l, { entries: [{ name: 'a.md', dir: false, size: 5 }] });
+check('shipped root', a.r.entries.map((e) => e.name).sort(), ['b.bin', 'decks', 'gone.txt']);
+check('shipped read', a.t, { text: '# Hi\n' });
+await shipped.read(['decks', 'a.md']);
+check('shipped fetched once', fetched, ['http://x/game/decks/a.md']);
+check('shipped bytes', [...(await shipped.readBytes(['b.bin']))], [0xff, 0, 1]);
+a = await shipped.answer([{ fs: 'read', id: 'g', path: 'gone.txt' }]);
+check('shipped missing', /gone\.txt: 404/.test(a.g.error), true);
+
+// save-as, offer and open-file (src/dialogs.rs on the desktop), with a fake page.
+{
+  const m = await loadEngine();
+  const saved = [];
+  const fakeDoc = (pick) => ({
+    body: { append() {} },
+    createElement(tag) {
+      const el = { style: {}, remove() {}, listeners: {}, addEventListener(t, f) { this.listeners[t] = f; } };
+      el.click = () => {
+        if (tag === 'a') saved.push([el.download, el.href]);
+        else { el.files = pick ? [pick] : []; el.listeners[pick ? 'change' : 'cancel']?.(); }
+      };
+      return el;
+    },
+  });
+  const folder = new MemoryFolder({ 'out/a.svg': '<svg/>' });
+  folder.user = new MemoryFolder({ 'exports/b.txt': 'b' });
+  const ask = async (r, win) => {
+    const req = JSON.parse(m.fsCheck(JSON.stringify(r), true));
+    return req.error != null ? { error: req.error } : fileDialog(m, folder, req, win);
+  };
+  const plain = { document: fakeDoc(null) };
+  check('save-as downloads', await ask({ fs: 'save-as', name: 'board.yaml', text: 'n: 1\n' }, plain), { ok: true, name: 'board.yaml' });
+  check('the download is named', saved.at(-1)[0], 'board.yaml');
+  check('offer downloads the file', await ask({ fs: 'offer', path: 'user://exports/b.txt' }, plain), { ok: true, name: 'b.txt' });
+  check('offer of a missing file', /offer out\/gone.svg: not found/.test((await ask({ fs: 'offer', path: 'out/gone.svg' }, plain).catch((e) => ({ error: e.message }))).error), true);
+  const written = [];
+  const picker = (name, fail) => ({ document: fakeDoc(null), showSaveFilePicker: async ({ suggestedName }) => {
+    if (fail) { const e = new Error('no'); e.name = fail; throw e; }
+    return { name: name ?? suggestedName, createWritable: async () => ({ write: async (b) => written.push(new TextDecoder().decode(b)), close: async () => {} }) };
+  } });
+  check('save-as through a picker', await ask({ fs: 'offer', path: 'out/a.svg', name: 'mine.svg' }, picker('there.svg')), { ok: true, name: 'there.svg' });
+  check('writes the bytes', written, ['<svg/>']);
+  check('a cancelled picker', await ask({ fs: 'save-as', name: 'x.txt', text: 'x' }, picker(null, 'AbortError')), { cancelled: true });
+  check('no gesture left: downloads', await ask({ fs: 'save-as', name: 'y.txt', text: 'y' }, picker(null, 'SecurityError')), { ok: true, name: 'y.txt' });
+  const file = { name: 'level.yaml', size: 4, arrayBuffer: async () => new TextEncoder().encode('n: 2').buffer };
+  check('open-file reads the pick', await ask({ fs: 'open-file', accept: ['.yaml'], as: 'yaml' }, { document: fakeDoc(file) }), { name: 'level.yaml', data: { n: 2 } });
+  check('open-file cancelled', await ask({ fs: 'open-file' }, { document: fakeDoc(null) }), { cancelled: true });
+  check('a bad request', (await ask({ fs: 'save-as', text: 'x' }, plain)).error, 'save-as needs a name to offer, like "level.yaml"');
+}
 
 console.log(failed ? `${failed} failed` : 'fs: ok');
 process.exit(failed ? 1 : 0);

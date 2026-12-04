@@ -10,8 +10,8 @@ default:
 # --- everyday -----------------------------------------------------------------
 
 # Build the engine (release)
-build:
-    cargo build --release
+build *args:
+    scripts/build.sh {{args}}
 
 # Run the Rust tests
 test *args:
@@ -115,23 +115,11 @@ server-workers app="backend/hello":
 server-test app="backend/hello":
     cargo run --release -p gay-server -- test {{app}}
 
-# --- libys (optional: only the parity tools use it) ---------------------------
-
-# Download libys into ./lib (for the parity tools), checked against pinned SHA-256s
-libys *args:
-    scripts/get-libys.sh {{args}}
+# --- avgc ----------------------------------------------------------------------
 
 # Copy avgc's VM, test stories and the tutorial's IR from avgc at REV (needs Typst 0.15)
 sync-avgc *args:
     scripts/sync-avgc.sh {{args}}
-
-# ysc against libys on every game and test file, tick by tick
-parity *args:
-    scripts/parity.sh {{args}}
-
-# The YS front end (crates/ys-front) against libys on every .ys file
-front-parity *args:
-    python3 crates/ys-front/parity/parity.py {{args}}
 
 # --- assets ---------------------------------------------------------------------------
 
