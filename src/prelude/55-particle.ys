@@ -100,8 +100,11 @@ defn particle-impl-cap(em):
 
 # n new particles at (x, y), e.g. an explosion where something died.
 # The emitter itself stays where it is.
+# Never more than max at once: the cap would drop the rest anyway, and a
+# huge rate would otherwise make millions first (found by fuzzing).
 defn particle-burst-at(em x y n):
   e =: particle-impl-of(em)
+  n =: min(n e.max)
   particle-impl-cap: reduce(fn([acc i] particle-impl-spawn(acc x y)) e range(n))
 
 # n new particles at the emitter's position.
