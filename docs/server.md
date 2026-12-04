@@ -456,7 +456,7 @@ target/release/gay-server export backend/docs-site --out out/site
   is `about.html` (static hosts serve that at `/about`, and so does `static:`), and any
   other path is written as it is (`/feed.xml`). `/404.html` may answer 404: it is the page
   static hosts send for a path they don't have, so list it in `export-paths` and let
-  `not-found` make it. A redirect becomes a small page that sends the browser on.
+  `not-found` make it. A redirect becomes a small page that sends the browser on; export follows it only when it stays on the site and has no query.
 - **Static files:** the `static:` folder is copied as it is.
 - **The folder:** export writes a `.gay-export` file into it, and only writes into a
   folder that has one, or that is empty or missing. It clears that folder first, so pages

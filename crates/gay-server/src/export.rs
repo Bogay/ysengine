@@ -67,6 +67,9 @@ pub fn export(dir: &Path, out: &Path, opts: &Options) -> Result<Report, String> 
     let mut todo: VecDeque<(String, String)> = VecDeque::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for s in seeds {
+        if s.contains(['?', '#']) {
+            return Err(format!("export-paths: {s:?} has a query or fragment; a static file can't answer one"));
+        }
         let p = normalize(&s).ok_or_else(|| format!("export-paths: {s:?} is not a path in the site"))?;
         if seen.insert(p.clone()) {
             todo.push_back((p, String::new()));
@@ -88,7 +91,14 @@ pub fn export(dir: &Path, out: &Path, opts: &Options) -> Result<Report, String> 
             404 if path == "/404.html" => r.body.clone(),
             301 | 302 | 303 | 307 | 308 => {
                 let to = header(&r, "location").unwrap_or("/").to_string();
-                if let Some(next) = resolve(&path, &to)
+                // Follow a same-site redirect; one that leaves the site or
+                // has a query is only written as the page that sends on.
+                let bare = to.split('#').next().unwrap_or("");
+                if bare.contains('?') {
+                    report.skipped.insert(bare.to_string());
+                } else if !bare.is_empty()
+                    && !is_external(bare)
+                    && let Some(next) = resolve(&path, bare)
                     && seen.insert(next.clone())
                 {
                     todo.push_back((next, path.clone()));
@@ -137,8 +147,6 @@ pub fn export(dir: &Path, out: &Path, opts: &Options) -> Result<Report, String> 
             }
         }
     }
-    std::fs::write(out.join(MARKER), "Written by gay-server export: the next export clears this folder.\n")
-        .map_err(|e| format!("{}: {e}", out.join(MARKER).display()))?;
     Ok(report)
 }
 
@@ -160,10 +168,21 @@ fn clear(out: &Path) -> Result<(), String> {
             }
         }
     }
-    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    // The marker goes in first, so an export that fails part way still
+    // leaves a folder the next export may clear.
+    std::fs::write(out.join(MARKER), "Written by gay-server export: the next export clears this folder.\n")
+        .map_err(|e| format!("{}: {e}", out.join(MARKER).display()))
 }
 
 fn write(out: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
+    // Paths are normalized before they get here; this is the last guard
+    // against a file outside `out` (`..`, a root, a Windows drive) or
+    // over the marker.
+    let safe = Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !safe || rel.is_empty() || rel == MARKER {
+        return Err(format!("{rel:?} can't be a file in the export"));
+    }
     let p = out.join(rel);
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -306,6 +325,17 @@ mod tests {
         assert_eq!(file_for("/data", false), "data");
         assert_eq!(file_for("/a%20b", true), "a b.html");
         assert_eq!(file_for("/v1.2", true), "v1.2");
+    }
+
+    #[test]
+    fn writes_only_inside() {
+        let out = std::env::temp_dir().join(format!("gay-export-unit-{}", std::process::id()));
+        for bad in ["../x", "/etc/x", "a/../../x", "", MARKER] {
+            assert!(write(&out, bad, b"").is_err(), "{bad:?}");
+        }
+        write(&out, "a/b.html", b"x").unwrap();
+        assert!(out.join("a/b.html").is_file());
+        std::fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]

@@ -58,12 +58,16 @@ routes =::
 - [GET, /new/,      fresh]
 - [GET, /feed.xml,  feed]
 - [GET, /parts,     parts]
+- [GET, /away,      away]
+- [GET, /ask,       ask]
 
 defn home(req):
-  html: '<a href="old">o</a> <img src="/img/a.svg"> <a href="/feed.xml#x">f</a> <a href="parts">p</a> <a href="/gone">g</a> <a href="/s?q=1">s</a> <a href="https://x.org/">x</a>'
+  html: '<a href="old">o</a> <img src="/img/a.svg"> <a href="/feed.xml#x">f</a> <a href="parts">p</a> <a href="/gone">g</a> <a href="/s?q=1">s</a> <a href="https://x.org/">x</a> <a href="away">a</a> <a href="ask">k</a>'
 defn old(req): redirect('/new/')
 defn fresh(req): html('<a href="../">home</a>')
 defn feed(req): text(200 '<rss/>' hash-map('content-type' 'application/rss+xml'))
+defn away(req): redirect('https://x.org/elsewhere')
+defn ask(req): redirect('/s?q=2')
 defn parts(req): stream(200 hash-map('content-type' 'text/html') \(chunk('a' \(chunk('b')))))
 "#,
     )
@@ -71,19 +75,26 @@ defn parts(req): stream(200 hash-map('content-type' 'text/html') \(chunk('a' \(c
     let out = tmp("app-out");
     let r = export(&app, &out, &opts()).unwrap();
     let pages: Vec<(&str, &str)> = r.pages.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    assert_eq!(pages, [("/", "index.html"), ("/feed.xml", "feed.xml"), ("/new/", "new/index.html"), ("/old", "old.html"), ("/parts", "parts.html")]);
+    assert_eq!(pages, [("/", "index.html"), ("/ask", "ask.html"), ("/away", "away.html"), ("/feed.xml", "feed.xml"), ("/new/", "new/index.html"), ("/old", "old.html"), ("/parts", "parts.html")]);
     assert!(read(&out.join("old.html")).contains("url=/new/"));
     assert_eq!(read(&out.join("parts.html")), "ab");
     assert_eq!(read(&out.join("feed.xml")), "<rss/>");
     assert_eq!(read(&out.join("img/a.svg")), "<svg/>");
     assert_eq!(r.broken.len(), 1, "{:?}", r.broken);
     assert_eq!((r.broken[0].0.as_str(), r.broken[0].1.as_str()), ("/", "/gone"));
-    assert!(r.skipped.contains("/s?q=1"));
+    assert!(r.skipped.contains("/s?q=1") && r.skipped.contains("/s?q=2"));
+    assert!(read(&out.join("away.html")).contains("url=https://x.org/elsewhere"));
 
     // Without crawling, only the seed.
     let out2 = tmp("app-out2");
     let r = export(&app, &out2, &Options { crawl: false, db: None }).unwrap();
     assert_eq!(r.pages.len(), 1);
+
+    // An export that fails part way leaves its marker, so the next one may clear it.
+    std::fs::write(app.join("main.ys"), std::fs::read_to_string(app.join("main.ys")).unwrap() + "defn export-paths(): vector('/?x=1')\n").unwrap();
+    let e = export(&app, &out, &opts()).unwrap_err();
+    assert!(e.contains("query"), "{e}");
+    assert!(out.join(".gay-export").is_file());
 
     // A folder export didn't write is never cleared.
     let mine = tmp("mine");
