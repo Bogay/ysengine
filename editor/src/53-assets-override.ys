@@ -150,6 +150,9 @@ defn ed-assets-override-answers(s in):
         fs-error(in "as-ov-write"): vector(assoc(done(s) "msg" str("not overridden - " fs-error(in "as-ov-write"))) [])
         fs-ok?(in "as-ov-write"):
           s =: assoc(done(s) "msg" str(get(ov "addr") " now reads the game's assets/" get(ov "target") " - change that copy"))
+          # The editor's own write isn't reported by the disk watch: the Code
+          # tool reads main.ys afresh rather than keep (and later save) the old text.
+          s =: if((get-in(s ["tools" "code" "file"]) == "main.ys") assoc-in(s ["tools" "code"] {}) s)
           =>: vector(s ed-code-reload(s))
         else: vector(s [])
     not(every?(\(fs-answer(in _)) conj(get(ov "copies") "as-ov-main"))): vector(s [])
