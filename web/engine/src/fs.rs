@@ -86,7 +86,7 @@ pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>) -> String {
     }
 }
 
-/// A read of an engine file (`engine://notices.yaml`): `{"text"}`, `{"data"}`
+/// A read of an engine file (`engine://notices.yaml` or `packages.yaml`): `{"text"}`, `{"data"}`
 /// or `{"error"}`, from the module's own copy.
 #[wasm_bindgen(js_name = fsEngine)]
 pub fn fs_engine(as_: Option<String>, shown: &str) -> String {

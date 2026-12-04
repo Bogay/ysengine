@@ -332,8 +332,8 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         if op != "read" {
             return Err(format!("{path:?}: engine:// files are read-only; only read works"));
         }
-        if path != "engine://notices.yaml" {
-            return Err(format!("{path:?}: no such engine file (engine://notices.yaml is the one)"));
+        if !ENGINE_FILES.contains(&path) {
+            return Err(format!("{path:?}: no such engine file (engine://notices.yaml and engine://packages.yaml are the ones)"));
         }
         let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
         return Ok(Request { op: Op::Engine { as_ }, path: path.into(), at: root(), shown: path.into() });
@@ -453,9 +453,49 @@ pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool
     crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered }).map(|d| d.0).map_err(|e| e.0)
 }
 
-/// The answer to a read of an engine file (`Op::Engine`).
+/// The answer to a read of an engine file (`Op::Engine`; `shown` is its path).
 pub fn engine_answer(as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    read_answer(engine_notices().as_bytes().to_vec(), as_, shown, false)
+    let text = if shown == "engine://packages.yaml" { engine_packages() } else { engine_notices() };
+    read_answer(text.as_bytes().to_vec(), as_, shown, false)
+}
+
+/// The engine's own files a game can read.
+pub const ENGINE_FILES: &[&str] = &["engine://notices.yaml", "engine://packages.yaml"];
+
+/// The built-in packages and their asset files (build/prelude.rs
+/// `packs_index`): `(name, plugin.yaml, [(path under assets/, size, atlas
+/// text)])`.
+#[allow(clippy::type_complexity)]
+pub const BUILTIN_PACKS: &[(&str, &str, &[(&str, u64, Option<&str>)])] = include!(concat!(env!("OUT_DIR"), "/builtin_packs.rs"));
+
+/// `engine://packages.yaml`: the built-in packages a game can `requires:`,
+/// for the editor's Assets tool. `packages:` lists each one's manifest
+/// (name, version, description, license, exports ...), `files:` (its
+/// assets/, as `{name, size}` with `/` paths) and `atlases:` (each
+/// `.atlas.json`'s data by its path without `.atlas.json`).
+pub fn engine_packages() -> &'static str {
+    static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    S.get_or_init(|| crate::yaml_out::to_yaml(&json!({ "packages": builtin_packs() })))
+}
+
+fn builtin_packs() -> Vec<Value> {
+    BUILTIN_PACKS
+        .iter()
+        .map(|(name, manifest, files)| {
+            let mut m = match crate::plugin_manifest::parse(name, manifest) {
+                Ok(Value::Object(m)) => m,
+                _ => serde_json::Map::new(),
+            };
+            m.insert("name".into(), (*name).into());
+            m.insert("files".into(), files.iter().map(|(f, size, _)| json!({ "name": f, "size": size })).collect());
+            let atlases: serde_json::Map<String, Value> = files
+                .iter()
+                .filter_map(|(f, _, t)| Some((f.strip_suffix(".atlas.json")?.to_string(), crate::load::trusted_json((*t)?).ok()?)))
+                .collect();
+            m.insert("atlases".into(), Value::Object(atlases));
+            Value::Object(m)
+        })
+        .collect()
 }
 
 /// The paths a write, rename or delete request changes.
@@ -634,6 +674,24 @@ mod tests {
         assert_eq!(spatial.map(|p| (p["license"].clone(), p.get("functions").is_none())), Some((json!("MIT"), true)));
         assert_eq!((d["data"]["engine"]["license"].as_str(), d["data"]["engine"]["version"].as_str()), (Some("MIT"), Some(crate::version::VERSION)));
         assert!(d["data"]["engine"]["text"].as_str().is_some_and(|t| t.starts_with("MIT License")));
+    }
+
+    #[test]
+    fn engine_packages_lists_the_built_in_packages() {
+        let d = engine_answer(Some("yaml"), "engine://packages.yaml").unwrap();
+        let packs = d["data"]["packages"].as_array().unwrap();
+        let names: Vec<&str> = packs.iter().filter_map(|p| p["name"].as_str()).collect();
+        assert_eq!(names, crate::game::builtin_names());
+        let hex = packs.iter().find(|p| p["name"] == "hex").unwrap();
+        assert!(hex["version"].is_string() && hex["files"].is_array() && hex["atlases"].is_object(), "{hex}");
+        // Every listed file is there, under the package's assets/.
+        for (name, _, files) in BUILTIN_PACKS {
+            for (f, size, atlas) in *files {
+                let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packages").join(name).join("assets").join(f);
+                assert_eq!(std::fs::metadata(&p).map(|m| m.len()).ok(), Some(*size), "{}", p.display());
+                assert_eq!(atlas.is_some(), f.ends_with(".atlas.json"));
+            }
+        }
     }
 
     #[test]
