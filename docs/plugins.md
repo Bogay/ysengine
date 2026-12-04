@@ -71,6 +71,7 @@ kind: ys             # ys (the default): YAMLScript files, as described here;
 requires: [math]     # other plugins it needs, by folder name
 description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
+license_file: LICENSE   # optional: the file in the folder with its licence and notice text
 repository: https://github.com/someone/gay-trail   # optional: where it lives
 renamed: {old/path: new/path}   # optional: files the package moved (below)
 exports: [buttons/**, click]    # optional: its public files (below); without it, all are
@@ -102,6 +103,24 @@ plugin-info("trail")   # {"name" "trail" "version" "1.0" "kind" "ys" "requires" 
 ```
 
 A folder that has only a `plugin.yaml` is a plugin too: `plugins()` lists it.
+
+`license_file` names a file in the plugin's own folder (no `..`); `pkg pack` and
+`pkg add` stop when the package doesn't have it. Credits screens show its text
+next to the plugin's `license`.
+
+A native plugin compiled into the engine ([below](#native-plugins)) has no
+manifest, but `plugin-info` gives what it says about itself, with `kind: native`,
+and `native-plugins()` lists them:
+
+```yaml
+native-plugins()        # ["avg" "markdown" "nav" "spatial" "table" "tui" "yarn"]
+plugin-info("spatial")  # {"name" "spatial" "kind" "native" "version" "0.2.0" "license" "MIT"
+                        #  "description" "A spatial hash: ..." "functions" ["spatial-grid" ...]}
+```
+
+`"notice"` is there too when the plugin ships notice text (avg's is the licence
+of the avgc VM it includes). A built-in package with a native half (`yarn`,
+`avg`) gives its manifest, with the native half's info under `"native"`.
 
 ## Packages
 
@@ -525,7 +544,13 @@ own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
 3. Test it in its crate, and against a YS reference if it has one
    (`crates/ysc-host/tests/spatial.rs`; `crates/ysc-host/tests/nav.rs` loads the
    prelude and a built-in package to test against those).
-4. Optionally, give it lint rules for mistakes in calls to its functions:
+4. Say what it is: `version` and `license` (an SPDX id) give back its crate's
+   (`Some(env!("CARGO_PKG_VERSION"))`, `Some(env!("CARGO_PKG_LICENSE"))`), and
+   `notice` any text it must ship with that the build's third-party notices
+   don't have, such as the licence of code it vendors
+   (`Some(include_str!("../LICENSE"))`). All three default to None. Games read
+   them with `plugin-info(name)`, and credits screens list them.
+5. Optionally, give it lint rules for mistakes in calls to its functions:
    `rules` returns `NativeRule`s, each an id (named `<plugin>/<id>` in the lint),
    a group, a pattern in YS saying which forms to look at (empty: every form),
    a summary, an explanation, and a `fn(&Value, &LintCtx) -> Option<LintHit>`

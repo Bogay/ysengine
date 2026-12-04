@@ -140,6 +140,7 @@ pub fn packages_json(game: &Path) -> Result<Value> {
             "version": field("version"),
             "description": field("description"),
             "license": field("license"),
+            "license_file": field("license_file"),
         });
         match lock.packages.get(&name) {
             None => v["state"] = "local".into(),
@@ -514,6 +515,11 @@ fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Resu
         }
         None => None,
     };
+    if let Some(f) = checked.as_ref().and_then(|m| m.get("license_file")).and_then(Value::as_str)
+        && !files.iter().any(|(p, _)| p == f)
+    {
+        bail!("{name}: its {} names license_file: {f}, but the package has no such file", plugin_manifest::FILE);
+    }
     if checked.as_ref().and_then(|m| m["kind"].as_str()) == Some(plugin_manifest::ASSETS)
         && let Some((p, _)) = files.iter().find(|(p, _)| p.ends_with(".ys"))
     {
@@ -854,6 +860,9 @@ fn show(src_text: &str, subdir: &str) -> Result<()> {
     if let Some(r) = s("repository") {
         println!("  repository {r}");
     }
+    if let Some(f) = s("license_file") {
+        println!("  licence text in {f}");
+    }
     let total: usize = raw.iter().map(|(_, b)| b.len()).sum();
     println!("  hash {}", package::tree_hash(&raw));
     println!("  {} files, {}:", raw.len(), size(total));
@@ -1069,6 +1078,21 @@ mod tests {
         let d = pkg_dir(&src.0, "trail", "../../x");
         let e = run(args(&["pack", d.to_str().unwrap()])).unwrap_err();
         assert!(e.to_string().contains("file name"), "{e}");
+    }
+
+    #[test]
+    fn pack_needs_the_license_file_it_names() {
+        let src = TempDir::new().unwrap();
+        let d = src.0.join("trail");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("plugin.yaml"), "name: trail\nversion: \"1.0\"\nlicense: MIT\nlicense_file: LICENSE\n").unwrap();
+        fs::write(d.join("05-trail.ys"), "!ys-0\n").unwrap();
+        let out = src.0.join("trail.gay");
+        let e = run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap_err();
+        assert!(e.to_string().contains("license_file: LICENSE"), "{e}");
+        fs::write(d.join("LICENSE"), "MIT License\n").unwrap();
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        assert!(out.is_file());
     }
 
     #[test]
