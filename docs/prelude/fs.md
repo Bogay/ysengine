@@ -68,8 +68,14 @@ and the browser alike, with `"as" "yaml"` giving the data
 a crate's `files` name its license texts by `text` id; `"engine"` is GAY
 Engine's own name, version, licence and LICENSE text, and `"plugins"` the native
 plugins compiled in) or as text. The [credits package](../packages/credits.md)
-draws it as a credits screen. It takes no other operation, and no other
-`engine://` file exists.
+draws it as a credits screen.
+
+`engine://packages.yaml` lists the [built-in packages](../plugins.md#built-in-packages)
+this engine has (what the editor's Assets tool offers): `{"packages" [...]}`,
+each one's `plugin.yaml` with its `name`, its `files` (`{"name" "size"}`, the
+images, atlases, meshes, fonts and sounds under its `assets/`, by `/` path)
+and its `atlases` (each `.atlas.json`'s data by path without the ending).
+`engine://` files take no other operation, and no others exist.
 
 `rename` keeps a file in its folder: both paths are under `user://`, or neither.
 Watches work on `user://` paths too, and report changes under those names.

@@ -2,8 +2,10 @@
 //! as one `prelude.ys` in OUT_DIR, which src/game.rs embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay-engine doc`.
-//! It also lists the built-in packages (`packages/<name>/`) as `packages.rs`.
-//! The engine's build.rs and crates/game-core's both call [`write`].
+//! It also lists the built-in packages (`packages/<name>/`) as `packages.rs`,
+//! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
+//! The engine's build.rs and crates/game-core's both call [`write`];
+//! web/engine's calls only [`packs_index`].
 
 use std::{env, fs, path::Path};
 
@@ -59,6 +61,55 @@ fn packages(root: &Path) {
     }
     out.push_str("]\n");
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("packages.rs"), out).unwrap();
+    packs_index(root);
+}
+
+/// What the editor's Assets tool shows of each built-in package
+/// (`engine://packages.yaml`, src/fs_check.rs): `builtin_packs.rs`,
+/// `&[(name, plugin.yaml text, &[(path under assets/, size, atlas text)])]`,
+/// by package then path. Only the asset kinds the engine reads are listed;
+/// an `.atlas.json`'s text is included (the editor shows its regions).
+pub fn packs_index(root: &Path) {
+    let dir = root.join("packages");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    const KINDS: &[&str] = &["png", "json", "glb", "gltf", "obj", "ttf", "otf", "wav", "ogg", "mp3", "flac"];
+    fn walk(base: &Path, d: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        let Ok(rd) = fs::read_dir(d) else { return };
+        let mut ps: Vec<_> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        ps.sort();
+        for p in ps {
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else if let Ok(rel) = p.strip_prefix(base) {
+                out.push((rel.to_string_lossy().replace('\\', "/"), p.clone()));
+            }
+        }
+    }
+    let mut names: Vec<_> = fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+    names.sort();
+    let mut out = String::from("&[\n");
+    for d in names {
+        let name = d.file_name().unwrap().to_str().unwrap().to_string();
+        let manifest = d.join("plugin.yaml");
+        let manifest = if manifest.is_file() { format!("include_str!({:?})", manifest.display().to_string()) } else { "\"\"".into() };
+        let assets = d.join("assets");
+        println!("cargo:rerun-if-changed={}", assets.display());
+        let mut files = Vec::new();
+        walk(&assets, &assets, &mut files);
+        out.push_str(&format!("    ({name:?}, {manifest}, &[\n"));
+        for (rel, p) in files {
+            let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            if !KINDS.contains(&ext.as_str()) || (ext == "json" && !rel.ends_with(".atlas.json")) {
+                continue;
+            }
+            let size = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            let atlas = if rel.ends_with(".atlas.json") { format!("Some(include_str!({:?}))", p.display().to_string()) } else { "None".into() };
+            out.push_str(&format!("        ({rel:?}, {size}, {atlas}),\n"));
+        }
+        out.push_str("    ]),\n");
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("builtin_packs.rs"), out).unwrap();
 }
 
 fn docs(root: &Path, files: &[std::path::PathBuf], guides: bool) {
