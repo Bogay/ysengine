@@ -49,6 +49,11 @@ type Seen = HashMap<String, &'static str>;
 struct Finder<'a> {
     at: &'a HashMap<usize, usize>,
     out: Vec<Trap>,
+    /// In the fn a `reduce` calls once per item (each item's widgets are
+    /// drawn in the same frame).
+    each: bool,
+    /// Inside a branch of an `if`, `cond` or `case`.
+    guarded: usize,
 }
 
 impl Finder<'_> {
@@ -78,6 +83,7 @@ impl Finder<'_> {
     /// Walks each of branches from seen, then keeps what any of them saw.
     fn branches<'v>(&mut self, branches: impl Iterator<Item = &'v Value>, off: usize, seen: &mut Seen) {
         let mut after = seen.clone();
+        self.guarded += 1;
         for b in branches {
             let mut s = seen.clone();
             self.walk(b, off, &mut s);
@@ -85,7 +91,26 @@ impl Finder<'_> {
                 after.entry(k).or_insert(w);
             }
         }
+        self.guarded -= 1;
         *seen = after;
+    }
+
+    /// Walks fn form v as a frame of its own; each says whether it runs once
+    /// per item of a `reduce`.
+    fn frame(&mut self, items: &[Value], off: usize, each: bool) {
+        let (was_each, was_guarded) = (self.each, self.guarded);
+        (self.each, self.guarded) = (each, 0);
+        let mut body = Seen::new();
+        for x in &items[1..] {
+            if let Value::List(a) = x
+                && matches!(a.as_slice().first(), Some(Value::Vec(_)))
+            {
+                self.walk(x, off, &mut Seen::new());
+            } else {
+                self.walk(x, off, &mut body);
+            }
+        }
+        (self.each, self.guarded) = (was_each, was_guarded);
     }
 
     fn list(&mut self, items: &[Value], off: usize, seen: &mut Seen) {
@@ -93,16 +118,16 @@ impl Finder<'_> {
         match h {
             "quote" | "comment" | "defshader" => {}
             // A body of its own, one per arity.
-            "fn" | "fn*" | "defn" | "defn-" | "defmacro" => {
-                let mut body = Seen::new();
-                for x in &items[1..] {
-                    if let Value::List(a) = x
-                        && matches!(a.as_slice().first(), Some(Value::Vec(_)))
-                    {
-                        self.walk(x, off, &mut Seen::new());
-                    } else {
-                        self.walk(x, off, &mut body);
-                    }
+            "fn" | "fn*" | "defn" | "defn-" | "defmacro" => self.frame(items, off, false),
+            // `reduce(fn([ui x] ui-button(ui "id" ...)) ui xs)` draws a
+            // widget with that id for every item.
+            "reduce" | "reduce-kv" if items.get(1).is_some_and(|f| matches!(f, Value::List(l) if matches!(l.as_slice().first().and_then(Value::as_sym), Some("fn" | "fn*")))) => {
+                if let Value::List(l) = &items[1] {
+                    let off = self.off(&items[1], off);
+                    self.frame(l.as_slice(), off, true);
+                }
+                for x in &items[2..] {
+                    self.walk(x, off, seen);
                 }
             }
             "if" | "if-not" | "if-let" | "if-some" => {
@@ -138,7 +163,19 @@ impl Finder<'_> {
                         (Some(_), Some(Value::Str(s))) => Some(s),
                         _ => None,
                     };
-                    if let Some(id) = id {
+                    if let Some(id) = id
+                        && self.each
+                        && self.guarded == 0
+                    {
+                        self.out.push(Trap {
+                            off,
+                            rule: "duplicate-ui-id",
+                            msg: format!(
+                                "`{w}` with id \"{id}\" in the fn `reduce` calls for each item: every item's widget gets that id, so they share focus, events and value; make the id from the item, like str(\"{id}/\" i)"
+                            ),
+                            ops: None,
+                        });
+                    } else if let Some(id) = id {
                         match seen.get(&**id) {
                             Some(first) => {
                                 let other = if *first == w { format!("another `{w}`") } else { format!("a `{first}`") };
@@ -166,7 +203,7 @@ impl Finder<'_> {
 pub fn find(clj: &str) -> Vec<Trap> {
     let Ok((forms, lists)) = ysc::reader::read_all_with_offsets(clj) else { return Vec::new() };
     let at: HashMap<usize, usize> = lists.into_iter().collect();
-    let mut f = Finder { at: &at, out: Vec::new() };
+    let mut f = Finder { at: &at, out: Vec::new(), each: false, guarded: 0 };
     for form in &forms {
         f.walk(form, 0, &mut Seen::new());
     }
@@ -193,6 +230,25 @@ mod tests {
         assert!(ms[0].contains("a `ui-toggle`"), "{ms:?}");
         // After an `if`, either branch's id counts.
         assert_eq!(found("defn f(ui x):\n  ui =: if(x ui-button(ui \"a\" r \"A\") ui)\n  =>: ui-button(ui \"a\" r \"B\")").len(), 1);
+        // `when` runs its body in the same frame as what follows.
+        assert_eq!(found("defn f(ui x):\n  ui =: when(x ui-button(ui \"a\" r \"A\"))\n  =>: ui-button(ui \"a\" r \"B\")").len(), 1);
+    }
+
+    #[test]
+    fn one_id_for_every_item_of_a_reduce() {
+        let ms = found("defn f(ui xs):\n  reduce(fn([ui x] ui-button(ui \"row\" r x)) ui xs)");
+        assert_eq!(ms.len(), 1, "{ms:?}");
+        assert!(ms[0].contains("each item"), "{ms:?}");
+        let ms = found("defn f(ui xs):\n  reduce(\\(ui-button(_1 \"row\" r _2)) ui xs)");
+        assert_eq!(ms.len(), 1, "{ms:?}");
+        // A widget only one item draws, or a fn reduce doesn't call.
+        for ok in [
+            "defn f(ui xs):\n  reduce(fn([ui x] if((x == 0) ui-button(ui \"first\" r x) ui)) ui xs)",
+            "defn f(ui xs):\n  reduce(fn([ui x] ui-button(ui str(\"row/\" x) r x)) ui xs)",
+            "defn f(ui xs):\n  reduce(+ 0 xs)",
+        ] {
+            assert_eq!(found(ok), Vec::<String>::new(), "{ok}");
+        }
     }
 
     #[test]

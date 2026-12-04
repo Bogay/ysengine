@@ -243,7 +243,7 @@ pub const RULES: &[Rule] = &[
         kind: "duplicate",
         level: None,
         summary: "two ui widgets with the same literal id in one frame",
-        explain: "The ui keeps focus, events and values by id (docs/prelude/ui.md), so two widgets with one id share them: a click on either reports a click on both, and they fight over the focus. Give each its own id; `str(\"row/\" i)` for widgets made in a loop. Each function is checked on its own, and the branches of an `if`, `cond` or `case` don't count against each other.",
+        explain: "The ui keeps focus, events and values by id (docs/prelude/ui.md), so two widgets with one id share them: a click on either reports a click on both, and they fight over the focus. Give each its own id; `str(\"row/\" i)` for widgets made in a loop. A widget with a literal id in the fn a `reduce` calls is flagged too, since every item draws one. Each function is checked on its own, and the branches of an `if`, `cond` or `case` don't count against each other.",
     },
     Rule {
         id: "nth-on-seq",

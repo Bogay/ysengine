@@ -57,7 +57,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
 | `duplicate-def` | suspicious | two of the game's files define the same name |
-| `duplicate-ui-id` | suspicious | two ui widgets given the same literal id where one frame calls both (`ui-button(ui "ok" ...)` twice), so they share focus and events |
+| `duplicate-ui-id` | suspicious | two ui widgets given the same literal id where one frame calls both (`ui-button(ui "ok" ...)` twice, or once in the fn a `reduce` calls per item), so they share focus and events |
 | `nth-on-seq` | perf | `nth(map(f xs) i)`: `nth` walks a lazy sequence from the start; index a vector instead |
 | `last-on-vector` | perf | `last(mapv(f xs))`: `peek` gives a vector's last item in one step |
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
