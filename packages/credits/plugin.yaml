@@ -1,0 +1,8 @@
+# An optional package (docs/packages/credits.md): a credits screen for the
+# third-party software a game ships with. A game turns it on with
+# `requires: [credits]`.
+name: credits
+version: "0.1.0"
+engine: "0.2"
+kind: ys
+description: A credits screen - the game's own credits, its packages' licences, GAY Engine, the native plugins and every third-party crate and asset from engine://notices.yaml, with full licence texts.

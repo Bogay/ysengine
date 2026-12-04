@@ -381,7 +381,9 @@ Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
 `story/*.ir.json`, [template](docs/packages/template.md) fills text with data from
 `{{ }}` templates, [html](docs/packages/html.md) writes HTML as YAML data, Pug-style
 (both also in gay-server apps), and [sdf](docs/packages/sdf.md) draws 2D shapes kept as data
-(signed distance fields, smoothly joined) and measures them for hit tests. Copy one into a game's `plugins/` to use it.
+(signed distance fields, smoothly joined) and measures them for hit tests, and
+[credits](docs/packages/credits.md) is a credits screen listing every third-party part the
+game ships with and its licence. Copy one into a game's `plugins/` to use it.
 
 ### `config()` (optional)
 
@@ -1521,7 +1523,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, flame graphs, traces, the JSON profile report, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
-| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes |
+| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md), [docs/packages/credits.md](docs/packages/credits.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes, a credits screen |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
@@ -1577,6 +1579,8 @@ pull in are listed with the rest; so does the browser module (`scripts/build-web
   in every bundle, desktop or web.
 - A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
   `run`, bundles and the browser (see [fs](docs/prelude/fs.md#the-engines-own-files-engine)).
+  The [credits package](docs/packages/credits.md) shows it as a credits screen in one call,
+  and the editor's Aa menu has the same view (**Third-party notices**).
 
 A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games
 credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `games/ldtk-demo`, LDtk's

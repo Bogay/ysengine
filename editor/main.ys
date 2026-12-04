@@ -52,6 +52,8 @@ defn config()::
   wake: [mouse-move]
   background: '#101218'
   fonts: [outfit, mono]
+  engine: "0.2"
+  requires: [credits]
 
 defn init(env):
   prefs =: get-in(env ["saves" "editor"]) || {}
@@ -102,6 +104,7 @@ defn ed-frame(ui s in lay):
   ui =: if(get(lay "tl") ed-tl-panel(ui s get(lay "tl")) ui)
   ui =: ed-no-game-card(ui s lay.view)
   ui =: if(get(s "closing") ed-close-dialog(ui s) ui)
+  ui =: if(get(s "notices-open") ed-notices-dialog(ui s) ui)
   =>: ui-end(ui)
 
 # Change the scene as one undo step (merge: a key that joins steps).
@@ -340,7 +343,7 @@ defn ed-commands(s ui in lay):
 # and the view changed s, and a turn-based game may not update again until
 # the mouse moves, so after such a change the panels are built once more
 # from the new s with the same mouse and nothing pressed.
-ED-SHOWN =:: [prefs, hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll, play-playing, play-tick, play-hist]
+ED-SHOWN =:: [prefs, notices-open, notices, hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll, play-playing, play-tick, play-hist]
 
 defn ed-redraw(s ui in lay):
   if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):
@@ -396,7 +399,7 @@ defn update(s in):
   vin =: if(ed-input-waiting?(s) merge(in {"pressed" {} "repeated" {}}) in)
   c =: if(asking ed-close-choice(s ui) ed-commands(s ui in lay))
   # Zoom, high contrast and CJK font, from the toolbar's Aa menu (31-prefs.ys).
-  pr =: ed-prefs-commands(c.0 ui)
+  pr =: ed-prefs-commands(ed-notices-take(c.0 ui) ui)
   c =: vector(pr.0 vec(concat(c.1 pr.1)))
   v =: if(asking vector(c.0 []) ed-view-input(c.0 ui lay.view vin))
   # A command from an agent or script (90-cmd.ys), and the reply to one.

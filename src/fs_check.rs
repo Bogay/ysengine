@@ -49,9 +49,18 @@ pub fn plugin_notices() -> Vec<Value> {
         .collect()
 }
 
-/// Notices (`base`, YAML) with a `plugins:` list added at the end.
+/// Notices (`base`, YAML) with GAY Engine itself (`engine:`, its version,
+/// licence and LICENSE text, for a credits screen) and the `plugins:` list
+/// added at the end.
 pub fn with_plugins(base: &str, plugins: &[Value]) -> String {
-    format!("{}\n{}", base.trim_end(), crate::yaml_out::to_yaml(&json!({ "plugins": plugins })))
+    let engine = json!({
+        "name": "GAY Engine",
+        "version": crate::version::VERSION,
+        "license": "MIT",
+        "repository": "https://github.com/Bogay/ysengine",
+        "text": include_str!("../LICENSE").trim_end(),
+    });
+    format!("{}\n{}", base.trim_end(), crate::yaml_out::to_yaml(&json!({ "engine": engine, "plugins": plugins })))
 }
 
 /// Is this effect an `fs` request?
@@ -623,6 +632,8 @@ mod tests {
         assert!(d["data"]["native"]["crates"].as_array().is_some_and(|c| c.len() > 10), "{}", &d.to_string()[..100]);
         let spatial = d["data"]["plugins"].as_array().unwrap().iter().find(|p| p["name"] == "spatial").cloned();
         assert_eq!(spatial.map(|p| (p["license"].clone(), p.get("functions").is_none())), Some((json!("MIT"), true)));
+        assert_eq!((d["data"]["engine"]["license"].as_str(), d["data"]["engine"]["version"].as_str()), (Some("MIT"), Some(crate::version::VERSION)));
+        assert!(d["data"]["engine"]["text"].as_str().is_some_and(|t| t.starts_with("MIT License")));
     }
 
     #[test]

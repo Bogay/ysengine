@@ -1,0 +1,53 @@
+!ys-0
+# The credits package: entries from the notices, labels and texts, and the
+# view asking for the notices, then listing them.
+
+notices =::
+  native:
+    crates:
+    - {name: ab_glyph, version: 0.2.32, license: Apache-2.0, repository: https://x/ab, files: [{file: LICENSE, text: 0}]}
+    - {name: adler2, version: 2.0.1, license: MIT OR Apache-2.0, files: [{file: LICENSE-MIT, text: 1}, {file: LICENSE-APACHE, text: 0}]}
+    texts: [{id: 0, text: Apache text}, {id: 1, text: MIT text}]
+    other: [{name: Editor font, about: '', text: OFL text}]
+  web:
+    crates: [{name: js-only, version: '1', license: MIT, files: []}]
+    texts: []
+    other: []
+  engine: {name: GAY Engine, version: 0.2.0, license: MIT, text: MIT License (engine)}
+  plugins:
+  - {name: spatial, version: 0.2.0, license: MIT}
+  - {name: avg, version: 0.2.0, license: MIT, notice: avgc notice}
+
+own =: vector(hash-map("name" "Art by Ann" "license" "CC-BY-4.0" "text" "Sprites by Ann."))
+es =: credits-entries(notices "native" {"own" own "packages" {"trail" {"license" "MIT" "license_file" "LICENSE"} "nolic" {}} "package-texts" {"trail" "trail licence"}})
+by =: \(first(filter(fn([e] (get(e "id") == _)) es)))
+web =: credits-entries(notices "web")
+
+ui0 =: ui-begin(ui-new() {"dt" 0.016})
+f1 =: credits-view(ui0 "credits" [0 0 600 400] nil)
+v1 =: ui-value(f1 "credits")
+f2 =: credits-view(ui-begin(ui-new() {"dt" 0.016 "fs" {"credits/notices" {"data" notices}}}) "credits" [0 0 600 400] v1)
+v2 =: ui-value(f2 "credits")
+f3 =: credits-view(ui-begin(ui-new() {"dt" 0.016}) "credits" [0 0 600 400] v2 {"section" "native"})
+drawn =: str(ui-view(f3))
+
+=>: check(
+  expect("in order -- own, packages, engine, plugins, crates, other" mapv(\(get(_ "kind")) es) ["own" "package" "engine" "plugin" "plugin" "crate" "crate" "other"])
+  expect("a package without a licence is left out" boolean(by("package/nolic")) false)
+  expect("a package's licence file" get(by("package/trail") "texts") [["LICENSE" "trail licence"]])
+  expect("a crate's files, by text id" get(by("crate/adler2@2.0.1") "texts") [["LICENSE-MIT" "MIT text"] ["LICENSE-APACHE" "Apache text"]])
+  expect("a plugin's notice" get(by("plugin/avg") "texts") [["notice" "avgc notice"]])
+  expect("a plugin without one has no text" get(by("plugin/spatial") "texts") [])
+  expect("the web section" mapv(\(get(_ "name")) filter(\(get(_ "kind") == "crate") web)) ["js-only"])
+  expect("reflow joins a paragraph's lines" credits-reflow("MIT License\n\nPermission is\ngranted, free\n\n  a. kept\n  b. as is") "MIT License\n\nPermission is granted, free\n\n  a. kept\n  b. as is")
+  expect("a label" credits-label(by("crate/ab_glyph@0.2.32")) "ab_glyph 0.2.32  ·  Apache-2.0")
+  expect("one file's text" credits-text(by("crate/ab_glyph@0.2.32")) "ab_glyph 0.2.32  ·  Apache-2.0\nhttps://x/ab\n\nApache text")
+  truthy("several files are titled" \(clojure::string/includes?(_ "== LICENSE-MIT ==")) credits-text(by("crate/adler2@2.0.1")))
+  truthy("a plugin with no notice says so" \(clojure::string/includes?(_ "no notice text of its own")) credits-text(by("plugin/spatial")))
+  expect("the first frame asks for the notices" first(ui-effects(f1)) credits-load())
+  expect("and waits for them" get(v1 "loading") true)
+  expect("the answer stops the wait" get(v2 "loading") nil)
+  expect("the first entry is selected" get(v2 "sel") ["engine"])
+  truthy("the list shows the entries" \(clojure::string/includes?(_ "adler2 2.0.1")) drawn)
+  truthy("and the selected text" \(clojure::string/includes?(_ "MIT License (engine)")) drawn)
+  truthy("own credits come first" \(clojure::string/includes?(_ "Art by Ann")) str(ui-view(credits-view(ui-begin(ui-new() {"dt" 0.016}) "credits" [0 0 600 400] v2 {"own" own})))))
