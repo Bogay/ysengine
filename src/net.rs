@@ -200,6 +200,7 @@ pub fn fx_class(e: &Value) -> FxClass {
     } else if crate::files::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
         || e.get("update-again").is_some()
         || e.get("wake-in").is_some()
+        || crate::http::is_secret_effect(e)
     {
         FxClass::Offline
     } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {

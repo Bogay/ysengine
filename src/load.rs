@@ -125,7 +125,8 @@ input_kinds! {
     PackageArchive = "package-archive",
 
     // ---- What the player and the world hand a running game
-    /// Save slots, `saves/<slot>.json` and the player's data folder.
+    /// Save slots, `saves/<slot>.json` and the player's data folder, and
+    /// the `secret` effect's store there (src/secrets.rs).
     Save = "save",
     /// The `fs` effect's reads: text, YAML, JSON and PNG sizes.
     Fs = "fs",

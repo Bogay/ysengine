@@ -48,9 +48,51 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
             "url": r.url,
             "body": r.body,
             "headers": r.headers,
+            "secrets": r.secrets,
             "timeout": r.timeout.as_secs_f64(),
         }}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
+    }
+    .to_string())
+}
+
+/// Fill a checked request's secret headers (JSON text of the request from
+/// [`http_check`], and of the game's secrets, `{name: value}`) as it goes
+/// out: `{"request" ..}` to send, or `{"answer" ..}` when a secret is missing.
+#[wasm_bindgen(js_name = httpFill)]
+pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
+    let r = parse("http request", request)?;
+    let secrets: std::collections::BTreeMap<String, String> = serde_json::from_value(parse("secrets", secrets)?).unwrap_or_default();
+    let pairs = |k: &str| -> Vec<(String, String)> { serde_json::from_value(r[k].clone()).unwrap_or_default() };
+    let mut req = http::Request {
+        id: r["id"].as_str().unwrap_or("http").to_string(),
+        post: r["post"].as_bool().unwrap_or(false),
+        url: String::new(),
+        body: None,
+        headers: pairs("headers"),
+        secrets: pairs("secrets"),
+        timeout: std::time::Duration::ZERO,
+    };
+    Ok(match http::fill_secrets(&mut req, &|n| secrets.get(n).cloned()) {
+        Ok(()) => {
+            let mut out = r.clone();
+            out["headers"] = json!(req.headers);
+            out["secrets"] = json!([]);
+            json!({"request": out})
+        }
+        Err(answer) => json!({"answer": answer}),
+    }
+    .to_string())
+}
+
+/// A `secret` effect (JSON text) checked: `{"name" n "value" v}` (v nil to
+/// forget it), or `{"error" ..}`.
+#[wasm_bindgen(js_name = secretSet)]
+pub fn secret_set(effect: &str) -> Result<String, JsError> {
+    let e = parse("secret effect", effect)?;
+    Ok(match http::secret_effect(&e) {
+        Ok((name, value)) => json!({"name": name, "value": value, "most": http::MAX_SECRETS}),
+        Err(err) => json!({"error": err}),
     }
     .to_string())
 }

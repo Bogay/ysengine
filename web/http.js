@@ -64,8 +64,9 @@ export class Http {
   }
 
   /** Check an http effect against config `http` and send it (or note its
-   *  answer). Settles once the answer is in. */
-  async request(e, config, log = () => {}) {
+   *  answer). Settles once the answer is in. `secrets()` gives the game's
+   *  stored secrets, {name: value}, for headers that name one. */
+  async request(e, config, log = () => {}, secrets = () => ({})) {
     const gen = this.generation;
     let m;
     try {
@@ -82,7 +83,12 @@ export class Http {
       this.config = json;
       this.hosts = JSON.stringify(hosts);
     }
-    const { request, id, answer } = JSON.parse(m.httpCheck(JSON.stringify(e), this.hosts));
+    let { request, id, answer } = JSON.parse(m.httpCheck(JSON.stringify(e), this.hosts));
+    // Secrets go into the headers only now, as the request leaves.
+    if (request?.secrets?.length) {
+      ({ request, answer } = JSON.parse(m.httpFill(JSON.stringify(request), JSON.stringify(secrets()))));
+      id = e.id == null ? 'http' : typeof e.id === 'string' ? e.id : JSON.stringify(e.id);
+    }
     if (answer) {
       log(`[http] ${id}: ${answer.error}`);
       this.now[id] = answer;

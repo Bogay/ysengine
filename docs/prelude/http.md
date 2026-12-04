@@ -76,10 +76,47 @@ running meanwhile, and a turn-based game is woken for it.
 |---|---|
 | `http-get(id url headers=nil)` | the GET effect |
 | `http-post(id url body headers=nil)` | the POST effect |
+| `http-secret(name)` | a header value naming a stored secret: `{"secret" name}` |
+| `secret-set(name value)` | the effect that keeps a secret (nil or `""` forgets it) |
 | `http-answer(in id)` | the whole answer, or nil when this input has none for `id` |
 | `http-ok?(in id)` | true for a 2xx answer, false for another answer, nil without one |
 | `http-body(in id)` | the JSON body of a 2xx answer, else nil |
 | `http-error(in id)` | the error, or `"HTTP 404"` for a status that isn't 2xx; nil when fine or unanswered |
+
+## Secrets: API tokens
+
+A token the player gives the game (a GitHub token, a backend's API key)
+shouldn't be in the state, where the F1 pane and state dumps show it, or in a
+file the game reads back, whose answer `--record` writes into recordings
+players attach to bug reports. Keep it as a **secret** instead, and name it in
+a header:
+
+```yaml
+defn update(s in):
+  cond:
+    # The player typed the token into a text field and pressed Enter.
+    s.token-entered: fx(dissoc(s "token" "token-entered") secret-set("github" s.token))
+    in.pressed.r:
+      fx: s http-get("runs" "https://api.github.com/repos/o/r/actions/runs"
+                    {"Authorization" http-secret("github")})
+    else: s
+```
+
+- `{"secret" "set" "name" "github" "value" "Bearer ghp_..."}` keeps it: on the
+  desktop in one file in the player's data folder, readable by them only
+  (`<data>/GAY Engine/secrets/<game folder>.json`, or `<data>/<game>/secrets.json`
+  for a bundled game), in the browser in the page's storage. A nil or empty
+  value forgets it. Names are 1 to 64 letters, digits, `-`, `_` and `.`; values are
+  one line of at most 8 KB, and a game keeps at most 64.
+- A header whose value is `{"secret" "github"}` gets it when the request goes
+  out. A secret that isn't kept answers the request at once:
+  `{"ok" false "status" 0 "error" "http: no secret named \"github\" ..."}`, which
+  is how a game finds out it should ask the player for one.
+- Only an interactive run keeps and sends them. Replays, `shot` and `test` run the
+  effect without touching the store, and online and hosted games have none.
+- The value passes through the game once, from the text field to `secret-set`:
+  drop it from the state in the same update, as above. The keys typed while
+  `--record` runs are in that recording.
 
 ## Replays, tests and online play
 

@@ -81,6 +81,7 @@ mod plugin_manifest;
 mod memprof;
 mod profiler;
 mod save;
+mod secrets;
 mod save_slot;
 mod slots;
 mod sources;
@@ -2632,6 +2633,8 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // Only a run sends http requests (src/http.rs): replays bring the
         // recorded answers. Online, one player sends from settled ticks.
         game.http.live = true;
+        let bundle_data = if is_bundle { bundle_data_dir() } else { None };
+        game.use_secrets(secrets::file_for(&args.dir, bundle_data));
     }
     // A bundle's game folder may be read-only, shared or replaced by an
     // update: its fs writes go under user://, in the player's data folder
