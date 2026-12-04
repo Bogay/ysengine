@@ -630,7 +630,8 @@ defn ui-transform-end(ui):
   ui =: assoc(ui "next-blocks" into(vec(take(n0 nb)) mapv(fn([p] vector(get(p "id") get(p "screen"))) pops)))
   ui =: assoc-in(ui ["mem" f.id "pops"] pops)
   # Popups start where their canvas top left lands, at screen size; other
-  # overlay drawing (tooltips) follows the transform.
+  # overlay drawing (tooltips) follows the transform, or the first popup's
+  # offset while one is open (overlay commands carry no block to sort by).
   a =: when(seq(pops) get(first(pops) "at"))
   s =: when(seq(pops) get(first(pops) "screen"))
   pop-group =: if(a hash-map("group" over "x" (s.0 - a.0) "y" (s.1 - a.1)) hash-map("group" over "x" o.0 "y" o.1 "scale" k))

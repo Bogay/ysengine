@@ -2,10 +2,11 @@
 
 Layout for the [ui](ui.md) widgets: helpers that cut a rect into rows and
 columns, split panes with draggable dividers, panels with title bars, tabs,
-scroll views, zoomed canvases (transforms) and a status bar. They use the same `ui` map as the widgets, with
-`ui-begin` / `ui-end` around them, and are just as pure: the scene editor is
-built from them, and so can a game's inventory or options screen. The Layout
-page of `games/widgets` uses all of them.
+scroll views, zoomed canvases (transforms) and a status bar. They use the same
+`ui` map as the widgets, with `ui-begin` / `ui-end` around them, and are just
+as pure: the scene editor is built from them, and so can a game's inventory or
+options screen. The Layout page of `games/widgets` uses all of them but
+transforms.
 
 ```yaml
 defn update(s in):
@@ -167,7 +168,8 @@ default). Pair it with [camera-pan-zoom](camera.md) or your own pan and zoom.
   that calls `ui-block`) are drawn at **screen size**, starting where their
   canvas top left lands (under the scaled field), so they stay readable at any
   zoom, and the mouse over them is mapped unscaled. Other overlay drawing
-  (tooltips) follows the transform.
+  (tooltips) follows the transform while no popup is open inside it; with one
+  open, the overlay is drawn at the popup's offset.
 - `id` names the transform's memory (where its popups were last frame).
   Transforms nest, and nest with scroll views either way round.
 
