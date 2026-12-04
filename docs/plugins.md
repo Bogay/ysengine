@@ -536,7 +536,9 @@ its own, the same float maths everywhere, lists in a fixed order. A function
 that reads outside input (a file format, say) parses it through `src/load.rs`'s
 `InputKind`s like the engine does (see CLAUDE.md). Effects whose answer comes in
 the next tick's input (a new kind of `http`, `physics`) are still the engine's
-own, in `src/main.rs` and `web/engine.js`.
+own, in `src/main.rs` and `web/engine.js`. A plugin that has to read the live
+machine anyway (a system monitor reading `/proc`) is not recorded: the game can
+check `env.mode` and use recorded or sample data in `replay`, `shot` and `test`.
 
 Plugins are compiled in, not loaded at run time. `NativePlugin::install` is the
 one place a plugin meets the runtime, so a loader for WebAssembly components

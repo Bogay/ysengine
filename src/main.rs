@@ -2363,6 +2363,7 @@ fn main() -> Result<()> {
         });
     }
     let args = parse_args()?;
+    game::set_mode(&args.cmd);
     // A recording plays back in the languages it was made in, since `tr`
     // text can reach the state. shot, movie, test and dump stay on the game's
     // default-locale unless told, so their output doesn't depend on the

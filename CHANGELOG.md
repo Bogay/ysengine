@@ -18,6 +18,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (`{"update-again" true}`) or after some seconds (`{"wake-in" 1.0}`); the update's `input.woke` says `"again"` or
   `"timer"`. The ui prelude asks for one after a frame with events, so turn-based ui shows a click's result at once.
 
+- **`env.mode`** ([#490](https://github.com/Bogay/ysengine/issues/490)). `init` sees how the game runs:
+  `"run"` (`run`, `edit`, bundles, the browser), `"replay"`, `"shot"` (`shot`, `movie`, `vfx-strip`) or `"test"`.
+  A game whose plugin reads the live machine can use recorded data when it isn't `"run"`.
+
 - **Fallback fonts** ([#507](https://github.com/Bogay/ysengine/issues/507)). An entry of the config's `fonts`
   list can be `{name: mono, fallback: [huninn, noto-kr]}`: a character `mono` lacks is drawn with the first of
   those fonts that has it, and `text-width` measures it that way, on the desktop and in the browser (which loads
