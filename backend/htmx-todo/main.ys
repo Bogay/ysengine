@@ -11,7 +11,8 @@
 # - Adding posts the form; the reply is the new <li>, put at the end of
 #   the list, and an HX-Trigger event tells the counter to load itself.
 # - The checkbox and the x button answer with the item, or nothing.
-# - Search asks for /todos?q= as you type and gets the list block alone.
+# - Search asks for /todos?q= as you type and gets the list block alone;
+#   without htmx, Enter loads /?q= instead.
 # - An empty title answers into #error instead (HX-Retarget, HX-Reswap),
 #   and "Clear done" asks htmx to reload the page (HX-Refresh).
 
@@ -40,6 +41,7 @@ views =:
         - style:
             raw: |
               body { font: 16px system-ui; max-width: 32rem; margin: 2rem auto; }
+              ul { padding: 0; }
               li { list-style: none; padding: .25rem 0; }
               li.done span { text-decoration: line-through; color: #888; }
               li button { border: 0; background: none; cursor: pointer; }
@@ -58,7 +60,7 @@ views =:
           - ' '
           - button: Add
         - p#error:
-        - p:
+        - form(action=/ hx-get=/todos hx-target=#todos):
           - input(type=search name=q value="{{q}}" placeholder=Search hx-get=/todos hx-trigger="input changed delay:300ms, search" hx-target=#todos):
         - ul#todos:
           - block items:
