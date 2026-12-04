@@ -35,7 +35,7 @@ under the id:
 | `{"ok" true "events" [e1 e2]}` | a stream sent events since the last input (`"dropped" n` when it sent more than fit) |
 | `{"ok" false "error" "..."}` | a call failed, or the effect was wrong |
 | `{"ok" false "error" "..." "closed" true}` | a stream failed or couldn't open; it sends nothing more |
-| `{"ok" false "error" "sources are off in shot" "off" true}` | `shot`: no source is called; fall back to sample data |
+| `{"ok" false "error" "sources are off in shot" "off" true}` | `shot` (without `--input`): no source is called; fall back to sample data. A `shot --input` plays the recording's answers instead |
 
 - Name the plugin in config `requires:`. A source the game doesn't require, or
   that this engine doesn't have, answers `{"ok" false "error" "no source NAME ..."}`.

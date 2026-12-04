@@ -2840,6 +2840,7 @@ impl Headless {
         if let Some(r) = &recording {
             r.check_scenes(&game);
             game.recorded = true;
+            game.sources.replaying();
         }
         if args.profile {
             game.profile(true);

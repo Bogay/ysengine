@@ -23,7 +23,8 @@
 //! `movie` and `test` play them back without calling anything ([`Mode`]).
 //! Only an interactive `run` (or a desktop bundle) calls sources. In `shot`
 //! every call and stream answers at once with `off: true`, so a game falls
-//! back to sample data. Hosted and online games don't call them.
+//! back to sample data; a `shot --input` plays the recording's answers
+//! instead ([`Sources::replaying`]). Hosted and online games don't call them.
 //!
 //! The engine talks to sources only through `gay_plugin::source::SourceBackend`:
 //! a compiled-in plugin's (`NativePlugin::source`) today. On the desktop each
@@ -290,6 +291,15 @@ impl Sources {
         if self.mode != Mode::Live {
             self.pending.clear();
         }
+    }
+
+    /// A `shot` (or `bench --gpu`) on a recording: its inputs bring the
+    /// answers, so no effect answers `off` (init's already did, so those
+    /// go too). An `off` answer at a tick where the run got none, or got its
+    /// stream's events, would play the recording differently.
+    pub fn replaying(&mut self) {
+        self.mode = Mode::Quiet;
+        self.ready.clear();
     }
 
     /// Sources that behave as `mode` says.
@@ -651,6 +661,19 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(60));
         assert!(!s.waiting(), "the late answer and events are dropped");
         assert_eq!(s.out(), 0);
+    }
+
+    #[test]
+    fn a_shot_on_a_recording_answers_nothing_off() {
+        let mut s = Sources { mode: Mode::Off, ..live() };
+        s.take(vec![json!({"source": "t", "call": "echo", "id": "a"})]); // init's
+        s.replaying();
+        s.take(vec![json!({"source": "t", "open": "count", "id": "n"})]);
+        s.settle();
+        let mut input = json!({"tick": 1});
+        s.answer(&mut input);
+        assert_eq!(input, json!({"tick": 1}), "the recorded input stays as it was");
+        assert!(s.workers.is_empty());
     }
 
     #[test]

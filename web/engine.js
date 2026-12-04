@@ -10,10 +10,6 @@ import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
-
-/** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
- *  close: ID}` (src/plugin_sources.rs is_effect). */
-export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 import { Passkey, SecretVault } from './secrets.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
@@ -21,6 +17,10 @@ import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { FrameHistory } from './frames.js';
 import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
+
+/** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
+ *  close: ID}` (src/plugin_sources.rs is_effect). */
+export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 
 // The engine's rules for versions, file formats, config requires:, joined
 // sources and their errors, and save slots are src/ code in the engine's wasm
