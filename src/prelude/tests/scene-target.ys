@@ -15,6 +15,9 @@ tg-clips =::
   lift:
     tracks:
     - {path: pos, target: barrel, keys: [{t: 0, v: [0, -4]}]}
+  aim:
+    tracks:
+    - {path: rot, target: muzzle, keys: [{t: 0, v: 2}]}
 
 tg-s =::
   animations:: tg-clips
@@ -25,6 +28,9 @@ tg-s =::
     stranger: {id: stranger, pos: [0, 0]}
     t2: {id: t2, pos: [0, 0], anim: {clip: lift}}
     t2/barrel: {id: t2/barrel, parent: t2, pos: [3, 0]}
+    t3: {id: t3, pos: [0, 0]}
+    t3/turret: {id: t3/turret, parent: t3, anim: {clip: aim}}
+    t3/muzzle: {id: t3/muzzle, parent: t3/turret, pos: [3, 0]}
 
 tg-s2 =: assoc-in(tg-s ["entities" "arm" "anim"] {"clip" "nudge"})
 tg-own =: tl-apply({"pos" [0 0] "rot" 0} get(tg-clips "wave") 0.5)
@@ -41,5 +47,7 @@ tg-bad =: tl-check({"tracks" [{"path" "pos" "target" 3 "keys" [{"t" 0 "v" [0 0]}
   near("a target that isn't a descendant is left alone" get(scene-posed(tg-s "stranger") "pos") [0 0])
   near("the nearest ancestor's clip wins" get(scene-entity(assoc-in(tg-s2 ["entities" "hand"] scene-impl-posed(tg-s2 scene-clips(tg-s2) scene-entity(tg-s2 "hand"))) "hand") "pos") [5 5])
   near("a prefab child is named without its instance" get(scene-posed(tg-s "t2/barrel") "pos") [0 -4])
+  near("a child's clip names its prefab sibling's child" get(scene-entity(assoc-in(tg-s ["entities" "t3/muzzle"] scene-impl-posed(tg-s scene-clips(tg-s) scene-entity(tg-s "t3/muzzle"))) "t3/muzzle") "rot") 2)
+  expect("scene-check names a target that isn't below" scene-check(tg-s) ["entity \"rig\" plays clip \"wave\", whose track 5 (pos) targets \"stranger\", which isn't below \"rig\""])
   expect("the draw follows" get(first(filter(\(get(_ "id") == "arm") scene-draw(tg-s))) "rot") 0.5)
   expect("tl-check checks target" tg-bad ["track 1 (pos) target must be an entity id or a prefab child's name"]))

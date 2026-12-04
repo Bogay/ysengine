@@ -458,7 +458,7 @@ defn update(s in):
 | `scene-detach(s id)` | Makes it a root again, keeping where it is. |
 | `scene-remove(s id)` | Removes it and its subtree, with `phys-remove` for their bodies: `fx(s ...)`. |
 | `scene-follow-bodies(s)` | `phys-set` effects that put each kinematic child body where its parent has it. |
-| `scene-check(s)` | Problems with the live tree, as strings: orphans and cycles. |
+| `scene-check(s)` | Problems with the live tree, as strings: orphans, cycles, and timeline targets that aren't below the entity playing the clip. |
 
 Picking up and dropping, with a [tween](tween.md) to snap into the hand:
 
@@ -490,8 +490,11 @@ events:
 - `target` names a child or any deeper descendant by its id. For an instance
   of a prefab with `children`, the child's name in the prefab works too:
   `turret` in a clip played by `rival` targets `rival/turret`, so a clip in
-  the prefab's files works on every instance.
-- A target that isn't in the player's subtree is left alone.
+  the prefab's files works on every instance. That goes for clips played by
+  a prefab child too: `muzzle` in a clip played by `rival/turret` targets
+  `rival/muzzle` (a sibling in the prefab, parented to the turret).
+- A target that isn't in the player's subtree is left alone; `scene-check(s)`
+  lists it.
 - The values are posed, not stored, like the entity's own clip: `scene-posed`
   and `scene-draw` see them, and the stored fields stay as written. A child's
   own clip applies first, then its ancestors' tracks that target it, the
