@@ -82,6 +82,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   near it, sliding along closed cells, with `slow` for costly cells. On Saltmarch's battles
   they cut a tick by about a quarter: 400 units from 13.8 to 10.2 ms, 800 from 27.3 to 19.8 ms
   (#419).
+- **Widgets on a zoomed canvas: `ui-transform-begin` / `ui-transform-end`**
+  ([#479](https://github.com/Bogay/ysengine/issues/479)). Widgets between them are laid out in
+  canvas coordinates shown at `[x y] + canvas * scale`: their pictures are scaled in one group, and
+  the mouse, a text field's cursor and the IME's place are mapped back, so a node editor can put
+  number fields, dropdowns and text fields on its nodes. Popups opened inside (dropdown lists,
+  colour pickers) show at screen size under the scaled widget. `"clip"` keeps the canvas and its
+  mouse inside a screen rect. See [ui-layout](docs/prelude/ui-layout.md).
 
 - **Text input from the app examples.**
   - **Enter keeps its place** ([#522](https://github.com/Bogay/ysengine/issues/522)): `input.text`
