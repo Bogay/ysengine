@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D: repeating and scrolling textures on meshes and billboards** ([#549](https://github.com/Bogay/ysengine/issues/549)).
+  `repeat: true | x | y` and `offset: [u v]` on `mesh` and `billboard`, spelled as on a sprite: with
+  `repeat` uvs outside 0..1 wrap around the image instead of taking its edge pixels, so tiled ground is one
+  mesh with uvs 0..n rather than four vertices a tile; `offset` (image pixels) moves the image across the
+  mesh, for scrolling water. `mesh-heightfield` takes an optional `uv-scale` (a number or `[u v]`) so its
+  uvs run 0..uv-scale. An atlas `region` can't repeat: a draw with both is drawn without `repeat` and
+  reports an error. Draws without them look as before.
+
 - **3D groups: one transform for a model made of parts; native `m4-mul` and `m4-compose`** ([#550](https://github.com/Bogay/ysengine/issues/550)).
   A `group` with `pos: [x y z]`, `matrix`, a three-number `scale` or a `rot` list is a 3D group: its
   `pos`, `rot`, `scale` or `matrix` (read as a `mesh`'s) move, turn and scale the meshes and billboards

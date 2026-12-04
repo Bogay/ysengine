@@ -373,14 +373,21 @@ defn ray3-plane(ray point n):
 # w * d numbers (row after row along +Z), cell the distance between
 # neighbours. Vertex (i, j) sits at [i*cell, height, j*cell]; each square is
 # two triangles facing up, shaded flat. The uvs run 0..1 across the field, so
-# a draw with a "texture" stretches the image over it. Return it with the state from init or
-# update, then draw {"mesh" name}:
+# a draw with a "texture" stretches the image over it; with uv-scale (a
+# number or [u v]) they run 0..uv-scale, so a draw with "repeat" true shows
+# the image that many times. Return it with the state from init or update,
+# then draw {"mesh" name}:
 #   fx(s mesh-heightfield("hills" hs 16 0.5))
+#   fx(s mesh-heightfield("hills" hs 16 0.5 8))   # draw with "repeat" true
 # Any other mesh is the same effect with your own "positions", "indices" and
 # optionally "normals", "uvs" and "colors" (see the README's 3D section).
-defn mesh-heightfield(name heights w cell):
-  d =: quot(count(heights) w)
-  pos =: for([k range(count(heights))] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
-  idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
-  uvs =: for([k range(count(heights))] vector((rem(k w) / (w - 1)) (quot(k w) / (d - 1))))
-  =>: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
+defn mesh-heightfield:
+  (name heights w cell): mesh-heightfield(name heights w cell 1)
+  (name heights w cell uv-scale):
+    d =: quot(count(heights) w)
+    su =: if(number?(uv-scale) uv-scale first(uv-scale))
+    sv =: if(number?(uv-scale) uv-scale second(uv-scale))
+    pos =: for([k range(count(heights))] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
+    idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
+    uvs =: for([k range(count(heights))] vector(((rem(k w) * su) / (w - 1)) ((quot(k w) * sv) / (d - 1))))
+    =>: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
