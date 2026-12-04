@@ -564,7 +564,11 @@ prelude and clojure.core define:
 - **Completions** pop up after two letters of a name, or at once with
   ctrl+space: the locals there, then the game's, the prelude's and
   clojure.core's names, each with its signature. Up / down choose, enter or
-  tab takes one, escape closes the list.
+  tab takes one, escape closes the list. Typing a
+  [package address](plugins.md#package-assets) (`pack://ui/b`) lists the
+  game's package files by address instead (images, sounds, fonts, meshes and
+  data files of its `plugins/` and the built-in packages it `requires:`,
+  only what a package `exports:`), each with what it is and its file.
 - The strip under the code shows the **signature** and first doc line of the
   call the cursor is in (`clamp(x lo hi) - Clamp x into [lo, hi].`), or the
   problem on the cursor's line.
@@ -764,7 +768,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay-engine lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
 | `{cmd: def-of, name: clamp}` | where a name is defined: `file` (`prelude.ys` for the prelude's), `line`, `col`, `kind` (`defn`, `def`, `macro`, `local`, `core`), `sig` and `doc`. With `file` and `line`, a local in scope there comes first |
 | `{cmd: refs, name: clamp}` | where what a name means is used: `refs`, each with `file`, `line`, `col`, `end` and `decl` (true at the definition itself). With `file` and `line`, a local in scope there is the one looked for; the prelude is searched too for a prelude definition. `decl: false` leaves the definition out. `col` (1-based) picks the name on a line like `x =: x + 1`. Not in strings, comments or `.key`s (a `.name(` call counts) |
-| `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40) |
+| `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40). A `prefix` starting `pack:` gives the game's package addresses (`kind: address`) |
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
 | `{cmd: aseprite-info, file: aseprite/hero.json}` / `{cmd: aseprite-import, file: ..., dry-run: true}` | Aseprite sprite-sheet exports to an atlas and clips, from the `aseprite-import` plugin: see [Aseprite](aseprite.md#commands) |
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |

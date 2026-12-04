@@ -349,6 +349,7 @@ impl Files {
             .collect();
         crate::game::add_builtin_texts(&mut disk);
         let r = with_lint_config(r, &self.root);
+        let r = with_addresses(&r, &dir, &disk);
         crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
 }
@@ -445,6 +446,57 @@ pub fn code_paths(root: &Path) -> Vec<String> {
     }
     paths.retain(|p| p.ends_with(".ys"));
     paths
+}
+
+/// A `complete` request for a package address (`pack://...`) with the
+/// game's addresses in it (`addresses`, src/fs_check.rs `pack_completions`):
+/// its plugins' files under `root` and the built-in packages `texts` (its
+/// sources) require.
+pub fn with_addresses(r: &Value, root: &Path, texts: &[(String, String)]) -> Value {
+    let wants = r.get("op").and_then(Value::as_str) == Some("complete")
+        && r.get("prefix").and_then(Value::as_str).is_some_and(|p| p.starts_with("pack:"))
+        && r.get("addresses").is_none();
+    if !wants {
+        return r.clone();
+    }
+    let mut r = r.clone();
+    let texts: Vec<&str> = texts.iter().map(|(_, t)| t.as_str()).collect();
+    r["addresses"] = Value::Array(fs_check::pack_completions(pack_files(root), &texts));
+    r
+}
+
+/// Each plugin of the game in `root`: its name, plugin.yaml's text, and its
+/// files (`/` paths under its folder) in `assets/` (any depth) and at the top
+/// of the data folders. Links aren't followed.
+pub fn pack_files(root: &Path) -> Vec<(String, Option<String>, Vec<String>)> {
+    fn walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut es: Vec<_> = rd.flatten().collect();
+        es.sort_by_key(|e| e.file_name());
+        for e in es {
+            let (Some(name), Ok(t)) = (e.file_name().to_str().map(str::to_string), e.file_type()) else { continue };
+            let r = format!("{rel}/{name}");
+            if t.is_dir() && depth > 0 {
+                walk(&e.path(), &r, depth - 1, out);
+            } else if t.is_file() {
+                out.push(r);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(root.join("plugins")) else { return out };
+    let mut ps: Vec<_> = rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).filter_map(|e| e.file_name().to_str().map(str::to_string)).collect();
+    ps.sort();
+    for p in ps {
+        let dir = root.join("plugins").join(&p);
+        let mut files = Vec::new();
+        walk(&dir.join("assets"), "assets", 8, &mut files);
+        for k in ["scenes", "prefabs", "animations", "tilesets", "particles", "vfx"] {
+            walk(&dir.join(k), k, 0, &mut files);
+        }
+        out.push((p, std::fs::read_to_string(dir.join("plugin.yaml")).ok(), files));
+    }
+    out
 }
 
 /// The operation a request names, for messages.
