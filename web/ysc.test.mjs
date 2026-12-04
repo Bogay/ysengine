@@ -37,4 +37,10 @@ check('regex script class', ev("=>: re-seq(/\\p{Greek}+/ 'abc αβγ ΔΕ x')\n"
 check('regex Go spelling', ev("=>: re-find(/\\p{^Greek}+/ 'αβabc')\n"), { ok: 'abc' });
 check('regex unknown class', 'err' in ev("=>: re-find(/\\p{greek}/ 'a')\n"), true);
 check('version', m.version().startsWith('ysc '), true);
+// The Code tool: the built-in packages a game requires are part of it (src/plugin_manifest.rs
+// add_builtin_texts), so their names are known as on the desktop.
+const lint = (files) => JSON.parse(m.code_request(JSON.stringify({ fs: 'code', op: 'lint' }), JSON.stringify(files), '')).ok.problems;
+const hexGame = "!ys-0\ndefn config():: {requires: [hex]}\ndefn init(env): hex-layout(\"pointy\" 16)\n";
+check('code: a required package\'s names', lint({ 'main.ys': hexGame }).filter((p) => p.file === 'main.ys').map((p) => p.rule), []);
+check('code: without requires they are unknown', lint({ 'main.ys': hexGame.replace('{requires: [hex]}', '{}') }).map((p) => p.msg), ['unknown name hex-layout']);
 process.exit(failed ? 1 : 0);

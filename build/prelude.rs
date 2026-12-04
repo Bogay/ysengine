@@ -4,8 +4,9 @@
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay-engine doc`.
 //! It also lists the built-in packages (`packages/<name>/`) as `packages.rs`,
 //! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
+//! Each package's lint.yaml and lint/*.ys go in `packages_lint.rs`.
 //! The engine's build.rs and crates/game-core's both call [`write`];
-//! web/engine's calls only [`packs_index`].
+//! web/engine's calls only [`packages`].
 
 use std::{env, fs, path::Path};
 
@@ -38,7 +39,7 @@ pub fn write(root: &Path, guides: bool) {
 /// files and `plugin.yaml`, as `packages.rs`: `&[("hex", "05-hex.ys",
 /// include_str!(...)), ...]`, by package then file name. A game loads one
 /// when its config's `requires:` names it (src/game.rs).
-fn packages(root: &Path) {
+pub fn packages(root: &Path) {
     let dir = root.join("packages");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut out = String::from("&[\n");
@@ -61,7 +62,37 @@ fn packages(root: &Path) {
     }
     out.push_str("]\n");
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("packages.rs"), out).unwrap();
+    packages_lint(&dir);
     packs_index(root);
+}
+
+/// Each built-in package's lint rules, as `packages_lint.rs`: `&[("hex",
+/// "lint.yaml", include_str!(...)), ("hex", "lint/odd.ys", ...)]`, by
+/// package then file. The browser's Code tool reads them from there, as
+/// the desktop reads packages/<name>/lint.yaml and lint/*.ys
+/// (src/plugin_manifest.rs `builtin_lint`).
+fn packages_lint(dir: &Path) {
+    let mut names: Vec<_> = fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+    names.sort();
+    let mut out = String::from("&[\n");
+    for d in names {
+        let name = d.file_name().unwrap().to_str().unwrap().to_string();
+        let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+        if d.join("lint.yaml").is_file() {
+            files.push(("lint.yaml".into(), d.join("lint.yaml")));
+        }
+        let mut rules: Vec<_> = fs::read_dir(d.join("lint"))
+            .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "ys")).collect())
+            .unwrap_or_default();
+        rules.sort();
+        files.extend(rules.into_iter().map(|p| (format!("lint/{}", p.file_name().unwrap().to_str().unwrap()), p)));
+        for (file, p) in files {
+            println!("cargo:rerun-if-changed={}", p.display());
+            out.push_str(&format!("    ({name:?}, {file:?}, include_str!({:?})),\n", p.display().to_string()));
+        }
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("packages_lint.rs"), out).unwrap();
 }
 
 /// What the editor's Assets tool shows of each built-in package

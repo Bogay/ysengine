@@ -2609,13 +2609,7 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 /// by path relative to the game folder) ask for, as packages/<name>/<file>,
 /// for code analysis (the Code tool, `gay-engine lsp`).
 pub fn add_builtin_texts(files: &mut Vec<(String, String)>) {
-    let own: Vec<String> = files.iter().filter_map(|(n, _)| Some(n.strip_prefix("plugins/")?.split('/').next()?.to_string())).collect();
-    let wanted = crate::plugin_manifest::wanted_packages(files.iter().map(|(_, t)| t.as_str()), PACKAGES, &own);
-    for (p, f, t) in PACKAGES {
-        if f.ends_with(".ys") && wanted.iter().any(|w| w == p) {
-            files.push((format!("packages/{p}/{f}"), t.to_string()));
-        }
-    }
+    crate::plugin_manifest::add_builtin_texts(files, PACKAGES);
 }
 
 /// The fonts of the game in `dir` by name: those in its assets/, and its
