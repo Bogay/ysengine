@@ -40,6 +40,7 @@ clicked-fx =: fn([in] ui-effects(ui-end(ui-button(ui-begin(ui-new({}) in) "b" [0
 
 =>: check(
   expect("turn-based ui asks for one more update" clicked-fx(assoc(click "dt" 0)) [{"update-again" true}])
+  expect("the desktop's dt 0.0 too" clicked-fx(assoc(click "dt" 0.0)) [{"update-again" true}])
   expect("a ticking ui doesn't" clicked-fx(assoc(click "dt" 0.016)) [])
   expect("nor does the update it asked for" clicked-fx(assoc(click "dt" 0 "woke" "again")) [])
   expect("nor a frame without events" clicked-fx(hash-map("dt" 0)) [])

@@ -1582,6 +1582,9 @@ impl App {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
                 w.surface.configure(&w.gpu.device, &w.surface_config);
+                // No frame this time: try again on the next wake, or an
+                // idle game would show a stale picture until an event.
+                self.dirty = true;
                 return;
             }
         };

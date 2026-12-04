@@ -117,7 +117,7 @@ defn ui-end(ui):
   # changed its state: one more update shows the change at once (#477), but
   # not after an update that was itself that one.
   in =: ui-impl-in(ui)
-  again =: seq(get(ui "events")) && (get(in "dt" 0) == 0) && (get(in "woke") != "again")
+  again =: seq(get(ui "events")) && zero?(get(in "dt" 0)) && (get(in "woke") != "again")
   ui =: if(again ui-effect(ui hash-map("update-again" true)) ui)
   dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "next-ime" "claimed" "navved" "typing"
 
