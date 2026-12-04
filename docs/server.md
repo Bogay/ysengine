@@ -169,7 +169,8 @@ defn get-user(req):
   `kv-list(prefix limit)` (`{"ok" true "keys" [..]}`). Values are any data, kept as JSON
   in the table `_kv`.
 
-`backend/server-leaderboard` keeps its scores this way.
+`backend/server-leaderboard` keeps its scores this way, and `backend/cloud-saves` (the server of the
+[cloud-save](packages/cloud-save.md) package) keeps game saves with a version per slot.
 
 ### Crypto
 

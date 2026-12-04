@@ -17,6 +17,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   looks; the editor's inspector has Occluder, Penumbra and Casts shadows. `games/umbra` shows it. Lit groups
   without occluders draw as before.
 
+- **Cloud saves: the `cloud-save` package and `backend/cloud-saves`.** `requires: [cloud-save]`,
+  `cloud-save-start(s env {"url" .. "game" ..})` and `cloud-save-game(s data slot)` keep save slots
+  on a server as well as on the machine: saved here at once, sent once they settle, pulled at start.
+  Accounts are tokens kept as http secrets; `cloud-save-link-code` and `cloud-save-link` sign in a
+  second device with a short code. Every slot has a version, so two machines that changed it apart
+  get a `"conflict"` event (or `"on-conflict"` `"local"` / `"cloud"`). The server is a gay-server app,
+  `backend/cloud-saves`; `games/keepsake` uses both. See
+  [docs/packages/cloud-save.md](docs/packages/cloud-save.md).
+
 - **A credits screen: the `credits` package.** `requires: [credits]` and
   `credits-view(ui id r value)` list everything the game ships with, beside the selected entry's
   licence and full text: the game's own credits (`"own"`), its packages that name a licence (with

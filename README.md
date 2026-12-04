@@ -248,6 +248,10 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/lava`**: a lava lamp raymarched in 3D: wax blobs as a signed distance field, drawn by one
   `defshader` with helper functions, loops and an array parameter. Up and Down change how many
   blobs there are; the mouse moves the light.
+- **`games/keepsake`**: a small garden whose save follows you, with the
+  [cloud-save](docs/packages/cloud-save.md) package and `backend/cloud-saves` (run with
+  `gay-server dev backend/cloud-saves`): sign up, link a second machine with a code, and pick
+  which garden to keep when both changed.
 - **`games/putty`**: 2D shapes as data from the [sdf](docs/packages/sdf.md) package: a ball you
   drag, a turning box and a triangle melt together, and a nut has a hole cut out. The shapes are
   drawn by generated shaders and measured on the CPU, so hovering and dragging match the pixels.
@@ -386,7 +390,9 @@ Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
 (both also in gay-server apps), and [sdf](docs/packages/sdf.md) draws 2D shapes kept as data
 (signed distance fields, smoothly joined) and measures them for hit tests, and
 [credits](docs/packages/credits.md) is a credits screen listing every third-party part the
-game ships with and its licence. Copy one into a game's `plugins/` to use it.
+game ships with and its licence, and [cloud-save](docs/packages/cloud-save.md) keeps save slots
+on a server too (the gay-server app `backend/cloud-saves`), so progress follows the player to
+another device. Copy one into a game's `plugins/` to use it.
 
 ### `config()` (optional)
 
@@ -701,7 +707,7 @@ show its own "leave site?" prompt instead.
 | `{"font-fallback" "auto"}` | draw the CJK characters a font lacks with a font the player has installed instead of the missing glyph (the browser uses its own fonts). The value picks the style, since Han characters look different in Chinese, Japanese and Korean: `auto` (the player's language), `zh-hans`, `zh-hant`, `ja`, `ko`, or `off`. They measure one em either way (see [text](docs/prelude/text.md)). What it draws depends on the player's fonts, so use it for tools and debug text, not for a game's own art; the editor turns it on. Also honoured from `init` |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
-| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](docs/prelude/fs.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in packages); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](docs/prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. See [http](docs/prelude/http.md) |
 | `{"secret" "set" "name" "github" "value" v}` | keep an API token the player gave out of the state, saves and recordings (the player's data folder on the desktop, page storage in the browser; nil forgets it), for `http` headers to name. Only an interactive run keeps it. See [http](docs/prelude/http.md#secrets-api-tokens) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
@@ -1571,7 +1577,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, flame graphs, traces, the JSON profile report, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
-| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md), [docs/packages/credits.md](docs/packages/credits.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes, a credits screen |
+| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md), [docs/packages/credits.md](docs/packages/credits.md), [docs/packages/cloud-save.md](docs/packages/cloud-save.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes, a credits screen, cloud saves |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |

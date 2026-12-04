@@ -1,0 +1,31 @@
+# gay-server test backend/cloud-saves --db: a fresh database per file. A new
+# account's token is random, so the flows that use one are in e2e.mjs.
+- name: home
+  request: {path: /}
+  reply: {status: 200, headers: {access-control-allow-origin: "*"}}
+
+- name: a new account
+  request: {method: POST, path: /accounts, body: {}}
+  reply: {status: 201}
+
+- name: saves need a token
+  request: {path: /games/g/saves}
+  reply: {status: 401, json: {error: "send the token: Authorization: Bearer <token>"}, headers: {access-control-allow-origin: "*"}}
+
+- name: an unknown token
+  request: {method: POST, path: /games/g/saves/main, body: {data: 1}, headers: {authorization: Bearer cs_nope}}
+  reply: {status: 401}
+
+- name: an unknown code
+  request: {method: POST, path: /accounts, body: {code: ABCDE-12345}}
+  reply: {status: 404}
+
+- name: SIGNUP_KEY closes sign-up
+  request: {method: POST, path: /accounts, body: {}}
+  env: {SIGNUP_KEY: open-sesame}
+  reply: {status: 401}
+
+- name: a preflight
+  request: {method: OPTIONS, path: /games/g/saves/main}
+  env: {ALLOW_ORIGIN: https://game.example}
+  reply: {status: 204, headers: {access-control-allow-origin: https://game.example}}

@@ -15,7 +15,9 @@
 # a prefab from the selected entity, which then uses it.
 #
 # Files can also show a package's files (docs/plugins.md, "Package
-# assets"): the source picker above the grid lists the game's plugins/.
+# assets"): the source picker above the grid lists the game's plugins/,
+# then the built-in packages (engine://packages.yaml): those the game's
+# config requires:, then the rest, which only say how to add them.
 # A package's files are read-only here, and dragging one in names it by its
 # pack:// address. A package with exports: in its plugin.yaml shows only
 # those, unless "internal" is on.
@@ -24,9 +26,10 @@
 # listing of assets/), "atlases" ({sheet regions}), "sel" (selected file
 # items), "prefab" and "draft" (the prefab being edited), "tags-draft",
 # "saving" ([name data] being written); for packages "packs" (the names in
-# plugins/), "pack-info" ({name manifest}), "source" (the package shown, nil
-# for the game's own), "pfiles" ({name files}), "plisting" (listings asked
-# for and not answered) and "internal".
+# plugins/), "pack-info" ({name manifest}), "builtins" ({name manifest}
+# with "files" and "atlases", from engine://packages.yaml), "source" (the
+# package shown, nil for the game's own), "pfiles" ({name files}),
+# "plisting" (listings asked for and not answered) and "internal".
 
 ED-ASSET-CELL =: 64
 
@@ -93,24 +96,68 @@ defn ed-assets-glob?(pat rel):
 # The path of a package file item in its assets/, without its extension.
 defn ed-assets-rel(f): subs(get(f "stem") (count(get(f "pack")) + 8))
 
+# A package's manifest: its plugin.yaml, from plugins/ or built in.
+defn ed-assets-info(st p): get-in(st ["pack-info" p]) || get-in(st ["builtins" p])
+
+# Is p a built-in package (and not hidden by a plugins/ folder of that name)?
+defn ed-assets-builtin?(st p):
+  =>: boolean(and(p not(some(\(_ == p) get(st "packs" []))) contains?(get(st "builtins" {}) p)))
+
+# The built-in packages the game's config requires:.
+defn ed-assets-required(s):
+  r =: get(get(s "game-config" {}) "requires")
+  =>: if(sequential?(r) mapv(str r) [])
+
+defn ed-assets-required?(s p): boolean(some(\(_ == p) ed-assets-required(s)))
+
+# What the source picker lists: the game's plugins, then the built-in
+# packages it requires, then the other built-in packages.
+defn ed-assets-sources(s st):
+  packs =: get(st "packs" [])
+  bs =: remove(fn([b] some(\(_ == b) packs)) sort(keys(get(st "builtins" {}))))
+  =>: vec(concat(packs filter(partial(ed-assets-required? s) bs) remove(partial(ed-assets-required? s) bs)))
+
+# What a built-in package the game doesn't require shows.
+ED-ASSETS-REQUIRES =: "\nrequires: ["
+
+defn ed-assets-unused-text(st p):
+  n =: count(ed-assets-source-files(st))
+  files =: if((n == 0) "It has no files to show." str("It has " n if((n == 1) " file" " files") " to show."))
+  =>: str("The game doesn't use " p ". To use its\nfiles, add it to config()." ED-ASSETS-REQUIRES p "]\n\n" files)
+
+# Where a package's assets are, for messages.
+defn ed-assets-pack-dir(st p):
+  if ed-assets-builtin?(st p):
+    then: str("the built-in " p "'s assets/")
+    else: str("plugins/" p "/assets/")
+
+# A built-in package's files as grid files, and its atlases by address.
+defn ed-assets-builtin-files(st p):
+  b =: get-in(st ["builtins" p])
+  files =: ed-assets-pack-files-of(p "" get(b "files" []))
+  =>: mapv(\(assoc(_ "path" str("packages/" p "/assets/" get(_ "name")))) files)
+
+defn ed-assets-builtin-atlases(st p):
+  =>: into({} map(\(vector(str("pack://" p "/" key(_)) val(_))) get(get-in(st ["builtins" p]) "atlases" {})))
+
 # The files the grid shows: the game's, or the chosen package's (its
 # exports only, unless "internal").
 defn ed-assets-source-files(st):
   p =: get(st "source")
   if p:
     then:
-      exports =: get(get-in(st ["pack-info" p]) "exports")
+      exports =: get(ed-assets-info(st p) "exports")
       all =: get-in(st ["pfiles" p] [])
       =>: if(get(st "internal") all vec(filter(\(ed-assets-exported?(exports ed-assets-rel(_))) all)))
     else: get(st "files" [])
 
 # What the source picker shows for each package: name, version, licence.
 defn ed-assets-pack-label(st p):
-  m =: get-in(st ["pack-info" p])
-  =>: str(p if(get(m "version") str(" " get(m "version")) ""))
+  m =: ed-assets-info(st p)
+  =>: str(p if(get(m "version") str(" " get(m "version")) "") if(ed-assets-builtin?(st p) " (built-in)" ""))
 
 defn ed-assets-pack-line(st p):
-  m =: get-in(st ["pack-info" p])
+  m =: ed-assets-info(st p)
   bits =: keep(identity [ed-assets-pack-label(st p) when(get(m "kind") str("kind " get(m "kind"))) when(get(m "license") get(m "license")) "read-only"])
   =>: clojure::string/join(" - " bits)
 
@@ -272,10 +319,11 @@ defn ed-assets-dim(ui text x y):
   ui-label: ui text x y {"color" "dim" "size" 13}
 
 defn ed-assets-files-panel(ui s st r):
-  packs =: get(st "packs" [])
+  packs =: ed-assets-sources(s st)
   p =: get(st "source")
   top =: if(seq(packs) 62 0)
-  ui =: if(seq(packs) ed-assets-source-row(ui st r) ui)
+  ui =: if(seq(packs) ed-assets-source-row(ui s st r) ui)
+  unused =: ed-assets-builtin?(st p) && not(ed-assets-required?(s p))
   r =: vector(r.0 (r.1 + top) r.2 (r.3 - top))
   items =: ed-assets-items(st)
   grid =: vector(r.0 r.1 r.2 (r.3 - 70))
@@ -284,9 +332,10 @@ defn ed-assets-files-panel(ui s st r):
   item =: when(seq(sel) ed-assets-item(st first(sel)))
   ui =:
     cond:
-      (p && (not(contains?(get(st "pfiles" {}) p)) || seq(get(st "plisting")))): ed-assets-dim(ui str("Reading plugins/" p "/assets/ ...") r.0 (r.1 + 6))
+      unused: ed-assets-dim(ui ed-assets-unused-text(st p) r.0 (r.1 + 6))
+      (p && (not(contains?(get(st "pfiles" {}) p)) || seq(get(st "plisting")))): ed-assets-dim(ui str("Reading " ed-assets-pack-dir(st p) " ...") r.0 (r.1 + 6))
       (not(p) && not(contains?(st "files"))): ed-assets-dim(ui "Reading assets/ ..." r.0 (r.1 + 6))
-      (p && empty?(items)): ed-assets-dim(ui str("No images, meshes, fonts or\nsounds in plugins/" p "/assets/" if(get(st "internal") "." " it exports.")) r.0 (r.1 + 6))
+      (p && empty?(items)): ed-assets-dim(ui str("No images, meshes, fonts or\nsounds in " ed-assets-pack-dir(st p) if(get(st "internal") "." " it exports.")) r.0 (r.1 + 6))
       empty?(items): ed-assets-dim(ui "No images, meshes, fonts or\nsounds in assets/." r.0 (r.1 + 6))
       else: ui-thumbs(ui "as-grid" grid items sel {"drag" true "multi" true "cell" ED-ASSET-CELL})
   where =: when(item if(p get(item "stem") get(item "path")))
@@ -307,12 +356,12 @@ defn ed-assets-files-panel(ui s st r):
 
 # The source picker: the game's files or a package's, the package's name,
 # version and licence, and "internal" when it has exports:.
-defn ed-assets-source-row(ui st r):
-  packs =: get(st "packs" [])
+defn ed-assets-source-row(ui s st r):
+  packs =: ed-assets-sources(s st)
   p =: get(st "source")
   opts =: vec(cons("Game (assets/)" map(partial(ed-assets-pack-label st) packs)))
   idx =: if(p inc(count(take-while(\(_ != p) packs))) 0)
-  exports? =: boolean(p && get(get-in(st ["pack-info" p]) "exports"))
+  exports? =: boolean(p && get(ed-assets-info(st p) "exports"))
   ui =: ui-dropdown(ui "as-source" vector(r.0 r.1 if(exports? (r.2 - 96) r.2) 28) opts idx)
   ui =: if(exports? ui-toggle(ui "as-internal" vector(((r.0 + r.2) - 90) r.1 90 28) "internal" boolean(get(st "internal"))) ui)
   =>: ed-assets-dim(ui if(p ed-assets-pack-line(st p) "The game's own files.") r.0 (r.1 + 34))
@@ -378,7 +427,7 @@ defn ed-assets-edits(s ui in lay):
   st =: if(ui-clicked?(ui "as-refresh") dissoc(st "files" "pending" "atlases" "packs" "pack-info" "pfiles" "plisting") st)
   ask =: not(contains?(st "files")) && not(get(st "pending"))
   st =: if(ask assoc(st "pending" true) st)
-  src =: ed-assets-source-edits(st ui)
+  src =: ed-assets-source-edits(s st ui)
   st =: src.0
   st =: if(ui-changed?(ui "as-tabs") assoc(st "tab" ui-value(ui "as-tabs" 0)) st)
   st =: if(ui-changed?(ui "as-grid") assoc(st "sel" ui-value(ui "as-grid" [])) st)
@@ -400,12 +449,12 @@ defn ed-assets-edits(s ui in lay):
   name =: get(st "prefab")
   changed =: name && (name == get(st0 "prefab")) && (get(st "draft") != get(st0 "draft"))
   show =: if(changed ed-assets-show(s name get(st "draft")) [])
-  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets") fs-list("as-packs" "plugins")] []) src.1 fc.1 lt.1 fxe.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
+  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets") fs-list("as-packs" "plugins") fs-read("as-builtins" "engine://packages.yaml" "yaml")] []) src.1 fc.1 lt.1 fxe.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
 
 # The source picker and the internal toggle. A package's assets/ is listed
 # the first time it is picked. Returns [st effects].
-defn ed-assets-source-edits(st ui):
-  packs =: get(st "packs" [])
+defn ed-assets-source-edits(s st ui):
+  packs =: ed-assets-sources(s st)
   st =: if(ui-changed?(ui "as-internal") assoc(st "internal" boolean(ui-value(ui "as-internal" false))) st)
   st =:
     if ui-changed?(ui "as-source"):
@@ -414,9 +463,13 @@ defn ed-assets-source-edits(st ui):
         =>: merge(st {"source" when((i > 0) nth(packs (i - 1) nil)) "sel" [] "internal" false})
       else: st
   p =: get(st "source")
-  # Listed when picked, and again after Refresh dropped the listing.
-  if (p && not(contains?(get(st "pfiles" {}) p))):
-    then:
+  # Listed when picked, and again after Refresh dropped the listing. A
+  # built-in package's files come with engine://packages.yaml.
+  cond:
+    (p && not(contains?(get(st "pfiles" {}) p)) && ed-assets-builtin?(st p)):
+      st =: assoc-in(st ["pfiles" p] ed-assets-builtin-files(st p))
+      =>: vector(assoc(st "atlases" merge(get(st "atlases" {}) ed-assets-builtin-atlases(st p))) [])
+    (p && not(contains?(get(st "pfiles" {}) p))):
       id =: str("as-plist/" p "/")
       =>: vector(merge(st {"pfiles" assoc(get(st "pfiles" {}) p []) "plisting" [id]}) [fs-list(id str("plugins/" p "/assets"))])
     else: vector(st [])
@@ -486,7 +539,9 @@ defn ed-assets-pack-answers(st in):
   fsa =: get(in "fs" {})
   plugins =: when(fs-answer(in "as-packs") vec(sort(map(\(get(_ "name")) filter(\(get(_ "dir")) (fs-entries(in "as-packs") || []))))))
   st =: if(fs-answer(in "as-packs") assoc(st "packs" (plugins || [])) st)
-  st =: if((plugins && get(st "source") && not(some(\(_ == get(st "source")) plugins))) dissoc(st "source") st)
+  st =: if(and(plugins get(st "source") not(some(\(_ == get(st "source")) plugins)) not(contains?(get(st "builtins" {}) get(st "source")))) dissoc(st "source") st)
+  b =: fs-data(in "as-builtins")
+  st =: if(b assoc(st "builtins" into({} map(\(vector(get(_ "name") _)) get(b "packages" [])))) st)
   fx =: mapv(\(fs-read(str("as-pinfo/" _) str("plugins/" _ "/plugin.yaml") "yaml")) (plugins || []))
   infos =: filter(\(clojure::string/starts-with?(str(key(_)) "as-pinfo/")) fsa)
   st =: reduce(fn([st a] assoc-in(st ["pack-info" subs(key(a) 9)] get(val(a) "data" {}))) st infos)

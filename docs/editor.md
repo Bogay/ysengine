@@ -181,8 +181,11 @@ still selects and moves things):
   own), a mesh a `look` `mesh` at `[0 0 0]`, a font a `text` look in that
   font. Ctrl-click picks several, which land a little apart. Sounds can't be
   dropped. Refresh reads the folder again.
-  When the game has `plugins/`, a picker above the thumbnails switches to a
-  package's `assets/` (shown with its version and licence). Its files are
+  A picker above the thumbnails switches to a package's `assets/` (shown
+  with its version and licence): the game's `plugins/`, then the
+  [built-in packages](plugins.md#built-in-packages) its config
+  `requires:`, then the other built-in ones, marked *(built-in)*. One the
+  game doesn't require shows how to add it instead of its files. Its files are
   read-only (no Slice, Terrains or Clip) and a dropped one names its
   [pack address](plugins.md#package-assets), `pack://<package>/<path>`. A
   package with `exports:` shows only those files unless **internal** is on.
