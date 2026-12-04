@@ -397,6 +397,7 @@ defn config()::
   netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
   rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
+  secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
