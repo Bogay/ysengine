@@ -11,14 +11,22 @@ use std::path::{Path, PathBuf};
 
 /// The secrets file of the game in `dir`: `<data>/<bundle>/secrets.json`
 /// for a bundled game (`bundle_data`, next to its saves), else
-/// `<data>/GAY Engine/secrets/<folder>.json`. None without a data folder.
+/// `<data>/GAY Engine/secrets/<folder>-<hash>.json`, keyed by the folder's
+/// whole path, so another game in a folder of the same name can't name the
+/// secrets in its own requests. None without a data folder.
 pub fn file_for(dir: &Path, bundle_data: Option<PathBuf>) -> Option<PathBuf> {
     if let Some(d) = bundle_data {
         return Some(d.join("secrets.json"));
     }
-    let name = dir.canonicalize().ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))?;
     let base = crate::save::user_dir("GAY Engine")?;
-    Some(base.parent()?.join("secrets").join(format!("{}.json", crate::save::folder_name(&name))))
+    Some(base.parent()?.join("secrets").join(file_name(&dir.canonicalize().ok()?)))
+}
+
+/// `<folder>-<8 hex digits of a SHA-256 of the whole path>.json`.
+fn file_name(dir: &Path) -> String {
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let hash = ysc_host::ysc::sha(&dir.to_string_lossy());
+    format!("{}-{}.json", crate::save::folder_name(&name), &hash[..8])
 }
 
 /// The secrets in `file` (none when it isn't there). A value that isn't a
@@ -101,7 +109,13 @@ mod tests {
         let bundled = file_for(Path::new("."), Some(PathBuf::from("/data/Gaugeloft"))).unwrap();
         assert_eq!(bundled, PathBuf::from("/data/Gaugeloft/secrets.json"));
         if let Some(f) = file_for(Path::new("games/pong"), None) {
-            assert!(f.ends_with("GAY Engine/secrets/pong.json"), "{}", f.display());
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(f.parent().unwrap().ends_with("GAY Engine/secrets") && name.starts_with("pong-") && name.len() == "pong-12345678.json".len(), "{}", f.display());
         }
+        // Two games in folders of the same name keep apart.
+        let a = file_name(Path::new("/home/p/games/gaugeloft"));
+        let b = file_name(Path::new("/home/p/Downloads/gaugeloft"));
+        assert!(a.starts_with("gaugeloft-") && b.starts_with("gaugeloft-") && a != b, "{a} {b}");
+        assert_eq!(a, file_name(Path::new("/home/p/games/gaugeloft")));
     }
 }

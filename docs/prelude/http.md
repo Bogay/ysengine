@@ -104,8 +104,10 @@ defn update(s in):
 
 - `{"secret" "set" "name" "github" "value" "Bearer ghp_..."}` keeps it: on the
   desktop in one file in the player's data folder, readable by them only
-  (`<data>/GAY Engine/secrets/<game folder>.json`, or `<data>/<game>/secrets.json`
-  for a bundled game), in the browser in the page's storage. A nil or empty
+  (`<data>/GAY Engine/secrets/<game folder>-<hash of its path>.json`, so a game
+  in another folder of the same name can't use them; `<data>/<game>/secrets.json`
+  for a bundled game), in the browser in the page's storage. Moving an unbundled
+  game's folder leaves its secrets behind: the player gives them again. A nil or empty
   value forgets it. Names are 1 to 64 letters, digits, `-`, `_` and `.`; values are
   one line of at most 8 KB, and a game keeps at most 64.
 - A header whose value is `{"secret" "github"}` gets it when the request goes
