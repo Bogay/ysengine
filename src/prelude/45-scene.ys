@@ -420,7 +420,25 @@ defn scene-check(s):
   ids =: sort(keys(live))
   orphans =: keep(\(when((get(get(live _) "parent") && not(contains?(live get(get(live _) "parent")))) str("entity " pr-str(_) " has parent " pr-str(get(get(live _) "parent")) ", which isn't there"))) ids)
   cycles =: keep(\(when(scene-impl-in-cycle?(live _) str("entity " pr-str(_) " is in a parent cycle"))) ids)
-  vec: concat(orphans cycles)
+  clips =: scene-clips(s)
+  targets =: mapcat(partial(scene-impl-check-targets s clips) ids)
+  vec: concat(orphans cycles targets)
+
+# A clip's targets that aren't below the entity playing it, as problems.
+defn scene-impl-check-targets(s clips id):
+  e =: scene-entity(s id)
+  tl =: scene-impl-timeline(clips e)
+  when (tl && tl-targets?(tl)):
+    above =: cons(id map(\(get(_ "id")) scene-impl-target-ancestors(s id)))
+    name =: scene-impl-player-clip(scene-impl-player(e))
+    keep-indexed _ get(tl "tracks" []):
+      fn(i tr):
+        t =: get(tr "target")
+        when (string?(t) && not(some(partial(scene-impl-target-below? s id) cons(t map(\(str(_ "/" t)) above))))):
+          str("entity " pr-str(id) " plays clip " pr-str(name) ", whose track " inc(i) " (" get(tr "path") ") targets " pr-str(t) ", which isn't below " pr-str(id))
+
+defn scene-impl-target-below?(s id cand):
+  some(\(get(_ "id") == id) scene-impl-target-ancestors(s cand)) && true
 
 defn scene-impl-in-cycle?(live id):
   scene-impl-cycle-from: live id get(get(live id) "parent") 0
@@ -1308,12 +1326,52 @@ defn scene-impl-timeline(clips e):
   clip =: name && anim-clip(clips name)
   when tl-clip?(clip): clip
 
-# The entity where its body is, posed by its timeline clip.
+# The entity where its body is, posed by its timeline clip, then by the
+# tracks of its ancestors' clips that target it.
 defn scene-impl-posed(s clips e):
   pose =: scene-impl-pose(s e)
   placed =: if(phys-body(s get(e "id")) assoc(e "pos" pose.0 "rot" pose.1) e)
   tl =: scene-impl-timeline(clips e)
-  if tl: tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed
+  own =: if(tl tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed)
+  if get(e "parent"): scene-impl-targeted(s clips e own) own
+
+# ---- timeline targets: a track with "target": id in a clip played on an
+# entity writes on that entity's descendant id, or on a prefab child named
+# as in its prefab (rival/muzzle is "muzzle" to clips on rival and on
+# rival/turret), so one clip on a parent moves its parts. The nearest
+# ancestor's tracks are applied last and win.
+defn scene-impl-targeted(s clips e posed):
+  id =: get(e "id")
+  ups =: scene-impl-target-ancestors(s id)
+  steps =: map-indexed(fn([i a] vector(a scene-impl-target-names(id map(\(get(_ "id")) drop(i ups))))) ups)
+  reduce _ posed reverse(steps):
+    fn(acc step):
+      a =: step.0
+      tl =: scene-impl-timeline(clips a)
+      if (tl && tl-targets?(tl)):
+        then: tl-apply-target(acc tl get(scene-impl-player(a) "t" 0) step.1)
+        else: acc
+
+# The names id answers to in the clip of the first of above (its ancestor
+# ids, from the player up): id, and id without the "<instance>/" of the
+# player or anything above it.
+defn scene-impl-target-names(id above):
+  set: cons(id keep(\(scene-impl-target-rel(id _)) above))
+
+defn scene-impl-target-rel(id aid):
+  pre =: str(aid "/")
+  when clojure::string/starts-with?(id pre): subs(id count(pre))
+
+# The ancestors of id, nearest first, stopping at a cycle (which draws
+# nothing anyway; scene-check names it).
+defn scene-impl-target-ancestors(s id):
+  scene-impl-target-up: s scene-parent(s id) [] set([id])
+
+defn scene-impl-target-up(s p out seen):
+  a =: p && scene-entity(s p)
+  if (a && not(contains?(seen p))):
+    then: scene-impl-target-up(s get(a "parent") conj(out a) conj(seen p))
+    else: out
 
 defn scene-impl-look-clip(e):
   some: \(map?(_) && get(_ "anim")) scene-impl-looks(e)

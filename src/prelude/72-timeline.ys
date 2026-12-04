@@ -85,7 +85,7 @@ defn tl-impl-value(track t):
 # are left out.
 defn tl-sample(clip t):
   ct =: tl-time(clip t)
-  tracks =: filter(\(seq(get(_ "keys"))) get(clip "tracks" []))
+  tracks =: filter(\(seq(get(_ "keys")) && nil?(get(_ "target"))) get(clip "tracks" []))
   into: hash-map() map(\(vector(get(_ "path") tl-impl-value(_ ct))) tracks)
 
 # ---- applying
@@ -132,11 +132,25 @@ defn tl-impl-put(e track v):
 
 # The entity with the clip's values at time t written in. A track with
 # "add" true adds its value to the entity's own (pos defaults to [0 0], rot
-# to 0, scale to 1) instead of replacing it.
+# to 0, scale to 1) instead of replacing it. Tracks with a "target" write
+# on another entity (see tl-apply-target) and are skipped here.
 defn tl-apply(entity clip t):
+  tl-impl-apply: entity clip t \(nil?(get(_ "target")))
+
+# The entity with only the clip's tracks whose "target" is one of names
+# written in: a clip played on a parent moving one of its children (the
+# scene module passes the child's names, scene.md "Timeline targets").
+defn tl-apply-target(entity clip t names):
+  tl-impl-apply: entity clip t \(contains?(names get(_ "target")))
+
+defn tl-impl-apply(entity clip t pick):
   ct =: tl-time(clip t)
-  tracks =: filter(\(seq(get(_ "keys"))) get(clip "tracks" []))
+  tracks =: filter(\(seq(get(_ "keys")) && pick(_)) get(clip "tracks" []))
   reduce: fn([e tr] tl-impl-put(e tr tl-impl-value(tr ct))) entity tracks
+
+# Does the clip have tracks with a "target"?
+defn tl-targets?(clip):
+  boolean: some(\(some?(get(_ "target"))) get(clip "tracks" []))
 
 # ---- events
 
@@ -229,6 +243,8 @@ defn tl-impl-check-track(i tr):
             str(where " (" path ") has an unknown ease " pr-str(bad-ease))
           when (contains?(tr "add") && not(boolean?(add))):
             str(where " (" path ") add must be true or false")
+          when (contains?(tr "target") && not(string?(get(tr "target")) && seq(get(tr "target")))):
+            str(where " (" path ") target must be an entity id or a prefab child's name")
     else: vector(str(where " must be a map with path and keys"))
 
 # An event may also play an effect at its entity (scene-animate): vfx is

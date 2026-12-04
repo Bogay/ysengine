@@ -53,6 +53,12 @@ events:
   replacing it. `pos` defaults to `[0 0]`, `rot` to 0 and `scale` to 1 when the
   entity doesn't set them; a number added to a list is added to each item.
   Adding needs numbers, so `add` on a colour or a string throws.
+- **`target`** on a track makes it write on another entity: a descendant of
+  the entity that plays the clip, named by its id (or, for a
+  [prefab child](scene.md#prefab-children), by its name in the prefab). One
+  clip on a tank can then recoil its turret. See [scene](scene.md),
+  "Timeline targets". `tl-apply` and `tl-sample` leave these tracks out;
+  `tl-apply-target` applies only them.
 - **`events`**: `{t, name}` plus anything else you like (`data`, ...). On a
   scene entity, `vfx: name` (or `vfx: {name, at: [dx dy], params, z, follow}`)
   also plays that effect at the entity when `scene-animate` passes the event
@@ -64,7 +70,9 @@ events:
 | Function | What it does |
 |---|---|
 | `tl-sample(clip t)` | `{path value}` for every track at time `t`. |
-| `tl-apply(entity clip t)` | The entity with the sampled values written in (honours `add`). |
+| `tl-apply(entity clip t)` | The entity with the sampled values written in (honours `add`). Tracks with a `target` are left out. |
+| `tl-apply-target(entity clip t names)` | The entity with only the tracks whose `target` is in the set `names` written in. The scene module uses it to pose children. |
+| `tl-targets?(clip)` | True when some track has a `target`. |
 | `tl-events(clip t0 t1)` | Events with `t0 < t <= t1`, in time order, each with `"at"`, the time it happened. A looping clip fires them on every pass (at most 1000 passes per call). Pass `nil` as `t0` when the clip starts so events at `t: 0` fire too. |
 | `tl-done?(clip t)` | True once a non-looping clip has finished (`t >= length`). |
 | `tl-length(clip)` | Seconds for one pass. |
