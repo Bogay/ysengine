@@ -35,6 +35,12 @@ for name in "${names[@]}"; do
   mkdir -p "$game/plugins"
   cp -r "$pkg" "$game/plugins/$name"
   rm -rf "$game/plugins/$name/tests"
+  # The built-in packages its plugin.yaml requires (one line: requires: [a, b]).
+  for dep in $(sed -n 's/^requires: *\[\(.*\)\].*/\1/p' "$pkg/plugin.yaml" | tr ',' ' '); do
+    [ -d "packages/$dep" ] && [ ! -d "$game/plugins/$dep" ] || continue
+    cp -r "packages/$dep" "$game/plugins/$dep"
+    rm -rf "$game/plugins/$dep/tests"
+  done
   cp -r "$pkg/tests" "$game/tests"
   cat > "$game/main.ys" <<'YS'
 !ys-0

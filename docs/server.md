@@ -214,6 +214,7 @@ does. gay-server has the ones that need no engine:
 | Package | What it does |
 |---|---|
 | [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
+| [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A name gay-server doesn't have is an error when the app loads.
 

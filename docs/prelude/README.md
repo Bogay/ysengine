@@ -61,6 +61,7 @@ client.
 | coloured and styled text (`[b]`, `[color]`) | `rich-text`, `rich-layout` | [rich](rich.md) |
 | translate the game | `tr`, string tables in `lang/` | [lang](lang.md) |
 | fill text or HTML from `{{ }}` templates | `template-render` (config `requires: [template]`) | [docs/packages/template.md](../packages/template.md) |
+| write HTML as YAML data (Pug-style), escaped | `html-string`, `html-render` (config `requires: [html]`) | [docs/packages/html.md](../packages/html.md) |
 | mix, lighten or convert colours | `color-mix`, `color-lighten`, `color-darken`, `hsl` | [color](color.md) |
 
 ### Movement, collision and space
