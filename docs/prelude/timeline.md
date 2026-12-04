@@ -35,7 +35,7 @@ events:
 - **`loop`**: default `false`. A looping clip wraps its time; the others hold
   their first values before 0 and their last values after the end.
 - **`path`**: where the track writes on the entity: `pos`, `rot`, `scale`,
-  `look.<field>` or `props.<field>` (deeper paths such as `props.a.b` work
+  `tint` (see [scene](scene.md), "Parent and child entities"), `look.<field>` or `props.<field>` (deeper paths such as `props.a.b` work
   too). Anything else throws an error that names the path. A `look.anim`
   track switches the look's frame clip (from the [sprite](sprite.md) module).
 - **`keys`**: `{t, v}` pairs. They are sorted by `t`, so their order in the

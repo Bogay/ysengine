@@ -84,14 +84,14 @@ defn tl-sample(clip t):
 
 # ---- applying
 
-tl-impl-roots =: set(["pos" "rot" "scale"])
+tl-impl-roots =: set(["pos" "rot" "scale" "tint"])
 
 # The entity keys a track path writes: "pos" -> ["pos"],
 # "look.color" -> ["look" "color"]. Anything else throws, naming the path.
 defn tl-path(path):
   ks =: tl-impl-path-keys(path)
   when-not tl-impl-path-ok?(ks):
-    throw: ex-info(str("timeline can't animate " pr-str(path) " -- use pos, rot, scale, look.<field> or props.<field>") {})
+    throw: ex-info(str("timeline can't animate " pr-str(path) " -- use pos, rot, scale, tint, look.<field> or props.<field>") {})
   =>: ks
 
 defn tl-impl-path-keys(path):
