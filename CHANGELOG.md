@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A sound can start at a set time within its tick** ([#474](https://github.com/Bogay/ysengine/issues/474)).
+  `{"sound" "kick" "at" 0.0042}` starts 4.2 ms after the tick's nominal time (ticks times `dt`), however late or
+  bunched the frame ran it, on the desktop (counted in the mixer's frames) and in the browser (the AudioContext's
+  clock). Such sounds play a fixed 50 ms late; sounds without `at` start at once. A sequencer at 60 ticks a second
+  with steps 125 ms apart now lands them exactly 125 ms apart, where they were 114 or 142 ms.
+
 - **Frames are drawn only when the picture may have changed** ([#471](https://github.com/Bogay/ysengine/issues/471),
   [#492](https://github.com/Bogay/ysengine/issues/492)). The window drew a frame on every vsync whatever happened. Now it
   draws after an update, a reload, a window event, and while the dev tools, hosted games or online play are on.

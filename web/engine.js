@@ -1151,7 +1151,9 @@ export class Game {
     if ('log' in fx) this.log(String(fx.log));
     // sound, sound-stop, music and volume. Catching up plays no one-shots
     // from the past (voices still follow); a muted hosted game plays nothing.
-    this.audio.effect(fx, this.quiet, !!this.muted);
+    // A sound's `at` counts from the nominal time of the tick that made it.
+    const rate = this.config['tick-rate'];
+    this.audio.effect(fx, this.quiet, !!this.muted, rate ? this.tick / rate : undefined);
     if ('tick-rate' in fx) {
       const n = fx['tick-rate'];
       if (Number.isInteger(n) && n >= 0 && n <= 1000) this.config['tick-rate'] = this.rateOverride = n;

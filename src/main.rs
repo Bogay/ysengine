@@ -894,6 +894,9 @@ impl App {
         let fx: Vec<Value> =
             if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
         self.audio.game_started(self.game.starts);
+        // Sounds with `at` are timed from the nominal time of the tick that made them.
+        let rate = self.game.config.tick_rate;
+        self.audio.set_tick((rate > 0).then(|| self.game.tick as f64 / f64::from(rate)));
         // A replay leaves the clipboard alone, and opens no addresses.
         let live = self.replay.is_none();
         let clip = if live { Some(&mut self.clipboard) } else { None };

@@ -78,11 +78,13 @@ export class GameAudio {
   }
 
   /** One effect; any that isn't about audio is ignored. `quiet`: catching
-   *  up on past ticks (no one-shots). `muted`: a hosted game its host muted. */
-  effect(fx, quiet = false, muted = false) {
+   *  up on past ticks (no one-shots). `muted`: a hosted game its host muted.
+   *  `tick`: the nominal time (seconds) of the tick that made it, for a
+   *  sound with `at` (undefined in a turn-based game). */
+  effect(fx, quiet = false, muted = false, tick = undefined) {
     if (!('sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx)) return;
     const text = JSON.stringify(fx);
-    this.with((r) => r.effect(text, quiet, muted));
+    this.with((r) => r.effect(text, quiet, muted, tick, ctx?.currentTime));
   }
 
   /** Call from a user gesture (key or mouse press). */
@@ -193,7 +195,9 @@ export class GameAudio {
   async play(c) {
     const buf = await this.buffer(c);
     if (!buf || !this.audible()) return;
-    this.connect(buf, c, false, c.pan !== 0).src.start();
+    // `when` (a sound with `at`) is on ctx's clock; one in the past (the
+    // file was still loading) starts at once.
+    this.connect(buf, c, false, c.pan !== 0).src.start(c.when ?? 0);
   }
 
   /** A voice or the music: the rules hear when it ends. */
@@ -211,9 +215,11 @@ export class GameAudio {
     }
     // Steered while loading: the latest wishes count.
     const n = this.connect(buf, entry.want, c.loop, !c.music);
+    // `when` (a voice with `at`) is on ctx's clock; once past, at once.
+    const when = Math.max(c.when ?? 0, ctx.currentTime);
     if (c.fade > 0) {
-      n.gain.gain.setValueAtTime(0, ctx.currentTime);
-      n.gain.gain.linearRampToValueAtTime(entry.want.gain, ctx.currentTime + c.fade);
+      n.gain.gain.setValueAtTime(0, when);
+      n.gain.gain.linearRampToValueAtTime(entry.want.gain, when + c.fade);
     }
     n.src.onended = () => {
       if (this.nodes.get(c.key) !== entry) return;
@@ -221,8 +227,8 @@ export class GameAudio {
       this.rules.ended(c.key);
     };
     Object.assign(entry, n);
-    n.src.start();
-    entry.startedAt = ctx.currentTime;
+    n.src.start(when);
+    entry.startedAt = when;
   }
 
   set(c) {
