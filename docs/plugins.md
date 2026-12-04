@@ -529,7 +529,7 @@ This engine has these:
 | `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
 | `table` | `table-csv(text opts)`, `table-of(data)`, `table-query(t q)`, `table-page(t idx from n cols)`, `table-row(t i)`, `table-column(t col idx)`, `table-stats(t col idx)`, `table-group(t idx by opts)`, `table-hist(t col idx opts)`, `table-xy(t idx x y opts)`, `table-csv-out(t idx cols)`, `table-text(v)` | [table.md](table.md) |
 | `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [packages/avg.md](packages/avg.md) |
-| `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-words(text)` | [markdown.md](markdown.md) |
+| `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
 
 A native plugin can come with a built-in package of the same name, its YS half:
 `requires: [yarn]` loads both, the Rust parser and `packages/yarn/`'s `dlg-*`

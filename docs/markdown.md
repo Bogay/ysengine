@@ -19,6 +19,7 @@ defn config():
 | `md-outline(text)` | the headings: `[{"level" 2 "text" "Tea" "line" 5 "id" "tea"}]` |
 | `md-plain(text)` | the text without markup, a line per block (for a snippet or a screen reader) |
 | `md-html(text)` | the text as HTML, from pulldown-cmark's writer (for an export) |
+| `md-page(text opts?)` | a web page: `{"html" "meta" "title" "summary" "outline"}`, safe by default ([below](#web-pages)) |
 | `md-search(notes query opts?)` | the notes holding every word of `query`, best first (below) |
 | `md-words(text)` | `{"words" "chars" "cjk" "lines"}`: each Chinese, Japanese or Korean character counts as a word, and `chars` leaves out whitespace |
 
@@ -78,6 +79,9 @@ mouse and `rich-rects` its boxes, for an underline (see
 `"links"` lists every link and image: `{"href" "text" "line"}`, with `"wiki"`
 or `"image"` true for those; `"outline"` is `md-outline`'s list.
 
+Heading ids are unique in a document, as GitHub makes them: the second
+`## Setup` is `setup-1`. An id written as `{#id}` is kept as written.
+
 ## Search
 
 `md-search(notes query opts?)` takes the notes as a map, `{name text}`, and a
@@ -98,3 +102,32 @@ then names in order. Each hit gives the 1-based `"line"`, the `"col"` and
 line cut to `"context"` characters on each side as `"snippet"`, with the match
 at `"at"` in it. `opts`: `"max-hits"` per note (5), `"limit"` notes (50),
 `"context"` (24).
+
+## Web pages
+
+`md-page(text opts?)` is Markdown for a web site, in [gay-server](server.md)
+(`requires: [markdown]` in app.yaml) or a game's export:
+
+```yaml
+page =: md-page(text {"md-links" ".html"})
+# {"html" "<h1 id=\"setup\">Setup</h1>\n<p>First…"
+#  "meta" "title: Setup\ntags: [a, b]\n"     the front matter's text, or nil
+#  "title" "Setup"                          the first level-1 heading, or nil
+#  "summary" "First steps, then more."      the first paragraph outside lists and quotes
+#  "outline" [{"level" 1 "text" "Setup" "id" "setup" "line" 5}]}
+meta =: yaml/load(page.meta)
+```
+
+Every heading in the HTML has the id its `outline` entry has, so a table of
+contents links to `#id`. The front matter is left out of the HTML; read it with
+`yaml/load`.
+
+`opts`:
+
+| Key | |
+|---|---|
+| `"raw-html"` | `false` (the default): HTML written in the text shows as text (`<b>` is `&lt;b&gt;`), a heading's `{...}` keeps only its `#id` and `.classes` (`{onclick=x}` is dropped), and a link or image whose address has a scheme other than `http`, `https` or `mailto` (`javascript:`, `data:`) gets an empty one, so text from anyone is safe to put in a page. `true`: kept as written, for text the site's own authors wrote |
+| `"md-links"` | text to put in place of `.md` at the end of a relative link's path: with `".html"`, `[setup](guide.md#install)` links to `guide.html#install`; with `""` to `guide#install`. Links with a scheme or `//host`, and wiki links, stay as they are |
+
+`md-html` is unchanged: pulldown-cmark's HTML of the whole text, raw HTML
+included, with ids only on `{#id}` headings.
