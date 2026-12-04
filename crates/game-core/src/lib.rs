@@ -71,6 +71,8 @@ mod sources;
 mod version;
 #[path = "../../../src/view.rs"]
 mod view;
+#[path = "../../../src/yaml_fns.rs"]
+mod yaml_fns;
 #[path = "../../../src/yaml_out.rs"]
 mod yaml_out;
 #[path = "../../../src/ys.rs"]
