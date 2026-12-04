@@ -230,6 +230,14 @@ pub const RULES: &[Rule] = &[
         explain: "The file that loads later wins (src/*.ys by name, then main.ys), so one of the two definitions is dead.",
     },
     Rule {
+        id: "duplicate-ui-id",
+        group: "suspicious",
+        kind: "duplicate",
+        level: None,
+        summary: "two ui widgets with the same literal id in one frame",
+        explain: "The ui keeps focus, events and values by id (docs/prelude/ui.md), so two widgets with one id share them: a click on either reports a click on both, and they fight over the focus. Give each its own id; `str(\"row/\" i)` for widgets made in a loop. Each function is checked on its own, and the branches of an `if`, `cond` or `case` don't count against each other.",
+    },
+    Rule {
         id: "nth-on-seq",
         group: "perf",
         kind: "perf",

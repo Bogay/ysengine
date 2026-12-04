@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint: `duplicate-ui-id`** warns when two ui widgets get the same literal id where one frame
+  calls both (`ui-button(ui "ok" ...)` twice in a `view`), so they would share focus, clicks and
+  value. Branches of an `if`, `cond` or `case` don't count against each other, and ids made with
+  `str(...)` are not checked. See [docs/lint.md](docs/lint.md).
 - **Text input from the app examples.**
   - **Enter keeps its place** ([#522](https://github.com/Bogay/ysengine/issues/522)): `input.text`
     now holds Enter as `"\n"`, so Enter and a letter typed in the same update reach a
