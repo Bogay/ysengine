@@ -106,7 +106,8 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   field, a number field or a list with the focus keeps the arrows.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
   scale and tags; its look's shape (none, rect, circle or light), size and colour
-  (a light's radius, plus its cone width, energy and height; a sprite's [normal map](../README.md#normal-maps), typed and set with Enter);
+  (a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](../README.md#normal-maps), typed and set with Enter;
+  **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](../README.md#shadows));
   and its `props`. Dragging a number or the colour is one undo step. Enter
   keeps a new id, tag list or prop value; renaming an entity fixes the joints
   that name it. A value the entity gets from its prefab shows grey; editing it

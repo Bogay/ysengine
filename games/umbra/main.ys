@@ -1,0 +1,63 @@
+!ys-0
+
+# UMBRA: occluder shadows on 2D lights (README, "Shadows"). The crypt's
+# walls (a tilemap layer), pillars, crates, a statue and a railing have
+# `occluder: true`, so the lights inside the lit group cast shadows past
+# them. The hanging lamp is a wide lamp (`penumbra`), so its shadows are
+# soft; your lantern's are sharp; the searchlight sweeps its cone.
+# The mouse or the arrows move your lantern, H switches shadows off and on
+# to compare.
+
+W =: 640
+H =: 352
+SPEED =: 160
+
+defn config()::
+  title: Umbra
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#000000'
+
+defn init(env):
+  s =: hash-map("t" 0 "shadows" true "mouse" nil)
+  =>: engine-split(scene-spawn(s scene-file(env "crypt"))).0
+
+defn key?(in k): boolean(get(in.keys k))
+
+defn hero-path(k): vector("entities" "hero" k)
+
+# The lantern follows the mouse once it moves, else the arrow keys.
+defn move-hero(s in):
+  m =: get(in "mouse")
+  mp =: when(m vector(get(m "x") get(m "y")))
+  moved =: mp && s.mouse && (mp != s.mouse)
+  s =: assoc(s "mouse" mp)
+  dx =: if(key?(in "right") 1 0) - if(key?(in "left") 1 0)
+  dy =: if(key?(in "down") 1 0) - if(key?(in "up") 1 0)
+  p =: get-in(s hero-path("pos"))
+  p2 =: if(moved mp vector((p.0 + (dx * SPEED * in.dt)) (p.1 + (dy * SPEED * in.dt))))
+  =>: assoc-in(s hero-path("pos") vector(clamp(p2.0 36 (W - 36)) clamp(p2.1 36 (H - 36))))
+
+# The searchlight sweeps back and forth around the way the file turns it.
+defn sweep(s):
+  base =: get(scene-file(s "crypt") "entities")
+  rot0 =: get(first(filter(\(get(_ "id") == "searchlight") base)) "rot" 0)
+  =>: assoc-in(s ["entities" "searchlight" "rot"] (rot0 + (0.5 * det-sin((s.t * 0.6)))))
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt))
+  s =: if(get(in.pressed "h") assoc(s "shadows" not(s.shadows)) s)
+  =>: sweep(move-hero(s in))
+
+# The view with every light's shadows off, to compare.
+defn unshadowed(c):
+  cond:
+    map?(c): reduce-kv(fn([m k v] assoc(m k unshadowed(v))) {} if(contains?(c "light2d") assoc(c "shadows" false) c))
+    sequential?(c): mapv(unshadowed c)
+    else: c
+
+defn view(s):
+  hud =: hash-map("text" str("lantern - mouse/arrows   H shadows " if(s.shadows "on" "off")) "x" 12 "y" 6 "size" 1.5 "color" "#c8c8d8")
+  world =: scene-draw(s)
+  =>: conj(if(s.shadows world unshadowed(world)) hud)
