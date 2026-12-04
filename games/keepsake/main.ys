@@ -1,0 +1,155 @@
+!ys-0
+
+# KEEPSAKE: a small garden whose save follows you, with the cloud-save
+# package (docs/packages/cloud-save.md) and its server, backend/cloud-saves.
+# Click a bed to plant, click again to water it, and pick it once it flowers.
+# The garden is saved here at once and sent to the server once it has stayed
+# the same for two seconds.
+#
+#   gay-server dev backend/cloud-saves       the server, in another terminal (port 8788)
+#   gay-engine run games/keepsake
+#
+# "Sign up" makes an account. On another machine (or a copy of the game
+# folder, or the browser), "Get a code" on the first and type it into "Link"
+# on the second: the garden comes over. If both changed it while apart, the
+# game asks which one to keep. Without the server it says it's offline and
+# keeps trying; the garden still saves here.
+
+W =: 640
+H =: 360
+COLS =: 6
+ROWS =: 4
+CELL =: 54
+GX =: 24
+GY =: 70
+SERVER =: 'http://localhost:8788'
+
+defn config()::
+  title: Keepsake
+  width:: W
+  height:: H
+  background: '#1d2420'
+  http: [localhost:8788]
+  engine: "0.2"
+  requires: [cloud-save]
+
+DEFAULT =::
+  beds: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  picked: 0
+
+defn init(env):
+  garden =: load-save(env DEFAULT)
+  s =: hash-map("garden" garden "ui" ui-new() "code" "" "note" "")
+  =>: cloud-save-start(s env {"url" SERVER "game" "keepsake" "settle" 2})
+
+# ---- the garden
+
+# A bed grows 0 (empty) -> 1 seed -> 2 sprout -> 3 flower; a flower is picked.
+defn tend(g i):
+  stage =: nth(g.beds i)
+  if stage == 3:
+    then: assoc(g "beds" assoc(g.beds i 0) "picked" (g.picked + 1))
+    else: assoc(g "beds" assoc(g.beds i (stage + 1)))
+
+defn bed-at(p):
+  cx =: floor((p.0 - GX) / CELL)
+  cy =: floor((p.1 - GY) / CELL)
+  when (cx >= 0) && (cx < COLS) && (cy >= 0) && (cy < ROWS):
+    int((cy * COLS) + cx)
+
+defn click-garden(s in):
+  i =: when(get-in(in ["mouse" "pressed"]) bed-at([get-in(in ["mouse" "x"]) get-in(in ["mouse" "y"])]))
+  if some?(i):
+    then:
+      g =: tend(s.garden i)
+      =>: cloud-save-game(assoc(s "garden" g) g)
+    else: s
+
+# ---- the cloud panel
+
+PX =: 380
+LABEL =::
+  cloud: 'Cloud: '
+  code: 'Code: '
+
+defn panel(s ui):
+  st =: cloud-save-status(s)
+  ui =: ui-label(ui str(LABEL.cloud clojure::string/replace(st "-" " ")) PX 70)
+  ui =: ui-label(ui s.note PX 96 {"color" "muted" "size" 1})
+  cond:
+    st == "starting": ui
+    st == "signed-out":
+      ui =: ui-button(ui "sign-up" [PX 124 236 30] "Sign up")
+      ui =: ui-text-field(ui "code" [PX 170 140 30] s.code {"max" 11})
+      =>: ui-button(ui "link" [(PX + 148) 170 88 30] "Link")
+    st == "conflict":
+      ui =: ui-button(ui "keep-local" [PX 124 114 30] "Mine")
+      =>: ui-button(ui "keep-cloud" [(PX + 122) 124 114 30] "Cloud's")
+    else:
+      code =: cloud-save-code(s)
+      ui =: ui-button(ui "code" [PX 124 236 30] "Get a code")
+      ui =: if(code ui-label(ui str(LABEL.code get(code "code")) PX 166 {"size" 1.5}) ui)
+      =>: ui-button(ui "sign-out" [PX 210 236 30] "Sign out")
+
+defn panel-clicks(s ui):
+  cond:
+    ui-clicked?(ui "sign-up"): cloud-save-sign-up(s)
+    ui-clicked?(ui "link") || ui-event(ui "code" "submit"):
+      if count(s.code) > 0:
+        then: cloud-save-link(assoc(s "code" "") s.code)
+        else: s
+    ui-clicked?(ui "code"): cloud-save-link-code(s)
+    ui-clicked?(ui "sign-out"): cloud-save-sign-out(s)
+    ui-clicked?(ui "keep-local"): cloud-save-resolve(s "main" "local")
+    ui-clicked?(ui "keep-cloud"): cloud-save-resolve(s "main" "cloud")
+    else: s
+
+# What the package tells the game.
+defn on-cloud(s e):
+  cond:
+    e.name == "pulled": assoc(s "garden" merge(DEFAULT (get(e "data") || {})) "note" "the garden came from the cloud")
+    e.name == "signed-in": assoc(s "note" "signed in")
+    e.name == "signed-out": assoc(s "note" "")
+    e.name == "conflict": assoc(s "note" "both changed apart; keep which?")
+    e.name == "code": assoc(s "note" "type it into Link elsewhere")
+    e.name == "error": assoc(s "note" str(get(e "error")))
+    else: s
+
+defn update(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: panel(s ui)
+  over =: ui-over?(ui)
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui "code" ui-value(ui "code" s.code))
+  s =: panel-clicks(s ui)
+  s =: if(over s click-garden(s in))
+  r =: cloud-save-step(s in)
+  s =: reduce(on-cloud r.0 r.2)
+  =>: apply(fx s concat(r.1 ui-effects(ui)))
+
+# ---- drawing
+
+COLORS =:: ['#3a2f25', '#6b5136', '#5f9e4c', '#e86fa0']
+
+defn bed(g i)::
+  rect:: vector((GX + (mod(i COLS) * CELL) + 3) (GY + (quot(i COLS) * CELL) + 3) (CELL - 6) (CELL - 6))
+  color:: nth(COLORS nth(g.beds i))
+
+defn view(s):
+  g =: s.garden
+  head =::
+  - text: Keepsake
+    x: 24
+    y: 22
+    size: 2
+    color: '#cfe8c4'
+  - text:: str("picked " g.picked)
+    x: 24
+    y: 300
+    size: 1.5
+    color: '#e86fa0'
+  - text: click a bed to plant, water and pick
+    x: 24
+    y: 326
+    color: '#8fa588'
+  =>: concat(head map(\(bed(g _)) range(COLS * ROWS)) ui-view(s.ui))

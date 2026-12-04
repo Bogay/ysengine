@@ -1,0 +1,8 @@
+# An optional package (docs/packages/cloud-save.md): a game's save slots kept
+# on a server too (backend/cloud-saves, a gay-server app), so progress follows
+# the player to another device. A game turns it on with `requires: [cloud-save]`.
+name: cloud-save
+version: "0.1.0"
+engine: "0.2"
+kind: ys
+description: Cloud saves - save slots synced to a gay-server backend (backend/cloud-saves) over http, with token accounts, link codes for a second device and conflicts by version.
