@@ -9,6 +9,8 @@
 //! never leaves the isolate's thread.
 
 use crate::config::{check_config, AppConfig};
+use crate::files::{read_content, Statics};
+use std::collections::BTreeMap;
 use crate::load::{load, Yaml};
 use crate::router::{find, Found, Route};
 use serde_json::{json, Map, Value as Json};
@@ -40,6 +42,10 @@ pub struct App {
     /// main.ys (or app.yaml `main`): its name and text.
     pub main_name: String,
     pub main_src: String,
+    /// The `content:` folders' files, by path from the app folder.
+    pub content: std::sync::Arc<BTreeMap<String, String>>,
+    /// The `static:` folder, served before the routes.
+    pub statics: std::sync::Arc<Statics>,
 }
 
 impl App {
@@ -53,7 +59,17 @@ impl App {
         };
         let main_path = dir.join(&config.main);
         let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
-        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src })
+        let content = read_content(dir, &config.content).map_err(|e| format!("app.yaml content: {e}"))?;
+        let statics = match &config.static_dir {
+            Some(f) => Statics::read(dir, f, config.static_cache.as_deref()).map_err(|e| format!("app.yaml static: {e}"))?,
+            None => Statics::default(),
+        };
+        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src, content: content.into(), statics: statics.into() })
+    }
+
+    /// An app from its program alone (no folder), with no content or static files.
+    pub fn from_source(config: AppConfig, main_src: String) -> App {
+        App { dir: ".".into(), main_name: config.main.clone(), config, main_src, content: Default::default(), statics: Default::default() }
     }
 }
 
@@ -223,6 +239,9 @@ impl Isolate {
         // yaml/load, as games have it (src/yaml_fns.rs): front matter and
         // data files read with the engine's own loader.
         inst.define_native("ys.v0.yaml/load", yaml_load, 1);
+        // The content: folders, for the prelude's content-file and content-paths.
+        let content = app.content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
+        inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));
         let mut prelude = String::from("!ys-0\n");
         for (_, src) in PRELUDE {
             prelude.push_str(src);

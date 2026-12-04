@@ -44,6 +44,12 @@ pub struct AppConfig {
     pub cron: Vec<Cron>,
     /// Built-in packages to load before main.ys (src packages.rs).
     pub requires: Vec<String>,
+    /// Folders of text the app reads as data (src files.rs), relative to the app.
+    pub content: Vec<String>,
+    /// The folder of files served as they are, relative to the app.
+    pub static_dir: Option<String>,
+    /// `cache-control` for the static files (files.rs `DEFAULT_CACHE` when none).
+    pub static_cache: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -67,12 +73,15 @@ impl Default for AppConfig {
             metrics: None,
             cron: Vec::new(),
             requires: Vec::new(),
+            content: Vec::new(),
+            static_dir: None,
+            static_cache: None,
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires", "content", "static", "static-cache"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms"];
 
 fn unknown(what: &str, k: &str, known: &[&str]) -> String {
@@ -99,6 +108,16 @@ fn names(v: &Value, key: &str) -> Result<Vec<String>, String> {
             .collect(),
         other => Err(format!("app.yaml: {key} wants a list of names, not {other}")),
     }
+}
+
+/// A folder in the app folder: relative, without `..`.
+fn folder(s: &str, key: &str) -> Result<String, String> {
+    let t = s.trim().trim_end_matches('/');
+    let bad = t.is_empty() || t.starts_with('/') || t.starts_with('\\') || t.contains(':') || t.split(['/', '\\']).any(|p| p == ".." || p == "." || p.is_empty());
+    if bad {
+        return Err(format!("app.yaml: {key} wants a folder in the app folder, like public, not {s:?}"));
+    }
+    Ok(t.to_string())
 }
 
 /// Check `app.yaml` (null for an empty or missing file).
@@ -143,6 +162,20 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
             }
             "env" => c.env = names(v, "env")?,
             "requires" => c.requires = names(v, "requires")?,
+            "content" => c.content = names(v, "content")?.iter().map(|f| folder(f, "content")).collect::<Result<_, _>>()?,
+            "static" => {
+                c.static_dir = match v {
+                    Value::Null => None,
+                    Value::String(f) => Some(folder(f, "static")?),
+                    _ => return Err(format!("app.yaml: static wants one folder, like public, not {v}")),
+                }
+            }
+            "static-cache" => {
+                c.static_cache = match v.as_str() {
+                    Some(t) if !t.trim().is_empty() && !t.contains(['\r', '\n']) => Some(t.trim().to_string()),
+                    _ => return Err(format!("app.yaml: static-cache wants a cache-control value, like \"public, max-age=3600\", not {v}")),
+                }
+            }
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {
                 let file = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
@@ -542,6 +575,11 @@ mod tests {
         assert_eq!((c.memory_mb, c.drain_ms, c.tls, c.metrics), (64, 0, Some(("c.pem".into(), "k.pem".into())), Some("127.0.0.1:9090".into())));
         assert!(check_config(&json!({"tls": {"cert": "c.pem"}})).is_err());
         assert!(check_config(&json!({"metrics": "localhost"})).is_err());
+        let c = check_config(&json!({"content": ["content/", "views"], "static": "public", "static-cache": "public, max-age=60"})).unwrap();
+        assert_eq!((c.content, c.static_dir, c.static_cache), (vec!["content".into(), "views".into()], Some("public".into()), Some("public, max-age=60".into())));
+        for bad in [json!({"content": "../x"}), json!({"content": "/etc"}), json!({"static": "a/../b"}), json!({"static": ["a", "b"]}), json!({"static": "C:x"}), json!({"static": "."}), json!({"static-cache": "x\ny"})] {
+            assert!(check_config(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

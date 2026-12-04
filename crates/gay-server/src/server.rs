@@ -852,6 +852,11 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
         .iter()
         .map(|(k, v)| (k.as_str().to_ascii_lowercase(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect();
+    // The static: folder comes before the routes.
+    let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
+    if let Some(r) = pool.app.statics.serve(parts.method.as_str(), target, &headers) {
+        return r.into();
+    }
     // The deadline covers reading the body too, so a slow sender can't hold
     // a connection open for ever.
     let deadline = Instant::now() + Duration::from_millis(deadline_ms);

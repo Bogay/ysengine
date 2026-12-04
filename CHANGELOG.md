@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **gay-server: content and static files.** app.yaml `content: [content]` reads folders of text when the
+  app loads (`content-file("content/guide.md")`, `content-paths("content/docs/")`), and `static: public`
+  serves a folder's files before the routes, with their type, an ETag (304s) and `cache-control`
+  (`static-cache`). `gay-server test` serves them too; as a Worker, content goes into app.js and the
+  static folder into Cloudflare's static assets. `backend/pages` reads `/about` from `content/about.md`.
+  See [docs/server.md](docs/server.md#content-and-static-files).
+
 - **Markdown web pages, and Markdown in gay-server.** The markdown plugin has `md-page(text opts?)`:
   `{"html" "meta" "title" "summary" "outline"}` with an id on every heading (the outline's ids, so a
   table of contents links to them), the front matter's text, and `"md-links"` to point links to `.md`

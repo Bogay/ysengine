@@ -287,6 +287,36 @@ any YAML) as data, with the engine's own loader. `/about` in `backend/pages` use
 
 A name gay-server doesn't have is an error when the app loads.
 
+### Content and static files
+
+An app can't read files while it runs, but it can name folders to read when it loads:
+
+```yaml
+# app.yaml
+content: [content, views]   # text the app reads as data
+static: public              # files sent as they are, before the routes
+static-cache: "public, max-age=3600"   # optional; the default asks each time
+```
+
+- **`content:`** folders hold text: Markdown pages, templates, YAML. `content-file(path)`
+  gives a file's text by its path from the app folder (`"content/guide.md"`), or nil;
+  `content-paths(prefix)` gives the paths that start with `prefix`, sorted
+  (`content-paths("content/docs/")`). Each isolate has its own copy, so they are limited to
+  32 MB in all, and must be UTF-8.
+- **`static:`** is one folder whose files are served for GET and HEAD before any route
+  is tried: `public/css/site.css` at `/css/site.css`, `public/docs/index.html` at `/docs/`
+  (and `/docs` redirects there), `public/about.html` at `/about` too. Each reply has its
+  `content-type` (by extension), an `etag`, and `cache-control` (`static-cache`, by default
+  `public, max-age=0, must-revalidate`: browsers keep the file but check it is the same,
+  and get a 304 when it is). A path the folder doesn't have goes to the routes as usual.
+
+Hidden files (`.git`, `.DS_Store`) are left out of both. `gay-server dev` reloads when any of
+them changes; `gay-server test` serves the static files too, so a test can check one
+(`reply: {text: ...}`). As a Worker, the content goes into `app.js` and the static folder
+into Cloudflare's [static assets](https://developers.cloudflare.com/workers/static-assets/)
+(see "On Cloudflare Workers"). `backend/pages` reads `/about` from `content/about.md` and
+serves `public/site.css`.
+
 ### htmx
 
 [htmx](https://htmx.org) lets a page send requests from its own elements
@@ -331,6 +361,9 @@ tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
 requires: [template]  # built-in packages to load (see "Built-in packages")
+content: [content]    # folders of text read at load (see "Content and static files")
+static: public        # a folder served as it is, before the routes
+static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
@@ -517,8 +550,8 @@ npx wrangler deploy
 
 `build` writes four files: `worker.js` (the same for every app), `gay-server.wasm` (the
 server's core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB), `app.js`
-(app.yaml, main.ys and the migrations), and `wrangler.toml`, which it writes only when
-there is none, so your edits stay. `--out DIR` puts them elsewhere. `build` compiles the
+(app.yaml, main.ys, the `content:` files and the migrations), and `wrangler.toml`, which it writes only when
+there is none, so your edits stay; with `static:`, it also copies that folder to `public/`. `--out DIR` puts them elsewhere. `build` compiles the
 wasm module from crates/gay-server/workers/wasm, which needs a source checkout and
 `rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built before.
 
@@ -534,6 +567,7 @@ The app runs unchanged, with these differences:
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
+| `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` isn't applied (use a `_headers` file in the folder), and `/docs` redirects with a 307 |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS
