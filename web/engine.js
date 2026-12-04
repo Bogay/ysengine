@@ -461,7 +461,7 @@ export class Game {
     await loadRules();
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
-    await Promise.all([this.loadData(), this.loadScenes(), this.loadSources(), this.loadPacks()]);
+    await Promise.all([this.loadData(), this.loadScenes(), this.loadSources().then(() => this.loadPacks())]);
     this.joinDataYaml();
   }
 
@@ -506,13 +506,19 @@ export class Game {
   }
 
   /** The id of the game's package files, from its plugins.lock (none: null),
-   *  for the relay's check that everyone in a room has the same ones. */
+   *  for the relay's check that everyone in a room has the same ones. After
+   *  loadSources, which says whether the game has plugins at all. */
   async loadPacks() {
     this.packs = null;
     if (this.headless) return;
     try {
       let text = this.memFiles?.['plugins.lock'];
       if (text == null) {
+        // Packages live in plugins/<name>/ (src/pkg.rs), each with a .ys
+        // file or a plugin.yaml there: without one, don't ask for a lock
+        // most games don't have (#502).
+        const named = [...this.sources, ...this.pluginManifests];
+        if (!named.some((f) => f.name.startsWith('plugins/'))) return;
         const r = await fetch(new URL('plugins.lock', this.gameUrl), { cache: 'no-cache' });
         text = r.ok ? await r.text() : '';
       }

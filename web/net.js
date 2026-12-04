@@ -101,6 +101,7 @@ export function setPacks(f) { packsOf = f; }
  *  8 bytes of SHA-256 over netPacksText, in hex, as the desktop computes it.
  *  null when it has no packages. */
 export async function packsId(lockText) {
+  await ready();   // at load, before the game goes online
   const text = wasm.netPacksText(lockText ?? '');
   if (!text) return null;
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
