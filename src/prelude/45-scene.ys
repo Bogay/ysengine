@@ -958,7 +958,7 @@ defn scene-impl-walk(s clips kids csf drawing pw pz e):
   when-not (drawing && get(e "hidden")):
     id =: get(e "id")
     local =: scene-impl-posed(s clips e)
-    w0 =: if((pw && not(phys-body(s id))) scene-impl-compose(pw local) local)
+    w0 =: scene-impl-tint-under(pw if((pw && not(phys-body(s id))) scene-impl-compose(pw local) local))
     w1 =: if(drawing scene-impl-carry-parallax(pw w0) w0)
     ks =: get(kids id)
     w =: if(ks assoc(w1 "rot-cs" scene-impl-own-cs(csf pw w1)) w1)
@@ -995,9 +995,62 @@ defn scene-impl-world(s clips e depth):
   pid =: get(e "parent")
   pe =: pid && scene-entity(s pid)
   cond:
-    not(pe) || some?(phys-body(s get(e "id"))): local
+    not(pe): local
     (depth > 1000): throw(ex-info(str("entity " pr-str(get(e "id")) " is in a parent cycle") {}))
-    else: scene-impl-compose(scene-impl-world(s clips pe inc(depth)) local)
+    else:
+      pw =: scene-impl-world(s clips pe inc(depth))
+      w =: if(some?(phys-body(s get(e "id"))) local scene-impl-compose(pw local))
+      scene-impl-tint-under: pw w
+
+# ---- tint: an entity's "tint" multiplies the colours of its looks and of
+# its whole subtree's, whatever "inherit" says (fading a character fades
+# its sword and name tag too). Lights are not tinted.
+
+# Two colours multiplied, as [r g b a] in 0..1.
+defn scene-impl-tint-of(a b):
+  ca =: color-rgba(a)
+  cb =: color-rgba(b)
+  vector: ((ca.0 * cb.0) / 65025.0) ((ca.1 * cb.1) / 65025.0) ((ca.2 * cb.2) / 65025.0) (ca.3 * cb.3)
+
+# World pose w under its parent's world pose pw: the parent's tint times
+# its own.
+defn scene-impl-tint-under(pw w):
+  pt =: pw && get(pw "tint")
+  if some?(pt):
+    then:
+      own =: get(w "tint")
+      assoc: w "tint" if(some?(own) scene-impl-tint-named(pw pt own w) pt)
+    else: w
+
+# A posed entity's tint as [r g b a] in 0..1 (parsed once for all its
+# looks), or nil without one. A bad colour names the entity.
+defn scene-impl-tint-vec(p):
+  t =: get(p "tint")
+  when some?(t): scene-impl-tint-named(p t "white")
+
+# a times b, where a is posed entity pa's tint and b is pb's (or a look's
+# colour): a bad tint throws naming its entity.
+defn scene-impl-tint-named(pa a b pb=nil):
+  try(scene-impl-tint-of(a b) catch(Exception e scene-impl-tint-blame(e pa a pb b)))
+
+defn scene-impl-tint-blame(e pa a pb b):
+  scene-impl-tint-check: pa a
+  when pb: scene-impl-tint-check(pb b)
+  throw: e
+
+defn scene-impl-tint-check(q c):
+  try(color-rgba(c) catch(Exception e throw(ex-info(str("entity " pr-str(get(q "id")) " has a bad tint -- " ex-message(e)) {}))))
+
+# A draw command with tint t multiplied into its colours.
+defn scene-impl-tint-cmd(t cmd):
+  cond:
+    contains?(cmd "light2d"): cmd
+    contains?(cmd "group"): assoc(cmd "group" mapv(partial(scene-impl-tint-cmd t) get(cmd "group")))
+    else:
+      c =: assoc(cmd "color" scene-impl-tint-of(t get(cmd "color" "white")))
+      c =: if(sequential?(get(c "colors")) assoc(c "colors" mapv(partial(scene-impl-tint-of t) get(c "colors"))) c)
+      c =: if(sequential?(get(c "outline")) update(c "outline" \(assoc(vec(_) 1 scene-impl-tint-of(t nth(_ 1))))) c)
+      =>: if(sequential?(get(c "shadow")) update(c "shadow" \(assoc(vec(_) 2 scene-impl-tint-of(t nth(_ 2))))) c)
 
 defn scene-impl-inherits(e):
   i =: get(e "inherit")
@@ -1227,12 +1280,14 @@ defn scene-impl-world-draws(clips p v=nil):
   looks =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
   px =: get(p "parallax-from-parent")
   pl =: if(some?(px) \(assoc(_1 "parallax" px)) identity)
+  t =: scene-impl-tint-vec(p)
+  tf =: if(t partial(scene-impl-tint-cmd t) identity)
   mapcat _ looks:
     fn(look):
       lk =: pl(look)
       if vfx-look?(look):
-        then: if(v map(partial(scene-impl-parallax-of lk) vfx-look-draws(v look p)) [])
-        else: vector(scene-impl-parallax-of(lk scene-impl-cmd(lk get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id"))))
+        then: if(v map(comp(partial(scene-impl-parallax-of lk) tf) vfx-look-draws(v look p)) [])
+        else: vector(scene-impl-parallax-of(lk tf(scene-impl-cmd(lk get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id")))))
 
 # ---- players: entity "anim" {"clip" name "t" seconds "speed" k "paused" b}
 

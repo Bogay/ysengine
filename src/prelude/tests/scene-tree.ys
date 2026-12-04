@@ -75,6 +75,22 @@ pc-env =::
         parent: hitbox
         pos: [5, 0]
         look: {circle: 1}
+      - id: fade
+        pos: [0, 0]
+        tint: '#ffffff80'
+        look: {rect: [1, 1], color: '#ff0000'}
+      - id: fade-kid
+        parent: fade
+        inherit: []
+        tint: [0.5, 1, 1, 1]
+        look:
+        - {text: x, color: '#ffffff', outline: [1, '#000000']}
+        - {sprite: dot, w: 2, h: 2}
+      - id: fade-grandkid
+        parent: fade-kid
+        pos: [1, 1]
+        scale: 2
+        look: {sprite: dot}
     bad-parent:
       entities:
       - {id: a, parent: nobody}
@@ -128,6 +144,11 @@ pc-bad =: assoc-in(assoc-in(assoc-in(pc-s ["entities" "x"] {"id" "x" "parent" "y
 pc-inst =: engine-split(scene-instance(pc-s "tank" "t2" [10 20] {"rot" 0}))
 
 pc-all =: scene-world-all(pc-s)
+pc-cmds =: \(filter(fn([c] (get(c "id") == _)) pc-draw))
+pc-half =: (128 / 255.0)
+pc-faded =: first(tweens-step(tween-to(pc-s "fade" "tint" "#ffffff00" 1) 0.5))
+pc-untinted =: first(tweens-step(tween-to(pc-s "hand" "tint" "#ffffff00" 1) 0.5))
+pc-chain =: reduce(fn([m i] assoc-in(m ["entities" str("c" i)] {"id" str("c" i) "parent" when(pos?(i) str("c" dec(i))) "tint" "#ffffffcc" "look" {"rect" [1 1]}})) pc-s range(20))
 pc-near2 =: \(and((abs(nth(_1 0) - nth(_2 0)) < 0.000001) (abs(nth(_1 1) - nth(_2 1)) < 0.000001)))
 
 =>: check(
@@ -147,6 +168,19 @@ pc-near2 =: \(and((abs(nth(_1 0) - nth(_2 0)) < 0.000001) (abs(nth(_1 1) - nth(_
   truthy("z is relative, so the hand (z -1 on a base with z 2) is over z 0 looks" \(_ > pc-at("big")) pc-at("hand"))
   truthy("and under its parent's own z" \(_ < pc-at("base")) pc-at("hand"))
   expect("hidden hides the subtree" vector(pc-at("ghost") pc-at("ghost-kid")) [nil nil])
+  near("tint multiplies a look's colour" get(pc-cmd("fade") "color") vector(1 0 0 pc-half))
+  near("a child takes its parent's tint times its own, whatever inherit says" get(pc-cmd("fade-kid") "color") vector(0.5 1 1 pc-half))
+  near("outline colours are tinted too" nth(get(pc-cmd("fade-kid") "outline") 1) vector(0 0 0 pc-half))
+  expect("lights are not tinted" scene-impl-tint-cmd("#00000080" {"light2d" [0 0] "color" "#ffffff"}) {"light2d" [0 0] "color" "#ffffff"})
+  near("a look without a colour is tinted from white" get(last(pc-cmds("fade-kid")) "color") vector(0.5 1 1 pc-half))
+  near("down the whole subtree, inside a scaled sprite's group" get(first(keep(\(first(filter(fn([c] (get(c "id") == "fade-grandkid")) get(_ "group" [])))) pc-draw)) "color") vector(0.5 1 1 pc-half))
+  near("scene-posed gives the world tint" get(scene-posed(pc-s "fade-grandkid") "tint") vector(0.5 1 1 pc-half))
+  near("a tween fades the tint, and the subtree with it" nth(get(first(filter(fn([c] (get(c "id") == "fade-kid")) scene-draw(pc-faded))) "color") 3) (64 / 255.0))
+  expect("a tween starts an untinted entity's tint from white" get(scene-posed(pc-untinted "hand") "tint") "#ffffff80")
+  expect("a list tint blends with a hex one" tl-impl-mix([1 0 0 1] "#0000ff" 0.5) "#800080")
+  near("tints multiply down a deep chain" nth(get(first(filter(fn([c] (get(c "id") == "c19")) scene-draw(pc-chain))) "color") 3) clojure::math/pow((204 / 255.0) 20))
+  expect("a bad tint names its entity" try(scene-draw(assoc-in(pc-s ["entities" "fade" "tint"] "nope")) catch(Exception e ex-message(e))) "entity \"fade\" has a bad tint -- not a color -- \"nope\"")
+  expect("a root's own tint is as written" get(scene-posed(pc-s "fade") "tint") "#ffffff80")
   expect("a child scrolls with its parent's parallax" get(pc-cmd("far-kid") "parallax") 0.5)
   near("the draw is in the world" get(pc-cmd("hand") "circle") [110 60 2])
   expect("a child body spawns where it is in the world" get(pc-fx-of("hitbox") "pos") [210 100])

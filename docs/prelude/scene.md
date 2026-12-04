@@ -417,6 +417,15 @@ defn update(s in):
   `[pos, rot, scale]`.
 - **`hidden: true`** on an entity hides it and its whole subtree from
   `scene-draw` (and so from picks). Its world pose still works.
+- **`tint`** (any colour) multiplies the colours of an entity's looks and of
+  its whole subtree's, whatever `inherit` says: `tint: '#ffffff80'` draws a
+  character with its sword and name tag at half alpha, and a tween on it
+  fades them all (`tween-to(s "hero" "tint" "#ffffff00" 0.5)`; a timeline
+  track can animate `tint` too). Tints multiply down the tree, a look
+  without a `color` is tinted from white, and `outline`, `shadow` and
+  `colors` are tinted as well. Lights are not. `scene-posed` gives the
+  world `tint` (as `[r g b a]` in 0..1 under a tinted parent). A root's
+  `tint` works the same, with or without children.
 - **Draw order.** A child's `z` is added to its parent's (a turret with `z: 1`
   stays over its own tank and under a tank at `z: 5`), and at the same `z` a
   child draws after its parent, the tree taken depth first with siblings in
