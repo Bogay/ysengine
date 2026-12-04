@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint: `unknown-effect`** warns about a map handed to `fx` that has no key the engine reads
+  as an effect, with the nearest one: `fx(s {"soudn" "hit"})` → did you mean `sound`. The effect
+  keys are listed in `crates/ysc-host/src/effects.rs`, checked against the README's table. See
+  [docs/lint.md](docs/lint.md).
 - **Fix and Fix all in the editor's Code tool**: the strip under the code has a Fix button (or
   mod+.) for the lint's rewrite of the problem on the cursor's line, and Fix all by the Problems
   title makes every fix in the file that keeps its meaning, as `gay-engine lint --fix` does. See
