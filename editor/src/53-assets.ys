@@ -14,6 +14,9 @@
 # change at once; Save writes prefabs/<name>.yaml. "New from selected" makes
 # a prefab from the selected entity, which then uses it.
 #
+# Override (53-assets-override.ys) copies a package's file into the game
+# and maps its address there.
+#
 # Files can also show a package's files (docs/plugins.md, "Package
 # assets"): the source picker above the grid lists the game's plugins/,
 # then the built-in packages (engine://packages.yaml): those the game's
@@ -342,16 +345,24 @@ defn ed-assets-files-panel(ui s st r):
   info =:
     cond:
       nil?(item): "Drag a picture into the view to add it."
-      p: str(where if(get(item "region") str(", region " get(item "region")) "") "\nRead-only; drag it in to use it.")
+      (p && ed-assets-overridden(s get(item "stem"))): str(where "\nThe game overrides it with its " ed-assets-overridden(s get(item "stem")) ".")
+      (p && ed-assets-builtin?(st p)): str(where if(get(item "region") str(", region " get(item "region")) "") "\nRead-only; drag it in to use it.")
+      p: str(where if(get(item "region") str(", region " get(item "region")) "") "\nRead-only; drag it in, or Override to\nchange a copy in the game.")
       (get(item "kind") == "sound"): str(where "\nA sound, for the game's code to play.")
       (get(item "kind") == "region"): str(where ", region " get(item "region") "\nDrag it in; ctrl+click more, then Clip.")
       (get(item "kind") == "image"): str(where "\nDrag it in, Slice it or set up Terrains.")
       else: str(where "\nDrag it into the view to add it.")
   ui =: ed-assets-dim(ui info r.0 y)
   sliceable =: boolean(item && not(p) && some(\(_ == get(item "kind")) ["image" "region"]))
-  ui =: ui-button(ui "as-slice" vector(r.0 (y + 34) 64 26) "Slice" {"disabled" not(sliceable)})
-  ui =: ui-button(ui "as-terrain" vector((r.0 + 70) (y + 34) 80 26) "Terrains" {"disabled" not(sliceable)})
-  ui =: ui-button(ui "as-clip" vector((r.0 + 156) (y + 34) 50 26) "Clip" {"disabled" (boolean(p) || nil?(ed-fc-from-sel(st)))})
+  plan =: ed-assets-override-plan(st)
+  can-ov =: boolean(plan && not(get(st "override")) && not(ed-assets-overridden(s get(plan "addr"))))
+  ui =:
+    if p:
+      then: ui-button(ui "as-override" vector(r.0 (y + 34) 90 26) "Override" {"disabled" not(can-ov)})
+      else:
+        ui =: ui-button(ui "as-slice" vector(r.0 (y + 34) 64 26) "Slice" {"disabled" not(sliceable)})
+        ui =: ui-button(ui "as-terrain" vector((r.0 + 70) (y + 34) 80 26) "Terrains" {"disabled" not(sliceable)})
+        =>: ui-button(ui "as-clip" vector((r.0 + 156) (y + 34) 50 26) "Clip" {"disabled" nil?(ed-fc-from-sel(st))})
   =>: ui-button(ui "as-refresh" vector(((r.0 + r.2) - 74) (y + 34) 74 26) "Refresh")
 
 # The source picker: the game's files or a package's, the package's name,
@@ -444,12 +455,14 @@ defn ed-assets-edits(s ui in lay):
   sv =: ed-assets-save(n.0 ui)
   sl =: ed-assets-slice-edits(sv.0 ui in)
   tr =: ed-assets-terrain-edits(sl.0 ui in)
-  s =: tr.0
+  ovc =: ed-assets-override-click(tr.0 ui)
+  ova =: ed-assets-override-answers(ovc.0 in)
+  s =: ova.0
   st =: ed-tool-state(s)
   name =: get(st "prefab")
   changed =: name && (name == get(st0 "prefab")) && (get(st "draft") != get(st0 "draft"))
   show =: if(changed ed-assets-show(s name get(st "draft")) [])
-  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets") fs-list("as-packs" "plugins") fs-read("as-builtins" "engine://packages.yaml" "yaml")] []) src.1 fc.1 lt.1 fxe.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
+  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets") fs-list("as-packs" "plugins") fs-read("as-builtins" "engine://packages.yaml" "yaml")] []) src.1 fc.1 lt.1 fxe.1 d.1 n.1 sv.1 sl.1 tr.1 ovc.1 ova.1 show)))
 
 # The source picker and the internal toggle. A package's assets/ is listed
 # the first time it is picked. Returns [st effects].

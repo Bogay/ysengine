@@ -177,6 +177,9 @@ pub enum Op {
     Write { text: String },
     /// Fails with `clash` when `to` exists (the caller looks).
     Rename { to: Target, clash: String },
+    /// Copy a file's bytes to `to`, in the same folder (both under
+    /// `user://` or neither). Fails with `clash` when `to` exists.
+    Copy { to: Target, clash: String },
     Delete,
     Mkdir,
     /// The watched paths, each checked.
@@ -371,6 +374,18 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             }
             Op::Rename { to: dest, clash: format!("rename: {to} already exists") }
         }
+        "copy" => {
+            let to = r.get("to").and_then(Value::as_str).ok_or("copy needs \"to\"")?;
+            writable(to, rules)?;
+            if path.starts_with(USER) != to.starts_with(USER) {
+                return Err("copy: both paths must be under user://, or neither".into());
+            }
+            let dest = target(to, rules)?;
+            if at.is_root() || dest.is_root() {
+                return Err("copy copies a file, not the folder itself".into());
+            }
+            Op::Copy { to: dest, clash: format!("copy: {to} already exists") }
+        }
         "delete" => {
             writable(path, rules)?;
             if at.is_root() {
@@ -383,7 +398,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             Op::Mkdir
         }
         other => return Err(format!(
-            "unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code, pkg, save-as, open-file, offer)"
+            "unknown fs operation {other:?} (list, read, write, rename, copy, delete, mkdir, watch, code, pkg, save-as, open-file, offer)"
         )),
     };
     Ok(Request { op, path: path.into(), at, shown })
@@ -498,12 +513,13 @@ fn builtin_packs() -> Vec<Value> {
         .collect()
 }
 
-/// The paths a write, rename or delete request changes.
+/// The paths a write, rename, copy or delete request changes.
 pub fn written_paths(r: &Value) -> Vec<String> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     match r.get("fs").and_then(Value::as_str) {
         Some("write" | "delete") => s("path").into_iter().collect(),
         Some("rename") => s("path").into_iter().chain(s("to")).collect(),
+        Some("copy") => s("to").into_iter().collect(),
         _ => Vec::new(),
     }
 }
@@ -756,6 +772,11 @@ mod tests {
         assert!(err(json!({"fs": "rename", "path": "a", "to": "user://a"}), &ALL).contains("both paths"));
         assert_eq!(err(json!({"fs": "rename", "path": "a"}), &ALL), "rename needs \"to\"");
         assert_eq!(err(json!({"fs": "rename", "path": "a", "to": "."}), &ALL), "rename can't move the folder itself");
+        assert!(err(json!({"fs": "copy", "path": "user://a", "to": "a"}), &ALL).contains("both paths"));
+        assert_eq!(err(json!({"fs": "copy", "path": "a"}), &ALL), "copy needs \"to\"");
+        assert!(err(json!({"fs": "copy", "path": "a", "to": "b"}), &Rules { read_only: true, ..ALL }).contains("read-only"));
+        assert_eq!(check(&json!({"fs": "copy", "path": "plugins/ui/assets/b.png", "to": "assets/ui/b.png"}), &ALL).unwrap().op, Op::Copy { to: target("assets/ui/b.png", &ALL).unwrap(), clash: "copy: assets/ui/b.png already exists".into() });
+        assert_eq!(written_paths(&json!({"fs": "copy", "path": "a", "to": "b"})), vec!["b".to_string()]);
         assert_eq!(err(json!({"fs": "delete", "path": "user://"}), &ALL), "delete can't remove the folder itself");
         assert_eq!(err(json!({"fs": "list", "path": 3}), &ALL), "path must be a string, got 3");
         assert!(err(json!({"fs": "frobnicate"}), &ALL).starts_with("unknown fs operation \"frobnicate\""));
@@ -822,8 +843,8 @@ mod tests {
         /// in the folder its path says (user:// or not), and changes
         /// nothing in a read-only place or the game's folder of a bundle.
         #[test]
-        fn a_checked_request_stays_in_its_folder(op in 0..7usize, p in path(), to in path(), user in any::<bool>(), ro in any::<bool>(), bundle in any::<bool>()) {
-            let op = ["list", "read", "write", "rename", "delete", "mkdir", "watch"][op];
+        fn a_checked_request_stays_in_its_folder(op in 0..8usize, p in path(), to in path(), user in any::<bool>(), ro in any::<bool>(), bundle in any::<bool>()) {
+            let op = ["list", "read", "write", "rename", "delete", "mkdir", "watch", "copy"][op];
             let rules = Rules { user, read_only: ro, root_read_only: bundle };
             let r = json!({"fs": op, "path": p, "to": to, "text": "x", "paths": [p, to]});
             let Ok(req) = check(&r, &rules) else { return Ok(()) };
@@ -831,10 +852,10 @@ mod tests {
             prop_assert!(plain(&req.at));
             prop_assert_eq!(req.at.user, p.starts_with(USER) && !matches!(req.op, Op::Watch { .. }));
             prop_assert!(user || !req.at.user);
-            let writes = matches!(req.op, Op::Write { .. } | Op::Rename { .. } | Op::Delete | Op::Mkdir);
+            let writes = matches!(req.op, Op::Write { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Delete | Op::Mkdir);
             prop_assert!(!(writes && ro));
             prop_assert!(!(writes && bundle && !req.at.user));
-            if let Op::Rename { to: dest, .. } = &req.op {
+            if let Op::Rename { to: dest, .. } | Op::Copy { to: dest, .. } = &req.op {
                 prop_assert_eq!(dest.user, req.at.user);
                 prop_assert!(plain(dest) && !dest.is_root() && !req.at.is_root());
             }
