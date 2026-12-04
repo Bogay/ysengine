@@ -97,6 +97,17 @@ pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
     }
 }
 
+/// The `pack://` addresses for a `complete` request (src/fs_check.rs
+/// `pack_completions`): `plugins` is `[[name, plugin.yaml text or null,
+/// [file ...]] ...]`, `texts` the game's sources.
+#[wasm_bindgen(js_name = packCompletions)]
+pub fn pack_completions(plugins: &str, texts: &str) -> Result<String, JsError> {
+    let plugins: Vec<(String, Option<String>, Vec<String>)> = serde_json::from_value(parse(plugins)?).map_err(|e| JsError::new(&e.to_string()))?;
+    let texts: Vec<String> = serde_json::from_value(parse(texts)?).map_err(|e| JsError::new(&e.to_string()))?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    Ok(Value::Array(fs_check::pack_completions(plugins, &texts)).to_string())
+}
+
 /// A list's answer from `[[name, dir, size] ...]`, by name.
 #[wasm_bindgen(js_name = fsList)]
 pub fn fs_list(entries: &str) -> Result<String, JsError> {

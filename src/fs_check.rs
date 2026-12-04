@@ -493,6 +493,20 @@ pub fn engine_packages() -> &'static str {
     S.get_or_init(|| crate::yaml_out::to_yaml(&json!({ "packages": builtin_packs() })))
 }
 
+/// The `pack://` addresses a game can use (src/pack_exports.rs
+/// `completions`): its plugins (name, plugin.yaml text, files under the
+/// plugin's folder), then the built-in packages its sources (`texts`)
+/// `requires:` and it has no plugin of, from [`BUILTIN_PACKS`].
+pub fn pack_completions(mut plugins: Vec<(String, Option<String>, Vec<String>)>, texts: &[&str]) -> Vec<Value> {
+    let wanted: Vec<String> = texts.iter().flat_map(|t| crate::plugin_manifest::requires_in_source(t)).collect();
+    for (name, manifest, files) in BUILTIN_PACKS {
+        if wanted.iter().any(|w| w == name) && !plugins.iter().any(|(p, _, _)| p == name) {
+            plugins.push(((*name).to_string(), Some((*manifest).to_string()), files.iter().map(|(f, _, _)| format!("assets/{f}")).collect()));
+        }
+    }
+    crate::pack_exports::completions(&plugins)
+}
+
 fn builtin_packs() -> Vec<Value> {
     BUILTIN_PACKS
         .iter()

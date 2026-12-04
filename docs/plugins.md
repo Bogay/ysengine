@@ -305,6 +305,8 @@ images, config's `icon`, tile sheets and particle sprites. In code,
   is part of a name, `**` any folders). Without it every file is public. It
   isn't enforced when the game runs; the editor's Assets tab shows only
   exported files unless its **internal** toggle is on.
+- The editor's Code tool and the [LSP](lsp.md) complete `pack://` addresses
+  from the game's packages (only what each `exports:`).
 - A package is the game's `plugins/<name>/`, or a built-in package the game
   `requires:`. An address naming any other package is an error that says
   which, and how to add it. A built-in package's files are found next to the

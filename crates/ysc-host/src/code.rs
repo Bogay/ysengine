@@ -1431,9 +1431,23 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             Ok(out)
         }
         "complete" => {
-            let p = Project::new(sources, prelude);
             let prefix = s("prefix").unwrap_or("");
             let limit = req.get("limit").and_then(Json::as_u64).unwrap_or(40) as usize;
+            // A package address (`pack://ui/b`): the caller lists the game's
+            // addresses in "addresses" (src/fs_check.rs `pack_completions`).
+            if prefix.starts_with("pack:") {
+                let items: Vec<Json> = req
+                    .get("addresses")
+                    .and_then(Json::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter(|a| a.get("name").and_then(Json::as_str).is_some_and(|n| n.starts_with(prefix) && n != prefix))
+                    .take(limit)
+                    .cloned()
+                    .collect();
+                return Ok(json!({ "items": items }));
+            }
+            let p = Project::new(sources, prelude);
             let mut seen = HashSet::new();
             let mut items = Vec::new();
             let mut push = |name: &str, item: Json, items: &mut Vec<Json>| {
@@ -1917,6 +1931,21 @@ mod tests {
         let r = request(&json!({"op": "complete", "prefix": "assoc-"}), &src, PRE).unwrap();
         assert_eq!(r["items"][0]["name"], "assoc-in");
         assert_eq!(r["items"][0]["kind"], "core");
+    }
+
+    #[test]
+    fn completes_package_addresses_the_caller_lists() {
+        let src = vec![("main.ys".to_string(), "!ys-0\n".to_string())];
+        let addresses = json!([{"name": "pack://ui/blue", "kind": "address"}, {"name": "pack://ui/click", "kind": "address"}, {"name": "pack://sfx/b", "kind": "address"}]);
+        let names = |prefix: &str| -> Vec<String> {
+            let r = request(&json!({"op": "complete", "prefix": prefix, "addresses": addresses}), &src, PRE).unwrap();
+            r["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(names("pack://ui/"), ["pack://ui/blue", "pack://ui/click"]);
+        assert_eq!(names("pack://"), ["pack://ui/blue", "pack://ui/click", "pack://sfx/b"]);
+        assert_eq!(names("pack://ui/blue"), Vec::<String>::new());
+        let r = request(&json!({"op": "complete", "prefix": "pack://"}), &src, PRE).unwrap();
+        assert_eq!(r["items"], json!([]), "no addresses listed, none offered");
     }
 
     /// Native plugins' functions are core names: completed, and not unknown.

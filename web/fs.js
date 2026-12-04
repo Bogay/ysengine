@@ -75,7 +75,15 @@ export class Folder {
       }
       const at = (parts) => [...req.parts, ...parts];
       const sub = { list: (parts) => base.list(at(parts)), read: (parts) => base.read(at(parts)) };
-      return this.codeIntel(r, await gameSources(sub));
+      const files = await gameSources(sub);
+      // Completing a package address: the game's addresses, as the desktop
+      // lists them (src/files.rs with_addresses).
+      if (r.op === 'complete' && String(r.prefix ?? '').startsWith('pack:') && r.addresses === undefined) {
+        const plugins = await packFiles(sub);
+        const texts = Object.entries(files).filter(([k]) => k.endsWith('.ys')).map(([, t]) => t);
+        r = { ...r, addresses: JSON.parse(m.packCompletions(JSON.stringify(plugins), JSON.stringify(texts))) };
+      }
+      return this.codeIntel(r, files);
     }
     // engine://notices.yaml and packages.yaml: the module's own copy, no folder (src/fs_check.rs).
     if (req.op === 'engine') return JSON.parse(m.fsEngine(req.as ?? undefined, req.shown));
@@ -226,6 +234,33 @@ export async function fileDialog(m, folder, req, win = globalThis) {
 
 /** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and
  *  plugins/<name>/*.ys (src/files.rs `code` reads the same). */
+/** Each plugin's name, plugin.yaml text (or null) and files under its
+ *  folder: assets/ at any depth, the data folders' top (src/files.rs
+ *  pack_files). */
+export async function packFiles(folder) {
+  const names = async (parts) => {
+    try { return await folder.list(parts); } catch { return []; }
+  };
+  const out = [];
+  for (const p of await names(['plugins'])) {
+    if (!p.dir) continue;
+    const at = ['plugins', p.name];
+    const files = [];
+    const walk = async (rel, depth) => {
+      for (const e of (await names([...at, ...rel])).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        if (e.dir && depth > 0) await walk([...rel, e.name], depth - 1);
+        else if (!e.dir) files.push([...rel, e.name].join('/'));
+      }
+    };
+    await walk(['assets'], 8);
+    for (const k of ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx']) await walk([k], 0);
+    let manifest = null;
+    try { manifest = await folder.read([...at, 'plugin.yaml']); } catch { /* none */ }
+    out.push([p.name, manifest, files]);
+  }
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
+
 export async function gameSources(folder) {
   const out = {};
   const names = async (parts) => {

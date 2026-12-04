@@ -130,10 +130,96 @@ pub fn warnings(files: &[(String, String)], exports: &[(String, Vec<String>)]) -
     out
 }
 
+/// What kind of file a package's file is, for completion: by its folder
+/// and ending. None for a file the engine doesn't read as an asset.
+fn file_kind(path: &str) -> Option<(&'static str, String)> {
+    let (dir, rest) = path.split_once('/')?;
+    let lower = rest.to_ascii_lowercase();
+    if dir == "assets" {
+        if let Some(stem) = rest.strip_suffix(".atlas.json") {
+            return Some(("image", stem.to_string()));
+        }
+        let (stem, ext) = rest.rsplit_once('.')?;
+        let ext = ext.to_ascii_lowercase();
+        let kind = match ext.as_str() {
+            "png" => "image",
+            "wav" | "ogg" | "mp3" | "flac" => "sound",
+            "ttf" | "otf" => "font",
+            "glb" | "gltf" | "obj" => "mesh",
+            _ => return None,
+        };
+        return Some((kind, stem.to_string()));
+    }
+    // Data files: the top of a kind's folder, by name (src/scenes.rs reads no subfolders).
+    if KIND_DIRS.contains(&dir) && !rest.contains('/') {
+        let stem = [".yaml", ".yml", ".json"].iter().find_map(|e| lower.ends_with(e).then(|| &rest[..rest.len() - e.len()]))?;
+        let kind = match dir {
+            "scenes" => "scene",
+            "prefabs" => "prefab",
+            "animations" => "clip",
+            "tilesets" => "tileset",
+            "particles" => "particles",
+            _ => "vfx",
+        };
+        return Some((kind, stem.to_string()));
+    }
+    None
+}
+
+/// The pack addresses a game can use, for completing `pack://` in the
+/// editor's Code tool and the LSP: one item (`name` the address, `kind`
+/// "address", `sig` what it is and which file) per public file of each
+/// package. `packs` are (name, plugin.yaml text if any, its files by `/`
+/// path under the package's folder: `assets/buttons/blue.png`,
+/// `prefabs/button.yaml`). A package with `exports:` gives only those.
+pub fn completions(packs: &[(String, Option<String>, Vec<String>)]) -> Vec<Value> {
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for (pack, manifest, files) in packs {
+        let exports = manifest
+            .as_deref()
+            .and_then(|t| crate::plugin_manifest::parse(pack, t).ok())
+            .and_then(|m| exports_of(pack, m.get("exports")).ok().flatten());
+        for f in files {
+            let Some((kind, path)) = file_kind(f) else { continue };
+            if exports.as_ref().is_some_and(|ex| !exported(ex, &path)) {
+                continue;
+            }
+            let name = format!("{SCHEME}{pack}/{path}");
+            let item = serde_json::json!({"name": name, "kind": "address", "sig": format!("{kind}: {pack}'s {f}"), "doc": ""});
+            // An image and its atlas are one address, named by the image.
+            let same = out.iter().position(|(n, v)| *n == name && v["sig"].as_str().is_some_and(|s| s.starts_with(&format!("{kind}:"))));
+            match same {
+                Some(i) if !f.ends_with(".atlas.json") => out[i].1 = item,
+                Some(_) => {}
+                None => out.push((name, item)),
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.into_iter().map(|(_, v)| v).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn completions_list_public_files_by_address() {
+        let files = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let packs = vec![
+            ("ui".to_string(), Some("name: ui\nexports: [buttons/**, prefabs/button]\n".to_string()), files(&["assets/buttons/blue.atlas.json", "assets/buttons/blue.png", "assets/secret.png", "prefabs/button.yaml", "prefabs/inner.yaml", "plugin.yaml", "05-ui.ys"])),
+            ("sfx".to_string(), None, files(&["assets/click.ogg", "assets/font.ttf", "assets/readme.txt", "scenes/demo.yaml", "prefabs/sub/x.yaml"])),
+        ];
+        let got: Vec<(String, String)> = completions(&packs).iter().map(|v| (v["name"].as_str().unwrap().to_string(), v["sig"].as_str().unwrap().to_string())).collect();
+        assert_eq!(got, vec![
+            ("pack://sfx/click".to_string(), "sound: sfx's assets/click.ogg".to_string()),
+            ("pack://sfx/demo".to_string(), "scene: sfx's scenes/demo.yaml".to_string()),
+            ("pack://sfx/font".to_string(), "font: sfx's assets/font.ttf".to_string()),
+            ("pack://ui/button".to_string(), "prefab: ui's prefabs/button.yaml".to_string()),
+            ("pack://ui/buttons/blue".to_string(), "image: ui's assets/buttons/blue.png".to_string()),
+        ]);
+    }
 
     #[test]
     fn globs_match_names_and_folders() {
