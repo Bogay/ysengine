@@ -217,13 +217,6 @@ pub fn is_locale_effect(e: &Value) -> bool {
     e.as_object().is_some_and(|m| m.len() == 1 && m.get("locale").is_some_and(|v| v.is_string() || v.is_null()))
 }
 
-static PLAYER_LOCALES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-
-/// The player's languages, best first, for every game this process opens:
-/// `--locale`, else the ones a recording was made with (`replay`, `shot
-/// --input`), else the system's (`run`, `replay` of an older recording,
-/// `edit`). Unset (`shot`, `test`, `dump`) games use config's default-locale,
-/// so pictures don't depend on the machine.
 /// How this process runs games, for `env.mode` (#490): "run" (`run`,
 /// `edit`, a bundle, the browser), "replay", "shot" (`shot`, `movie`,
 /// `vfx-strip`, `dump`) or "test". A game that reads the outside world
@@ -249,6 +242,13 @@ pub fn mode() -> &'static str {
     MODE.get().copied().unwrap_or("run")
 }
 
+static PLAYER_LOCALES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// The player's languages, best first, for every game this process opens:
+/// `--locale`, else the ones a recording was made with (`replay`, `shot
+/// --input`), else the system's (`run`, `replay` of an older recording,
+/// `edit`). Unset (`shot`, `test`, `dump`) games use config's default-locale,
+/// so pictures don't depend on the machine.
 pub fn set_player_locales(locales: Vec<String>) {
     let _ = PLAYER_LOCALES.set(locales);
 }
