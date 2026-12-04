@@ -95,7 +95,7 @@ proptest! {
     /// a symlink leading out: nothing outside the game and user folders
     /// changes, and the secret beside them never shows in an answer.
     #[test]
-    fn fs_requests_stay_in_their_folders(reqs in prop::collection::vec((0..6usize, path(), path()), 1..8)) {
+    fn fs_requests_stay_in_their_folders(reqs in prop::collection::vec((0..7usize, path(), path()), 1..8)) {
         let base = tmp("fs");
         let (game, user, outside) = (base.join("game"), base.join("user"), base.join("outside"));
         for d in [&game, &user, &outside] {
@@ -118,7 +118,7 @@ proptest! {
         }
         let before = snapshot(&outside);
         let mut files = Files::new(&game, Access::Write).with_user(user.clone());
-        let ops = ["read", "list", "write", "rename", "delete", "mkdir"];
+        let ops = ["read", "list", "write", "rename", "delete", "mkdir", "copy"];
         let requests: Vec<Value> = reqs
             .iter()
             .enumerate()

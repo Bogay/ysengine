@@ -1,0 +1,163 @@
+!ys-0
+
+# Override in game (docs/plugins.md, "Overriding a package's files"): with
+# a package's file selected in the Assets tool, Override copies it into the
+# game's assets/<package>/<path> (its .atlas.json too) and adds the line
+# that maps its address there to config()'s assets: override: in main.ys.
+# The game then reads the copy, which is the game's own to change; the
+# package stays as it was installed (pkg verify, pkg update).
+#
+# The map entry is a text edit of main.ys's `defn config()::` block (a data
+# block, as every game's is), keeping everything else as written. A config
+# written another way, or an assets: or override: written as a flow map,
+# is left alone: the message says what to add by hand.
+#
+# State: s.tools.assets.override = {"addr" "target" "copies" [ids] "main"}
+# while the copies and the read of main.ys are out, then "writing".
+
+ED-OV-SEP =: ": "
+ED-OV-HAND =: "; add it by hand under config()'s assets: override: - "
+ED-OV-NO-CONFIG =: "main.ys has no data-block config (defn config()::)"
+ED-OV-FLOW-ASSETS =: "config()'s assets: is written on one line"
+ED-OV-FLOW-OVERRIDE =: "config()'s assets: override: is written on one line"
+
+defn ed-ov-spaces(n): apply(str repeat(n " "))
+
+defn ed-ov-indent(line): count(re-find(/^ */ line))
+
+# Blank, or only a comment.
+defn ed-ov-blank?(line):
+  t =: clojure::string/trim(line)
+  =>: blank?(t) || clojure::string/starts-with?(t "#")
+
+# Is line exactly `key:` at indent n (a trailing comment is fine)? "flow"
+# when it is `key:` with a value after it on the line.
+defn ed-ov-key(line n key):
+  head =: str(ed-ov-spaces(n) key ":")
+  cond:
+    not(clojure::string/starts-with?(line head)): nil
+    (ed-ov-indent(line) != n): nil
+    ed-ov-blank?(subs(line count(head))): "block"
+    re-matches(/\s.*/ subs(line count(head))): "flow"
+    else: nil
+
+# Where the lines under the one at k (indented more than n) end, leaving
+# out blank lines at the end.
+defn ed-ov-end(lines k n):
+  under =: take-while(\(ed-ov-blank?(_) || (ed-ov-indent(_) > n)) drop(inc(k) lines))
+  tail =: count(take-while(ed-ov-blank? reverse(under)))
+  =>: (inc(k) + count(under)) - tail
+
+# The indent of the first line that isn't blank in lines[from, to), or dflt.
+defn ed-ov-first-indent(lines from to dflt):
+  l =: first(remove(ed-ov-blank? subvec(lines from to)))
+  =>: if(l ed-ov-indent(l) dflt)
+
+defn ed-ov-find(lines from to n key):
+  first(keep(\(when(ed-ov-key(nth(lines _) n key) _)) range(from to)))
+
+defn ed-ov-insert(lines k new): vec(concat(subvec(lines 0 k) new subvec(lines k)))
+
+# main.ys's text with `addr: target` in config()'s assets: override: map
+# (replacing that address's entry if there is one). Returns [text nil], or
+# [nil why] when the text isn't in a shape this can edit.
+defn ed-assets-add-override(text addr target):
+  lines =: vec(clojure::string/split(str(text) /\n/ -1))
+  i =: first(keep-indexed(\(when(re-matches(/defn config\(\)::\s*(#.*)?/ _2) _1)) lines))
+  entry =: str(addr ED-OV-SEP target)
+  if nil?(i):
+    then: vector(nil str(ED-OV-NO-CONFIG ED-OV-HAND entry))
+    else:
+      bend =: ed-ov-end(lines i 0)
+      n =: ed-ov-first-indent(lines inc(i) bend 2)
+      a =: ed-ov-find(lines inc(i) bend n "assets")
+      cond:
+        nil?(a): vector(ed-ov-text(ed-ov-insert(lines bend [str(ed-ov-spaces(n) "assets:") str(ed-ov-spaces(n + 2) "override:") str(ed-ov-spaces(n + 4) entry)])) nil)
+        (ed-ov-key(nth(lines a) n "assets") == "flow"): vector(nil str(ED-OV-FLOW-ASSETS ED-OV-HAND entry))
+        else: ed-ov-add-under-assets(lines a n entry addr)
+
+defn ed-ov-add-under-assets(lines a n entry addr):
+  aend =: ed-ov-end(lines a n)
+  c =: ed-ov-first-indent(lines inc(a) aend (n + 2))
+  o =: ed-ov-find(lines inc(a) aend c "override")
+  cond:
+    nil?(o): vector(ed-ov-text(ed-ov-insert(lines inc(a) [str(ed-ov-spaces(c) "override:") str(ed-ov-spaces(c + 2) entry)])) nil)
+    (ed-ov-key(nth(lines o) c "override") == "flow"): vector(nil str(ED-OV-FLOW-OVERRIDE ED-OV-HAND entry))
+    else:
+      oend =: ed-ov-end(lines o c)
+      e =: ed-ov-first-indent(lines inc(o) oend (c + 2))
+      head =: str(ed-ov-spaces(e) addr ":")
+      old =: first(filter(\(clojure::string/starts-with?(nth(lines _) head)) range(inc(o) oend)))
+      line =: str(ed-ov-spaces(e) entry)
+      =>: vector(ed-ov-text(if(old assoc(lines old line) ed-ov-insert(lines inc(o) [line]))) nil)
+
+defn ed-ov-text(lines): clojure::string/join("\n" lines)
+
+# ---- the button
+
+# The selected package file Override would copy: {"addr" "target" "files"
+# [[from to] ...]}, or nil. Only a plugins/ package's files can be copied
+# (a built-in package's are not in the game's folder).
+defn ed-assets-override-plan(st):
+  p =: get(st "source")
+  sel =: get(st "sel" [])
+  item =: when(seq(sel) ed-assets-item(st first(sel)))
+  when (item && p && not(ed-assets-builtin?(st p))):
+    stem =: get(item "stem")
+    rel =: subs(stem (count(p) + 8))
+    file =: last(clojure::string/split(str(get(item "file")) /\//))
+    sub =: clojure::string/replace(rel /[^\/]*$/ "")
+    to =: str("assets/" p "/" sub)
+    atlas? =: (get(item "kind") != "sound") && contains?(get(st "atlases" {}) stem)
+    from =: get(item "path")
+    files =: vector(vector(from str(to file)))
+    afrom =: str(subs(from 0 (count(from) - count(file))) ed-assets-stem(file) ".atlas.json")
+    =>: hash-map("addr" stem "target" str(p "/" rel) "files" if(atlas? conj(files vector(afrom str(to ed-assets-stem(file) ".atlas.json"))) files))
+
+# The game's own replacement of a package address (config's assets:
+# override:), or nil.
+defn ed-assets-overridden(s addr):
+  m =: get-in(s ["game-config" "assets" "override"])
+  =>: when(map?(m) get(m addr))
+
+# Override clicked: copy the files and read main.ys. Returns [s effects].
+defn ed-assets-override-click(s ui):
+  st =: ed-tool-state(s)
+  plan =: ed-assets-override-plan(st)
+  code =: get-in(s ["tools" "code"] {})
+  cond:
+    not(ui-clicked?(ui "as-override")): vector(s [])
+    nil?(plan): vector(s [])
+    get(st "override"): vector(s [])
+    ((get(code "file") == "main.ys") && ed-code-dirty?(code)): vector(assoc(s "msg" "save main.ys in the Code tool first (ctrl+s)") [])
+    else:
+      ids =: vec(map-indexed(\(str("as-ov-copy/" _1)) get(plan "files")))
+      fx =: vec(map-indexed(\(fs-copy(str("as-ov-copy/" _1) first(_2) second(_2))) get(plan "files")))
+      s =: ed-tool-set(s assoc(st "override" assoc(plan "copies" ids)))
+      =>: vector(assoc(s "msg" str("overriding " get(plan "addr") "...")) conj(fx fs-read("as-ov-main" "main.ys" "text")))
+
+# The answers: the copies and main.ys read (then main.ys written), the
+# write (then the game restarts with it). A copy that is there already is
+# used as it is. Returns [s effects].
+defn ed-assets-override-answers(s in):
+  st =: ed-tool-state(s)
+  ov =: get(st "override")
+  done =: \(ed-tool-set(_1 dissoc(st "override")))
+  cond:
+    nil?(ov): vector(s [])
+    get(ov "writing"):
+      cond:
+        fs-error(in "as-ov-write"): vector(assoc(done(s) "msg" str("not overridden - " fs-error(in "as-ov-write"))) [])
+        fs-ok?(in "as-ov-write"):
+          s =: assoc(done(s) "msg" str(get(ov "addr") " now reads the game's assets/" get(ov "target") " - change that copy"))
+          =>: vector(s ed-code-reload(s))
+        else: vector(s [])
+    not(every?(\(fs-answer(in _)) conj(get(ov "copies") "as-ov-main"))): vector(s [])
+    else:
+      bad =: first(remove(\(clojure::string/ends-with?(str(_) "already exists")) keep(\(fs-error(in _)) get(ov "copies"))))
+      edit =: when(and(not(bad) not(fs-error(in "as-ov-main"))) ed-assets-add-override(fs-text(in "as-ov-main") get(ov "addr") get(ov "target")))
+      cond:
+        bad: vector(assoc(done(s) "msg" str("not overridden - " bad)) [])
+        fs-error(in "as-ov-main"): vector(assoc(done(s) "msg" str("not overridden - " fs-error(in "as-ov-main"))) [])
+        edit.1: vector(assoc(done(s) "msg" str("copied; " edit.1)) [])
+        else: vector(ed-tool-set(s assoc(st "override" assoc(ov "writing" true))) [fs-write-text("as-ov-write" "main.ys" edit.0)])

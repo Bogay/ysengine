@@ -117,6 +117,13 @@ export class Folder {
         if (!await f.exists(parts)) throw new Error(m.fsIoError('rename', req.shown, true, ''));
         await io('rename', () => f.rename(parts, req.to.parts));
         return { ok: true };
+      case 'copy': {
+        // The bytes as they are: write() takes a Uint8Array in every folder.
+        if (await f.exists(req.to.parts)) throw new Error(req.clash);
+        const bytes = await io('copy', () => f.readBytes(parts));
+        await io('copy', () => f.write(req.to.parts, bytes));
+        return { ok: true };
+      }
       case 'delete':
         await io('delete', () => f.remove(parts));
         return { ok: true };

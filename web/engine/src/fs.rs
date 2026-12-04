@@ -38,6 +38,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::Engine { as_ } => ("engine", json!({ "as": as_ })),
         Op::Write { text } => ("write", json!({ "text": text })),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
+        Op::Copy { to, clash } => ("copy", json!({ "to": target(to), "clash": clash })),
         Op::Delete => ("delete", json!({})),
         Op::Mkdir => ("mkdir", json!({})),
         Op::Watch { paths } => ("watch", json!({ "paths": paths })),

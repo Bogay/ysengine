@@ -342,6 +342,9 @@ defn config()::
 - An entry that isn't a `pack://` address, a replacement that isn't a plain
   name or an address, and an address of a package the game doesn't have each
   give a warning when the game loads.
+- The editor's Assets tool does this for you: **Override** on a package's
+  file copies it into the game's `assets/<package>/` and adds the entry
+  ([editor](editor.md)).
 
 ### Moving a package's files: `renamed:`
 

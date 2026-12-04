@@ -285,6 +285,22 @@ impl Files {
                 std::fs::rename(&at, &dest).map_err(|e| io("rename", e))?;
                 Ok(json!({ "ok": true }))
             }
+            Op::Copy { to, clash } => {
+                let to_path = r.get("to").and_then(Value::as_str).unwrap_or_default();
+                let dest = self.place(to_path, to)?;
+                if dest.exists() {
+                    return Err(clash.clone());
+                }
+                if !at.is_file() {
+                    return Err(req.io_error("copy", !at.exists(), "not a file"));
+                }
+                let bytes = std::fs::read(&at).map_err(|e| io("copy", e))?;
+                if let Some(up) = dest.parent() {
+                    std::fs::create_dir_all(up).map_err(|e| io("copy", e))?;
+                }
+                write_atomic(&dest, &bytes).map_err(|e| io("copy", e))?;
+                Ok(json!({ "ok": true }))
+            }
             Op::Delete => {
                 let meta = std::fs::symlink_metadata(&at).map_err(|e| io("delete", e))?;
                 if meta.is_dir() {
@@ -675,6 +691,20 @@ mod tests {
         assert_eq!(a["inner"], json!({"ok": true}));
         assert_eq!(a["d"], json!({"ok": true}));
         assert!(a["root"]["error"].is_string());
+        // copy: the bytes as they are, into a new folder; never over a file.
+        std::fs::write(root.join("pic.png"), [0u8, 159, 146, 150, 255]).unwrap();
+        let a = ask(&mut f, json!([
+            {"fs": "copy", "id": "c", "path": "pic.png", "to": "assets/ui/pic.png"},
+            {"fs": "copy", "id": "again", "path": "pic.png", "to": "assets/ui/pic.png"},
+            {"fs": "copy", "id": "none", "path": "nope.png", "to": "x.png"},
+            {"fs": "copy", "id": "dir", "path": "scenes", "to": "x"},
+        ]));
+        assert_eq!(a["c"], json!({"ok": true}));
+        assert_eq!(std::fs::read(root.join("assets/ui/pic.png")).unwrap(), vec![0u8, 159, 146, 150, 255]);
+        assert!(root.join("pic.png").exists());
+        assert_eq!(a["again"], json!({"error": "copy: assets/ui/pic.png already exists"}));
+        assert_eq!(a["none"], json!({"error": "copy nope.png: not found"}));
+        assert!(a["dir"]["error"].as_str().is_some_and(|e| e.contains("not a file")), "{}", a["dir"]);
         // No temp files left behind.
         let left: Vec<_> = std::fs::read_dir(root.join("scenes")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, vec!["one.yaml"]);

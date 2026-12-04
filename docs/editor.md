@@ -188,6 +188,15 @@ still selects and moves things):
   read-only (no Slice, Terrains or Clip) and a dropped one names its
   [pack address](plugins.md#package-assets), `pack://<package>/<path>`. A
   package with `exports:` shows only those files unless **internal** is on.
+  **Override** (for a `plugins/` package's file) copies it, with its
+  `.atlas.json`, into the game's `assets/<package>/<path>` and adds
+  `pack://<package>/<path>: <package>/<path>` to config()'s
+  [`assets: override:`](plugins.md#overriding-a-packages-files) in
+  `main.ys`, so the game reads the copy, which is its own to change. It edits
+  a `defn config()::` data block and keeps the rest of the file as written;
+  a config written another way (or an `assets:` on one line) is left alone
+  and the status line says what to add. A file the game already copied is
+  used as it is. An overridden file says what replaces it.
 - **Prefabs**: a thumbnail of every prefab in `prefabs/`. Drag one into the
   view to add an entity that uses it (as Add does). Click one to edit it
   below: rotation, scale, colour and tags, with what else it has listed
@@ -915,6 +924,7 @@ name order before `main.ys`:
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |
+| `53-assets-override.ys` | The Assets tool's Override: a package's file copied into the game and mapped in config()'s `assets: override:`. |
 | `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |
