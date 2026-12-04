@@ -44,7 +44,7 @@ strings, keywords or symbols.
 | `["segment" x1 y1 x2 y2]` | a line with no width (round it for a capsule) |
 | `["triangle" x1 y1 x2 y2 x3 y3]` | a triangle |
 | `["move" x y shape]` | shape moved by x, y |
-| `["rotate" a shape]` | shape turned by a radians about the origin |
+| `["rotate" a shape]` | shape turned by a radians about the origin (clockwise on screen, as y is down) |
 | `["scale" s shape]` | shape scaled by s about the origin |
 | `["round" r shape]` | shape grown by r, with rounded corners |
 | `["ring" w shape]` | a band w wide along shape's edge |

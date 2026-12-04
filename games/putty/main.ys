@@ -60,7 +60,7 @@ defn view(s):
   d =: sdf-distance(b p)
   over =: d <= 0
   pulse =: 6 + (3 * clojure::math/sin(s.tick / 20))
-  label =: format("melt %.0f   distance %.1f%s" s.k d (if over "  inside" ""))
+  label =: format("melt %.0f  distance %.1f" s.k d)
   =>:
     vector:
       sdf-draw(nut-shader nut(s) {"color" "#59c2ff" "line" 2 "line-color" "#d8f0ff"})
