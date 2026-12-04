@@ -872,7 +872,8 @@ export class Game {
   // the state lacks (driver.ys engine-merge-init).
   async keepOrStart(keepState, mergeInit) {
     if (!(keepState && this.hasState)) return this.startNow();
-    if (mergeInit) return this.step('engine-merge-init', [this.initEnv()], 'init');
+    // The -env forms also keep env as engine-env, as the desktop does (src/game.rs).
+    if (mergeInit) return this.step('engine-merge-init-env', [this.initEnv()], 'init');
     return this.step('engine-redraw', [], 'view');
   }
 
@@ -1023,7 +1024,7 @@ export class Game {
     this.audio.stopVoices(); // a restart stops the game's voices
     this.particleEdits = {};
     await this.refreshParticles();
-    await this.step('engine-start', [env], 'init');
+    await this.step('engine-start-env', [env], 'init');
     this.render();
   }
 

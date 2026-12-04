@@ -65,8 +65,11 @@ licenses (what `gay-engine licenses --yaml` prints), for a credits screen. It
 is built into the engine, so a `read` works in `run`, `replay`, `shot`, bundles
 and the browser alike, with `"as" "yaml"` giving the data
 (`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}] "other" [...]} "web" {...}}`;
-a crate's `files` name its license texts by `text` id) or as text. It takes
-no other operation, and no other `engine://` file exists.
+a crate's `files` name its license texts by `text` id; `"engine"` is GAY
+Engine's own name, version, licence and LICENSE text, and `"plugins"` the native
+plugins compiled in) or as text. The [credits package](../packages/credits.md)
+draws it as a credits screen. It takes no other operation, and no other
+`engine://` file exists.
 
 `rename` keeps a file in its folder: both paths are under `user://`, or neither.
 Watches work on `user://` paths too, and report changes under those names.

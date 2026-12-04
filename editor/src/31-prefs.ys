@@ -58,7 +58,9 @@ defn ed-prefs-items(prefs):
     "-"
     hash-map("label" "High contrast" "hint" if(get(prefs "contrast") "on" "off"))
     "-"
-    hash-map("label" "CJK font" "hint" get(ED-CJK-NAMES ed-cjk(prefs))))
+    hash-map("label" "CJK font" "hint" get(ED-CJK-NAMES ed-cjk(prefs)))
+    "-"
+    "Third-party notices")
 
 # A zoom item: its hint is the zoom it goes to, and it is off when that is
 # the zoom now.
@@ -84,10 +86,15 @@ defn ed-ui-zoom-step(z dir):
   next =: first(filter(\(if((dir > 0) (_ > z) (_ < z))) steps))
   =>: next || z
 
-# A choice from the menu: the new prefs, saved, with the zoom applied.
-# Returns [s effects].
+# A choice from the menu: the new prefs, saved, with the zoom applied, or
+# the notices dialog opened. Returns [s effects].
 defn ed-prefs-commands(s ui):
   c =: ui-chosen(ui "prefs-menu")
+  if (c == 8):
+    then: vector(assoc(s "notices-open" true) [])
+    else: ed-prefs-apply(s c)
+
+defn ed-prefs-apply(s c):
   p =: ed-prefs(s)
   z =: ed-ui-zoom(p)
   np =:
@@ -104,3 +111,25 @@ defn ed-prefs-commands(s ui):
       zfx =: if((ed-ui-zoom(np) == z) vector() vector(hash-map("content-scale" ed-ui-zoom(np))))
       ffx =: if((ed-cjk(np) == ed-cjk(p)) vector() ed-cjk-fx(np))
       =>: vector(assoc(s "prefs" np) vec(concat(zfx ffx vector(hash-map("save" np "slot" "editor")))))
+
+# ---- third-party notices ----
+
+# The Aa menu's Third-party notices: everything the engine (and so every game
+# built with it) ships, with licences and texts, in the credits package's
+# view (packages/credits) over the editor.
+defn ed-notices-dialog(ui s):
+  sc =: s.screen
+  w =: min((sc.0 - 80) 900)
+  h =: min((sc.1 - 80) 620)
+  r =: vector(quot((sc.0 - w) 2) quot((sc.1 - h) 2) w h)
+  ui =: ui-modal(ui "notices" r hash-map("title" "Third-party notices" "buttons" ["Close"]))
+  body =: vector((r.0 + 12) (r.1 + 44) (r.2 - 24) (r.3 - 100))
+  ui-on-top: ui \(credits-view(_ "notices/credits" body get(s "notices")))
+
+# The dialog's Close (or escape) closes it; the view's selection and scroll
+# go into the state while it is open.
+defn ed-notices-take(s ui):
+  cond:
+    not(get(s "notices-open")): s
+    ((ui-modal-choice(ui "notices") == 0) || ui-cancelled?(ui "notices")): dissoc(s "notices-open" "notices")
+    else: assoc(s "notices" ui-value(ui "notices/credits" get(s "notices")))

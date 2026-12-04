@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A credits screen: the `credits` package.** `requires: [credits]` and
+  `credits-view(ui id r value)` list everything the game ships with, beside the selected entry's
+  licence and full text: the game's own credits (`"own"`), its packages that name a licence (with
+  their `license_file`), GAY Engine, the native plugins and every crate and asset in
+  `engine://notices.yaml` (which now also has `engine:`, the engine's own licence). The editor's Aa
+  menu shows the same under **Third-party notices**, and `games/widgets` has a Credits page. See
+  [docs/packages/credits.md](docs/packages/credits.md).
+
 - **Notices list native plugins, and an app's own.** `gay-engine licenses`, bundles'
   `THIRD_PARTY_NOTICES` and `engine://notices.yaml` list the native plugins compiled in (`plugins:`,
   with version, licence and notice). An engine or browser module built with an app's plugins

@@ -44,7 +44,9 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
 - **Aa** (the toolbar's right end): zoom the whole editor (100% to 200%) and switch
   to a high-contrast theme. The choice is yours, not the folder's: it is kept in the
   editor's own save slot and comes back next time (see
-  [accessibility](accessibility.md#in-the-editor)).
+  [accessibility](accessibility.md#in-the-editor)). Its **Third-party notices** lists
+  everything the engine ships (its plugins, crates and fonts) with their licences and
+  texts, in the [credits package](packages/credits.md)'s view.
 - **Scenes** (top left): the scenes in `scenes/`. Click one to open it; with
   unsaved changes it asks first (Save, Discard or Cancel). **New** makes an
   empty scene file, **Rename** renames the open one's file, **Delete** deletes

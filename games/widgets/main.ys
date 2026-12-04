@@ -24,6 +24,8 @@ defn config()::
   tick-rate: 60
   background: '#14161f'
   fonts: [outfit]
+  engine: "0.2"
+  requires: [credits]
 
 defn init(env)::
   page: title
@@ -52,6 +54,7 @@ defn update(s in):
       (s.page == "play"): play-ui(s ui)
       (s.page == "layout"): layout-ui(s ui)
       (s.page == "access"): access-ui(s ui)
+      (s.page == "credits"): credits-page-ui(s ui)
       else: settings-ui(s ui)
   ui =: ui-end(ui)
   s =: assoc(s "ui" ui "log" vec(take-last(3 into(s.log map(event-line ui-events(ui))))))
@@ -61,6 +64,7 @@ defn update(s in):
       (s.page == "play"): play-update(s ui)
       (s.page == "layout"): layout-update(s ui)
       (s.page == "access"): access-update(s ui)
+      (s.page == "credits"): credits-page-update(s ui)
       else: settings-update(s ui)
   with-ui-effects: s2 ui
 
@@ -77,13 +81,13 @@ defn event-line(e):
 
 # ---- title ----
 
-title-items =:: [Play, Settings, Layout, Accessibility, Quit]
+title-items =:: [Play, Settings, Layout, Accessibility, Credits, Quit]
 
 # Sizes go through ui-em, so the page still fits with bigger text.
 defn title-ui(s ui):
   ui =: ui-label(ui "Widgets" (W / 2) 24 {"size" 40 "align" "center" "color" "accent"})
   ui =: ui-label(ui str("Hello, " s.name) (W / 2) (24 + ui-em(ui 52)) {"align" "center" "color" "dim"})
-  ui-menu: ui "menu" vector(200 (24 + ui-em(ui 88)) 240 ui-em(ui 140)) title-items {"align" "center" "size" 22}
+  ui-menu: ui "menu" vector(200 (24 + ui-em(ui 88)) 240 ui-em(ui 168)) title-items {"align" "center" "size" 22}
 
 defn title-update(s ui):
   c =: ui-chosen(ui "menu")
@@ -92,7 +96,8 @@ defn title-update(s ui):
     (c == 1): assoc(s "page" "settings" "ui" ui-focus(ui "volume"))
     (c == 2): assoc(s "page" "layout" "ui" ui-focus(ui "tabs"))
     (c == 3): assoc(s "page" "access" "ui" ui-focus(ui "text-size"))
-    (c == 4): fx(s {"quit" true})
+    (c == 4): assoc(s "page" "credits" "ui" ui-focus(ui "credits/list"))
+    (c == 5): fx(s {"quit" true})
     else: s
 
 # ---- play: there is no game here, only the settings it would use ----
@@ -208,6 +213,24 @@ defn settings-update(s ui):
     ui-clicked?(ui "reset"): assoc(s "volume" 0.8 "speed" 3)
     else: s
 
+# ---- credits: the credits package's view ----
+
+# The game's own credit, listed before the engine's notices.
+game-credits =:: [{"name": "Outfit font", "license": "OFL-1.1", "text": "The Outfit font, by the Outfit Project Authors, under the SIL Open Font License 1.1 (assets/outfit-OFL.txt)."}]
+
+defn credits-page-ui(s ui):
+  ui =: ui-label(ui "Credits" 40 16 {"size" 32})
+  top =: 16 + ui-em(ui 44)
+  ui =: credits-view(ui "credits" vector(20 top (W - 40) ((H - top) - ui-em(ui 48))) s.credits {"own" game-credits "split" 0.45})
+  =>: ui-button(ui "back" vector(20 ((H - ui-em(ui 38)) - 4) 140 ui-em(ui 34)) "Back")
+
+defn credits-page-update(s ui):
+  s =: assoc(s "credits" ui-value(ui "credits" s.credits))
+  if ui-clicked?(ui "back"):
+    # The list goes with the page: the state keeps only what is on screen.
+    then: assoc(s "page" "title" "credits" nil "ui" ui-focus(ui "menu"))
+    else: s
+
 # ---- accessibility: text size and high contrast ----
 
 # The theme for the player's choices: the font, the high-contrast colors
@@ -240,5 +263,6 @@ defn view(s):
   log =: hash-map("text" join("   " s.log) "x" 16 "y" (H - 18) "size" 1 "color" ui-theme-color(s.ui "dim"))
   # High contrast paints the whole screen with the theme's background.
   back =: if(s.contrast vector(hash-map("rect" [0 0 W H] "color" ui-theme-color(s.ui "bg"))) [])
-  # The layout page has its own status bar where the log would go.
-  =>: vec(concat(back ui-view(s.ui) if((s.page == "layout") [] vector(log))))
+  # The layout page has its own status bar where the log would go, and the
+  # credits use the whole page.
+  =>: vec(concat(back ui-view(s.ui) if(((s.page == "layout") || (s.page == "credits")) [] vector(log))))
