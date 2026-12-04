@@ -37,7 +37,7 @@ ends.
 
 The start value (`from`) is the value in the state when that step starts, so
 a step after another starts where the first one ended. A value that isn't
-set starts at `[0 0]` for `pos`, 0 for `rot`, 1 for `scale`, and otherwise at
+set starts at `[0 0]` for `pos`, 0 for `rot`, 1 for `scale`, white for `tint`, and otherwise at
 0 (or a list of zeros) when the end value is a number (or a list). Anything
 else starts at the end value.
 

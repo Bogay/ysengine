@@ -171,8 +171,8 @@ defn tween-pause(s name paused):
 
 # ---- stepping
 
-# The value a field starts from when it isn't set: pos [0 0], rot 0, scale 1
-# on entities, else 0 (or zeros) when the end value is a number (or list).
+# The value a field starts from when it isn't set: pos [0 0], rot 0, scale 1,
+# tint white on entities, else 0 (or zeros) when the end value is a number (or list).
 defn tween-impl-base(seg):
   at =: get(seg "at")
   to =: get(seg "to")
@@ -181,6 +181,7 @@ defn tween-impl-base(seg):
     (root == "pos"): vector(0 0)
     (root == "rot"): 0
     (root == "scale"): 1
+    (root == "tint"): "#ffffff"
     number?(to): 0
     tl-impl-nums?(to): vec(repeat(count(to) 0))
     else: nil

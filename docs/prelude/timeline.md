@@ -42,7 +42,8 @@ events:
   file doesn't matter. A track without keys is skipped.
 - **Values**: numbers and lists of numbers (of the same length) interpolate.
   Colours (`'#rrggbb'`, `'#rgb'`, with alpha, or a name like `red`) blend in
-  RGB and come out as `"#rrggbb"`; at a key's own time you get the value
+  RGB and come out as `"#rrggbb"` (a colour written as an `[r g b a]` list
+  in 0..1 blends with one written as a string); at a key's own time you get the value
   exactly as written. Anything else (other strings, booleans, maps) holds
   until the next key.
 - **`ease`** on a key shapes the segment that *ends* at that key. Any curve

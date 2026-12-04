@@ -43,6 +43,11 @@ defn tl-done?(clip t):
 defn tl-impl-color?(v):
   string?(v) && (contains?(color-impl-names v) || boolean(re-matches(color-impl-hex-re v)))
 
+# A colour string or an [r g b] / [r g b a] list in 0..1 (a tint written
+# as a list blends with one written as hex).
+defn tl-impl-colorish?(v):
+  tl-impl-color?(v) || (tl-impl-nums?(v) && contains?(set([3 4]) count(v)))
+
 defn tl-impl-nums?(v):
   sequential?(v) && every?(number? v)
 
@@ -53,6 +58,7 @@ defn tl-impl-mix(a b k):
     (tl-impl-nums?(a) && tl-impl-nums?(b) && (count(a) == count(b))):
       mapv: fn([x y] (x + ((y - x) * k))) a b
     (tl-impl-color?(a) && tl-impl-color?(b)): color-mix(a b k)
+    (tl-impl-colorish?(a) && tl-impl-colorish?(b)): color-mix(a b k)
     else: a
 
 defn tl-impl-keys(track):

@@ -1019,8 +1019,27 @@ defn scene-impl-tint-under(pw w):
   if some?(pt):
     then:
       own =: get(w "tint")
-      assoc: w "tint" if(some?(own) scene-impl-tint-of(pt own) pt)
+      assoc: w "tint" if(some?(own) scene-impl-tint-named(pw pt own w) pt)
     else: w
+
+# A posed entity's tint as [r g b a] in 0..1 (parsed once for all its
+# looks), or nil without one. A bad colour names the entity.
+defn scene-impl-tint-vec(p):
+  t =: get(p "tint")
+  when some?(t): scene-impl-tint-named(p t "white")
+
+# a times b, where a is posed entity pa's tint and b is pb's (or a look's
+# colour): a bad tint throws naming its entity.
+defn scene-impl-tint-named(pa a b pb=nil):
+  try(scene-impl-tint-of(a b) catch(Exception e scene-impl-tint-blame(e pa a pb b)))
+
+defn scene-impl-tint-blame(e pa a pb b):
+  scene-impl-tint-check: pa a
+  when pb: scene-impl-tint-check(pb b)
+  throw: e
+
+defn scene-impl-tint-check(q c):
+  try(color-rgba(c) catch(Exception e throw(ex-info(str("entity " pr-str(get(q "id")) " has a bad tint -- " ex-message(e)) {}))))
 
 # A draw command with tint t multiplied into its colours.
 defn scene-impl-tint-cmd(t cmd):
@@ -1261,8 +1280,8 @@ defn scene-impl-world-draws(clips p v=nil):
   looks =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
   px =: get(p "parallax-from-parent")
   pl =: if(some?(px) \(assoc(_1 "parallax" px)) identity)
-  t =: get(p "tint")
-  tf =: if(some?(t) partial(scene-impl-tint-cmd t) identity)
+  t =: scene-impl-tint-vec(p)
+  tf =: if(t partial(scene-impl-tint-cmd t) identity)
   mapcat _ looks:
     fn(look):
       lk =: pl(look)
