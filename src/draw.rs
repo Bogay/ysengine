@@ -1774,10 +1774,15 @@ impl<'a> Builder<'a> {
         let m = self.xf;
         let at = |ps: &[[f32; 2]]| ps.iter().map(|&p| apply(m, p)).collect::<Vec<_>>();
         let rot = num(cmd, "rot", 0.0);
-        let ring = |[x, y, r]: [f32; 3]| (0..16).map(|i| {
-            let a = i as f32 / 16.0 * std::f32::consts::TAU;
-            [x + r * a.cos(), y + r * a.sin()]
-        }).collect::<Vec<_>>();
+        // The same polygon circle_shape draws, so the outline hugs the body.
+        let k = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
+        let ring = |[x, y, r]: [f32; 3]| {
+            let n = ((r * k * 0.8) as usize).clamp(12, 64);
+            (0..n).map(|i| {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                [x + r * a.cos(), y + r * a.sin()]
+            }).collect::<Vec<_>>()
+        };
         let mut edges = Vec::new();
         if let Some(r) = cmd.get("rect").filter(|r| r.is_list()) {
             if let Some(r) = fixed(Some(r)) {
