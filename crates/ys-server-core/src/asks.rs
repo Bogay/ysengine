@@ -7,13 +7,14 @@
 //! - `{"sql" ..}`, `{"sql-batch" ..}`, `{"kv" ..}`: the host's database
 //! - `{"hash" ..}`, `{"hmac" ..}`, `{"same" ..}`, `{"jwt" ..}`,
 //!   `{"sign-jwt" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness
+//! - `{"channel" ..}`: pub/sub channels ([`crate::channels`]), kept by the host
 
 use crate::config::AppConfig;
-use crate::{crypto, http};
+use crate::{channels, crypto, http};
 use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt"];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "channel"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})
@@ -44,6 +45,8 @@ pub enum Sorted {
     Store(Value),
     /// `{"random" body}`: [`crypto::random`] with the host's randomness.
     Random(Value),
+    /// A channel ask, checked; the host keeps the channels.
+    Channel(channels::Ask),
 }
 
 /// Sort one ask. `left_ms` is the time to the request's deadline (a fetch's
@@ -71,6 +74,10 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
         },
         "sql" | "sql-batch" | "kv" => Sorted::Store(effect.clone()),
         "random" => Sorted::Random(m["random"].clone()),
+        "channel" => match channels::parse(&m["channel"]) {
+            Ok(a) => Sorted::Channel(a),
+            Err(e) => Sorted::Done(failed(e)),
+        },
         k => match crypto::perform(effect, now_ms) {
             Some(a) => Sorted::Done(a),
             None => Sorted::Done(failed(format!("unknown ask {k:?} (asks: {})", KINDS.join(", ")))),
@@ -91,6 +98,8 @@ mod tests {
         assert!(matches!(sort(&json!({"sleep": 5000}), &c, 100.0, 0), Sorted::Sleep(ms) if ms == 100.0));
         assert!(matches!(sort(&json!({"kv": {"get": "a"}}), &c, 1.0, 0), Sorted::Store(_)));
         assert!(matches!(sort(&json!({"random": {"bytes": 4}}), &c, 1.0, 0), Sorted::Random(_)));
+        assert!(matches!(sort(&json!({"channel": {"receive": 10}}), &c, 1.0, 0), Sorted::Channel(_)));
+        assert!(matches!(sort(&json!({"channel": {"receive": "soon"}}), &c, 1.0, 0), Sorted::Done(_)));
         let Sorted::Done(h) = sort(&json!({"hash": {"text": ""}}), &c, 1.0, 0) else { panic!() };
         assert_eq!(h, json!("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
         let Sorted::Done(u) = sort(&json!({"nope": 1}), &c, 1.0, 0) else { panic!() };

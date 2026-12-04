@@ -186,6 +186,65 @@ Done by the server, so secrets are compared and checked the safe way:
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
 
+### Channels: pub/sub between requests
+
+A request can subscribe to named **channels**, and any handler (or a scheduled run) can
+publish to one. A channel is only a name: it needs no setup, has no seats and no start, and is
+gone when nobody subscribes, like a Socket.IO room or a Nakama stream. Apps use them for live
+fan-out where people come and go: a shared whiteboard, chat, "your save changed on another
+device". (The relay's rooms are different: they are lockstep sessions with fixed seats.)
+
+The quickest way is `channel-events`: a stream of server-sent events from channels.
+
+```yaml
+routes =::
+- [GET,  /rooms/:room/events, events]
+- [POST, /rooms/:room/say,    say]
+
+defn events(req):
+  channel-events: "room:$(req.params.room)" hash-map("as" hash-map("name" req.query.name))
+
+defn say(req):
+  ask publish("room:$(req.params.room)" req.body):
+    fn(r): json(hash-map("heard-by" r.subscribers))
+```
+
+In the browser, `new EventSource('/rooms/a/events?name=ann')` gets a `subscribed` event first
+(`{"ok" true "id" n "members" {channel [members]}}`), then each published message as an
+unnamed event (`onmessage`; its data is `{"channel" c "data" d}`), and `joined` and `left`
+events as others with an `as` come and go. A comment every 15 s keeps proxies from closing
+the connection. `opts`: `"as"` (presence data), `"keepalive"` (seconds), `"event"` (a
+function from a message to `sse(..)` text, or nil to skip it).
+
+Underneath are asks, for streams of your own or a long poll:
+
+- `subscribe(channels)`, `subscribe(channels member)`: a name or a list; `member` is any
+  data the others see. Answers `{"ok" true "id" n "members" {channel [the others' members]}}`.
+  The request stays subscribed until it ends: its stream is done, the client goes away, or
+  its reply is sent.
+- `unsubscribe(channels)`.
+- `publish(channel data)`, `publish(channel data except)`: to every subscriber but the one
+  whose `id` is `except` (the sender's own stream, say). Answers `{"ok" true "subscribers" n}`.
+- `receive(ms)`: the messages that came since the last receive, waiting up to `ms` (and the
+  request's deadline) for one. Answers `{"ok" true "messages" [..] "missed" n}`; a message
+  is `{"channel" c "data" d}`, `{"channel" c "joined" member}` or `{"channel" c "left"
+  member}`. `"gone" true`: the client left; `"closing" true`: the server is stopping, or a reload
+  replaced the app (end the stream: the drain doesn't wait for it, and an EventSource
+  reconnects to the new version).
+- `channel-members(channel)`: `{"ok" true "count" n "members" [..]}` (`count` includes
+  subscribers with no member).
+- `channel-list(prefix)`: `{"ok" true "channels" [{"name" "count"}]}`, by name.
+
+Limits: names up to 200 bytes, 64 channels per request, messages and members up to 64 KiB
+as JSON, and 256 messages or 1 MiB waiting per subscriber, whichever comes first (past
+that the oldest go, counted in `missed`, so a slow client can't grow the server's memory). Channels live in the server process: every isolate and every reload shares them,
+but several machines behind a load balancer don't (that needs a broker; not built). In
+`gay-server test`, channel asks get answers from the test like fetch; `backend/live-board` is
+a whiteboard built on them, and its `e2e.mjs` runs two listeners against a real server.
+
+Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a package on top:
+`channel-list` and `channel-members` give what it needs to know.
+
 ### Middleware
 
 Middleware is a function from a handler to a handler:
@@ -357,8 +416,8 @@ the log with the request's id), and:
   read them again; restart for a new certificate.
 - **Metrics:** `--metrics 127.0.0.1:9090` (or app.yaml `metrics:`) serves Prometheus text
   at `/metrics` on an address of its own, away from the app's: requests by status class,
-  in flight, a latency histogram, asks by kind, reloads, isolate restarts and the memory
-  the process holds.
+  in flight, a latency histogram, asks by kind, reloads, isolate restarts, channels and
+  their subscribers, and the memory the process holds.
 
 ### One file, and Docker
 
@@ -465,6 +524,7 @@ The app runs unchanged, with these differences:
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
+| channels | in the server process | not yet: channel asks answer `{"ok" false ..}` (a Durable Object per channel is the plan) |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS

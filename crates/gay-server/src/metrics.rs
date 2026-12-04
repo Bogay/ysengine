@@ -85,8 +85,9 @@ impl Metrics {
         }
     }
 
-    /// The Prometheus text format.
-    pub fn render(&self) -> String {
+    /// The Prometheus text format; `channels`: channels and their
+    /// subscribers now ([`crate::channels::Hub::counts`]).
+    pub fn render(&self, channels: (usize, usize)) -> String {
         let mut o = String::new();
         let mut counter = |name: &str, help: &str, kind: &str, rows: &[(String, String)]| {
             let _ = writeln!(o, "# HELP {name} {help}\n# TYPE {name} {kind}");
@@ -110,6 +111,8 @@ impl Metrics {
         counter("gay_server_isolate_restarts_total", "Isolates loaded again after the runtime panicked.", "counter", &[(String::new(), g(&self.isolate_restarts))]);
         counter("gay_server_scheduled_total", "Scheduled runs (app.yaml cron).", "counter", &[(String::new(), g(&self.scheduled))]);
         counter("gay_server_scheduled_failures_total", "Scheduled runs that failed.", "counter", &[(String::new(), g(&self.scheduled_failures))]);
+        counter("gay_server_channels", "Pub/sub channels with subscribers.", "gauge", &[(String::new(), channels.0.to_string())]);
+        counter("gay_server_channel_subscribers", "Requests subscribed to a channel.", "gauge", &[(String::new(), channels.1.to_string())]);
         counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), ysc::mem::live().to_string())]);
         o
     }
@@ -140,12 +143,13 @@ mod tests {
         m.asked(&json!([{"sql": {}}, {"fetch": {}}, {"nope": 1}]), true);
         m.ran_scheduled(204);
         m.ran_scheduled(500);
-        let t = m.render();
+        let t = m.render((2, 3));
         assert!(t.contains("gay_server_requests_total{class=\"2xx\"} 1\n"), "{t}");
         assert!(t.contains("gay_server_requests_in_flight 1\n"), "{t}");
         assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.0025\"} 0\n"), "{t}");
         assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.005\"} 1\n"), "{t}");
         assert!(t.contains("gay_server_scheduled_total 2\n") && t.contains("gay_server_scheduled_failures_total 1\n"), "{t}");
+        assert!(t.contains("gay_server_channels 2\n") && t.contains("gay_server_channel_subscribers 3\n"), "{t}");
         assert!(t.contains("gay_server_asks_total{kind=\"sql\"} 1\n") && t.contains("gay_server_asks_total{kind=\"unknown\"} 1\n"), "{t}");
     }
 }
