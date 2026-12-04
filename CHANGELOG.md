@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **htmx in gay-server.** The server prelude reads htmx's request headers (`htmx?(req)`, `htmx-target`)
+  and sets the ones it acts on (`htmx-trigger`, `htmx-retarget`, `htmx-reswap`, `htmx-push-url`,
+  `htmx-redirect`, `htmx-refresh`); `htmx-view(req page part)` answers htmx with the part and others with
+  the page. The html package takes `name?=expr` for an attribute that is there only when expr is true
+  (`input(type=checkbox checked?=t.done)`). `backend/htmx-todo` is a todo list that updates in place. See
+  [docs/server.md](docs/server.md#htmx).
+
 - **HTML as YAML data: the `html` package.** `requires: [html]` (which loads `template` too) writes HTML
   Pug-style: keys are elements (`div.card#main(href=/x hx-post=/like)`), values are their content, and
   text and attributes are escaped. `html-string(tree)` renders data built in code; `html-render(tree data

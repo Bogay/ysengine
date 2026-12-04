@@ -1,0 +1,143 @@
+!ys-0
+
+# A todo list with htmx (https://htmx.org): the page is HTML written as
+# YAML data (the html package), and each action answers with only the
+# HTML that changes. htmx swaps it in, so the page updates without a
+# reload, and without htmx the form still works.
+#
+#   gay-server dev backend/htmx-todo      then  open localhost:8787/
+#   gay-server test backend/htmx-todo --db
+#
+# - Adding posts the form; the reply is the new <li>, put at the end of
+#   the list, and an HX-Trigger event tells the counter to load itself.
+# - The checkbox and the x button answer with the item, or nothing.
+# - Search asks for /todos?q= as you type and gets the list block alone.
+# - An empty title answers into #error instead (HX-Retarget, HX-Reswap),
+#   and "Clear done" asks htmx to reload the page (HX-Refresh).
+
+routes =::
+- [GET,    /,                  home]
+- [GET,    /todos,             list]
+- [POST,   /todos,             add]
+- [POST,   /todos/:id/toggle,  toggle]
+- [DELETE, /todos/:id,         delete]
+- [GET,    /count,             counter]
+- [POST,   /clear,             clear]
+
+# htmx itself, from its CDN, pinned with Subresource Integrity.
+HTMX =: 'https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js'
+HTMX-SRI =: 'sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+'
+
+views =:
+  html-parse-all::
+    layout:
+    - doctype:
+    - html(lang=en):
+      - head:
+        - meta(charset=utf-8):
+        - title: Todos
+        - script(src="{{htmx}}" integrity="{{sri}}" crossorigin=anonymous):
+        - style:
+            raw: |
+              body { font: 16px system-ui; max-width: 32rem; margin: 2rem auto; }
+              li { list-style: none; padding: .25rem 0; }
+              li.done span { text-decoration: line-through; color: #888; }
+              li button { border: 0; background: none; cursor: pointer; }
+      - body:
+        - main:
+          - block content:
+
+    page:
+      extends layout:
+      - block content:
+        - h1: Todos
+        - p#count(hx-get=/count hx-trigger="todos-changed from:body"):
+          - include count:
+        - form(method=post action=/todos hx-post=/todos hx-target=#todos hx-swap=beforeend hx-on::after-request="this.reset()"):
+          - input(name=title required placeholder="What needs doing?" autofocus):
+          - ' '
+          - button: Add
+        - p#error:
+        - p:
+          - input(type=search name=q value="{{q}}" placeholder=Search hx-get=/todos hx-trigger="input changed delay:300ms, search" hx-target=#todos):
+        - ul#todos:
+          - block items:
+            - each t in todos:
+              - include item:
+        - form(method=post action=/clear hx-post=/clear):
+          - button: Clear done
+
+    item:
+      li(id="todo-{{t.id}}" class="{{#if t.done}}done{{/if}}"):
+      - input(type=checkbox checked?=t.done hx-post="/todos/{{t.id}}/toggle" hx-target="#todo-{{t.id}}" hx-swap=outerHTML):
+      - ' '
+      - span: '{{t.title}}'
+      - ' '
+      - button(hx-delete="/todos/{{t.id}}" hx-target="#todo-{{t.id}}" hx-swap=outerHTML title=Delete): ×
+
+    count: '{{left}} left of {{total}}'
+
+defn view(name data):
+  html-render: get(views name) merge(hash-map("htmx" HTMX "sri" HTMX-SRI) data) hash-map("partials" views)
+
+# The todos (title matching q, if given), then f of them.
+defn with-todos(q f):
+  ask sql('SELECT id, title, done FROM todos WHERE title LIKE ? ORDER BY id' str("%" q "%")):
+    \(f(mapv(todo-row _.rows)))
+
+defn todo-row(r): assoc(r "done" (get(r "done") == 1))
+
+defn counts(todos):
+  hash-map("total" count(todos) "left" count(remove(\(get(_ "done")) todos)))
+
+defn home(req):
+  q =: get(req.query "q" "")
+  with-todos q:
+    fn(todos):
+      html: view("page" merge(hash-map("todos" todos "q" q) counts(todos)))
+
+# The list for search: the items block for htmx, the whole page otherwise.
+defn list(req):
+  q =: get(req.query "q" "")
+  with-todos q:
+    fn(todos):
+      data =: merge(hash-map("todos" todos "q" q) counts(todos))
+      htmx-view req:
+        \(view("page" data))
+        \(html-render-block(get(views "page") "items" data hash-map("partials" views)))
+
+defn add(req):
+  title =: clojure::string/trim(str(get(req.body "title" "")))
+  if empty?(title):
+    if htmx?(req):
+      htmx-retarget: htmx-reswap(html("A todo needs a title.") "innerHTML") "#error"
+      html: 422 "A todo needs a title."
+    ask sql('INSERT INTO todos (title) VALUES (?)' title):
+      fn(r):
+        t =: hash-map("id" r.last-id "title" title "done" false)
+        if htmx?(req):
+          htmx-trigger: html(view("item" {"t" t})) "todos-changed"
+          redirect: 303 "/"
+
+defn toggle(req):
+  ask sql('UPDATE todos SET done = 1 - done WHERE id = ?' req.params.id):
+    fn(_):
+      ask sql('SELECT id, title, done FROM todos WHERE id = ?' req.params.id):
+        fn(r):
+          if empty?(r.rows):
+            html: 404 ""
+            htmx-trigger: html(view("item" {"t" todo-row(first(r.rows))})) "todos-changed"
+
+# An empty answer: htmx swaps the <li> for nothing.
+defn delete(req):
+  ask sql('DELETE FROM todos WHERE id = ?' req.params.id):
+    \(htmx-trigger(html("") "todos-changed"))
+
+defn counter(req):
+  with-todos "":
+    \(html(view("count" counts(_))))
+
+# Every done todo goes; htmx reloads the page, a plain form goes back to it.
+defn clear(req):
+  ask sql('DELETE FROM todos WHERE done = 1'):
+    \(if(htmx?(req) htmx-refresh() redirect(303 "/")))
