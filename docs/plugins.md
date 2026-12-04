@@ -138,6 +138,7 @@ gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
 gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
 gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing]
 gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
+gay-engine pkg update games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
 gay-engine pkg verify games/mygame    # do the folders still match the lock?
 gay-engine pkg install games/mygame   # fetch the locked version of any missing folder
 gay-engine pkg remove games/mygame trail
@@ -365,6 +366,24 @@ A game that still uses `pack://kenney-ui/buttons/blue` then reads
 data file (prefab, scene, ...) moved this way is in `env` under both
 addresses. The game's own override of the old address (above) comes first,
 and its override of the new address applies to the old one too.
+
+`gay-engine pkg update <game> --fix-addresses` (naming packages or not)
+updates them and then writes the new addresses into the game's own files
+(main.ys, and the `.ys` and `.yaml` files in `src/` and the data folders),
+printing each changed line as a diff:
+
+```
+--- prefabs/door.yaml
++++ prefabs/door.yaml
+@@ line 1 @@
+-sprite: pack://kenney-ui/buttons/blue
++sprite: pack://kenney-ui/ui/buttons/blue
+```
+
+It goes by the installed package's `renamed:`, so it also works on a
+package that is already up to date. An ending such as `.png` is kept, and
+nothing else in the files changes; commit first to have the old text to
+compare with.
 
 Keep earlier moves in the list when a file moves again: `a: b` then `b: c`
 sends `a` straight to `c`. A list that goes in a circle (`a: b, b: a`) stops
