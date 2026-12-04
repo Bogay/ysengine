@@ -558,6 +558,7 @@ them for changes yet.
            "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
+ "woke": "timer",                   // turn-based, only on an update-again ("again") or wake-in ("timer") update
  "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing, see Text
  "close": true,                     // only when the window was closed after an ask-close effect
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
@@ -671,6 +672,8 @@ show its own "leave site?" prompt instead.
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
+| `{"update-again" true}` | a turn-based game: one more update straight away, with `input.woke` `"again"` and nothing pressed. For widgets built before this update changed the state (the ui prelude asks for it itself after a frame with ui events). A game that asks every time runs at most about 60 of them a second. Not online |
+| `{"wake-in" 1.0}` | a turn-based game: one more update after that many seconds, with `input.woke` `"timer"`; a later one replaces it, `null` cancels it. An app that changes once a second can stay turn-based. Not online |
 | `{"mesh-make" "chunk" "positions" [x y z ...] "indices" [...]}` | make a 3D mesh from vertex data and draw it by name afterwards (also `normals`, `uvs`, `colors`; `{"mesh-free" "chunk"}` removes it). See [Meshes made at run time](#meshes-made-at-run-time) |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
 | `{"open" "https://example.com"}` | open a web address in the player's browser (`http`, `https`) or a `mailto:` address in their mail app, through the system's opener (`xdg-open`, macOS `open`, Windows' URL handler); in the browser a new tab, then or on the player's next click or key press if the browser blocked it. For links in notes, credits, "report a bug" and store pages. Other schemes (files, `javascript:`) are refused with a log line. Replays, `shot` and hosted games only print `[open] address`; online games drop it, since every machine runs every player's update |

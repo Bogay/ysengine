@@ -196,7 +196,10 @@ pub enum FxClass {
 pub fn fx_class(e: &Value) -> FxClass {
     if crate::physics::Physics::is_effect(e) || crate::game::tick_rate_effect(e).is_some() || crate::game::is_locale_effect(e) {
         FxClass::State
-    } else if crate::files::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some() {
+    } else if crate::files::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
+        || e.get("update-again").is_some()
+        || e.get("wake-in").is_some()
+    {
         FxClass::Offline
     } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
         FxClass::OneShot
@@ -1579,6 +1582,8 @@ mod tests {
             (json!({"pick": [1, 2], "id": "p"}), Offline),
             (json!({"load": "world"}), Offline),
             (json!({"open": "https://example.com"}), Offline),
+            (json!({"update-again": true}), Offline),
+            (json!({"wake-in": 1}), Offline),
         ];
         for (e, want) in cases {
             assert_eq!(fx_class(&e), want, "{e}");
