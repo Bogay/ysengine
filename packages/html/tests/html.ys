@@ -1,0 +1,87 @@
+!ys-0
+# The html package: elements from keys, escaping, attributes, void
+# elements, templates with control keys, partials, layouts and blocks.
+
+defn err(f):
+  try: f() catch(Exception e ex-message(e))
+defn fails(label f what):
+  expect: label err(f) str("html" ":" " " what)
+
+page =::
+- doctype: html
+- html(lang=en):
+  - head:
+    - meta(charset=utf-8):
+    - title: Hi
+  - body:
+    - h1.title#top: Hello
+    - p: [Some, {b: bold}, text]
+
+card =::
+  article.card:
+  - h2: '{{title}}'
+  - p: '{{body}}'
+
+layout =::
+- doctype:
+- title:
+  - block title: Site
+- main:
+  - block content:
+
+list =::
+  extends layout:
+  - block title: Books
+  - block content:
+    - ul#books:
+      - block items:
+        - each b, i in books:
+          - li(data-i="{{i}}"): '{{b.title}}'
+        - else:
+          - li.empty: 'No books for "{{q}}"'
+
+=>: check(
+  expect("an element" html-string({"p" "Hi"}) "<p>Hi</p>")
+  expect("classes and an id" html-string({"p.a.b#x" "Hi"}) "<p id=\"x\" class=\"a b\">Hi</p>")
+  expect("a div by default" html-string({".card" nil}) "<div class=\"card\"></div>")
+  expect("text is escaped" html-string({"p" "<script>&\"'"}) "<p>&lt;script&gt;&amp;&quot;&#39;</p>")
+  expect("numbers" html-string({"td" 3}) "<td>3</td>")
+  expect("nested and in order" html-string(page) "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Hi</title></head><body><h1 id=\"top\" class=\"title\">Hello</h1><p>Some<b>bold</b>text</p></body></html>")
+  expect("attributes" html-string({"a(href=/x target=_blank)" "go"}) "<a href=\"/x\" target=\"_blank\">go</a>")
+  expect("quoted attributes" html-string({"a(title=\"a b\", data-x='1')" "go"}) "<a title=\"a b\" data-x=\"1\">go</a>")
+  expect("bare attributes" html-string({"input(type=checkbox checked)" nil}) "<input type=\"checkbox\" checked>")
+  expect("hx attributes" html-string({"button(hx-post=/like hx-target=#count hx-swap=outerHTML)" "Like"}) "<button hx-post=\"/like\" hx-target=\"#count\" hx-swap=\"outerHTML\">Like</button>")
+  expect("an & map" html-string({"a.btn" [{"&" {"href" "/u?a=1&b=2" "class" "big" "hidden" false "open" true}} "x"]}) "<a class=\"btn big\" href=\"/u?a=1&amp;b=2\" open>x</a>")
+  expect("an & class list" html-string({"p" [{"&" {"class" ["a" nil "b"]}}]}) "<p class=\"a b\"></p>")
+  expect("void elements" html-string([{"br" nil} {"img(src=a.png alt=\"\")" nil}]) "<br><img src=\"a.png\" alt=\"\">")
+  expect("raw" html-string({"div" {"raw" "<b>x</b>"}}) "<div><b>x</b></div>")
+  expect("comments" html-string({"comment" "a -- b"}) "<!-- a - - b -->")
+  expect("braces are text in html-string" html-string({"p" "{{x}}"}) "<p>{{x}}</p>")
+  fails("content in a void element" \(html-string({"br" "x"})) "<br> can't have content")
+  fails("a bad key" \(html-string({"p!" "x"})) "can't read \"p!\" as an element (tag.class#id(attr=value))")
+  fails("an attribute name that would end the tag" \(html-string({"p" [{"&" {"x\"><script>" "1"}}]})) "can't use \"x\\\"><script>\" as an attribute name")
+  fails("an attribute name with <" \(html-string({"a(on<b=1)" "x"})) "can't use \"on<b\" as an attribute name")
+  expect("framework attribute names" html-string({"p(x-on:click=go @click.prevent=go :class=c)" "x"}) "<p x-on:click=\"go\" @click.prevent=\"go\" :class=\"c\">x</p>")
+  expect("raw in a template is markup; values in it are still escaped" html-render({"p" {"raw" "<i>{{x}}</i>"}} {"x" "<b>"}) "<p><i>&lt;b&gt;</i></p>")
+  expect("a value not escaped" html-render({"p" "{{{x}}}"} {"x" "<b>"}) "<p><b></p>")
+  fails("templates only" \(html-string({"if x" "y"})) "\"if x\" needs a template (html-render), not html-string")
+  expect("escape" html-escape("<a href='x'>&</a>") "&lt;a href=&#39;x&#39;&gt;&amp;&lt;/a&gt;")
+  expect("a template" html-render(card {"title" "T" "body" "<b>"}) "<article class=\"card\"><h2>T</h2><p>&lt;b&gt;</p></article>")
+  expect("as template text" html-template({"p.x" "a < {{b}}"}) "<p class=\"x\">a &lt; {{b}}</p>")
+  expect("tags in attributes" html-render({"a(href=\"/b/{{id}}\")" "{{name}}"} {"id" "1&2" "name" "x"}) "<a href=\"/b/1&amp;2\">x</a>")
+  expect("tags with spaces in attributes" html-render({"a(href={{ url | default '/' }})" "x"} {}) "<a href=\"/\">x</a>")
+  expect("if and else" html-render([{"if admin" {"b" "yes"}} {"else" "no"}] {"admin" false}) "no")
+  expect("else if" html-render([{"if a" "A"} {"else if b" "B"} {"else" "C"}] {"b" 1}) "B")
+  expect("unless" html-render({"unless a" "none"} {}) "none")
+  expect("each" html-render({"ul" {"each x in xs" {"li" "{{x}}"}}} {"xs" ["a" "<"]}) "<ul><li>a</li><li>&lt;</li></ul>")
+  expect("each with an index" html-render({"each x, i in xs" "{{i}}{{x}}"} {"xs" ["a" "b"]}) "0a1b")
+  expect("each else" html-render([{"each x in xs" "{{x}}"} {"else" "empty"}] {"xs" []}) "empty")
+  expect("with" html-render({"with user" "{{name}}"} {"user" {"name" "Bo"}}) "Bo")
+  expect("include with locals" html-render({"each p in posts" {"include card title=p.t body=\"!\"" nil}} {"posts" [{"t" "A"} {"t" "B"}]} {"partials" {"card" card}}) "<article class=\"card\"><h2>A</h2><p>!</p></article><article class=\"card\"><h2>B</h2><p>!</p></article>")
+  expect("partials can be template text" html-render({"include x" nil} {"n" "<"} {"partials" {"x" "<i>{{n}}</i>"}}) "<i>&lt;</i>")
+  expect("a layout" html-render(list {"books" [{"title" "Dune"}]} {"partials" {"layout" layout}}) "<!DOCTYPE html><title>Books</title><main><ul id=\"books\"><li data-i=\"0\">Dune</li></ul></main>")
+  expect("a block alone" html-render-block(list "items" {"books" [] "q" "<x>"} {"partials" {"layout" layout}}) "<li class=\"empty\">No books for &quot;&lt;x&gt;&quot;</li>")
+  expect("own escape" html-render({"p" "{{x}}"} {"x" "<"} {"escape" identity}) "<p><</p>")
+  expect("parse once" html-render(html-parse(card "card") {"title" "1"}) "<article class=\"card\"><h2>1</h2><p></p></article>")
+  fails("a stray else" \(html-template([{"p" "x"} {"else" "y"}])) "\"else\" comes after no if, unless, each or with")
+  fails("else if after each" \(html-template([{"each x in y" "x"} {"else if z" "y"}])) "\"else if z\" only goes after if or unless"))

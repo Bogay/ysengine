@@ -12,11 +12,18 @@ pub struct Package {
     pub files: &'static [(&'static str, &'static str)],
 }
 
-pub const PACKAGES: &[Package] = &[Package {
-    name: "template",
-    requires: &[],
-    files: &[("05-template.ys", include_str!("../../../packages/template/05-template.ys"))],
-}];
+pub const PACKAGES: &[Package] = &[
+    Package {
+        name: "template",
+        requires: &[],
+        files: &[("05-template.ys", include_str!("../../../packages/template/05-template.ys"))],
+    },
+    Package {
+        name: "html",
+        requires: &["template"],
+        files: &[("10-html.ys", include_str!("../../../packages/html/10-html.ys"))],
+    },
+];
 
 /// The packages `names` ask for and the ones they require, each once:
 /// their files in load order (by file name, as a game loads them).
@@ -59,6 +66,9 @@ mod tests {
         assert!(files_for(&[]).unwrap().is_empty());
         let f = files_for(&["template".into(), "template".into()]).unwrap();
         assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys"]);
+        // html brings template, which loads first.
+        let f = files_for(&["html".into()]).unwrap();
+        assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
         let e = files_for(&["hex".into()]).unwrap_err();
         assert!(e.contains("\"hex\"") && e.contains("template"), "{e}");
     }

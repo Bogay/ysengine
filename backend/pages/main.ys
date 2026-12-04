@@ -2,7 +2,9 @@
 
 # Pages from templates (docs/packages/template.md) on gay-server: a layout,
 # a page that extends it, a partial with locals, and one block alone for a
-# request that only wants the list (as htmx asks for a fragment).
+# request that only wants the list (as htmx asks for a fragment). /shelf
+# is the same list written with the html package (docs/packages/html.md):
+# HTML as YAML data, using the template layout as its partial.
 #
 #   gay-server dev backend/pages        then  open localhost:8787/
 #   gay-server test backend/pages
@@ -11,6 +13,7 @@ routes =::
 - [GET, /,             home]
 - [GET, /books,        books]
 - [GET, /books/:id,    book]
+- [GET, /shelf,        shelf]
 
 # Templates are parsed once, when the app loads.
 views =:
@@ -80,3 +83,23 @@ defn book(req):
   if b:
     html: view("book" {"book" b})
     html: 404 view("home" {"who" "stranger" "count" count(library)})
+
+# The shelf as an html tree: keys are elements, `each` and `else` are the
+# template's loop, and values are escaped by default.
+shelf-view =:
+  html-parse::
+    extends layout:
+    - block title: Shelf
+    - block content:
+      - h1.shelf: '{{count | default 0}} on the shelf'
+      - ul#books:
+        - each b in books:
+          - li(data-year="{{b.year}}"):
+            - a(href="/books/{{b.id}}"): '{{b.title}}'
+            - ' by '
+            - em: '{{b.author | default "someone"}}'
+        - else:
+          - li: Empty
+
+defn shelf(req):
+  html: html-render(shelf-view {"books" library "count" count(library)} {"partials" views})

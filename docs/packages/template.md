@@ -49,7 +49,7 @@ template is a plain map, so it can go in a game's state.
 
 | Key | What it does |
 |---|---|
-| `"escape"` | `fn(text)` that every `{{ value }}` goes through. By default nothing is escaped, since a template can make any kind of text. For HTML, pass an HTML escaper (the `html` package will have one) |
+| `"escape"` | `fn(text)` that every `{{ value }}` goes through. By default nothing is escaped, since a template can make any kind of text. For HTML, pass an HTML escaper, such as the [html](html.md) package's `html-escape` (its `html-render` passes it for you) |
 | `"partials"` | `{name template}` for `{{> name}}` and `{{#extends name}}` |
 | `"filters"` | `{name fn(value & args)}`, added to the built-in filters |
 | `"strict"` | `true`: a value that isn't there is an error instead of `""` |
@@ -186,8 +186,8 @@ defn view(name data): template-render(get(views name) data {"escape" esc "partia
 defn home(req): html(view("home" {"who" get(req.query "who" "reader")}))
 ```
 
-Not built yet, for later server-rendered UI work: an `html` package (HTML as YAML
-data, Pug-style, on top of this one, with an HTML escaper), htmx helpers (`HX-Trigger`
+The [html](html.md) package writes the same pages as YAML data, Pug-style, and escapes
+values by default. Not built yet, for later server-rendered UI work: htmx helpers (`HX-Trigger`
 and `HX-Redirect` replies, a block per `HX-Target`), forms (reading and refilling
 fields, errors per field), CSRF tokens, and a views convention (a `views/` folder
 loaded as partials). gay-server can't read files yet, so an app's templates live in

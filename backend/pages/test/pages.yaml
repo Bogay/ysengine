@@ -54,3 +54,12 @@
 - name: no such book
   request: {path: /books/9}
   reply: {status: 404}
+
+- name: the shelf, an html tree in the template layout
+  request: {path: /shelf}
+  reply:
+    html: |
+      <!doctype html>
+      <title>Shelf</title>
+      <main>
+      <h1 class="shelf">3 on the shelf</h1><ul id="books"><li data-year="1965"><a href="/books/1">Dune</a> by <em>Frank Herbert</em></li><li data-year="1961"><a href="/books/2">Solaris</a> by <em>Stanisław Lem</em></li><li data-year="1940"><a href="/books/3">Tom &amp; Jerry &lt;comics&gt;</a> by <em>someone</em></li></ul></main>

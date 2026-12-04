@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **HTML as YAML data: the `html` package.** `requires: [html]` (which loads `template` too) writes HTML
+  Pug-style: keys are elements (`div.card#main(href=/x hx-post=/like)`), values are their content, and
+  text and attributes are escaped. `html-string(tree)` renders data built in code; `html-render(tree data
+  opts)` treats the tree as a template, where strings hold `{{ }}` tags and keys can be `if`, `else`,
+  `each x in xs`, `with`, `include card title="New"`, `extends layout` and `block name`;
+  `html-render-block` renders one block alone. Values are escaped with `html-escape` unless opts says
+  otherwise. Also in gay-server apps (`requires: [html]`). See [docs/packages/html.md](docs/packages/html.md).
+
 - **3D: repeating and scrolling textures on meshes and billboards** ([#549](https://github.com/Bogay/ysengine/issues/549)).
   `repeat: true | x | y` and `offset: [u v]` on `mesh` and `billboard`, spelled as on a sprite: with
   `repeat` uvs outside 0..1 wrap around the image instead of taking its edge pixels, so tiled ground is one
