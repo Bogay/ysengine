@@ -15,6 +15,8 @@ routes =::
 - [POST, /echo,   echo]
 - [GET,  /stream, streamed]
 - [GET,  /last-cron, last-cron]
+- [GET,  /channel, channel-steps]
+- [GET,  /channels, channels]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -101,3 +103,19 @@ defn scheduled(event):
   ask kv-put('last-cron' hash-map('cron' event.cron 'time' number?(event.time) 'id' string?(event.id))): \(nil)
 
 defn last-cron(req): ask(kv-get('last-cron') \(json(_.value)))
+
+# Channels: subscribe, publish to itself, receive it, see who is there.
+# The request ends with its reply, which leaves the channel (/channels).
+defn channel-steps(req):
+  ask subscribe(['e2e'] hash-map('n' 1)):
+    fn(sub):
+      ask publish('e2e' 'hi'):
+        fn(pub):
+          ask receive(2000):
+            fn(got):
+              ask channel-members('e2e'):
+                fn(who):
+                  json:
+                    hash-map('members' sub.members 'sent' pub.subscribers 'got' got.messages 'who' who)
+
+defn channels(req): ask(channel-list('e2e') \(json(_.channels)))
