@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Native plugins from outside the engine's repository** ([#489](https://github.com/Bogay/ysengine/issues/489)).
+  An app lists its own plugin crates in a crate named `gay-extra`, and the engine builds with it in
+  place of its empty `crates/gay-extra` through cargo's `[patch]`: in a checkout, `GAY_PLUGINS=<folder>
+  scripts/build.sh`, `scripts/build-web.sh` and `cargo install --path . $(scripts/plugins.sh)`. Nothing in the engine is edited,
+  and the desktop engine, the browser module and `bundle --web` all have the plugins. See
+  [docs/plugins.md](docs/plugins.md#a-plugin-of-your-own).
+
 - **Save-as, offer and open-file** ([#480](https://github.com/Bogay/ysengine/issues/480),
   [#487](https://github.com/Bogay/ysengine/issues/487)). `{"fs" "save-as" "name" "board.yaml" "yaml" d}`,
   `{"fs" "offer" "path" "user://exports/a.svg"}` and `{"fs" "open-file" "accept" [".yaml"] "as" "yaml"}`

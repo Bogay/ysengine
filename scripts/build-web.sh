@@ -18,6 +18,8 @@
 # packages never go stale. The builds need the wasm32-unknown-unknown target
 # and a wasm-bindgen CLI of the version in the packages' Cargo.lock files;
 # unless --no-install, they are installed with rustup and cargo install.
+# With GAY_PLUGINS set to an app's gay-extra crate, the engine module has its
+# native plugins too (scripts/plugins.sh, docs/plugins.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -64,11 +66,14 @@ if [ "$have" != "$want" ]; then
 fi
 
 # --- the packages -------------------------------------------------------------
+flags=$(scripts/plugins.sh)
+plugins=()
+[ -z "$flags" ] || mapfile -t plugins <<< "$flags"
 # build DIR CRATE: build web/DIR to wasm and bind it into web/DIR/pkg.
 build() {
   echo "== web/$1/pkg"
   (cd "web/$1" &&
-    cargo build --release --target wasm32-unknown-unknown &&
+    cargo build --release --target wasm32-unknown-unknown "${@:3}" &&
     wasm-bindgen --target web --no-typescript --out-dir pkg "target/wasm32-unknown-unknown/release/$2.wasm" &&
     ls -l pkg)
 }
@@ -77,7 +82,7 @@ for p in "${pkgs[@]}"; do
     # A 16 MB shadow stack (Rust's default is 1 MB): a call nesting as deep as
     # ysc's eval::STACK_BUDGET allows needs a few MB of it. Without it, deep
     # recursion overflows into memory below the stack and crashes the tab.
-    engine) RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-zstack-size=16777216" build engine gay_engine_web ;;
+    engine) RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-zstack-size=16777216" build engine gay_engine_web "${plugins[@]}" ;;
     physics) build physics gay_physics_web ;;
   esac
 done

@@ -10,8 +10,8 @@ default:
 # --- everyday -----------------------------------------------------------------
 
 # Build the engine (release)
-build:
-    cargo build --release
+build *args:
+    scripts/build.sh {{args}}
 
 # Run the Rust tests
 test *args:
