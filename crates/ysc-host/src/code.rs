@@ -802,6 +802,12 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         let kind = r.map_or("perf", |r| r.kind);
         info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind, msg: t.msg, rule: t.rule });
     }
+    for t in crate::effects::find(&clj) {
+        let (line, col) = at_line(t.off);
+        let r = crate::rules::rule(t.rule);
+        let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
+        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind: "engine", msg: t.msg, rule: t.rule });
+    }
     for t in crate::ui_ids::find(&clj) {
         let (line, col) = at_line(t.off);
         let r = crate::rules::rule(t.rule);

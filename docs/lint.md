@@ -63,6 +63,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
 | `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
+| `unknown-effect` | engine | a map handed to `fx` with no effect key, with the nearest one (`fx(s {"soudn" "hit"})` → `sound`); only maps written out in the call |
 | `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |
 | `when-for-if-nil` | style | `if(c x nil)` → `when(c x)` (fix); off by default, since an explicit `nil` often reads better in a value |
 | `vec-of-map` | style | `vec(map(...))` → `mapv(...)`, `vec(filter(...))` → `filterv(...)` (fix) |

@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint: `unknown-effect`** warns about a map handed to `fx` that has no key the engine reads
+  as an effect, with the nearest one: `fx(s {"soudn" "hit"})` → did you mean `sound`. The effect
+  keys are listed in `crates/ysc-host/src/effects.rs`, checked against the README's table. See
+  [docs/lint.md](docs/lint.md).
 - **Parent and child entities: inherited tint and timeline targets.** An entity's `tint` multiplies the
   colours of its looks and its whole subtree's ([#612](https://github.com/Bogay/ysengine/pull/612)). A
   timeline track with `target: <id>` in a clip played on an entity moves a descendant instead (a prefab

@@ -8,6 +8,7 @@
 pub mod code;
 pub mod custom;
 pub mod debug;
+pub mod effects;
 pub mod format;
 pub mod pack;
 pub mod perf;

@@ -286,6 +286,14 @@ pub const RULES: &[Rule] = &[
         explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay-engine lint`, the LSP and the desktop editor).",
     },
     Rule {
+        id: "unknown-effect",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "a map handed to `fx` with no key the engine reads as an effect",
+        explain: "`fx(s {\"soudn\" \"hit\"})` does nothing when the game runs (the console says \"unknown effect\"). The lint names the nearest effect key (`sound`). Only maps written out in the `fx` call are checked; effects made by functions such as `play-sound` are not. The effect keys are README.md's table under `update`.",
+    },
+    Rule {
         id: "bool-if",
         group: "style",
         kind: "style",
