@@ -1,0 +1,9 @@
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #222; }
+header { padding: 12px 24px; border-bottom: 1px solid #ddd; }
+header a { font-weight: 600; text-decoration: none; color: inherit; }
+.cols { display: flex; gap: 32px; padding: 0 24px; }
+nav ul { list-style: none; padding: 0; }
+nav a[aria-current] { font-weight: 600; }
+main { max-width: 42em; }
+.toc { float: right; margin: 0 0 16px 24px; font-size: 14px; }
+@media (max-width: 640px) { .cols { flex-direction: column; } .toc { float: none; margin: 0; } }

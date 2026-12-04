@@ -340,6 +340,29 @@ impl Isolate {
         Ok(h)
     }
 
+    /// main.ys's `export-paths()`, for `gay-server export`: the pages to
+    /// write, as paths (`/`, `/docs/setup`). None when main.ys has none.
+    pub fn export_paths(&mut self) -> Result<Option<Vec<String>>, String> {
+        let m = self.inst.get("export-paths");
+        if !matches!(m, Some(Value::Fn(_) | Value::Var(_))) {
+            return Ok(None);
+        }
+        let v = self.inst.call("export-paths", &[]).map_err(|e| format!("export-paths: {e}"))?;
+        let items = match &v {
+            Json::Array(a) => a.clone(),
+            Json::Null => Vec::new(),
+            other => return Err(format!("export-paths gives a list of paths like \"/docs/\", not {other}")),
+        };
+        items
+            .iter()
+            .map(|p| match p.as_str() {
+                Some(s) if s.starts_with('/') => Ok(s.to_string()),
+                _ => Err(format!("export-paths: a path starts with /, not {p}")),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    }
+
     pub fn rows(&self) -> &[RouteRow] {
         &self.rows
     }

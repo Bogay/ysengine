@@ -896,3 +896,62 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
         Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})).into(),
     }
 }
+
+/// The app served in this process with no listener, for `gay-server
+/// export`: GETs go to its isolates (asks and all) as requests from
+/// 127.0.0.1, and come back with their whole bodies.
+pub struct Local {
+    rt: tokio::runtime::Runtime,
+    pool: Pool,
+    env: Map<String, Json>,
+    next: AtomicU64,
+}
+
+impl Local {
+    pub fn start(app: App, db: Option<&Path>) -> Result<Local, String> {
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
+        let env = env_of(&app.config.env);
+        let n = isolates(&app.config, &Options::default());
+        let pool = Pool::start(app, n, rt.handle().clone(), false, db, Arc::new(Metrics::default()), Hub::new())?;
+        Ok(Local { rt, pool, env, next: AtomicU64::new(0) })
+    }
+
+    /// The reply to `GET target`, its body whole (a streamed one, collected).
+    pub fn get(&self, target: &str) -> Reply {
+        let headers: Vec<(String, String)> = vec![("host".into(), "localhost".into()), ("user-agent".into(), "gay-server export".into())];
+        if let Some(r) = self.pool.app.statics.serve("GET", target, &headers) {
+            return r;
+        }
+        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let incoming = Incoming { method: "GET", target, headers: &headers, body: &[], ip: "127.0.0.1".into(), id: format!("export-{n:x}"), now, env: &self.env };
+        let req = match build(&incoming) {
+            Ok(r) => r,
+            Err(e) => return Reply::error(400, json!({"error": e})),
+        };
+        let deadline = Duration::from_millis(self.pool.ctx.config.deadline_ms);
+        let rx = self.pool.dispatch(req);
+        self.rt.block_on(async move {
+            let a = match tokio::time::timeout(deadline, rx).await {
+                Ok(Ok(a)) => a,
+                Ok(Err(_)) => return Reply::error(500, json!({"error": "the worker stopped"})),
+                Err(_) => return Reply::error(504, json!({"error": "no answer in time (app.yaml limits.deadline-ms)"})),
+            };
+            let mut reply = a.reply;
+            if let Some(mut parts) = a.parts {
+                while let Some(p) = parts.recv().await {
+                    match p {
+                        Ok(b) => reply.body.extend_from_slice(&b),
+                        Err(e) => return Reply::error(500, json!({"error": format!("the streamed reply broke off: {e}")})),
+                    }
+                }
+            }
+            reply
+        })
+    }
+
+    /// main.ys's `export-paths()`, from an isolate of its own.
+    pub fn export_paths(&self) -> Result<Option<Vec<String>>, String> {
+        Isolate::load(&self.pool.app)?.export_paths()
+    }
+}
