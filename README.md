@@ -1125,8 +1125,8 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 | `camera3d: [x y z]` | `target` (default `[0 0 0]`), `up` (default `[0 1 0]`), `fov` (vertical, degrees, default 60), `near` (0.1), `far` (1000), `ortho` (orthographic, showing this many world units vertically). Default camera: at `[0 2 6]` looking at the origin. |
 | `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
 | `group: [cmd ...]` (3D) | moves, turns and scales the meshes and billboards inside it: `pos: [x y z]`, `rot`, `scale` and `matrix` as on a `mesh`. See [3D groups](#3d-groups). |
-| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite. |
-| `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
+| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. |
+| `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `repeat` and `offset` (as on a `mesh`), `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
 
 - Space is right-handed with +Y up, and the camera looks down its -Z. `rot: [x y z]` is
   applied as yaw (y), then pitch (x), then roll (z): `R = Ry * Rx * Rz`. The prelude's
@@ -1145,6 +1145,15 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   `mesh-make` or the built-in shapes), multiplied by `color` and lit like any colour; `unlit`
   skips the light. The image is a PNG asset named as for a sprite (`assets/grass.png`), uvs
   outside 0..1 repeat the edge pixels (with a `region`, they reach into the rest of the sheet), and there are no materials, normal maps or second textures.
+- Repeating textures: with `repeat: true` uvs outside 0..1 wrap around, so a mesh whose uvs run
+  0..8 shows the image 8 times over without a vertex per tile (`mesh-heightfield`'s `uv-scale`
+  makes such uvs for terrain); `repeat: x` or `y` wraps only u or only v. `offset: [u v]` is in
+  the image's pixels (as on a sprite) and moves the image across the mesh, wrapping where it
+  repeats: a growing offset gives scrolling water or a conveyor without moving the mesh. A
+  billboard's uvs run 0..1, so on a billboard `repeat` matters with an `offset`. An atlas
+  `region` can't repeat (the wrap would show its neighbours): a draw with both is drawn without
+  `repeat` and reports an error, so give an image that tiles a file of its own. `offset` works
+  with a region, counted in the region's pixels.
   Clear texels (alpha under 1%) are cut out, and the rest blends. A `billboard` is the same on a
   quad that turns to face the camera each frame; it is drawn with the depth test (a wall hides it)
   after the meshes, farthest first, so soft edges blend over what is behind. Billboards do not
@@ -1221,8 +1230,9 @@ does. `{"mesh-free" name}` drops it.
 - The vertex data is an effect, not state: it is not in the game's state or its history, and
   replays, `shot` and `test` make the same meshes because they run the same updates. Keep
   the data you rebuild it from (heights, blocks) in the state, and return the effect from
-  `init` or `update`. `mesh-heightfield(name heights w cell)` ([3d module](docs/prelude/3d.md))
-  makes the effect for a grid of heights; `games/mesh-terrain` uses it.
+  `init` or `update`. `mesh-heightfield(name heights w cell uv-scale?)` ([3d module](docs/prelude/3d.md))
+  makes the effect for a grid of heights (uvs 0..`uv-scale`, for a texture drawn with `repeat`);
+  `games/mesh-terrain` uses it.
 - Checked as outside input: lengths must agree (`positions` and `normals` multiples of 3,
   `uvs` of 2, `colors` of 4, each for the same vertex count), numbers finite, every index
   below the vertex count, whole triangles, at most 1,048,576 vertices and 3,145,728

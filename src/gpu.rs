@@ -230,8 +230,21 @@ struct Tex {
     /// with `filter: linear`.
     name: Option<String>,
     /// The smooth copy (mipmapped, linear sampler), made on first use;
-    /// None inside when the file could not be read again.
-    smooth: Option<Option<wgpu::BindGroup>>,
+    /// None inside when the file could not be read again. With its view,
+    /// for `wrap`.
+    smooth: Option<Option<(wgpu::BindGroup, wgpu::TextureView)>>,
+    /// The image's own view (None for render targets), for `wrap`.
+    view: Option<wgpu::TextureView>,
+    /// Bind groups with a repeating sampler for meshes and billboards with
+    /// `repeat`, made on first use: `wrap_index(linear, repeat)`.
+    wrap: [Option<wgpu::BindGroup>; 6],
+}
+
+/// Which of the six repeating samplers (and `Tex::wrap` slots): smooth or
+/// not, times repeat x only, y only or both. None without repeat.
+fn wrap_index(linear: bool, repeat: [bool; 2]) -> Option<usize> {
+    let axes = repeat[0] as usize | (repeat[1] as usize) << 1;
+    (axes > 0).then(|| linear as usize * 3 + axes - 1)
 }
 
 /// Rasterizes a CJK character that a font lacks, at an em size in pixels,
@@ -296,6 +309,8 @@ pub struct Gpu {
     pub linear: bool,
     /// Bilinear and trilinear (between mip levels), for `filter: linear`.
     linear_sampler: wgpu::Sampler,
+    /// The samplers that repeat, for a 3D draw's `repeat` (`wrap_index`).
+    wrap_samplers: Vec<wgpu::Sampler>,
     /// Offscreen frames for `post` passes (ping-pong), with their size.
     post_targets: Vec<Tex>,
     post_size: (u32, u32),
@@ -513,7 +528,9 @@ struct GpuMesh {
 }
 
 /// Per-mesh-draw data, read as instance attributes: the model matrix, the
-/// normal matrix (w of its first column: unlit), and the tint.
+/// normal matrix (w of its first column: unlit; of the second and third:
+/// the uv offset, so no attribute is added for it: WebGL2 allows 16), and
+/// the tint.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Instance {
@@ -544,7 +561,9 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     o.normal = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
     o.color = color * tint;
     o.unlit = n0.w;
-    o.uv = uv_rect.xy + uv * uv_rect.zw;
+    // `offset` moves the uvs before the region places them; `repeat` is
+    // the sampler's address mode.
+    o.uv = uv_rect.xy + (uv + vec2<f32>(n1.w, n2.w)) * uv_rect.zw;
     return o;
 }
 
@@ -772,6 +791,22 @@ impl Gpu {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let wrap_samplers = (0..6)
+            .map(|i| {
+                let filter = if i >= 3 { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest };
+                let axes = i % 3 + 1;
+                let mode = |bit: usize| if axes & bit != 0 { wgpu::AddressMode::Repeat } else { wgpu::AddressMode::ClampToEdge };
+                device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("repeat"),
+                    address_mode_u: mode(1),
+                    address_mode_v: mode(2),
+                    mag_filter: filter,
+                    min_filter: filter,
+                    mipmap_filter: if i >= 3 { wgpu::MipmapFilterMode::Linear } else { wgpu::MipmapFilterMode::Nearest },
+                    ..Default::default()
+                })
+            })
+            .collect();
         let mut gpu = Gpu {
             device,
             queue,
@@ -806,6 +841,7 @@ impl Gpu {
             scaling: Scaling::Fit,
             linear: false,
             linear_sampler,
+            wrap_samplers,
             post_targets: Vec::new(),
             post_size: (0, 0),
             three: None,
@@ -850,8 +886,9 @@ impl Gpu {
             wgpu::util::TextureDataOrder::LayerMajor,
             rgba,
         );
-        let bind = self.bind_texture(&texture.create_view(&Default::default()));
-        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None });
+        let view = texture.create_view(&Default::default());
+        let bind = self.bind_texture(&view);
+        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None, view: Some(view), wrap: Default::default() });
         ((self.textures.len() - 1) as u32, texture)
     }
 
@@ -1294,6 +1331,8 @@ impl Gpu {
                 texture: Some(texture),
                 name: None,
                 smooth: None,
+                view: None,
+                wrap: Default::default(),
             });
         }
         self.post_size = size;
@@ -1320,7 +1359,7 @@ impl Gpu {
             None => {
                 let t = &self.textures[id as usize];
                 match (linear, &t.smooth) {
-                    (true, Some(Some(smooth))) => smooth,
+                    (true, Some(Some((smooth, _)))) => smooth,
                     _ => &t.bind,
                 }
             }
@@ -1365,9 +1404,34 @@ impl Gpu {
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &data,
             );
-            self.bind_texture_with(&texture.create_view(&Default::default()), &self.linear_sampler)
+            let view = texture.create_view(&Default::default());
+            (self.bind_texture_with(&view, &self.linear_sampler), view)
         });
         self.textures[id as usize].smooth = Some(smooth);
+    }
+
+    /// The bind group a 3D draw samples its texture with: the sprite's own,
+    /// or with `repeat`, the same image (its smooth copy when `linear`)
+    /// with a sampler that repeats (made on first use, kept in `Tex::wrap`;
+    /// `ensure_wrap` makes it before the frame is drawn).
+    fn tex_bind3d(&self, d: &draw::Draw3d) -> &wgpu::BindGroup {
+        let wrapped = wrap_index(d.linear, d.repeat).and_then(|i| self.textures.get(d.texture as usize)?.wrap[i].as_ref());
+        wrapped.unwrap_or_else(|| self.tex_bind(d.texture, d.linear))
+    }
+
+    fn ensure_wrap(&mut self, d: &draw::Draw3d) {
+        let Some(i) = wrap_index(d.linear, d.repeat) else { return };
+        let Some(t) = self.textures.get(d.texture as usize) else { return };
+        if t.wrap[i].is_some() {
+            return;
+        }
+        let view = match (&t.smooth, &t.view) {
+            (Some(Some((_, smooth))), _) if d.linear => smooth,
+            (_, Some(own)) => own,
+            _ => return,
+        };
+        let bind = self.bind_texture_with(view, &self.wrap_samplers[i]);
+        self.textures[d.texture as usize].wrap[i] = Some(bind);
     }
 
     fn draw_batches(
@@ -1386,8 +1450,11 @@ impl Gpu {
                 self.ensure_smooth(n);
             }
         }
-        for d in scenes3d.iter().flat_map(|s| &s.draws).filter(|d| d.linear) {
-            self.ensure_smooth(d.texture);
+        for d in scenes3d.iter().flat_map(|s| &s.draws) {
+            if d.linear {
+                self.ensure_smooth(d.texture);
+            }
+            self.ensure_wrap(d);
         }
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
@@ -1762,7 +1829,7 @@ impl Gpu {
                 let col = |i: usize, w: f32| [n[i][0], n[i][1], n[i][2], w];
                 Instance {
                     model,
-                    normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, 0.0), col(2, 0.0)],
+                    normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, d.uv_offset[0]), col(2, d.uv_offset[1])],
                     tint: d.tint,
                     uv_rect: d.uv_rect,
                 }
@@ -1808,7 +1875,7 @@ impl Gpu {
         for (i, d) in order.iter().enumerate() {
             let m = &self.meshes[d.mesh as usize];
             let Some((vb, ib)) = &m.buffers else { continue };
-            pass.set_bind_group(1, self.tex_bind(d.texture, d.linear), &[]);
+            pass.set_bind_group(1, self.tex_bind3d(d), &[]);
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..m.count, 0, i as u32..i as u32 + 1);
@@ -2806,6 +2873,56 @@ mod tests {
         let mut b = draw::Builder::new(&mut gpu);
         assert!(b.command(&serde_json::json!({"billboard": "rb", "lock": "x"})).unwrap_err().contains("lock"));
         assert!(b.command(&serde_json::json!({"mesh": "cube", "texture": "nope"})).unwrap_err().contains("nope.png"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `repeat` wraps a mesh's uvs outside 0..1 around the image (without
+    /// it they take the edge pixels), along the axes named; `offset` (image
+    /// pixels) moves the image across the mesh, for billboards too.
+    #[test]
+    fn mesh_texture_repeat_and_offset() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-repeat3d-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2x1: red then blue.
+        let mut img = image::RgbaImage::new(2, 1);
+        img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        img.put_pixel(1, 0, image::Rgba([0, 0, 255, 255]));
+        img.save(dir.join("rb.png")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let (r, b) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        // A quad whose u runs 0..2 left to right (v 0..1).
+        gpu.mesh_effect(&serde_json::json!({
+            "mesh-make": "q", "positions": [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
+            "uvs": [0, 1, 2, 1, 2, 0, 0, 0], "indices": [0, 1, 2, 0, 2, 3]
+        }));
+        // Its four quarters across the middle row (the quad is about 22 px wide).
+        let row = |gpu: &mut Gpu, extra: serde_json::Value| {
+            let mut mesh = serde_json::json!({"mesh": "q", "texture": "rb", "unlit": true});
+            mesh.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let view = serde_json::json!([{"camera3d": [0, 0, 2.5]}, mesh]);
+            let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            [7, 13, 18, 24].map(|x| img.get_pixel(x, 16).0)
+        };
+        assert_eq!(row(&mut gpu, serde_json::json!({})), [r, b, b, b], "clamped: the edge pixel");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true})), [r, b, r, b], "tiled twice");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": "x"})), [r, b, r, b]);
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": "y"})), [r, b, b, b], "only v repeats");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true, "offset": [1, 0]})), [b, r, b, r], "scrolled one pixel");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true, "offset": [-3, 0]})), [b, r, b, r], "wrapping either way");
+        assert_eq!(row(&mut gpu, serde_json::json!({"repeat": true, "filter": "linear"}))[0][0] > 128, true, "smooth and tiled");
+        // A billboard (uvs 0..1) scrolled half its width: blue then red when
+        // it repeats, blue then the edge (blue) when it doesn't.
+        let board = |gpu: &mut Gpu, repeat: bool| {
+            let view = serde_json::json!([{"camera3d": [0, 0, 5]}, {"billboard": "rb", "w": 2, "h": 2, "offset": [1, 0], "repeat": repeat, "unlit": true}]);
+            let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            [12, 19].map(|x| img.get_pixel(x, 16).0)
+        };
+        assert_eq!(board(&mut gpu, true), [b, r]);
+        assert_eq!(board(&mut gpu, false), [b, b]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
