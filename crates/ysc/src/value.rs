@@ -761,7 +761,9 @@ impl Value {
         let Ok(depth) = DROPPING.try_with(|d| d.get()) else {
             return; // thread teardown: drop as usual
         };
-        if depth >= DROP_DEPTH {
+        // In thread teardown DEFERRED may be gone already (a thread-local
+        // Runtime dropped after it): then drop here, as usual.
+        if depth >= DROP_DEPTH && DEFERRED.try_with(|_| ()).is_ok() {
             // Too deep: leave it for the outermost drop to finish.
             let v = std::mem::replace(self, Value::Nil);
             DEFERRED.with(|q| q.borrow_mut().push(v));
@@ -771,7 +773,7 @@ impl Value {
         self.drop_items();
         if depth == 0 {
             // The outermost drop: finish what went too deep, iteratively.
-            while let Some(mut v) = DEFERRED.with(|q| q.borrow_mut().pop()) {
+            while let Some(mut v) = DEFERRED.try_with(|q| q.borrow_mut().pop()).ok().flatten() {
                 v.drop_items();
             }
         }
