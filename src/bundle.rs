@@ -42,6 +42,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("net.js", include_str!("../web/net.js")),
     ("fs.js", include_str!("../web/fs.js")),
     ("http.js", include_str!("../web/http.js")),
+    ("secrets.js", include_str!("../web/secrets.js")),
     ("frames.js", include_str!("../web/frames.js")),
     ("profile.js", include_str!("../web/profile.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),

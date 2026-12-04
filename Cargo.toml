@@ -76,6 +76,18 @@ url = "2"
 # or .tgz archives, read in src/load_archive.rs.
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
+ring = "0.17"
+keyring-core = { version = "1.1", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+# Pure Rust over D-Bus: no libdbus to install.
+zbus-secret-service-keyring-store = { version = "1.0.1", optional = true, features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", optional = true, features = ["keychain"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { version = "1.1", optional = true, default-features = false }
 
 [build-dependencies]
 # build/notices.rs renders notices.yaml, and regenerates it from cargo metadata output.
@@ -86,11 +98,14 @@ serde_yaml_ng = "0.10"
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [features]
-default = ["audio", "gamepad", "clipboard", "dialogs"]
+default = ["audio", "gamepad", "clipboard", "dialogs", "keychain"]
 audio = ["dep:rodio"]
 gamepad = ["dep:gilrs"]
 clipboard = ["dep:arboard"]
 dialogs = ["dep:rfd"]
+# The secret effect's keys in the OS keychain (src/secrets.rs, #535); without
+# it secrets stay in a plain owner-only file.
+keychain = ["dep:keyring-core", "dep:zbus-secret-service-keyring-store", "dep:apple-native-keyring-store", "dep:windows-native-keyring-store"]
 
 # One workspace for the engine and its Rust YS runtime: one Cargo.lock and
 # one target/. web/* and relay/cloudflare stay their own workspaces (wasm32

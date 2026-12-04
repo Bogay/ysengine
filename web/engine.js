@@ -10,6 +10,7 @@ import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
+import { SecretVault } from './secrets.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
@@ -366,8 +367,8 @@ function rollbackAdvantage(n, rate) {
 // full (private windows, sandboxed frames), so every access is guarded.
 const SAVE_PREFIX = 'gay-engine:';
 // A game's secrets (the `secret` effect, src/http.rs) are one localStorage
-// entry, "gay-engine-secrets:<game>", never in the state or a save.
-const SECRET_PREFIX = 'gay-engine-secrets:';
+// entry, "gay-engine-secrets:<game>", sealed with a key in IndexedDB
+// (web/secrets.js), never in the state or a save.
 
 export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
@@ -1148,17 +1149,14 @@ export class Game {
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
-    this.http.request(fx, this.config.http, (m) => this.log(m), () => this.secrets());
+    this.http.request(fx, this.config.http, (m) => this.log(m), () => this.secrets().all());
   }
 
-  /** The game's secrets, {name: value}, from page storage. */
+  /** The game's secrets (web/secrets.js), opened the first time one is
+   *  needed. */
   secrets() {
-    try {
-      const v = JSON.parse(localStorage.getItem(SECRET_PREFIX + this.name) ?? '{}');
-      return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-    } catch {
-      return {};
-    }
+    this.secretVault ??= new SecretVault(this.name, { log: (m) => this.log(m) });
+    return this.secretVault;
   }
 
   /** The `secret` effect: keep (or forget) one secret in page storage. Off
@@ -1168,15 +1166,7 @@ export class Game {
     if (this.headless) return;
     const r = JSON.parse(rules.secretSet(JSON.stringify(fx)));
     if (r.error) { this.log(`[secret] ${r.error}`); return; }
-    const all = this.secrets();
-    if (r.value == null) delete all[r.name];
-    else if (!(r.name in all) && Object.keys(all).length >= r.most) { this.log(`[secret] more than ${r.most} secrets`); return; }
-    else all[r.name] = r.value;
-    try {
-      localStorage.setItem(SECRET_PREFIX + this.name, JSON.stringify(all));
-    } catch (e) {
-      this.log(`[secret] ${e.message}`);
-    }
+    this.secrets().set(r.name, r.value, r.most).then((err) => { if (err) this.log(`[secret] ${err}`); });
   }
 
   effect(fx) {

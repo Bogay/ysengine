@@ -64,8 +64,9 @@ export class Http {
   }
 
   /** Check an http effect against config `http` and send it (or note its
-   *  answer). Settles once the answer is in. `secrets()` gives the game's
-   *  stored secrets, {name: value}, for headers that name one. */
+   *  answer). Settles once the answer is in. `secrets()` gives (or
+   *  resolves to) the game's stored secrets, {name: value}, for headers that
+   *  name one, and throws (or rejects) with why when they are locked. */
   async request(e, config, log = () => {}, secrets = () => ({})) {
     const gen = this.generation;
     let m;
@@ -85,9 +86,17 @@ export class Http {
     }
     let { request, id, answer } = JSON.parse(m.httpCheck(JSON.stringify(e), this.hosts));
     // Secrets go into the headers only now, as the request leaves.
+    // The store may take a moment to open (web/secrets.js), or be locked.
     if (request?.secrets?.length) {
-      ({ request, answer } = JSON.parse(m.httpFill(JSON.stringify(request), JSON.stringify(secrets()))));
       id = e.id == null ? 'http' : typeof e.id === 'string' ? e.id : JSON.stringify(e.id);
+      let stored;
+      try {
+        stored = await secrets();
+      } catch (err) {
+        answer = JSON.parse(m.httpFailed(`secrets are locked: ${err.message ?? err}`));
+      }
+      if (gen !== this.generation) return;
+      if (stored) ({ request, answer } = JSON.parse(m.httpFill(JSON.stringify(request), JSON.stringify(stored))));
     }
     if (answer) {
       log(`[http] ${id}: ${answer.error}`);

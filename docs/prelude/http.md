@@ -106,7 +106,8 @@ defn update(s in):
   desktop in one file in the player's data folder, readable by them only
   (`<data>/GAY Engine/secrets/<game folder>-<hash of its path>.json`, so a game
   in another folder of the same name can't use them; `<data>/<game>/secrets.json`
-  for a bundled game), in the browser in the page's storage. Moving an unbundled
+  for a bundled game), in the browser in the page's storage. Both seal it; see
+  [Where secrets are kept](#where-secrets-are-kept). Moving an unbundled
   game's folder leaves its secrets behind: the player gives them again. A nil or empty
   value forgets it. Names are 1 to 64 letters, digits, `-`, `_` and `.`; values are
   one line of at most 8 KB, and a game keeps at most 64.
@@ -119,6 +120,45 @@ defn update(s in):
 - The value passes through the game once, from the text field to `secret-set`:
   drop it from the state in the same update, as above. The keys typed while
   `--record` runs are in that recording.
+
+### Where secrets are kept
+
+**Desktop.** The engine keeps one random key per game in the OS keychain
+(macOS Keychain, Windows Credential Manager, the Secret Service on Linux, such
+as GNOME Keyring or KWallet), under the service `GAY Engine` and the game's id
+(the secrets file's name without `.json`, or a bundled game's name). The
+secrets file holds only `{"v" 1 "nonce" .. "data" ..}`: the secrets sealed
+with AES-256-GCM under that key, bound to the game's id so files can't be
+swapped between games.
+
+- The keychain is opened the first time the game needs a secret, on a thread
+  of its own, because it may ask the player to unlock it. Requests that name a
+  secret wait for it; nothing else does.
+- With no keychain (no session bus, a locked keyring that can't ask, a build
+  without the default `keychain` feature) the file stays plain JSON, readable
+  by its owner only, and the log says so once:
+  `[secret] no OS keychain (...); keeping secrets in <path>`. A plain file found
+  once a keychain works is sealed, once.
+- A sealed file whose key can't be read (the keyring is locked, another
+  machine, `--secrets file`) is never started over: requests answer
+  `http: secrets are locked: <why>` and `secret-set` is refused, until the
+  keychain is back or the player runs `gay-engine secrets forget`.
+- `run --secrets auto|keychain|file` (or `GAY_SECRETS`) picks one: `keychain`
+  refuses to go on without one, `file` never asks the keychain.
+- `gay-engine secrets` lists the games that keep secrets;
+  `gay-engine secrets forget <game-dir|id>` removes a game's file and its key.
+- Errors and log lines name the game and the secret, never a value. Replays,
+  `shot` and `test` never open the keychain, so a replay can't ask anyone to
+  unlock theirs.
+
+**Browser.** The page keeps a non-extractable AES-GCM key per game in IndexedDB
+(`gay-engine-keys`), and only the sealed envelope in localStorage
+(`gay-engine-secrets:<game>`). Script can use the key but not read it, so a
+storage dump or a devtools copy shows ciphertext. The origin is the boundary,
+not the game: games served from one origin (one itch.io host, one Pages site)
+can use each other's keys, as they can read each other's storage. Without
+IndexedDB the secrets stay in plain page storage (said once in the log). If the
+site's data is cleared in part and the key is gone, its secrets start over.
 
 ## Replays, tests and online play
 
