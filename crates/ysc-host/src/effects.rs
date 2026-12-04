@@ -14,7 +14,7 @@ use std::rc::Rc;
 use ysc::value::Value;
 
 /// Each effect's key: an effect is a map with one of these. A test in the
-/// engine (src/main.rs) checks the list against the README's table.
+/// engine (src/lint.rs) checks the list against the README's table.
 pub const EFFECTS: &[&str] = &[
     "ask-close",
     "content-scale",
