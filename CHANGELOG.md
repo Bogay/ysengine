@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Lint: `duplicate-ui-id`** warns when two ui widgets get the same literal id where one frame
+  calls both (`ui-button(ui "ok" ...)` twice in a `view`, or once in the fn a `reduce` calls for each item), so they would share focus, clicks and
+  value. Branches of an `if`, `cond` or `case` don't count against each other, and ids made with
+  `str(...)` are not checked. See [docs/lint.md](docs/lint.md).
 - **`gay-server export`: an app as a static site.** Every page is requested from the app and written as a
   file (`/` is `index.html`, `/about` is `about.html`, `/docs/` is `docs/index.html`), starting from main.ys's
   `export-paths()` (or `/`) and following the links and assets in the HTML; the `static:` folder is copied.

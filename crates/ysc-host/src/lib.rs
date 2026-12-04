@@ -16,6 +16,7 @@ pub mod rulefns;
 pub mod rules;
 pub mod style;
 pub mod traps;
+pub mod ui_ids;
 
 use serde_json::Value as Json;
 use std::collections::{BTreeSet, HashMap, HashSet};
