@@ -157,6 +157,74 @@ pub fn fill_secrets(r: &mut Request, get: &dyn Fn(&str) -> Option<String>) -> Re
     Ok(())
 }
 
+/// What a store says about one secret.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Lookup {
+    Found(String),
+    Missing,
+    /// The store can't be read: why (never a value).
+    Locked(String),
+    /// The store is still opening (an OS keychain may be asking the player
+    /// to unlock it): ask again on a later pump.
+    Opening,
+}
+
+/// Where a live game's secrets are kept: a map in memory (a game with no
+/// data folder, and tests), or src/secrets.rs's store on the desktop, which
+/// opens on a thread of its own the first time a secret is needed.
+pub trait SecretStore: Send {
+    fn get(&mut self, name: &str) -> Lookup;
+    /// Keep (or, for None, forget) one secret.
+    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String>;
+}
+
+impl SecretStore for std::collections::BTreeMap<String, String> {
+    fn get(&mut self, name: &str) -> Lookup {
+        match std::collections::BTreeMap::get(self, name) {
+            Some(v) => Lookup::Found(v.clone()),
+            None => Lookup::Missing,
+        }
+    }
+    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String> {
+        set_secret(self, name, value)
+    }
+}
+
+/// Keep (or, for None, forget) one secret in `secrets`. Err when the game
+/// already keeps [`MAX_SECRETS`].
+pub fn set_secret(secrets: &mut std::collections::BTreeMap<String, String>, name: String, value: Option<String>) -> Result<(), String> {
+    match value {
+        None => {
+            secrets.remove(&name);
+        }
+        Some(v) => {
+            if !secrets.contains_key(&name) && secrets.len() >= MAX_SECRETS {
+                return Err(format!("more than {MAX_SECRETS} secrets"));
+            }
+            secrets.insert(name, v);
+        }
+    }
+    Ok(())
+}
+
+/// Fill a request's secret headers from `store`: Ok(false) while the store
+/// is still opening (the request waits; nothing is changed), Err with the
+/// request's answer when a secret is missing or the store is locked.
+pub fn fill_from(r: &mut Request, store: &mut dyn SecretStore) -> Result<bool, Value> {
+    let mut found = std::collections::BTreeMap::new();
+    for (_, name) in &r.secrets {
+        match store.get(name) {
+            Lookup::Found(v) => {
+                found.insert(name.clone(), v);
+            }
+            Lookup::Missing => {}
+            Lookup::Opening => return Ok(false),
+            Lookup::Locked(why) => return Err(failed(format!("secrets are locked: {why}"))),
+        }
+    }
+    fill_secrets(r, &|n| found.get(n).cloned()).map(|()| true)
+}
+
 /// The answer for a request that never got a response.
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": format!("http: {msg}")})
@@ -398,13 +466,15 @@ pub struct Http {
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,
     /// The game's stored secrets, by name, for headers that name one.
-    pub secrets: std::collections::BTreeMap<String, String>,
+    pub secrets: Box<dyn SecretStore>,
+    /// Requests waiting for the secrets store to open (queued, unanswered).
+    held: (Vec<Request>, Vec<Request>),
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, transport: default_transport(), secrets: Default::default() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
     }
 }
 
@@ -414,6 +484,8 @@ impl Http {
         self.generation += 1;
         self.queued.clear();
         self.unanswered.clear();
+        self.held.0.clear();
+        self.held.1.clear();
         self.now.clear();
         self.ready.clear();
     }
@@ -463,11 +535,20 @@ impl Http {
     /// came back.
     pub fn pump(&mut self) {
         use std::sync::atomic::Ordering::Relaxed;
-        for mut r in std::mem::take(&mut self.unanswered) {
+        let mut unanswered = std::mem::take(&mut self.held.1);
+        unanswered.append(&mut self.unanswered);
+        for mut r in unanswered {
             let Some(transport) = self.transport.as_ref().filter(|_| self.live) else { continue };
-            if let Err(a) = fill_secrets(&mut r, &|n| self.secrets.get(n).cloned()) {
-                eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
-                continue;
+            match fill_from(&mut r, self.secrets.as_mut()) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.held.1.push(r);
+                    continue;
+                }
+                Err(a) => {
+                    eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
+                    continue;
+                }
             }
             if self.unanswered_out.load(Relaxed) >= MAX_IN_FLIGHT {
                 eprintln!("[http] {}: more than {MAX_IN_FLIGHT} requests out at once", r.id);
@@ -479,15 +560,24 @@ impl Http {
                 out.fetch_sub(1, Relaxed);
             }));
         }
-        for mut r in std::mem::take(&mut self.queued) {
+        let mut queued = std::mem::take(&mut self.held.0);
+        queued.append(&mut self.queued);
+        for mut r in queued {
             if !self.live {
                 // A replay, shot or test: the recording answers it, if anything.
                 continue;
             }
-            if let Err(a) = fill_secrets(&mut r, &|n| self.secrets.get(n).cloned()) {
-                eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
-                self.now.insert(r.id.clone(), a);
-                continue;
+            match fill_from(&mut r, self.secrets.as_mut()) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.held.0.push(r);
+                    continue;
+                }
+                Err(a) => {
+                    eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
+                    self.now.insert(r.id.clone(), a);
+                    continue;
+                }
             }
             if self.out >= MAX_IN_FLIGHT {
                 self.now.insert(r.id.clone(), failed(format!("more than {MAX_IN_FLIGHT} requests out at once")));
@@ -603,7 +693,7 @@ mod tests {
         }
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut h = Http { live: true, transport: Some(Box::new(Seen(seen.clone()))), ..Http::default() };
-        h.secrets.insert("api".into(), "k1".into());
+        h.secrets = Box::new(std::collections::BTreeMap::from([("api".to_string(), "k1".to_string())]));
         let fx = vec![
             json!({"http": "get", "id": "a", "url": "https://h.dev/", "headers": {"X-Key": {"secret": "api"}}}),
             json!({"http": "get", "id": "b", "url": "https://h.dev/", "headers": {"X-Key": {"secret": "gone"}}}),

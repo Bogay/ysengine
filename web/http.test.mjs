@@ -92,6 +92,15 @@ has('no such secret', keyedIn.http.gone.error, 'no secret named "nope"');
 check('secret set', JSON.parse(m.secretSet('{"secret":"set","name":"api","value":"k2"}')), { most: 64, name: 'api', value: 'k2' });
 has('secret set checks', JSON.parse(m.secretSet('{"secret":"set","name":"a b","value":"x"}')).error, 'name');
 
+// The store opens asynchronously (web/secrets.js), and may be locked.
+await keyed.request({ http: 'get', id: 'later', url: 'https://h.dev/', headers: { 'X-Key': { secret: 'api' } } }, ['h.dev'], () => {}, async () => stored);
+await keyed.request({ http: 'get', id: 'shut', url: 'https://h.dev/', headers: { 'X-Key': { secret: 'api' } } }, ['h.dev'], () => {}, async () => { throw new Error("their key can't be read"); });
+check('an async store fills the header', keyHeaders.map((h) => h['X-Key']), ['k1', 'k1']);
+const lockedIn = {};
+keyed.answer(lockedIn);
+check('sent once the store opened', lockedIn.http.later.ok, true);
+has('a locked store answers', lockedIn.http.shut.error, "http: secrets are locked: their key can't be read");
+
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

@@ -489,8 +489,9 @@ pub struct Game {
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
     /// (src/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
-    /// Where an interactive run keeps the game's secrets (src/secrets.rs).
-    secrets_file: Option<std::path::PathBuf>,
+    /// An interactive run with no data folder: its secrets last until the
+    /// game closes (said once, at the first `secret` effect).
+    secrets_in_memory: bool,
     /// `secret` effects from init, kept once the run turns live.
     init_secrets: Vec<Value>,
     /// The inputs come from a recording (`replay`, `shot --input`), which
@@ -635,7 +636,7 @@ impl Game {
             assets_written: Vec::new(),
             dialogs: Default::default(),
             recorded: false,
-            secrets_file: None,
+            secrets_in_memory: false,
             init_secrets: Vec::new(),
             edit: Value::Null,
         };
@@ -1325,34 +1326,26 @@ engine-lang =: lang-impl-load(engine-lang-in)
         rest
     }
 
-    /// Keep the secrets of these `secret` effects, and write them out.
+    /// Keep the secrets of these `secret` effects (the store writes them out).
     fn keep_secrets(&mut self, sets: &[Value]) {
         for e in sets {
-            let kept = crate::http::secret_effect(e).and_then(|(name, value)| crate::secrets::set(&mut self.http.secrets, name, value));
+            let kept = crate::http::secret_effect(e).and_then(|(name, value)| self.http.secrets.set(name, value));
             if let Err(err) = kept {
                 eprintln!("[secret] {err}");
             }
         }
-        match &self.secrets_file {
-            Some(f) => {
-                if let Err(e) = crate::secrets::save(f, &self.http.secrets) {
-                    eprintln!("[secret] could not keep the secrets in {}: {e}", f.display());
-                }
-            }
-            None => eprintln!("[secret] no user data folder: the secrets last until the game closes"),
+        if std::mem::take(&mut self.secrets_in_memory) {
+            eprintln!("[secret] no user data folder: the secrets last until the game closes");
         }
     }
 
-    /// An interactive run: the game's secrets are kept in `file` (None:
-    /// only until it closes), and read from it now.
-    pub fn use_secrets(&mut self, file: Option<std::path::PathBuf>) {
-        if let Some(f) = &file {
-            match crate::secrets::load(f) {
-                Ok(m) => self.http.secrets = m,
-                Err(e) => eprintln!("[secret] {e}"),
-            }
+    /// An interactive run: the game's secrets are kept in `store`
+    /// (src/secrets.rs; None: in memory, until the game closes).
+    pub fn use_secrets(&mut self, store: Option<Box<dyn crate::http::SecretStore>>) {
+        match store {
+            Some(s) => self.http.secrets = s,
+            None => self.secrets_in_memory = true,
         }
-        self.secrets_file = file;
         let init = std::mem::take(&mut self.init_secrets);
         if !init.is_empty() {
             self.keep_secrets(&init);

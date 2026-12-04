@@ -61,8 +61,6 @@ mod plugin_manifest;
 mod profiler;
 #[path = "../../../src/save.rs"]
 mod save;
-#[path = "../../../src/secrets.rs"]
-mod secrets;
 #[path = "../../../src/save_slot.rs"]
 mod save_slot;
 #[path = "../../../src/scenes.rs"]

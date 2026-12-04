@@ -683,6 +683,47 @@ impl Fuzzable for HttpAnswer {
     }
 }
 
+/// A game's secrets file on the desktop (src/secrets.rs): `{name: value}`
+/// as #493 wrote it (a value that isn't a string is dropped), or the sealed
+/// envelope `{"v" 1 "nonce" <base64 of 12 bytes> "data" <base64>}`, AES-256-GCM
+/// under a key in the OS keychain. A plain map can't be taken for an
+/// envelope: its values are all strings, and `v` is a number.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SecretsFile {
+    Plain(std::collections::BTreeMap<String, String>),
+    Sealed { nonce: [u8; 12], data: Vec<u8> },
+}
+
+/// The largest secrets file read: 64 secrets of 8 KB, sealed and in base64.
+pub const MAX_SECRETS_FILE: usize = 1 << 20;
+
+impl Fuzzable for SecretsFile {
+    const KINDS: &'static [InputKind] = &[InputKind::Save];
+    type Input<'a> = &'a [u8];
+    fn parse(bytes: &[u8]) -> Result<SecretsFile, LoadError> {
+        if bytes.len() > MAX_SECRETS_FILE {
+            return Err(LoadError(format!("larger than {} KB", MAX_SECRETS_FILE >> 10)));
+        }
+        let v: Value = serde_json::from_slice(bytes).map_err(bad)?;
+        let m = v.as_object().ok_or_else(|| LoadError("not a map of secrets".into()))?;
+        match m.get("v") {
+            Some(Value::Number(n)) => {
+                if n.as_u64() != Some(1) {
+                    return Err(LoadError(format!("a sealed secrets file of version {n}, which this engine doesn't know")));
+                }
+                let b64 = |k: &str| m.get(k).and_then(Value::as_str).and_then(pem_base64).ok_or_else(|| LoadError(format!("a sealed secrets file without its {k:?}")));
+                let nonce = b64("nonce")?.try_into().map_err(|_| LoadError("a sealed secrets file's nonce is not 12 bytes".into()))?;
+                let data = b64("data")?;
+                if data.len() < 16 {
+                    return Err(LoadError("a sealed secrets file's data is too short".into()));
+                }
+                Ok(SecretsFile::Sealed { nonce, data })
+            }
+            _ => Ok(SecretsFile::Plain(m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())),
+        }
+    }
+}
+
 /// The most query keys (or form fields) a request may have; more are a 400.
 pub const MAX_QUERY_KEYS: usize = 256;
 

@@ -255,6 +255,13 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::GameData | InputKind::Save => {
+            // The desktop's secrets file (src/secrets.rs): a sealed one always
+            // has room for its tag.
+            if let Ok(load::SecretsFile::Sealed { data: d, .. }) = load::<load::SecretsFile>(data)
+                && d.len() < 16
+            {
+                return Err(Finding("a sealed secrets file read with data shorter than its tag".into()));
+            }
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             let _ = ys_call("fuzz-save", &[d]);
         }

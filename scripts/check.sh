@@ -268,6 +268,13 @@ if [ $full = 1 ]; then
   # The relay's connection count under every thread interleaving (loom, a
   # few seconds after its first build in target/loom).
   step loom scripts/loom.sh
+  # The secret effect's keychain on a real Secret Service (gnome-keyring in a
+  # private D-Bus session): no bus, locked, unlocked (about 30 s).
+  if command -v gnome-keyring-daemon >/dev/null && command -v secret-tool >/dev/null; then
+    step keychain scripts/keychain-test.sh
+  else
+    skip keychain "needs gnome-keyring and libsecret-tools"
+  fi
 fi
 
 # --- Browser e2e (only with --full) ----------------------------------------------
@@ -283,6 +290,8 @@ if [ $full = 1 ]; then
     step web-no-renderer env NODE_PATH="$(npm root -g)" node web/no-renderer.e2e.mjs
     # The http effect through fetch, against the mock leaderboard (port 8787).
     step web-http env NODE_PATH="$(npm root -g)" node web/http.e2e.mjs
+    # The secret effect: sealed in page storage, the key in IndexedDB (port 8787).
+    step web-secrets env NODE_PATH="$(npm root -g)" node web/secrets.e2e.mjs
     # The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     step web-render env NODE_PATH="$(npm root -g)" node web/render.e2e.mjs
     # Hosted games: files in memory, the time limit and game-relative folders.
