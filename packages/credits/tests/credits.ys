@@ -30,6 +30,9 @@ f2 =: credits-view(ui-begin(ui-new() {"dt" 0.016 "fs" {"credits/notices" {"data"
 v2 =: ui-value(f2 "credits")
 f3 =: credits-view(ui-begin(ui-new() {"dt" 0.016}) "credits" [0 0 600 400] v2 {"section" "native"})
 drawn =: str(ui-view(f3))
+# Page down, with the list focused, scrolls a long text by about a page.
+long =: vector(hash-map("name" "Long" "text" clojure::string/join("\n\n" map(\(str("Paragraph " _)) range(80)))))
+paged =: credits-view(ui-focus(ui-begin(ui-new() {"dt" 0.016 "pressed" {"pagedown" true}}) "credits/list") "credits" [0 0 600 400] {"sel" ["own/0"]} {"own" long})
 
 =>: check(
   expect("in order -- own, packages, engine, plugins, crates, other" mapv(\(get(_ "kind")) es) ["own" "package" "engine" "plugin" "plugin" "crate" "crate" "other"])
@@ -39,11 +42,13 @@ drawn =: str(ui-view(f3))
   expect("a plugin's notice" get(by("plugin/avg") "texts") [["notice" "avgc notice"]])
   expect("a plugin without one has no text" get(by("plugin/spatial") "texts") [])
   expect("the web section" mapv(\(get(_ "name")) filter(\(get(_ "kind") == "crate") web)) ["js-only"])
+  expect("indented paragraphs rejoin, list items stay on their lines" credits-reflow("   \"Licensor\" shall mean\n   the owner\n\n   1. Grant.\n      of rights\n   (a) You must\n\n  a   b   c\n  1   2   3") "   \"Licensor\" shall mean the owner\n\n   1. Grant. of rights\n   (a) You must\n\n  a   b   c\n  1   2   3")
   expect("reflow joins a paragraph's lines" credits-reflow("MIT License\n\nPermission is\ngranted, free\n\n  a. kept\n  b. as is") "MIT License\n\nPermission is granted, free\n\n  a. kept\n  b. as is")
   expect("a label" credits-label(by("crate/ab_glyph@0.2.32")) "ab_glyph 0.2.32  ·  Apache-2.0")
   expect("one file's text" credits-text(by("crate/ab_glyph@0.2.32")) "ab_glyph 0.2.32  ·  Apache-2.0\nhttps://x/ab\n\nApache text")
   truthy("several files are titled" \(clojure::string/includes?(_ "== LICENSE-MIT ==")) credits-text(by("crate/adler2@2.0.1")))
   truthy("a plugin with no notice says so" \(clojure::string/includes?(_ "no notice text of its own")) credits-text(by("plugin/spatial")))
+  expect("page down scrolls the text" get(ui-value(paged "credits" nil) "scroll") [0 360])
   expect("the first frame asks for the notices" first(ui-effects(f1)) credits-load())
   expect("and waits for them" get(v1 "loading") true)
   expect("the answer stops the wait" get(v2 "loading") nil)

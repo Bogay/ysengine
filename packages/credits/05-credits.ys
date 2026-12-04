@@ -42,7 +42,7 @@ defn credits-entries:
     sec =: get(notices section) || {}
     texts =: into({} map(\(vector(get(_ "id") get(_ "text"))) get(sec "texts")))
     own =: map-indexed(\(credits-impl-entry(str("own/" _1) "own" _2 [["" get(_2 "text")]])) get(opts "own"))
-    pkgs =: credits-impl-packages(get(opts "packages") get(opts "package-texts") {})
+    pkgs =: credits-impl-packages(get(opts "packages") get(opts "package-texts"))
     eng =: get(notices "engine")
     engine =: if(eng vector(credits-impl-entry("engine" "engine" eng [["LICENSE" get(eng "text")]])) vector())
     plugins =: map(\(credits-impl-entry(str("plugin/" get(_ "name")) "plugin" _ [["notice" get(_ "notice")]])) get(notices "plugins"))
@@ -59,7 +59,7 @@ defn credits-impl-crate-texts(c texts):
 
 # The packages that name a licence, sorted by name; ptexts is {name text} of
 # their license_file.
-defn credits-impl-packages(pkgs ptexts _):
+defn credits-impl-packages(pkgs ptexts):
   named =: sort-by(first filter(\(get(second(_) "license")) seq(pkgs || {})))
   map: \(credits-impl-entry(str("package/" first(_)) "package" second(_) [[get(second(_) "license_file") get(ptexts first(_))]])) named
 
@@ -86,8 +86,10 @@ defn credits-text(e):
   str: head if(empty?(str(repo)) "" str("\n" repo)) "\n\n" if(empty?(body) none body)
 
 # Text hard-wrapped for 80 columns, rejoined so it wraps to the pane: in each
-# paragraph (blank lines between), lines become one, unless one of them
-# starts with a space (an indented list or a table, kept as it is).
+# paragraph (blank lines between), a line joins the one before it unless it
+# starts a list item ("1.", "(a)", "-", ...). Indented paragraphs, as in the
+# Apache licence, rejoin too; one that looks like a table (a gap of three
+# spaces inside a line) is kept as it is.
 defn credits-reflow(t):
   paras =: clojure::string/split(str(t) re-pattern("\\n[ \\t]*\\n"))
   clojure::string/join "\n\n":
@@ -95,9 +97,14 @@ defn credits-reflow(t):
 
 defn credits-impl-reflow-para(p):
   ls =: clojure::string/split-lines(p)
-  if some(\(re-find(re-pattern("^\\s") _)) rest(ls)):
+  if some(\(re-find(re-pattern("\\S {3,}\\S") _)) ls):
     then: p
-    else: clojure::string/join(" " map(clojure::string/trim ls))
+    else: reduce(credits-impl-reflow-line first(ls) rest(ls))
+
+defn credits-impl-reflow-line(acc l):
+  if re-find(re-pattern("^\\s*([-*+]|\\(?([0-9]{1,3}|[A-Za-z])[.)])\\s") l):
+    then: str(acc "\n" l)
+    else: str(acc " " clojure::string/trim(l))
 
 # ---- the view ----
 
@@ -200,6 +207,10 @@ defn credits-impl-text-pane(ui id r c e):
         =>: t
   h =: text-height(wrapped to) + 24
   scroll =: get(c "scroll") || [0 0]
+  # Page up / page down read the text while the list has the keys, so a
+  # keyboard-only player can reach the end of a long licence.
+  page =: if(ui-focused?(ui str(id "/list")) (if(ui-impl-key?(ui "pagedown") 1 0) - if(ui-impl-key?(ui "pageup") 1 0)) 0)
+  scroll =: if(zero?(page) scroll vector(scroll.0 clamp((scroll.1 + (page * (r.3 - 40))) 0 max(0 (h - r.3)))))
   ui =: ui-draw(ui hash-map("rect" r "color" ui-theme-color(ui "field")))
   ui =: ui-scroll-begin(ui str(id "/text") r scroll {"content" h})
   ui =: ui-label(ui wrapped 12 12 {"shadow" nil})

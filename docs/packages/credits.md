@@ -50,7 +50,7 @@ It's a widget like the [ui lists](../prelude/ui-lists.md): `value` is what it
 gave last time (nil at first), and `ui-value(ui id value)` is the new one, which
 holds only the selection and the scroll. The list takes the mouse and the keys
 like `ui-list` (its id is `id + "/list"`, for `ui-focus`); the text scrolls
-with the wheel.
+with the wheel, and with page up / page down while the list has the keys.
 
 - The first time it's drawn, it asks for the notices with an `fs` read, so
   return `ui-effects(ui)` from `update`. It shows "Loading..." until the answer
@@ -76,4 +76,6 @@ The view is built from pure functions you can use for a screen of your own:
 - `credits-label(entry)`: `"name version  ·  licence"`.
 - `credits-text(entry)`: the label, repository and every licence text.
 - `credits-reflow(text)`: joins the lines of each paragraph of a text wrapped for
-  80 columns, so it wraps to any width (indented paragraphs stay as they are).
+  80 columns, so it wraps to any width. A line that starts a list item (`1.`,
+  `(a)`, `-`) keeps its own line, and a paragraph that looks like a table (a gap
+  of three spaces inside a line) stays as it is.
