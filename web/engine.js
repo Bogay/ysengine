@@ -380,6 +380,8 @@ export class Game {
     if (!headless) net.setRuntime(() => ys.version ?? 'ysc');
     // A game with `netcode: rollback` asks rooms for it (src/net.rs, D7).
     if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
+    // And one with packages, which ones (plugins.lock; loadPacks).
+    if (!headless) net.setPacks(() => this.packs ?? null);
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
@@ -463,7 +465,7 @@ export class Game {
     await loadRules();
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
-    await Promise.all([this.loadData(), this.loadScenes(), this.loadSources()]);
+    await Promise.all([this.loadData(), this.loadScenes(), this.loadSources().then(() => this.loadPacks())]);
     this.joinDataYaml();
   }
 
@@ -505,6 +507,27 @@ export class Game {
     const m = /^pack:\/\/([^/]+)\//.exec(file);
     return m ? `${file}: the game has no package ${JSON.stringify(m[1])} (plugins/${m[1]}/, or a built-in one in config's requires:)`
       : `${JSON.stringify(file)}: a pack address is pack://<package>/<path>`;
+  }
+
+  /** The id of the game's package files, from its plugins.lock (none: null),
+   *  for the relay's check that everyone in a room has the same ones. After
+   *  loadSources, which says whether the game has plugins at all. */
+  async loadPacks() {
+    this.packs = null;
+    if (this.headless) return;
+    try {
+      let text = this.memFiles?.['plugins.lock'];
+      if (text == null) {
+        // Packages live in plugins/<name>/ (src/pkg.rs), each with a .ys
+        // file or a plugin.yaml there: without one, don't ask for a lock
+        // most games don't have (#502).
+        const named = [...this.sources, ...this.pluginManifests];
+        if (!named.some((f) => f.name.startsWith('plugins/'))) return;
+        const r = await fetch(new URL('plugins.lock', this.gameUrl), { cache: 'no-cache' });
+        text = r.ok ? await r.text() : '';
+      }
+      this.packs = await net.packsId(text);
+    } catch { this.packs = null; }
   }
 
   async loadSources() {

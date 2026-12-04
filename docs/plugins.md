@@ -222,6 +222,21 @@ Rules worth knowing:
 - `npm:` and `oci://` sources are reserved for later engines, which will name
   what they can't fetch.
 
+### Packages online and in replays
+
+A package's files reach the game's state like the game's own, so players in
+one room, and a replay, need the same ones. The engine sums up `plugins.lock`
+as one id (16 hex digits from each package's name and hash, in name order),
+the same wherever the packages were fetched from:
+
+- **Online**, each `hello` carries it as `packs` (desktop and browser), and
+  the relay turns away a player whose id differs from the room's, naming
+  both ([multiplayer](multiplayer.md)). A game without packages, and an
+  engine from before 0.3, send none and play as before.
+- **Recordings** keep it in the header line (`"packs"`, null without
+  packages). `replay` and `shot --input` warn, and play on, when the game's
+  packages changed since the recording was made.
+
 ### Asset packs: `kind: assets`
 
 A plugin that only carries assets (images, sounds, fonts, prefabs, scenes and

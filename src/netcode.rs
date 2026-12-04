@@ -714,6 +714,28 @@ pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
     hello
 }
 
+/// What the id of a game's package files is the SHA-256 of
+/// (src/package.rs `Lock::id`, which the desktop computes; web/engine.js
+/// hashes this for the browser): each package's name and lock hash, one
+/// per line, in name order. "" for no packages.
+// The browser's (web/engine/src/net.rs); the desktop hashes its Lock.
+#[allow(dead_code)]
+pub fn packs_text<'a>(packages: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let mut v: Vec<(&str, &str)> = packages.into_iter().collect();
+    v.sort();
+    v.iter().map(|(n, h)| format!("{n} {h}\n")).collect()
+}
+
+/// A hello for a game with packages carries their id (src/package.rs
+/// `Lock::id`), so the relay keeps players with other package files out of
+/// its room; a game without says nothing, as before.
+pub fn with_packs(mut hello: Value, packs: Option<&str>) -> Value {
+    if let Some(p) = packs.filter(|p| !p.is_empty()) {
+        hello["packs"] = json!(p);
+    }
+    hello
+}
+
 /// Whether a room's `start` says it plays by rollback.
 pub fn starts_rollback(start: &Value) -> bool {
     start.get("netcode").and_then(Value::as_str) == Some("rollback")

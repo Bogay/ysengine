@@ -90,6 +90,23 @@ export function setRuntime(f) { runtimeOf = f; }
 let netcodeOf = () => null;
 export function setNetcode(f) { netcodeOf = f; }
 const rollback = () => netcodeOf() === 'rollback';
+
+// The id of this page's game's package files (src/package.rs Lock::id), or
+// null for a game without packages, which sends nothing. The relay keeps
+// players with other package files out of the room (src/relay.rs Hello::packs).
+let packsOf = () => null;
+export function setPacks(f) { packsOf = f; }
+
+/** The id of a game's package files from its plugins.lock text: the first
+ *  8 bytes of SHA-256 over netPacksText, in hex, as the desktop computes it.
+ *  null when it has no packages. */
+export async function packsId(lockText) {
+  await ready();   // at load, before the game goes online
+  const text = wasm.netPacksText(lockText ?? '');
+  if (!text) return null;
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return [...d.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 /** The input delay a room gets when nobody chose one. */
 export const defaultDelay = () => (rollback() ? ROLLBACK_DELAY : DEFAULT_DELAY);
 /** Whether a room's `start` says it plays by rollback (none from an old relay). */
@@ -98,7 +115,7 @@ export const startsRollback = (start) => wasm.netStartsRollback(json(start ?? {}
 /** A hello for `room` at the relay `url`, with our runtime, the relay's
  *  token, our login token and the netcode. */
 const hello = (room, game, players, delay, url) =>
-  JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin, rollback()));
+  JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin, rollback(), packsOf() ?? undefined));
 
 /** What init sees as env.net: me, players, and with accounts, every
  *  player's {id, name} from the start message. */
@@ -361,7 +378,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
  *  one dropped (src/net.rs rejoin_hello). `from`: the first tick we still
  *  need inputs for. */
 export function rejoinHello(url, game, secret, from) {
-  return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback()));
+  return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback(), packsOf() ?? undefined));
 }
 
 /** The rejoin secrets this browser holds for a room (src/net.rs Secrets),
