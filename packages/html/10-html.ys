@@ -156,7 +156,7 @@ defn html-impl-key(k v tpl):
   w =: html-impl-word(k)
   r =: html-impl-rest(k)
   cond:
-    w == "doctype": str("<!DOCTYPE " (v || "html") ">")
+    w == "doctype": str("<!DOCTYPE " html-impl-text((v || "html") tpl) ">")
     w == "raw": if(nil?(v) "" str(v))
     w == "comment": str("<!-- " clojure::string/replace(str(v) "--" "- -") " -->")
     w == "include": html-impl-tpl-only(k tpl \(str("{{> " r "}}")))
@@ -194,9 +194,16 @@ defn html-impl-unquote(v):
 defn html-impl-attrs(pairs tpl):
   clojure::string/join: map(\(html-impl-attr(_ tpl)) pairs)
 
+# Attribute names: anything HTML allows (hx-on:click, @click, :class), but
+# no space, quote, <, >, /, =, & or braces, so a name from data can't end
+# the tag.
+html-impl-attr-name =: re-pattern("[^\\s\"'<>/=&{}]+")
+
 defn html-impl-attr(kv tpl):
   k =: str(kv.0)
   v =: kv.1
+  when-not re-matches(html-impl-attr-name k):
+    html-impl-fail(str("can't use " pr-str(k) " as an attribute name"))
   cond:
     (nil?(v) || false?(v)): ""
     true?(v): str(" " k)

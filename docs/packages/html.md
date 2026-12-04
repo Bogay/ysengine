@@ -149,6 +149,21 @@ html-render(books data opts)                     # the whole page
 html-render-block(books "items" data opts)       # only the <li>s
 ```
 
+## Escaping
+
+- Text and attribute values are escaped (`&`, `<`, `>`, `"`, `'`), and attributes are always
+  written in `"` quotes. In `html-render`, every `{{ value }}` goes through `html-escape`.
+- `{{{ value }}}` (or `{{& value }}`) puts a value in unescaped, for HTML you made yourself.
+- `raw:` is markup you wrote, put in as it is. In a template it is still template text, so a
+  `{{ value }}` inside it is escaped: `raw: '<i>{{name}}</i>'`.
+- Attribute names can't hold spaces, quotes, `<`, `>`, `/`, `=`, `&` or braces; a name that
+  does (say, an `&` map key from data) is an error. `hx-on:click`, `@click` and `:class` are fine.
+- Escaping doesn't check what a URL does: `a(href="{{url}}")` with a `javascript:` URL that a
+  player typed still runs it. Check the scheme (or start it with `/` or `https://`) before
+  putting a typed URL in `href`, `src` or `action`.
+- `html-render` treats every string in the tree as a template, so build trees from typed data
+  with `html-string`, or pass the data in `data` rather than in the tree.
+
 HTML comes out on one line, without added spaces, so put spaces between inline
 elements yourself (`[Hello, " ", {b: you}]`).
 
