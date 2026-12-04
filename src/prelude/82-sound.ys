@@ -12,7 +12,8 @@ defn sound-impl-name(name):
 # recorded), "pitch" (2 is an octave up and twice as fast), "pan" (-1 left
 # .. 1 right). "id" makes it a voice that the same id again changes live
 # and stop-sound stops; "loop" true loops it (its id is its name unless it
-# has one); "fade" fades a voice in, or ramps a live change, over seconds.
+# has one); "fade" fades a voice in, or ramps a live change, over seconds;
+# "at" starts it that many seconds after its tick's nominal time.
 # A list of names plays one of them, picked by fx with the state's seed.
 #   play-sound("hit")   play-sound("hit" "volume" 0.5 "pan" -0.3)
 #   play-sound("engine" "id" "car" "loop" true "pitch" 1.2)

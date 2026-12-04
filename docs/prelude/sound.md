@@ -22,6 +22,7 @@ Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
 
   `play-sound("hit" "volume" 0.5 "pan" -0.3)` is `{"sound" "hit" "volume" 0.5 "pan" -0.3}`.
   - `"id"`, `"loop"` and `"fade"` make it a voice: see [Voices](#voices).
+  - `"at"` starts it that many seconds after its tick's time: see [Timing a sound within its tick](#timing-a-sound-within-its-tick).
 
   Give a list of names to play one of them: `play-sound(["step1" "step2" "step3"])`.
   `fx` picks one with the state's `seed`, as `roll` does (a state without a
@@ -140,6 +141,29 @@ On the desktop with a device `pos` is read from the track as the audio thread pl
 what comes out of the speakers (the device's buffer). The web build uses the AudioContext's clock. A track
 that crossfades in reports its own `pos`, from 0 at the start of the fade. Online games leave it out of the
 shared input, so there `in.music` is absent: each machine hears its own music.
+
+## Timing a sound within its tick
+
+A sound starts when the engine carries out its tick's effects, so on its own it is timed to the tick: at 60
+ticks a second up to 16.7 ms late, and the ticks of one frame start theirs together. `"at"` (seconds, 0 to 10)
+times a one-shot, or a new voice, within its tick: `{"sound" "kick" "at" 0.0042}` starts 4.2 ms after the time
+the tick stands for (its nominal time, ticks times `dt` since the game started), whenever the frame happened to
+run it. A sequencer works out each step's exact time and passes what is left after its tick:
+
+```yaml
+defn update(s in):
+  t =: in.tick * in.dt
+  if (s.next < (t + in.dt)):
+    fx: assoc(s "next" (s.next + STEP)) play-sound("hat" "at" (s.next - t))
+    =>: s
+```
+
+Sounds with `"at"` play a fixed 50 ms late, so a tick that runs a little late, or in a burst with others,
+still sounds on time (sounds without it start at once, as before). If the game falls further behind than that,
+or pauses, the next one is placed 50 ms from then and the steps after it keep their spacing from there. A voice
+already playing changes at once (`"at"` times only its start), and a turn-based game (`tick-rate` 0) has no
+nominal time, so there `"at"` counts from the effect. With 60 ticks a second and steps 125 ms apart, the
+desktop measured steps exactly 125 ms apart with `"at"`, against 114 and 142 ms without.
 
 ## Where sound plays
 

@@ -7,7 +7,7 @@
 //! Every call that can change what plays returns the commands as JSON text:
 //! a list of `{"op" ...}` maps (`Cmd::to_json`).
 
-use crate::audio_rules::{Cmd, Mixer, is_one_shot, is_volume_effect};
+use crate::audio_rules::{Cmd, Mixer, Timeline, is_one_shot, is_volume_effect};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
@@ -36,6 +36,8 @@ pub fn audio_fx_kind(fx: &str) -> String {
 #[wasm_bindgen]
 pub struct AudioRules {
     mixer: Mixer,
+    /// Where sounds with `at` go on the AudioContext's clock.
+    timeline: Timeline,
 }
 
 impl Default for AudioRules {
@@ -55,14 +57,18 @@ impl AudioRules {
     pub fn new() -> AudioRules {
         let mut mixer = Mixer::new();
         mixer.set_running(false);
-        AudioRules { mixer }
+        AudioRules { mixer, timeline: Timeline::default() }
     }
 
     /// One effect (JSON text): a `sound`, `sound-stop`, `music` or `volume`
     /// effect; any other is ignored. `quiet`: the game is catching up on past
     /// ticks, so one-shots are skipped (voices still follow). `muted`: a
     /// hosted game its host has muted, whose sounds and music are dropped.
-    pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool) -> String {
+    /// `tick`: the nominal time (seconds) of the tick that made the effect
+    /// (none in a turn-based game) and `now` the AudioContext's
+    /// `currentTime`, for a sound with `at`: its command then has `when`,
+    /// the time to start it on that clock (src/audio_rules.rs `Timeline`).
+    pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool, tick: Option<f64>, now: Option<f64>) -> String {
         let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
         let mut out = Vec::new();
         if e.get("sound").is_some() && !(quiet && is_one_shot(&e)) && !muted {
@@ -77,7 +83,15 @@ impl AudioRules {
         if is_volume_effect(&e) {
             out.extend(self.mixer.volume(&e).0);
         }
-        json(out)
+        let mut cmds: Vec<Value> = Vec::with_capacity(out.len());
+        for c in &out {
+            let mut j = c.to_json();
+            if let (Cmd::Play { at: Some(at), .. } | Cmd::Start { at: Some(at), .. }, Some(now)) = (c, now) {
+                j["when"] = self.timeline.when(tick, *at, now).into();
+            }
+            cmds.push(j);
+        }
+        Value::Array(cmds).to_string()
     }
 
     /// Whether the page's AudioContext runs. Once it does, the music and
