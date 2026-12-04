@@ -74,7 +74,7 @@ impl Finder<'_> {
         let h = items.first().and_then(Value::as_sym).unwrap_or("");
         match h {
             // Shaders are WGSL, not run: Math/ is fine there.
-            "quote" | "comment" | "defshader" => return,
+            "quote" | "comment" | "defshader" | "defshader-fn" => return,
             "nth" if items.get(1).and_then(head).is_some_and(|x| LAZY.contains(&x.trim_start_matches('+'))) => {
                 let of = head(&items[1]).unwrap_or("");
                 self.push(

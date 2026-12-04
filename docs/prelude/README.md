@@ -109,7 +109,7 @@ client.
 | particles kept in the state | `particle-emitter`, `particle-step`, `particle-view` | [particle](particle.md) |
 | particle systems from `particles/*.yaml` | `{particles ...}` draw command | [particle-file](particle-file.md) |
 | an effect (particles, sound, shake) fired as one thing | `vfx-play` | [vfx](vfx.md), [docs/vfx.md](../vfx.md) |
-| a custom fragment shader | `defshader` | [README](../../README.md#shaders-defshader) |
+| a custom fragment shader, with helpers and loops | `defshader`, `defshader-fn` | [README](../../README.md#shaders-defshader) |
 | play sounds, voices and music | `play-sound`, `sound-*` | [sound](sound.md) |
 
 ### Menus, HUDs and tools

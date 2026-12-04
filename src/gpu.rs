@@ -6,6 +6,7 @@ use ab_glyph::FontArc;
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 /// Where the renderer reads `assets/<file>` from: the game folder natively,
@@ -140,8 +141,11 @@ fn ys_light(c: vec4<f32>, xy: vec2<f32>, uv: vec2<f32>) -> vec4<f32> {
 }
 "#;
 
+// DEFAULT_FS's `p` is draw::MAX_PARAMS floats as vec4s.
+const _: () = assert!(draw::MAX_PARAMS == 14 * 4);
+
 const DEFAULT_FS: &str = r#"
-struct YsParams { p0: vec4<f32>, p1: vec4<f32>, ys_ambient: vec4<f32>, ys_lit: vec4<f32> };
+struct YsParams { p: array<vec4<f32>, 14>, ys_ambient: vec4<f32>, ys_lit: vec4<f32> };
 @group(2) @binding(0) var<uniform> ys_params: YsParams;
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
     return ys_light(textureSample(tex, samp, i.uv) * i.color, i.xy, i.uv);
@@ -156,17 +160,12 @@ fn common() -> String {
 /// Wrap a `defshader` body (WGSL statements made by the prelude) into a
 /// module. The body reads inputs as `in.*`/`u.*` and parameters as
 /// `ys_params.<field>`; user names are prefixed, so they cannot clash.
-fn shader_module_source(body: &str, fields: &[String]) -> String {
-    // Always draw::MAX_PARAMS floats: the binding is that big, and WebGL2
-    // needs uniform structs padded to a multiple of 16 bytes.
-    let mut decl: String = fields.iter().map(|f| format!("{f}: f32, ")).collect();
-    for i in fields.len()..draw::MAX_PARAMS {
-        decl.push_str(&format!("ys_pad{i}: f32, "));
-    }
+/// `fields` is the parameter struct's members, laid out by `layout_params`.
+fn shader_module_source(body: &str, fields: &str) -> String {
     // Then the lit batches' light (see `ys_light`); the game's shader runs
     // first and its colour is lit after.
     format!(
-        "{}struct YsParams {{ {decl}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+        "{}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
          @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy, in.uv);\n}}\n",
@@ -174,12 +173,74 @@ fn shader_module_source(body: &str, fields: &[String]) -> String {
     )
 }
 
+/// Lay out a shader's parameters (the prelude's list of {name field type
+/// len}) as WGSL lays out a uniform struct: each member at the next multiple
+/// of its alignment, a vec3 or anything in an array taking a whole vec4. The
+/// biggest alignments go first, so little is lost to padding. Returns the
+/// parameters with their offsets and the struct's members, padded to
+/// `draw::MAX_PARAMS` floats (always that big: the binding is, and WebGL2
+/// needs uniform structs padded to a multiple of 16 bytes).
+fn layout_params(list: &[serde_json::Value]) -> Result<(Vec<draw::ShaderParam>, String), String> {
+    struct P<'a> {
+        name: &'a str,
+        field: &'a str,
+        width: usize,
+        len: usize,
+    }
+    let mut ps = Vec::new();
+    for p in list {
+        let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("");
+        let width = match s("type") {
+            "float" | "" => 1,
+            "vec2" => 2,
+            "vec3" => 3,
+            "vec4" => 4,
+            t => return Err(format!("param {} has an unknown type {t}", s("name"))),
+        };
+        let len = p.get("len").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        ps.push(P { name: s("name"), field: s("field"), width, len });
+    }
+    // (alignment, size) in floats.
+    let shape = |p: &P| match (p.len, p.width) {
+        (0, 3) => (4, 3),
+        (0, w) => (w, w),
+        (n, 1) => (4, n.div_ceil(4) * 4),
+        (n, _) => (4, n * 4),
+    };
+    ps.sort_by(|a, b| shape(b).0.cmp(&shape(a).0).then(a.name.cmp(b.name)));
+    let (mut at, mut out, mut decl) = (0usize, Vec::new(), String::new());
+    for p in &ps {
+        let (align, size) = shape(p);
+        at = at.next_multiple_of(align);
+        out.push(draw::ShaderParam { name: p.name.to_string(), width: p.width, len: p.len, offset: at });
+        let ty = match (p.len, p.width) {
+            (0, 1) => "f32".to_string(),
+            (0, w) => format!("vec{w}<f32>"),
+            _ => format!("array<vec4<f32>, {}>", size / 4),
+        };
+        decl.push_str(&format!("{}: {ty}, ", p.field));
+        at += size;
+    }
+    if at > draw::MAX_PARAMS {
+        let names: Vec<&str> = ps.iter().map(|p| p.name).collect();
+        return Err(format!(
+            "parameters take {at} floats, more than {} ({}; an array element takes 4, a float array 4 per 4 floats)",
+            draw::MAX_PARAMS,
+            names.join(", ")
+        ));
+    }
+    for i in at..draw::MAX_PARAMS {
+        decl.push_str(&format!("ys_pad{i}: f32, "));
+    }
+    Ok((out, decl))
+}
+
 /// A shader from the game's `defshader` table, checked and ready to build.
 pub struct ShaderSource {
     pub name: String,
     pub wgsl: String,
-    /// Parameter names as the game writes them in `params: {...}`.
-    pub params: Vec<String>,
+    /// Its parameters, as the game names them in `params: {...}`.
+    pub params: Arc<[draw::ShaderParam]>,
 }
 
 /// Turn the `defshader` table into WGSL modules. Shaders that failed to
@@ -193,17 +254,17 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             continue;
         }
         let list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-        let field = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let params: Vec<String> = list.iter().map(|p| field(p, "name")).collect();
-        let fields: Vec<String> = list.iter().map(|p| field(p, "field")).collect();
-        if params.len() > draw::MAX_PARAMS {
-            problems.push(format!("shader {name}: more than {} parameters ({})", draw::MAX_PARAMS, params.join(", ")));
-            continue;
-        }
+        let (params, fields) = match layout_params(&list) {
+            Ok(l) => l,
+            Err(e) => {
+                problems.push(format!("shader {name}: {e}"));
+                continue;
+            }
+        };
         let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
         let wgsl = shader_module_source(body, &fields);
         match validate_wgsl(&wgsl) {
-            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params }),
+            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params: params.into() }),
             Err(e) => problems.push(format!("shader {name}:\n{e}")),
         }
     }
@@ -261,7 +322,7 @@ pub struct Gpu {
     pipelines: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
     pipeline_layout: wgpu::PipelineLayout,
     params_layout: wgpu::BindGroupLayout,
-    shader_names: HashMap<String, (u32, Vec<String>)>,
+    shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
     /// The game's particle systems (and its hosted games', scoped), for
@@ -2159,7 +2220,7 @@ impl Textures for Gpu {
         Some(Glyph { advance, image })
     }
 
-    fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
+    fn shader(&mut self, name: &str) -> Option<(u32, Arc<[draw::ShaderParam]>)> {
         self.shader_names.get(name).cloned()
     }
 
@@ -2467,21 +2528,52 @@ mod tests {
         good.sort();
         assert_eq!(
             good,
-            ["booleans", "branch-let", "equality", "hyphen-param", "misc", "name-clash", "negate", "rebind"],
+            [
+                "array-params",
+                "booleans",
+                "branch-let",
+                "equality",
+                "helper-fn",
+                "hyphen-param",
+                "loop-early",
+                "loop-sum",
+                "misc",
+                "name-clash",
+                "negate",
+                "rebind",
+                "vector-params"
+            ],
             "problems: {problems:#?}"
         );
-        assert_eq!(problems.len(), 4, "{problems:#?}");
+        assert_eq!(problems.len(), 14, "{problems:#?}");
         for (bad, msg) in [
             ("bad-two-arg-if", "needs a then and an else"),
             ("bad-string", "strings are not allowed"),
             ("bad-unknown-fn", "sinn"),
             ("bad-namespaced", "unknown function str/join"),
+            ("bad-recursive", "shader fn loops-itself calls itself"),
+            ("bad-helper-free-name", "unknown name strength in shader fn free-name"),
+            ("bad-helper-arity", "shader fn sq takes 1 argument(s), not 2"),
+            ("bad-loop-count", "loops over range(n) or range(a b), with whole numbers"),
+            ("bad-loop-long", "at most 1024 times"),
+            ("bad-reduced-outside", "reduced is allowed only"),
+            ("bad-param-type", "param takes a type"),
+            ("bad-whole-array", "pts is an array param"),
+            ("bad-index-range", "index 4 is outside an array param of 4"),
+            ("bad-too-many-floats", "parameters take 57 floats, more than 56"),
         ] {
             let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
             assert!(p.contains(msg), "{p}");
         }
         let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
-        assert_eq!(hp.params, ["glow-amt"]);
+        assert_eq!(hp.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["glow-amt"]);
+        // Biggest alignment first: the arrays' vec4s, then vectors, then floats.
+        let ap = ok.iter().find(|s| s.name == "array-params").unwrap();
+        let lay: Vec<_> = ap.params.iter().map(|p| (p.name.as_str(), p.width, p.len, p.offset)).collect();
+        assert_eq!(lay, [("pts", 2, 4, 0), ("ws", 1, 6, 16), ("n", 1, 0, 24)]);
+        let vp = ok.iter().find(|s| s.name == "vector-params").unwrap();
+        let lay: Vec<_> = vp.params.iter().map(|p| (p.name.as_str(), p.offset)).collect();
+        assert_eq!(lay, [("tint", 0), ("at", 4), ("k", 6)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2512,6 +2604,36 @@ mod tests {
         assert_eq!(resized_logical((0, 0), (800, 600), Scaling::Fit, 1.0), (1, 1));
         // content-scale multiplies the display's factor: 1.5 on a 1x display.
         assert_eq!(resized_logical((1200, 720), (800, 600), Scaling::Fit, 1.5), (800, 480));
+    }
+
+    /// A shader with a helper, a loop and vector and array params draws
+    /// what the CPU works out from the same values.
+    #[test]
+    fn shader_loops_and_array_params() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-shader-arrays-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader-fn half(x): x * 0.5\n\
+                   defshader sum(uv color):\n  vs =: param(float 6)\n  c =: param(vec3)\n  s =:\n    reduce _ 0 range(6):\n      \
+                   fn(acc i):\n        if (i > 3):\n          reduced: acc\n          else: acc + vs.$i\n  =>: vec4((c * half(s)) 1)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+        // 0.4 + 0.2 + 0.2 + 0.2, stopping before the fifth: 1.0, halved
+        // (0.5 and 0.25, which the sRGB target stores as 187 and 137).
+        let view = serde_json::json!([{"rect": [0, 0, 4, 4], "shader": "sum",
+            "params": {"vs": [0.4, 0.2, 0.2, 0.2, 5, 5], "c": [1, 0.5, 0]}}]);
+        let img = gpu.render_to_image((4, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let [r, g, b, _] = img.get_pixel(1, 1).0;
+        assert!(r.abs_diff(187) <= 2 && g.abs_diff(137) <= 2 && b == 0, "{:?}", img.get_pixel(1, 1).0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `post` runs a shader over the finished frame; two chain in order.
