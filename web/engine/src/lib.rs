@@ -94,6 +94,10 @@ mod host;
 #[allow(dead_code)]
 mod engine_http;
 mod http;
+// The source effect's engine (#490): one set per game in engine.js.
+#[path = "../../../src/plugin_sources.rs"]
+mod engine_sources;
+mod source;
 mod render;
 mod rules;
 mod runtime;

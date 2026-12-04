@@ -13,13 +13,18 @@
 //! state of their own between calls: everything a game needs to keep
 //! goes back into its YS state, so saves, replays, rollback and hot reload
 //! work as they do for YS code. Effects (an answer in the next tick's
-//! input) stay the engine's own, in `src/main.rs` and `web/engine.js`.
+//! input) stay the engine's own, in `src/main.rs` and `web/engine.js`,
+//! except a plugin's **source** ([`NativePlugin::source`], [`source`]):
+//! reads of the outside world that a game asks for with a `source` effect
+//! and gets back in a later input, recorded like `http` answers.
 //!
 //! Compiled-in crates are the only kind today. [`NativePlugin::install`]
 //! is the one place a plugin meets the runtime, so a second loader (a
 //! WebAssembly component, `kind: component` in a plugin.yaml) can be
 //! another implementation of this trait that installs functions calling
 //! into its component, without the engine's side changing.
+
+pub mod source;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -81,6 +86,18 @@ pub trait NativePlugin: Sync {
     /// Its lint rules: checks of the code that calls its functions, which
     /// `gay-engine lint`, the LSP and the editor run with the built-in ones.
     fn rules(&self) -> &'static [NativeRule] {
+        &[]
+    }
+
+    /// Its source, if it reads the outside world (#490): a new backend for
+    /// each game that uses it. None: it has no source.
+    fn source(&self) -> Option<Box<dyn source::SourceBackend>> {
+        None
+    }
+
+    /// The operations its source answers, for the docs, `plugin-info` and
+    /// the lint (an op it doesn't list is an error there).
+    fn source_ops(&self) -> &'static [source::SourceOp] {
         &[]
     }
 

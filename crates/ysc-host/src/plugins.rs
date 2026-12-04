@@ -3,7 +3,7 @@
 //! it is made. A game asks for one by name in config `requires:`, which
 //! checks this build (and runtime) has it. See `gay-plugin` for the trait.
 
-pub use gay_plugin::{LintCtx, LintHit, NativeFunction, NativePlugin, NativeRule};
+pub use gay_plugin::{LintCtx, LintHit, NativeFunction, NativePlugin, NativeRule, source};
 
 /// Every native plugin in this build, by name: the ones in this repository,
 /// then an app's own (`gay_extra::PLUGINS`, #489) whose names differ from
@@ -30,6 +30,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_markdown::Markdown,
         #[cfg(feature = "avg")]
         &gay_avg::Avg,
+        #[cfg(feature = "echo")]
+        &gay_plugin::source::echo::Echo,
     ]
 }
 
@@ -79,7 +81,24 @@ pub fn info(p: &dyn NativePlugin) -> serde_json::Value {
         }
     }
     m.insert("functions".into(), p.functions().iter().map(|f| serde_json::Value::from(f.name)).collect());
+    let ops = p.source_ops();
+    if !ops.is_empty() {
+        let ops = ops.iter().map(|o| (o.name.to_string(), serde_json::json!({"kind": o.kind.name(), "args": o.args, "doc": o.doc}))).collect();
+        m.insert("sources".into(), serde_json::Value::Object(ops));
+    }
     serde_json::Value::Object(m)
+}
+
+/// A new backend for the source of the plugin called `name` (#490), if this
+/// build has that plugin and it has a source.
+pub fn source_backend(name: &str) -> Option<Box<dyn source::SourceBackend>> {
+    all().iter().find(|p| p.name() == name)?.source()
+}
+
+/// The operations of the plugin called `name`'s source: None when this build
+/// has no such plugin, empty when it has no source.
+pub fn source_ops(name: &str) -> Option<&'static [source::SourceOp]> {
+    all().iter().find(|p| p.name() == name).map(|p| p.source_ops())
 }
 
 /// The plugin function of this name, if one is in this build: the editor
@@ -143,7 +162,7 @@ mod tests {
             let v = info(*p);
             assert_eq!(v["version"], env!("CARGO_PKG_VERSION"), "{}", p.name());
             assert_eq!(v["license"], "MIT", "{}", p.name());
-            assert!(!v["functions"].as_array().unwrap().is_empty(), "{}", p.name());
+            assert!(!v["functions"].as_array().unwrap().is_empty() || v.get("sources").is_some(), "{}", p.name());
         }
     }
 }

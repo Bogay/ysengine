@@ -563,11 +563,87 @@ own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
 Keep each function pure and deterministic: no clocks, files or randomness of
 its own, the same float maths everywhere, lists in a fixed order. A function
 that reads outside input (a file format, say) parses it through `src/load.rs`'s
-`InputKind`s like the engine does (see CLAUDE.md). Effects whose answer comes in
-the next tick's input (a new kind of `http`, `physics`) are still the engine's
-own, in `src/main.rs` and `web/engine.js`. A plugin that has to read the live
-machine anyway (a system monitor reading `/proc`) is not recorded: the game can
-check `env.mode` and use recorded or sample data in `replay`, `shot` and `test`.
+`InputKind`s like the engine does (see CLAUDE.md). A plugin that reads the live
+machine (a system monitor reading `/proc`, a serial port) gives a **source**
+instead of a function, so its answers are recorded: see [Sources](#sources).
+Other effects whose answer comes in the next tick's input (a new kind of
+`http`, `physics`) are the engine's own, in `src/main.rs` and `web/engine.js`.
+
+### Sources
+
+A **source** reads the outside world for a game: the machine's load, a device,
+a local database, a command's output. A function can't do that, since its
+answer would differ on every replay. So a game asks a source with a `source`
+effect and gets the answer in a later input, the way `http` works: `--record`
+keeps the answers, and `replay`, `shot`, `movie` and `test` never call a source
+(`shot` answers every call `{"ok" false "off" true ...}`, so the game falls back
+to sample data). The game's side is [the source module](prelude/source.md):
+
+```yaml
+defn config():: {requires: [sysstat]}
+defn update(s in):
+  cond:
+    source-ok?(in "cpu"): assoc(s "cpu" source-value(in "cpu"))
+    in.pressed.r: fx(s source-call("sysstat" "sample" "cpu"))
+    else: s
+```
+
+A call answers once (`{"ok" true "value" v}`); a stream, opened with
+`source-open` and closed with `source-close`, sends events in each input that
+has some (`{"ok" true "events" [...]}`) until it is closed or fails.
+
+A native plugin gives a source with two more methods of `NativePlugin`, both
+optional, so a plugin can have functions, a source, or both:
+
+```rust
+use gay_plugin::source::{Events, Json, SourceBackend, SourceOp, SourceOpKind};
+
+impl NativePlugin for SysStat {
+    // name, description, functions as above ...
+    fn source(&self) -> Option<Box<dyn SourceBackend>> {
+        Some(Box::new(Sampler::default()))       // a new one for each game
+    }
+    fn source_ops(&self) -> &'static [SourceOp] {
+        &[SourceOp { name: "sample", kind: SourceOpKind::Call, args: "", doc: "cpu and memory now" }]
+    }
+}
+
+impl SourceBackend for Sampler {
+    fn call(&mut self, op: &str, args: &Json) -> Result<Json, String> {
+        match op {
+            "sample" => Ok(read_proc()?),
+            _ => Err(format!("sysstat has no call {op}")),
+        }
+    }
+    // A stream: open(id, op, args, out) keeps `out` (an `Events`) and sends
+    // with out.emit(event) from a thread of its own or from poll(); close(id)
+    // stops it; out.fail(error) ends it.
+}
+```
+
+- Values are `serde_json` values: a backend runs off the game's thread. On the
+  desktop each source has a thread of its own, started the first time the game
+  uses it and stopped with the game, so a call may block (it holds up only that
+  source's other calls). `poll()` is called about every 10 ms while it is idle,
+  for a backend that streams without a thread of its own.
+- In the browser the same backend runs on the engine's worker between ticks:
+  keep its calls quick, and leave out with `#[cfg(target_arch = "wasm32")]` what
+  the browser can't do, answering an error there instead.
+- `source_ops` is what the lint (`unknown-source-op`), the docs and
+  `plugin-info(name)` (under `"sources"`) know of it.
+- A panic in a backend answers the call (or ends the stream) with an error.
+- `requires:` names the plugin, as for its functions. A game only reaches the
+  sources it requires.
+- An answer, or one input's events of a stream, is at most 256 KB as JSON, and
+  at most 16 calls are out at once. A stream should send changes, not a sample
+  every tick: its events go into recordings.
+- `echo` (`cargo build --features echo-source`) is a source for tests: `echo`
+  answers its args, `fail` fails with them, and the stream `count` sends 1 to
+  `args.n`.
+
+Later, a source can also be a program in the plugin's folder that answers JSON
+lines (no engine build needed), and a WebAssembly component
+([design](https://github.com/Bogay/ysengine/issues/490)).
 
 ### A plugin of your own
 

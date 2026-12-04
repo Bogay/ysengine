@@ -57,6 +57,8 @@ mod physics;
 pub mod platform;
 #[path = "../../../src/plugin_manifest.rs"]
 mod plugin_manifest;
+#[path = "../../../src/plugin_sources.rs"]
+mod plugin_sources;
 #[path = "../../../src/profiler.rs"]
 mod profiler;
 #[path = "../../../src/save.rs"]

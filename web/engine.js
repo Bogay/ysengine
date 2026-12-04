@@ -10,6 +10,10 @@ import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
+
+/** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
+ *  close: ID}` (src/plugin_sources.rs is_effect). */
+export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 import { Passkey, SecretVault } from './secrets.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
@@ -1021,6 +1025,7 @@ export class Game {
     this.fsEvents = {};
     this.watches.clear();
     this.http.reset();
+    this.sourceSet?.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
     this.particleEdits = {};
     await this.refreshParticles();
@@ -1117,6 +1122,7 @@ export class Game {
       else if ('load' in fx) this.loadEffect(fx);
       // http requests go out now; an input after the answer came brings it.
       else if (isHttpEffect(fx)) this.httpEffect(fx);
+      else if (isSourceEffect(fx)) this.sourceEffect(fx);
       else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
@@ -1151,6 +1157,25 @@ export class Game {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
     this.http.request(fx, this.config.http, (m) => this.log(m), () => this.secrets().all());
+  }
+
+  /** Run a `source` effect (#490, src/plugin_sources.rs in the engine's
+   *  module): a compiled-in plugin's source answers in a later input's
+   *  `sources`. Online and hosted games drop them, as on the desktop. */
+  sourceEffect(fx) {
+    if (this.net) { this.log('[source] sources are off in online games: 1 dropped'); return; }
+    if (this.headless) return;
+    const m = loadedEngine();
+    if (!m) { this.log('[source] the engine\'s module is not loaded: 1 dropped'); return; }
+    this.sourceSet ??= new m.SourceSet();
+    this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
+  }
+
+  /** Put the sources' answers and stream events into input.sources (an
+   *  input that has some already keeps them). */
+  answerSources(input) {
+    const a = this.sourceSet?.answer();
+    if (a !== undefined && input.sources === undefined) input.sources = JSON.parse(a);
   }
 
   /** The game's secrets (web/secrets.js), opened the first time one is
@@ -1789,6 +1814,7 @@ export class Game {
     await this.answerFs(input);
     this.answerLoad(input);
     this.http.answer(input);
+    this.answerSources(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
@@ -2626,7 +2652,7 @@ export class Game {
       prev = now;
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
-      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
+      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting();
       let steps = 0;
       if (rate > 0 && !this.paused) {
         const dt = 1 / rate;

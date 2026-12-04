@@ -79,6 +79,7 @@ mod wt;
 mod physics;
 mod platform;
 mod plugin_manifest;
+mod plugin_sources;
 mod memprof;
 mod profiler;
 mod save;
@@ -828,6 +829,7 @@ impl App {
         self.game.answer_fs(&mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
+        self.game.answer_sources(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
             w.gpu.invalidate_assets(&written);
@@ -931,6 +933,7 @@ impl App {
 
     fn can_fast_tick(&mut self) -> bool {
         !self.game.http_waiting()
+            && !self.game.sources_waiting()
             && self.record.is_none()
             && self.net.is_none()
             && self.replay.is_none()
@@ -1193,6 +1196,7 @@ impl App {
                 || self.game.has_fs_requests()
                 || self.game.has_load_requests()
                 || self.game.http_waiting()
+                || self.game.sources_waiting()
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             // init's update-again and wake-in.
@@ -2641,6 +2645,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // Only a run sends http requests (src/http.rs): replays bring the
         // recorded answers. Online, one player sends from settled ticks.
         game.http.live = true;
+        game.sources.mode = plugin_sources::Mode::Live;
         let bundle_data = if is_bundle { bundle_data_dir() } else { None };
         let backend = secrets::Backend::choose(args.secrets.as_deref()).map_err(anyhow::Error::msg)?;
         game.use_secrets(secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(secrets::Store::new(f, backend)) as Box<dyn http::SecretStore>));
@@ -2891,6 +2896,7 @@ impl Headless {
         game.answer_fs(&mut input);
         game.answer_load(&mut input);
         game.answer_http(&mut input);
+        game.answer_sources(&mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             self.size = s; // a resizable game renders at the size its input saw
         }
