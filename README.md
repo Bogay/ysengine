@@ -1206,7 +1206,8 @@ flat list of positions, instead of a map each:
   batch stays together and draws as one instanced call. Single commands of the same mesh and
   image that end up next to each other share a call too, and so do billboards of one image
   next to each other in their far-to-near order. The F1 overlay's command count drops
-  from one per item to one per batch.
+  from one per item to one per batch. Faces of two opaque meshes at the very same depth (a
+  decal laid flat on a floor) no longer win by command order: lift the one on top a little.
 - A `meshes` batch with an `id` is picked as that id wherever any of its items is drawn.
 
 #### 3D groups
