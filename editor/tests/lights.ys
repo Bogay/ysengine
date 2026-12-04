@@ -10,6 +10,7 @@ doc =::
   - {id: spot, pos: [200, 100], rot: 0, look: {light: 40, cone: 1}}
   - {id: torch, pos: [40, 40], look: [{rect: [4, 8]}, {light: 30, at: [0, -4]}]}
   - {id: box, pos: [300, 300], look: {rect: [10, 10]}}
+  - {id: shield, pos: [300, 200], look: {sprite: shield}}
 
 listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
 
@@ -49,8 +50,14 @@ geom =: ed-light-geom(ed-world(s2 ed-entity("level" ed-doc(s2) "torch")) {"light
 defn in-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
 box-s =: merge(s2 {"sel" "box"})
 lit-box =: ed-field-edits(box-s in-ui(box-s [{"id" "f-shape" "type" "change"}] {"f-shape" 3}) "box" ed-doc(box-s))
-coned =: ed-field-edits(lit-box in-ui(lit-box [{"id" "f-cone" "type" "change"} {"id" "f-energy" "type" "change"}] {"f-cone" 0.5 "f-energy" 2}) "box" ed-doc(lit-box))
+coned =: ed-field-edits(lit-box in-ui(lit-box [{"id" "f-cone" "type" "change"} {"id" "f-energy" "type" "change"} {"id" "f-height" "type" "change"}] {"f-cone" 0.5 "f-energy" 2 "f-height" 20}) "box" ed-doc(lit-box))
 rows =: ed-field-rows(coned ed-entity("level" ed-doc(coned) "box"))
+# A sprite's normal map: typed (a draft until Enter), set, then taken off.
+shield-s =: merge(s2 {"sel" "shield"})
+typing =: ed-field-edits(shield-s in-ui(shield-s [{"id" "f-normal" "type" "change"}] {"f-normal" "shield-"}) "shield" ed-doc(shield-s))
+normaled =: ed-field-edits(typing in-ui(typing [{"id" "f-normal" "type" "change"} {"id" "f-normal" "type" "submit"}] {"f-normal" " shield-n "}) "shield" ed-doc(typing))
+unnormaled =: ed-field-edits(normaled in-ui(normaled [{"id" "f-normal" "type" "submit"}] {"f-normal" ""}) "shield" ed-doc(normaled))
+shield-rows =: ed-field-rows(normaled ed-entity("level" ed-doc(normaled) "shield"))
 added =: ed-add-entity(merge(s2 {"add" 1}) lay)
 # The Scene section's ambient.
 no-sel =: merge(s2 {"sel" nil})
@@ -73,8 +80,12 @@ amb-gone =: ed-scene-edits(no-sel in-ui(no-sel [{"id" "sc-ambient-reset" "type" 
   expect("a wedge for the spot" count(wedges) 1)
   near("the torch's light is placed by at" geom.p [40 36])
   expect("shape light gives the box a light" look(lit-box "box") {"light" 120 "color" "#ffd9a0"})
-  expect("cone and energy" select-keys(look(coned "box") ["cone" "energy"]) {"cone" 0.5 "energy" 2})
-  expect("the inspector shows them" filter(\(contains?(set(["size" "color" "cone" "energy"]) first(_))) rows) [["size"] ["color"] ["cone"] ["energy"]])
+  expect("cone, energy and height" select-keys(look(coned "box") ["cone" "energy" "height"]) {"cone" 0.5 "energy" 2 "height" 20})
+  expect("the inspector shows them" filter(\(contains?(set(["size" "color" "cone" "energy" "height"]) first(_))) rows) [["size"] ["color"] ["cone"] ["energy"] ["height"]])
+  expect("a normal map being typed is a draft" vector(look(typing "shield") get(typing "normal-draft")) [{"sprite" "shield"} ["shield" "shield-"]])
+  expect("Enter sets it" vector(look(normaled "shield") get(normaled "normal-draft")) [{"sprite" "shield" "normal" "shield-n"} nil])
+  expect("an empty one takes it off" look(unnormaled "shield") {"sprite" "shield"})
+  expect("a sprite's inspector has the normal row" some(\(_ == ["normal"]) shield-rows) true)
   expect("Add light" look(added "light") {"light" 120 "color" "#ffd9a0"})
   expect("the scene's ambient" get(ed-doc(amb) "ambient") "#000000")
   expect("and dropping it" contains?(ed-doc(amb-gone) "ambient") false))

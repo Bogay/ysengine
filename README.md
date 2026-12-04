@@ -248,6 +248,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/lantern`**: [2D lights](#2d-lights) from a scene file: a dark cellar, a lantern
   that follows the hero, flickering torches and a sweeping searchlight cone. Space toggles
   the daylight. Open it in the editor to see and drag the light gizmos.
+- **`games/relief`**: [normal maps](#normal-maps) on 2D lights: a brick wall and two
+  shields (one turning, one flipped) whose bumps catch a lamp you move with the mouse.
+  W and S raise and lower it, N switches the normal maps off to compare.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
   language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
@@ -725,12 +728,12 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `polyline: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
 | `polylines: [[x0 y0 x1 y1 ...] ...]` | many polylines of one style in one command (rivers, borders, graph edges): `color`, or `colors` with one color per line, and the shared `width`, `joint`, `cap` and `closed` of `polyline` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see below) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
-| `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `normal: name` gives it a normal map for [2D lights](#normal-maps); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
+| `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`, `normal`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
 | `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
-| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2). See [2D lights](#2d-lights) |
+| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`). See [2D lights](#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
 
@@ -994,6 +997,49 @@ and lamps light up their surroundings. Draw the HUD after the group and it stays
   draw them the same.
 - Scene files light their entities with light looks and a scene `ambient`: see
   [scene](docs/prelude/scene.md#lights). `games/lantern` is a lit cellar.
+
+#### Normal maps
+
+A sprite, `sprites` or `tilemap` in a lit group can name a normal map: a second image,
+laid out like its own (same size or same proportions, same regions and tiles), whose
+colours say which way each pixel's surface faces. Lights then shade its bumps, rims and
+bricks from the side they shine from, and the shading turns as the light moves.
+
+```yaml
+- group:
+  - tilemap: [[0, 1, 0], [1, 0, 1]]
+    sheet: bricks
+    tile: 32
+    normal: bricks-n               # assets/bricks-n.png, laid out like bricks.png
+  - sprite: shield
+    normal: shield-n
+    x: 200
+    y: 180
+    flip-x: true                   # the normals flip with it
+  - light2d: [320, 90]
+    radius: 300
+    height: 60                     # lower: light rakes across the bumps
+  ambient: '#1c1c26'
+```
+
+- The map is OpenGL style (also called Y+): red is how much the surface faces right,
+  green up and blue out of the screen, each 0..255 for -1..1, so a flat pixel is
+  `#8080ff`. Tools such as Laigter and SpriteIlluminator make one from a sprite; pick
+  OpenGL, or flip the green channel of a DirectX (Y-) map.
+  `scripts/normal-map.py HEIGHT.png OUT.png` makes one from a grey height map.
+- A normal-mapped pixel takes each light times how much it faces it: the light sits
+  `height` pixels above the canvas (default a quarter of its `radius`), so a surface
+  facing the viewer is lit a little less than the same sprite without a normal map,
+  except right under the light. The ambient is the same either way.
+- Normals turn with the sprite: `rot`, `flip-x`, `flip-y`, regions, tile flips and the
+  groups around it all turn or mirror them.
+- It is opt-in: a sprite without `normal`, and anything outside a lit group, draws as it
+  always did. Sprites with different normal maps (or none) don't share a draw batch,
+  and each normal-mapped pixel reads one more texel and does one more dot product per
+  light. WebGPU, WebGL2 and the desktop draw them the same.
+- Scene files take `normal` on sprite looks, image layers and tilemap layers, and
+  `height` on light looks ([scene](docs/prelude/scene.md#lights)). `games/relief` is a
+  brick hall with two shields and a lamp you carry.
 
 ### Shaders: `defshader`
 

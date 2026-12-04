@@ -1,0 +1,64 @@
+!ys-0
+
+# RELIEF: normal maps on 2D lights (README, "Normal maps"). The brick wall
+# and the shields carry normal maps, so their bumps catch the lamp from
+# the side it shines from; the left shield turns and the right one is
+# flipped, and their light turns with them.
+# The mouse or the arrows move the lamp, W and S raise and lower it, N
+# switches the normal maps off and on to compare.
+
+W =: 640
+H =: 360
+SPEED =: 220
+
+defn config()::
+  title: Relief
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#000000'
+
+defn init(env):
+  s =: hash-map("t" 0 "bumps" true "mouse" nil)
+  =>: engine-split(scene-spawn(s scene-file(env "hall"))).0
+
+defn key?(in k): boolean(get(in.keys k))
+
+defn lamp-path(k): vector("entities" "lamp" k)
+
+# The lamp follows the mouse once it moves, else the arrow keys.
+defn move-lamp(s in):
+  m =: get(in "mouse")
+  mp =: when(m vector(get(m "x") get(m "y")))
+  moved =: mp && s.mouse && (mp != s.mouse)
+  s =: assoc(s "mouse" mp)
+  dx =: if(key?(in "right") 1 0) - if(key?(in "left") 1 0)
+  dy =: if(key?(in "down") 1 0) - if(key?(in "up") 1 0)
+  p =: get-in(s lamp-path("pos"))
+  p2 =: if(moved mp vector((p.0 + (dx * SPEED * in.dt)) (p.1 + (dy * SPEED * in.dt))))
+  =>: assoc-in(s lamp-path("pos") vector(clamp(p2.0 0 W) clamp(p2.1 0 H)))
+
+# W and S raise and lower the lamp: low, it rakes across the bumps.
+defn lift(s in):
+  dh =: if(key?(in "w") 80 0) - if(key?(in "s") 80 0)
+  h =: get-in(s ["entities" "lamp" "look" 1 "height"])
+  =>: assoc-in(s ["entities" "lamp" "look" 1 "height"] clamp((h + (dh * in.dt)) 4 300))
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt))
+  s =: if(get(in.pressed "n") assoc(s "bumps" not(s.bumps)) s)
+  s =: assoc-in(s ["entities" "shield" "rot"] (s.t * 0.4))
+  =>: lift(move-lamp(s in) in)
+
+# The view without its normal maps, to compare.
+defn flat(c):
+  cond:
+    map?(c): reduce-kv(fn([m k v] assoc(m k flat(v))) {} dissoc(c "normal"))
+    sequential?(c): mapv(flat c)
+    else: c
+
+defn view(s):
+  h =: get-in(s ["entities" "lamp" "look" 1 "height"])
+  hud =: hash-map("text" str("lamp - mouse/arrows  W/S height " clojure::math/round(h) "  N normals " if(s.bumps "on" "off")) "x" 12 "y" 6 "size" 1.5 "color" "#c8c8d8")
+  world =: scene-draw(s)
+  =>: conj(if(s.bumps world flat(world)) hud)

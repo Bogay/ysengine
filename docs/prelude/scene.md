@@ -608,10 +608,15 @@ entities:
   flicker or pulse (`games/lantern` flickers its torches and sweeps its
   searchlight by turning the entity). `s["scene-files"][name]["ambient"]` is
   the ambient `scene-draw` uses: change it there for day and night.
+- Normal maps ([README](../../README.md#normal-maps)): `normal: name` on a
+  sprite look, an image layer or a tilemap layer gives it one, and `height`
+  on a light look says how far above the scene the light is (default a
+  quarter of its radius; it grows with the entity's scale like the radius).
+  `games/relief` has a normal-mapped wall and shields.
 - In the [editor](../editor.md) a light look shows its radius (a wedge for a
   cone), and the selected light has a handle on its edge to resize it or
-  turn the cone; the inspector edits its radius, colour, cone and energy,
-  and the Scene section sets `ambient`.
+  turn the cone; the inspector edits its radius, colour, cone, energy and
+  height, a sprite look's normal map, and the Scene section sets `ambient`.
 
 ### Tilemap layers with a tileset
 
