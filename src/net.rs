@@ -174,7 +174,8 @@ pub enum FxClass {
     /// A one-shot sound, a rumble, a log line: carried out the first time
     /// the tick runs, never again when it is re-simulated, never taken back.
     OneShot,
-    /// A voice (a sound with an id or a loop, `sound-stop`), music, volume:
+    /// A voice (a sound with an id or a loop, `sound-stop`), music, volume,
+    /// `sound-make` (making the same sound again changes nothing):
     /// carried out on every run, so the last run of the tick wins, as when
     /// a rejoining player catches up.
     Voice,
@@ -205,6 +206,7 @@ pub fn fx_class(e: &Value) -> FxClass {
         FxClass::OneShot
     } else if e.get("sound").is_some_and(Value::is_string)
         || e.get("sound-stop").is_some()
+        || e.get("sound-make").is_some()
         || e.get("music").is_some()
         || crate::audio::is_volume_effect(e)
     {
@@ -1559,6 +1561,7 @@ mod tests {
             (json!({"sound": "engine", "id": "car"}), Voice),
             (json!({"sound": "wind", "loop": true}), Voice),
             (json!({"sound-stop": "car"}), Voice),
+            (json!({"sound-make": "blip", "samples": [0]}), Voice),
             (json!({"music": "theme"}), Voice),
             (json!({"volume": {"music": 0.5}}), Voice),
             (json!({"save": "slot1", "data": {}}), Commit),

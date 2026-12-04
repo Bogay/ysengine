@@ -41,6 +41,10 @@ globalThis.AudioContext = class {
     return src;
   }
   createGain() { return node({ gain: param() }); }
+  createBuffer(channels, length, sampleRate) {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return { made: true, numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, getChannelData: (c) => data[c] };
+  }
   createStereoPanner() { return node({ pan: param() }); }
   decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength, duration: 2 }); }
 };
@@ -151,6 +155,22 @@ a.effect({ sound: 'kick', at: 0 }, false, false);
 await settle();
 check('a turn-based game times at from now', near(started.at(-1).when, 20.3));
 fakeCtx.currentTime = 10;
+
+// sound-make: a sound from samples, played under its name instead of a file.
+a.effect({ 'sound-make': 'blip', rate: 8000, channels: 2, samples: [0.5, -0.5, 0.25, 2] });
+a.effect({ sound: 'blip' });
+await settle();
+const blip = started.at(-1).buffer;
+check('a made sound plays from its samples', blip?.made && blip.sampleRate === 8000 && blip.length === 2
+  && same([...blip.getChannelData(0)], [0.5, 0.25]) && same([...blip.getChannelData(1)], [-0.5, 1]));
+check('and fetches no file', !fetched.some((f) => f.includes('blip')));
+a.effect({ 'sound-make': 'blip', samples: [0.125] });
+a.effect({ sound: 'blip', id: 'b' });
+await settle();
+check('making it again replaces it', same([...started.at(-1).buffer.getChannelData(0)], [0.125]));
+a.effect({ 'sound-make': 'blip', samples: [] });
+await settle();
+check('a bad sound-make is noted', logs.some((l) => l.includes('sound-make: "blip" has 0 samples')));
 
 a.close();
 a.effect({ music: 'theme' });

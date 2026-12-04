@@ -1,4 +1,4 @@
-//! The rules of the `sound`, `sound-stop`, `music` and `volume` effects for
+//! The rules of the `sound`, `sound-make`, `sound-stop`, `music` and `volume` effects for
 //! the page: src/audio_rules.rs's `Mixer`, the same one the desktop plays
 //! from. It decides; web/audio.js only carries out its commands with Web
 //! Audio (fetching and decoding the files, the nodes, the ramps) and tells it
@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::*;
 
 /// How rollback treats an audio effect (src/net.rs fx_class): "one-shot"
 /// (a sound with no voice: played on a tick's first run only), "voice"
-/// (named or looping sounds, sound-stop, music, volume: they follow every
+/// (named or looping sounds, sound-stop, sound-make, music, volume: they follow every
 /// run, and the mixer steers a voice already playing rather than restarting
 /// it), or "" for anything else.
 #[wasm_bindgen(js_name = audioFxKind)]
@@ -23,6 +23,7 @@ pub fn audio_fx_kind(fx: &str) -> String {
         "one-shot"
     } else if e.get("sound").is_some_and(Value::is_string)
         || e.get("sound-stop").is_some()
+        || e.get("sound-make").is_some()
         || e.get("music").is_some()
         || is_volume_effect(&e)
     {
@@ -60,8 +61,8 @@ impl AudioRules {
         AudioRules { mixer, timeline: Timeline::default() }
     }
 
-    /// One effect (JSON text): a `sound`, `sound-stop`, `music` or `volume`
-    /// effect; any other is ignored. `quiet`: the game is catching up on past
+    /// One effect (JSON text): a `sound`, `sound-make`, `sound-stop`, `music`
+    /// or `volume` effect; any other is ignored. `quiet`: the game is catching up on past
     /// ticks, so one-shots are skipped (voices still follow). `muted`: a
     /// hosted game its host has muted, whose sounds and music are dropped.
     /// `tick`: the nominal time (seconds) of the tick that made the effect
@@ -76,6 +77,10 @@ impl AudioRules {
         }
         if e.get("sound-stop").is_some() {
             out.extend(self.mixer.stop(&e).0);
+        }
+        // Made even when muted, so it is there once sound plays.
+        if e.get("sound-make").is_some() {
+            out.extend(self.mixer.make(&e));
         }
         if e.get("music").is_some() && !muted {
             out.extend(self.mixer.music(&e));

@@ -21,6 +21,13 @@ defn sound-impl-name(name):
 defn play-sound(name & opts):
   merge: apply(hash-map opts) sound-impl-name(name)
 
+# Make a sound from samples (-1 .. 1, mono) at rate samples a second;
+# play-sound(name) then plays it like a file. Make it once, in init or
+# when it changes, not every update.
+#   make-sound("beep" mapv(\(clojure::math/sin(_ * 0.0626)) range(4410)) 44100)
+defn make-sound(name samples rate=44100):
+  hash-map("sound-make" name "rate" rate "samples" samples)
+
 # Stop a voice (its id, or the name of a loop without one), fading out over
 # fade seconds. With no id it stops every voice.
 #   stop-sound("car" 0.3)   stop-sound()

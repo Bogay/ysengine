@@ -38,6 +38,8 @@ Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
   world pixels. Other options are `play-sound`'s, and its `"volume"` scales the
   falloff. Without a camera it is `play-sound`. Send it again each update for a
   voice that moves (an `"id"`, see below), and its pan and volume follow.
+- `make-sound(name samples [rate])` makes a sound from samples for `play-sound` to play: see
+  [Sounds from samples](#sounds-from-samples).
 - `play-music(name [volume] [fade])` loops a track. There is one music track at a time:
   a new one replaces the old, crossfading over `fade` seconds when given. The
   same track again only changes the volume (ramped over `fade`), so it is
@@ -141,6 +143,26 @@ On the desktop with a device `pos` is read from the track as the audio thread pl
 what comes out of the speakers (the device's buffer). The web build uses the AudioContext's clock. A track
 that crossfades in reports its own `pos`, from 0 at the start of the fade. Online games leave it out of the
 shared input, so there `in.music` is absent: each machine hears its own music.
+
+## Sounds from samples
+
+`make-sound(name samples [rate])` is `{"sound-make" name "rate" rate "samples" samples}`: it makes a sound from a
+list of samples from -1 to 1 (louder ones are clipped), `rate` a second (44100 by default, 1000 to 192000). After
+it, `play-sound(name)` plays that sound, as a one-shot or a voice with its pitch, pan, volume, fade and loop,
+instead of a file of that name. A game can render its instruments in `init` instead of shipping files:
+
+```yaml
+defn init(env):
+  # 0.1 s of A (440 Hz): 2π × 440 / 44100 radians a sample.
+  fx: hash-map("n" 0) make-sound("beep" mapv(\(clojure::math/sin(_ * 0.0626)) range(4410)))
+```
+
+`"channels" 2` in the effect makes a stereo sound from interleaved samples (left, right, left, ...). A sound holds
+up to 8,388,608 samples (about three minutes of mono at 44.1 kHz). Making a sound again replaces it for later plays;
+voices already playing it keep the old samples. Make a sound once, when it changes, rather than every update: each
+`sound-make` copies all its samples. A bad one (no samples, a sample that is not a number, an odd number of samples
+for stereo) is reported once and changes nothing. Muted runs, `shot` and `replay` print `[sound-make] beep (4410
+samples at 44100 Hz)` the first time a name is made.
 
 ## Timing a sound within its tick
 
