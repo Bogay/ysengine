@@ -179,6 +179,9 @@ gives back after Touch ID, Windows Hello, a phone or a security key's PIN:
 - A passkey belongs to the site's host name: a game moved to another host can't
   unlock its old secrets, and the player gives them again. Some browsers (Safari)
   show the prompt only right after a click or a key press.
+- A player who deletes the passkey from their password manager can't unlock
+  the secrets again; every request answers locked until the site's data is
+  cleared.
 - The desktop ignores it: there the OS keychain already asks when it should.
 
 ## Replays, tests and online play

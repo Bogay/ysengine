@@ -198,6 +198,41 @@ class Authenticator {
   check('cancel make: kept next time', await v.set('a', 'b', 64), null);
 }
 
+// A request that needs a secret before any is set: one passkey, not one per
+// page load.
+{
+  const storage = new Storage(), keys = new Keys(), auth = new Authenticator();
+  check('no secrets yet: read', await new SecretVault('e', { storage, keys, passkey: auth.passkey('e') }).all(), {});
+  const v = new SecretVault('e', { storage, keys, passkey: auth.passkey('e') });
+  check('no secrets yet: read again', await v.all(), {});
+  check('no secrets yet: one passkey made', auth.creds.size, 1);
+  check('no secrets yet: kept', await v.set('a', 'b', 64), null);
+  check('no secrets yet: read back', await new SecretVault('e', { storage, keys, passkey: auth.passkey('e') }).all(), { a: 'b' });
+}
+
+// A move cut short after the passkey record was kept but before the secrets
+// were sealed again: they still open with their IndexedDB key, and move.
+{
+  const storage = new Storage(), keys = new Keys(), auth = new Authenticator(), logs = [];
+  await new SecretVault('cut', { storage, keys }).set('t', 'v1', 64);
+  const made = await auth.passkey('cut').make();
+  await keys.put('passkey:cut', made.record);
+  const v = new SecretVault('cut', { storage, keys, passkey: auth.passkey('cut'), log: (m) => logs.push(m) });
+  check('cut move: read', await v.all(), { t: 'v1' });
+  check('cut move: IndexedDB key gone', keys.m.has('cut'), false);
+  check('cut move: read back with the passkey', await new SecretVault('cut', { storage, keys, passkey: auth.passkey('cut') }).all(), { t: 'v1' });
+}
+
+// A frame that isn't allowed WebAuthn: the IndexedDB key, no prompt.
+{
+  const keys = new Keys(), auth = new Authenticator();
+  const policy = { allowsFeature: (f) => f !== 'publickey-credentials-create' };
+  const pk = new Passkey('frame', { credentials: auth.credentials, PKC: {}, policy });
+  check('frame: kept', await new SecretVault('frame', { storage: new Storage(), keys, passkey: pk, log: () => {} }).set('a', 'b', 64), null);
+  check('frame: an IndexedDB key', keys.m.has('frame'), true);
+  check('frame: no prompt', auth.prompts, 0);
+}
+
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

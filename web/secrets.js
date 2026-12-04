@@ -85,14 +85,18 @@ const WRAP_INFO = new TextEncoder().encode('gay-engine secrets wrap v1');
 
 /** A passkey that unlocks one game's data key through the PRF extension. */
 export class Passkey {
-  constructor(game, { credentials = globalThis.navigator?.credentials, PKC = globalThis.PublicKeyCredential, crypto = globalThis.crypto } = {}) {
-    Object.assign(this, { game, credentials, PKC, crypto });
+  constructor(game, { credentials = globalThis.navigator?.credentials, PKC = globalThis.PublicKeyCredential, crypto = globalThis.crypto, policy = globalThis.document?.featurePolicy } = {}) {
+    Object.assign(this, { game, credentials, PKC, crypto, policy });
   }
 
   /** Could PRF be here? Only a real create() and get() say for sure: some
    *  browsers list it and then give nothing. */
   async maybe() {
     if (!this.credentials?.create || !this.PKC) return false;
+    // A frame (an artifact, an itch.io embed) that isn't allowed WebAuthn
+    // would refuse every prompt: the IndexedDB key instead.
+    const allows = (f) => this.policy?.allowsFeature?.(f) !== false;
+    if (!allows('publickey-credentials-create') || !allows('publickey-credentials-get')) return false;
     if (typeof this.PKC.getClientCapabilities === 'function') {
       try {
         const c = await this.PKC.getClientCapabilities();
@@ -236,17 +240,27 @@ export class SecretVault {
     return k;
   }
 
-  /** A new data key under a passkey, when the game asks for one and the
-   *  browser has PRF; null otherwise (said once). Throws when the player
-   *  cancels, so nothing is kept without the passkey they asked for. */
+  /** The data key under the game's passkey, when it asks for one and the
+   *  browser has PRF: the passkey already made (a request may have needed
+   *  the secrets before any was kept), else a new one. Null without PRF
+   *  (said once). Throws when the player cancels, so nothing is kept without
+   *  the passkey they asked for. */
   async passkeyKey() {
     if (!this.passkey) return null;
+    const record = await this.keys.get(`passkey:${this.game}`);
+    if (record) {
+      try {
+        return await this.passkey.open(record);
+      } catch (e) {
+        throw Object.assign(new Error(`their passkey didn't unlock them (${promptError(e)})`), { again: true });
+      }
+    }
     let made = null;
     if (await this.passkey.maybe()) {
       try {
         made = await this.passkey.make();
       } catch (e) {
-        throw new Error(`no passkey was made (${promptError(e)})`);
+        throw Object.assign(new Error(`no passkey was made (${promptError(e)})`), { again: true });
       }
     }
     if (!made) {
@@ -290,7 +304,14 @@ export class SecretVault {
         try {
           this.opened = { secrets: await unseal(key, this.game, found.sealed, this.crypto), key };
         } catch {
-          return this.lock("they don't open with their key (changed or damaged)");
+          // A move cut short (the passkey record kept, the secrets not yet
+          // sealed again): they still open with their IndexedDB key.
+          const old = underPasskey && (await this.keys.get(this.game).catch(() => null));
+          const secrets = old && (await unseal(old, this.game, found.sealed, this.crypto).catch(() => null));
+          if (!secrets) return this.lock("they don't open with their key (changed or damaged)");
+          this.opened = { secrets, key };
+          await this.finishMove();
+          return this.opened;
         }
         if (this.passkey && !underPasskey) await this.movePasskey();
         return this.opened;
@@ -303,7 +324,7 @@ export class SecretVault {
     try {
       key = await this.key();
     } catch (e) {
-      if (/no passkey was made/.test(e.message)) return this.lock(e.message, true);
+      if (e.again) return this.lock(e.message, true);
       this.log(`[secret] no key store here (${e.message ?? e}); keeping secrets in plain page storage`);
     }
     this.opened = { secrets: found.plain, key };
@@ -327,6 +348,12 @@ export class SecretVault {
     }
     if (!key) return;
     this.opened.key = key;
+    await this.finishMove();
+  }
+
+  /** Seal the secrets under the passkey's key, then forget the IndexedDB
+   *  key (in that order, so a move cut short loses nothing). */
+  async finishMove() {
     await this.save();
     await this.keys.delete?.(this.game);
     this.log('[secret] the secrets moved under a passkey');

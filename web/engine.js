@@ -1156,8 +1156,10 @@ export class Game {
    *  needed. */
   secrets() {
     // `secrets: passkey` in config: unlocked with a passkey (WebAuthn PRF).
-    const passkey = this.config?.secrets === 'passkey' ? new Passkey(this.name) : null;
-    this.secretVault ??= new SecretVault(this.name, { log: (m) => this.log(m), passkey });
+    this.secretVault ??= new SecretVault(this.name, {
+      log: (m) => this.log(m),
+      passkey: this.config?.secrets === 'passkey' ? new Passkey(this.name) : null,
+    });
     return this.secretVault;
   }
 
