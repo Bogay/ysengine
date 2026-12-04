@@ -232,8 +232,6 @@ export async function fileDialog(m, folder, req, win = globalThis) {
   return saveFile(req.name, bytes, win);
 }
 
-/** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and
- *  plugins/<name>/*.ys (src/files.rs `code` reads the same). */
 /** Each plugin's name, plugin.yaml text (or null) and files under its
  *  folder: assets/ at any depth, the data folders' top (src/files.rs
  *  pack_files). */
@@ -261,6 +259,8 @@ export async function packFiles(folder) {
   return out.sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
+/** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and
+ *  plugins/<name>/*.ys (src/files.rs `code` reads the same). */
 export async function gameSources(folder) {
   const out = {};
   const names = async (parts) => {

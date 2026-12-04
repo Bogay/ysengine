@@ -608,6 +608,10 @@ fn address_start(chars: &[char], col: usize) -> Option<usize> {
     }
     let run: String = chars[s..col.min(chars.len())].iter().collect();
     let i = run.rfind("pack:")?;
+    // `unpack:` is a name, not an address.
+    if run[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "_-".contains(c)) {
+        return None;
+    }
     Some(s + run[..i].chars().count())
 }
 
@@ -918,6 +922,7 @@ mod tests {
         assert_eq!(items[0]["textEdit"]["range"]["start"]["character"], 26, "the address is replaced whole");
         assert_eq!(address_start(&"x 'pack://ui/".chars().collect::<Vec<_>>(), 13), Some(3));
         assert_eq!(address_start(&"x clamp".chars().collect::<Vec<_>>(), 7), None);
+        assert_eq!(address_start(&"{unpack:".chars().collect::<Vec<_>>(), 8), None);
     }
 
     #[test]

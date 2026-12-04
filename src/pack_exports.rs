@@ -16,7 +16,8 @@
 //! other data, config's override map) and warns about each internal address
 //! they name; the game loads and `pkg verify` print them.
 //!
-//! Only serde_json is used, so web/engine can include this file as it is.
+//! Only serde_json and src/plugin_manifest.rs are used, so web/engine can
+//! include this file as it is (it includes that one too).
 
 use serde_json::Value;
 

@@ -55,7 +55,9 @@ defn ed-ci-addr-start(t cur):
   from =: max(0 (cur - 200))
   run =: apply(str reverse(take-while(\(re-matches(/[A-Za-z0-9_.\/:-]/ str(_))) reverse(subs(t from cur)))))
   i =: clojure::string/last-index-of(run "pack:")
-  =>: when(i ((cur - count(run)) + i))
+  # 'unpack:' is a name, not an address.
+  word =: i && (i > 0) && re-matches(/[A-Za-z0-9_-]/ subs(run (i - 1) i))
+  =>: when((i && not(word)) ((cur - count(run)) + i))
 
 # [a b] of the name around index cur.
 defn ed-ci-word-at(t cur):
