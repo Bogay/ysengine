@@ -42,6 +42,12 @@ fn raw_html_off_by_default() {
     assert!(h.contains("&lt;b onclick=\"x()\"&gt;there&lt;/b&gt;"), "{h}");
     assert!(!h.contains("javascript:") && !h.contains("data:"), "{h}");
     assert!(h.contains("href=\"mailto:a@b.c\""), "{h}");
+    // Heading attributes are HTML attributes: only id and classes stay.
+    let a = "# Hi {#top .big onclick=alert(1) style=x}\n";
+    let h = page(a, &Opts::default())["html"].as_str().unwrap().to_string();
+    assert_eq!(h, "<h1 id=\"top\" class=\"big\">Hi</h1>\n");
+    let h = page(a, &Opts { raw_html: true, ..Opts::default() })["html"].as_str().unwrap().to_string();
+    assert!(h.contains("onclick=\"alert(1)\""), "{h}");
 
     let o = Opts { raw_html: true, ..Opts::default() };
     let h = page(t, &o)["html"].as_str().unwrap().to_string();

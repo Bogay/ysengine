@@ -14,7 +14,8 @@ use std::collections::{HashMap, HashSet};
 #[derive(Clone, Debug, Default)]
 pub struct Opts {
     /// Keep HTML written in the Markdown, and every link address, as it is.
-    /// Off: HTML shows as text, and a link or image whose address has a
+    /// Off: HTML shows as text, a heading keeps only its id and classes
+    /// from `{...}` (no `onclick=`), and a link or image whose address has a
     /// scheme other than http, https or mailto (`javascript:`, `data:`)
     /// gets an empty one. Turn it on only for text the site's authors wrote.
     pub raw_html: bool,
@@ -195,6 +196,9 @@ fn rewrite<'a>(e: Event<'a>, o: &Opts) -> Event<'a> {
         Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
             Event::Start(Tag::Image { link_type, dest_url: fix(dest_url, link_type), title, id })
         }
+        // Heading attributes (`# Hi {onclick=x}`) are raw HTML attributes:
+        // only the id and classes stay, both escaped by the writer.
+        Event::Start(Tag::Heading { level, id, classes, .. }) if !o.raw_html => Event::Start(Tag::Heading { level, id, classes, attrs: vec![] }),
         Event::Html(t) | Event::InlineHtml(t) if !o.raw_html => Event::Text(t),
         // An HTML block as text: a paragraph of it, so its lines stay apart
         // from what comes next.

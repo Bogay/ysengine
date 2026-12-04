@@ -60,7 +60,7 @@ static FUNCTIONS: &[NativeFunction] = &[
         name: "md-page",
         args: "text opts?",
         min_args: 1,
-        doc: "Markdown text as a web page: {\"html\" \"meta\" \"title\" \"summary\" \"outline\"}, an id on every heading, the front matter's text as meta. opts: \"raw-html\" true keeps HTML and every link as written (off: HTML shows as text and javascript: links are emptied); \"md-links\" \".html\" points relative links to .md files at the pages made from them.",
+        doc: "Markdown text as a web page: {\"html\" \"meta\" \"title\" \"summary\" \"outline\"}, an id on every heading, the front matter's text as meta. opts: \"raw-html\" true keeps HTML and every link as written (off: HTML shows as text, headings keep only {#id .class}, and javascript: links are emptied); \"md-links\" \".html\" points relative links to .md files at the pages made from them.",
         f: md_page,
     },
     NativeFunction {

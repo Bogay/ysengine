@@ -126,7 +126,7 @@ contents links to `#id`. The front matter is left out of the HTML; read it with
 
 | Key | |
 |---|---|
-| `"raw-html"` | `false` (the default): HTML written in the text shows as text (`<b>` is `&lt;b&gt;`), and a link or image whose address has a scheme other than `http`, `https` or `mailto` (`javascript:`, `data:`) gets an empty one, so text from anyone is safe to put in a page. `true`: kept as written, for text the site's own authors wrote |
+| `"raw-html"` | `false` (the default): HTML written in the text shows as text (`<b>` is `&lt;b&gt;`), a heading's `{...}` keeps only its `#id` and `.classes` (`{onclick=x}` is dropped), and a link or image whose address has a scheme other than `http`, `https` or `mailto` (`javascript:`, `data:`) gets an empty one, so text from anyone is safe to put in a page. `true`: kept as written, for text the site's own authors wrote |
 | `"md-links"` | text to put in place of `.md` at the end of a relative link's path: with `".html"`, `[setup](guide.md#install)` links to `guide.html#install`; with `""` to `guide#install`. Links with a scheme or `//host`, and wiki links, stay as they are |
 
 `md-html` is unchanged: pulldown-cmark's HTML of the whole text, raw HTML
