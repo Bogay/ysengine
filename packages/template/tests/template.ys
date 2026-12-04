@@ -89,4 +89,6 @@ list =: "<ul>\n{{#each items as it}}\n  <li>{{it.n}}</li>\n{{/each}}\n</ul>\n{{#
   fails("unknown filter" \(r("{{name | shout}}" data)) "template line 1" "unknown filter shout; filters are count, default, eq, first, get, join, json, last, lower, not, trim, upper")
   fails("unknown partial" \(r("{{> nav}}" data)) "template line 1" "no partial \"nav\"; partials are ")
   fails("self-including partial" \(r("{{> self}}" data {"partials" parts})) "self line 1" "partials or layouts nest more than 64 deep (one includes itself?)")
-  fails("no such block" \(template-render-block("x" "nav" data)) "template" "no {{#block nav}}"))
+  fails("no such block" \(template-render-block("x" "nav" data)) "template" "no {{#block nav}}")
+  fails("else what" \(template-parse("{{#if a}}{{else unless b}}{{/if}}")) "template line 1" "{{else unless b}} is not {{else}} or {{else if x}}")
+  fails("an error in a page's block names the page" \(r(template-parse("{{#extends layout}}\n{{#block content}}\n{{nope}}{{/block}}{{/extends}}" "pg") data {"strict" true "partials" lay-parts})) "pg line 3" "no value for nope"))

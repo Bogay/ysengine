@@ -247,9 +247,11 @@ defn template-impl-body(toks i kind line name elses?):
       when-not (c2 && clojure::string/starts-with?(get(c2 "s") "/") && (template-impl-close-name(c2) == kind)):
         template-impl-fail(name line str("{{#" kind "}} wants {{/" kind "}} after {{else}}"))
       vector: r.0 r2.0 r2.1
+    not(re-find(/^else\s+if\s/ cs)):
+      template-impl-fail(name get(close "line") str("{{" cs "}} is not {{else}} or {{else if x}}"))
     (kind == "if") || (kind == "unless"):
       # else if x: an if inside the else part, sharing the {{/if}}
-      e =: template-impl-expr(clojure::string/trim(subs(cs 7)) name get(close "line"))
+      e =: template-impl-expr(clojure::string/replace-first(cs /^else\s+if\s+/ "") name get(close "line"))
       r2 =: template-impl-body(toks r.1 kind get(close "line") name true)
       vector: r.0 vector(hash-map("t" "if" "e" e "neg" false "then" r2.0 "else" r2.1)) r2.2
     else:
@@ -274,7 +276,7 @@ defn template-impl-block-tag(toks i name):
     kind == "block":
       bn =: template-impl-name(second(ws) name line "block")
       r =: template-impl-body(toks (i + 1) "block" line name false)
-      vector: hash-map("t" "block" "name" bn "body" r.0) r.2
+      vector: hash-map("t" "block" "name" bn "body" r.0 "src" name) r.2
     kind == "extends":
       ln =: template-impl-name(second(ws) name line "extends")
       r =: template-impl-body(toks (i + 1) "extends" line name false)
@@ -303,12 +305,16 @@ defn template-impl-local(m w):
   assoc: m k template-impl-value(subs(w (count(k) + 1)))
 
 # Every {{#block}} in nodes, nested ones too (not inside {{#extends}}).
+# Each body is kept in an "in" node naming its template, so errors in a
+# page's block name the page, not the layout it's shown in.
 defn template-impl-blocks(nodes):
   reduce _ hash-map() nodes:
     fn(m nd):
       t =: get(nd "t")
       cond:
-        t == "block": merge(assoc(m get(nd "name") get(nd "body")) template-impl-blocks(get(nd "body")))
+        t == "block":
+          body =: vector(hash-map("t" "in" "name" get(nd "src") "body" get(nd "body")))
+          merge: assoc(m get(nd "name") body) template-impl-blocks(get(nd "body"))
         t == "if": merge(m template-impl-blocks(get(nd "then")) template-impl-blocks(get(nd "else")))
         (t == "each") || (t == "with"): merge(m template-impl-blocks(get(nd "body")) template-impl-blocks(get(nd "else")))
         t == "extends": merge(m get(nd "blocks"))
@@ -396,6 +402,7 @@ defn template-impl-node(nd ctx):
     t == "block":
       template-impl-run: get(get(ctx "blocks") get(nd "name") get(nd "body")) ctx
     t == "partial": template-impl-partial(nd ctx)
+    t == "in": template-impl-run(get(nd "body") assoc(ctx "name" get(nd "name")))
     t == "extends": ""
     else: ""
 
