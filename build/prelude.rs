@@ -92,8 +92,9 @@ pub fn packs_index(root: &Path) {
         let name = d.file_name().unwrap().to_str().unwrap().to_string();
         let manifest = d.join("plugin.yaml");
         let manifest = if manifest.is_file() { format!("include_str!({:?})", manifest.display().to_string()) } else { "\"\"".into() };
+        // No rerun-if-changed of its own: a missing path would rerun this
+        // script on every build, and the `packages` watch above covers it.
         let assets = d.join("assets");
-        println!("cargo:rerun-if-changed={}", assets.display());
         let mut files = Vec::new();
         walk(&assets, &assets, &mut files);
         out.push_str(&format!("    ({name:?}, {manifest}, &[\n"));
