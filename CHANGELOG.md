@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Shaders: helper functions, loops, and vector and array parameters.** `defshader-fn name(args): body`
+  defines a helper any shader can call (inlined at each call, so it works on floats and vectors alike).
+  `reduce(fn([acc i] ...) start range(n))` in a shader is a loop of a fixed count (at most 1024); at the end
+  of its body `if`/`cond` run only the branch taken and `reduced(x)` stops the loop, so a shader can raymarch
+  a 3D signed distance field (`games/lava`). `name =: param(vec2)`/`vec3`/`vec4` declares a vector parameter
+  and `param(vec4 8)` or `param(float 8)` an array one, given as lists in `params:` and indexed with
+  `xs.0`, `xs.$i` or `get(xs i)`. A shader's parameters now share 56 floats instead of 8 (float params work
+  as before). See the README's "Helper functions and loops".
+
 - **Plugins say their licence.** Native plugins give a `version`, an SPDX `license` and `notice` text
   (all optional on `gay_plugin::NativePlugin`; the engine's own give their crate's), which
   `plugin-info(name)` returns with `kind: native`; `native-plugins()` lists them. A plugin.yaml can name

@@ -59,6 +59,7 @@ use crate::node::{fixed, nums, Node};
 use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// How the logical canvas fills the window (`scale` in config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -198,7 +199,70 @@ impl Blend {
     }
 }
 
-pub const MAX_PARAMS: usize = 8;
+/// Floats a draw's shader parameters can take: with the lit groups' 8 after
+/// them, one 256-byte uniform slot (`gpu::PARAMS_SIZE`).
+pub const MAX_PARAMS: usize = 56;
+
+/// One parameter of a `defshader` shader, and where its floats go in a
+/// batch's `params` (laid out by `gpu::compile_shaders` as WGSL lays out the
+/// uniform struct).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderParam {
+    pub name: String,
+    /// Floats per value: 1 for a float, 2 to 4 for vec2 to vec4.
+    pub width: usize,
+    /// How many values in an array param; 0 for a single value.
+    pub len: usize,
+    /// Where its first float goes in `params`.
+    pub offset: usize,
+}
+
+impl ShaderParam {
+    /// What the parameter takes, for messages: "a number", "[x y]", ...
+    fn wants(&self) -> String {
+        let one = match self.width {
+            1 => "a number",
+            2 => "[x y]",
+            3 => "[x y z]",
+            _ => "[x y z w]",
+        };
+        match (self.len, self.width) {
+            (0, _) => one.to_string(),
+            (n, 1) => format!("a list of up to {n} numbers"),
+            (n, _) => format!("a list of up to {n} {one}"),
+        }
+    }
+
+    /// Write a draw command's value for this parameter into `params`.
+    /// Floats of an array param go one after another; vectors one per vec4.
+    pub fn fill<'v, N: Node<'v>>(&self, v: N, params: &mut [f32; MAX_PARAMS]) -> Result<(), String> {
+        let bad = || format!("param {} needs {}, not {}", self.name, self.wants(), v.to_json());
+        let one = |x: N, at: usize, params: &mut [f32; MAX_PARAMS]| -> Option<()> {
+            if self.width == 1 {
+                params[at] = x.as_f64()? as f32;
+                return Some(());
+            }
+            if x.len()? != self.width {
+                return None;
+            }
+            for (i, c) in x.items()?.enumerate() {
+                params[at + i] = c.as_f64()? as f32;
+            }
+            Some(())
+        };
+        if self.len == 0 {
+            return one(v, self.offset, params).ok_or_else(bad);
+        }
+        if v.len().is_none_or(|n| n > self.len) {
+            return Err(bad());
+        }
+        let stride = if self.width == 1 { 1 } else { 4 };
+        for (i, x) in v.items().into_iter().flatten().enumerate() {
+            one(x, self.offset + i * stride, params).ok_or_else(bad)?;
+        }
+        Ok(())
+    }
+}
 
 /// Texture 0 is the built-in atlas: 8x8 font glyphs (16x8 grid) plus a white
 /// block used for untextured shapes.
@@ -406,8 +470,8 @@ pub trait Textures {
     fn glyph(&mut self, _font: &str, _c: char, _em_px: f32, _outline_px: f32) -> Option<Glyph> {
         None
     }
-    /// Looks up (pipeline index, parameter names) for a shader name.
-    fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
+    /// Looks up (pipeline index, parameters) for a shader name.
+    fn shader(&mut self, _name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
         None
     }
     /// The draw commands a `{particles: name ...}` command stands for (its
@@ -1740,36 +1804,41 @@ impl<'a> Builder<'a> {
 
     /// Select shader `name` for the next shape, with params from `cmd`.
     fn use_shader<'v, N: Node<'v>>(&mut self, name: &str, cmd: N) -> Result<(), String> {
-        let mut problem = Ok(());
-        match self.textures.shader(&self.sc(name)) {
-            Some((id, names)) => {
-                self.shader = id;
-                let given = cmd.get("params").filter(|g| g.is_map());
-                let mut missing = Vec::new();
-                for (i, n) in names.iter().enumerate().take(MAX_PARAMS) {
-                    match given.and_then(|g| g.get(n)).and_then(N::as_f64) {
-                        Some(x) => self.params[i] = x as f32,
-                        None => missing.push(n.as_str()),
+        let Some((id, params)) = self.textures.shader(&self.sc(name)) else {
+            return Err(format!("unknown or broken shader {name:?}"));
+        };
+        self.shader = id;
+        self.params = [0.0; MAX_PARAMS];
+        let given = cmd.get("params").filter(|g| g.is_map());
+        let (mut missing, mut bad) = (Vec::new(), Vec::new());
+        for p in params.iter() {
+            match given.and_then(|g| g.get(&p.name)) {
+                Some(v) => {
+                    if let Err(e) = p.fill(v, &mut self.params) {
+                        bad.push(e);
                     }
                 }
-                // Free names in a shader become parameters, so a typo shows
-                // up here as a missing or unknown parameter.
-                let unknown: Vec<String> = given
-                    .and_then(N::entries)
-                    .into_iter()
-                    .flatten()
-                    .map(|(k, _)| k.into_owned())
-                    .filter(|k| !names.iter().any(|n| n == k))
-                    .collect();
-                if !missing.is_empty() {
-                    problem = Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")));
-                } else if !unknown.is_empty() {
-                    problem = Err(format!("shader {name}: unknown params {}", unknown.join(", ")));
-                }
+                None => missing.push(p.name.as_str()),
             }
-            None => problem = Err(format!("unknown or broken shader {name:?}")),
         }
-        problem
+        // Free names in a shader become parameters, so a typo shows
+        // up here as a missing or unknown parameter.
+        let unknown: Vec<String> = given
+            .and_then(N::entries)
+            .into_iter()
+            .flatten()
+            .map(|(k, _)| k.into_owned())
+            .filter(|k| !params.iter().any(|p| &p.name == k))
+            .collect();
+        if !missing.is_empty() {
+            Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")))
+        } else if !unknown.is_empty() {
+            Err(format!("shader {name}: unknown params {}", unknown.join(", ")))
+        } else if !bad.is_empty() {
+            Err(format!("shader {name}: {}", bad.join("; ")))
+        } else {
+            Ok(())
+        }
     }
 
     fn rect_shape(&mut self, r: [f32; 4], rot: f32, fill: bool, lw: f32, color: [f32; 4]) {
@@ -3794,8 +3863,13 @@ mod tests {
         fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
             None
         }
-        fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
-            (name == "glow").then(|| (1, vec!["glow-amt".to_string()]))
+        fn shader(&mut self, name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
+            let p = |name: &str, width, len, offset| ShaderParam { name: name.into(), width, len, offset };
+            match name {
+                "glow" => Some((1, vec![p("glow-amt", 1, 0, 0)].into())),
+                "shapes" => Some((2, vec![p("pts", 3, 4, 0), p("dir", 2, 0, 16), p("ws", 1, 6, 20), p("k", 1, 0, 28)].into())),
+                _ => None,
+            }
         }
     }
 
@@ -3821,6 +3895,35 @@ mod tests {
         assert!(lo > -0.1 && lo < 0.1 && hi > 0.9 && hi < 1.1, "{lo} {hi}");
         // ... with vertices in between; per-edge uv would only give 0 or 1.
         assert!(us.iter().any(|u| (0.3..0.7).contains(u)));
+    }
+
+    /// Vector and array params land where the shader's struct has them;
+    /// a short array leaves the rest 0, a wrong shape is reported.
+    #[test]
+    fn shader_vector_and_array_params() {
+        let mut t = OneShader;
+        let mut b = Builder::new(&mut t);
+        let cmd = json!({"rect": [0, 0, 10, 10], "shader": "shapes",
+            "params": {"pts": [[1, 2, 3], [4, 5, 6]], "dir": [7, 8], "ws": [0.5, 0.25, 9], "k": 2}});
+        b.command(&cmd).unwrap();
+        let p = b.batches[0].params;
+        assert_eq!(p[..8], [1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 0.0]);
+        assert_eq!(p[8..16], [0.0; 8]);
+        assert_eq!((p[16], p[17]), (7.0, 8.0));
+        assert_eq!(p[20..26], [0.5, 0.25, 9.0, 0.0, 0.0, 0.0]);
+        assert_eq!(p[28], 2.0);
+        for (params, msg) in [
+            (json!({"pts": [], "dir": [1, 2, 3], "ws": [], "k": 0}), "param dir needs [x y], not [1,2,3]"),
+            (json!({"pts": [[1, 2]], "dir": [1, 2], "ws": [], "k": 0}), "param pts needs a list of up to 4 [x y z]"),
+            (json!({"pts": [], "dir": [1, 2], "ws": [1, 2, 3, 4, 5, 6, 7], "k": 0}), "param ws needs a list of up to 6 numbers"),
+            (json!({"pts": [], "dir": [1, 2], "ws": [], "k": [1]}), "param k needs a number"),
+        ] {
+            let e = b.command(&json!({"rect": [0, 0, 1, 1], "shader": "shapes", "params": params})).unwrap_err();
+            assert!(e.contains(msg), "{e}");
+        }
+        // Each draw starts from zeros, not the last draw's values.
+        b.command(&json!({"rect": [0, 0, 10, 10], "shader": "shapes", "params": {"pts": [], "dir": [0, 0], "ws": [], "k": 1}})).unwrap();
+        assert_eq!(b.batches.last().unwrap().params[..8], [0.0; 8]);
     }
 
     #[test]
