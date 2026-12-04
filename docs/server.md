@@ -311,7 +311,9 @@ static-cache: "public, max-age=3600"   # optional; the default asks each time
   `public, max-age=0, must-revalidate`: browsers keep the file but check it is the same,
   and get a 304 when it is). A path the folder doesn't have goes to the routes as usual.
 
-Hidden files (`.git`, `.DS_Store`) are left out of both. `gay-server dev` reloads when any of
+Hidden files (`.git`, `.DS_Store`) are left out of both, except a `.well-known/` folder. Links
+are followed, so `content/docs` may link to a folder elsewhere; `gay-server build --target workers`
+won't write its `public/` over one of the app's own folders. `gay-server dev` reloads when any of
 them changes; `gay-server test` serves the static files too, so a test can check one
 (`reply: {text: ...}`). As a Worker, the content goes into `app.js` and the static folder
 into Cloudflare's [static assets](https://developers.cloudflare.com/workers/static-assets/)

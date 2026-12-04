@@ -144,7 +144,15 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     // The static: folder, as Cloudflare's static assets: served before the
     // Worker runs, with their own ETags and caching.
     let assets = out.join("public");
-    let _ = std::fs::remove_dir_all(&assets);
+    if let Ok(a) = assets.canonicalize() {
+        // `--out` the app folder itself (or above it) would make public/ one
+        // of the app's own folders: never delete those.
+        let own = std::iter::once(dir.to_path_buf()).chain(app.config.static_dir.iter().chain(&app.config.content).map(|f| dir.join(f)));
+        if let Some(f) = own.filter_map(|f| f.canonicalize().ok()).find(|f| f.starts_with(&a)) {
+            return Err(format!("{} would replace {}: build into another --out folder", assets.display(), f.display()));
+        }
+        std::fs::remove_dir_all(&assets).map_err(|e| format!("{}: {e}", assets.display()))?;
+    }
     if app.config.static_dir.is_some() {
         for (url, f) in &app.statics.files {
             let p = assets.join(&url[1..]);
