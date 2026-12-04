@@ -43,8 +43,8 @@ impl YsRuntime {
         Ok(self.rt.tick(&parse(input_json)?).map_err(js)?.to_string())
     }
 
-    /// One tick, returning "STATE-HASH OUT-HASH" (the text the desktop
-    /// parity run writes).
+    /// One tick, returning "STATE-HASH OUT-HASH" (the text `ysc run
+    /// --hashes` writes).
     pub fn tick_hashed(&mut self, input_json: &str) -> Result<String, JsValue> {
         let (_, out) = self.rt.tick_canon(&parse(input_json)?).map_err(js)?;
         Ok(format!(

@@ -6,16 +6,13 @@ See README.md for the game API.
 ## Setup
 
 - Games run on ysc, the engine's own YS runtime (crates/ysc), and nothing else (0.3.0 removed libys;
-  0.2.0 was the last release with `--runtime libys`). Only the optional parity tools (scripts/parity.sh and
-  the ys-front parity check) use libys, as upstream's reference: `scripts/get-libys.sh` downloads it into
-  `./lib` and checks the wheel against a pinned SHA-256 (`LIBYS_SHA256=<hex>` for an unpinned version).
-  They skip without it, and scripts/check.sh runs them only with `--full`.
-- In cloud sessions the environment setup script already does this, installs the packages below, and pre-builds.
+  0.2.0 was the last release with `--runtime libys`). Nothing in the repo uses libys any more.
+- In cloud sessions the environment setup script installs the packages below and pre-builds.
 
 ## Build and test
 
 The `justfile` is the front door: `just` lists every recipe (build, check, run, shot, web, serve, artifact,
-perf, parity, soak, libys, ...). Each is one call to cargo or a script in `scripts/`, so the commands below
+perf, soak, ...). Each is one call to cargo or a script in `scripts/`, so the commands below
 work without just too.
 
 ```bash

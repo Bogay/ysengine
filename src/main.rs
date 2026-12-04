@@ -2241,8 +2241,8 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
 /// loads and passes for this game: the YS programs (`prelude`; `source`, the
 /// game's files with the plugins line and the driver; `test_assert` and
 /// `test_game` for test files), init's `env`, the `fonts` metrics handed to
-/// the prelude and the `tick_rate`. scripts/parity.sh runs games on libys
-/// and on ysc from it.
+/// the prelude and the `tick_rate`, for running a game outside the engine
+/// (such as on the `ysc` binary).
 fn dump(args: Args) -> Result<()> {
     let game = Game::open(&args.dir, args.seed.unwrap_or(1), Saves::default())?;
     if let Some(e) = &game.error {

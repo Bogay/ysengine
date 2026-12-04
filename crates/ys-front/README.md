@@ -19,7 +19,7 @@ source ─parse─▶ events ─documents─▶ one group per document
 | `compose` | `yamlscript/composer.clj` and the mode handling in `compiler.clj` |
 | `resolve` | `yamlscript/resolver.clj` |
 | `ast` | the resolved node maps (`{:xmap ...}`, `{:expr ...}`, ...) |
-| `canon` | a text form of each stage up to the AST, the same one `crates/ys-front/parity/oracle.clj` prints |
+| `canon` | a text form of each stage up to the AST, the one the old parity tool compared with upstream |
 | `reader` | `yamlscript/ysreader.clj` and the token regexes of `yamlscript/re.clj` |
 | `build` | `yamlscript/builder.clj` |
 | `transform` | `yamlscript/transformer.clj` and `transformers.clj` |
@@ -88,7 +88,8 @@ What it does not copy:
   other quoting). The one that compiles on both sides is `b:: .c * 3` among
   deferred `*.` references, where upstream drops a later value. See below.
 
-When upstream changes, port the change and check it against libys.
+When upstream changes, port the change and check it against upstream (see
+"Parity with upstream" below).
 
 ## Speed
 
@@ -103,7 +104,7 @@ a cloud container; libys spends about 1.9 s compiling the prelude.
 The crate builds natively and for `wasm32-unknown-unknown`, and needs only the
 `regex` crate. It is a member of the root Cargo workspace (with ysc and
 ysc-host), so it shares the engine's Cargo.lock and target/. `scripts/check.sh`
-runs its tests and, with libys, the parity check on the repo's files.
+runs its tests.
 
 ## License
 
@@ -114,21 +115,15 @@ this crate, add `NOTICE` to the third-party notices there.
 
 ## Parity with upstream
 
-`crates/ys-front/parity/parity.py` gets the same text from libys (via ctypes and
-`oracle.clj`) and compares it with this crate's text for each input. It needs
-`./lib/libys.so.0.3.7`.
+Until shortly after 0.3.0, `crates/ys-front/parity/parity.py` got the same text from
+libys (via ctypes and `oracle.clj`) and compared it with this crate's text for
+each input: every `.ys` file in the repo, the YS inputs from YAMLScript
+0.3.7's `core/test/*.yaml` and `.ys` files (`--upstream`), and random mutants
+of them (`--fuzz N`). It and `scripts/get-libys.sh` are removed; restore them
+from git history (commit d8922b0 has the last version) to port a new upstream
+release and regenerate the golden files below.
 
-```bash
-crates/ys-front/parity/parity.py                                  # stages, every .ys file in the repo
-crates/ys-front/parity/parity.py --compile                        # Clojure text, every .ys file in the repo
-crates/ys-front/parity/parity.py --upstream ~/yamlscript --fuzz 3000
-```
-
-`--upstream` adds the YS inputs from YAMLScript 0.3.7's `core/test/*.yaml` and
-its `.ys` files. `--fuzz N` adds N random mutants of all the cases (YAML and YS
-tokens inserted, deleted or overwritten).
-
-At the time of writing:
+When last run:
 
 - stages: the repo's 160 files, 545 upstream inputs, and 10,000 mutants under
   each of two seeds all match exactly;
@@ -140,4 +135,4 @@ At the time of writing:
 
 `tests/upstream.json` (stages) and `tests/compile.json` (Clojure text) store
 the upstream inputs and 400 mutants (945 cases) together with libys's answers,
-so `cargo test` checks parity without libys.
+so `cargo test` still checks parity with upstream 0.3.7.
