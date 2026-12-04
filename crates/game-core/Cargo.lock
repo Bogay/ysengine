@@ -395,6 +395,7 @@ dependencies = [
  "image",
  "rapier2d",
  "rapier3d",
+ "serde",
  "serde_json",
  "serde_yaml_ng",
  "sha2",

@@ -34,6 +34,8 @@ rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 # Audio output (the `audio` feature). On Linux it needs ALSA headers: libasound2-dev.
 rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "wav", "vorbis", "mp3"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+serde = "1"
 # Online multiplayer messages are YAML documents (see src/net.rs).
 serde_yaml_ng = "0.10"
 # WebSocket transport for online multiplayer (client and `serve` relay).

@@ -20,6 +20,8 @@ bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+serde = "1"
 serde_yaml_ng = "0.10"
 thiserror = "2"
 # URLs in http effects, parsed as on the desktop (src/http.rs).

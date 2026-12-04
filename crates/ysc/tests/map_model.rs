@@ -76,3 +76,18 @@ proptest! {
         prop_assert_eq!(got, pairs);
     }
 }
+
+/// A map that keeps its key order through JSON (`{ORDERED [k v ...]}`, an
+/// `fs` read with `"ordered" true`) comes back in that order (#494).
+#[test]
+fn ordered_json_maps_keep_their_order() {
+    use ysc::value::{from_json, pr_str, to_json, ORDERED};
+    let j = serde_json::json!({ ORDERED: ["z", 1, "a", { ORDERED: ["y", 2, "b", 3] }, "z", 4] });
+    let v = from_json(&j);
+    let Value::Map(m) = &v else { panic!("{v:?}") };
+    let keys: Vec<String> = m.iter().map(|(k, _)| pr_str(k)).collect();
+    assert_eq!(keys, ["\"z\"", "\"a\""]);
+    assert_eq!(to_json(&v), serde_json::json!({"z": 4, "a": {"y": 2, "b": 3}}));
+    // Anything else with that key is a plain map.
+    assert!(matches!(&from_json(&serde_json::json!({ ORDERED: [1] })), Value::Map(m) if m.len() == 1));
+}

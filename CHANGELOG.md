@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Reading YAML and JSON in the file's key order** ([#494](https://github.com/Bogay/ysengine/issues/494)).
+  `{"fs" "read" ... "as" "json" "ordered" true}` (`fs-read-ordered`) gives maps whose keys keep the file's order, on
+  the desktop, in the browser and in replays, so a data tool shows a file's columns as written. Other reads,
+  `env.data` and the game's own maps are unchanged.
+
 - **Secrets for API tokens** ([#493](https://github.com/Bogay/ysengine/issues/493)).
   `{"secret" "set" "name" "github" "value" v}` (`secret-set`) keeps a token the player gave, in a file only they can
   read in their data folder on the desktop and in page storage in the browser, and an `http` header value
