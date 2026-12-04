@@ -88,7 +88,8 @@ in as rules are added; `gay-engine lint --rules` is always the full list.
 
 Rules marked (fix) above come with a rewrite of the call as written, offered when the call is on
 one line. `gay-engine lint --fix` makes them and then reports what is left; the LSP offers each as
-a quick fix (code action) on its problem. A fix is offered and made only when the file compiles
+a quick fix (code action) on its problem, and the editor's Code tool as a Fix button (and Fix all)
+([docs/editor.md](editor.md)). A fix is offered and made only when the file compiles
 to the same code once that rewrite is allowed for, so a fix never changes what the game does.
 Spellings the fix can't find (a chained `xs.map(f).vec()`, an `if` written as a block) are still
 reported. In the lint's JSON a fixable problem has `fix: {line, col, end, text}`: the columns

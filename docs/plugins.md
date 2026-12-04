@@ -68,6 +68,7 @@ version: "1.0"       # the plugin's own version, as text
 engine: "0.2"        # the GAY Engine it needs, the same rule as config engine:
 kind: ys             # ys (the default): YAMLScript files, as described here;
                      # assets: no code at all, only assets and data (below)
+                     # source: a program that answers source effects (Sources)
 requires: [math]     # other plugins it needs, by folder name
 description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
@@ -88,7 +89,7 @@ error that names the file when:
 - `engine` is newer than the running engine (`plugin trail needs GAY Engine 0.3
   or newer, but this is 0.1.0`). One from an older release line warns.
 - a plugin in `requires` is not in the game's `plugins/` folder.
-- `kind` is not `ys` or `assets`. `kind: component` is kept for WebAssembly component
+- `kind` is not `ys`, `assets` or `source`. `kind: component` is kept for WebAssembly component
   plugins ([#101](https://github.com/Bogay/ysengine/issues/101)), which this
   engine can't run yet; any other kind may need a newer engine.
 - `format:` is newer than the engine reads, as for scene files
@@ -677,9 +678,65 @@ impl SourceBackend for Sampler {
   answers its args, `fail` fails with them, and the stream `count` sends 1 to
   `args.n`.
 
-Later, a source can also be a program in the plugin's folder that answers JSON
-lines (no engine build needed), and a WebAssembly component
-([design](https://github.com/Bogay/ysengine/issues/490)).
+A source can also be a program, in any language, in the game's own
+`plugins/` ([Process sources](#process-sources)), and later a WebAssembly
+component ([#490](https://github.com/Bogay/ysengine/issues/490)).
+
+### Process sources
+
+A source doesn't have to be Rust built into the engine: a **process source** is
+a program in a plugin's folder that answers JSON lines on stdin and stdout, so
+a released engine runs it with nothing to compile. Its manifest says
+`kind: source`, the program to run and its operations:
+
+```yaml
+# plugins/tail/plugin.yaml
+kind: source
+version: 0.1.0
+license: MIT
+run: [python3, tail.py]       # relative to the plugin's folder
+ops:
+  lines: {kind: call, args: "{file n}", doc: "the last n lines of a file"}
+  follow: {kind: stream, args: "{file}", doc: "each line added to a file"}
+```
+
+The game uses it as any source, with `requires: [tail]` and
+`source-call("tail" "lines" "last" {"file" "log.txt"})`. The program reads one
+JSON object per line and writes one per line:
+
+```text
+engine -> {"n":1,"call":"lines","args":{"file":"log.txt","n":10}}
+source <- {"n":1,"ok":true,"value":["a","b"]}     or {"n":1,"ok":false,"error":"..."}
+engine -> {"n":2,"open":"follow","id":"f","args":{"file":"log.txt"}}
+source <- {"id":"f","event":"c"}                   (any number, any time)
+source <- {"id":"f","error":"file gone"}           (ends the stream)
+engine -> {"close":"f"}
+```
+
+- A call's answer carries the call's `n`; answers may come in any order. Flush
+  after each line. A call waits at most 30 seconds.
+- The engine starts it the first time the game uses the source, in the plugin's
+  folder, and stops it when the game ends: its stdin closes, and one still
+  running a second later is killed. Its environment is only `PATH`, `HOME`,
+  `LANG` and `GAY_GAME_DIR` (the game's folder, absolute). What it writes on
+  stderr goes to the engine's log as `[source tail] ...`.
+- When it exits, its open streams end with an error and a call out fails; the
+  next call starts it again, at most three times a minute.
+- `run:` is the program and its arguments: `[python3, tail.py]`, one name
+  (`bin/tail`), or one per platform, `{linux: bin/tail, macos: bin/tail-mac,
+  windows: bin/tail.exe}`, for a compiled program the author built beforehand.
+  The program is one in the plugin's folder (a bare name found there, or a path
+  inside it) or a bare name on PATH (`python3`, `node`); a path outside the
+  folder is an error.
+- Only the game's own `plugins/` run programs. `pkg add` copies one like any
+  package (nothing is installed or built), and a bundle carries it.
+- In the browser, a process source answers `{"ok" false "error" "source tail
+  runs a program, which only the desktop engine does (not the browser)"}`.
+- Sandboxing is future work: a process source can do what its program can.
+  Use ones you trust, as with any program.
+
+`games/logtail` is the example: a Python source that reads and follows
+`log.txt`, a stream the game shows as lines arrive.
 
 ### A plugin of your own
 

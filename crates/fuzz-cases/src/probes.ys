@@ -114,6 +114,10 @@ defn fuzz-http(answer):
   in =: hash-map("http" hash-map("r" answer))
   =>: vector(http-ok?(in "r") http-body(in "r") http-error(in "r"))
 
+defn fuzz-source(answer):
+  in =: hash-map("sources" hash-map("r" answer))
+  =>: vector(source-ok?(in "r") source-value(in "r") source-events(in "r") source-error(in "r"))
+
 # As src/game.rs hands the engine's input over.
 defn fuzz-json-load(text):
   =>: !clj |

@@ -15,6 +15,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   child by its name in the prefab), so one clip on a tank recoils its turret; the values are posed, not
   stored, and the nearest ancestor's clip wins. `tl-apply-target`, `tl-targets?`; `scene-check` lists
   targets that aren't below the player. See [docs/prelude/scene.md](docs/prelude/scene.md#timeline-targets).
+- **Fix and Fix all in the editor's Code tool**: the strip under the code has a Fix button (or
+  mod+.) for the lint's rewrite of the problem on the cursor's line, and Fix all by the Problems
+  title makes every fix in the file that keeps its meaning, as `gay-engine lint --fix` does. See
+  [docs/editor.md](docs/editor.md).
 - **Lint: `duplicate-ui-id`** warns when two ui widgets get the same literal id where one frame
   calls both (`ui-button(ui "ok" ...)` twice in a `view`, or once in the fn a `reduce` calls for each item), so they would share focus, clicks and
   value. Branches of an `if`, `cond` or `case` don't count against each other, and ids made with

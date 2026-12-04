@@ -80,6 +80,7 @@ mod physics;
 mod platform;
 mod plugin_manifest;
 mod plugin_sources;
+mod process_source;
 mod memprof;
 mod profiler;
 mod save;

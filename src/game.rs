@@ -783,6 +783,17 @@ impl Game {
                     }
                 }
                 self.sources.allowed = crate::plugin_sources::required(&v);
+                // The game's own plugins/<name>/ of kind: source run as
+                // programs (src/process_source.rs), before a compiled-in
+                // plugin of the same name.
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let procs = crate::process_source::specs(&self.dir, &self.plugins, &manifests);
+                    self.sources.backends = Box::new(move |name| match procs.get(name) {
+                        Some(spec) => Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn ysc_host::plugins::source::SourceBackend>),
+                        None => ysc_host::plugins::source_backend(name),
+                    });
+                }
                 self.raw_config = if v.is_object() { v } else { json!({}) };
             }
             Err(e) => self.error = Some(format!("config(): {e}")),
