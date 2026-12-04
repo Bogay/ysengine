@@ -583,9 +583,11 @@ defn vfx-impl-moved(inst x y):
   assoc: inst "x" x "y" y "path" path
 
 # Where cue i is: the instance's place plus the cue's at, turned and
-# scaled with the instance.
+# scaled with the instance. A kind that takes no at (shake, ...) only warns
+# about one, so an at that isn't [dx dy] is left out (found by fuzzing).
 defn vfx-impl-at(inst cue):
-  if contains?(cue "at"): vfx-impl-turn(inst get(cue "at")) [0 0]
+  at =: get(cue "at")
+  if (sequential?(at) && (count(at) == 2) && every?(number? at)): vfx-impl-turn(inst at) [0 0]
 
 defn vfx-impl-turn(inst at):
   r =: get(inst "rot" 0)
