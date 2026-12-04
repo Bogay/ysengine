@@ -617,6 +617,14 @@ of its crates is left unused there.
 - In a checkout, cargo writes the app's crates into `Cargo.lock` and
   `web/engine/Cargo.lock` while it builds with them; `git checkout` the two to
   go back.
+- The third-party notices of an engine and a browser module built this way
+  (`gay-engine licenses`, bundles' `THIRD_PARTY_NOTICES`, `engine://notices.yaml`)
+  are made while they build, from the lockfile with the app's crates, so the
+  plugin crates and their dependencies are listed with their licences, and the
+  plugins under `plugins:` with what `version`, `license` and `notice` say.
+  `scripts/plugins.sh` hands the build scripts the folder for this
+  (`GAY_PLUGINS_DIR`, through cargo's `[env]`), so use its flags rather than
+  writing the `[patch]` by hand.
 - An engine and its browser module built this way have the plugins everywhere:
   `requires:`, the editor's completion and lint rules, and `gay-engine bundle
   --web`, which copies the module built last. A stock engine still stops a game

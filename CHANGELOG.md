@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Notices list native plugins, and an app's own.** `gay-engine licenses`, bundles'
+  `THIRD_PARTY_NOTICES` and `engine://notices.yaml` list the native plugins compiled in (`plugins:`,
+  with version, licence and notice). An engine or browser module built with an app's plugins
+  (`GAY_PLUGINS`) makes its notices while it builds, so those plugins' crates are listed too. See
+  [README.md](README.md#third-party-notices).
+
 - **2D signed distance field shapes: the `sdf` package.** `requires: [sdf]` adds shapes as data
   (`["smooth-union" 12 ["circle" 30] ["move" 40 0 ["box" 50 30]]]`: circles, boxes, segments and triangles,
   moved, turned, scaled, rounded and ringed, joined with union, intersect and subtract, plain or smooth).

@@ -134,6 +134,7 @@ a = await new MemoryFolder({}).answer([
   { fs: 'write', id: 'w', path: 'engine://notices.yaml', text: 'x' },
 ]);
 check('engine notices', typeof a.y.data?.native?.crates?.[0]?.name, 'string');
+check('engine notices list the plugins', a.y.data?.plugins?.map((p) => p.name).includes('spatial'), true);
 check('engine read-only', /read-only/.test(a.w.error), true);
 
 // Watches (watches_report_outside_changes_only), user:// ones too.
