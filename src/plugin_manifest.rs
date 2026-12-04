@@ -368,9 +368,31 @@ pub fn line(names: &[String], info: &Value) -> String {
     let info = if info.is_object() { info.clone() } else { json!({}) };
     format!(
         "engine-plugins =:: {}\nengine-plugin-info =:: {}\n",
-        serde_json::to_string(names).unwrap_or_else(|_| "[]".into()),
-        serde_json::to_string(&info).unwrap_or_else(|_| "{}".into())
+        yaml_safe(serde_json::to_string(names).unwrap_or_else(|_| "[]".into())),
+        yaml_safe(serde_json::to_string(&info).unwrap_or_else(|_| "{}".into()))
     )
+}
+
+/// JSON text that reads back the same as YAML in a YS file: the characters
+/// JSON leaves raw but YAML treats as line breaks or drops (DEL, the C1
+/// controls such as NEL, U+2028, U+2029 and the BOM) as `\u` escapes,
+/// which both read. So is `*`: YS, like upstream, turns a `$` right after
+/// `[*` (or ` *`, `{*`, ...) into `$$$` (crates/ys-front/src/events.rs).
+/// Found by fuzzing plugin.yaml.
+fn yaml_safe(json: String) -> String {
+    let odd = |c: char| c.is_control() || matches!(c, '*' | '\u{2028}' | '\u{2029}' | '\u{feff}');
+    if !json.chars().any(odd) {
+        return json;
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    for c in json.chars() {
+        if odd(c) {
+            out.push_str(&format!("\\u{:04x}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The warnings for config `plugins:`: settings for a plugin the game
@@ -534,6 +556,8 @@ mod tests {
         assert_eq!(names, ["a", "b"]);
         let l = line(&names, &json!({"a": {"name": "a"}}));
         assert_eq!(l, "engine-plugins =:: [\"a\",\"b\"]\nengine-plugin-info =:: {\"a\":{\"name\":\"a\"}}\n");
+        let l = line(&["a\u{85}b\u{7f}\u{2028}[*$".into()], &json!({}));
+        assert_eq!(l, "engine-plugins =:: [\"a\\u0085b\\u007f\\u2028[\\u002a$\"]\nengine-plugin-info =:: {}\n");
     }
 
     #[test]
