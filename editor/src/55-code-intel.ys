@@ -246,21 +246,31 @@ defn ed-ci-fix-span(text f):
   ab =: ed-code-goto-range(text hash-map("line" get(f "line") "col" get(f "col") "len" (get(f "end") - get(f "col"))))
   =>: hash-map("a" ab.0 "b" ab.1 "text" get(f "text"))
 
-# text with fixes made, from the last one back so the earlier spans stay
-# put; one that overlaps a fix already made is left out.
-defn ed-ci-apply-fixes(text fixes):
+# [text with fixes made, the spans made (last first)], from the last one
+# back so the earlier spans stay put; one that overlaps a fix already made
+# is left out.
+defn ed-ci-made-fixes(text fixes):
   spans =: reverse(sort-by(\(get(_ "a")) map(partial(ed-ci-fix-span text) fixes)))
-  step =: fn([acc sp] if((get(sp "b") <= second(acc)) vector(str(subs(first(acc) 0 get(sp "a")) get(sp "text") subs(first(acc) get(sp "b"))) get(sp "a")) acc))
-  =>: first(reduce(step vector(text (count(text) + 1)) spans))
+  step =: fn([acc sp] if((get(sp "b") <= acc.1) vector(str(subs(acc.0 0 get(sp "a")) get(sp "text") subs(acc.0 get(sp "b"))) get(sp "a") conj(acc.2 sp)) acc))
+  r =: reduce(step vector(text (count(text) + 1) []) spans)
+  =>: vector(r.0 r.2)
+
+# text with fixes made (see ed-ci-made-fixes).
+defn ed-ci-apply-fixes(text fixes): first(ed-ci-made-fixes(text fixes))
 
 # Make the fixes of problems ps in the text, as an unsaved edit, with the
 # cursor where the first one starts. Returns st.
 defn ed-ci-fix(st ps):
   t =: get(st "text" "")
-  fixes =: mapv(\(get(_ "fix")) ps)
-  at =: get(first(sort-by(\(get(_ "a")) map(partial(ed-ci-fix-span t) fixes))) "a")
-  msg =: if((count(ps) == 1) str("fixed " get(first(ps) "rule") " - save to keep it") str("fixed " count(ps) " problems - save to keep it"))
-  =>: assoc(ed-code-go(merge(st {"text" ed-ci-apply-fixes(t fixes) "msg" msg}) hash-map("a" at "b" at "keep" true)) "focus-code" true)
+  m =: ed-ci-made-fixes(t mapv(\(get(_ "fix")) ps))
+  n =: count(m.1)
+  at =: get(last(m.1) "a")
+  msg =:
+    cond:
+      (count(ps) == 1): str("fixed " get(first(ps) "rule") " - save to keep it")
+      (n < count(ps)): str("fixed " n " of " count(ps) " problems - save to keep it")
+      else: str("fixed " n " problems - save to keep it")
+  =>: assoc(ed-code-go(merge(st {"text" m.0 "msg" msg}) hash-map("a" at "b" at "keep" true)) "focus-code" true)
 
 # Fix in the strip (or mod+. in the code) makes the fix of the problem on
 # the cursor's line; Fix all in the panel makes every safe one in the file.
