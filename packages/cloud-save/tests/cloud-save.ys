@@ -36,6 +36,10 @@ due =: step(early.0 {"dt" 1.5})
 clash =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 409 "body" {"version" 4 "at" 2000 "data" {"best" 9} "error" "another device saved first"}}))
 keep-cloud =: step(cloud-save-resolve(clash.0 "main" "cloud") {})
 keep-local =: step(cloud-save-resolve(clash.0 "main" "local") {})
+# The server already has this data (a second send of the same save): synced, not a conflict.
+echo =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 409 "body" {"version" 4 "at" 2000 "data" {"best" 7}}}))
+# Signing in again where the server has the same slot: nothing to ask.
+relinked =: step(signed.0 ans("cloud-save/pull" ok({"main" {"version" 5 "at" 9 "data" {"best" 3}}})))
 
 # Offline: tried again 2 seconds later.
 down =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 0 "error" "connection refused"}))
@@ -77,6 +81,8 @@ left =: step(step(cloud-save-sign-out(synced.0) {}).0 ans("cloud-save/sign-out" 
   expect("then goes up on its version" due.1 [{"http" "post" "id" "cloud-save/put/main" "url" str(SAVES "/main") "body" {"data" {"best" 7} "base" 1} "headers" AUTH}])
   expect("a 409 is a conflict" [names(clash) cloud-save-status(clash.0)] [["conflict"] "conflict"])
   expect("with both sides" select-keys(first(clash.2) ["local" "cloud"]) {"local" {"best" 7} "cloud" {"best" 9}})
+  expect("the same data is no conflict" [names(echo) cloud-save-status(echo.0) get-in(echo.0 ["cloud-save" "meta" "main"])] [[] "synced" {"version" 4 "dirty" false}])
+  expect("signed in again, same data" [relinked.1 names(relinked) cloud-save-status(relinked.0)] [[{"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 5 "dirty" false}}} "slot" "_cloud-save"}] [] "synced"])
   expect("keep the cloud's" [first(keep-cloud.1) names(keep-cloud)] [{"save" {"best" 9} "slot" "main"} ["pulled"]])
   expect("keep this one, sent over version 4" get(first(keep-local.1) "body") {"data" {"best" 7} "base" 4})
   expect("offline" cloud-save-status(down.0) "offline")

@@ -54,7 +54,8 @@ defn on-cloud(s e):
 
 - Every slot on the server has a **version**, one more on each write. A write names the version it
   replaces; if another device wrote first, the server refuses it (409) and sends its slot, which is a
-  conflict too. So two machines never overwrite each other without a word.
+  conflict too. So two machines never overwrite each other without a word. When both sides hold
+  the same data it isn't a conflict: the slot counts as synced at the server's version.
 - **Conflicts** follow `"on-conflict"`: `"ask"` (the default) sends a `"conflict"` event with both
   sides and waits for `cloud-save-resolve(s slot "local")` or `(s slot "cloud")`; `"local"` sends
   this machine's slot over the server's (last write wins); `"cloud"` takes the server's.
@@ -75,7 +76,7 @@ The server's accounts are **tokens**: no e-mail or password.
 - For a **second device**, `cloud-save-link-code(s)` on the first asks for a code like
   `7F3A2-9C01B` (a `"code"` event, and `cloud-save-code(s)`), which works once, for ten minutes.
   `cloud-save-link(s code)` on the second signs it in to the same account with a token of its own,
-  and the account's slots come over (slots both have are conflicts, as above).
+  and the account's slots come over (slots both have, with different data, are conflicts, as above).
 - `cloud-save-sign-out(s)` makes the server forget this machine's token;
   `cloud-save-delete-account(s)` deletes the account, its slots and every device's tokens. The slots
   on this machine stay either way.

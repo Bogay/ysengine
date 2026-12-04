@@ -352,8 +352,14 @@ defn cloud-save-impl-overwrite(c slot row):
   c =: assoc-in(c ["meta" slot] hash-map("version" get(row "version") "dirty" true))
   =>: update-in(update-in(c ["wait"] dissoc slot) ["queue"] conj ["put" slot])
 
+# Both sides changed the slot. When they hold the same data (signed in
+# again, or a second send of a slot that already went up) it is synced at
+# the server's version, with nothing to ask.
 defn cloud-save-impl-conflict(c slot row):
   cond:
+    get(c.local slot) == get(row "data"):
+      c =: assoc-in(c ["meta" slot] hash-map("version" get(row "version") "dirty" false))
+      =>: update-in(c ["wait"] dissoc slot)
     c.policy == "cloud": cloud-save-impl-adopt(c slot row)
     c.policy == "local": cloud-save-impl-overwrite(c slot row)
     else:
