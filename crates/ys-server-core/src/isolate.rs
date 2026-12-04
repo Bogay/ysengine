@@ -204,10 +204,25 @@ fn items(v: &Value) -> Option<Vec<Value>> {
     }
 }
 
+/// YAML text as data (map keys are strings, an empty text is nil); bad YAML
+/// is a catchable error that says where.
+fn yaml_load(a: &[Value]) -> ysc::eval::R<Value> {
+    let Value::Str(text) = &a[0] else {
+        return ysc::eval::err("yaml/load takes a string");
+    };
+    match crate::load::load::<crate::load::Yaml>(text) {
+        Ok(y) => Ok(ysc::value::from_json(&y.0)),
+        Err(e) => ysc::eval::err(format!("yaml/load: {e}")),
+    }
+}
+
 impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
         let mut inst = Instance::new();
+        // yaml/load, as games have it (src/yaml_fns.rs): front matter and
+        // data files read with the engine's own loader.
+        inst.define_native("ys.v0.yaml/load", yaml_load, 1);
         let mut prelude = String::from("!ys-0\n");
         for (_, src) in PRELUDE {
             prelude.push_str(src);

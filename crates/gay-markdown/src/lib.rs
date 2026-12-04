@@ -8,12 +8,14 @@
 //! md-outline(text)             # the headings, with their lines
 //! md-words(text)               # {"words" 12 "chars" 60 "cjk" 8 "lines" 3}
 //! md-html(text)                # the note as HTML, for an export
+//! md-page(text {"md-links" ".html"})  # a web page: html, meta, title, outline
 //! ```
 //!
 //! A game asks for it with `requires: [markdown]`. Every function is a pure
 //! function of its arguments, so a note's blocks can be kept in the state
 //! and made again when the text changes. docs/markdown.md has the shapes.
 
+pub mod page;
 pub mod parse;
 pub mod search;
 
@@ -55,6 +57,13 @@ static FUNCTIONS: &[NativeFunction] = &[
         f: md_html,
     },
     NativeFunction {
+        name: "md-page",
+        args: "text opts?",
+        min_args: 1,
+        doc: "Markdown text as a web page: {\"html\" \"meta\" \"title\" \"summary\" \"outline\"}, an id on every heading, the front matter's text as meta. opts: \"raw-html\" true keeps HTML and every link as written (off: HTML shows as text and javascript: links are emptied); \"md-links\" \".html\" points relative links to .md files at the pages made from them.",
+        f: md_page,
+    },
+    NativeFunction {
         name: "md-search",
         args: "notes query opts?",
         min_args: 2,
@@ -76,7 +85,7 @@ impl NativePlugin for Markdown {
     }
 
     fn description(&self) -> &'static str {
-        "Markdown with pulldown-cmark: md-parse into blocks of styled spans, md-search across notes, md-outline, md-words, md-html."
+        "Markdown with pulldown-cmark: md-parse into blocks of styled spans, md-search across notes, md-outline, md-words, md-html, md-page for web sites."
     }
 
     fn version(&self) -> Option<&'static str> {
@@ -120,6 +129,34 @@ fn md_plain(a: &[Value]) -> R<Value> {
 fn md_html(a: &[Value]) -> R<Value> {
     let t = text_of("md-html", &a[0])?;
     Ok(Value::str(&parse::html(&t)))
+}
+
+fn md_page(a: &[Value]) -> R<Value> {
+    const F: &str = "md-page";
+    let t = text_of(F, &a[0])?;
+    let mut o = page::Opts::default();
+    match a.get(1) {
+        None | Some(Value::Nil) => {}
+        Some(Value::Map(m)) => {
+            for (k, v) in m.iter() {
+                let key = match k {
+                    Value::Str(s) | Value::Kw(s) => s.to_string(),
+                    other => return err(format!("{F}: opts keys are names, got {}", other.type_name())),
+                };
+                match (key.as_str(), v) {
+                    ("raw-html", Value::Bool(b)) => o.raw_html = *b,
+                    ("raw-html", Value::Nil) => {}
+                    ("md-links", Value::Str(s)) => o.md_links = Some(s.to_string()),
+                    ("md-links", Value::Nil) => {}
+                    ("raw-html", other) => return err(format!("{F}: \"raw-html\" wants true or false, got {}", ysc::value::pr_str(other))),
+                    ("md-links", other) => return err(format!("{F}: \"md-links\" wants the text to put in place of .md, got {}", ysc::value::pr_str(other))),
+                    (k, _) => return err(format!("{F}: unknown option {k:?} (options: \"raw-html\", \"md-links\")")),
+                }
+            }
+        }
+        Some(other) => return err(format!("{F}: opts is a map, got {}", other.type_name())),
+    }
+    Ok(from_json(&page::page(&t, &o)))
 }
 
 fn md_words(a: &[Value]) -> R<Value> {

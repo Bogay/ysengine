@@ -790,7 +790,7 @@ fn csv(data: &[u8]) {
 
 /// Markdown through the markdown plugin's natives, as a notes app calls
 /// them: parsed, searched for a word of its own, counted and written as
-/// HTML. Errors are fine; a panic or a hang is the finding.
+/// HTML, and as a web site calls md-page. Errors are fine; a panic or a hang is the finding.
 fn markdown(data: &[u8]) {
     use ysc_host::ysc::map::Map;
     use ysc_host::ysc::value::Value as V;
@@ -800,6 +800,15 @@ fn markdown(data: &[u8]) {
     let _ = native("md-parse")(std::slice::from_ref(&t));
     let _ = native("md-words")(std::slice::from_ref(&t));
     let _ = native("md-html")(std::slice::from_ref(&t));
+    // A web page: with raw HTML off (the default) no tag of the text's own
+    // gets through, whatever the text.
+    if let Ok(V::Map(p)) = &native("md-page")(std::slice::from_ref(&t)) {
+        if let Some(V::Str(h)) = p.get(&V::str("html")) {
+            assert!(!h.to_ascii_lowercase().contains("<script"), "md-page let a script tag through: {h:?}");
+        }
+    }
+    let opts = V::map(Map::from_distinct(vec![(V::str("raw-html"), V::Bool(true)), (V::str("md-links"), V::str(".html"))]));
+    let _ = native("md-page")(&[t.clone(), opts]);
     let query: String = text.chars().take(8).collect();
     let notes = V::map(Map::from_distinct(vec![(V::str("a"), t.clone()), (V::str(&format!("{query}.md")), V::str("x"))]));
     let _ = native("md-search")(&[notes, V::str(&query)]);

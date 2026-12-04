@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Markdown web pages, and Markdown in gay-server.** The markdown plugin has `md-page(text opts?)`:
+  `{"html" "meta" "title" "summary" "outline"}` with an id on every heading (the outline's ids, so a
+  table of contents links to them), the front matter's text, and `"md-links"` to point links to `.md`
+  files at the pages made from them. HTML in the text shows as text and `javascript:` links are emptied
+  unless `{"raw-html" true}`. gay-server apps can now say `requires: [markdown]` (any native plugin's
+  name) and have `yaml/load` for front matter; `/about` in `backend/pages` uses them. Heading ids from
+  `md-parse` and `md-outline` are now unique in a document (`setup`, `setup-1`), as GitHub makes them.
+  See [docs/markdown.md](docs/markdown.md#web-pages).
+
 - **Shadows for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `occluder: true` on a
   shape, sprite, `sprites` or `tilemap` in a lit group blocks its group's lights: its own body stays lit and
   its shadow starts at its far side (open lines block from both sides; touching tiles make one outline).
