@@ -304,6 +304,24 @@ its list picks it in the tab too.
   stops, keys); click its line on the canvas to put it back.
 - The side panel has the file's **Save** and **Revert**, what is wrong with
   it, and a preview that plays it.
+- **Value nodes** feed block fields, each a form the file already has: a
+  param node per entry of `params` (left of the stages: its default and
+  **live**; its wires go to the fields that read `$name`) and an attribute
+  node per entry of `attrs` (right: its start; wires come in from the `set`
+  and `rate-of` blocks that change it and go out to what reads it, such as
+  `by: heat` or `kill`). Drag **Param**, **Range**, **Curve**, **Gradient**
+  or **Attribute** from the palette over the canvas onto a field's port (the
+  dot at the node's left edge), or a param's or attribute's own port onto a
+  field: Param and Attribute add an entry named after the field, Range,
+  Curve and Gradient turn the value into a `[lo hi]` range, keys over life
+  or colour stops. A wire the file can't take is refused with the particle
+  check's reason, shown at the mouse (a live param in `init`, keys in
+  `spawn`, an attribute that isn't declared). Click a port fed by a param
+  to unwire it (the field gets the default); **x** on a value node deletes
+  it (a param's readers get its default).
+- The update node shows the order rule: `gravity`, `force` and `drag`
+  (marked `~`) add up in any order; the other blocks are numbered, applied
+  in that order.
 - Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's buttons) take back the
   graph's edits of the system shown; a drag of a number is one step.
 - Node places are worked out from the file each time: nothing about the

@@ -1,0 +1,309 @@
+!ys-0
+
+# ---- vfx-graph: the canvas, the side panel and the hooks (60-vfx-graph.ys
+# has the state and the layout, 61-vfx-graph-values.ys the value nodes).
+
+# A flow wire from the bottom of node a to the top of node b.
+defn vg-flow(a b):
+  ra =: get(a "rect")
+  rb =: get(b "rect")
+  x =: ra.0 + (ra.2 / 2)
+  y0 =: ra.1 + ra.3
+  y1 =: rb.1
+  vector:
+    hash-map("line" vector(x y0 x (y1 - 2)) "color" VG-WIRE "width" 2)
+    hash-map("poly" vector(vector((x - 6) (y1 - 10)) vector((x + 6) (y1 - 10)) vector(x (y1 - 1))) "color" VG-WIRE)
+
+# One stage node with its blocks.
+defn vg-node(ui st sys n):
+  stage =: get(n "stage")
+  r =: get(n "rect")
+  bs =: get(sys stage [])
+  col =: get(VG-STAGE-COLORS stage "#888888")
+  ui =: ui-draw(ui hash-map("rect" r "color" VG-NODE) hash-map("rect" vector(r.0 r.1 r.2 4) "color" col))
+  ui =: ui-label(ui clojure::string/upper-case(stage) (r.0 + 10) (r.1 + 9) {"color" "text"})
+  ui =: if((stage == "update") ui-label(ui "~ any order" (r.0 + 86) (r.1 + 10) {"color" "dim" "size" 12}) ui)
+  ui =: ui-dropdown(ui str("fxb-add-" stage) vector(((r.0 + r.2) - 116) (r.1 + 4) 110 24) vec(cons("+ block" ed-fxb-offers(stage))) 0)
+  ui =: if(empty?(bs) ui-label(ui "no blocks" (r.0 + 10) (r.1 + VG-HEAD + 4) {"color" "dim" "size" 13}) ui)
+  reduce _ ui get(n "rows"):
+    fn(u row):
+      i =: get(row "i")
+      b =: nth(bs i)
+      rr =: get(row "rect")
+      if get(row "side"):
+        then:
+          u =: ui-draw(u hash-map("rect" rr "color" "#2d3550") hash-map("rect" rr "color" VG-SEL "fill" false "line" 1.5))
+          u =: ui-label(u ed-fxb-name(b) (rr.0 + 8) (rr.1 + 6) {"color" "text"})
+          ui-label: u "in the side panel" ((rr.0 + rr.2) - 120) (rr.1 + 7) {"color" "dim" "size" 12}
+        else: ed-fxb-card(u st stage i b rr.0 rr.1 rr.2)
+
+# The canvas in rect c: the nodes on a pannable, zoomable plane.
+defn vg-canvas(ui s st c):
+  id =: vg-id(s)
+  ui =: ui-draw(ui hash-map("rect" c "color" VG-BG))
+  if id:
+    then:
+      sys =: ed-fxb-sys(ed-fx-data(s id))
+      g =: vg-graph(sys st)
+      nodes =: get(g "nodes")
+      o =: vg-origin(st c)
+      w =: get(st "wire")
+      ui =: ui-transform-begin(ui "vg-canvas" hash-map("x" o.0 "y" o.1 "scale" vg-zoom(st) "clip" c))
+      ui =: ui-draw(ui hash-map("group" vec(mapcat(vg-flow nodes rest(nodes)))))
+      ui =: reduce(fn([u n] vg-node(u st sys n)) ui nodes)
+      ui =: ui-draw(ui hash-map("group" vec(concat(vg-value-wires(g) vg-order-marks(sys g)))))
+      ui =: reduce(fn([u n] vg-param-node(u sys n)) ui get(g "params"))
+      ui =: reduce(fn([u n] vg-attr-node(u sys n)) ui get(g "attrs"))
+      ui =: if(w ui-draw(ui hash-map("group" vg-wire-draw(w))) ui)
+      ui =: ui-transform-end(ui)
+      ui =: vg-palette(ui c)
+      ui =: if((w && get(w "why")) vg-why(ui c st w) ui)
+      ui =: if(get(st "msg") ui-label(ui text-wrap(get(st "msg") (c.2 - 80) {"font" "outfit" "size" 13}) (c.0 + 10) ((c.1 + c.3) - 40) {"color" VG-REFUSE "size" 13}) ui)
+      =>: ui-label(ui format("%d%%" int(clojure::math/round(double(vg-zoom(st) * 100)))) ((c.0 + c.2) - 52) ((c.1 + c.3) - 22) {"color" "dim" "size" 12})
+    else:
+      msg =: if((first(ed-fx-split(vg-current(s))) == "vfx") "Effect files (vfx/) get a graph later - pick a particle system." "Pick a particle system in the panel on the right.")
+      ui-label: ui msg (c.0 + 16) (c.1 + 16) {"color" "dim"}
+
+# A wire being dragged: from its start to the mouse, and a ring on the
+# port under it (green: it takes it; red: refused).
+defn vg-wire-draw(w):
+  a =: get(w "a")
+  m =: get(w "m")
+  to =: get(w "to")
+  col =: if(to if(get(w "why") VG-REFUSE VG-OK) VG-WIRE)
+  ring =: if(to vector(hash-map("circle" vector(get(to "p").0 get(to "p").1 9) "color" col "fill" false "line" 2)) [])
+  =>: vec(cons(vg-curve(if((a.0 <= m.0) a m) if((a.0 <= m.0) m a) col) ring))
+
+# Why the port under the mouse refuses the wire, by the mouse.
+defn vg-why(ui c st w):
+  p =: vg-to-screen(st c get(w "m"))
+  text =: text-wrap(get(w "why") 320 {"font" "outfit" "size" 13})
+  lines =: count(clojure::string/split-lines(text))
+  ui =: ui-draw(ui hash-map("rect" vector((p.0 + 8) (p.1 + 8) 336 ((lines * 17) + 8)) "color" "#101219e8"))
+  =>: ui-label(ui text (p.0 + 14) (p.1 + 12) {"color" VG-REFUSE "size" 13})
+
+# ---- the side panel
+
+defn vg-preview(ui s st id b):
+  box =: vector(b.0 b.1 b.2 VG-PREVIEW)
+  len =: ed-fx-length(s id)
+  t =: mod(get(st "t" 0) len)
+  fx =: hash-map("group" ed-fx-draws(s id t 0 0) "x" (box.0 + (box.2 / 2)) "y" (box.1 + (box.3 / 2)) "scale" 2)
+  =>: ui-draw(ui hash-map("group" vector(hash-map("rect" box "color" "#101219") fx) "clip" box))
+
+defn ed-vfx-graph-panel(ui s r):
+  st =: vg-state(s)
+  ui =: vg-canvas(ui s st get(ed-lay(s) "graph"))
+  ui =: ui-panel(ui "vg-panel" r "VFX Graph")
+  b =: ui-inset(ui-body(ui "vg-panel") 8)
+  x =: b.0
+  w =: b.2
+  names =: vg-names(s)
+  id =: vg-id(s)
+  cur =: when(id second(ed-fx-split(id)))
+  cond:
+    not(contains?(s "fx-files")): ui-label(ui "Reading particles/ ..." x b.1 {"color" "dim"})
+    empty?(names): ui-label(ui "No particle systems yet:\nparticles/<name>.yaml, or New\nin the Assets tool's Effects tab." x b.1 {"color" "dim"})
+    else:
+      ui =: ui-list(ui "vg-files" vector(x b.1 w 112) names if(cur vector(cur) []))
+      y =: b.1 + 120
+      if id:
+        then:
+          dirty =: ed-fx-dirty?(s id)
+          ui =: ui-label(ui str(ed-fx-path(id) if(dirty " *" "")) x y {"color" "text"})
+          y =: y + 24
+          ui =: ui-button(ui "fxb-save" vector(x y 70 28) "Save" {"disabled" not(dirty)})
+          ui =: ui-button(ui "fxb-revert" vector((x + 76) y 70 28) "Revert" {"disabled" not(dirty)})
+          ui =: ui-button(ui "vg-fit" vector(((x + w) - 90) y 90 28) "Reset view")
+          y =: y + ROWH
+          probs =: ed-fx-problems(s id)
+          ui =: if(seq(probs) ui-label(ui text-wrap(first(probs) w {"font" "outfit" "size" 12}) x y {"color" ED-FX-ERR "size" 12}) ui)
+          y =: if(seq(probs) (y + 34) y)
+          ui =: vg-preview(ui s st id vector(x y w VG-PREVIEW))
+          y =: (y + VG-PREVIEW) + 8
+          vg-side: ui s st id x y w
+        else: ui
+
+# The block picked for the side panel, at full size, or a hint.
+defn vg-side(ui s st id x y w):
+  sys =: ed-fxb-sys(ed-fx-data(s id))
+  sel =: get(st "sel")
+  b =: when(sel get(get(sys sel.0 []) sel.1))
+  if b:
+    then:
+      ui =: ui-label(ui str(sel.0 " block " (sel.1 + 1)) x y {"color" "dim" "size" 13})
+      ed-fxb-card: ui st sel.0 sel.1 b x (y + 20) w
+    else: ui-label(ui text-wrap("Click a block's name to edit it here. Drag the canvas to pan; the wheel zooms." w {"font" "outfit" "size" 13}) x y {"color" "dim" "size" 13})
+
+# ---- the layout hook: the game above, the canvas below
+
+defn ed-vfx-graph-layout(s lay):
+  r =: lay.view
+  gh =: max(120 int((r.3 * 0.35)))
+  =>: merge(lay hash-map("view" vector(r.0 r.1 r.2 gh) "graph" vector(r.0 (r.1 + gh) r.2 (r.3 - gh))))
+
+# ---- what the canvas and the panel did. Returns [s fx].
+
+# Pan and zoom: a drag on an empty part (any part with the right or middle
+# button) and the wheel.
+defn vg-camera(st ui c in g):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  down =: get-in(in ["mouse" "down"])
+  inside =: ed-in-view?(ui c m)
+  wheel =: get-in(in ["mouse" "wheel"] 0)
+  cm =: vg-to-canvas(st c m)
+  empty =: not(vg-solid?(g cm))
+  other =: get(p "mouse-right") || get(p "mouse-middle")
+  o =: vg-origin(st c)
+  pan =: vector((o.0 - c.0) (o.1 - c.1))
+  d =: get(st "drag")
+  moved =: \(assoc(st "pan" vector((get(d "pan").0 + (m.0 - get(d "at").0)) (get(d "pan").1 + (m.1 - get(d "at").1)))))
+  cond:
+    (d && (down || get(held "mouse-right") || get(held "mouse-middle"))): moved()
+    # Let go: where the mouse is now (the update may not have seen it move).
+    d: dissoc(moved() "drag")
+    (inside && (other || (get-in(in ["mouse" "pressed"]) && empty))): assoc(st "drag" hash-map("at" m "pan" pan))
+    (inside && not(zero?(wheel))):
+      z =: vg-zoom(st)
+      z2 =: clamp(if((wheel < 0) (z * 1.15) (z / 1.15)) VG-ZOOMS.0 VG-ZOOMS.1)
+      =>: merge(st hash-map("zoom" z2 "pan" vector(((m.0 - c.0) - (cm.0 * z2)) ((m.1 - c.1) - (cm.1 * z2)))))
+    else: st
+
+# A click on a block's name picks it for the side panel; on its line there,
+# puts it back.
+defn vg-select(st ui c in nodes):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  hit =: when((get-in(in ["mouse" "pressed"]) && ed-in-view?(ui c m)) vg-hit(nodes vg-to-canvas(st c m)))
+  row =: hit && second(hit)
+  cm =: vg-to-canvas(st c m)
+  when row:
+    rr =: get(row "rect")
+    key =: vector(get(first(hit) "stage") get(row "i"))
+    on-name =: (cm.1 < (rr.1 + ED-FXB-HEAD)) && (cm.0 > (rr.0 + 30)) && (cm.0 < ((rr.0 + rr.2) - 110))
+    cond:
+      get(row "side"): assoc(st "sel" nil)
+      on-name: assoc(st "sel" key)
+      else: nil
+
+# The undo history of id follows its draft: a change made here (or in the
+# Effects tab) is a step; while the mouse is held, steps join.
+defn vg-record(s id in):
+  st =: vg-state(s)
+  data =: ed-fx-data(s id)
+  h =: get-in(st ["hist" id]) || undo-new(data)
+  down =: boolean(get-in(in ["mouse" "down"]))
+  h =: undo-do(h data str("Edit " id) if(down {"merge" "vg-drag"} {}))
+  h =: if(down h undo-seal(h))
+  =>: vg-set(s assoc-in(st ["hist" id] h))
+
+defn ed-vfx-graph-edits(s ui in lay):
+  # The layout as this tool has it: lay is the one from before the Tool
+  # menu picked it, the update it is picked.
+  c =: get(ed-lay(s) "graph")
+  dt =: min(0.1 get(in "dt" 0))
+  # Nothing picked yet: the first system.
+  s =: if((nil?(vg-current(s)) && seq(vg-names(s))) vg-pick(s str("particles/" first(vg-names(s)))) s)
+  s =: vg-set(s assoc(vg-state(s) "t" (get(vg-state(s) "t" 0) + dt)))
+  s =: if(ui-changed?(ui "vg-files") vg-pick(s str("particles/" first(ui-value(ui "vg-files" [])))) s)
+  s =: if(ui-clicked?(ui "vg-fit") vg-set(s dissoc(vg-state(s) "pan" "zoom")) s)
+  id =: vg-id(s)
+  s =: vg-set(s vg-msg-tick(vg-state(s) dt))
+  if id:
+    then:
+      st =: vg-state(s)
+      sys =: ed-fxb-sys(ed-fx-data(s id))
+      g =: vg-graph(sys st)
+      st =: assoc(st "home" vg-home(g c))
+      s =: vg-set(s st)
+      # A wire from the palette or a value node, first: it has the mouse.
+      wr =: vg-wire(s st ui c in g sys id)
+      s =: wr.0
+      st =: vg-state(s)
+      picked =: if(wr.1 nil vg-select(st ui c in get(g "nodes")))
+      st =: if(wr.1 st vg-camera((picked || st) ui c in g))
+      s =: vg-set(s st)
+      # The block stack's own reading of its widgets (53-assets-fxb.ys).
+      e =: ed-fxb-edits(s ui id)
+      s =: e.0
+      # The value nodes' fields (61-vfx-graph-values.ys).
+      now =: ed-fxb-sys(ed-fx-data(s id))
+      ve =: vg-value-edits(s ui now)
+      s =: if((ve.0 != now) ed-fx-put(s id ve.0) s)
+      s =: if(ve.1 vg-set(s vg-say(vg-state(s) ve.1)) s)
+      # A block moved, deleted or added: the side panel's pick may be gone.
+      sel =: get(vg-state(s) "sel")
+      gone =: sel && (sel.1 >= count(get(ed-fxb-sys(ed-fx-data(s id)) sel.0 [])))
+      s =: if(gone vg-set(s dissoc(vg-state(s) "sel")) s)
+      =>: vector(vg-record(s id in) e.1)
+    else: vector(s [])
+
+# The view that shows the whole graph's width (value nodes included) across
+# canvas c, at 30% to 100%: {"zoom" "pan"}.
+defn vg-home(g c):
+  lo =: if(seq(get(g "params")) (0 - (VG-VX + VG-VW)) 0)
+  hi =: if(seq(get(g "attrs")) ((VG-W + VG-VX) + VG-VW) VG-W)
+  w =: hi - lo
+  z =: clamp(((c.2 - 40) / w) VG-ZOOMS.0 1)
+  =>: hash-map("zoom" z "pan" vector((((c.2 - (w * z)) / 2) - (lo * z)) 48))
+
+# A refusal shown over the canvas for a few seconds.
+defn vg-say(st why): merge(st hash-map("msg" why "msg-t" 5))
+
+defn vg-msg-tick(st dt):
+  t =: get(st "msg-t" 0) - dt
+  if (get(st "msg") && (t <= 0)): dissoc(st "msg" "msg-t") assoc(st "msg-t" t)
+
+# Wires: a press on a palette chip or a value node's port starts one; while
+# the mouse is held it follows, over a port it says whether the port takes
+# it; let go over one that does, the file changes. A press on a port fed by
+# a param unwires it. Returns [s took-the-mouse].
+defn vg-wire(s st ui c in g sys id):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  cm =: vg-to-canvas(st c m)
+  down =: get-in(in ["mouse" "down"])
+  w =: get(st "wire")
+  inside =: get-in(in ["mouse" "pressed"]) && ed-in-view?(ui c m)
+  chip =: when(inside vg-chip-at(c m))
+  src =: when((inside && nil?(chip)) vg-source-at(g cm))
+  port =: when((inside && nil?(chip) && nil?(src)) vg-port-at(g cm))
+  pv =: str(get(port "v"))
+  fed =: port && string?(get(port "v")) && clojure::string/starts-with?(pv "$") && contains?(vg-params(sys) subs(pv 1))
+  cond:
+    (w && down):
+      to =: vg-port-at(g cm)
+      why =: when(to second(vg-wire-result(s sys w to)))
+      =>: vector(vg-set(s assoc(st "wire" merge(w hash-map("m" cm "to" to "why" why)))) true)
+    w:
+      to =: vg-port-at(g cm)
+      r =: when(to vg-wire-result(s sys w to))
+      st =: dissoc(st "wire")
+      cond:
+        (r && r.0): vector(vg-set(ed-fx-put(s id r.0) st) true)
+        r: vector(vg-set(s vg-say(st r.1)) true)
+        else: vector(vg-set(s st) true)
+    chip:
+      r =: vg-chip-rect(c chip)
+      a =: vg-to-canvas(st c vector((r.0 + r.2) (r.1 + (r.3 / 2))))
+      =>: vector(vg-set(s assoc(dissoc(st "msg") "wire" hash-map("kind" nth(VG-PALETTE chip) "a" a "m" cm))) true)
+    src: vector(vg-set(s assoc(dissoc(st "msg") "wire" assoc(src "m" cm))) true)
+    fed:
+      n =: subs(get(port "v") 1)
+      v =: vg-param-value(get(vg-params(sys) n))
+      =>: vector(ed-fx-put(s id ed-fxb-set-field(sys get(port "stage") get(port "i") get(port "key") v)) true)
+    else: vector(s false)
+
+# ---- undo and redo (the editor's ctrl+z): the graph's history of the
+# system shown, or nil when it has nothing to take back (the scene's then).
+defn ed-vfx-graph-take-back(s redo):
+  id =: vg-id(s)
+  h =: id && get-in(vg-state(s) ["hist" id])
+  ok =: h && if(redo undo-can-redo?(h) undo-can-undo?(h))
+  when ok:
+    h2 =: if(redo undo-redo(h) undo-undo(h))
+    s =: ed-fx-put(s id undo-doc(h2))
+    =>: vg-set(s assoc-in(vg-state(s) ["hist" id] h2))
+
+# The editor ticks while a system shows, for the preview.
+defn ed-vfx-graph-ticking?(s): boolean(vg-id(s) && (s.mode != "play"))
