@@ -34,6 +34,8 @@
 //!     (`sample(uv)` reads the frame). Several run in view order.
 //!   {camera3d: [x y z], target: [x y z], up, fov: 60, near, far, ortho: h}
 //!   {light3d: [dx dy dz], color, ambient}  (a sun shining along [dx dy dz])
+//!   {light3d: true, pos: [x y z], color, range: 5, energy: 1}  (a point light)
+//!   camera3d's `fog: {color, near, far}`: linear fog by distance
 //!   {mesh: "name", pos: [x y z], rot, scale, color, unlit: true, matrix}
 //!     3D, see src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
@@ -310,6 +312,32 @@ pub fn font_atlas() -> Vec<u8> {
 }
 
 /// Parse a color (sRGB, as written by the game) into linear RGBA for the GPU.
+/// A `camera3d` command's `fog: {color near far}` (linear RGB; `near`
+/// default 0, `far` default the camera's `far`, `color` default black).
+/// Absent, nil or false: no fog.
+fn parse_fog<'a, N: Node<'a>>(cmd: N, cam_far: f32) -> Result<Option<crate::mesh::Fog>, String> {
+    let Some(f) = cmd.get("fog") else { return Ok(None) };
+    if f.is_null() || f.as_bool() == Some(false) {
+        return Ok(None);
+    }
+    if !f.is_map() {
+        return Err(format!("camera3d fog needs {{color near far}}, not {}", f.to_json()));
+    }
+    let n = |k: &str, d: f32| match f.get(k) {
+        None => Ok(d),
+        Some(v) => v.as_f64().filter(|x| x.is_finite()).map(|x| x as f32).ok_or(format!("camera3d fog {k} needs a number, not {}", v.to_json())),
+    };
+    let (near, far) = (n("near", 0.0)?, n("far", cam_far)?);
+    if !(near >= 0.0 && far > near) {
+        return Err("camera3d fog needs 0 <= near < far".into());
+    }
+    let color = match f.get("color") {
+        None => [0.0; 3],
+        Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("camera3d fog: bad color {}", v.to_json()))?,
+    };
+    Ok(Some(crate::mesh::Fog { color, near, far }))
+}
+
 pub fn parse_color<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
     let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
     parse_srgb(v).map(|[r, g, b, a]| [lin(r), lin(g), lin(b), a])
@@ -631,6 +659,9 @@ pub struct Billboard {
 pub struct Scene3d {
     pub camera: crate::mesh::Camera,
     pub light: crate::mesh::Light,
+    /// Its `light3d` commands with `pos`, in command order (the renderer
+    /// lights with the nearest `MAX_POINT_LIGHTS`, `Scene3d::point_lights`).
+    pub points: Vec<crate::mesh::PointLight>,
     pub draws: Vec<Draw3d>,
     /// How many 2D batches draw behind the 3D scene (None: no 3D command).
     pub split: Option<usize>,
@@ -655,6 +686,12 @@ pub struct DrawInfo {
 }
 
 impl Scene3d {
+    /// The point lights the renderer lights this scene with: the
+    /// `MAX_POINT_LIGHTS` nearest the camera, ties in command order.
+    pub fn point_lights(&self) -> Vec<crate::mesh::PointLight> {
+        crate::mesh::nearest_points(&self.points, self.camera.pos)
+    }
+
     /// The camera's view-projection for the aspect it is drawn at, before
     /// it is squeezed into a clip rect: its view volume is what shows.
     fn camera_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
@@ -1582,7 +1619,8 @@ impl<'a> Builder<'a> {
     fn command3d<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         use crate::mesh;
         if cmd.get("camera3d").is_some() {
-            let camera = mesh::Camera::parse(cmd)?;
+            let mut camera = mesh::Camera::parse(cmd)?;
+            camera.fog = parse_fog(cmd, camera.far)?;
             self.scene3d().0.camera = camera;
         } else if let Some(dir) = cmd.get("light3d") {
             let d = mesh::Light::default();
@@ -1590,6 +1628,35 @@ impl<'a> Builder<'a> {
                 None => Ok(d),
                 Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("light3d: bad color {}", v.to_json())),
             };
+            if let Some(pos) = cmd.get("pos") {
+                // A point light. `light3d` itself only says so: true, nil or a name.
+                if !(dir.is_null() || dir.as_bool() == Some(true) || dir.as_str().is_some()) {
+                    return Err("light3d with pos is a point light: give light3d: true (not a direction)".into());
+                }
+                let Some(p) = fixed::<N, 3>(Some(pos)) else { return Err("light3d pos needs [x y z]".into()) };
+                let p = match self.xf3 {
+                    Some(g) => mesh::transform_point(&g, p),
+                    None => p,
+                };
+                let positive = |k: &str, d: f32| match cmd.get(k) {
+                    None => Ok(d),
+                    Some(v) => match v.as_f64() {
+                        Some(x) if x > 0.0 && x.is_finite() => Ok(x as f32),
+                        _ => Err(format!("light3d {k} needs a number above 0, not {}", v.to_json())),
+                    },
+                };
+                let range = positive("range", 5.0)?;
+                let energy = match cmd.get("energy") {
+                    None => 1.0,
+                    Some(v) => match v.as_f64() {
+                        Some(x) if x >= 0.0 && x.is_finite() => x as f32,
+                        _ => return Err(format!("light3d energy needs a number, 0 or more, not {}", v.to_json())),
+                    },
+                };
+                let color = lin3(cmd.get("color"), [1.0; 3])?.map(|c| c * energy);
+                self.scene3d().0.points.push(mesh::PointLight { pos: p, color, range });
+                return Ok(());
+            }
             let dir = match fixed(Some(dir)) {
                 Some([x, y, z]) if x != 0.0 || y != 0.0 || z != 0.0 => mesh::normalize([x, y, z]),
                 _ if dir.is_null() || dir.as_bool() == Some(true) => d.dir,
@@ -5215,5 +5282,93 @@ mod tests {
         let mut ortho = b.scene.clone();
         ortho.camera.ortho = Some(4.0);
         assert!(!plan(&ortho).contains(&2) && !plan(&ortho).contains(&1));
+    }
+
+    /// `light3d` with `pos` is a point light (moved by 3D groups, colour
+    /// times energy); without it, the sun as before.
+    #[test]
+    fn light3d_point_lights_parse() {
+        use crate::mesh::PointLight;
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"light3d": true, "pos": [1, 2, 3], "color": [1, 0, 0, 1], "range": 4, "energy": 2})).unwrap();
+        b.command(&json!({"light3d": "lamp", "pos": [0, 1, 0]})).unwrap();
+        b.command(&json!({"group": [{"light3d": null, "pos": [1, 0, 0]}], "pos": [0, 0, -5]})).unwrap();
+        assert_eq!(
+            b.scene.points,
+            [
+                PointLight { pos: [1.0, 2.0, 3.0], color: [2.0, 0.0, 0.0], range: 4.0 },
+                PointLight { pos: [0.0, 1.0, 0.0], color: [1.0; 3], range: 5.0 },
+                PointLight { pos: [1.0, 0.0, -5.0], color: [1.0; 3], range: 5.0 },
+            ]
+        );
+        assert_eq!(b.scene.light, crate::mesh::Light::default(), "the sun is left alone");
+        b.command(&json!({"light3d": [0, -1, 0], "ambient": "black"})).unwrap();
+        assert_eq!(b.scene.light.dir, [0.0, -1.0, 0.0]);
+        assert_eq!(b.scene.points.len(), 3);
+        // Bad values.
+        let err = |c: Value| Builder::new(&mut CubeAndImage).command(&c).unwrap_err();
+        assert!(err(json!({"light3d": [0, -1, 0], "pos": [0, 0, 0]})).contains("point light"));
+        assert!(err(json!({"light3d": true, "pos": [0, 0]})).contains("pos needs [x y z]"));
+        assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "range": 0})).contains("range needs a number above 0"));
+        assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "range": "far"})).contains("range"));
+        assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "energy": -1})).contains("energy"));
+        assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "color": "nope"})).contains("bad color"));
+        // In a clipped group, its own scene's.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"light3d": true, "pos": [0, 0, 0]}], "clip": [0, 0, 10, 10]})).unwrap();
+        assert!(b.scene.points.is_empty());
+        assert_eq!(b.clipped[0].points.len(), 1);
+    }
+
+    /// More than MAX_POINT_LIGHTS: the nearest to the camera, ties in command order.
+    #[test]
+    fn point_lights_nearest_eight() {
+        use crate::mesh::{nearest_points, PointLight, MAX_POINT_LIGHTS};
+        let at = |x: f32, range: f32| PointLight { pos: [x, 0.0, 0.0], color: [1.0; 3], range };
+        // Twelve lights, farthest first; two pairs at the same distance.
+        let mut lights: Vec<PointLight> = (0..10).rev().map(|i| at(i as f32 * 2.0 + 1.0, 1.0)).collect();
+        lights.push(at(-3.0, 2.0)); // as far as x 3, and after it
+        lights.push(at(-1.0, 3.0)); // as far as x 1, and after it
+        let got = nearest_points(&lights, [0.0; 3]);
+        assert_eq!(got.len(), MAX_POINT_LIGHTS);
+        let xs: Vec<(f32, f32)> = got.iter().map(|l| (l.pos[0], l.range)).collect();
+        assert_eq!(xs, [(1.0, 1.0), (-1.0, 3.0), (3.0, 1.0), (-3.0, 2.0), (5.0, 1.0), (7.0, 1.0), (9.0, 1.0), (11.0, 1.0)]);
+        // Fewer: all of them. Through the scene, from its camera.
+        assert_eq!(nearest_points(&lights[..3], [0.0; 3]).len(), 3);
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"camera3d": [19, 0, 0]})).unwrap();
+        for l in &lights {
+            b.command(&json!({"light3d": true, "pos": l.pos, "range": l.range})).unwrap();
+        }
+        assert_eq!(b.scene.point_lights()[0].pos, [19.0, 0.0, 0.0]);
+        assert_eq!(b.scene.point_lights().last().unwrap().pos, [5.0, 0.0, 0.0]);
+    }
+
+    /// camera3d's `fog: {color near far}`.
+    #[test]
+    fn camera3d_fog_parses() {
+        use crate::mesh::Fog;
+        let cam = |c: Value| {
+            let mut t = CubeAndImage;
+            let mut b = Builder::new(&mut t);
+            b.command(&c).map(|_| b.scene.camera.fog)
+        };
+        assert_eq!(cam(json!({"camera3d": [0, 0, 5]})), Ok(None));
+        assert_eq!(cam(json!({"camera3d": [0, 0, 5], "fog": null})), Ok(None));
+        assert_eq!(cam(json!({"camera3d": [0, 0, 5], "fog": false})), Ok(None));
+        assert_eq!(
+            cam(json!({"camera3d": [0, 0, 5], "fog": {"color": "white", "near": 2, "far": 9}})),
+            Ok(Some(Fog { color: [1.0; 3], near: 2.0, far: 9.0 }))
+        );
+        // Defaults: black, from the camera, to its far.
+        assert_eq!(cam(json!({"camera3d": [0, 0, 5], "far": 40, "fog": {}})), Ok(Some(Fog { color: [0.0; 3], near: 0.0, far: 40.0 })));
+        let err = |c: Value| cam(c).unwrap_err();
+        assert!(err(json!({"camera3d": [0, 0, 5], "fog": [1, 2]})).contains("fog needs {color near far}"));
+        assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"near": 5, "far": 5}})).contains("0 <= near < far"));
+        assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"near": -1, "far": 5}})).contains("0 <= near < far"));
+        assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"far": "x"}})).contains("fog far needs a number"));
+        assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"color": "nope"}})).contains("fog: bad color"));
     }
 }

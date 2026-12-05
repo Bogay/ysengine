@@ -15,6 +15,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `input.pads` has Steam's virtual pad only, not also the real one. Local multiplayer and
   "press A to join" screens counted the real pad as a second player before.
 
+- **`bundle --engine FILE` ships another gay-engine binary.** A desktop bundle can carry the release
+  binary for another system (Windows, macOS, Linux) instead of the one bundling, so one machine
+  bundles for all three, or a Linux binary built against an older glibc, so the bundle starts on
+  SteamOS and older distributions. It must be the same version. For Linux binaries `bundle` now
+  prints the oldest glibc they start on, and says when that is newer than the release build's.
+
+- **3D: point lights and fog** ([#403](https://github.com/Bogay/ysengine/issues/403)). A `light3d` with
+  `pos: [x y z]` is a point light, with `color`, `range` (default 5) and `energy` (default 1), lit per pixel
+  like the sun with a smooth `(1 - d / range)^2` fall-off; enclosing 3D groups move it. A scene lights with up
+  to 8, the nearest to the camera. `fog: {color, near, far}` on `camera3d` fades meshes and billboards
+  (lit or unlit) into `color` with their distance from the camera. A `light3d` without `pos` is the sun
+  as before, and scenes without point lights or fog draw the very same pixels. Desktop, WebGPU and
+  WebGL2. See [Point lights and fog](README.md#point-lights-and-fog) and `games/lamps`.
+
 - **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
   `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
   optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:
@@ -40,6 +54,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **The lobby hides rooms with other packages.** A game with packages sends its package id in the
   lobby's `list` as well, and the relay leaves out rooms that play with another `plugins.lock`
   (joining them is refused anyway). Rooms and players without packages see each other as before.
+
+## 0.3.0 (2026-12-05)
 
 - **Open seats: players join and leave a game while it runs** ([#485](https://github.com/Bogay/ysengine/issues/485)).
   A game with `seats: open` (and `max-players`) in its `config()` plays in rooms that start with

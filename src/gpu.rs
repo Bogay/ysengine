@@ -760,13 +760,24 @@ struct Instance {
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
+/// Floats in the 3D shader's uniforms (`U3`): a mat4, six vec4s and
+/// `MAX_POINT_LIGHTS` lights of two vec4s each (416 bytes).
+const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8;
+
 const SHADER_3D: &str = r#"
-struct U3 { view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32> };
+// Point lights (mesh::PointLight): pos_range: x y z range, color: linear rgb.
+struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
+// eye: the camera's position and (w) how many point lights there are;
+// fog_color: rgb and (w) 1 with fog; fog_range: near, far.
+struct U3 {
+    view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32>,
+    eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, points: array<PointLight, 8>,
+};
 @group(0) @binding(0) var<uniform> u: U3;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 
-struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32> };
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32>, @location(4) world: vec3<f32> };
 
 @vertex fn vs(
     @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>, @location(11) uv: vec2<f32>,
@@ -774,7 +785,11 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     @location(7) n0: vec4<f32>, @location(8) n1: vec4<f32>, @location(9) n2: vec4<f32>, @location(10) tint: vec4<f32>, @location(12) uv_rect: vec4<f32>,
 ) -> VOut {
     var o: VOut;
+    // (view_proj * model) * pos, as before point lights and fog: the same
+    // pixels for scenes without them.
     o.pos = u.view_proj * mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pos, 1.0);
+    let world = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pos, 1.0);
+    o.world = world.xyz / world.w;
     o.normal = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
     o.color = color * tint;
     o.unlit = n0.w;
@@ -786,12 +801,27 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
 
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
     let n = normalize(i.normal);
-    let lit = u.ambient.rgb + u.sun_color.rgb * max(dot(n, -u.sun_dir.xyz), 0.0);
+    var lit = u.ambient.rgb + u.sun_color.rgb * max(dot(n, -u.sun_dir.xyz), 0.0);
+    // Point lights: (1 - d / range)^2, times how much the surface faces it.
+    let count = u32(u.eye.w);
+    for (var k = 0u; k < count; k = k + 1u) {
+        let p = u.points[k];
+        let to = p.pos_range.xyz - i.world;
+        let d = length(to);
+        let fall = max(1.0 - d / p.pos_range.w, 0.0);
+        lit = lit + p.color.rgb * (fall * fall * max(dot(n, to / max(d, 1e-6)), 0.0));
+    }
     let light = mix(lit, vec3<f32>(1.0), i.unlit);
     let c = i.color * textureSample(tex, samp, i.uv);
     // Cut out clear texels so they leave the depth buffer alone.
     if (c.a < 0.01) { discard; }
-    return vec4<f32>(c.rgb * light, c.a);
+    var rgb = c.rgb * light;
+    // Fog by distance from the camera, over lit and unlit alike.
+    if (u.fog_color.w > 0.5) {
+        let f = clamp((distance(i.world, u.eye.xyz) - u.fog_range.x) / (u.fog_range.y - u.fog_range.x), 0.0, 1.0);
+        rgb = mix(rgb, u.fog_color.rgb, f);
+    }
+    return vec4<f32>(rgb, c.a);
 }
 "#;
 
@@ -2186,11 +2216,27 @@ impl Gpu {
     ) {
         let vp = scene.view_proj(logical);
         let l = &scene.light;
-        let mut u = [0.0f32; 28];
+        // U3 in SHADER_3D: every member a vec4 (or a mat4), so std140 packs
+        // them with no gaps.
+        let mut u = [0.0f32; U3_FLOATS];
         u[..16].copy_from_slice(&vp);
         u[16..19].copy_from_slice(&l.dir);
         u[20..23].copy_from_slice(&l.color);
         u[24..27].copy_from_slice(&l.ambient);
+        let points = scene.point_lights();
+        u[28..31].copy_from_slice(&scene.camera.pos);
+        u[31] = points.len() as f32;
+        if let Some(f) = scene.camera.fog {
+            u[32..35].copy_from_slice(&f.color);
+            u[35] = 1.0;
+            (u[36], u[37]) = (f.near, f.far);
+        }
+        for (k, p) in points.iter().enumerate() {
+            let at = 40 + k * 8;
+            u[at..at + 3].copy_from_slice(&p.pos);
+            u[at + 3] = p.range;
+            u[at + 4..at + 7].copy_from_slice(&p.color);
+        }
         // Opaque meshes near to far, then see-through ones, then billboards
         // far to near; what can't show is left out (`Scene3d::plan`).
         let plan = scene.plan(logical, |d| draw::DrawInfo {
@@ -3443,6 +3489,95 @@ mod tests {
         assert_eq!(board(&mut gpu, true), [b, r]);
         assert_eq!(board(&mut gpu, false), [b, b]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `light3d` with `pos` lights a floor near it and nothing past its
+    /// `range`; `unlit` ignores it; camera3d's `fog` blends far pixels into
+    /// its colour. Lights out of reach and fog past everything change nothing.
+    #[test]
+    fn point_lights_and_fog() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-lights3d-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut img = image::RgbaImage::new(1, 1);
+        img.put_pixel(0, 0, image::Rgba([255, 255, 255, 255]));
+        img.save(dir.join("white.png")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let shoot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let black = [0, 0, 0, 255];
+        // A white floor seen from straight above (about 5.8 units either side
+        // of the middle), in the dark: no sun, no ambient.
+        let floor = |extra: Vec<serde_json::Value>, unlit: bool| {
+            let mut v = vec![
+                serde_json::json!({"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1]}),
+                serde_json::json!({"light3d": [0, -1, 0], "color": "black", "ambient": "black"}),
+                serde_json::json!({"mesh": "plane", "scale": 20, "unlit": unlit, "color": if unlit { "gray" } else { "white" }}),
+            ];
+            v.extend(extra);
+            serde_json::Value::Array(v)
+        };
+        let lamp = serde_json::json!({"light3d": true, "pos": [-3, 0.5, 0], "range": 2});
+        let dark = shoot(&mut gpu, floor(vec![], false));
+        assert!(dark.pixels().all(|p| p.0 == black), "no light at all");
+        let lit = shoot(&mut gpu, floor(vec![lamp.clone()], false));
+        // Under the lamp (x -3 is about pixel 8): (1 - 0.5 / 2)^2 = 0.56 of white.
+        let under = lit.get_pixel(8, 16).0;
+        assert!(under[0] > 150 && under[0] == under[1] && under[1] == under[2], "under the lamp: {under:?}");
+        // Brighter under it than a little way off, and dark past its range.
+        assert!(lit.get_pixel(8, 16).0[0] > lit.get_pixel(11, 16).0[0]);
+        for x in 14..32 {
+            assert_eq!(lit.get_pixel(x, 16).0, black, "x {x} is past the range");
+        }
+        // Its colour and energy; a group moves it (here to x +3, about pixel 24).
+        let red = serde_json::json!({"group": [{"light3d": true, "pos": [-3, 0.5, 0], "range": 2, "color": [1, 0, 0, 1], "energy": 0.5}], "pos": [6, 0, 0]});
+        let img = shoot(&mut gpu, floor(vec![red], false));
+        let p = img.get_pixel(24, 16).0;
+        assert!(p[0] > 80 && p[0] < under[0] && p[1] == 0 && p[2] == 0, "a dimmer red lamp on the right: {p:?}");
+        assert_eq!(img.get_pixel(8, 16).0, black);
+        // Unlit meshes ignore it.
+        assert_eq!(shoot(&mut gpu, floor(vec![lamp.clone()], true)), shoot(&mut gpu, floor(vec![], true)));
+        // A lamp out of reach of the floor, or fog past everything: the very same pixels.
+        let sun = |extra: Vec<serde_json::Value>| {
+            let fog = if extra.is_empty() { serde_json::Value::Null } else { serde_json::json!({"near": 500, "far": 900, "color": "red"}) };
+            let mut v = vec![
+                serde_json::json!({"camera3d": [2, 3, 5], "target": [0, 0, 0], "fog": fog}),
+                serde_json::json!({"light3d": [-1, -2, -1], "ambient": "#404050"}),
+                serde_json::json!({"mesh": "cube", "color": "yellow"}),
+                serde_json::json!({"mesh": "sphere", "pos": [1, 0, 1], "color": [0.3, 0.6, 0.9, 1]}),
+                serde_json::json!({"billboard": "white", "pos": [-1, 1, 0]}),
+            ];
+            v.extend(extra);
+            serde_json::Value::Array(v)
+        };
+        let plain = shoot(&mut gpu, sun(vec![]));
+        assert!(plain.pixels().any(|p| p.0 != black));
+        let far_lamp = serde_json::json!({"light3d": true, "pos": [0, 50, 0], "range": 3, "energy": 4});
+        assert!(shoot(&mut gpu, sun(vec![far_lamp])) == plain, "out of reach and fog past everything");
+        // Fog: a near cube keeps its colour, a far billboard is all fog and a
+        // cube between is part fog, lit or not.
+        let foggy = serde_json::json!([
+            {"camera3d": [0, 0, 5], "target": [0, 0, 0], "fog": {"color": [0, 0, 1, 1], "near": 5, "far": 20}},
+            {"mesh": "cube", "pos": [0, 0, 2], "color": [0, 1, 0, 1], "unlit": true},
+            {"billboard": "white", "pos": [-10, 0, -25], "w": 6, "unlit": true},
+            {"mesh": "cube", "pos": [3, 0, -7.5], "unlit": true}
+        ]);
+        let img = shoot(&mut gpu, foggy);
+        assert_eq!(img.get_pixel(16, 16).0, [0, 255, 0, 255], "near: no fog");
+        assert_eq!(img.get_pixel(7, 16).0, [0, 0, 255, 255], "far: all fog");
+        let mid = img.get_pixel(23, 16).0;
+        assert!(mid[0] > 120 && mid[0] < 235 && mid[0] == mid[1] && mid[2] == 255, "between: half fog {mid:?}");
+        assert_eq!(img.get_pixel(2, 2).0, black, "the background is not fogged");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The 3D shader's light array is MAX_POINT_LIGHTS long.
+    #[test]
+    fn shader_3d_light_array_size() {
+        assert!(SHADER_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
+        assert_eq!(U3_FLOATS * 4, 416);
     }
 
     /// With timestamp queries, every pass of a frame is timed (2D, a 3D

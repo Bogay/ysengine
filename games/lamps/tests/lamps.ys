@@ -1,0 +1,14 @@
+# Lamps tests: run with `gay-engine test games/lamps`.
+
+s0 =: test-init(1)
+v0 =: test-view(s0)
+defn parts(view): mapcat(\(get(_ "group")) filter(\(get(_ "group")) view))
+defn points(view): filter(\(get(_ "light3d")) parts(view))
+dark =: test-step(s0 {"pressed" ["l"]})
+clear =: test-step(s0 {"pressed" ["f"]})
+
+=>: check(
+  expect("four lamps and the drone's are point lights" count(filter(\(get(_ "pos")) points(v0))) 5)
+  truthy("the camera has fog" map? get(first(v0) "fog"))
+  expect("L puts the lamps out, not the drone's" count(points(test-view(dark))) 1)
+  expect("F clears the fog" get(first(test-view(clear)) "fog") nil))

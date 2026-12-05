@@ -1,6 +1,6 @@
 [package]
 name = "ys-server-core"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "gay-server's core with no I/O: the request protocol on ysc isolates, routes, app.yaml, crypto asks. Builds for wasm32 (the Workers target) as well as natively."
 license = "MIT"
