@@ -190,7 +190,11 @@ impl Walker {
                         }
                     }
                 }
-                if fields.get("scroll").is_some() {
+                let follow = matches!(fields.get("scroll"), Some(Value::Str(s) | Value::Kw(s)) if s.as_ref() == "cursor");
+                if follow && fields.get("cursor").is_none() {
+                    return err(format!("{path}: scroll: cursor needs a cursor"));
+                }
+                if fields.get("scroll").is_some() && !follow {
                     p = p.scroll(paragraph_scroll(&fields, path)?);
                 }
                 let align = fields.get("align").map(|a| alignment(&at("align"), a)).transpose()?;
@@ -209,7 +213,20 @@ impl Walker {
                         Alignment::Center => (inner.width as usize).saturating_sub(width) / 2,
                         Alignment::Right => (inner.width as usize).saturating_sub(width),
                     };
-                    let (sy, sx) = paragraph_scroll(&fields, path)?;
+                    let (sy, sx) = if follow {
+                        // As little as keeps the cursor inside, counted in
+                        // cells: a wide (CJK) character takes two.
+                        let sy = (line + 1).saturating_sub(inner.height as usize);
+                        let sx = (shift + col + 1).saturating_sub(inner.width as usize);
+                        // Not into the middle of a wide character (ratatui
+                        // would show all of it and push the cursor off).
+                        let sx = cell_boundary(&text, line, sx);
+                        let s = (sy.min(u16::MAX as usize) as u16, sx.min(u16::MAX as usize) as u16);
+                        p = p.scroll(s);
+                        s
+                    } else {
+                        paragraph_scroll(&fields, path)?
+                    };
                     let x = (inner.x as usize + shift + col).checked_sub(sx as usize);
                     let y = (inner.y as usize + line).checked_sub(sy as usize);
                     if let (Some(x), Some(y)) = (x, y)
@@ -368,6 +385,22 @@ fn text_cursor(text: &ratatui_core::text::Text, mut n: usize) -> (usize, usize, 
         n -= gs.len() + 1;
     }
     (0, 0, 0)
+}
+
+/// The first column at or after `sx` where a character of `text`'s line
+/// `line` starts (or `sx` past its end).
+fn cell_boundary(text: &ratatui_core::text::Text, line: usize, sx: usize) -> usize {
+    use unicode_segmentation::UnicodeSegmentation;
+    let Some(l) = text.lines.get(line) else { return sx };
+    let s: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
+    let mut at = 0;
+    for g in s.graphemes(true) {
+        if at >= sx {
+            return at;
+        }
+        at += crate::grid::width(g);
+    }
+    at.max(sx)
 }
 
 /// The area inside a node's block (all of it without one).

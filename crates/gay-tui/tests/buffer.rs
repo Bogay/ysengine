@@ -325,3 +325,11 @@ proptest! {
 }
 
 
+
+/// `scroll: cursor` shows the end of a long CJK note, from a whole character.
+#[test]
+fn scroll_to_the_cursor() {
+    assert_eq!(text(json!({"paragraph": "漢字漢字漢字", "cursor": 6, "scroll": "cursor"}), 10, 1).trim_end(), "漢字漢字");
+    assert_eq!(text(json!({"paragraph": "a漢字漢字漢字", "cursor": 6, "scroll": "cursor"}), 10, 1).trim_end(), "字漢字漢字");
+    assert_eq!(text(json!({"paragraph": "abcdefghijkl", "cursor": 12, "scroll": "cursor"}), 10, 1).trim_end(), "defghijkl");
+}
