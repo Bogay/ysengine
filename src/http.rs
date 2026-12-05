@@ -50,6 +50,9 @@ pub const MAX_IN_FLIGHT: usize = 8;
 pub const MAX_RESPONSE: u64 = 1 << 20;
 /// An image response (`"as" "image"`) larger than this fails.
 pub const MAX_IMAGE: u64 = 8 << 20;
+/// The widest or tallest image fetched over http may be (as a `canvas`:
+/// a texture any GPU this engine runs on can hold).
+pub const MAX_IMAGE_SIDE: u32 = 4096;
 /// The longest name an image fetched over http may have.
 pub const MAX_IMAGE_NAME: usize = 128;
 /// A request body larger than this (as JSON) fails.
@@ -381,6 +384,9 @@ pub fn image_response(status: u16, name: &str, bytes: &[u8]) -> Answer {
         return answer(status, &String::from_utf8_lossy(bytes)).into();
     }
     match crate::load::load::<crate::load_media::NetImage>(bytes) {
+        Ok(crate::load_media::NetImage(img)) if img.width() > MAX_IMAGE_SIDE || img.height() > MAX_IMAGE_SIDE => {
+            json!({"ok": false, "status": status, "error": format!("http: the image is {} x {}, more than {MAX_IMAGE_SIDE} a side", img.width(), img.height())}).into()
+        }
         Ok(crate::load_media::NetImage(img)) => {
             Answer { value: image_answer(status, name, img.width(), img.height()), image: Some((name.to_string(), img)) }
         }
@@ -902,6 +908,10 @@ mod tests {
         let a = image_response(200, "tile", b"GIF89a....");
         assert!(a.image.is_none() && a.value["ok"] == false, "{}", a.value);
         assert!(a.value["error"].as_str().unwrap().contains("PNG or JPEG"), "{}", a.value);
+        // Larger than a texture may be: refused, not handed to the GPU.
+        let a = image_response(200, "tile", &png(MAX_IMAGE_SIDE + 1, 1));
+        assert!(a.image.is_none() && a.value["ok"] == false, "{}", a.value);
+        assert!(a.value["error"].as_str().unwrap().contains("a side"), "{}", a.value);
     }
 
     #[test]

@@ -97,8 +97,8 @@ defn view(s):
   (`image-drop(name)`) forgets it, so a tile cache stays bounded. A code reload
   keeps them; another game opened in the window doesn't.
 - An image's name takes the place of a file of that name in `assets/`.
-- Up to 8 MB a response (the 1 MB cap is for JSON and text). The usual
-  limits on a picture's size apply.
+- Up to 8 MB a response (the 1 MB cap is for JSON and text), and up to
+  4096 pixels a side; a larger picture answers `ok` false with an error.
 - Replays, `shot` and `movie` fetch nothing: an image the recording names is
   drawn as a grey checkerboard of the size its answer gave, so the layout
   matches.
