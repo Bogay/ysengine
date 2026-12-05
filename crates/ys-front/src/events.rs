@@ -102,11 +102,8 @@ pub fn parse(src: &str) -> Result<Vec<Event>, Error> {
     let marker =
         (0xE000u32..).filter_map(char::from_u32).find(|c| !src.contains(*c)).expect("a free private-use character");
     // Mask, remembering where each replacement is in the source and in the
-    // masked text, to map mark indexes back. Glojure's `str/replace` with a
-    // function mangles a `$` in the match: upstream masks `*$` as the marker
-    // and `$$`, or `$$$` after a space, `[`, `{`, `,` or `:` (measured
-    // through libys for every prefix the pattern allows). That is kept, since
-    // the value changes and later columns move.
+    // masked text, to map mark indexes back. (libys's Glojure build turned
+    // a `$` right after the `*` into `$$` or `$$$`; that quirk is not kept.)
     let mut input = String::with_capacity(src.len() + 16);
     let mut spans: Vec<(usize, usize, usize, usize)> = Vec::new();
     let mut last = 0;
@@ -116,11 +113,7 @@ pub fn parse(src: &str) -> Result<Vec<Event>, Error> {
         let at = input.len();
         input.push_str(&c[1]);
         input.push(marker);
-        if &c[2] == "$" {
-            input.push_str(if matches!(&c[1], " " | "[" | "{" | "," | ":") { "$$$" } else { "$$" });
-        } else {
-            input.push_str(&c[2]);
-        }
+        input.push_str(&c[2]);
         spans.push((whole.start(), whole.end(), at, input.len()));
         last = whole.end();
     }
