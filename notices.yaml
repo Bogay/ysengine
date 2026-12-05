@@ -3621,6 +3621,28 @@ native:
     files:
     - file: COPYING
       text: 257
+  - name: zune-core
+    version: 0.5.4
+    license: MIT OR Apache-2.0 OR Zlib
+    repository: https://github.com/etemesi254/zune-image
+    files:
+    - file: LICENSE-APACHE
+      text: 4
+    - file: LICENSE-MIT
+      text: 258
+    - file: LICENSE-ZLIB
+      text: 259
+  - name: zune-jpeg
+    version: 0.5.15
+    license: MIT OR Apache-2.0 OR Zlib
+    repository: https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+    files:
+    - file: LICENSE-APACHE
+      text: 4
+    - file: LICENSE-MIT
+      text: 258
+    - file: LICENSE-ZLIB
+      text: 259
   - name: zvariant
     version: 5.9.2
     license: MIT
@@ -14259,6 +14281,50 @@ native:
          WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
          See the License for the specific language governing permissions and
          limitations under the License.
+  - id: 258
+    text: |-
+      MIT License
+
+      Copyright (c) zune-image developers
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+  - id: 259
+    text: |-
+      zlib License
+
+      (C) zune-image developers
+
+      This software is provided 'as-is', without any express or implied
+      warranty. In no event will the authors be held liable for any damages
+      arising from the use of this software.
+
+      Permission is granted to anyone to use this software for any purpose,
+      including commercial applications, and to alter it and redistribute it
+      freely, subject to the following restrictions:
+
+      1. The origin of this software must not be misrepresented; you must not
+         claim that you wrote the original software. If you use this software
+         in a product, an acknowledgment in the product documentation would be
+         appreciated but is not required.
+      2. Altered source versions must be plainly marked as such, and must not be
+         misrepresented as being the original software.
+      3. This notice may not be removed or altered from any source distribution.
   other:
   - name: Editor font editor/assets/mono.ttf
     about: ''
@@ -15845,6 +15911,30 @@ web:
     files:
     - file: LICENSE-MIT
       text: 3
+  - name: zune-core
+    version: 0.5.4
+    license: MIT OR Apache-2.0 OR Zlib
+    repository: https://github.com/etemesi254/zune-image
+    group: web/engine
+    files:
+    - file: LICENSE-APACHE
+      text: 8
+    - file: LICENSE-MIT
+      text: 96
+    - file: LICENSE-ZLIB
+      text: 97
+  - name: zune-jpeg
+    version: 0.5.15
+    license: MIT OR Apache-2.0 OR Zlib
+    repository: https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+    group: web/engine
+    files:
+    - file: LICENSE-APACHE
+      text: 8
+    - file: LICENSE-MIT
+      text: 96
+    - file: LICENSE-ZLIB
+      text: 97
   - name: allocator-api2
     version: 0.2.21
     license: MIT OR Apache-2.0
@@ -15936,7 +16026,7 @@ web:
     - file: LICENSE-APACHE
       text: 8
     - file: LICENSE-MIT
-      text: 96
+      text: 98
   - name: either
     version: 1.19.0
     license: MIT OR Apache-2.0
@@ -15956,7 +16046,7 @@ web:
     - file: LICENSE-APACHE
       text: 8
     - file: LICENSE-MIT
-      text: 97
+      text: 99
   - name: equivalent
     version: 1.0.3
     license: Apache-2.0 OR MIT
@@ -15982,7 +16072,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE-APACHE
-      text: 98
+      text: 100
     - file: LICENSE-MIT
       text: 3
   - name: glam
@@ -15992,7 +16082,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE-APACHE
-      text: 98
+      text: 100
     - file: LICENSE-MIT
       text: 3
   - name: glam
@@ -16002,7 +16092,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE-APACHE
-      text: 98
+      text: 100
     - file: LICENSE-MIT
       text: 3
   - name: glam
@@ -16012,7 +16102,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE-APACHE
-      text: 98
+      text: 100
     - file: LICENSE-MIT
       text: 3
   - name: glamx
@@ -16022,7 +16112,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE-APACHE
-      text: 98
+      text: 100
     - file: LICENSE-MIT
       text: 3
   - name: hash32
@@ -16034,7 +16124,7 @@ web:
     - file: LICENSE-APACHE
       text: 8
     - file: LICENSE-MIT
-      text: 99
+      text: 101
   - name: hashbrown
     version: 0.16.1
     license: MIT OR Apache-2.0
@@ -16064,7 +16154,7 @@ web:
     - file: LICENSE-APACHE
       text: 8
     - file: LICENSE-MIT
-      text: 100
+      text: 102
   - name: indexmap
     version: 2.14.2
     license: Apache-2.0 OR MIT
@@ -16112,7 +16202,7 @@ web:
     - file: LICENSE-APACHE
       text: 8
     - file: LICENSE-MIT
-      text: 101
+      text: 103
   - name: memchr
     version: 2.8.3
     license: Unlicense OR MIT
@@ -16132,7 +16222,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE
-      text: 102
+      text: 104
   - name: nalgebra-macros
     version: 0.3.0
     license: Apache-2.0
@@ -16140,7 +16230,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE
-      text: 102
+      text: 104
   - name: num-bigint
     version: 0.4.8
     license: MIT OR Apache-2.0
@@ -16208,7 +16298,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE-MIT
-      text: 103
+      text: 105
   - name: parry2d
     version: 0.31.1
     license: Apache-2.0
@@ -16300,7 +16390,7 @@ web:
     - file: LICENSE-APACHE
       text: 8
     - file: LICENSE-MIT
-      text: 104
+      text: 106
   - name: rstar
     version: 0.13.1
     license: MIT OR Apache-2.0
@@ -16358,7 +16448,7 @@ web:
     group: web/physics
     files:
     - file: LICENSE
-      text: 102
+      text: 104
   - name: slab
     version: 0.4.12
     license: MIT
@@ -16386,7 +16476,7 @@ web:
     - file: LICENSE-APACHE
       text: 8
     - file: LICENSE-MIT
-      text: 105
+      text: 107
   - name: stable_deref_trait
     version: 1.2.1
     license: MIT OR Apache-2.0
@@ -16518,11 +16608,11 @@ web:
     group: web/physics
     files:
     - file: LICENSE-APACHE.txt
-      text: 106
-    - file: LICENSE-MIT.txt
-      text: 107
-    - file: LICENSE-ZLIB.txt
       text: 108
+    - file: LICENSE-MIT.txt
+      text: 109
+    - file: LICENSE-ZLIB.txt
+      text: 110
   - name: zmij
     version: 1.0.23
     license: MIT
@@ -20477,6 +20567,50 @@ web:
     text: "(C) 2024 Trifecta Tech Foundation \n\nThis software is provided 'as-is', without any express or implied\nwarranty. In no event will the authors be held liable for any damages\narising from the use of this software.\n\nPermission is granted to anyone to use this software for any purpose,\nincluding commercial applications, and to alter it and redistribute it\nfreely, subject to the following restrictions:\n\n1. The origin of this software must not be misrepresented; you must not\n   claim that you wrote the original software. If you use this software\n   in a product, an acknowledgment in the product documentation would be\n   appreciated but is not required.\n\n2. Altered source versions must be plainly marked as such, and must not be\n   misrepresented as being the original software.\n\n3. This notice may not be removed or altered from any source distribution."
   - id: 96
     text: |-
+      MIT License
+
+      Copyright (c) zune-image developers
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+  - id: 97
+    text: |-
+      zlib License
+
+      (C) zune-image developers
+
+      This software is provided 'as-is', without any express or implied
+      warranty. In no event will the authors be held liable for any damages
+      arising from the use of this software.
+
+      Permission is granted to anyone to use this software for any purpose,
+      including commercial applications, and to alter it and redistribute it
+      freely, subject to the following restrictions:
+
+      1. The origin of this software must not be misrepresented; you must not
+         claim that you wrote the original software. If you use this software
+         in a product, an acknowledgment in the product documentation would be
+         appreciated but is not required.
+      2. Altered source versions must be plainly marked as such, and must not be
+         misrepresented as being the original software.
+      3. This notice may not be removed or altered from any source distribution.
+  - id: 98
+    text: |-
       Copyright (c) 2020 Ashish Myles and contributors
 
       Permission is hereby granted, free of charge, to any
@@ -20502,7 +20636,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 97
+  - id: 99
     text: |-
       Copyright (c) 2010 The Rust Project Developers
 
@@ -20529,7 +20663,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 98
+  - id: 100
     text: |2-
                                     Apache License
                               Version 2.0, January 2004
@@ -20732,7 +20866,7 @@ web:
       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
       See the License for the specific language governing permissions and
       limitations under the License.
-  - id: 99
+  - id: 101
     text: |-
       Copyright (c) 2018 Jorge Aparicio
 
@@ -20759,7 +20893,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 100
+  - id: 102
     text: |-
       Copyright (c) 2017 Jorge Aparicio
 
@@ -20786,7 +20920,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 101
+  - id: 103
     text: |-
       Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
       Copyirhgt (c) 2018 R. Janis Goldschmidt
@@ -20815,7 +20949,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 102
+  - id: 104
     text: |2-
                                        Apache License
                                  Version 2.0, January 2004
@@ -21018,7 +21152,7 @@ web:
          WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
          See the License for the specific language governing permissions and
          limitations under the License.
-  - id: 103
+  - id: 105
     text: |-
       Copyright (c) 2015 Jonathan Reem
 
@@ -21045,7 +21179,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 104
+  - id: 106
     text: |-
       Copyright (c) 2017 The Spade Developers
       Copyright (c) 2020 The GeoRust Project Developers
@@ -21073,7 +21207,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 105
+  - id: 107
     text: |-
       Copyright (c) 2017 The Spade Developers
 
@@ -21100,7 +21234,7 @@ web:
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
       IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
       DEALINGS IN THE SOFTWARE.
-  - id: 106
+  - id: 108
     text: |2-
 
                                        Apache License
@@ -21304,7 +21438,7 @@ web:
          WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
          See the License for the specific language governing permissions and
          limitations under the License.
-  - id: 107
+  - id: 109
     text: |-
       MIT License
 
@@ -21327,7 +21461,7 @@ web:
       LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
       OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
       SOFTWARE.
-  - id: 108
+  - id: 110
     text: |-
       Copyright (c) 2020 Daniel "Lokathor" Gee.
 

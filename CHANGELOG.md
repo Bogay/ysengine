@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Images over HTTP** ([#470](https://github.com/Bogay/ysengine/issues/470)). An `http` GET with
+  `"as" "image" "name" n` (prelude `http-image(id url name)`) answers with a picture instead of a body:
+  the engine decodes the PNG or JPEG off the game thread, and `sprite`, `sprites`, a tilemap `sheet`, a
+  mesh `texture` and a `billboard` draw it by `n` from the update that gets the answer
+  (`{"ok" true "status" 200 "image" n "size" [w h]}`). Up to 8 MB; `{"image-drop" n}` forgets one, so a
+  tile cache stays bounded. Desktop and browser. Replays, `shot` and `movie` fetch nothing and draw a
+  grey checkerboard of the recorded size instead. JPEG decoding adds about 220 KB to the browser's wasm.
+
 - **Canvases: draw into an image at run time** ([#409](https://github.com/Bogay/ysengine/issues/409)). A
   `canvas: name` command draws its `draw` commands into an image of `size` pixels that `sprite`,
   `sprites`, a tilemap `sheet`, a mesh `texture` and a `billboard` can name like a PNG, on the desktop

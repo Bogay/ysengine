@@ -30,7 +30,7 @@ await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm
 // The module's side, as the page sees it.
 const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { body: '{"name":"ann","score":3}', headers: [['Authorization', 'Bearer x']], id: 'send', post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
+  { request: { body: '{"name":"ann","score":3}', headers: [['Authorization', 'Bearer x']], id: 'send', image: null, post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
 check('refused', checked({ http: 'get', id: 7, url: 'https://x.dev/' }, ['h.dev']),
   { answer: { error: 'http: x.dev is not in config() http', ok: false, status: 0 }, id: '7' });
 check('config hosts', JSON.parse(m.httpHosts(JSON.stringify(['a.dev', ' b.dev:80 ', 3]))).hosts, ['a.dev', 'b.dev:80']);
@@ -50,6 +50,22 @@ check('send request', asked[0], { url: 'https://h.dev/s', method: 'POST',
   headers: { accept: 'application/json', 'X-Key': 'k', 'content-type': 'application/json' }, body: '{"score":7}',
   credentials: 'omit', redirect: 'error', cache: 'no-store' });
 has('send refused', (await send(m, { id: 'x', post: false, url: 'https://h.dev/', headers: [], timeout: 1 }, fakeFetch(new TypeError('Failed to fetch')))).error, 'CORS');
+
+// "as" "image": the bytes go to the renderer's addImage, which answers.
+check('image request', checked({ http: 'get', id: 't', url: 'https://h.dev/t.png', as: 'image', name: 'tile' }, ['h.dev']).request.image, 'tile');
+has('image needs a name', checked({ http: 'get', id: 't', url: 'https://h.dev/t.png', as: 'image' }, ['h.dev']).answer.error, 'name');
+const png = new Uint8Array([137, 80, 78, 71]);
+const pics = [];
+const imageFetch = async (url, init) => {
+  asked.push({ url, ...init, signal: undefined });
+  return { status: 200, headers: new Map(), arrayBuffer: async () => png.buffer };
+};
+const pic = await send(m, { id: 't', post: false, url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch,
+  (status, name, bytes) => { pics.push([status, name, Array.from(bytes)]); return JSON.stringify({ ok: true, status, image: name, size: [1, 1] }); });
+check('image answer', pic, { ok: true, status: 200, image: 'tile', size: [1, 1] });
+check('image bytes to the renderer', pics, [[200, 'tile', [137, 80, 78, 71]]]);
+check('image accept header', asked.at(-1).headers.accept, 'image/png,image/jpeg');
+has('no renderer, no image', (await send(m, { id: 't', post: false, url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch)).error, 'no renderer');
 
 // The game's requests: a refused one answers in the next input, a sent one
 // in the first input after its response, and a restart forgets them.

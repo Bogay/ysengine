@@ -30,7 +30,7 @@ base64 = "0.22"
 bytemuck = { version = "1", features = ["derive"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 hmac = "0.12"
-image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
 sha2 = "0.10"
 # Package archives (src/load_archive.rs).
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }

@@ -70,12 +70,50 @@ running meanwhile, and a turn-based game is woken for it.
 - Limits: 8 requests out at once, 64 KB of request body, 1 MB of response.
 - A restart (init again) forgets requests still out; a hot reload keeps them.
 
+## Images
+
+A GET with `"as" "image"` and a `"name"` answers with a picture instead of a
+body: a PNG or JPEG, decoded by the engine off the game thread, that
+`sprite:`, `sprites:`, a tilemap `sheet:`, a mesh `texture:` and a
+`billboard:` then draw by that name, as they draw `assets/<name>.png`.
+Raster map tiles, avatars, pictures in user-made levels.
+
+```yaml
+defn update(s in):
+  cond:
+    in.pressed.space: fx(s http-image("tile" "https://tile.example.org/5/3/12.png" "tile-5-3-12"))
+    http-ok?(in "tile"): assoc(s "tile" get(http-answer(in "tile") "size"))
+    else: s
+
+defn view(s):
+  when s.tile: vector(hash-map("sprite" "tile-5-3-12" "x" 0 "y" 0))
+```
+
+- The answer is `{"ok" true "status" 200 "image" "tile-5-3-12" "size" [256 256]}`,
+  and the picture is ready to draw in the update that gets it. A status that
+  isn't 2xx answers as any response does (`body` or `text`); a picture that
+  doesn't decode answers `ok` false with an `error`.
+- The same name again replaces the picture. `{"image-drop" name}`
+  (`image-drop(name)`) forgets it, so a tile cache stays bounded. A code reload
+  keeps them; another game opened in the window doesn't.
+- An image's name takes the place of a file of that name in `assets/`.
+- Up to 8 MB a response (the 1 MB cap is for JSON and text). The usual
+  limits on a picture's size apply.
+- Replays, `shot` and `movie` fetch nothing: an image the recording names is
+  drawn as a grey checkerboard of the size its answer gave, so the layout
+  matches.
+- In the browser the server must allow the page's origin (CORS), as for any
+  request; tile servers usually send `Access-Control-Allow-Origin: *`.
+- Online games don't get http answers, so they can't fetch images.
+
 ## Helpers
 
 | Helper | Gives |
 |---|---|
 | `http-get(id url headers=nil)` | the GET effect |
 | `http-post(id url body headers=nil)` | the POST effect |
+| `http-image(id url name headers=nil)` | a GET answered with an image drawn by `name` (see [Images](#images)) |
+| `image-drop(name)` | the effect that forgets that image |
 | `http-secret(name)` | a header value naming a stored secret: `{"secret" name}` |
 | `secret-set(name value)` | the effect that keeps a secret (nil or `""` forgets it) |
 | `http-answer(in id)` | the whole answer, or nil when this input has none for `id` |

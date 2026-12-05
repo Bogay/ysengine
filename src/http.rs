@@ -48,6 +48,10 @@ use std::time::Duration;
 pub const MAX_IN_FLIGHT: usize = 8;
 /// A response body larger than this fails.
 pub const MAX_RESPONSE: u64 = 1 << 20;
+/// An image response (`"as" "image"`) larger than this fails.
+pub const MAX_IMAGE: u64 = 8 << 20;
+/// The longest name an image fetched over http may have.
+pub const MAX_IMAGE_NAME: usize = 128;
 /// A request body larger than this (as JSON) fails.
 pub const MAX_REQUEST: usize = 64 << 10;
 /// Seconds a request may take, unless it says otherwise (at most `MAX_TIMEOUT`).
@@ -104,6 +108,22 @@ pub struct Request {
     /// into `headers` when the request goes out ([`fill_secrets`]).
     pub secrets: Vec<(String, String)>,
     pub timeout: Duration,
+    /// `"as" "image"`: the name the response's picture is drawn by
+    /// (`sprite: name`), instead of a body in the answer.
+    pub image: Option<String>,
+}
+
+/// What a request got: the answer the game sees, and with `"as" "image"`
+/// the decoded picture, which goes to the renderer under its name.
+pub struct Answer {
+    pub value: Value,
+    pub image: Option<(String, image::RgbaImage)>,
+}
+
+impl From<Value> for Answer {
+    fn from(value: Value) -> Answer {
+        Answer { value, image: None }
+    }
 }
 
 /// The most secrets a game keeps, the longest name and the largest value.
@@ -337,7 +357,35 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
             _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"))),
         },
     };
-    Ok(Request { id, post, url: url.to_string(), body, headers, secrets, timeout: Duration::from_secs_f64(secs) })
+    let image = match e.get("as") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(a)) if a == "body" => None,
+        Some(Value::String(a)) if a == "image" => match e.get("name").and_then(Value::as_str) {
+            Some(n) if !n.is_empty() && n.len() <= MAX_IMAGE_NAME => Some(n.to_string()),
+            _ => return Err(failed(format!("\"as\" \"image\" needs a \"name\" of 1 to {MAX_IMAGE_NAME} bytes to draw it by"))),
+        },
+        Some(other) => return Err(failed(format!("\"as\" is \"image\" or \"body\", not {other}"))),
+    };
+    Ok(Request { id, post, url: url.to_string(), body, headers, secrets, timeout: Duration::from_secs_f64(secs), image })
+}
+
+/// The answer for an image that came back and decoded: its name and size.
+pub fn image_answer(status: u16, name: &str, w: u32, h: u32) -> Value {
+    json!({"ok": (200..300).contains(&status), "status": status, "image": name, "size": [w, h]})
+}
+
+/// The answer for an `"as" "image"` response's bytes: decoded (PNG or
+/// JPEG) for a 2xx status; any other status answers as a plain response.
+pub fn image_response(status: u16, name: &str, bytes: &[u8]) -> Answer {
+    if !(200..300).contains(&status) {
+        return answer(status, &String::from_utf8_lossy(bytes)).into();
+    }
+    match crate::load::load::<crate::load_media::NetImage>(bytes) {
+        Ok(crate::load_media::NetImage(img)) => {
+            Answer { value: image_answer(status, name, img.width(), img.height()), image: Some((name.to_string(), img)) }
+        }
+        Err(e) => json!({"ok": false, "status": status, "error": format!("http: the image: {e}")}).into(),
+    }
 }
 
 /// The answer for a response: its status, and the body as JSON (or text).
@@ -350,7 +398,7 @@ pub fn answer(status: u16, text: &str) -> Value {
 /// (src/platform.rs). `send` starts one and returns; `reply` gets its answer
 /// (an [`answer`], or a [`failed`] one) once, from any thread.
 pub trait Transport {
-    fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>);
+    fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>);
 }
 
 /// Each request on its own thread, through ureq.
@@ -359,7 +407,7 @@ pub struct Threads;
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Transport for Threads {
-    fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>) {
+    fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>) {
         std::thread::spawn(move || reply(send(&req)));
     }
 }
@@ -397,9 +445,10 @@ fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::tls::RootCer
     }
 }
 
-/// Send one request and wait for its answer (on a request's own thread).
+/// Send one request and wait for its answer (on a request's own thread,
+/// which also decodes an image).
 #[cfg(not(target_arch = "wasm32"))]
-pub fn send(req: &Request) -> Value {
+pub fn send(req: &Request) -> Answer {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
@@ -415,7 +464,8 @@ pub fn send(req: &Request) -> Value {
         }
         r.send(req.body.as_deref().unwrap_or("null"))
     } else {
-        let mut r = agent.get(&req.url).header("accept", "application/json");
+        let accept = if req.image.is_some() { "image/png,image/jpeg" } else { "application/json" };
+        let mut r = agent.get(&req.url).header("accept", accept);
         for (k, v) in &req.headers {
             r = r.header(k, v);
         }
@@ -424,12 +474,18 @@ pub fn send(req: &Request) -> Value {
     match result {
         Ok(mut resp) => {
             let status = resp.status().as_u16();
+            if let Some(name) = &req.image {
+                return match resp.body_mut().with_config().limit(MAX_IMAGE).read_to_vec() {
+                    Ok(bytes) => image_response(status, name, &bytes),
+                    Err(err) => failed(format!("reading the response: {err}")).into(),
+                };
+            }
             match resp.body_mut().with_config().limit(MAX_RESPONSE).read_to_string() {
-                Ok(text) => answer(status, &text),
-                Err(err) => failed(format!("reading the response: {err}")),
+                Ok(text) => answer(status, &text).into(),
+                Err(err) => failed(format!("reading the response: {err}")).into(),
             }
         }
-        Err(err) => failed(explain(err.to_string())),
+        Err(err) => failed(explain(err.to_string())).into(),
     }
 }
 
@@ -461,8 +517,11 @@ pub struct Http {
     out: usize,
     /// A restart (init again) forgets requests from before it.
     generation: u64,
-    tx: Sender<(u64, String, Value)>,
-    rx: Receiver<(u64, String, Value)>,
+    tx: Sender<(u64, String, Answer)>,
+    rx: Receiver<(u64, String, Answer)>,
+    /// Pictures that came back for `"as" "image"` requests, for the
+    /// renderer (`Game::take_http_images`), by name.
+    pub images: Vec<(String, image::RgbaImage)>,
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,
     /// The game's stored secrets, by name, for headers that name one.
@@ -474,7 +533,7 @@ pub struct Http {
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
     }
 }
 
@@ -488,6 +547,7 @@ impl Http {
         self.held.1.clear();
         self.now.clear();
         self.ready.clear();
+        self.images.clear();
     }
 
     /// Before an update: when not live, forget what no input will answer (a
@@ -596,7 +656,8 @@ impl Http {
         while let Ok((generation, id, a)) = self.rx.try_recv() {
             self.out = self.out.saturating_sub(1);
             if generation == self.generation {
-                self.ready.insert(id, a);
+                self.images.extend(a.image);
+                self.ready.insert(id, a.value);
             }
         }
     }
@@ -686,9 +747,9 @@ mod tests {
     fn a_live_game_sends_its_secret() {
         struct Seen(std::sync::Arc<std::sync::Mutex<Vec<Request>>>);
         impl Transport for Seen {
-            fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>) {
+            fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>) {
                 self.0.lock().unwrap().push(req);
-                reply(json!({"ok": true}));
+                reply(json!({"ok": true}).into());
             }
         }
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -771,6 +832,10 @@ mod tests {
     /// A one-shot HTTP server on a free port: answers one request with
     /// `reply`, and hands back what it got.
     fn serve_once(reply: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+        serve_bytes(reply.as_bytes().to_vec())
+    }
+
+    fn serve_bytes(reply: Vec<u8>) -> (u16, std::thread::JoinHandle<String>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let h = std::thread::spawn(move || {
@@ -795,10 +860,75 @@ mod tests {
                     break;
                 }
             }
-            s.write_all(reply.as_bytes()).unwrap();
+            s.write_all(&reply).unwrap();
             String::from_utf8_lossy(&got).to_string()
         });
         (port, h)
+    }
+
+    /// A PNG of w x h pixels, red.
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(w, h, image::Rgba([255, 0, 0, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn image_requests_are_checked_and_decoded() {
+        let get = |extra: Value| {
+            let mut e = json!({"http": "get", "id": "t", "url": "https://h.dev/t.png"});
+            e.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            e
+        };
+        assert_eq!(ok(get(json!({"as": "image", "name": "tile"})), &["h.dev"]).image.as_deref(), Some("tile"));
+        assert_eq!(ok(get(json!({"as": "body"})), &["h.dev"]).image, None);
+        assert!(err(get(json!({"as": "image"})), &["h.dev"]).contains("needs a \"name\""));
+        assert!(err(get(json!({"as": "image", "name": ""})), &["h.dev"]).contains("needs a \"name\""));
+        assert!(err(get(json!({"as": "image", "name": "x".repeat(MAX_IMAGE_NAME + 1)})), &["h.dev"]).contains("needs a \"name\""));
+        assert!(err(get(json!({"as": "text"})), &["h.dev"]).contains("\"as\" is"));
+        // A 2xx PNG (or JPEG) decodes; the answer names it and gives its size.
+        let a = image_response(200, "tile", &png(3, 2));
+        assert_eq!(a.value, json!({"ok": true, "status": 200, "image": "tile", "size": [3, 2]}));
+        let (name, img) = a.image.unwrap();
+        assert_eq!((name.as_str(), img.dimensions(), img.get_pixel(0, 0).0), ("tile", (3, 2), [255, 0, 0, 255]));
+        let mut jpg = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(4, 4, image::Rgb([0, 0, 255])).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
+        assert_eq!(image_response(200, "j", jpg.get_ref()).value["size"], json!([4, 4]));
+        // Another status answers as any response; bytes that aren't a picture fail.
+        let a = image_response(404, "tile", b"not here");
+        assert!(a.image.is_none());
+        assert_eq!(a.value, json!({"ok": false, "status": 404, "body": null, "text": "not here"}));
+        let a = image_response(200, "tile", b"GIF89a....");
+        assert!(a.image.is_none() && a.value["ok"] == false, "{}", a.value);
+        assert!(a.value["error"].as_str().unwrap().contains("PNG or JPEG"), "{}", a.value);
+    }
+
+    #[test]
+    fn a_live_image_comes_with_its_answer() {
+        let body = png(2, 2);
+        let mut reply = format!("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
+        reply.extend(&body);
+        let (port, server) = serve_bytes(reply);
+        let mut h = Http { live: true, ..Http::default() };
+        let fx = vec![json!({"http": "get", "id": "t", "url": format!("http://127.0.0.1:{port}/t.png"), "as": "image", "name": "tile"})];
+        h.take(fx, &allow(&[&format!("127.0.0.1:{port}")]));
+        h.pump();
+        let got = server.join().unwrap();
+        assert!(got.to_ascii_lowercase().contains("accept: image/png,image/jpeg"), "{got}");
+        let start = std::time::Instant::now();
+        while !h.waiting() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut input = json!({});
+        h.answer(&mut input);
+        assert_eq!(input["http"]["t"], json!({"ok": true, "status": 200, "image": "tile", "size": [2, 2]}));
+        assert_eq!(h.images.len(), 1);
+        assert_eq!(h.images[0].0, "tile");
+        // A restart forgets pictures not taken yet.
+        h.reset();
+        assert!(h.images.is_empty());
     }
 
     #[test]
@@ -858,7 +988,7 @@ mod tests {
         // would leave the allowed hosts.
         let (port, server) = serve_once("HTTP/1.1 302 Found\r\nLocation: http://elsewhere.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/top"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
-        let a = send(&r);
+        let a = send(&r).value;
         server.join().unwrap();
         assert_eq!(a["status"], 302, "{a}");
         assert_eq!(a["ok"], false, "{a}");

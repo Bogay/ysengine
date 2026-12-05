@@ -14,14 +14,19 @@ import { loadEngine } from './wasm.js';
 export const isHttpEffect = (e) => typeof e?.http === 'string';
 
 /** Send one checked request (the engine's httpCheck) with fetch: its answer.
- *  `m` is the engine's module. */
-export async function send(m, r, fetchFn = globalThis.fetch) {
+ *  `m` is the engine's module. An `"as" "image"` request's bytes go to
+ *  `image(status, name, bytes)` (the renderer's addImage), which decodes
+ *  them, keeps the picture and gives the answer as JSON text. */
+export async function send(m, r, fetchFn = globalThis.fetch, image = null) {
   const failed = (msg) => JSON.parse(m.httpFailed(msg));
-  const max = JSON.parse(m.httpLimits())['max-response'];
+  const limits = JSON.parse(m.httpLimits());
+  const max = r.image ? limits['max-image'] : limits['max-response'];
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), r.timeout * 1000);
   try {
-    const headers = { accept: 'application/json', ...Object.fromEntries(r.headers) };
+    if (r.image && !image) return failed('this page draws no images (no renderer)');
+    const accept = r.image ? 'image/png,image/jpeg' : 'application/json';
+    const headers = { accept, ...Object.fromEntries(r.headers) };
     if (r.post) headers['content-type'] = 'application/json';
     // No cookies, and no redirects: a request never leaves the allowed hosts.
     const resp = await fetchFn(r.url, {
@@ -30,6 +35,11 @@ export async function send(m, r, fetchFn = globalThis.fetch) {
     });
     const len = Number(resp.headers?.get?.('content-length'));
     if (len > max) return failed(`reading the response: more than ${max} bytes`);
+    if (r.image) {
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      if (bytes.length > max) return failed(`reading the response: more than ${max} bytes`);
+      return JSON.parse(image(resp.status, r.image, bytes));
+    }
     const text = await resp.text();
     if (text.length > max) return failed(`reading the response: more than ${max} bytes`);
     return JSON.parse(m.httpAnswer(resp.status, text));
@@ -44,10 +54,13 @@ export async function send(m, r, fetchFn = globalThis.fetch) {
 
 /** One game's requests: checked, out, and answered (src/http.rs Http). */
 export class Http {
-  /** `engine()` gives the engine's module (web/wasm.js loadEngine). */
-  constructor(fetchFn, engine = loadEngine) {
+  /** `engine()` gives the engine's module (web/wasm.js loadEngine).
+   *  `image(status, name, bytes)` takes the pictures of `"as" "image"`
+   *  requests (see send); set it once the page has a renderer. */
+  constructor(fetchFn, engine = loadEngine, image = null) {
     this.fetchFn = fetchFn;
     this.engine = engine;
+    this.image = image;
     this.now = {};    // answers that needed no network, for the next input
     this.ready = {};  // answers that came back, for the next input
     this.out = 0;
@@ -109,7 +122,8 @@ export class Http {
       return;
     }
     this.out++;
-    const a = await send(m, request, this.fetchFn ?? globalThis.fetch.bind(globalThis));
+    // The picture is kept now; a restart meanwhile still drops the answer.
+    const a = await send(m, request, this.fetchFn ?? globalThis.fetch.bind(globalThis), this.image);
     this.out--;
     if (gen === this.generation) this.ready[request.id] = a;
   }

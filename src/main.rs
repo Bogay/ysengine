@@ -144,12 +144,26 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
     }
 }
 
+/// The pictures that came back for `"as" "image"` http requests go to the
+/// renderer as the input that answers them is handed to the game, and an
+/// answer naming one the renderer lacks (a replay, `shot`, `movie`: nothing
+/// is fetched) gets a stand-in of its size.
+fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &Value) {
+    let images = std::mem::take(&mut game.http.images);
+    if let Some(g) = gpu {
+        for (name, img) in images {
+            g.add_image(&name, img);
+        }
+        g.image_placeholders(input.get("http"));
+    }
+}
+
 /// Perform effects returned by update. Returns false if the game asked to
 /// quit. Only a `live` window (not a replay) opens an `open` effect's
 /// address; without a clipboard (shot, replays) `copy` does nothing; without a
 /// window the cursor stays as it is; without gamepads (shot, a hosted game,
-/// no gamepad support) a rumble is printed. `mesh-make` and `mesh-free` go
-/// to the renderer, when there is one.
+/// no gamepad support) a rumble is printed. `mesh-make`, `mesh-free` and
+/// `image-drop` go to the renderer, when there is one.
 fn apply_effects(
     gpu: Option<&mut gpu::Gpu>,
     fx: &[Value],
@@ -178,6 +192,12 @@ fn apply_effects(
         } else if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {
             if let Some(g) = gpu.as_deref_mut() {
                 g.mesh_effect(e);
+            }
+        } else if let Some(n) = e.get("image-drop") {
+            match (n.as_str(), gpu.as_deref_mut()) {
+                (Some(name), Some(g)) => g.drop_image(name),
+                (None, _) => eprintln!("image-drop wants a name, not {n}"),
+                _ => {}
             }
         } else if let Some(v) = e.get("font-fallback") {
             if let Some(g) = gpu.as_deref_mut() {
@@ -868,6 +888,7 @@ impl App {
         self.game.answer_fs(&mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
+        answer_images(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &input);
         self.game.answer_sources(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
@@ -2987,6 +3008,7 @@ impl Headless {
         game.answer_fs(&mut input);
         game.answer_load(&mut input);
         game.answer_http(&mut input);
+        answer_images(game, Some(&mut self.gpu), &input);
         game.answer_sources(&mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             self.size = s; // a resizable game renders at the size its input saw
