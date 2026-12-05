@@ -91,6 +91,7 @@ mod sources;
 #[cfg(test)]
 mod sandbox_tests;
 mod scenes;
+mod screen_keyboard;
 mod testrun;
 mod version;
 mod vfxstrip;
@@ -203,6 +204,10 @@ fn apply_effects(
                 Ok(u) if live => opener::open(u),
                 Ok(u) => println!("[open] {u} (not opened: not a live window)"),
                 Err(m) => eprintln!("{m}"),
+            }
+        } else if let Some(v) = e.get("screen-keyboard") {
+            if live {
+                screen_keyboard::apply(v);
             }
         } else if let Some(c) = e.get("cursor") {
             match windowfx::parse_cursor(c) {

@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Text fields open Steam's on-screen keyboard on a Steam Deck.** In Game Mode, tapping a
+  `ui-text-field` or `ui-text-area`, or pressing pad-a on it, opens Steam's keyboard, and leaving the
+  field closes it, so a name entry no longer needs Steam+X. The widgets send a new
+  `{"screen-keyboard" true}` effect, which the desktop engine turns into `steam://open/keyboard`
+  under Steam's gamepad UI (no Steamworks needed) and ignores elsewhere.
+  `GAY_ENGINE_SCREEN_KEYBOARD=steam` or `off` overrides the check.
+
 - **`gay-engine edit` no longer warns about the editor itself** ([#646](https://github.com/Bogay/ysengine/issues/646)).
   The built-in editor's config said `engine: "0.2"`, so every `edit` printed "this game was made
   for GAY Engine 0.2" even for a game made for 0.3. It now names the engine it ships with, and a
