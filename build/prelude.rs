@@ -5,8 +5,9 @@
 //! It also lists the built-in packages (`packages/<name>/`) as `packages.rs`,
 //! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
 //! Each package's lint.yaml and lint/*.ys go in `packages_lint.rs`.
+//! `prelude_modules.rs` lists each module's file name and line count.
 //! The engine's build.rs and crates/game-core's both call [`write`];
-//! web/engine's calls only [`packages`].
+//! web/engine's calls only [`packages`] and [`modules`].
 
 use std::{env, fs, path::Path};
 
@@ -32,7 +33,32 @@ pub fn write(root: &Path, guides: bool) {
     let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
     fs::write(dest, out).unwrap();
     docs(root, &files, guides);
+    modules(root);
     packages(root);
+}
+
+/// Each prelude module's file name and line count, in file-name order, as
+/// `prelude_modules.rs`: `&[("00-core.ys", 120), ...]`. The browser, which
+/// loads the modules joined into one prelude.ys, names a prelude line's
+/// module with it (web/profile.js preludePlace), as src/profiler.rs
+/// prelude_place does on the desktop.
+pub fn modules(root: &Path) {
+    let dir = root.join("src/prelude");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files: Vec<_> = fs::read_dir(&dir)
+        .expect("reading src/prelude")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "ys"))
+        .collect();
+    files.sort();
+    let mut out = String::from("&[\n");
+    for f in &files {
+        println!("cargo:rerun-if-changed={}", f.display());
+        let lines = fs::read_to_string(f).unwrap().lines().count();
+        out.push_str(&format!("    ({:?}, {lines}),\n", f.file_name().unwrap().to_str().unwrap()));
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("prelude_modules.rs"), out).unwrap();
 }
 
 /// The built-in packages (`packages/<name>/`): each one's top-level `.ys`

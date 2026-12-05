@@ -54,6 +54,16 @@ pub fn memory_used() -> f64 {
     ysc::mem::live() as f64
 }
 
+/// The prelude modules (src/prelude/*.ys) this module was built with, in
+/// load order, as JSON text: `[["00-core.ys", lines], ...]`. The page loads
+/// them joined into one program; a profile place `prelude:LINE` names its
+/// module with this (web/profile.js preludePlace).
+#[wasm_bindgen]
+pub fn prelude_modules() -> String {
+    const MODULES: &[(&str, usize)] = include!(concat!(env!("OUT_DIR"), "/prelude_modules.rs"));
+    serde_json::to_string(MODULES).unwrap()
+}
+
 /// The most the page's runtimes held since the last
 /// [`memory_reset_peak`] (the profile report's `heap-peak-bytes`).
 #[wasm_bindgen]
@@ -255,6 +265,13 @@ impl YsInstance {
     /// last `cap` calls; 0 stops). False when the profiler is off.
     pub fn profile_trace(&mut self, cap: u32) -> bool {
         self.inner.profile_trace(cap as usize)
+    }
+
+    /// Mark a span (a tick) on the profiler's timeline, from `start` (the
+    /// page's performance.now(), the profiler's clock) to now. Nothing
+    /// unless it records a timeline.
+    pub fn profile_span(&mut self, name: &str, start: f64) {
+        self.inner.profile_span(name, start);
     }
 
     /// Approximate bytes the game's state retains (one walk, no JSON), for

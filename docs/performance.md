@@ -419,8 +419,10 @@ In the browser, the REPL's `:profile` starts the profiler with a timeline and `:
 saves `profile.json` (the report, with `runtime: "ysc (browser)"`; its `memory` section is the page's, see
 [the browser](#in-the-browser)),
 `flame.folded` and `trace.json`; `game.profileStart()` and `game.profileStop()` do the same from
-script ([web/profile.js](../web/profile.js)). Places in the prelude stay `prelude:LINE` there
-(the desktop names the module), and the timeline has no tick slices, only the calls.
+script ([web/profile.js](../web/profile.js)). As on the desktop, places in the prelude name their
+module (`prelude/30-input.ys`), and the timeline has a `tick N` slice around each update's calls
+(`advance N` online). A page whose `src/prelude/` changed after its engine module was built keeps
+`prelude:LINE`, since the module's list of prelude files no longer matches.
 
 ## What takes the memory
 

@@ -107,6 +107,12 @@ export class Ysc {
     return this.run((i) => `{"ok":${i.profile_trace(cap)}}`);
   }
 
+  /** Mark a span (a tick) on the profiler's timeline, from start (a
+   *  performance.now() reading: the profiler's clock) to now. */
+  profileSpan(name, start) {
+    return this.run((i) => { i.profile_span(name, start); return '{"ok":null}'; });
+  }
+
   /** Bytes the game's state retains (the memory profiler's samples). */
   stateBytes() {
     return this.run((i) => `{"ok":${i.state_bytes()}}`);
