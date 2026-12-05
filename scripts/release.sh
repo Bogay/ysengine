@@ -49,6 +49,16 @@ done
 [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "--date must be YYYY-MM-DD, not $date" >&2; exit 2; }
 
 say() { printf '\n== %s\n' "$*"; }
+# timed NAME COMMAND...: run COMMAND and add its seconds to out/release/timings.tsv
+# (NAME, ok/FAIL, seconds), printed as a table at the end. check.sh keeps its own steps'
+# times in out/check/timings.tsv.
+timings=out/release/timings.tsv
+timed() {
+  local name="$1" start=$SECONDS rc=0; shift
+  "$@" || rc=$?
+  printf '%s\t%s\t%s\n' "$name" "$([ $rc = 0 ] && echo ok || echo FAIL)" $((SECONDS - start)) >>"$timings"
+  return $rc
+}
 die() { echo "release: $*" >&2; exit 1; }
 
 current=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
@@ -68,6 +78,7 @@ esac
   && [ "$new" != "$current" ] || die "$new is not newer than the current version $current"
 
 echo "release: $current -> $new ($date)$([ $dry = 1 ] && echo ', dry run')"
+mkdir -p "$(dirname "$timings")" && : >"$timings"
 
 # --- preconditions -------------------------------------------------------------
 # The CHANGELOG and version edits, in Python. $1: check (only find problems), dry (print
@@ -215,8 +226,8 @@ elif [ $checks = 0 ]; then echo "skipped (--skip-checks)"
 else
   # The browser steps of check.sh (web-e2e, net-physics) skip without the wasm packages.
   # build-web.sh reads each wasm crate's own target/, so not a shared CARGO_TARGET_DIR.
-  env -u CARGO_TARGET_DIR scripts/build-web.sh || die "scripts/build-web.sh failed; nothing was changed"
-  scripts/check.sh --full || die "checks failed (logs in out/check/); nothing was changed"
+  timed build-web env -u CARGO_TARGET_DIR scripts/build-web.sh || die "scripts/build-web.sh failed; nothing was changed"
+  timed check.sh scripts/check.sh --full || die "checks failed (logs in out/check/); nothing was changed"
 fi
 
 # --- 2. changelog and version numbers -------------------------------------------
@@ -232,16 +243,16 @@ elif [ $build = 0 ]; then
 else
   # The third-party notices every build and bundle ships (build/notices.rs): regenerate
   # them, and put notices.yaml in the release commit when the dependencies changed.
-  scripts/notices.sh
+  timed notices scripts/notices.sh
   git diff --quiet -- notices.yaml || echo notices.yaml >>"$changed"
-  cargo build --release --locked
+  timed build cargo build --release --locked
   # The version constants agree (src/version.rs checks web/engine's crate and the prelude).
-  cargo test --locked --bin gay-engine -q version::
+  timed version-test cargo test --locked --bin gay-engine -q version::
   got=$("${CARGO_TARGET_DIR:-target}/release/gay-engine" --version)
   [[ "$got" == *"$new"* ]] || die "gay-engine --version says '$got', not $new"
   echo "$got"
   # build-web.sh reads each wasm crate's own target/, so not a shared CARGO_TARGET_DIR.
-  env -u CARGO_TARGET_DIR web/build-artifact.sh
+  timed repl-bundle env -u CARGO_TARGET_DIR web/build-artifact.sh
 fi
 
 # --- 4. commit -----------------------------------------------------------------------
@@ -253,6 +264,12 @@ else
   git commit -q -m "Release $new" -- "${files[@]}"
   edited=0
   git log --oneline -1
+fi
+
+if [ -s "$timings" ]; then
+  echo
+  echo "step times (seconds; check.sh's own steps are in out/check/timings.tsv):"
+  awk -F'\t' '{ printf "  %-14s %-4s %6s\n", $1, $2, $3 }' "$timings"
 fi
 
 cat <<EOF

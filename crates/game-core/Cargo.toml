@@ -1,6 +1,6 @@
 [package]
 name = "gay-game-core"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "GAY Engine's game core (src/game.rs and what it needs) built for wasm32-unknown-unknown, to keep it building there"
 license = "MIT"
