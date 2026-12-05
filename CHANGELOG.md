@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Pad B closes UI popups.** `ui-binds` has a `cancel` action (escape, `pad-b`), and popup menus,
+  dropdowns, the colour picker, modals (which emit `"cancel"`), drags and number typing use it
+  instead of the escape key alone, so a menu opened with the pad can be closed with it (Steam Deck,
+  couch play). A game that binds `cancel` through `ui-new`'s `"binds"` changes it for all of them.
+
 - **`bundle --engine FILE` ships another gay-engine binary.** A desktop bundle can carry the release
   binary for another system (Windows, macOS, Linux) instead of the one bundling, so one machine
   bundles for all three, or a Linux binary built against an older glibc, so the bundle starts on
