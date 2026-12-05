@@ -105,12 +105,16 @@ impl Ignore {
         Ignore { hide: hide.map(ids).unwrap_or_default(), only: only.filter(|s| !s.trim().is_empty()).map(ids) }
     }
 
-    /// Whether a pad with these ids is hidden. A pad whose ids are unknown
-    /// is kept (nothing names it), unless an except list names only others.
+    /// Whether a pad with these ids is hidden. As in SDL, a set except list
+    /// decides alone (the ignore list is then not read). A pad whose ids are
+    /// unknown is kept, unless an except list names only others.
     pub fn hides(&self, vendor: Option<u16>, product: Option<u16>) -> bool {
         let id = vendor.zip(product);
         let named = |list: &[(u16, u16)]| id.is_some_and(|id| list.contains(&id));
-        named(&self.hide) || self.only.as_deref().is_some_and(|only| !named(only))
+        match self.only.as_deref() {
+            Some(only) => !named(only),
+            None => named(&self.hide),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -172,7 +176,7 @@ impl Gamepads {
         }
         if hidden.insert(id) {
             let hex = |n: Option<u16>| n.map_or("?".to_string(), |n| format!("{n:04x}"));
-            println!("[gamepad] {id}: {} ({}/{}) hidden: SDL_GAMECONTROLLER_IGNORE_DEVICES lists it", gp.name(), hex(gp.vendor_id()), hex(gp.product_id()));
+            println!("[gamepad] {id}: {} ({}/{}) hidden by {}", gp.name(), hex(gp.vendor_id()), hex(gp.product_id()), if ignore.only.is_some() { Ignore::EXCEPT_VAR } else { Ignore::VAR });
         }
         true
     }
@@ -370,5 +374,8 @@ mod tests {
         assert!(only.hides(Some(0x045e), Some(0x028e)));
         assert!(only.hides(None, None));
         assert!(Ignore::of(Some(""), Some(" ")).is_empty());
+        // A set except list decides alone, as in SDL.
+        let both = Ignore::of(Some("0x28de/0x11ff"), Some("0x28de/0x11ff"));
+        assert!(!both.hides(Some(0x28de), Some(0x11ff)));
     }
 }
