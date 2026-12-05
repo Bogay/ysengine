@@ -709,6 +709,10 @@ impl Game {
             }
         }
         self.plugins = plugins.names;
+        if let Err(e) = self.load_wasm_plugins() {
+            self.error = Some(e);
+            return Ok(());
+        }
         let pre = plugins.line;
         let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
         let src = format!("!ys-0\n{pre}{body}{DRIVER}\n=>: nil\n");
@@ -745,6 +749,25 @@ impl Game {
             }
             Err(e) => self.error = Some(self.place_error(&e.0, &map, &texts)),
         }
+        Ok(())
+    }
+
+    /// Load the modules of the game's `kind: wasm` plugins (#489) into its
+    /// runtime, before its code: a hot reload loads each one again in its
+    /// old place, and drops the ones the game no longer has.
+    fn load_wasm_plugins(&mut self) -> std::result::Result<(), String> {
+        let manifests = package_manifests(&*self.platform, &self.dir, &self.packages)?;
+        let wasm = crate::plugin_manifest::wasm_plugins(&manifests);
+        let ysc = self.ys.ysc();
+        for (name, spec) in &wasm {
+            let path = self.dir.join("plugins").join(name).join(&spec.module);
+            let bytes = self.platform.read(&path).map_err(|e| format!("plugins/{name}/{}: {e}", spec.module))?;
+            ysc.load_wasm(name, &bytes, &wasm_functions(spec)).map_err(|e| {
+                let e = e.strip_prefix(&format!("{name}.wasm: ")).unwrap_or(&e);
+                format!("plugins/{name}/{}: {e}", spec.module)
+            })?;
+        }
+        ysc.keep_wasm(&wasm.into_iter().map(|(n, _)| n).collect::<Vec<_>>());
         Ok(())
     }
 
@@ -1693,8 +1716,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let mut changed = Vec::new();
         for (i, p) in new_files.iter().enumerate() {
             if new_stamp[i] != self.stamp[i] {
-                // A plugin manifest changes what the whole game sees.
-                if p.file_name().is_some_and(|n| n == crate::plugin_manifest::FILE) {
+                // A plugin manifest changes what the whole game sees; a
+                // WebAssembly plugin's module loads again with the game.
+                if p.file_name().is_some_and(|n| n == crate::plugin_manifest::FILE) || p.extension().is_some_and(|e| e == "wasm") {
                     return Incremental::Reload;
                 }
                 let name = p
@@ -2623,9 +2647,22 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 
 /// Add the code of the built-in packages that `files` (a game's YS files,
 /// by path relative to the game folder) ask for, as packages/<name>/<file>,
-/// for code analysis (the Code tool, `gay-engine lsp`).
-pub fn add_builtin_texts(files: &mut Vec<(String, String)>) {
+/// and the functions of the game's `kind: wasm` plugins (in `dir`) as
+/// stand-in YS files, for code analysis (the Code tool,
+/// `gay-engine lsp`, `gay-engine lint`).
+pub fn add_builtin_texts(dir: &Path, files: &mut Vec<(String, String)>) {
     crate::plugin_manifest::add_builtin_texts(files, PACKAGES);
+    let mut manifests: Vec<(String, String)> = std::fs::read_dir(dir.join("plugins"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let text = std::fs::read_to_string(e.path().join(crate::plugin_manifest::FILE)).ok()?;
+            Some((e.file_name().to_string_lossy().into_owned(), text))
+        })
+        .collect();
+    manifests.sort();
+    files.extend(crate::plugin_manifest::wasm_stubs(&manifests));
 }
 
 /// The fonts of the game in `dir` by name: those in its assets/, and its
@@ -2736,11 +2773,27 @@ pub fn package_manifests(disk: &dyn Disk, dir: &Path, packages: &[String]) -> Re
 }
 
 /// The files a hot reload watches: the sources (`sources`), then the
-/// plugins' manifests.
+/// plugins' manifests, then the modules of the `kind: wasm` plugins.
 fn watched(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
     let mut files = sources(disk, dir);
-    files.extend(plugin_manifests(disk, dir));
+    let manifests = plugin_manifests(disk, dir);
+    let texts: Vec<(String, String)> = manifests
+        .iter()
+        .filter_map(|p| Some((p.parent()?.file_name()?.to_string_lossy().into_owned(), disk.read_to_string(p).ok()?)))
+        .collect();
+    files.extend(manifests);
+    for (name, spec) in crate::plugin_manifest::wasm_plugins(&texts) {
+        files.push(dir.join("plugins").join(name).join(spec.module));
+    }
     files
+}
+
+/// A `kind: wasm` plugin's functions as the runtime takes them.
+pub fn wasm_functions(spec: &crate::plugin_manifest::WasmSpec) -> Vec<ysc_host::WasmFunction> {
+    spec.functions
+        .iter()
+        .map(|f| ysc_host::WasmFunction { export: f.export.clone(), name: f.name.clone(), args: f.args.clone(), doc: f.doc.clone() })
+        .collect()
 }
 
 fn stamp(disk: &dyn Disk, files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
@@ -3087,6 +3140,49 @@ mod tests {
         assert!(game.error.is_none(), "{:?}", game.error);
         game.update(&json!({"dt": 0.0}));
         assert_eq!(game.state()["plugins"], json!(["extra", "later", "twice"]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `kind: wasm` plugin's functions are there for the game's code, a new
+    /// module is a hot reload that keeps the state, and a bad one stops the
+    /// game by its file.
+    #[test]
+    fn wasm_plugins_load_with_the_game() {
+        let dir = std::env::temp_dir().join(format!("gay-wasm-plugins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("plugins/calc")).unwrap();
+        let module = |k: i32| {
+            wat::parse_str(format!(
+                r#"(module (memory (export "memory") 1)
+                     (func (export "add_k") (param i32 i32) (result i32) (i32.add (i32.add (local.get 0) (local.get 1)) (i32.const {k}))))"#
+            ))
+            .unwrap()
+        };
+        std::fs::write(dir.join("plugins/calc/plugin.yaml"), "kind: wasm\nfunctions:\n  add_k: {args: a b, doc: a + b + k}\n").unwrap();
+        std::fs::write(dir.join("plugins/calc/calc.wasm"), module(0)).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" calc-add-k(s.n 2) \"kind\" get(plugin-info(\"calc\") \"kind\"))\ndefn view(s): vector()\n",
+        )
+        .unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["n"], 2);
+        assert_eq!(game.state()["kind"], "wasm");
+
+        // A new module: the same functions run the new code; the state stays.
+        std::fs::write(dir.join("plugins/calc/calc.wasm"), module(100)).unwrap();
+        assert!(game.poll_reload());
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["n"], 104);
+
+        // A module that isn't one names its file.
+        std::fs::write(dir.join("plugins/calc/calc.wasm"), b"nope").unwrap();
+        assert!(game.poll_reload());
+        let e = game.error.clone().unwrap_or_default();
+        assert!(e.starts_with("plugins/calc/calc.wasm: "), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

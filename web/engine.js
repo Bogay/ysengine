@@ -540,6 +540,36 @@ export class Game {
     } catch { this.packs = null; }
   }
 
+  /** Load the modules of the game's kind: wasm plugins (#489) into its
+   *  runtime, before its code: each from the page's own folder when it has
+   *  one, else the server. Answers the error that stops the game, if any. */
+  async loadWasmPlugins() {
+    const manifests = (this.pluginManifests ?? []).filter((f) => f.name.startsWith('plugins/'))
+      .map(({ name, text }) => ({ name: name.split('/')[1], text }));
+    const wasm = JSON.parse(rules.wasmPlugins(JSON.stringify(manifests)));
+    for (const p of wasm) {
+      const file = `plugins/${p.name}/${p.module}`;
+      let bytes = null;
+      if (this.folder && this.folder.kind !== 'server') {
+        bytes = await this.folder.readBytes(file.split('/')).catch(() => null);
+      }
+      if (!bytes) {
+        try {
+          const r = await fetch(new URL(file, this.gameUrl), { cache: 'no-cache' });
+          if (!r.ok) return `${file}: HTTP ${r.status} ${r.statusText}`;
+          bytes = new Uint8Array(await r.arrayBuffer());
+        } catch (e) {
+          return `${file}: ${e.message}`;
+        }
+      }
+      if (!this.ys.loadWasm) return `${file}: this runtime has no WebAssembly plugins`;
+      const r = await this.ys.loadWasm(p.name, bytes, p.functions);
+      if (r.error) return `${file}: ${r.error.replace(`${p.name}.wasm: `, '')}`;
+    }
+    await this.ys.keepWasm?.(wasm.map((p) => p.name));
+    return null;
+  }
+
   async loadSources() {
     this.sources = [];
     this.pluginManifests = [];
@@ -864,6 +894,13 @@ export class Game {
     }
     for (const w of plugins.warnings) this.log(`warning: ${w}`);
     this.plugins = plugins.names;
+    const wasmError = await this.loadWasmPlugins();
+    if (wasmError) {
+      this.error = wasmError;
+      this.loadFailed = true;
+      this.render();
+      return false;
+    }
     this.loadedManifests = JSON.stringify(this.pluginManifests ?? []);
     const pre = plugins.line;
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;

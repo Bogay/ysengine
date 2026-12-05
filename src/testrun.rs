@@ -37,8 +37,17 @@ pub fn test_files(dir: &Path, filter: Option<&str>) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// Run one test file against a freshly loaded game.
+/// Run one test file against a freshly loaded game. Every call into a
+/// `kind: wasm` plugin runs twice, and a different second answer fails the
+/// file: plugin functions must not keep state between calls (#489).
 pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ysc_host::wasm_check_twice(self.0);
+        }
+    }
+    let _restore = Restore(ysc_host::wasm_check_twice(true));
     let name = file.strip_prefix(dir).unwrap_or(file).display().to_string();
     let body = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let fail = |msg: String| Ok(FileResult { name: name.clone(), failures: vec![msg] });
@@ -297,5 +306,39 @@ mod place_tests {
         assert!(s.contains("in update, calling via (main.ys:3:"), "{s}");
         assert!(s.contains("calling test-step (tests/s.ys:2:"), "{s}");
         assert!(!s.contains("test-helpers"), "{s}");
+    }
+}
+
+#[cfg(test)]
+mod wasm_tests {
+    use super::*;
+
+    /// A `kind: wasm` plugin function that keeps state between calls fails
+    /// the game's tests by name; a pure one passes.
+    #[test]
+    fn stateful_wasm_plugins_fail_tests() {
+        let tmp = std::env::temp_dir().join(format!("gay-engine-test-wasm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("tests")).unwrap();
+        std::fs::create_dir_all(tmp.join("plugins/tally")).unwrap();
+        let wasm = wat::parse_str(
+            r#"(module (memory (export "memory") 1) (global $n (mut i64) (i64.const 0))
+                 (func (export "double") (param i64) (result i64) (i64.mul (local.get 0) (i64.const 2)))
+                 (func (export "next") (result i64) (global.set $n (i64.add (global.get $n) (i64.const 1))) (global.get $n)))"#,
+        )
+        .unwrap();
+        std::fs::write(tmp.join("plugins/tally/tally.wasm"), wasm).unwrap();
+        std::fs::write(tmp.join("plugins/tally/plugin.yaml"), "kind: wasm\nfunctions: [double, next]\n").unwrap();
+        std::fs::write(tmp.join("main.ys"), "!ys-0\ndefn init(env): -{}\ndefn update(s in): s\ndefn view(s): -[]\n").unwrap();
+        std::fs::write(tmp.join("tests/pure.ys"), "=>: check(expect(\"double\" tally-double(21) 42))\n").unwrap();
+        std::fs::write(tmp.join("tests/state.ys"), "=>: check(expect(\"next\" tally-next() 1))\n").unwrap();
+        let pure = run_file(&tmp, &tmp.join("tests/pure.ys")).unwrap();
+        assert!(pure.failures.is_empty(), "{:?}", pure.failures);
+        let state = run_file(&tmp, &tmp.join("tests/state.ys")).unwrap();
+        assert_eq!(state.failures.len(), 1);
+        assert!(state.failures[0].contains("tally-next gave 1 and then 2"), "{:?}", state.failures);
+        // Only while a test runs.
+        assert!(!ysc_host::wasm_check_twice(false));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

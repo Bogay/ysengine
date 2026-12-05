@@ -528,6 +528,14 @@ fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Resu
     {
         bail!("{name}: its {} names license_file: {f}, but the package has no such file", plugin_manifest::FILE);
     }
+    if let Some(m) = checked.as_ref().and_then(Value::as_object)
+        && m.get("kind").and_then(Value::as_str) == Some(plugin_manifest::WASM)
+    {
+        let module = plugin_manifest::wasm_of(&name, plugin_manifest::FILE, m).map_err(|e| anyhow!("{e}"))?.module;
+        if !files.iter().any(|(p, _)| *p == module) {
+            bail!("{name} is kind: wasm, but the package has no {module}, its module: build it first (or name it in module:)");
+        }
+    }
     if checked.as_ref().and_then(|m| m["kind"].as_str()) == Some(plugin_manifest::ASSETS)
         && let Some((p, _)) = files.iter().find(|(p, _)| p.ends_with(".ys"))
     {
@@ -1285,6 +1293,22 @@ mod tests {
         let empty = index_yaml(&package::index("e", None, None, &[]));
         assert!(empty.ends_with("files: []\n"), "{empty}");
         package::check_index(empty.as_bytes(), &[]).unwrap();
+    }
+
+    /// A `kind: wasm` package needs its module; with it, it installs as
+    /// any other, the .wasm file and all.
+    #[test]
+    fn a_wasm_package_ships_its_module() {
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "calc", "1.0");
+        fs::write(d.join("plugin.yaml"), "name: calc\nversion: \"1.0\"\nkind: wasm\nfunctions: [add]\n").unwrap();
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        let e = run(args(&["add", gs, d.to_str().unwrap()])).unwrap_err().to_string();
+        assert!(e.contains("no calc.wasm"), "{e}");
+        fs::write(d.join("calc.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        run(args(&["add", gs, d.to_str().unwrap()])).unwrap();
+        assert_eq!(fs::read(g.0.join("plugins/calc/calc.wasm")).unwrap(), b"\0asm\x01\0\0\0");
     }
 
     #[test]

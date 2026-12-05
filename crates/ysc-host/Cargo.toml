@@ -26,9 +26,13 @@ gay-yarn = { path = "../gay-yarn", optional = true }
 gay-table = { path = "../gay-table", optional = true }
 gay-markdown = { path = "../gay-markdown", optional = true }
 gay-avg = { path = "../gay-avg", optional = true }
+# WebAssembly plugins (#489, plugin.yaml `kind: wasm`): modules a game
+# ships, run on wasmi (pure Rust, so the browser's module has it too).
+gay-guest = { path = "../gay-guest", optional = true }
+gay-wasm = { path = "../gay-wasm", optional = true }
 
 [features]
-default = ["spatial", "tui", "nav", "yarn", "table", "markdown", "avg"]
+default = ["spatial", "tui", "nav", "yarn", "table", "markdown", "avg", "wasm"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
 # Terminal-style UIs with ratatui: tui-buffer, tui-text.
@@ -43,5 +47,10 @@ table = ["dep:gay-table"]
 markdown = ["dep:gay-markdown"]
 # AVG stories built by avgc: avg-story, avg-start, avg-step.
 avg = ["dep:gay-avg"]
+# `kind: wasm` plugins: WebAssembly modules in a game's plugins/ (#489).
+wasm = ["dep:gay-guest", "dep:gay-wasm"]
 # `echo`, a source for tests (#490, gay_plugin::source::echo). Off by default.
 echo = ["gay-plugin/echo"]
+
+[dev-dependencies]
+wat = "1"
