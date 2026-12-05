@@ -59,6 +59,36 @@ defn update(s in):
   local one). `some(\(get-in(_1 ["pressed" "space"])) net-inputs(in))` asks
   whether anyone pressed space.
 
+## Open seats
+
+A game with `seats: open` in its `config()` plays in rooms that players join
+and leave while it runs ([open seats](../multiplayer.md#open-seats)).
+`input.players` then has a place for every seat (`env.net.players` of them), nil
+for an empty one, and the tick someone sits down or leaves has `input.joined` or
+`input.left`. These read it, and also work offline (where player 0 is the only one):
+
+- `net-open?(x)` is true for an env, or a state that kept `env.net`, in an open room.
+- `net-seated(in)` is the seats taken on this tick, in order (`[0]` offline).
+- `net-here?(in p)` is whether seat `p` is taken on this tick.
+- `net-joined(in)` and `net-left(in)` are the seats someone sat down in or stood
+  up from on this tick (`[]` on most ticks).
+- `net-roster(state in)` is the state with its `"net"` brought up to date:
+  `"seated"`, and each newcomer's `"meta"` and `"accounts"` entry (cleared when
+  they leave), so `net-name`, `net-meta` and `net-id` know them. Call it first in
+  `update`; read a leaving player's name from the state before it.
+
+```yaml
+defn update(before in):
+  s =: net-roster(before in)
+  # a spark for every seated player, new ones where they start
+  sparks =: into({} map(\(vector(_1 move(or(get(s.sparks _1) spark-at(_1)) net-input(in _1)))) net-seated(in)))
+  assoc: s "sparks" sparks
+```
+
+`games/campfire` is the whole example. `net-count` is every seat the room may
+have, and `net-inputs` gives an empty seat the idle input; count
+`net-seated(in)` for the players there now.
+
 ## Staying in sync
 
 Every machine must compute the same state from the same inputs:

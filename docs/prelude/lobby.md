@@ -43,6 +43,13 @@ from the lobby.
   back to the lobby: every machine runs the same update, so they all leave on the
   same tick. Send it from `update` when any player asks (`net-inputs`), never from
   one machine's own view of things.
+- `lobby-leave(p)` sends player `p` alone back to the lobby (every machine runs it;
+  only `p`'s goes). In a game with [open seats](../multiplayer.md#open-seats) the
+  others play on; in a room with fixed seats the game then ends for them as when
+  anyone leaves.
+- With open seats, the list also has started rooms that have a free seat
+  (`"open"` true, `"max"`, `"started"`), and `lobby-create` opens rooms that
+  start with one player (`"players"` 1); pass `{"players" 1}` to `lobby-new` too.
 - `lobby-clean-name(s)` makes a room name the relay takes: letters, digits, `-`, `_`.
 
 ## The lobby screen

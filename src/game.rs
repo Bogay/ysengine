@@ -53,6 +53,10 @@ struct Frame {
     locale_choice: Option<String>,
 }
 
+/// How many players a game with `seats: open` takes when `max-players`
+/// doesn't say.
+pub const DEFAULT_MAX_PLAYERS: u64 = 8;
+
 /// The most `rollback-window` may say: a second at 60 ticks/s.
 pub const MAX_ROLLBACK_WINDOW: u64 = 60;
 
@@ -103,6 +107,10 @@ pub struct Config {
     /// `rollback-window`: how many ticks a rollback game may run ahead of
     /// the inputs it has (net::ROLLBACK_WINDOW when not set).
     pub rollback_window: Option<u64>,
+    /// `seats: open` (#485): online rooms take players in and let them go
+    /// while the game plays, up to this many (`max-players`, 8 when not
+    /// set). None: fixed seats, the default.
+    pub open_seats: Option<usize>,
     /// `fonts` entries like `{name: mono, fallback: [huninn]}`: the fonts
     /// that draw what a font lacks (src/fonts.rs fallbacks).
     pub font_fallbacks: crate::fonts::Fallbacks,
@@ -152,6 +160,14 @@ impl Config {
                 }
             },
             rollback_window: v.get("rollback-window").and_then(Value::as_u64).map(|w| w.min(MAX_ROLLBACK_WINDOW)),
+            open_seats: match v.get("seats").and_then(Value::as_str) {
+                None | Some("fixed") => None,
+                Some("open") => Some(v.get("max-players").and_then(Value::as_u64).unwrap_or(DEFAULT_MAX_PLAYERS).clamp(1, 16) as usize),
+                Some(n) => {
+                    warn.push(format!("unknown seats {n:?} (use fixed or open)"));
+                    None
+                }
+            },
             font_fallbacks: crate::fonts::fallbacks(v.get("fonts"), warn),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,

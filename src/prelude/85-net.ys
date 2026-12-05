@@ -19,8 +19,9 @@ net-impl-idle =::
   pads: []
   touches: []
 
+# (An open room's empty seat is nil.)
 defn net-players-input?(ps):
-  boolean: (sequential?(ps) && every?(\(map?(get(_ "keys"))) ps))
+  boolean: (sequential?(ps) && some(\(some?(_)) ps) && every?(\(or(nil?(_) map?(get(_ "keys")))) ps))
 
 # true when this env (from init) or input (from update) is an online game's.
 # An input has "tick" and a "players" vector of inputs (maps with "keys"); a state
@@ -70,16 +71,79 @@ defn net-count(x):
 
 # Player p's input for this update, with the shared dt and tick, so every
 # input helper (input-actions, input-axis, ...) works on it. Offline,
-# player 0 is the local input and the others are idle.
+# player 0 is the local input and the others are idle, as is an empty seat
+# of an open room.
 #   p2 =: net-input(in 1)   if p2.keys.up: ...
 defn net-input(in p):
   ps =: get(in "players")
   shared =: select-keys(in ["dt" "tick"])
   cond:
-    sequential?(ps): merge(get(vec(ps) p net-impl-idle) shared)
+    sequential?(ps): merge(or(get(vec(ps) p) net-impl-idle) shared)
     p == 0: in
     else: merge(net-impl-idle shared)
 
 # Every player's input, in player order (offline: just the local one).
 defn net-inputs(in):
   mapv: \(net-input(in _1)) range(net-count(in))
+
+# ---- open seats (#485) ----
+#
+# A game whose config() says `seats: open` (and `max-players`) plays in
+# rooms that take players in and let them go while it runs. env.net.players
+# is then how many seats a room may have, env.net.seated the ones taken at
+# the start, and input.players has a place for every seat, nil for an empty
+# one (net-input gives it the idle input). On the tick someone sits down,
+# input.joined lists them ({"player" p}, with "meta" and "account" when they
+# have them); on the tick someone leaves, input.left does ({"player" p}).
+# Every machine runs those ticks the same way.
+
+# true when this env, or a state that kept env.net, is in an open room.
+defn net-open?(x):
+  get-in(x ["net" "seats"]) == "open"
+
+# Whether seat p is taken on this update's tick (offline: player 0 only).
+defn net-here?(in p):
+  ps =: get(in "players")
+  if sequential?(ps): some?(get(vec(ps) p)) (p == 0)
+
+# The seats taken on this update's tick, in order (offline: [0]).
+defn net-seated(in):
+  ps =: get(in "players")
+  if sequential?(ps): filterv(\(some?(get(vec(ps) _1))) range(count(ps))) [0]
+
+# The seats someone sat down in on this tick.
+defn net-joined(in):
+  mapv: \(get(_1 "player")) get(in "joined" [])
+
+# The seats someone stood up from on this tick.
+defn net-left(in):
+  mapv: \(get(_1 "player")) get(in "left" [])
+
+# x (a state that kept env.net) with its "net" brought up to date by this
+# update: "seated", and the "meta" and "accounts" of who came and went, so
+# net-name, net-meta and net-id know the newcomers. Call it in update:
+#   state =: net-roster(state in)
+defn net-roster(x in):
+  if net-online?(in): net-impl-roster(x in) x
+
+defn net-impl-roster(x in):
+  n =: or(get(x "net") {})
+  n =: assoc(n "seated" net-seated(in))
+  n =: reduce(net-impl-sat n get(in "joined" []))
+  n =: reduce(net-impl-stood n net-left(in))
+  assoc: x "net" n
+
+defn net-impl-pad(v n fill):
+  v =: vec(v)
+  into: v repeat(max(0 (n - count(v))) fill)
+
+defn net-impl-sat(n j):
+  p =: get(j "player")
+  seats =: max(get(n "players" 0) inc(p))
+  n =: assoc(n "meta" assoc(net-impl-pad(get(n "meta") seats {}) p get(j "meta" {})))
+  if or(get(n "accounts") get(j "account")): assoc(n "accounts" assoc(net-impl-pad(get(n "accounts") seats nil) p get(j "account"))) n
+
+defn net-impl-stood(n p):
+  seats =: max(get(n "players" 0) inc(p))
+  n =: if(get(n "meta") assoc(n "meta" assoc(net-impl-pad(get(n "meta") seats {}) p {})) n)
+  if get(n "accounts"): assoc(n "accounts" assoc(net-impl-pad(get(n "accounts") seats nil) p nil)) n

@@ -376,6 +376,22 @@ struct NetPlay {
     /// GAY_NET_SYNC_LOG=1: print each tick whose state hash matched the
     /// others' (scripts/net-physics.sh reads it); the last one printed.
     sync_log: Option<Option<u64>>,
+    /// The room has open seats (#485): players come and go while it plays.
+    open: bool,
+}
+
+impl Drop for NetPlay {
+    /// Quitting an open room's game is leaving it: the relay frees the seat
+    /// at once, and the others play on without waiting for us to come
+    /// back. (In a room with fixed seats the seat is held, so a closed
+    /// window or tab can come back to the match.)
+    fn drop(&mut self) {
+        if self.open && self.gone.is_none() {
+            // The engine may be about to exit: see the message out.
+            let client = std::mem::replace(&mut self.client, net::Client::gone());
+            client.finish(json!({"type": "leave"}), Duration::from_millis(500));
+        }
+    }
 }
 
 /// How the machines keep in step: lockstep, or rollback for a game that
@@ -415,6 +431,20 @@ impl Sync {
         match self {
             Sync::Lock(l) => l.receive(player, tick, input),
             Sync::Roll(r) => r.receive(player, tick, input),
+        }
+    }
+    /// A `joined` or `left` from the relay (an open room).
+    fn change(&mut self, msg: &Value) -> Result<(), String> {
+        match self {
+            Sync::Lock(l) => l.change(msg),
+            Sync::Roll(r) => r.r.change(msg),
+        }
+    }
+    /// The seats as the room's `start` says (open rooms: see net::Roster).
+    fn seat(&mut self, start: &Value) {
+        match self {
+            Sync::Lock(l) => l.seat(start),
+            Sync::Roll(r) => r.r.seat(start),
         }
     }
     fn waiting_for(&self) -> Vec<usize> {
@@ -507,11 +537,14 @@ impl NetPlay {
         if let (Some(s), Some(store)) = (&secret, &secrets) {
             store.keep(j.me, s);
         }
+        let mut sync = match rollback {
+            Some(window) => Sync::Roll(Box::new(rollplay::RollPlay::new(net::Rollback::new(j.me, players, delay, window, &neutral)))),
+            None => Sync::Lock(net::Lockstep::new(j.me, players, delay, &neutral)),
+        };
+        sync.seat(&j.start);
         NetPlay {
-            sync: match rollback {
-                Some(window) => Sync::Roll(Box::new(rollplay::RollPlay::new(net::Rollback::new(j.me, players, delay, window, &neutral)))),
-                None => Sync::Lock(net::Lockstep::new(j.me, players, delay, &neutral)),
-            },
+            open: j.start.get("seats").and_then(Value::as_str) == Some("open"),
+            sync,
             gone: None,
             stalled: None,
             check: net::DesyncCheck::default(),
@@ -987,9 +1020,15 @@ impl App {
             return;
         };
         let leave = e.get("lobby").and_then(Value::as_str) == Some("leave");
-        if self.net.is_some() {
-            // Online, every machine leaves together (they ran the same update).
-            if leave && self.net.as_ref().is_some_and(|n| n.room.is_some()) {
+        if let Some(np) = &self.net {
+            // Online, every machine leaves together (they ran the same
+            // update), or with `"player" p`, player p alone: the relay
+            // frees their seat (an open room goes on without them).
+            let who = e.get("player").and_then(Value::as_u64);
+            if leave && who.is_none_or(|p| p as usize == np.sync.me()) && np.room.is_some() {
+                if who.is_some() {
+                    np.client.send(json!({"type": "leave"}));
+                }
                 self.back_to_lobby(None);
             }
             return;
@@ -1287,6 +1326,19 @@ impl App {
                         Some("leave") => {
                             np.end(format!("player {} left the game", player.unwrap_or(0) + 1));
                         }
+                        // An open room: someone came in or left, on a tick
+                        // every machine runs with the new seats.
+                        Some(kind @ ("joined" | "left")) => {
+                            let p = player.unwrap_or(0);
+                            if p != np.sync.me() {
+                                let verb = if kind == "joined" { "joins" } else { "left" };
+                                println!("[net] player {} {verb} (tick {})", p + 1, m.get("tick").and_then(Value::as_u64).unwrap_or(0));
+                            }
+                            np.away.remove(&p);
+                            if let Err(e) = np.sync.change(&m) {
+                                np.end(e);
+                            }
+                        }
                         Some("error") => {
                             let msg = m.get("message").and_then(Value::as_str).unwrap_or("error");
                             np.end(format!("relay: {msg}"));
@@ -1376,14 +1428,15 @@ impl App {
                 np.send_input(tick, mine);
             }
             let Sync::Lock(lock) = &mut np.sync else { return };
+            let changes = lock.changes();
             let players = lock.take();
             if !catching {
                 self.acc -= dt;
                 steps += 1;
             }
             // Turn-based games update only when somebody pressed something.
-            if !turns || players.iter().any(net::has_edge) {
-                let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
+            if !turns || changes.is_some() || players.iter().any(net::has_edge) {
+                let inp = net::with_changes(net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players), changes);
                 self.quiet = catching;
                 self.game.catching_up = catching;
                 self.tick_once(inp);
@@ -1504,7 +1557,7 @@ impl App {
         let step = rp.r.run(t);
         // The rate the frame had (a tick-rate effect rolls back with it).
         let dt = 1.0 / self.game.config.tick_rate.max(1) as f64;
-        let input = net::merged_input(dt, self.game.tick, step.inputs);
+        let input = net::with_changes(net::merged_input(dt, self.game.tick, step.inputs), rp.r.changes(t));
         let started = Instant::now();
         let fx = self.game.advance(&input);
         self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time, self.game.tick);
@@ -2162,7 +2215,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
     let usage = USAGE;
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -2396,7 +2449,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -2689,6 +2742,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     // Online, the relay keeps players with other package files apart.
     net::set_packs(package::game_packs(&game.dir));
+    net::set_seats(game.config.open_seats);
     let mut net_play = None;
     if let Some(url) = &args.net {
         if let Some(e) = &game.error {
@@ -2699,18 +2753,27 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         let secrets = net::Secrets::for_room(url, &game.config.title);
         let wants = wanted_rollback(&game, true);
         let delay = args.delay.unwrap_or(if wants.is_some() { net::ROLLBACK_DELAY } else { net::DEFAULT_DELAY });
-        let joined = net::join_with(url, &game.config.title, args.players, delay, wants.is_some(), &secrets.all(), &args.meta)?;
+        // How many players a room waits for before it starts (--players):
+        // 2, or 1 for a game with open seats, which others join as it plays.
+        let start_with = match args.players {
+            0 if game.config.open_seats.is_some() => 1,
+            0 => 2,
+            n => n,
+        };
+        let joined = net::join_with(url, &game.config.title, start_with, delay, wants.is_some(), &secrets.all(), &args.meta)?;
         let rollback = rollback_mode(&game, &joined.start);
         game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
-        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(start_with as u64) as usize;
         game.net = net::net_env(joined.me, players, &joined.start);
+        let newcomer = joined.welcome["joined"] == true;
         let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets), rollback);
         // Back in a match we left: init's settled effects (http) went out the first time.
         game.catching_up = np.catching_up();
         game.start();
         game.catching_up = false;
         if np.catching_up() {
-            println!("[net] back as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
+            let how = if newcomer { "in" } else { "back" };
+            println!("[net] {how} as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
         } else {
             println!("[net] go: player {} of {}, {} ticks of input delay{}", np.sync.me() + 1, np.sync.players(), np.sync.delay(),
                 if np.sync.rollback() { ", rollback" } else { "" });
@@ -2886,7 +2949,7 @@ impl Headless {
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
     pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
-        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
         Headless::open(&a)
     }
 

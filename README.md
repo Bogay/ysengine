@@ -419,6 +419,8 @@ defn config()::
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
   rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
+  seats: open        # optional: online rooms take players in and let them go while the game runs (docs/multiplayer.md#open-seats)
+  max-players: 8     # optional, with seats: open: the most players a room takes (8)
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
   secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
@@ -433,7 +435,7 @@ defn config()::
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the
 game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
-otherwise ignored, so a game made for a newer engine still runs. `zoom`, `relay`, `netcode` and `rollback-window` are read
+otherwise ignored, so a game made for a newer engine still runs. `zoom`, `relay`, `netcode`, `rollback-window`, `seats` and `max-players` are read
 when the game starts: changing them during a hot reload warns that a restart is needed.
 
 `engine` makes a game fail with a clear error on an engine older than it needs

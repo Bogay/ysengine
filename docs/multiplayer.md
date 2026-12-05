@@ -378,6 +378,88 @@ While online, F2 (pause and time travel) is off, since rewinding one machine wou
 put it out of step. F1 still shows the overlay. Hot reload still works, but only
 on the machine whose file changed, so the games can drift apart.
 
+## Open seats
+
+A room is a fixed set of seats by default: it starts when it is full, turns
+newcomers away once it plays, and ends for everyone when a player leaves for
+good. A game that says `seats: open` in its `config()` plays in rooms that take
+players in and let them go while it runs (drop-in co-op, a shared sandbox, a
+whiteboard):
+
+```yaml
+defn config()::
+  title: Campfire
+  seats: open        # online: players come and go while it runs
+  max-players: 8     # the most a room takes (8 when not set; at most 16)
+```
+
+```bash
+gay-engine serve
+gay-engine run games/campfire --net ws://localhost:7878/fire --name Ann
+gay-engine run games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
+# or in a browser: web/play.html?net=ws://localhost:7878/fire&name=Cy#campfire
+```
+
+- **Starting.** An open room starts with its first player (`--players N`, the
+  lobby's `players` and `&players=` still make it wait for N).
+- **Joining.** A newcomer gets the lowest free seat, up to `max-players`, and
+  catches up the way a [rejoining](#rejoining) player does: from the room's
+  `start` and its input log, as fast as the game runs, without sound. The others
+  don't wait for that; their game goes on.
+- **Leaving.** Closing the window or the tab, or `lobby-leave(p)` for player p, is
+  leaving: the seat is free at once and the others play on. A dropped connection
+  (a crash, lost Wi-Fi) holds the seat for 30 s, as in any room, and then the
+  player leaves the same way. A game with fixed seats keeps its seat held after a
+  closed window, so the player can come back to the match.
+- **Same machine.** Two windows on one machine are two players: a new window
+  never takes over a seat that another window still plays.
+- **The lobby** lists an open room while it has a free seat, started or not
+  (`open: true`, `max`, `started`), and `lobby-create` makes rooms that start with
+  one player.
+
+### What an open-seat game sees
+
+- `init(env)`: `env.net.players` is how many seats the room may have
+  (`max-players`), `env.net.seats` is `"open"`, and `env.net.seated` lists the
+  seats taken when it started. Every machine gets the same `env.net` apart from
+  `me`, including a player who joins an hour later (they start from the room's
+  start and replay everything since).
+- `update(state input)`: `input.players` has a place for every seat, `nil` for
+  an empty one. On the tick a player sits down, `input.joined` lists them
+  (`{"player" 2 "meta" {...} "account" {...}}`, meta and account when they have
+  them); on the tick one leaves, `input.left` does (`{"player" 0}`). Every machine
+  runs that tick the same way, so the game can spawn or remove the player's
+  things there. A turn-based game updates on those ticks too.
+- The [net prelude module](prelude/net.md#open-seats) reads all of it:
+  `net-seated(in)`, `net-here?(in p)`, `net-joined(in)`, `net-left(in)`, and
+  `net-roster(state in)`, which keeps `state.net` up to date so `net-name` and
+  `net-meta` know the newcomers. `net-input` gives an empty seat the idle input.
+  `games/campfire` is the example.
+
+### How the seats stay the same on every machine
+
+A join or leave takes effect on a tick that the relay picks and sends to everyone
+(`joined` and `left`, below): for a leave, the first tick the player sent no input
+for; for a join, the first tick some other player's input has not reached the relay
+for yet. No machine can have run that tick, because each tick needs every seated
+player's input from the relay, so each machine hears of the change before it could
+run it:
+
+- **Your own input comes back too.** In an open room the relay sends each input
+  back to its sender as well, and a machine counts its own input for a tick only
+  once it is back (otherwise a machine could run ahead on its own input of a tick
+  the relay picks next). Inputs still go out `delay` ticks ahead, so this costs
+  nothing while the round trip to the relay is shorter than the delay.
+- **No datagrams.** Open rooms play over the WebSocket alone: a WebTransport
+  datagram could overtake a `joined` on the WebSocket.
+- **Rollback** works as usual: a machine that ran a tick on a guess runs it again
+  with the new seats, and nothing settles before the relay has every input.
+
+`web/open-seats.e2e.mjs` checks it with a desktop and browsers: Ann plays alone,
+Bob drops in from a page and matches her state hash, leaves, and Cy takes his seat
+on a later tick and matches again. It passes on `gay-engine serve` and on the
+Worker under `wrangler dev`.
+
 ## Messages
 
 Each WebSocket text frame holds one YAML document. YAML is a superset of JSON, so
@@ -406,6 +488,8 @@ netcode: rollback      # only from a game with netcode: rollback; left out means
 packs: 3e684cd5f77a5727 # only from a game with packages: the id of its plugins.lock
                        # (plugins.md, "Packages online and in replays"). A player whose
                        # id differs from the room's is turned away; none matches any.
+seats: open            # only from a game with open seats (see Open seats), with
+max: 8                 #   the most players; fixed seats say nothing. Everyone must match.
 ---
 type: input            # my input for a tick
 tick: 120
@@ -422,6 +506,9 @@ ack: 118               # rollback only: the newest tick I have every player's in
 type: state            # my state at tick 120, sent once if the hashes differ
 tick: 120
 state: {...}
+---
+type: leave            # I am leaving for good: free my seat now (an open room's
+                       #   players play on; a fixed room's game ends)
 
 # relay -> client
 ---
@@ -444,6 +531,8 @@ seed: 12345
 players: 2
 delay: 4
 netcode: rollback      # only in a rollback room
+seats: open            # only in an open room: then `players` is every seat it may
+seated: [0]            #   have, and `seated` the ones taken when it started
 accounts:              # with accounts: every player's, by player number
 - {id: test:bob, name: Bob}
 - {id: test:ann, name: Ann}
@@ -467,6 +556,17 @@ player: 0
 ---
 type: leave            # a player left for good (or before the start)
 player: 0
+---
+type: joined           # an open room: a player sat down; their input counts
+player: 2              #   from `tick` on (a newcomer's welcome says `joined: true`
+tick: 1504             #   and `resume`, then `start` and the log follow, as for a rejoin)
+n: 0                   # the change's number: one heard again after a rejoin is skipped
+meta: {name: Cy}       # their meta and account, when they have them
+---
+type: left             # an open room: a player left; from `tick` on nobody waits
+player: 0              #   for their input, and the others play on
+tick: 1610
+n: 1
 ---
 type: error            # refused: the room is full, wrong game, bad token, ...
 message: room pong-1 is full or already playing; pick another room name
@@ -731,7 +831,10 @@ No login service ships yet; GitHub sign-in is the plan (#43).
 - **Desktop and browser floats.** Native YS and YS in WebAssembly can differ in
   the last bit of some float results (`sin`, `pow`, ...), so a mixed desktop and
   browser game whose state depends on them can drift apart.
-- **Spectators** are not supported (they could reuse the rejoin catch-up later).
+- **Spectators** are not supported yet. In a game with [open seats](#open-seats),
+  a player who just watches is close: they join, catch up and send idle input.
+- **Joining a long open-seat game** replays its whole log, as a rejoin does: about a
+  minute for every ten minutes played. A snapshot from another player would be faster.
 - **Rejoining from the lobby** after restarting the engine: a lobby game
   reconnects by itself while the engine runs, but a restarted engine starts in
   the lobby rather than back in the match.

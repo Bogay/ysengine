@@ -382,6 +382,10 @@ export class Game {
     if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
     // And one with packages, which ones (plugins.lock; loadPacks).
     if (!headless) net.setPacks(() => this.packs ?? null);
+    // And one with open seats (#485), how many at most.
+    if (!headless) net.setSeats(() => this.openSeats());
+    // Closing the tab of an open room's game leaves it (netLeave).
+    if (!headless && typeof addEventListener === 'function') addEventListener('pagehide', () => this.netLeave());
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
@@ -2056,7 +2060,7 @@ export class Game {
     this.net = this.netPlay(joined, { url, secrets });
     this.seed = joined.start.seed;
     const n = this.net.lock;
-    if (this.catchingUp()) this.log(`back online as player ${n.me + 1}: catching up to tick ${this.net.catchUp}`);
+    if (this.catchingUp()) this.log(`${joined.welcome?.joined ? 'in' : 'back online'} as player ${n.me + 1}: catching up to tick ${this.net.catchUp}`);
     else this.log(`online: player ${n.me + 1} of ${n.players}, ${n.delay} ticks of input delay${this.net.rollback ? ', rollback' : ''}`);
     await this.start(joined.start.seed);
   }
@@ -2068,11 +2072,15 @@ export class Game {
     const players = start.players ?? 2;
     const delay = start.delay ?? net.DEFAULT_DELAY;
     const rollback = this.rollbackRoom(start);
+    const lock = rollback ? new net.Rollback(me, players, delay, this.rollbackWindow(), net.NEUTRAL)
+      : new net.Lockstep(me, players, delay, net.NEUTRAL);
+    // An open room's seats (#485): who sits now, and players come and go.
+    lock.seat(start);
     return {
       // `lock` is the bookkeeping: net.Lockstep, or net.Rollback in a
       // rollback room (both have me, players, delay, next, waitingFor).
-      lock: rollback ? new net.Rollback(me, players, delay, this.rollbackWindow(), net.NEUTRAL)
-        : new net.Lockstep(me, players, delay, net.NEUTRAL),
+      lock,
+      open: start.seats === 'open',
       rollback: rollback ? newRollbackPlay() : null,
       misses: 0,   // rollbacks since the start (a guessed input was wrong)
       client,
@@ -2083,7 +2091,8 @@ export class Game {
       // After rejoining: the first tick of ours the relay did not have;
       // until then the game replays the relay's log, fast and silent.
       confirmed: false,
-      catchUp: welcome?.rejoined ? (welcome.resume ?? 0) : 0,
+      // (A player who joined an open room's game catches up the same way.)
+      catchUp: welcome?.rejoined || welcome?.joined ? (welcome.resume ?? 0) : 0,
       away: new Map(), reconnect: null,
     };
   }
@@ -2136,8 +2145,14 @@ export class Game {
   lobbyEffect(fx) {
     if (!this.lobby) { this.log('this game has no relay: open it with ?relay=ws://HOST:PORT (or set relay in config)'); return; }
     if (this.net) {
-      // Online, every machine leaves together (they ran the same update).
-      if (fx.lobby === 'leave' && this.net.room) this.net.leaving = true;
+      // Online, every machine leaves together (they ran the same update),
+      // or with `player`, that player alone: the relay frees their seat (an
+      // open room goes on without them).
+      const alone = Number.isInteger(fx.player);
+      if (fx.lobby === 'leave' && this.net.room && (!alone || fx.player === this.net.lock.me)) {
+        if (alone) this.net.client.send({ type: 'leave' });
+        this.net.leaving = true;
+      }
       return;
     }
     this.lobby.effect(fx);
@@ -2156,6 +2171,7 @@ export class Game {
 
   /** Leave the online game and restart in the lobby, saying why. */
   async backToLobby(notice = null) {
+    this.netLeave();
     this.net?.client.close();
     if (this.net?.rollback) await this.rollbackForget();
     this.net = null;
@@ -2163,6 +2179,14 @@ export class Game {
     this.lobbyEnv = this.lobby.env();
     this.seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483648;
     await this.startNow(this.seed);
+  }
+
+  /** Quitting an open room's game is leaving it (src/main.rs NetPlay's
+   *  drop): the relay frees the seat at once and the others play on. In a
+   *  room with fixed seats the seat is held, so a closed tab can come back. */
+  netLeave() {
+    const n = this.net;
+    if (n?.open && !n.gone) n.client.send({ type: 'leave' });
   }
 
   /** What the online game is waiting on, if anything. */
@@ -2211,7 +2235,13 @@ export class Game {
       // game (it restarted) and seated us in a new room of the same name.
       else if (m.type === 'welcome' && n.reconnect) this.netEnd('the relay lost the room');
       else if (m.type === 'leave') this.netEnd(`player ${m.player + 1} left the game`);
-      else if (m.type === 'error') this.netEnd(`relay: ${m.message}`);
+      // An open room: someone came in or left, on a tick every machine
+      // runs with the new seats.
+      else if (m.type === 'joined' || m.type === 'left') {
+        if (m.player !== n.lock.me) this.log(`player ${m.player + 1} ${m.type === 'joined' ? 'joins' : 'left'} (tick ${m.tick})`);
+        n.away.delete(m.player);
+        try { n.lock.change(m); } catch (e) { this.netEnd(e.message ?? String(e)); }
+      } else if (m.type === 'error') this.netEnd(`relay: ${m.message}`);
     }
     if (n.catchUp && !n.confirmed && n.check.matched != null && n.check.matched + n.lock.delay >= n.catchUp) {
       n.confirmed = true;
@@ -2247,12 +2277,14 @@ export class Game {
       if (n.sent.length > 600) n.sent.shift();
     }
     const catching = this.catchingUp();
+    const changes = n.lock.changes();
     const players = n.lock.take();
-    // Turn-based games update only when somebody pressed something.
-    if (rate !== 0 || players.some(net.hasEdge)) {
+    // Turn-based games update only when somebody pressed something (or
+    // came or went).
+    if (rate !== 0 || changes || players.some(net.hasEdge)) {
       const dt = rate > 0 ? 1 / rate : 0;
       await this.exclusive(async () => {
-        const input = { dt, players, tick: this.tick };
+        const input = { dt, players, tick: this.tick, ...changes };
         // Online, picks go unanswered: each machine's view and mouse differ,
         // so an answer in the shared input would desync the players.
         this.picks = [];
@@ -2300,6 +2332,14 @@ export class Game {
   // of the first wrong tick and runs the ticks again, quietly and without
   // view (the plan in docs/multiplayer.md; src/main.rs does the same on the
   // desktop). The bookkeeping is net.Rollback.
+
+  /** The most players of a game with `seats: open` (#485; `max-players`,
+   *  8 when not set), or null for fixed seats (src/game.rs open_seats). */
+  openSeats() {
+    if (this.config?.seats !== 'open') return null;
+    const max = this.config['max-players'];
+    return Number.isInteger(max) ? Math.min(Math.max(max, 1), 16) : 8;
+  }
 
   /** Does this game ask for rollback netcode? It needs ysc and a tick-rate
    *  (plan D1, D2); otherwise it plays lockstep. */
@@ -2433,7 +2473,7 @@ export class Game {
     const step = n.lock.run(t);
     const rate = this.config['tick-rate'];
     const dt = rate > 0 ? 1 / rate : 0;
-    const input = { dt, players: step.inputs, tick: this.tick };
+    const input = { dt, players: step.inputs, tick: this.tick, ...n.lock.changes(t) };
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
     const t0 = performance.now();
