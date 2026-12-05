@@ -494,12 +494,14 @@ ones you trust. Each `gay-engine edit` says on the terminal which of them
 
 A plugin that defines any of the tool hooks for its own name (the list is at
 the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
-`-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
-tool: it shows in the Tool menu after the built-in ones. `editor/plugins/ruler/`
-is the example (with a manifest): drag in the view to measure a distance in
-game units. The importers are bigger ones, each a tool with commands
-for agents: `editor/plugins/ldtk-import/` ([LDtk](ldtk.md)) and
-`editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)).
+`-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`,
+`-take-back`, `-ticking?`) is a tool: it shows in the Tool menu after the
+built-in ones. `editor/plugins/ruler/` is the example (with a manifest): drag
+in the view to measure a distance in game units. The importers are bigger
+ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
+([LDtk](ldtk.md)) and `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)).
+`editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
+view for a node canvas and has its own undo.
 
 ```yaml
 !ys-0

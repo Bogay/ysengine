@@ -32,6 +32,12 @@
 #   ed-t-layout(s lay) -> lay          change the window's layout (the Code
 #                                      tool splits the view); everything
 #                                      reads it through ed-lay(s)
+#   ed-t-take-back(s redo) -> s or nil undo (redo true: redo) the tool's own
+#                                      edits; nil when it has none to take
+#                                      back, and the scene's undo runs
+#   ed-t-ticking?(s) -> bool           true keeps the editor ticking at 60
+#                                      while not playing (a preview that
+#                                      animates)
 #
 # A tool keeps its own state in s.tools.t (ed-tool-state, ed-tool-set), and
 # changes the scene with ed-edit(s doc label merge-key), one undo step each
@@ -48,7 +54,7 @@ defn ed-tool-fn(tool part):
 # defines any of the ed-<t>-* hooks above is a tool too, after the built-in
 # ones. Its files load with the editor's by file name, so number them after
 # the helpers they use (60-<t>.ys and up).
-ED-HOOKS =:: [panel, edits, view-input, camera?, overlay, markers?, viewport, layout]
+ED-HOOKS =:: [panel, edits, view-input, camera?, overlay, markers?, viewport, layout, take-back, ticking?]
 
 # A plugin may also define ed-<p>-update(s in) -> [s fx], which runs on
 # every update whichever tool is on, after the agent's command: for work that

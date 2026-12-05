@@ -317,7 +317,8 @@ defn ed-fxb-kind(name key v):
     (key == "ease"): "choice"
     boolean?(v): "bool"
     (over && (nil?(key) || (key == "stops"))): "stops"
-    (vfx-impl-in?(name ["gravity" "force"]) && nil?(key)): "vec"
+    # A plain number is straight down (gravity: 100): a number field.
+    (vfx-impl-in?(name ["gravity" "force"]) && nil?(key) && ed-fxb-nums?(v)): "vec"
     (vfx-impl-in?(key ["point" "box"]) && ed-fxb-nums?(v) && (count(v) == 2)): "vec"
     ed-fxb-color?(v): "color"
     number?(v): "num"

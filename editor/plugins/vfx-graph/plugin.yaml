@@ -1,0 +1,7 @@
+# The plugin's manifest (docs/plugins.md). Every key is optional; the
+# editor's plugins are built into the binary with the rest of the editor.
+name: vfx-graph
+version: "1.0"
+engine: "0.3"
+kind: ys
+description: An editor tool that shows a particle system as a node graph, a second view over the Effects tab's blocks.
