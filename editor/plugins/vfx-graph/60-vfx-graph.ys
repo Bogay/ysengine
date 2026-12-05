@@ -19,16 +19,19 @@
 # - Click a block's name to edit it in the side panel at full size (long
 #   stops, keys); click it again on the canvas to put it back.
 # - Value nodes (params, attrs) and the palette's wires are in
-#   61-vfx-graph-values.ys; drawing and the hooks in 62-vfx-graph-canvas.ys.
+#   61-vfx-graph-values.ys, the GPU budget in 61-vfx-graph-budget.ys;
+#   drawing and the hooks in 62-vfx-graph-canvas.ys; an effect file's graph
+#   (vfx/<name>.yaml) and open/Back in 63-vfx-graph-effect.ys.
 # - Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's buttons) take back
-#   the graph's edits of the system shown, one step per change (a drag of
+#   the graph's edits of the file shown, one step per change (a drag of
 #   a number is one step).
 #
 # State (s.tools.vfx-graph): "pan" (the canvas origin, from the canvas'
 # top left), "zoom", "home" (the view that fits the graph), "drag" (a pan
 # going on), "wire" (a wire being dragged), "msg" (a refusal shown), "sel"
 # ([stage i] in the side panel), "t" (the preview's clock), "hist" ({id
-# undo history}), and the block stack's "fxb-text" and "fxb-folded".
+# undo history}), "back" (the files open came from), "info" and "ask" (the
+# budget), and the block stack's "fxb-text" and "fxb-folded".
 
 VG-W =: 300
 VG-HEAD =: 32
@@ -59,9 +62,18 @@ defn vg-current(s): get-in(s ["tools" "assets" "fx"])
 # The particle system shown: the current effect when it is one (and there).
 defn vg-id(s):
   id =: vg-current(s)
-  =>: when((first(ed-fx-split(id)) == "particles") && ed-fx-data(s id)) id
+  =>: when(((first(ed-fx-split(id)) == "particles") && ed-fx-data(s id)) id)
 
 defn vg-names(s): ed-fx-names(s "particles")
+
+# The file list: systems by name, then effects as vfx/<name>.
+defn vg-entries(s): vec(concat(vg-names(s) map(\(str("vfx/" _)) ed-fx-names(s "vfx"))))
+
+defn vg-entry-id(label): if(clojure::string/starts-with?(label "vfx/") label str("particles/" label))
+
+defn vg-id-entry(id):
+  dn =: ed-fx-split(id)
+  =>: if((dn.0 == "vfx") id dn.1)
 
 # Make id the current effect, in the Effects tab too.
 defn vg-pick(s id):

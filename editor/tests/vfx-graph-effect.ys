@@ -1,0 +1,143 @@
+!ys-0
+# The vfx-graph plugin's effect graph (plugins/vfx-graph/63-vfx-graph-effect.ys):
+# an effect's params and its cues in time order, wires from the params to
+# cue fields and to the params of the system a cue plays, open and Back,
+# and an on-death event's link to the system it plays.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+doc =:: {entities: [{id: b, pos: [50, 50]}]}
+lists =:: {fs: {fx-plist: {entries: [{name: sparks.yaml, dir: false, size: 10}, {name: shell.yaml, dir: false, size: 10}]}, fx-vlist: {entries: [{name: hit.yaml, dir: false, size: 10}]}}}
+sparks =::
+  format: 1
+  params:
+    color: '#ffffff'
+    speed: 60
+  spawn:
+  - burst: {count: 10}
+  init:
+  - velocity: {speed: $speed}
+  - color: $color
+  output:
+  - shape: {kind: circle}
+shell =::
+  format: 1
+  spawn:
+  - burst: {count: 1}
+  init:
+  - life: 1
+  output:
+  - shape: {kind: circle}
+  events:
+  - on-death: {particles: sparks}
+hit =::
+  format: 1
+  length: 0.6
+  params:
+    tint: '#ff8040'
+    power: {value: 20, live: true}
+    pace: 80
+  cues:
+  - {t: 0.2, shake: {px: 4, secs: 0.3}}
+  - {t: 0, particles: sparks, burst: 12, color: $tint}
+  - {t: 0.1, flash: '#ffffff', secs: 0.2}
+
+eid =: "vfx/hit"
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s2 =: test-step(test-update(s1 lists).0 {"fs" {"fxp:sparks" {"data" sparks} "fxp:shell" {"data" shell} "fxv:hit" {"data" hit}}})
+i =: first(keep-indexed(fn([i x] when((x == "vfx-graph") i)) ed-tools()))
+g00 =: vg-pick(test-step(ed-pick-tool(s2 i) {}) eid)
+c =: get(ed-lay(g00) "graph")
+g0 =: test-step(vg-set(g00 merge(vg-state(g00) {"zoom" 0.4 "pan" [(c.2 / 2) 40]})) {})
+st =: vg-state(g0)
+g =: vg-egraph(g0 hit)
+at =: \(vg-to-screen(st c _))
+nodes =: get(g "nodes")
+row =: fn([i path] first(filter(\(and((get(_ "i") == i) (get(_ "path") == path))) get(g "ports"))))
+pnode =: fn([n] first(filter(\(get(_ "name") == n) get(g "params"))))
+tint =: pnode("tint")
+power =: pnode("power")
+pace =: pnode("pace")
+# The sparks cue (index 1): its own burst and color, and speed, sparks' own param.
+color-row =: row(1 ["color"])
+speed-row =: row(1 ["speed"])
+burst-row =: row(1 ["burst"])
+flash-secs =: row(2 ["secs"])
+drag =:
+  fn(s from to):
+    a =: at(from)
+    b =: at(to)
+    p =: test-step(s hash-map("mouse" {"x" a.0 "y" a.1 "pressed" true "down" true}))
+    o =: test-step(p hash-map("mouse" {"x" b.0 "y" b.1 "down" true}))
+    =>: test-step(o hash-map("mouse" {"x" b.0 "y" b.1 "released" true}))
+cue =: \(nth(ed-cue-cues(ed-fx-data(_1 eid)) _2))
+# tint onto the flash's colour: the field reads "$tint".
+tinted =: drag(g0 get(tint "port") get(row(2 ["flash"]) "p"))
+# power (live) onto the particles cue's burst: refused (latched).
+latched =: drag(g0 get(power "port") get(burst-row "p"))
+# tint (a colour) onto the shake's px: refused.
+mixed =: drag(g0 get(tint "port") get(row(0 ["shake" "px"]) "p"))
+# pace onto sparks' own speed param: the cue overrides it; power (live)
+# is refused there, as sparks reads speed in init.
+sped =: drag(g0 get(pace "port") get(speed-row "p"))
+live-sped =: drag(g0 get(power "port") get(speed-row "p"))
+# A click on the wired color port: color is sparks' param, so the key goes.
+cp =: at(get(color-row "p"))
+unwired =: test-step(g0 hash-map("mouse" {"x" cp.0 "y" cp.1 "pressed" true "released" true}))
+# The Param chip onto the flash cue's secs: a new param "secs".
+chip =: vg-chip-rect(c 0)
+fp =: at(get(flash-secs "p"))
+cpress =: test-step(g0 hash-map("mouse" {"x" (chip.0 + 20) "y" (chip.1 + 10) "pressed" true "down" true}))
+cover =: test-step(cpress hash-map("mouse" {"x" fp.0 "y" fp.1 "down" true}))
+chipped =: test-step(cover hash-map("mouse" {"x" fp.0 "y" fp.1 "released" true}))
+# open on the particles cue, then Back.
+ui0 =: get(g0 "ui")
+click =: fn([u wid] ui-impl-emit(u wid "click" true))
+emit =: fn([u wid v] ui-impl-emit(ui-impl-set(u wid v) wid "change" v))
+opened =: first(vg-effect-edits(g0 click(ui0 "vg-open-1") {} c eid))
+back =: vg-back(opened)
+# A cue field typed on its node.
+burst20 =: first(vg-effect-edits(g0 emit(ui0 "vg-c-1-burst" 20) {} c eid))
+# A param's default edited, and deleted: its readers get the default.
+tint-del =: first(vg-eparam-edits(g0 click(ui0 "vg-p-tint-del") hit))
+# The shell system: its on-death event links to sparks.
+sh =: vg-pick(g0 "particles/shell")
+shsys =: ed-fxb-sys(shell)
+links =: vg-death-links(shsys vg-nodes(shsys vg-state(sh)))
+sh-open =: vg-open(sh get(first(links) "id"))
+texts =: \(set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq test-view(_)))))
+
+=>: check(
+  expect("the file list has the effects after the systems" vg-entries(g0) ["shell" "sparks" "vfx/hit"])
+  expect("vfx/ entries name an effect" vg-entry-id("vfx/hit") eid)
+  expect("the graph shows the effect" vg-shown(g0) eid)
+  expect("no system shown" vg-id(g0) nil)
+  expect("the cues in time order" mapv(\(get(_ "i")) nodes) [1 2 0])
+  expect("one under another" (get(nth(nodes 1) "rect").1 > get(first(nodes) "rect").1) true)
+  expect("a param node each, left of the cues" mapv(\(get(_ "name")) get(g "params")) ["pace" "power" "tint"])
+  expect("left of the cues" ((get(tint "rect").0 + get(tint "rect").2) < 0) true)
+  expect("tint feeds the particles cue's color" mapv(second get(tint "uses")) [get(color-row "p").1])
+  expect("sparks' speed shows its default" mapv(\(get(speed-row _)) ["v" "sys" "ghost"]) [60 true true])
+  expect("the cue's own key that sparks declares is an override" get(color-row "sys") true)
+  expect("burst is the cue's own" get(burst-row "sys") false)
+  expect("the particles cue's name is not a field" row(1 ["particles"]) nil)
+  expect("a flash's colour is a field" boolean(row(2 ["flash"])) true)
+  expect("all on the canvas" every?(\(ui-impl-inside?(c _.0 _.1)) [fp cp at(get(power "port"))]) true)
+  expect("a param wired onto a field" get(cue(tinted 2) "flash") str("$" "tint"))
+  expect("a colour param into a number field is refused" [get-in(cue(mixed 0) ["shake" "px"]) get(vg-state(mixed) "msg")] [4 "a number field takes a number param"])
+  expect("a live param in burst is refused" get(cue(latched 1) "burst") 12)
+  expect("with the check's reason" boolean(get(vg-state(latched) "msg")) true)
+  expect("a param wired onto the system's own param" get(cue(sped 1) "speed") str("$" "pace"))
+  expect("a live one where the system reads it in init is refused" boolean(re-find(/feeds a live param to sparks/ str(get(vg-state(live-sped) "msg")))) true)
+  expect("unwiring a system's param takes the key out" contains?(cue(unwired 1) "color") false)
+  expect("the Param chip makes a param named after the field" get(get(ed-fx-data(chipped eid) "params") "secs") 0.2)
+  expect("and wires it" get(cue(chipped 2) "secs") str("$" "secs"))
+  expect("a field typed on its node" get(cue(burst20 1) "burst") 20)
+  expect("a deleted param's readers get its default" get(nth(ed-cue-cues(tint-del) 1) "color") "#ff8040")
+  expect("open shows the cue's system" vg-shown(opened) "particles/sparks")
+  expect("the Effects tab follows" vg-current(opened) "particles/sparks")
+  expect("Back returns" vg-shown(back) eid)
+  expect("and forgets it" get(vg-state(back) "back") [])
+  expect("an on-death event links to its system" mapv(\(get(_ "id")) links) ["particles/sparks"])
+  expect("which opens" vg-shown(sh-open) "particles/sparks")
+  expect("remembering the shell for Back" get(vg-state(sh-open) "back") ["particles/shell"])
+  expect("the canvas draws the cue nodes" contains?(texts(g0) "PARTICLES  sparks") true))
