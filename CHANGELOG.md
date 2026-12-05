@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`bundle --engine FILE` ships another gay-engine binary.** A desktop bundle can carry the release
+  binary for another system (Windows, macOS, Linux) instead of the one bundling, so one machine
+  bundles for all three, or a Linux binary built against an older glibc, so the bundle starts on
+  SteamOS and older distributions. It must be the same version. For Linux binaries `bundle` now
+  prints the oldest glibc they start on, and says when that is newer than the release build's.
+
 - **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
   `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
   optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:

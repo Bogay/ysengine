@@ -71,7 +71,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](docs/prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
-| `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
+| `gay-engine bundle <dir> --out DIR\|F.zip [--web] [--engine FILE]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--scale N] [--profile] [--profile-out F.json] [--flame F.svg] [--trace F.json]` | Headless: run the game on recorded input and save PNG frames and the final state. The frames are the game's size; `--scale 3` draws them three times as big, as a window that size shows the game (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`). `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile) and [the memory](docs/performance.md#what-takes-the-memory); `--flame`, `--trace` and `--profile-out` write it to files, as with `run`. |
 | `gay-engine movie <dir> --input FILE --out DIR\|F.gif\|F.mp4 [--from S] [--to S] [--fps N] [--scale N]` | Headless: play a recording and save it as a movie: PNG frames in DIR (`frame-00000.png`, ...), an animated GIF, or, when `ffmpeg` is on the PATH, a video (`.mp4`, `.webm`, `.mov`, `.mkv`). The replay is exact, in the recording's languages (or `--locale`), so every frame is what the player saw. `--from`/`--to` cut it to that span of game time, in seconds (`--to` is needed without `--input`); `--fps` defaults to the tick rate (30 for a GIF; 2 for a turn-based game, GIF or not, where each update is a frame); `--scale 0.5` halves the size, `2` doubles it with sharp pixels. No sound yet. Desktop only. |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
@@ -185,7 +185,8 @@ assets/generated/**
   double-click plays it. Its saves go to the player's data folder (see
   [save](docs/prelude/save.md#where-saves-go)), not the bundle, and so do its
   [`user://` files](docs/prelude/fs.md#the-players-folder-user); its own `game/` folder is
-  read-only to `fs`. It is for the platform you bundle on.
+  read-only to `fs`. It is for the platform you bundle on, unless `--engine FILE` names another
+  `gay-engine` binary of the same version to ship instead (see below).
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
   module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
   with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current
@@ -195,6 +196,18 @@ assets/generated/**
   draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`) is
   not bundled when the physics is missing, rather than exported without it;
   `--allow-missing` bundles it anyway.
+
+**Another system, Steam Deck and older Linux.** `--engine FILE` ships that binary instead of the one
+bundling: the release download for Windows, macOS or Linux, so one machine bundles for all three.
+It must be the same version (a binary that runs here is asked with `--version`; another system's is
+taken with a note, so check it yourself). For Linux, `bundle` prints the oldest glibc the shipped
+binary starts on. A binary built on a new distribution needs that distribution's glibc and may not
+start on SteamOS or older systems; the Linux release binary is built on Ubuntu 22.04 (glibc 2.35), so
+bundle with it, or with one you build on an older system, to reach those players:
+
+```bash
+gay-engine bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.3.0-linux-x86_64/gay-engine
+```
 
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
 list as data in `THIRD_PARTY_NOTICES.yaml` (see [Third-party notices](#third-party-notices)).
