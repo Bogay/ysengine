@@ -1557,7 +1557,7 @@ impl App {
         let step = rp.r.run(t);
         // The rate the frame had (a tick-rate effect rolls back with it).
         let dt = 1.0 / self.game.config.tick_rate.max(1) as f64;
-        let input = net::with_changes(net::merged_input(dt, self.game.tick, step.inputs), rp.r.changes(t));
+        let input = net::with_changes(net::merged_input(dt, self.game.tick, step.inputs), step.changes);
         let started = Instant::now();
         let fx = self.game.advance(&input);
         self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time, self.game.tick);

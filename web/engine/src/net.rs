@@ -414,7 +414,8 @@ impl NetRollback {
         self.0.predicted(player as usize, tick(at)).to_string()
     }
 
-    /// Run `tick`: `{tick, inputs, predicted}` (JSON). Throws outside the
+    /// Run `tick`: `{tick, inputs, predicted, changes}` (JSON; `changes` is
+    /// `{joined, left}` or null). Throws outside the
     /// ticks that may run.
     pub fn run(&mut self, at: f64) -> Result<String, JsError> {
         let at = tick(at);
@@ -422,7 +423,7 @@ impl NetRollback {
             return Err(JsError::new(&format!("run({at}) outside {}..={}", self.0.settled(), self.0.next)));
         }
         let s = self.0.run(at);
-        Ok(json!({"tick": s.tick, "inputs": s.inputs, "predicted": s.predicted}).to_string())
+        Ok(json!({"tick": s.tick, "inputs": s.inputs, "predicted": s.predicted, "changes": s.changes}).to_string())
     }
 
     #[wasm_bindgen(js_name = rollbackTo)]
@@ -463,11 +464,6 @@ impl NetRollback {
     /// already settled here.
     pub fn change(&mut self, msg: &str) -> Result<(), JsError> {
         self.0.change(&value(msg)?).map_err(|e| JsError::new(&e))
-    }
-
-    /// What changed in the seats on `at`: `{joined, left}` (JSON), or null.
-    pub fn changes(&self, at: f64) -> Option<String> {
-        self.0.changes(tick(at)).map(|c| c.to_string())
     }
 }
 
