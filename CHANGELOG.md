@@ -17,6 +17,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `net-watching?(env)` says so. Both relays (`gay-engine serve` and the Cloudflare Worker) take up
   to 32 per room. A spectator needs a relay this new: an older one says so instead of seating them.
 - **Images over HTTP** ([#470](https://github.com/Bogay/ysengine/issues/470)). An `http` GET with
+
   `"as" "image" "name" n` (prelude `http-image(id url name)`) answers with a picture instead of a body:
   the engine decodes the PNG or JPEG off the game thread, and `sprite`, `sprites`, a tilemap `sheet`, a
   mesh `texture` and a `billboard` draw it by `n` from the update that gets the answer
