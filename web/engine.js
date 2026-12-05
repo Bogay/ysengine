@@ -17,6 +17,7 @@ import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { FrameHistory } from './frames.js';
 import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
+import { MemoryWatch, LARGEST, DEPTH } from './memory.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
  *  close: ID}` (src/plugin_sources.rs is_effect). */
@@ -442,6 +443,7 @@ export class Game {
     this.lock = Promise.resolve();
     // frames: each kept tick's times (web/frames.js, docs/performance.md#spikes-each-ticks-time).
     this.stats = { lastMs: 0, frames: new FrameHistory() };
+    this.mem = new MemoryWatch();   // the memory profiler's samples (web/memory.js)
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
     this.screen = null;       // logical size for resizable games (see layout)
@@ -1845,6 +1847,7 @@ export class Game {
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
+    await this.watchMemory();
     await this.hostAfter(input, dt, places);
     this.timedTick(t0);
   }
@@ -1890,6 +1893,7 @@ export class Game {
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
+    await this.watchMemory();
     this.timedTick(t0);
   }
 
@@ -1911,9 +1915,31 @@ export class Game {
     return out;
   }
 
+  /** While the profiler is on, a memory sample once a game second (every
+   *  tick-rate ticks), as src/memprof.rs sample does on the desktop. */
+  async watchMemory() {
+    if (!this.mem.on || this.error || this.tick % Math.max(1, this.config['tick-rate'] || 0)) return;
+    this.mem.push(await this.memorySample());
+  }
+
+  /** The state's size and the page's wasm memory now. */
+  async memorySample() {
+    const [b, m] = await Promise.all([this.ys.stateBytes(), this.ys.memory()]);
+    return { tick: this.tick, stateBytes: b.data ?? 0, heapBytes: m.used };
+  }
+
+  /** The report's `memory` section (web/memory.js): a sample taken now,
+   *  the samples so far, the state's largest parts and the growth check. */
+  async memorySection() {
+    const now = await this.memorySample();
+    const state = (await this.ys.stateMemory(LARGEST, DEPTH)).data;
+    const m = await this.ys.memory();
+    return this.mem.section({ now, state, peak: m.peak, limit: m.limit, rate: this.config['tick-rate'] });
+  }
+
   /** ysc's profiler: {on} turns it on or off, {take} answers the rows
-   *  (places in the game's files) and frames, each update's times since it
-   *  was turned on (web/frames.js); with {report: true} also the report
+   *  (places in the game's files), frames, each update's times since it
+   *  was turned on (web/frames.js), and memory (web/memory.js); with {report: true} also the report
    *  (call tree too, web/profile.js), and with {trace} it records (or
    *  stops recording) a timeline. */
   async profileRequest({ on, take, report, trace } = {}) {
@@ -1921,7 +1947,9 @@ export class Game {
     if (on === true) { this.stats.frames.clear(); this.profileTick = this.tick; }
     if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
     let profile;
+    let memory;
     if (take) {
+      if (this.ys.stateMemory) memory = await this.memorySection();
       const all = this.ys.profileTakeAll
         ? (await this.ys.profileTakeAll()).data
         : { functions: (await this.ys.profileTake()).data };
@@ -1929,12 +1957,15 @@ export class Game {
       profile.ticks = Math.max(0, this.tick - (this.profileTick ?? 0));
       this.profileTick = this.tick;
     }
-    if (typeof on === 'boolean') await this.ys.profile(on);
+    if (typeof on === 'boolean') {
+      await this.ys.profile(on);
+      if (this.ys.stateBytes && this.mem.set(on)) await this.ys.memory({ resetPeak: true });
+    }
     if (typeof trace === 'boolean' && this.ys.profileTrace) await this.ys.profileTrace(trace ? TRACE_CALLS : 0);
-    const out = { rows: profile?.rows, frames, profile };
+    const out = { rows: profile?.rows, frames, memory, profile };
     if (take && report) {
       const gpu = this.stats.gpuMs != null ? { timed: true, 'ms-per-frame': this.stats.gpuMs } : null;
-      out.report = makeReport({ runtime: 'ysc (browser)', profile, gpu, frames });
+      out.report = makeReport({ runtime: 'ysc (browser)', profile, gpu, frames, memory });
     }
     return out;
   }
@@ -2465,6 +2496,7 @@ export class Game {
     await this.applyLocaleFx();
     if (this.error) return;
     this.tick++;
+    await this.watchMemory();
     await this.rollbackSnap(t + 1);
   }
 
