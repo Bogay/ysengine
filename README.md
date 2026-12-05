@@ -332,7 +332,10 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/rig`**: parent and child entities. A tank (a physics body) carries a turret that
   aims at the mouse, a muzzle that fires, wheels, a plow that pushes crates (a kinematic child
   body) and a name tag that follows without turning; click a gem to attach it to the turret,
-  right click to drop them all. A second tank comes from `prefabs/tank.yaml` with its children.
+  right click to drop them all. An arm reaches for the gem with inverse kinematics (`scene-ik`),
+  X plays a clip whose `target:` tracks swing the arm and ram the plow, and a shot that hits the
+  rival flashes its `tint`, children and all. A second tank comes from `prefabs/tank.yaml` with
+  its children.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
@@ -1573,6 +1576,7 @@ a timer as text, steering) before you write your own:
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), the `input.yaml` actions file with saved rebinds (`input-binds`, `input-save-binds`), analog strength and held repeat (`action-strength`), jump buffers and combos (`action-buffered?`, `input-combo?`), labels and a rebinding menu (`key-label`, `ui-rebind-list`), on-screen touch buttons and sticks (`touch-controls-view`, `touch-control-at`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`), and coyote time (`grace-tick`, `grace?`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), pause menus over the game (`scene-push`, `scene-pop`) and fades between scenes (`scene-fade-to`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`), parent and child entities (`scene-posed`, `scene-attach`, `scene-to-world`, `scene-remove`) and prefabs with children (`scene-instance`)
+- [ik](docs/prelude/ik.md): inverse kinematics: arms and legs that reach for a point (`ik-two-bone`, with the elbow or knee on the side you pick), longer chains like tails (`ik-chain`, FABRIK), and parent and child entities posed by either (`scene-ik`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
 - [particle file](docs/prelude/particle-file.md): particle systems as files, `particles/<name>.yaml`, in stages of blocks (`particle-system`, `particle-stages`, `particle-check`), drawn with `{particles: name, t, seed, x, y}`
 - [vfx](docs/prelude/vfx.md): effect files, `vfx/<name>.yaml`: particles, sprites, sounds, shake, flash, hitstop, slow-mo, rumble and post shaders as one timeline (`vfx-init`, `vfx-play`, `vfx-step`, `vfx-view`, `vfx-move`, `vfx-param`, `vfx-stop`, `particle-play`, `vfx-check`); scene entities wear them as looks (`look: {vfx: torch}`) and timeline clip events play them (`vfx: dust`); the whole workflow is in [docs/vfx.md](docs/vfx.md)

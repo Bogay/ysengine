@@ -1,0 +1,9 @@
+# Played by the tank on X (scene-anim-restart): one clip on the tank moves
+# two of its parts through `target:` tracks. The plow (a kinematic child
+# body) rams forward and shoves crates; the forearm swings on top of the
+# pose the IK gives it (`add: true`).
+length: 0.45
+tracks:
+- {path: pos, target: plow, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.12, v: [16, 0], ease: out-quad}, {t: 0.45, v: [0, 0], ease: in-out-sine}]}
+- {path: rot, target: forearm, add: true, keys: [{t: 0, v: 0}, {t: 0.1, v: -1.2, ease: out-quad}, {t: 0.25, v: 0.9, ease: in-quad}, {t: 0.45, v: 0, ease: out-sine}]}
+- {path: look.color, target: claw, keys: [{t: 0, v: '#ffffff'}, {t: 0.25, v: '#ffffff'}, {t: 0.45, v: '#c9ced8'}]}

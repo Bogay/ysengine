@@ -37,7 +37,7 @@ left =: test-net-update(on-lobby [{} {"pressed" ["escape"]}])
 
 =>: check(
   expect("with a relay, starts in the lobby" lob.mode "lobby")
-  expect("the lobby lists rooms" first.1 [{"lobby" "list"}])
+  expect("the lobby lists rooms, to join or watch" first.1 [{"lobby" "list" "watch" true}])
   expect("choosing a room joins it" chose.1 [{"lobby" "join" "room" "pong-7"}])
   expect("back plays the computer" back.mode "serve")
   expect("escape opens the lobby again" again.mode "lobby")

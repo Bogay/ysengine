@@ -3664,7 +3664,9 @@ impl Textures for ParticlesOnly {
     }
 
     fn particle_info(&mut self, cmd: &Value, times: &[f64]) -> Result<Value, String> {
-        particle_info_with(&self.0, cmd, times)
+        let mut v = particle_info_with(&self.0, cmd, times)?;
+        v["gpu-used"] = Value::Bool(false);
+        Ok(v)
     }
 }
 

@@ -5,8 +5,10 @@
 # input.lobby in every update:
 #   relay: ws://host:7878     status: idle | joining | waiting
 #   rooms: [{room seated players delay locked game} ...]   (nil before a list;
-#          a game with open seats also lists started rooms: open max started)
-#   room, players, me         (while joining or waiting in a room)
+#          a game with open seats also lists started rooms: open max started;
+#          lobby-list({"watch" true}) also rooms to watch: started full)
+#   room, players, me         (while joining or waiting in a room;
+#                              watching instead of me for a spectator)
 #   error, notice             (why a join failed; why the last game ended)
 # The game drives it with effects. When the room it sits in fills, the
 # engine restarts the game online (init gets env.net and env.lobby.room);
@@ -26,7 +28,17 @@ defn lobby-status(in): get-in(in ["lobby" "status"])
 # "players" (2), "delay", "private" (not listed), "password"); stand up.
 # Both take "meta", a flat map the other players get in env.net.meta, such
 # as {"name" "Ann"} (net-name reads it).
-defn lobby-list(): hash-map("lobby" "list")
+# lobby-list({"watch" true}) lists rooms nobody can sit in now too (a game
+# that plays, a full room), with "full" true: lobby-watch watches one.
+defn lobby-list:
+  (): hash-map("lobby" "list")
+  (opts): merge(opts hash-map("lobby" "list"))
+# Watch a room's game without a seat (opts: "password", "meta"): when it
+# plays, the engine restarts the game online as a spectator (env.net
+# watching, see net-watching?), and Escape comes back to the lobby.
+defn lobby-watch:
+  (room): lobby-watch(room {})
+  (room opts): merge(opts hash-map("lobby" "watch" "room" room))
 defn lobby-join:
   (room): lobby-join(room {})
   (room opts): merge(opts hash-map("lobby" "join" "room" room))
@@ -50,7 +62,9 @@ defn lobby-leave:
 # chosen, opens a room (named, private, with a password), and shows the
 # room it waits in with a Cancel button. opts: "rect" [x y w h] (the area
 # it fills, at least 480 x 400), "players", "delay", "title", "ui" (ui-new
-# opts, such as a "theme"), "meta" (sent with every join, see lobby-join).
+# opts, such as a "theme"), "meta" (sent with every join, see lobby-join),
+# "watch" (false: list only rooms to join; true by default, and choosing a
+# room nobody can sit in now watches it).
 
 lobby-every =: 2
 
@@ -60,6 +74,7 @@ defn lobby-new:
     ui =: ui-new(assoc(get(opts "ui" {}) "focus" "lobby-rooms"))
     =>: hash-map("ui" ui "rect" get(opts "rect" [40 40 720 520]) "title" get(opts "title" "ONLINE LOBBY")
       "players" get(opts "players" 2) "delay" get(opts "delay") "meta" get(opts "meta") "name" "" "password" "" "private" false
+      "watch" get(opts "watch" true)
       "t" 0 "next" 0 "seen" hash-map() "fx" [] "back" false)
 
 # The effects the last lobby-update asked for.
@@ -95,14 +110,18 @@ defn lobby-update(lb in):
       if(get(lb "delay") hash-map("delay" get(lb "delay")) hash-map())
   effects =:
     concat:
-      when(relist [lobby-list()])
-      when(room [lobby-join(get(room "room") merge(me if(get(room "locked") {"password" password} {})))])
+      when(relist [if(get(lb "watch") lobby-list({"watch" true}) lobby-list())])
+      when(room [lobby-impl-choose(room merge(me if(get(room "locked") {"password" password} {})))])
       when(join-named [lobby-join(lobby-clean-name(name) merge(me {"password" password}))])
       when(ui-clicked?(ui "lobby-create") [lobby-create(opened)])
       when(ui-clicked?(ui "lobby-cancel") [lobby-leave()])
   merge lb:
     hash-map("ui" ui "seen" seen "t" t "name" name "password" password "private" private
       "next" if(relist (t + lobby-every) get(lb "next" 0)) "fx" vec(effects) "back" ui-clicked?(ui "lobby-back"))
+
+# Choosing a room from the list: watch one nobody can sit in now, else join.
+defn lobby-impl-choose(room how):
+  if get(room "full"): lobby-watch(get(room "room") how) lobby-join(get(room "room") how)
 
 # A room name as the relay takes it: letters, digits, - and _.
 defn lobby-clean-name(name):
@@ -111,7 +130,7 @@ defn lobby-clean-name(name):
 
 defn lobby-impl-room-line(r):
   size =: if(get(r "open") get(r "max") get(r "players"))
-  str: get(r "room") "   " get(r "seated") "/" size if(get(r "started") "   playing" "") if(get(r "locked") "   locked" "")
+  str: get(r "room") "   " get(r "seated") "/" size if(get(r "started") "   playing" "") if(get(r "full") "   watch" "") if(get(r "locked") "   locked" "")
 
 defn lobby-impl-head(lb ui seen):
   r =: get(lb "rect")
@@ -160,9 +179,10 @@ defn lobby-impl-waiting(lb ui seen):
   waiting =: (get(seen "status") == "waiting")
   dim =: hash-map("color" ui-impl-color(ui "dim"))
   ui =: lobby-impl-head(lb ui seen)
+  watching =: boolean(get(seen "watching"))
   ui =: ui-label(ui if(waiting "Waiting in room" "Joining room") x y {"size" 3})
   ui =: ui-label(ui room x (y + 40) {"color" ui-impl-color(ui "accent")})
-  who =: str("You are player " (get(seen "me" 0) + 1) " of " get(seen "players") ".")
+  who =: if(watching "You will watch it." str("You are player " (get(seen "me" 0) + 1) " of " get(seen "players") "."))
   ui =: if(waiting ui-label(ui who x (y + 76) dim) ui)
   ui =: ui-label(ui "It starts when the room is full." x (y + 100) dim)
   ui =: ui-label(ui "Others join it by its name." x (y + 124) dim)

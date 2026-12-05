@@ -411,6 +411,9 @@ defn update(s in):
   the parent's space. `scene-to-world`, `scene-to-local`, `scene-attach`,
   `scene-set-world` and kinematic bodies (`scene-follow-bodies`) work in 3D
   too.
+- **Reaching for a point** (an arm at the mouse, a leg on the ground, a
+  tail): `scene-ik(s ["shoulder" "forearm" "hand"] target)` turns a chain
+  of children so the last one reaches `target`. See [ik](ik.md).
 - **`inherit`** narrows what a child takes from its parent: `[pos]` for name
   tags and health bars, `[pos rot]` to ignore the parent's scale, `[]` for a
   child that only goes where its parent goes when removed. The default is

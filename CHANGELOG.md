@@ -22,6 +22,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and completion know their names and arguments, `gay-engine pkg` packs the module, bundles ship it.
   A function named like one the game already has is an error. Docs and an example plugin follow.
 
+- **`games/rig` shows rigs in motion.** The tank gets an arm that reaches for the gem under the
+  mouse with `scene-ik`, X plays a `bash` clip whose `target:` tracks swing the arm (on top of
+  its IK pose) and ram the plow into crates, and a shot that hits the rival flashes its `tint`
+  red, turret and wheels too. The turret aims with `scene-ik` as well.
+
+- **2D inverse kinematics in the prelude** (`ik`, [docs/prelude/ik.md](docs/prelude/ik.md)).
+  `ik-two-bone` solves an arm or a leg with the elbow or knee on the side you pick (`bend` 1 or -1)
+  and points it straight at a target out of reach; `ik-chain` moves a longer chain (a tail, a
+  tentacle) with FABRIK; `scene-ik(s ids target)` poses parent and child entities with either, so a
+  rig from a scene or a prefab reaches for the mouse in one line. Only arithmetic and det trig, so it
+  is safe in rollback and lockstep games.
+
 - **Spectators** ([#485](https://github.com/Bogay/ysengine/issues/485)). `gay-engine run <game> --net URL --watch`
   (or `play.html?net=URL&watch=1`) watches a room's game without a seat: before it starts or in the
   middle, in rooms with fixed or open seats, lockstep or rollback. A spectator replays the room's
@@ -29,6 +41,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   of them. On a spectator's machine `env.net` has `watching: true` and no `me`, and
   `net-watching?(env)` says so. Both relays (`gay-engine serve` and the Cloudflare Worker) take up
   to 32 per room. A spectator needs a relay this new: an older one says so instead of seating them.
+  The lobby lists rooms to watch too: `lobby-list({"watch" true})` (the `list` message's `watch: true`)
+  adds full and playing rooms, marked `full`, and `lobby-watch(room)` watches one. The ready-made
+  lobby screen lists them with `watch` and watches the one you choose; Escape goes back to the lobby.
 
 - **Images over HTTP** ([#470](https://github.com/Bogay/ysengine/issues/470)). An `http` GET with
   `"as" "image" "name" n` (prelude `http-image(id url name)`) answers with a picture instead of a body:

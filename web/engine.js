@@ -2276,7 +2276,8 @@ export class Game {
     this.lobbyEnv = this.lobby.env(room);
     this.net = this.netPlay(joined, { url: net.roomUrl(this.lobby.relay, room), room });
     this.seed = start.seed;
-    this.log(`room ${room} started: player ${me + 1} of ${this.net.lock.players}, ${this.net.lock.delay} ticks of input delay${this.net.rollback ? ', rollback' : ''}`);
+    if (this.net.watching) this.log(`watching room ${room}: ${this.net.lock.players} players; Escape goes back to the lobby`);
+    else this.log(`room ${room} started: player ${me + 1} of ${this.net.lock.players}, ${this.net.lock.delay} ticks of input delay${this.net.rollback ? ', rollback' : ''}`);
     await this.startNow(start.seed);
   }
 
@@ -2324,6 +2325,15 @@ export class Game {
    *  for the tick `delay` ahead, then run this one. Returns false while waiting. */
   async netTick() {
     const n = this.net;
+    // A spectator's own input goes nowhere: in a game they came to from
+    // the lobby, Escape takes them back there (src/main.rs net_step).
+    if (n.watching) {
+      const own = this.takeInput(0);
+      if (n.room && own.pressed?.escape) {
+        await this.exclusive(() => this.backToLobby('you stopped watching'));
+        return false;
+      }
+    }
     for (const m of n.client.drain()) {
       if (m.type === 'input' && m.input) {
         n.lock.receive(m.player, m.tick, m.input);

@@ -6,6 +6,7 @@ lobby-test-seen =::
   rooms:
   - {room: a, game: G, players: 2, seated: 1, delay: 4, locked: false}
   - {room: b, game: G, players: 2, seated: 1, delay: 4, locked: true}
+  - {room: c, game: G, players: 2, seated: 2, delay: 4, locked: false, started: true, full: true}
 
 lobby-test-waiting =:: {"relay": "ws://relay", "status": "waiting", "room": "a", "players": 2, "me": 0, "rooms": []}
 
@@ -25,6 +26,12 @@ opened =: lobby-update(assoc(f1 "name" "my room!" "private" true) {"dt" 0 "mouse
 m1 =: lobby-update(lobby-new({"players" 3 "delay" 6 "meta" {"name" "Ann"}}) {"dt" 0.5 "lobby" lobby-test-seen})
 m-chose =: lobby-update(lobby-update(assoc(m1 "password" "pw") {"dt" 0 "pressed" {"down" true} "lobby" lobby-test-seen}) {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-seen})
 m-opened =: lobby-update(assoc(m1 "name" "my room!") {"dt" 0 "mouse" {"x" 500 "y" 380 "pressed" true "released" true} "lobby" lobby-test-seen})
+# A room that plays is watched, not joined.
+watched =: lobby-update(lobby-update(down {"dt" 0 "pressed" {"down" true} "lobby" lobby-test-seen}) {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-seen})
+# Without "watch", the screen lists only rooms to join.
+nw =: lobby-update(lobby-new({"watch" false}) {"dt" 0.5 "lobby" lobby-test-seen})
+lobby-test-watching =:: {"relay": "ws://relay", "status": "waiting", "room": "c", "players": 2, "watching": true, "rooms": []}
+watching =: lobby-update(f1 {"dt" 0 "lobby" lobby-test-watching})
 # Waiting: Cancel has the focus, and enter stands up again.
 waiting =: lobby-update(f1 {"dt" 0 "lobby" lobby-test-waiting})
 cancel =: lobby-update(waiting {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-waiting})
@@ -32,19 +39,25 @@ cancel =: lobby-update(waiting {"dt" 0 "pressed" {"enter" true} "lobby" lobby-te
 =>: check(
   expect("lobby? env" lobby?({"lobby" {"relay" "ws://x"}}) true)
   expect("lobby? offline" lobby?({"seed" 1}) false)
-  expect("rooms" count(lobby-rooms({"lobby" lobby-test-seen})) 2)
+  expect("rooms" count(lobby-rooms({"lobby" lobby-test-seen})) 3)
   expect("rooms before a list" lobby-rooms({"lobby" {"status" "idle"}}) [])
   expect("status" lobby-status({"lobby" lobby-test-seen}) "idle")
   expect("list" lobby-list() {"lobby" "list"})
+  expect("list to watch" lobby-list({"watch" true}) {"lobby" "list" "watch" true})
+  expect("watch" lobby-watch("r" {"password" "p"}) {"lobby" "watch" "room" "r" "password" "p"})
+  expect("a room to watch's line" lobby-impl-room-line({"room" "c" "seated" 2 "players" 2 "started" true "full" true}) "c   2/2   playing   watch")
+  expect("choosing a room that plays watches it" lobby-fx(watched) [{"lobby" "watch" "room" "c"}])
+  expect("without watch, lists rooms to join" lobby-fx(nw) [{"lobby" "list"}])
+  truthy("a spectator waits to watch" pos? count(lobby-view(watching)))
   expect("join" lobby-join("r" {"password" "p"}) {"lobby" "join" "room" "r" "password" "p"})
   expect("create" lobby-create({"players" 4}) {"lobby" "join" "players" 4})
   expect("leave" lobby-leave() {"lobby" "leave"})
   expect("leave alone" lobby-leave(2) {"lobby" "leave" "player" 2})
   expect("an open room's line" lobby-impl-room-line({"room" "r" "seated" 2 "players" 1 "open" true "max" 4 "started" true}) "r   2/4   playing")
   expect("clean names" lobby-clean-name(" a b/c ") "a-b-c")
-  expect("lists first" lobby-fx(f1) [{"lobby" "list"}])
+  expect("lists first" lobby-fx(f1) [{"lobby" "list" "watch" true}])
   expect("then waits" lobby-fx(f2) [])
-  expect("lists again after 2 s" lobby-fx(f5) [{"lobby" "list"}])
+  expect("lists again after 2 s" lobby-fx(f5) [{"lobby" "list" "watch" true}])
   expect("menu highlight" ui-value(get(down "ui") "lobby-rooms") 1)
   expect("choosing joins" lobby-fx(chose) [{"lobby" "join" "room" "b" "password" "pw"}])
   expect("choosing joins with meta" lobby-fx(m-chose) [{"lobby" "join" "room" "b" "password" "pw" "meta" {"name" "Ann"}}])
