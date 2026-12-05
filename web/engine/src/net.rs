@@ -144,10 +144,11 @@ pub fn starts_rollback(start: &str) -> Result<bool, JsError> {
     Ok(netcode::starts_rollback(&value(start)?))
 }
 
-/// The lobby's `list` (JSON).
+/// The lobby's `list` (JSON). `packs` as for `hello`: the relay leaves out
+/// rooms with other package files.
 #[wasm_bindgen(js_name = netList)]
-pub fn list(game: &str, url: &str, runtime: &str, login: Option<String>) -> String {
-    netcode::list_message(game, url, runtime, login.as_deref()).to_string()
+pub fn list(game: &str, url: &str, runtime: &str, login: Option<String>, packs: Option<String>) -> String {
+    netcode::with_packs(netcode::list_message(game, url, runtime, login.as_deref()), packs.as_deref()).to_string()
 }
 
 /// What init sees as env.net, from the `start` message (JSON).
