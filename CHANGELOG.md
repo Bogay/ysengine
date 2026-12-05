@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Steam Input no longer shows one pad twice.** The desktop engine hides the pads listed in
+  `SDL_GAMECONTROLLER_IGNORE_DEVICES` (and those left out of `..._EXCEPT`), which Steam sets to
+  the controllers it stands in for, so on a Steam Deck or with a pad configured in Steam
+  `input.pads` has Steam's virtual pad only, not also the real one. Local multiplayer and
+  "press A to join" screens counted the real pad as a second player before.
+
 - **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
   `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
   optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:

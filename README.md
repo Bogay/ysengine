@@ -656,6 +656,11 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   Gamepad API's `vibrationActuator` in the browser); pads that can't rumble ignore it.
   On Linux the `gamepad` feature needs libudev (`libudev-dev` to build); build with
   `--no-default-features --features audio` to leave it out.
+  On the desktop, pads named in `SDL_GAMECONTROLLER_IGNORE_DEVICES` (`0xVID/0xPID` pairs split by
+  commas, or `@FILE`), or left out of `SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`, are hidden, as SDL
+  games hide them. Steam sets the first to the controllers Steam Input stands in for, so a Steam Deck
+  or a pad configured in Steam shows up once, as Steam's virtual pad; the engine prints the pads it
+  hides.
 
 - **Touch.** `touches` lists the fingers on the screen, sorted by `id`:
   `{"id" 0 "x" 120 "y" 80 "pressed" false "released" false}`, in logical canvas pixels

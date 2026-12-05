@@ -8,6 +8,11 @@
 //! Without the feature, or when gilrs cannot start (no udev in a container),
 //! there are no gamepads and nothing else changes.
 //!
+//! Pads listed in SDL's `SDL_GAMECONTROLLER_IGNORE_DEVICES` (or left out of
+//! `SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`) are hidden, as SDL games hide
+//! them: Steam sets it to the controllers Steam Input stands in for, so a
+//! Steam Deck shows up once (as Steam's virtual pad), not twice. See [`Ignore`].
+//!
 //! The `rumble` effect shakes pads through gilrs force feedback. It is output
 //! only (nothing a game sees changes), so replays are unaffected.
 
@@ -67,6 +72,71 @@ impl Rumble {
     }
 }
 
+/// SDL's two lists of controllers to hide, by USB vendor and product id.
+/// Each is `0xVVVV/0xPPPP` pairs split by commas, or `@FILE` to read them from
+/// a file, as SDL reads them.
+#[derive(Debug, Default, PartialEq)]
+#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+pub struct Ignore {
+    /// SDL_GAMECONTROLLER_IGNORE_DEVICES: hide these.
+    hide: Vec<(u16, u16)>,
+    /// SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT: when set, hide every other.
+    only: Option<Vec<(u16, u16)>>,
+}
+
+#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+impl Ignore {
+    pub const VAR: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
+    pub const EXCEPT_VAR: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT";
+
+    /// The lists in this process's environment (Steam sets the first one).
+    pub fn from_env() -> Ignore {
+        let get = |k: &str| std::env::var(k).ok().map(|v| match v.strip_prefix('@') {
+            Some(file) => std::fs::read_to_string(file).unwrap_or_else(|e| {
+                eprintln!("[gamepad] {k}: reading {file}: {e}");
+                String::new()
+            }),
+            None => v,
+        });
+        Ignore::of(get(Self::VAR).as_deref(), get(Self::EXCEPT_VAR).as_deref())
+    }
+
+    pub fn of(hide: Option<&str>, only: Option<&str>) -> Ignore {
+        Ignore { hide: hide.map(ids).unwrap_or_default(), only: only.filter(|s| !s.trim().is_empty()).map(ids) }
+    }
+
+    /// Whether a pad with these ids is hidden. A pad whose ids are unknown
+    /// is kept (nothing names it), unless an except list names only others.
+    pub fn hides(&self, vendor: Option<u16>, product: Option<u16>) -> bool {
+        let id = vendor.zip(product);
+        let named = |list: &[(u16, u16)]| id.is_some_and(|id| list.contains(&id));
+        named(&self.hide) || self.only.as_deref().is_some_and(|only| !named(only))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.hide.is_empty() && self.only.is_none()
+    }
+}
+
+/// `0x28de/0x1205,0x045e/0x028e`: the pairs that read, as SDL reads them
+/// (hex with 0x, else decimal; spaces and newlines around them are fine).
+#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+fn ids(list: &str) -> Vec<(u16, u16)> {
+    let num = |s: &str| {
+        let s = s.trim();
+        match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+            Some(hex) => u16::from_str_radix(hex, 16).ok(),
+            None => s.parse().ok(),
+        }
+    };
+    list.split([',', '\n'])
+        .filter_map(|pair| {
+            let (v, p) = pair.split_once('/')?;
+            Some((num(v)?, num(p)?))
+        })
+        .collect()
+}
+
 #[cfg(feature = "gamepad")]
 pub struct Gamepads {
     gilrs: Option<gilrs::Gilrs>,
@@ -76,6 +146,9 @@ pub struct Gamepads {
     rumbles: BTreeMap<usize, (gilrs::ff::Effect, std::time::Instant)>,
     /// A rumble failed once already (say so once, not on every hit).
     rumble_failed: bool,
+    /// Pads to hide (see [`Ignore`]), and the ones hidden so far (said once).
+    ignore: Ignore,
+    hidden: std::collections::BTreeSet<usize>,
 }
 
 #[cfg(feature = "gamepad")]
@@ -89,7 +162,19 @@ impl Gamepads {
                 None
             }
         };
-        Gamepads { gilrs, listed: false, rumbles: BTreeMap::new(), rumble_failed: false }
+        Gamepads { gilrs, listed: false, rumbles: BTreeMap::new(), rumble_failed: false, ignore: Ignore::from_env(), hidden: Default::default() }
+    }
+
+    /// Whether pad `id` is one to hide; the first time, say so.
+    fn hides(ignore: &Ignore, hidden: &mut std::collections::BTreeSet<usize>, gp: gilrs::Gamepad<'_>, id: usize) -> bool {
+        if ignore.is_empty() || !ignore.hides(gp.vendor_id(), gp.product_id()) {
+            return false;
+        }
+        if hidden.insert(id) {
+            let hex = |n: Option<u16>| n.map_or("?".to_string(), |n| format!("{n:04x}"));
+            println!("[gamepad] {id}: {} ({}/{}) hidden: SDL_GAMECONTROLLER_IGNORE_DEVICES lists it", gp.name(), hex(gp.vendor_id()), hex(gp.product_id()));
+        }
+        true
     }
 
     /// Start (or stop) a rumble. False when there is no gamepad support at
@@ -97,9 +182,11 @@ impl Gamepads {
     pub fn rumble(&mut self, r: &Rumble) -> bool {
         use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Repeat, Replay, Ticks};
         let Some(g) = &mut self.gilrs else { return false };
+        let ignore = &self.ignore;
         let ids: Vec<gilrs::GamepadId> = g
             .gamepads()
             .filter(|(id, gp)| r.pad.is_none_or(|p| usize::from(*id) == p) && gp.is_ff_supported())
+            .filter(|(_, gp)| ignore.is_empty() || !ignore.hides(gp.vendor_id(), gp.product_id()))
             .map(|(id, _)| id)
             .collect();
         for id in ids {
@@ -142,11 +229,20 @@ impl Gamepads {
         if !self.listed {
             self.listed = true;
             for (id, gp) in g.gamepads() {
-                pads.entry(id.into()).or_insert_with(|| Pad { name: gp.name().to_string(), ..Pad::default() });
+                if !Self::hides(&self.ignore, &mut self.hidden, gp, id.into()) {
+                    pads.entry(id.into()).or_insert_with(|| Pad { name: gp.name().to_string(), ..Pad::default() });
+                }
             }
         }
         while let Some(ev) = g.next_event() {
             let id: usize = ev.id.into();
+            if let Disconnected = ev.event {
+                if self.hidden.remove(&id) {
+                    continue;
+                }
+            } else if Self::hides(&self.ignore, &mut self.hidden, g.gamepad(ev.id), id) {
+                continue;
+            }
             if let Disconnected = ev.event {
                 pads.remove(&id);
                 self.rumbles.remove(&id);
@@ -248,5 +344,31 @@ mod tests {
         assert!(Rumble::parse(&json!({"rumble": "left"})).unwrap().is_err());
         assert!(Rumble::parse(&json!({"rumble": -1})).unwrap().is_err());
         assert!(Rumble::parse(&json!({"rumble": 0, "weak": "x"})).unwrap().is_err());
+    }
+
+    /// SDL's ignore lists, as Steam sets them for a Steam Deck (28de/1205)
+    /// and a pad it stands in for.
+    #[test]
+    fn ignore_lists() {
+        let none = Ignore::of(None, None);
+        assert!(none.is_empty() && !none.hides(Some(0x28de), Some(0x1205)));
+
+        let steam = Ignore::of(Some("0x28de/0x1205,0x045e/0x028e, 0x054C/0x0CE6 ,junk,1/x,0x12345/1"), None);
+        assert_eq!(steam.hide, vec![(0x28de, 0x1205), (0x045e, 0x028e), (0x054c, 0x0ce6)]);
+        assert!(steam.hides(Some(0x28de), Some(0x1205)));
+        // Steam's own virtual pad stays.
+        assert!(!steam.hides(Some(0x28de), Some(0x11ff)));
+        // A pad without ids is kept.
+        assert!(!steam.hides(None, None));
+
+        // Decimal ids and a file's newlines work too.
+        assert_eq!(ids("10462/4613\n0x45e/0x28e\n"), vec![(0x28de, 0x1205), (0x045e, 0x028e)]);
+
+        // EXCEPT: everything but the named pads is hidden; an empty one is not set.
+        let only = Ignore::of(None, Some("0x28de/0x11ff"));
+        assert!(!only.hides(Some(0x28de), Some(0x11ff)));
+        assert!(only.hides(Some(0x045e), Some(0x028e)));
+        assert!(only.hides(None, None));
+        assert!(Ignore::of(Some(""), Some(" ")).is_empty());
     }
 }
