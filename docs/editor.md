@@ -322,6 +322,16 @@ its list picks it in the tab too.
 - The update node shows the order rule: `gravity`, `force` and `drag`
   (marked `~`) add up in any order; the other blocks are numbered, applied
   in that order.
+- The **budget bar** over the canvas says whether the system fits a GPU
+  draw, from the engine's own count (`host-particles` `gpu`, asked a few
+  times a second over the system's length): how many of each limit the
+  fullest output uses (runs, attrs, radial, path) and how much of the
+  shader program, or why it is drawn on the CPU. Below that: live and peak
+  particles and the time a frame, and a note when this renderer draws on
+  the CPU anyway (a software adapter). Each output row gets a **GPU** or
+  **CPU** badge, and the blocks that make it miss (a trail output, an
+  on-death event, too many spawn blocks, a radial velocity, too many
+  attributes) are outlined in red.
 - Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's buttons) take back the
   graph's edits of the system shown; a drag of a number is one step.
 - Node places are worked out from the file each time: nothing about the

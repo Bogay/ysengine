@@ -51,14 +51,16 @@ defn vg-canvas(ui s st c):
       ui =: ui-transform-begin(ui "vg-canvas" hash-map("x" o.0 "y" o.1 "scale" vg-zoom(st) "clip" c))
       ui =: ui-draw(ui hash-map("group" vec(mapcat(vg-flow nodes rest(nodes)))))
       ui =: reduce(fn([u n] vg-node(u st sys n)) ui nodes)
-      ui =: ui-draw(ui hash-map("group" vec(concat(vg-value-wires(g) vg-order-marks(sys g)))))
+      ui =: ui-draw(ui hash-map("group" vec(concat(vg-value-wires(g) vg-order-marks(sys g) vg-budget-marks(sys g get(st "info"))))))
       ui =: reduce(fn([u n] vg-param-node(u sys n)) ui get(g "params"))
       ui =: reduce(fn([u n] vg-attr-node(u sys n)) ui get(g "attrs"))
       ui =: if(w ui-draw(ui hash-map("group" vg-wire-draw(w))) ui)
       ui =: ui-transform-end(ui)
       ui =: vg-palette(ui c)
+      ui =: vg-budget-bar(ui c get(st "info"))
       ui =: if((w && get(w "why")) vg-why(ui c st w) ui)
       ui =: if(get(st "msg") ui-label(ui text-wrap(get(st "msg") (c.2 - 80) {"font" "outfit" "size" 13}) (c.0 + 10) ((c.1 + c.3) - 40) {"color" VG-REFUSE "size" 13}) ui)
+      ui =: ui-draw(ui hash-map("rect" vector(((c.0 + c.2) - 58) ((c.1 + c.3) - 26) 50 20) "color" "#101219e0"))
       =>: ui-label(ui format("%d%%" int(clojure::math/round(double(vg-zoom(st) * 100)))) ((c.0 + c.2) - 52) ((c.1 + c.3) - 22) {"color" "dim" "size" 12})
     else:
       msg =: if((first(ed-fx-split(vg-current(s))) == "vfx") "Effect files (vfx/) get a graph later - pick a particle system." "Pick a particle system in the panel on the right.")
@@ -236,7 +238,10 @@ defn ed-vfx-graph-edits(s ui in lay):
       sel =: get(vg-state(s) "sel")
       gone =: sel && (sel.1 >= count(get(ed-fxb-sys(ed-fx-data(s id)) sel.0 [])))
       s =: if(gone vg-set(s dissoc(vg-state(s) "sel")) s)
-      =>: vector(vg-record(s id in) e.1)
+      s =: vg-record(s id in)
+      # The GPU budget: ask the engine, take its answer (61-vfx-graph-budget.ys).
+      b =: vg-budget-step(s vg-state(s) in id dt)
+      =>: vector(vg-set(s b.0) vec(concat(e.1 b.1)))
     else: vector(s [])
 
 # The view that shows the whole graph's width (value nodes included) across
@@ -246,7 +251,7 @@ defn vg-home(g c):
   hi =: if(seq(get(g "attrs")) ((VG-W + VG-VX) + VG-VW) VG-W)
   w =: hi - lo
   z =: clamp(((c.2 - 40) / w) VG-ZOOMS.0 1)
-  =>: hash-map("zoom" z "pan" vector((((c.2 - (w * z)) / 2) - (lo * z)) 48))
+  =>: hash-map("zoom" z "pan" vector((((c.2 - (w * z)) / 2) - (lo * z)) 90))
 
 # A refusal shown over the canvas for a few seconds.
 defn vg-say(st why): merge(st hash-map("msg" why "msg-t" 5))

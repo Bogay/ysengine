@@ -1,0 +1,73 @@
+!ys-0
+# The vfx-graph plugin's GPU budget (plugins/vfx-graph/61-vfx-graph-budget.ys):
+# the question to the engine, the bar and badges from its answer, and the
+# block that keeps a system off the GPU outlined.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+doc =:: {entities: [{id: b, pos: [50, 50]}]}
+lists =:: {fs: {fx-plist: {entries: [{name: flame.yaml, dir: false, size: 10}, {name: streak.yaml, dir: false, size: 10}]}, fx-vlist: {entries: []}}}
+flame =::
+  format: 1
+  spawn: [{rate: 50}]
+  init:
+  - velocity: {angle: -1.5708, spread: 0.5, speed: [24, 44]}
+  - life: 0.5
+  output: [{shape: circle}, {sprite: {image: glow, blend: add}}]
+streak =::
+  format: 1
+  spawn: [{rate: 20}, {burst: {count: 4}}]
+  init: [{life: 1}, {velocity: {radial: 40}}]
+  output: [{shape: circle}, {trail: {length: 0.2, width: 2}}]
+fits =::
+  live: 25
+  peak: 26
+  ms: 0.012
+  outputs: 2
+  gpu-used: false
+  gpu:
+  - {ok: true, runs: 1, slots: 0, radial: 0, path: 0, words: 160, limits: {runs: 64, slots: 16, radial: 4, path: 64, words: 2048}}
+  - {ok: true, runs: 3, slots: 2, radial: 1, path: 0, words: 512, limits: {runs: 64, slots: 16, radial: 4, path: 64, words: 2048}}
+trailing =::
+  live: 4
+  peak: 9
+  outputs: 2
+  gpu-used: true
+  gpu:
+  - {ok: false, why: trail outputs and on-death events are drawn on the CPU}
+  - {ok: false, why: trail outputs and on-death events are drawn on the CPU}
+
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s2 =: test-step(test-update(s1 lists).0 {"fs" {"fxp:flame" {"data" flame} "fxp:streak" {"data" streak}}})
+i =: first(keep-indexed(fn([i x] when((x == "vfx-graph") i)) ed-tools()))
+first-up =: test-update(ed-pick-tool(s2 i) {})
+g0 =: first-up.0
+asks =: filter(\(get(_ "pick") == "particles") first-up.1)
+answered =: test-step(g0 {"picks" {"vg-info" fits}})
+texts =: \(set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq test-view(_)))))
+sys =: ed-fxb-sys(streak)
+g =: vg-graph(sys vg-state(g0))
+marks =: vg-budget-marks(sys g trailing)
+fit-marks =: vg-budget-marks(ed-fxb-sys(flame) vg-graph(ed-fxb-sys(flame) vg-state(g0)) fits)
+
+=>: check(
+  expect("the graph asks the engine about the system shown" mapv(\(get(_ "tag")) asks) ["vg-info"])
+  expect("over one pass" count(get(first(asks) "times")) 25)
+  expect("named as the game names it" get(first(asks) "particles") host-asset(GAME "flame"))
+  expect("not again at once" count(filter(\(get(_ "pick") == "particles") test-update(g0 {}).1)) 0)
+  expect("the answer is kept" get(vg-state(answered) "info") fits)
+  expect("fits, with the most each limit is used" first(vg-budget-text(fits)) "fits the GPU  |  runs 3/64  |  attrs 2/16  |  radial 1/4  |  path 0/64  |  program 25%")
+  expect("the bar shows it" boolean(some(\(re-find(/^fits the GPU/ _)) texts(answered))) true)
+  expect("with the counts" contains?(texts(answered) "live 25  |  peak 26  |  0.012 ms a frame  |  drawn on the CPU here (software adapter)") true)
+  expect("a software renderer says it draws on the CPU anyway" boolean(re-find(/drawn on the CPU here/ vg-counts-text(fits))) true)
+  expect("a hardware renderer drops the note" boolean(re-find(/drawn on the CPU here/ vg-counts-text(assoc(fits "gpu-used" true)))) false)
+  expect("not fitting, the engine's reason" first(vg-budget-text(trailing)) str("drawn on the CPU" ":" " trail outputs and on-death events are drawn on the CPU"))
+  expect("the trail output is the culprit" vg-all-culprits(sys trailing) [["output" 1]])
+  expect("outlined" count(filter(\(get(_ "fill") == false) marks)) 1)
+  expect("a CPU badge per output" count(filter(\(get(_ "text") == "CPU") marks)) 2)
+  expect("GPU badges when it fits" count(filter(\(get(_ "text") == "GPU") fit-marks)) 2)
+  expect("too many runs, the spawn blocks" vg-culprits(sys "70 runs of particles (GPU draws take 64)" nil) [["spawn" 0] ["spawn" 1]])
+  expect("radial blocks" vg-culprits(sys "5 radial blocks" nil) [["init" 1]])
+  expect("a long program, that output" vg-culprits(sys "the system needs 3000 words (GPU draws take 2048)" 0) [["output" 0]])
+  expect("capacity has no block" vg-culprits(sys "capacity 10 may cut 30 particles" nil) [])
+  expect("an error answer" first(vg-budget-text({"error" "no particle system"})) str("can't tell" ":" " no particle system"))
+  )

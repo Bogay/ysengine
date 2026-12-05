@@ -1,0 +1,110 @@
+!ys-0
+
+# ---- vfx-graph: the GPU budget ----
+# A bar over the canvas and a badge per output block (docs/editor.md, "VFX
+# Graph"), from what the engine says about the system shown
+# (host-particles, src/prelude/88-host.ys): whether each output fits a GPU
+# draw at its worst moment over one pass, and what it uses of each limit;
+# else the engine's own reason, with the block that causes it outlined.
+# Then the live and peak counts and what working them out costs. The
+# numbers come from the engine, so the bar can't drift from the renderer.
+
+VG-ASK =: 0.25
+VG-GPU-OK =: "#7ee08a"
+VG-GPU-NO =: "#ff8a8a"
+
+# What to ask the engine about system id at preview time t: the counts at t
+# and over one pass (24 times), and the GPU fit over them. tag "vg-info".
+defn vg-ask(s id t):
+  look =: ed-fx-look(s id)
+  len =: ed-fx-length(s id)
+  times =: mapv(\((_ * len) / 24.0) range(25))
+  opts =: merge(select-keys(look ["burst"]) hash-map("t" mod(t len) "times" times))
+  =>: host-particles(GAME "vg-info" second(ed-fx-split(id)) opts)
+
+# The answer's outputs, fitting or not.
+defn vg-gpu(info): if(sequential?(get(info "gpu")) get(info "gpu") [])
+
+defn vg-fits?(info):
+  gs =: vg-gpu(info)
+  =>: seq(gs) && every?(\(get(_ "ok")) gs)
+
+# The most any output uses of limit k.
+defn vg-most(info k): reduce(max 0 map(\(get(_ k 0)) vg-gpu(info)))
+
+defn vg-limit(info k): get-in(first(filter(\(get(_ "limits")) vg-gpu(info))) ["limits" k] 0)
+
+# The bar's text: [line color].
+defn vg-budget-text(info):
+  cond:
+    nil?(info): vector("GPU - asking the engine ..." "dim")
+    get(info "error"): vector(str("can't tell" ":" " " get(info "error")) VG-GPU-NO)
+    vg-fits?(info):
+      part =: \(str(_2 " " vg-most(info _1) "/" vg-limit(info _1)))
+      words =: format("program %d%%" int(clojure::math/round(double((100.0 * vg-most(info "words")) / max(1 vg-limit(info "words"))))))
+      =>: vector(str("fits the GPU  |  " part("runs" "runs") "  |  " part("slots" "attrs") "  |  " part("radial" "radial") "  |  " part("path" "path") "  |  " words) VG-GPU-OK)
+    else:
+      why =: first(keep(\(get(_ "why")) vg-gpu(info)))
+      =>: vector(str("drawn on the CPU" ":" " " why) VG-GPU-NO)
+
+# The counts line, and a note when this renderer draws on the CPU anyway.
+defn vg-counts-text(info):
+  ms =: get(info "ms")
+  here =: if(((get(info "gpu-used") == false) && vg-fits?(info)) "  |  drawn on the CPU here (software adapter)" "")
+  =>: if((map?(info) && contains?(info "live")) str("live " get(info "live" 0) "  |  peak " get(info "peak" 0) if(number?(ms) format("  |  %.3f ms a frame" double(ms)) "") here) "")
+
+# The rows (stage, i) that make output k (or the system) miss the GPU, for
+# the reason why.
+defn vg-rows-where(sys stage f):
+  vec: keep-indexed(fn([i b] when(f(b) vector(stage i))) get(sys stage []))
+
+defn vg-named(names): fn([b] vfx-impl-in?(ed-fxb-name(b) names))
+
+defn vg-culprits(sys why k):
+  w =: str(why)
+  rows =: partial(vg-rows-where sys)
+  named =: vg-named
+  cond:
+    re-find(/trail|on-death/ w): vec(concat(rows("output" named(["trail"])) rows("events" named(["on-death"]))))
+    re-find(/runs of particles|spawn blocks/ w): rows("spawn" named(["rate" "burst"]))
+    re-find(/attribute numbers/ w): rows("init" named(["set"]))
+    re-find(/radial/ w): rows("init" \(map?(ed-fxb-arg(_)) && contains?(ed-fxb-arg(_) "radial")))
+    re-find(/words|frames|texture/ w): if(k vector(vector("output" k)) [])
+    else: vector()
+
+# Every culprit row of info's refusals.
+defn vg-all-culprits(sys info):
+  vec: distinct(mapcat(\(if(get(_1 "ok") [] vg-culprits(sys get(_1 "why") _2))) vg-gpu(info) range(count(vg-gpu(info)))))
+
+# Outlines (canvas) around the culprit rows, and a GPU / CPU badge left of
+# each output row.
+defn vg-budget-marks(sys g info):
+  rowrect =: fn([stage i] get(first(filter(\(get(_ "i") == i) get(first(filter(\(get(_ "stage") == stage) get(g "nodes"))) "rows"))) "rect"))
+  outlines =: keep(fn([si] when(rowrect(si.0 si.1) hash-map("rect" ui-inset(rowrect(si.0 si.1) -2) "color" VG-GPU-NO "fill" false "line" 2))) vg-all-culprits(sys info))
+  gs =: vg-gpu(info)
+  badges =:
+    mapcat _ range(count(gs)):
+      fn(k):
+        r =: rowrect("output" k)
+        ok =: get(nth(gs k) "ok")
+        =>: if(r vector(hash-map("rect" vector(-46 (r.1 + 4) 40 18) "color" if(ok "#1f3a26" "#3a1f22")) hash-map("text" if(ok "GPU" "CPU") "x" -40 "y" (r.1 + 6) "size" 1.5 "color" if(ok VG-GPU-OK VG-GPU-NO))) [])
+  =>: vec(concat(outlines badges))
+
+# The bar, at the canvas' top right under the palette's row.
+defn vg-budget-bar(ui c info):
+  t =: vg-budget-text(info)
+  counts =: vg-counts-text(info)
+  y =: c.1 + 38
+  text =: text-wrap(t.0 (c.2 - 32) {"font" "outfit" "size" 13})
+  down =: 16 * dec(count(clojure::string/split-lines(text)))
+  ui =: ui-draw(ui hash-map("rect" vector((c.0 + 8) y (c.2 - 16) (40 + down)) "color" "#101219e0"))
+  ui =: ui-label(ui text (c.0 + 14) (y + 4) {"color" t.1 "size" 13})
+  =>: ui-label(ui counts (c.0 + 14) ((y + 22) + down) {"color" "dim" "size" 12})
+
+# Ask every VG-ASK seconds; take the answer. Returns [st fx].
+defn vg-budget-step(s st in id dt):
+  a =: host-particles-of(in "vg-info")
+  st =: if(a assoc(st "info" a) st)
+  due =: get(st "ask" VG-ASK) >= VG-ASK
+  st =: assoc(st "ask" if(due 0 (get(st "ask" VG-ASK) + dt)))
+  =>: vector(st if(due vector(vg-ask(s id get(st "t" 0))) []))
