@@ -1,0 +1,96 @@
+!ys-0
+
+# LAMPS: point lights and fog in 3D. A dark hall lit by four flickering lamps
+# on posts and a fifth carried round by a drone; fog swallows the far end.
+#   left / right   turn the camera
+#   F              fog on and off
+#   L              the lamps on and off
+# Uses light3d with pos (a point light: color, range, energy), camera3d's
+# fog, and a 3D group that carries the drone's lamp with it.
+
+W =: 640
+H =: 360
+
+# The lamps on posts: where each light is, and its colour.
+LAMPS =:: [[[-4, 1.6, -4], '#ffb060'], [[4, 1.6, -4], '#ffb060'], [[-4, 1.6, 4], '#80b0ff'], [[4, 1.6, 4], '#ff7080']]
+
+defn config()::
+  title: Lamps
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#05060a'
+
+defn init(env):: {"yaw": 0.5, "t": 0, "fog": true, "lamps": true}
+
+defn key?(in k): boolean(get(in.keys k))
+
+defn update(s in):
+  turn =: if(key?(in "right") 1 0) - if(key?(in "left") 1 0)
+  s =: assoc(s "t" (s.t + in.dt) "yaw" (s.yaw + (turn * 1.5 * in.dt)))
+  s =: if(get(in.pressed "f") assoc(s "fog" not(s.fog)) s)
+  =>: if(get(in.pressed "l") assoc(s "lamps" not(s.lamps)) s)
+
+defn camera(s):
+  cam =: cam3-orbit([0 0.5 0] s.yaw 0.45 11)
+  =>: if(s.fog assoc(cam "fog" {"color" "#0a0c14" "near" 6 "far" 20}) cam)
+
+# A lamp's light flickers a little, each at its own pace.
+defn lamp-view(s i lamp):
+  pos =: lamp.0
+  color =: lamp.1
+  flicker =: 0.85 + (0.15 * clojure::math/sin((s.t * (7 + i)) + (i * 2.1)))
+  post =:: {"mesh": "cylinder", "pos": [0, 0.75, 0], "scale": [0.12, 1.5, 0.12], "color": '#3a3630'}
+  bulb =: hash-map("mesh" "sphere" "pos" [0 1.6 0] "scale" 0.25 "color" color "unlit" true)
+  light =: hash-map("light3d" true "pos" [0 1.6 0] "color" color "range" 7 "energy" (2.2 * flicker))
+  parts =: if(s.lamps [post bulb light] [post])
+  =>: hash-map("group" parts "pos" assoc(pos 1 0))
+
+# The drone circles the hall with its own lamp, which its group carries.
+defn drone-view(s):
+  a =: s.t * 0.6
+  =>::
+    group:
+    - mesh: cube
+      scale: [0.5, 0.2, 0.5]
+      color: '#c8ccd8'
+    - mesh: sphere
+      pos: [0, -0.15, 0]
+      scale: 0.2
+      color: '#e8fff0'
+      unlit: true
+    - light3d: true
+      pos: [0, -0.3, 0]
+      color: '#c0ffe0'
+      range: 4
+      energy: 1.2
+    pos:: vector((6 * clojure::math/cos(a)) 1.2 (6 * clojure::math/sin(a)))
+    rot:: 0 - a
+
+# The hall: a floor, walls round it and a few crates to cast light on.
+defn hall-view(s)::
+- light3d: [-0.3, -1, -0.2]
+  color: '#101420'
+  ambient: '#0c0d12'
+- mesh: plane
+  scale: 18
+  color: '#9a948a'
+- meshes: [0, 1.5, -9,  0, 1.5, 9,  -9, 1.5, 0,  9, 1.5, 0]
+  mesh: cube
+  scales: [18, 3, 0.4,  18, 3, 0.4,  0.4, 3, 18,  0.4, 3, 18]
+  color: '#7a7268'
+- meshes: [-1.5, 0.5, -1,  1.2, 0.5, 1.5,  2.5, 0.5, -2.5,  -2.8, 0.5, 2.2]
+  mesh: cube
+  rots: [0.3, 1.1, 0.7, 0.2]
+  color: '#a08660'
+
+defn hud-view(s)::
+- text: 'left/right turn   F fog   L lamps'
+  x: 16
+  y: 340
+  size: 1
+  color: '#a8b4d0'
+
+defn view(s):
+  lamps =: map-indexed(partial(lamp-view s) LAMPS)
+  =>: vec(concat([camera(s)] hall-view(s) lamps [drone-view(s)] hud-view(s)))
