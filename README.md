@@ -332,7 +332,10 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/rig`**: parent and child entities. A tank (a physics body) carries a turret that
   aims at the mouse, a muzzle that fires, wheels, a plow that pushes crates (a kinematic child
   body) and a name tag that follows without turning; click a gem to attach it to the turret,
-  right click to drop them all. A second tank comes from `prefabs/tank.yaml` with its children.
+  right click to drop them all. An arm reaches for the gem with inverse kinematics (`scene-ik`),
+  X plays a clip whose `target:` tracks swing the arm and ram the plow, and a shot that hits the
+  rival flashes its `tint`, children and all. A second tank comes from `prefabs/tank.yaml` with
+  its children.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)

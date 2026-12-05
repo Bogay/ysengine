@@ -3,10 +3,13 @@
 # RIG: parent and child entities (docs/prelude/scene.md, "Parent and child
 # entities"). A tank carries a turret, a muzzle, wheels, a plow and a tag;
 # gems attach to the turret and drop off again; a rival tank comes from a
-# prefab with children.
-# Arrows: drive, up: hop, mouse: aim, space: fire, click: grab the gem
-# nearest the mouse onto the turret, right click: drop every gem, R: reset.
-# Online, player 1 drives and everyone grabs and fires.
+# prefab with children. An arm on the tank reaches with inverse kinematics
+# (docs/prelude/ik.md), X plays a clip that swings it and rams the plow
+# (timeline `target:` tracks), and a shot that hits the rival flashes it
+# red (its `tint`, which its children take too).
+# Arrows: drive, up: hop, mouse: aim, space: fire, X: bash, click: grab the
+# gem nearest the mouse onto the turret, right click: drop every gem, R: reset.
+# Online, player 1 drives and bashes, and everyone grabs and fires.
 
 W =: 640
 H =: 360
@@ -27,6 +30,7 @@ defn level(s env-or-state):
 defn fresh(seed)::
   seed:: seed
   next: 1
+  hits: 0
   aim: [400, 200]
 
 defn init(env): level(fresh(env.seed) env)
@@ -42,12 +46,31 @@ defn drive(s in):
     vy =: if(press?(in "up") -380 b.vy)
     =>: phys-set("tank" {"vel" vector((dir * 160) vy)})
 
-# The turret's world rot points at the mouse; the stored rot is local.
+# The turret points its muzzle at the mouse: scene-ik with two ids aims one
+# bone, writing the turret's local rot.
 defn aim(s in):
   m =: vector(in.mouse.x in.mouse.y)
-  t =: scene-to-world(s "turret" [0 0])
-  d =: v-sub(m t)
-  scene-set-world: assoc(s "aim" m) "turret" {"rot" det-atan2(d.1 d.0)}
+  scene-ik: assoc(s "aim" m) ["turret" "muzzle"] m
+
+# The free gem nearest point p, or nil.
+defn nearest-gem(s p):
+  free =: remove(\(get(_ "parent")) scene-find(s "gem"))
+  =>: first(sort-by(\(v-dist(p get(scene-posed(s get(_ "id")) "pos"))) free))
+
+# The arm's claw reaches for the gem a click would grab, or for the mouse
+# once every gem is carried (two-bone IK; out of reach it points that way).
+# The elbow stays up: bend -1 reaching right, 1 reaching left.
+defn reach(s in):
+  m =: vector(in.mouse.x in.mouse.y)
+  g =: nearest-gem(s m)
+  goal =: if(g get(scene-posed(s get(g "id")) "pos") m)
+  sh =: get(scene-posed(s "arm") "pos")
+  bend =: if((goal.0 >= sh.0) -1 1)
+  scene-ik: s ["arm" "forearm" "claw"] goal {"bend" bend}
+
+# X: the tank plays its bash clip from the start.
+defn bash(s in):
+  if press?(in "x"): scene-anim-restart(s "tank" "bash") s
 
 # A bullet: a root entity that flies from the muzzle along its world rot.
 defn fire(s):
@@ -68,21 +91,41 @@ defn dead?(entry):
   l =: get(second(entry) "life")
   =>: boolean(l && (l <= 0))
 
-# Move bullets; ones out of life go with scene-remove (they have no subtree).
+# Does world point p hit the rival tank? Its hull, turret included, in its
+# own space, so it works however the rival is turned.
+defn hits-rival?(s p):
+  q =: scene-to-local(s "rival" p)
+  =>: (abs(q.0) <= 32) && (q.1 >= -27) && (q.1 <= 14)
+
+# The ids of the shots inside the rival, sorted.
+defn rival-shots(s):
+  shots =: filter(\(get(_ "vel")) vals(s.entities))
+  =>: sort(map(\(get(_ "id")) filter(\(hits-rival?(s get(_ "pos"))) shots)))
+
+# Shots that hit the rival end there, and the rival flashes: its tint (which
+# its turret and wheels take too) jumps to red and tweens back to white.
+defn hit-rival(s):
+  ids =: if(scene-entity(s "rival") rival-shots(s) [])
+  if seq(ids):
+    then:
+      s2 =: reduce(fn([acc id] assoc-in(acc ["entities" id "life"] 0)) s ids)
+      s3 =: assoc-in(assoc(s2 "hits" (get(s2 "hits" 0) + count(ids))) ["entities" "rival" "tint"] "#ff5050")
+      =>: tween-to(s3 "rival" "tint" "#ffffff" 0.3 "out-quad")
+    else: s
+
+# Move bullets; ones that hit the rival or ran out of life go with
+# scene-remove (they have no subtree).
 defn bullets(s dt):
   ents =: into({} map(\(vector(first(_) fly(dt second(_)))) s.entities))
-  s2 =: assoc(s "entities" ents)
-  dead =: sort(map(first filter(dead? ents)))
+  s2 =: hit-rival(assoc(s "entities" ents))
+  dead =: sort(map(first filter(dead? s2.entities)))
   =>: reduce(fn([acc id] engine-split(scene-remove(acc id)).0) s2 dead)
 
 # Grab the free gem nearest the mouse (anywhere: the online sync check
 # clicks at random and should reparent often) onto the turret,
 # keeping where it is; then tween it in to sit on top of the barrel.
 defn grab(s in):
-  m =: vector(in.mouse.x in.mouse.y)
-  free =: remove(\(get(_ "parent")) scene-find(s "gem"))
-  near =: sort-by(\(v-dist(m get(scene-posed(s get(_ "id")) "pos"))) free)
-  g =: first(near)
+  g =: nearest-gem(s vector(in.mouse.x in.mouse.y))
   if g:
     then:
       n =: count(filter(\(get(_ "parent")) scene-find(s "gem")))
@@ -106,11 +149,14 @@ defn spin(s dt):
 defn play(s in):
   p0 =: net-input(in 0)
   s =: aim(s p0)
+  s =: bash(s p0)
   s =: reduce(player s net-inputs(in))
   s =: bullets(s in.dt)
   s =: spin(s in.dt)
   r =: tweens-step(s in.dt)
-  s =: r.0
+  s =: first(scene-animate(r.0 in.dt))
+  # After the clip steps, so the arm reaches from where it is drawn.
+  s =: reach(s p0)
   mv =: drive(s p0)
   apply fx: s concat(remove(nil? vector(mv)) scene-follow-bodies(s))
 
@@ -121,4 +167,4 @@ defn update(s in):
 defn view(s):
   concat:
     scene-draw(s)
-    vector({"text" "arrows drive  mouse aims  space fires  click grabs a gem  right click drops" "x" 10 "y" 8 "size" 1 "color" "#8890a8"})
+    vector({"text" "arrows drive  mouse aims  space fires  x bashes" "x" 10 "y" 8 "size" 1 "color" "#8890a8"} {"text" "click grabs a gem  right click drops them" "x" 10 "y" 20 "size" 1 "color" "#8890a8"} {"text" str("hits " get(s "hits" 0)) "x" 560 "y" 8 "size" 1 "color" "#8890a8"})

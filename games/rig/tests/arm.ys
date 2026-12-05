@@ -1,0 +1,41 @@
+# The arm (IK), the bash clip (timeline targets) and hit flashes (tint):
+# run with `gay-engine test games/rig`.
+
+s0 =: test-init(1)
+
+# A gem within the arm's reach (the shoulder is at [140 288]), under the
+# mouse: the claw lands on it, with the elbow up.
+sg =: assoc-in(s0 ["entities" "gem1" "pos"] [170 260])
+s1 =: test-step(sg {"mouse" {"x" 170 "y" 260}})
+sh =: get(scene-posed(s1 "arm") "pos")
+el =: get(scene-posed(s1 "forearm") "pos")
+cl =: get(scene-posed(s1 "claw") "pos")
+# Every gem carried: it reaches for the mouse, straight when out of reach.
+sc =: reduce(fn([acc id] assoc-in(acc ["entities" id "parent"] "turret")) s0 ["gem1" "gem2" "gem3"])
+s2 =: test-step(sc {"mouse" {"x" 40 "y" 288}})
+cl2 =: get(scene-posed(s2 "claw") "pos")
+
+# X plays the bash clip on the tank; at t 0.12 the plow is 16 forward.
+sb =: test-step(s0 {"pressed" ["x"]})
+sb2 =: assoc-in(sb ["entities" "tank" "anim" "t"] 0.12)
+plow0 =: get(scene-posed(s0 "plow") "pos")
+plow1 =: get(scene-posed(sb2 "plow") "pos")
+
+# A shot inside the rival ends there and the rival flashes red, children too.
+shot =:: {id: shot9, pos: [520, 262], vel: [0, 0], life: 1, look: {circle: 2}}
+sh0 =: assoc-in(s0 ["entities" "shot9"] shot)
+sh1 =: test-step(sh0 {})
+tint =: get(scene-posed(sh1 "rival/turret") "tint")
+sh2 =: reduce(fn([acc _] test-step(acc {})) sh1 range(30))
+
+=>: check(
+  near("the claw reaches the gem" cl [170 260])
+  near("the bones keep their lengths" [v-dist(sh el) v-dist(el cl)] [24 20])
+  truthy("the elbow is up" \(_ < 0) v-cross(v-sub(cl sh) v-sub(el sh)) )
+  near("out of reach the arm points at the mouse" cl2 [96 288])
+  expect("x plays bash" get-in(sb ["entities" "tank" "anim" "clip"]) "bash")
+  near("bash rams the plow forward" v-sub(plow1 plow0) [16 0])
+  expect("the shot is gone" get(sh1.entities "shot9") nil)
+  expect("a hit counts" sh1.hits 1)
+  truthy("the rival's turret takes the red tint" \(color-rgba(_).1 < 128) tint)
+  expect("the flash fades back to white" get(scene-entity(sh2 "rival") "tint") "#ffffff"))
