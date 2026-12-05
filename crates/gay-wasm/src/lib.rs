@@ -22,7 +22,8 @@
 //! about [`FUEL_PER_SLICE`] instructions, and between slices ysc's time and
 //! memory limits are looked at, so an endless loop in a plugin stops like
 //! one in YS (and the module, stopped halfway, may be left in a bad state:
-//! the game is stopped anyway). Its memory is capped at [`MAX_MEMORY`].
+//! the game is stopped anyway). Its memory is capped at [`MAX_MEMORY`], its tables at
+//! [`MAX_TABLE_ELEMENTS`] elements.
 
 use gay_guest::{Export, Guest};
 use gay_guest_abi::{Val, decode_all, decode_answer, encode};
@@ -41,6 +42,10 @@ pub const FUEL_PER_SLICE: u64 = 1 << 20;
 const START_FUEL: u64 = FUEL_PER_SLICE * 64;
 /// The most linear memory a plugin may have.
 pub const MAX_MEMORY: usize = 64 << 20;
+/// The most elements a plugin's tables may have, each (a table of 100M
+/// functions would take about a gigabyte), and the most tables.
+pub const MAX_TABLE_ELEMENTS: usize = 1 << 20;
+const MAX_TABLES: usize = 16;
 
 /// How YS reaches one function.
 enum Way {
@@ -79,7 +84,13 @@ pub fn load(engine: &Engine, plugin: &str, wasm: &[u8], fns: &[&str]) -> Result<
     if let Some(i) = module.imports().next() {
         return Err(format!("{plugin}.wasm imports {}::{}, but a plugin may import nothing", i.module(), i.name()));
     }
-    let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
+    let limits = StoreLimitsBuilder::new()
+        .memory_size(MAX_MEMORY)
+        .memories(1)
+        .table_elements(MAX_TABLE_ELEMENTS)
+        .tables(MAX_TABLES)
+        .instances(1)
+        .build();
     let mut store = Store::new(engine, limits);
     store.limiter(|l| l);
     store.set_fuel(START_FUEL).map_err(e)?;

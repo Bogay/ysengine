@@ -154,3 +154,18 @@ fn hot_reload_keeps_the_names_a_game_holds() {
     gay_wasm::install(&mut rt, &engine, "r", &v2, &["v"], Some(slot)).unwrap();
     assert_eq!(run(&mut rt, "(held)"), Ok(Value::Int(2)));
 }
+
+/// A huge table is refused like a huge memory, and so is growing one past
+/// the cap (table.grow answers -1).
+#[test]
+fn tables_are_capped() {
+    let e = gay_wasm::engine();
+    let bomb = wat::parse_str(r#"(module (memory (export "memory") 1) (table 100000000 funcref) (func (export "one") (result i32) i32.const 1))"#).unwrap();
+    assert!(gay_wasm::load(&e, "bomb", &bomb, &["one"]).is_err());
+    let grow = wat::parse_str(r#"(module (memory (export "memory") 1) (table 1 funcref)
+        (func (export "grow") (param i32) (result i32) ref.null func local.get 0 table.grow 0))"#).unwrap();
+    let g = gay_wasm::load(&e, "grow", &grow, &["grow"]).unwrap();
+    use gay_guest::Guest;
+    assert_eq!(g.call(0, &[Value::Int(10)]).ok().unwrap(), Value::Int(1));
+    assert_eq!(g.call(0, &[Value::Int(100_000_000)]).ok().unwrap(), Value::Int(-1));
+}
