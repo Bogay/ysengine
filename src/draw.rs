@@ -673,6 +673,58 @@ pub struct Scene3d {
     /// When it started among the view's scenes: scenes that split at the same
     /// batch draw in this order.
     pub order: u32,
+    /// A viewport's `cut-y` (`View3d`): pixels above this world height are
+    /// not drawn, and meshes wholly above it are not picked. None: all.
+    pub cut_y: Option<f32>,
+}
+
+/// How a host's `viewport` shows a hosted game's 3D, for an editor's view
+/// of an indoor level (the editor's 3D tool): `cut-y: h` leaves out what is
+/// above world height h, and `full-bright: true` draws the scene in plain
+/// light: every `color` tint white (its alpha kept), a grey sun from the
+/// default direction over grey ambient (`full_bright_light`), no point
+/// lights and no fog. The game itself never sees it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct View3d {
+    pub cut_y: Option<f32>,
+    pub full_bright: bool,
+}
+
+impl View3d {
+    /// A viewport command's `cut-y` (a number; nil: none) and `full-bright`.
+    pub fn of<'v, N: Node<'v>>(cmd: N) -> Result<View3d, String> {
+        let cut_y = match cmd.get("cut-y") {
+            None => None,
+            Some(v) if v.is_null() => None,
+            Some(v) => Some(v.as_f64().filter(|x| x.is_finite()).ok_or(format!("viewport cut-y needs a number, not {}", v.to_json()))? as f32),
+        };
+        let full_bright = match cmd.get("full-bright") {
+            None => false,
+            Some(v) if v.is_null() => false,
+            Some(v) => v.as_bool().ok_or(format!("viewport full-bright needs true or false, not {}", v.to_json()))?,
+        };
+        Ok(View3d { cut_y, full_bright })
+    }
+
+    /// Full bright's light: the default sun's direction, dimmer than the
+    /// default (a top face about two thirds white, the sides darker), so
+    /// white meshes keep their shape and the editor's grid shows over them.
+    pub fn full_bright_light() -> crate::mesh::Light {
+        crate::mesh::Light { color: [0.45; 3], ambient: [0.25; 3], ..Default::default() }
+    }
+
+    /// Apply to a scene built from the hosted game's view.
+    pub fn apply(self, scene: &mut Scene3d) {
+        scene.cut_y = self.cut_y;
+        if self.full_bright {
+            scene.light = View3d::full_bright_light();
+            scene.points.clear();
+            scene.camera.fog = None;
+            for d in &mut scene.draws {
+                d.tint = [1.0, 1.0, 1.0, d.tint[3]];
+            }
+        }
+    }
 }
 
 /// What the renderer knows about a draw's mesh and image, for `Scene3d::plan`.
@@ -993,6 +1045,11 @@ impl<'a> Builder<'a> {
         for (i, mesh, model, pass) in std::mem::take(&mut self.id_meshes) {
             let Some((lo, hi)) = self.textures.mesh_bounds(mesh) else { continue };
             let scene = pass.map_or(&self.scene, |k| &self.clipped[k]);
+            if let Some(cut) = scene.cut_y
+                && world_min_y(&model, lo, hi) > cut
+            {
+                continue;
+            }
             let m = crate::mesh::mul(&scene.view_proj(logical), &model);
             let clip = |p: [f32; 3]| {
                 let c = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
@@ -2097,6 +2154,7 @@ impl<'a> Builder<'a> {
         let Some(game) = self.hosted.get(id).cloned() else { return Ok(()) };
         let m = viewport_transform([x, y, w, h], game.size, &game.scale, cmd.get("camera"));
         let camera3d = viewport_camera3d(cmd)?;
+        let view3d = View3d::of(cmd)?;
         let mut children = Vec::with_capacity(game.view.len() + 2);
         children.push(serde_json::json!({"rect": [0, 0, game.size.0, game.size.1], "color": game.background}));
         children.extend(with_camera3d(&game.view, camera3d.as_ref()));
@@ -2118,10 +2176,17 @@ impl<'a> Builder<'a> {
         // The host's lights don't reach into a hosted game's view.
         let saved_lit = (self.lit.take(), self.light_set.take());
         let mut r = Ok(());
+        let first_scene = self.clipped.len();
         for c in &children {
             if let Err(e) = self.command(c)
                 && r.is_ok() {
                 r = Err(e);
+            }
+        }
+        // Its 3D went to scenes of its own (pass Some(None) above).
+        if view3d != View3d::default() {
+            for scene in &mut self.clipped[first_scene..] {
+                view3d.apply(scene);
             }
         }
         (self.scope, self.no_ids, self.linear, self.blend) = saved;
@@ -3269,6 +3334,16 @@ pub fn viewport_transform<'v, N: Node<'v>>(rect: [f32; 4], size: (u32, u32), sca
     [a, 0.0, 0.0, d, cx - a * (gw / 2.0 + px), cy - d * (gh / 2.0 + py)]
 }
 
+/// The lowest world y of the box (lo, hi) placed by `model`.
+fn world_min_y(model: &crate::mesh::Mat4, lo: [f32; 3], hi: [f32; 3]) -> f32 {
+    (0..8)
+        .map(|k| {
+            let p = [if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }];
+            crate::mesh::transform_point(model, p)[1]
+        })
+        .fold(f32::MAX, f32::min)
+}
+
 /// The inverse of an affine map, None when it squashes the plane flat.
 pub fn invert(m: [f32; 6]) -> Option<[f32; 6]> {
     let det = m[0] * m[3] - m[1] * m[2];
@@ -3292,6 +3367,8 @@ pub struct Placement {
     pub input: bool,
     /// The viewport's `camera3d` (picks through it see what it shows).
     pub camera3d: Option<Value>,
+    /// Its `cut-y` and `full-bright` (picks leave out what is cut away).
+    pub view3d: View3d,
 }
 
 impl Placement {
@@ -3327,6 +3404,7 @@ pub fn viewports<'v, N: Node<'v>>(view: impl IntoIterator<Item = N>, hosted: &Ho
                     game: compose(xf, m),
                     input: c.get("input").and_then(N::as_bool).unwrap_or(false),
                     camera3d: viewport_camera3d(c).ok().flatten(),
+                    view3d: View3d::of(c).unwrap_or_default(),
                 });
             }
         }
@@ -3396,7 +3474,7 @@ pub fn pick_view_with<'v, N: Node<'v>>(
                         &shown
                     }
                 };
-                pick_hosted(textures, game, id, scale * k, &one).get("pick").cloned().unwrap_or(Value::Null)
+                pick_hosted_in(textures, game, id, scale * k, &one, place.view3d).get("pick").cloned().unwrap_or(Value::Null)
             }
             _ => Value::from(Vec::<String>::new()),
         };
@@ -3409,12 +3487,22 @@ pub fn pick_view_with<'v, N: Node<'v>>(
 /// game's view, with its own assets: for the game's own `pick` effects, and
 /// for picks through a viewport.
 pub fn pick_hosted(textures: &mut dyn Textures, game: &HostedView, id: &str, scale: f32, picks: &[Value]) -> Value {
+    pick_hosted_in(textures, game, id, scale, picks, View3d::default())
+}
+
+/// `pick_hosted` as a viewport with `view3d` shows the game: what its
+/// `cut-y` cuts away is not picked.
+pub fn pick_hosted_in(textures: &mut dyn Textures, game: &HostedView, id: &str, scale: f32, picks: &[Value], view3d: View3d) -> Value {
     let mut b = Builder::new(textures);
     b.scale = scale;
     b.scope = scope_prefix(id);
     b.record_ids();
     for cmd in &game.view {
         let _ = b.command(cmd);
+    }
+    view3d.apply(&mut b.scene);
+    for scene in &mut b.clipped {
+        view3d.apply(scene);
     }
     let shapes = b.take_ids(game.size);
     answer_picks(&shapes, picks)
@@ -4919,6 +5007,45 @@ mod tests {
         let plain = vec![json!({"viewport": "g", "rect": [0, 0, 200, 200]})];
         let a = pick_view_with(&mut t, &plain, 1.0, (200, 200), &[at(125.0)], &hosted);
         assert_eq!(a["t"], json!([]));
+    }
+
+    /// A viewport's `cut-y` and `full-bright` (View3d) change only the
+    /// hosted game's scenes in it, and picks skip what the cut leaves out.
+    #[test]
+    fn viewport_cut_y_and_full_bright() {
+        let hosted = hosted_one(json!([
+            {"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1], "fog": {"color": "black", "near": 1, "far": 2}},
+            {"light3d": [0, -1, 0], "color": "black"},
+            {"light3d": true, "pos": [0, 1, 0]},
+            {"mesh": "cube", "id": "floor", "color": [1, 0, 0, 0.5]},
+            {"meshes": [0, 5, 0], "mesh": "cube", "id": "roof", "colors": [[0, 0, 1, 1]]},
+        ]));
+        let mut t = Cube;
+        let mut b = Builder::new(&mut t);
+        b.hosted = hosted.clone();
+        b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200]})).unwrap();
+        let s = &b.clipped[0];
+        assert_eq!((s.cut_y, s.points.len(), s.camera.fog.is_some(), s.draws[0].tint), (None, 1, true, [1.0, 0.0, 0.0, 0.5]));
+        b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "cut-y": 1.5, "full-bright": true})).unwrap();
+        let s = &b.clipped[1];
+        assert_eq!((s.cut_y, s.points.len(), s.camera.fog), (Some(1.5), 0, None));
+        assert_eq!(s.light, View3d::full_bright_light());
+        assert_eq!(s.draws.iter().map(|d| d.tint).collect::<Vec<_>>(), [[1.0, 1.0, 1.0, 0.5], [1.0; 4]], "white, alpha kept");
+        assert!(b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "cut-y": "high"})).is_err());
+        assert!(b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "full-bright": 1})).is_err());
+        drop(b);
+        // From above, the roof covers the floor; cut, the floor is picked.
+        let at = json!({"pick": [200, 100], "tag": "t", "viewport": "g"});
+        let pick = |extra: Value| {
+            let mut port = json!({"viewport": "g", "rect": [0, 0, 400, 200]});
+            port.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            pick_view_with(&mut Cube, &[port], 1.0, (400, 200), std::slice::from_ref(&at), &hosted)["t"].clone()
+        };
+        assert_eq!(pick(json!({})), json!(["roof", "floor"]));
+        assert_eq!(pick(json!({"cut-y": 2})), json!(["floor"]));
+        assert_eq!(pick(json!({"cut-y": 6})), json!(["roof", "floor"]));
+        let places = viewports(&[json!({"viewport": "g", "rect": [0, 0, 1, 1], "cut-y": 2})], &hosted);
+        assert_eq!(places[0].view3d, View3d { cut_y: Some(2.0), full_bright: false });
     }
 
     #[test]

@@ -166,6 +166,18 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   ground plane. The selected one gets arrows (drag to move along x, y or z)
   and a ring (drag to turn it around y, its `rot`). With Grid on, moves go in
   half units and turns in 15 degrees. Play shows the game's own camera again.
+  For an indoor level the right panel has a **View** row above the
+  inspector: **Cut above y** hides everything above the height beside it
+  (default 2; dragging or typing a height turns it on), cutting through
+  walls, so the ceiling no longer hides the level, and entities above it
+  lose their dots and can't be clicked; **Full bright** draws the scene in
+  plain light (no `color` tints, a plain grey sun, no lamps or fog), so a
+  dark game shows. Both change only the editor's view, for this session:
+  the game, Play and `shot`s of the game itself see nothing of them.
+  `{cmd: view-3d}` sets them too. A game that opens on a title screen
+  draws that under the open scene's dots; with `env.edit` its `init` can
+  start in the scene being edited (see
+  [What the game knows in the editor](#what-the-game-knows-in-the-editor)).
 
 ## Assets and prefabs
 
@@ -771,6 +783,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: input-save}` / `{cmd: input-revert}` | write `input.yaml` (replies once it is written); go back to the file |
 | `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
+| `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's View row: Cut above y (`cut`, at `cut-y`) and Full bright (`bright`), each optional, for this session; a `shot` with the `3d` tool on shows them. Replies `cut`, `cut-y` and `bright` |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay-engine lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
@@ -933,7 +946,7 @@ name order before `main.ys`:
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
-| `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
+| `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos, the View row (cut above y, full bright). |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |

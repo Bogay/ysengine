@@ -214,7 +214,7 @@ mod tests {
 
     fn place() -> Placement {
         let m = draw::viewport_transform::<&Value>([100.0, 50.0, 200.0, 100.0], (400, 200), "fit", None);
-        Placement { id: "g".into(), rect: [100.0, 50.0, 200.0, 100.0], outer: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], game: m, input: true, camera3d: None }
+        Placement { id: "g".into(), rect: [100.0, 50.0, 200.0, 100.0], outer: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], game: m, input: true, camera3d: None, view3d: Default::default() }
     }
 
     #[test]

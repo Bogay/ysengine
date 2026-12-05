@@ -131,6 +131,15 @@ background colour. `opts`:
 - `"camera3d"`: a `camera3d` command (or just `[x y z]`) used in place of the
   game's own, where the game puts its own (an editor's orbit camera). Picks
   through the viewport see the game through it too.
+- `"cut-y" h`: the game's 3D is not drawn above world height `h` (each pixel
+  above it is left out, so a wall through the cut shows its lower part), and
+  picks through the viewport skip meshes wholly above it: an editor's view
+  of an indoor level without its ceiling.
+- `"full-bright" true`: the game's 3D in plain light: every `color` tint
+  white (its alpha kept), a plain grey sun (from the default direction) and ambient in place of the game's
+  `light3d`, and no point lights or fog, so a dark level shows.
+  The game itself never sees `cut-y` or `full-bright`; without them the
+  pixels are the same as before.
 - `"input" true`: while it plays, it gets your keys and text, and the mouse in
   its own canvas coordinates (the buttons and the wheel only while the mouse is
   inside the rect). You still get your own input too.

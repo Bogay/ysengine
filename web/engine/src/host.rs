@@ -3,7 +3,7 @@
 //! of its host's input (src/host_input.rs), the same code as the desktop's.
 //!
 //! Everything crosses as JSON text the page wrote itself. A placement is
-//! `{id rect outer game input camera3d}`, as `draw::Placement`.
+//! `{id rect outer game input camera3d view3d}`, as `draw::Placement`.
 
 use crate::draw::{self, HostedView, Placement};
 use crate::host_input;
@@ -29,7 +29,7 @@ fn fixed<const N: usize>(v: Option<&Value>) -> Option<[f32; N]> {
 }
 
 fn placement_json(p: &Placement) -> Value {
-    json!({"id": p.id, "rect": p.rect, "outer": p.outer, "game": p.game, "input": p.input, "camera3d": p.camera3d})
+    json!({"id": p.id, "rect": p.rect, "outer": p.outer, "game": p.game, "input": p.input, "camera3d": p.camera3d, "view3d": {"cut-y": p.view3d.cut_y, "full-bright": p.view3d.full_bright}})
 }
 
 fn placement_of(v: &Value) -> Option<Placement> {
@@ -40,6 +40,7 @@ fn placement_of(v: &Value) -> Option<Placement> {
         game: fixed(v.get("game"))?,
         input: v.get("input").and_then(Value::as_bool).unwrap_or(false),
         camera3d: v.get("camera3d").filter(|c| !c.is_null()).cloned(),
+        view3d: v.get("view3d").and_then(|w| draw::View3d::of(w).ok()).unwrap_or_default(),
     })
 }
 
