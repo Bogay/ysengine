@@ -73,6 +73,7 @@ client.
 | move toward a point at a set speed | `v-approach`, `approach` | [move](move.md), [math](math.md) |
 | follow smoothly, or spring back | `smooth-damp`, `spring-step` (and `v-` forms) | [move](move.md) |
 | turn toward an angle | `angle-approach`, `angle-to`, `angle-diff` | [move](move.md) |
+| reach for a point with an arm, a leg or a tail (inverse kinematics) | `scene-ik`, `ik-two-bone`, `ik-chain` | [ik](ik.md) |
 | chase, flee, arrive, keep apart, wander | `steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`, `steer-wander` | [move](move.md) |
 | move along a curve or a path by distance | `curve-*` | [curve](curve.md) |
 | rigid bodies and a platformer character | `phys-*` | [physics](physics.md) |
@@ -154,7 +155,7 @@ client.
 [fmt](fmt.md) · [collide](collide.md) · [geom](geom.md) · [curve](curve.md) · [rng](rng.md) ·
 [noise](noise.md) · [move](move.md) · [input](input.md) · [pick](pick.md) ·
 [physics](physics.md) · [timer](timer.md) · [events](events.md) · [fsm](fsm.md) ·
-[scene](scene.md) · [color](color.md) · [particle](particle.md) ·
+[scene](scene.md) · [ik](ik.md) · [color](color.md) · [particle](particle.md) ·
 [particle-file](particle-file.md) · [juice](juice.md) · [grid](grid.md) ·
 [tilemap](tilemap.md) (and path) · [terrain](terrain.md) · [3d](3d.md) ·
 [sprite](sprite.md) · [timeline](timeline.md) · [camera](camera.md) · [tween](tween.md) ·

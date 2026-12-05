@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **2D inverse kinematics in the prelude** (`ik`, [docs/prelude/ik.md](docs/prelude/ik.md)).
+  `ik-two-bone` solves an arm or a leg with the elbow or knee on the side you pick (`bend` 1 or -1)
+  and points it straight at a target out of reach; `ik-chain` moves a longer chain (a tail, a
+  tentacle) with FABRIK; `scene-ik(s ids target)` poses parent and child entities with either, so a
+  rig from a scene or a prefab reaches for the mouse in one line. Only arithmetic and det trig, so it
+  is safe in rollback and lockstep games.
+
 - **Images over HTTP** ([#470](https://github.com/Bogay/ysengine/issues/470)). An `http` GET with
   `"as" "image" "name" n` (prelude `http-image(id url name)`) answers with a picture instead of a body:
   the engine decodes the PNG or JPEG off the game thread, and `sprite`, `sprites`, a tilemap `sheet`, a

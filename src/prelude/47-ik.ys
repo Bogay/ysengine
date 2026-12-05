@@ -1,0 +1,140 @@
+# ---- ik: point arms, legs and tails at a target (inverse kinematics) ----
+# Two-bone IK for an arm or a leg (shoulder, elbow, hand), FABRIK for a
+# longer chain (a tail, a tentacle, a crane), and scene-ik, which poses
+# parent and child entities with either (docs/prelude/ik.md):
+#   r =: ik-two-bone([0 0] mouse 40 30)       r.rots is [shoulder elbow]
+#   pts =: ik-chain(s.tail mouse)               joints; the first one stays
+#   s =: scene-ik(s ["arm" "forearm" "hand"] mouse {"bend" -1})
+# Angles are radians, 0 along +x and growing clockwise on screen (y grows
+# down), like rot. Only + - * / sqrt and det- trig, so every machine agrees.
+
+# acos(c) for c in [-1, 1], from det-atan2.
+defn ik-impl-acos(c):
+  k =: clamp(c -1 1)
+  =>: det-atan2(clojure::math/sqrt(1 - (k * k)) k)
+
+# The point len along the line from `from` toward `to` (+x when they meet).
+defn ik-impl-place(from to len):
+  d =: v-sub(to from)
+  l =: v-len(d)
+  if zero?(l):
+    then: vector((from.0 + len) from.1)
+    else: v-add(from v-scale(d (len / l)))
+
+# ---- two bones
+
+# Two-bone IK: a bone len1 long from root, then one len2 long from its end,
+# so the second one's tip reaches target. bend picks the side the joint
+# (elbow, knee) sits on: 1 (default) clockwise of the root-to-target line
+# on screen (below it when reaching right), -1 the other side.
+# Out of reach, the limb points straight at the target; too close (inside
+# |len1 - len2|) it folds as far as it can. Returns a map:
+#   "rots"    [a1 a2]: a1 the first bone's world angle, a2 the second
+#             bone's angle relative to the first (its local rot as a child)
+#   "joint"   where the bones meet, "end" where the tip lands
+#   "reached" whether the tip is on the target
+defn ik-two-bone(root target len1 len2 bend=1):
+  d =: v-sub(target root)
+  dist =: v-len(d)
+  lo =: abs(len1 - len2)
+  hi =: len1 + len2
+  reach =: clamp(dist lo hi)
+  base =: if(zero?(dist) 0 det-atan2(d.1 d.0))
+  side =: if((bend < 0) -1 1)
+  # The angles at the root (A) and at the joint (B), by the law of cosines.
+  ca =: if(zero?(reach) 0 ((((len1 * len1) + (reach * reach)) - (len2 * len2)) / (2 * len1 * reach)))
+  cb =: (((len1 * len1) + (len2 * len2)) - (reach * reach)) / max((2 * len1 * len2) 0.000000000001)
+  a1 =: base + (side * ik-impl-acos(ca))
+  a2 =: side * (ik-impl-acos(cb) - clojure::math/PI)
+  joint =: v-add(root vector((len1 * det-cos(a1)) (len1 * det-sin(a1))))
+  a12 =: a1 + a2
+  tip =: v-add(joint vector((len2 * det-cos(a12)) (len2 * det-sin(a12))))
+  =>: hash-map("rots" vector(a1 a2) "joint" joint "end" tip "reached" ((dist >= lo) && (dist <= hi)))
+
+# ---- chains (FABRIK)
+
+# The length of each bone of a chain of joints [[x y] ...].
+defn ik-lengths(points):
+  vec: map(\(v-dist(nth(points _) nth(points inc(_)))) range(dec(count(points))))
+
+defn ik-impl-back(lens target pts):
+  n =: count(pts)
+  =>: reduce(fn([acc i] assoc(acc i ik-impl-place(get(acc inc(i)) get(acc i) get(lens i)))) assoc(pts dec(n) target) range((n - 2) -1 -1))
+
+defn ik-impl-forth(lens root pts):
+  =>: reduce(fn([acc i] assoc(acc i ik-impl-place(get(acc dec(i)) get(acc i) get(lens dec(i))))) assoc(pts 0 root) range(1 count(pts)))
+
+# Moves a chain of joints [[x y] ...] so its last joint reaches target, by
+# FABRIK: the first joint stays put and every bone keeps its length. Out of
+# reach, the chain points straight at the target. It runs up to iterations
+# passes (default 10), stopping once the tip is within tol (default 0.01).
+# Start from last tick's joints so the chain moves smoothly.
+defn ik-chain(points target iterations=10 tol=0.01):
+  pts =: vec(points)
+  n =: count(pts)
+  root =: first(pts)
+  lens =: ik-lengths(pts)
+  total =: apply(+ 0 lens)
+  cond:
+    (n < 2): pts
+    (v-dist(root target) >= total): ik-impl-straight(lens root target)
+    else: ik-impl-solve(lens root target pts iterations tol)
+
+# The chain pointed straight from root at target.
+defn ik-impl-straight(lens root target):
+  reduce: fn([acc l] conj(acc ik-impl-place(last(acc) target l))) vector(root) lens
+
+defn ik-impl-solve(lens root target pts iterations tol):
+  loop [k iterations p pts]:
+    if ((k <= 0) || (v-dist(last(p) target) <= tol)):
+      then: p
+      else:
+        recur: dec(k) ik-impl-forth(lens root ik-impl-back(lens target p))
+
+# The rots that pose a chain of joints as parent and child entities: the
+# first bone's world angle, then each bone's angle relative to the one
+# before (in (-pi, pi]). One fewer than the joints.
+defn ik-chain-rots(points):
+  world =: ik-impl-angles(vec(points))
+  =>: vec(cons(first(world) map(\(angle-diff(_1 _2)) world rest(world))))
+
+# ---- entities
+
+# Poses a chain of parent and child entities so the last one reaches target
+# (a world point). ids runs from the root joint to the tip, each a child of
+# the one before: ["shoulder" "elbow" "hand"]. Bones are where the
+# children sit, so their lengths and rest angles come from the scene; only
+# rots change (written with scene-set-world, so the root follows its own
+# parent). Two ids aim one bone, three use ik-two-bone, more use ik-chain
+# from the current pose. opts: "bend" (1 or -1, for three ids),
+# "iterations" and "tol" (for ik-chain). Assumes a positive, uniform scale.
+defn scene-ik(s ids target opts=nil):
+  ids =: vec(ids)
+  n =: count(ids)
+  bad =: first(filter(\(scene-parent(s nth(ids _)) != nth(ids dec(_))) range(1 n)))
+  when bad:
+    throw: ex-info(str("scene-ik" ":" " " pr-str(nth(ids bad)) " is not a child of " pr-str(nth(ids dec(bad)))) {})
+  if (n < 2):
+    then: s
+    else:
+      pts =: vec(map(\(get(scene-posed(s _) "pos")) ids))
+      # Each bone's angle in its joint's own space (where the child sits).
+      rests =: vec(map(\(angle-to([0 0] scene-to-local(s nth(ids _) nth(pts inc(_))))) range(dec(n))))
+      world =: ik-impl-world(pts target opts)
+      =>: reduce(fn([acc i] scene-set-world(acc nth(ids i) {"rot" (nth(world i) - nth(rests i))})) s range(dec(n)))
+
+# The world angle each bone of joints pts should point along.
+defn ik-impl-world(pts target opts):
+  n =: count(pts)
+  cond:
+    (n == 2): vector(angle-to(first(pts) target))
+    (n == 3): ik-impl-two-world(pts target get(opts "bend" 1))
+    else: ik-impl-angles(ik-chain(pts target get(opts "iterations" 10) get(opts "tol" 0.01)))
+
+defn ik-impl-two-world(pts target bend):
+  r =: ik-two-bone(first(pts) target v-dist(pts.0 pts.1) v-dist(pts.1 pts.2) bend)
+  =>: vector(r.rots.0 (r.rots.0 + r.rots.1))
+
+# The world angle of each bone of a chain of joints.
+defn ik-impl-angles(pts):
+  vec: map(\(angle-to(nth(pts _) nth(pts inc(_)))) range(dec(count(pts))))

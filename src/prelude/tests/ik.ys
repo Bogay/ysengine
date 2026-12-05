@@ -1,0 +1,74 @@
+# Tests for 47-ik.ys.
+
+ik-r =: ik-two-bone([0 0] [50 0] 40 30)
+ik-up =: ik-two-bone([0 0] [50 0] 40 30 -1)
+ik-far =: ik-two-bone([10 10] [110 10] 40 30)
+ik-near =: ik-two-bone([0 0] [5 0] 40 30)
+ik-odd =: ik-two-bone([20 30] [-10 70] 25 35)
+
+ik-line =:: [[0, 0], [10, 0], [20, 0], [30, 0]]
+ik-c =: ik-chain(ik-line [15 15])
+ik-cfar =: ik-chain(ik-line [0 100])
+ik-one =: ik-chain([[4 4]] [9 9])
+
+# An arm under a turned body: shoulder, then a forearm that sits below the
+# shoulder (its bone runs along +y in the shoulder's space), then a hand.
+ik-s =::
+  entities:
+    body: {id: body, pos: [100, 100], rot: 0.5}
+    shoulder: {id: shoulder, parent: body, pos: [10, 0]}
+    forearm: {id: forearm, parent: shoulder, pos: [0, 40]}
+    hand: {id: hand, parent: forearm, pos: [30, 0]}
+    t1: {id: t1, parent: hand, pos: [10, 0]}
+    t2: {id: t2, parent: t1, pos: [10, 0]}
+    gun: {id: gun, pos: [0, 0], rot: 2}
+    tip: {id: tip, parent: gun, pos: [0, -20]}
+    loose: {id: loose, pos: [5, 5]}
+
+defn ik-pos(s id): get(scene-posed(s id) "pos")
+ik-goal =:: [150, 120]
+ik-arm =: scene-ik(ik-s ["shoulder" "forearm" "hand"] ik-goal)
+ik-arm-up =: scene-ik(ik-s ["shoulder" "forearm" "hand"] ik-goal {"bend" -1})
+ik-tail =: scene-ik(ik-s ["shoulder" "forearm" "hand" "t1" "t2"] [120 160])
+ik-aim =: scene-ik(ik-s ["gun" "tip"] [0 50])
+ik-first =: ik-pos(ik-s "shoulder")
+
+defn ik-err(ids):
+  try scene-ik(ik-s ids [0 0]):
+    catch e: ex-message(e)
+
+# Which side of the line from a to b the point p is on (positive: clockwise
+# on screen).
+defn ik-side(a b p): v-cross(v-sub(b a) v-sub(p a))
+
+=>: check(
+  near("two-bone reaches" ik-r.end [50 0])
+  expect("two-bone reached" ik-r.reached true)
+  near("first bone keeps its length" v-len(ik-r.joint) 40)
+  truthy("bend 1 puts the joint below when reaching right" \(_ > 0) ik-r.joint.1)
+  truthy("bend -1 puts it above" \(_ < 0) ik-up.joint.1)
+  near("bend -1 mirrors the rots" ik-up.rots v-scale(ik-r.rots -1))
+  near("rots pose the tip" v-add(v-from-angle(ik-r.rots.0 40) v-from-angle((ik-r.rots.0 + ik-r.rots.1) 30)) [50 0])
+  near("out of reach, straight at the target" ik-far.end [80 10])
+  near("out of reach, rots 0" ik-far.rots [0 0])
+  expect("out of reach, not reached" ik-far.reached false)
+  near("too close, folds as far as it can" ik-near.end [10 0])
+  expect("too close, not reached" ik-near.reached false)
+  near("any angle" ik-odd.end [-10 70])
+  truthy("chain reaches within tol" \(_ <= 0.01) v-dist(last(ik-c) [15 15]))
+  expect("chain keeps its root" first(ik-c) [0 0])
+  near("chain keeps its lengths" ik-lengths(ik-c) [10 10 10])
+  near("chain out of reach points straight" ik-cfar [[0 0] [0 10] [0 20] [0 30]])
+  expect("a single joint stays" ik-one [[4 4]])
+  near("chain rots" ik-chain-rots([[0 0] [10 0] [10 10] [0 10]]) [0 1.5707963267948966 1.5707963267948966])
+  truthy("chain rots wrap" \(abs(_.1) < 0.001) ik-chain-rots([[0 0] [-10 0.001] [-20 -0.001]]))
+  near("scene-ik two bones, the hand reaches" ik-pos(ik-arm "hand") ik-goal)
+  near("scene-ik keeps the shoulder" ik-pos(ik-arm "shoulder") ik-first)
+  near("scene-ik keeps local positions" get-in(ik-arm ["entities" "forearm" "pos"]) [0 40])
+  truthy("scene-ik bend 1 elbow side" \(_ > 0) ik-side(ik-first ik-goal ik-pos(ik-arm "forearm")))
+  truthy("scene-ik bend -1 elbow side" \(_ < 0) ik-side(ik-first ik-goal ik-pos(ik-arm-up "forearm")))
+  near("scene-ik bend -1 still reaches" ik-pos(ik-arm-up "hand") ik-goal)
+  truthy("scene-ik chain reaches" \(_ < 0.01) v-dist(ik-pos(ik-tail "t2") [120 160]))
+  near("scene-ik one bone aims" ik-pos(ik-aim "tip") [0 20])
+  truthy("scene-ik checks parents" \(re-find(/not a child of/ _)) ik-err(["shoulder" "loose"]))
+  expect("scene-ik one id does nothing" scene-ik(ik-s ["gun"] [1 1]) ik-s))
