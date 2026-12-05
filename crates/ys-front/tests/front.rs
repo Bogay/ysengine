@@ -37,7 +37,8 @@ fn ys_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             // fuzz/corpus holds fuzzer-made inputs (gitignored), not repo files.
             let corpus = name == "corpus" && dir.ends_with("fuzz");
-            if !name.starts_with('.') && !corpus && !matches!(&*name, "target" | "out" | "lib" | "node_modules" | "pkg") {
+            if !name.starts_with('.') && !corpus && !matches!(&*name, "target" | "out" | "lib" | "node_modules" | "pkg")
+            {
                 ys_files(&path, out);
             }
         } else if name.ends_with(".ys") {
@@ -97,6 +98,23 @@ fn star_tokens_are_ys_aliases() {
     // parses as a plain scalar and becomes a YS alias afterwards.
     let docs = read("!ys-0\nsay: *x.y\n").unwrap();
     assert_eq!(canon::node(&docs[0].ast), r#"{:xmap [@1.0 {:expr "say"} @1.5 {:Ali "x.y"}]}"#);
+}
+
+#[test]
+fn star_dollar_keeps_its_text() {
+    // libys turned a `$` right after a masked `*` into `$$` or `$$$`.
+    for (src, want) in [
+        ("!ys-0\nf: *$x\n", r#":= "*$x""#),
+        ("!ys-0\na: [*$b]\n", r#":= "*$b""#),
+        ("!ys-0\na: {*$b: 1}\n", r#":= "*$b""#),
+        ("*$x\n", r#":= "*$x""#),
+    ] {
+        let got = canon::source(src);
+        assert!(got.contains(want), "{src:?}: {got}");
+        assert!(!got.contains("$$"), "{src:?}: {got}");
+    }
+    let e = ys_front::compile("!ys-0\nf: *$x\n").unwrap_err();
+    assert_eq!(e.message, "Invalid reference syntax: *$x");
 }
 
 #[test]

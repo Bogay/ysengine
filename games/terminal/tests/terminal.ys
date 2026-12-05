@@ -14,6 +14,11 @@ s3 =: test-run(s2 [mouse(5 {"pressed" true "clicks" 1})])
 s4 =: test-run(s3 [mouse(5 {"wheel" 3})])
 s5 =: test-run(s4 [mouse(1 {"pressed" true "clicks" 2})])
 r5 =: tui(ui(s5) OPTS)
+# A long CJK note scrolls by cells: the cursor stays inside the field
+# (its inside is cols 21-58), right after the last character.
+s6 =: test-run(s5 [typed("漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ")])
+r6 =: tui(ui(s6) OPTS)
+r6-text =: tui-text(tui-buffer(ui(s6) OPTS))
 
 =>: check(
   expect("down twice picks the third job" s1.sel 2)
@@ -30,4 +35,6 @@ r5 =: tui(ui(s5) OPTS)
   expect("the wheel moves the pick" s4.sel 6)
   expect("a double click picks and opens" [s5.sel s5.open] [1 true])
   expect("the note field has the cursor" get(r5 "cursor") [21 13])
+  expect("a long CJK note keeps the cursor in the field" get(r6 "cursor") [57 13])
+  expect("and shows its end" clojure::string/includes?(r6-text "かなカナ漢字かなカナ") true)
   expect("the view is one group" count(view(s1)) 1))

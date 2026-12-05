@@ -509,11 +509,9 @@ pub fn line(names: &[String], info: &Value) -> String {
 /// JSON text that reads back the same as YAML in a YS file: the characters
 /// JSON leaves raw but YAML treats as line breaks or drops (DEL, the C1
 /// controls such as NEL, U+2028, U+2029 and the BOM) as `\u` escapes,
-/// which both read. So is `*`: YS, like upstream, turns a `$` right after
-/// `[*` (or ` *`, `{*`, ...) into `$$$` (crates/ys-front/src/events.rs).
-/// Found by fuzzing plugin.yaml.
+/// which both read. Found by fuzzing plugin.yaml.
 fn yaml_safe(json: String) -> String {
-    let odd = |c: char| c.is_control() || matches!(c, '*' | '\u{2028}' | '\u{2029}' | '\u{feff}');
+    let odd = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{feff}');
     if !json.chars().any(odd) {
         return json;
     }
@@ -734,7 +732,7 @@ mod tests {
         let l = line(&names, &json!({"a": {"name": "a"}}));
         assert_eq!(l, "engine-plugins =:: [\"a\",\"b\"]\nengine-plugin-info =:: {\"a\":{\"name\":\"a\"}}\n");
         let l = line(&["a\u{85}b\u{7f}\u{2028}[*$".into()], &json!({}));
-        assert_eq!(l, "engine-plugins =:: [\"a\\u0085b\\u007f\\u2028[\\u002a$\"]\nengine-plugin-info =:: {}\n");
+        assert_eq!(l, "engine-plugins =:: [\"a\\u0085b\\u007f\\u2028[*$\"]\nengine-plugin-info =:: {}\n");
     }
 
     #[test]

@@ -36,16 +36,19 @@ mkdir -p "$logs"
 results=()
 failed=0
 
-# step NAME COMMAND...: run COMMAND with its output in out/check/NAME.log.
+# step NAME COMMAND...: run COMMAND with its output in out/check/NAME.log. Each step's
+# result and seconds also go to out/check/timings.tsv (NAME, ok/FAIL/skip, seconds).
 step() {
   local name="$1"; shift
   local log="$logs/$name.log" start=$SECONDS
   printf '%-24s ' "$name"
   if "$@" >"$log" 2>&1; then
     printf 'ok    %4ss\n' $((SECONDS - start))
+    printf '%s\tok\t%s\n' "$name" $((SECONDS - start)) >>"$logs/timings.tsv"
     results+=("ok    $name")
   else
     printf 'FAIL  %4ss  (see %s)\n' $((SECONDS - start)) "$log"
+    printf '%s\tFAIL\t%s\n' "$name" $((SECONDS - start)) >>"$logs/timings.tsv"
     tail -n 20 "$log" | sed 's/^/    /'
     results+=("FAIL  $name")
     failed=1
@@ -54,6 +57,7 @@ step() {
 
 skip() {
   printf '%-24s skip  (%s)\n' "$1" "$2"
+  printf '%s\tskip\t\n' "$1" >>"$logs/timings.tsv"
   results+=("skip  $1: $2")
 }
 

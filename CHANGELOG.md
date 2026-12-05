@@ -9,6 +9,32 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
+  `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
+  optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:
+  [x y z ...], billboard: image}` does the same for billboards, with per-item `ws`, `hs`, `colors` and
+  `regions`. Each draws as one instanced call and looks exactly like the single commands. The engine now
+  skips every mesh and billboard whose bounding box is wholly outside the camera's view (behind it, beside
+  it or past `far`), so games need not cull in YS; picking is unchanged. Opaque meshes draw nearest first
+  so the depth test skips hidden pixels, and see-through meshes (alpha in `color` or the mesh's colours, or
+  a half-clear texture) now draw after the opaque ones, in command order. In a scene of 330 billboards
+  and 200 meshes round a track, culling left about 150 of the 531 to draw and the batches turned them
+  into 4 draw calls. See [Many objects](README.md#many-objects).
+
+- **tui: `scroll: cursor` for text fields.** A paragraph with a `cursor` can take `scroll: cursor`
+  to scroll just enough to keep the cursor in its box, counted in cells and never into half a
+  wide character, so CJK notes scroll right. `games/terminal`'s note field uses it (it used to
+  scroll by characters and lose the cursor with CJK text).
+
+- **Editor: children moved by a parent's clip are boxed where they are drawn.** A child that a
+  `target:` track of its parent's timeline clip moves now has its selection box, dot and pick
+  spot where the game draws it, while the Timeline panel previews the parent and at the parent's
+  own anim time.
+
+- **The lobby hides rooms with other packages.** A game with packages sends its package id in the
+  lobby's `list` as well, and the relay leaves out rooms that play with another `plugins.lock`
+  (joining them is refused anyway). Rooms and players without packages see each other as before.
+
 ## 0.3.0 (2026-12-05)
 
 - **Open seats: players join and leave a game while it runs** ([#485](https://github.com/Bogay/ysengine/issues/485)).

@@ -582,11 +582,14 @@ game: YS Pong          # only this game's rooms ("" or none: every game's)
 version: 1
 token: secret          # only for relays started with --token
 login: eyJhbGciOi...   # only for relays with accounts
+packs: 3e684cd5f77a5727 # only from a game with packages, as in hello: rooms that
+                       # play with other packages are left out (they'd turn you away)
 # relay -> client
 ---
 type: rooms
 rooms:                 # by name, at most 100
 - {room: pong-1, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}
+  # a room of a game with packages also has packs: <id>
 account: {id: test:ann, name: Ann}   # with accounts: who asked
 ```
 

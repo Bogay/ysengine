@@ -1,0 +1,6 @@
+# The Rust code here is formatted by hand (long lines, one-line struct
+# literals), not by rustfmt: a `cargo fmt` would rewrite about 200 files.
+# This keeps `cargo fmt` and editors' format-on-save from doing that, and
+# makes `cargo fmt --check` pass. crates/ys-front has its own rustfmt.toml
+# and stays rustfmt-formatted.
+disable_all_formatting = true

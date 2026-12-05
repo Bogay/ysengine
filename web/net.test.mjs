@@ -158,6 +158,17 @@ lobby.joining = { client, room: 'r', players: 2, delay: 4, me: null };
 const joined = lobby.poll();
 check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
 check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
+// The lobby's list carries the package id, so the relay leaves out rooms
+// with other packages (src/relay.rs rooms_message).
+const listed = [];
+lobby.lister = new net.NetClient({ readyState: 1, send(s) { listed.push(s); }, close() {} });
+lobby.list();
+net.setPacks(() => id);
+lobby.list();
+net.setPacks(() => null);
+const lists = listed.map((s) => net.decode(s));
+check('a list without packages says nothing', lists[0]?.type === 'list' && !('packs' in lists[0]));
+check('a list with packages says which', lists[1]?.packs === id);
 
 console.log(`${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);

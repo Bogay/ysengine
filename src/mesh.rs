@@ -281,19 +281,63 @@ pub fn model_matrix<'a, N: Node<'a>>(cmd: N) -> Result<Mat4, String> {
     };
     let rot = match cmd.get("rot") {
         None => IDENTITY,
-        Some(n) if n.is_number() => euler_matrix([0.0, n.as_f64().unwrap_or(0.0) as f32, 0.0]),
-        Some(r) => match nums(Some(r))[..] {
-            [x, y, z] => euler_matrix([x, y, z]),
-            [x, y, z, w] => quat_matrix([x, y, z, w]),
-            _ => return Err("mesh rot needs a yaw, [x y z] radians or a quaternion [x y z w]".into()),
-        },
+        Some(r) => parse_rot(r, "mesh")?,
     };
     let scale = match cmd.get("scale") {
         None => [1.0; 3],
-        Some(n) if n.is_number() => [n.as_f64().unwrap_or(1.0) as f32; 3],
-        Some(s) => vec3(Some(s)).ok_or("mesh scale needs a number or [x y z]")?,
+        Some(s) => parse_scale(s, "mesh")?,
     };
     Ok(compose(pos, &rot, scale))
+}
+
+/// A `rot`: a yaw, [x y z] radians or a quaternion [x y z w].
+pub fn parse_rot<'a, N: Node<'a>>(r: N, what: &str) -> Result<Mat4, String> {
+    if r.is_number() {
+        return Ok(euler_matrix([0.0, r.as_f64().unwrap_or(0.0) as f32, 0.0]));
+    }
+    match nums(Some(r))[..] {
+        [x, y, z] => Ok(euler_matrix([x, y, z])),
+        [x, y, z, w] => Ok(quat_matrix([x, y, z, w])),
+        _ => Err(format!("{what} rot needs a yaw, [x y z] radians or a quaternion [x y z w]")),
+    }
+}
+
+/// A `scale`: a number (all three axes) or [x y z].
+pub fn parse_scale<'a, N: Node<'a>>(s: N, what: &str) -> Result<[f32; 3], String> {
+    if s.is_number() {
+        return Ok([s.as_f64().unwrap_or(1.0) as f32; 3]);
+    }
+    vec3(Some(s)).ok_or(format!("{what} scale needs a number or [x y z]"))
+}
+
+/// Is the box `lo`..`hi` under `m` (a view-projection times a model
+/// matrix) wholly outside the view volume? True when all eight corners lie
+/// outside one of its six planes (left, right, bottom, top, near, far), so
+/// nothing of it can reach the screen. Conservative: a box that crosses a
+/// corner of the volume may be kept, never one that shows dropped. The
+/// small margin covers rounding against the GPU's own clipping.
+pub fn outside_view(m: &Mat4, lo: [f32; 3], hi: [f32; 3]) -> bool {
+    // Bit k of `out` stays set while every corner is outside plane k.
+    let mut out = 0b11_1111u8;
+    for k in 0..8 {
+        let p = [if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }];
+        let c = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+        let (x, y, z, w) = (c(0), c(1), c(2), c(3));
+        let eps = 1e-5 * (x.abs() + y.abs() + z.abs() + w.abs());
+        let planes = [w + x, w - x, w + y, w - y, z, w - z];
+        let mut here = 0u8;
+        for (i, v) in planes.iter().enumerate() {
+            // NaN (a broken matrix) counts as inside: drawn, as before.
+            if *v < -eps {
+                here |= 1 << i;
+            }
+        }
+        out &= here;
+        if out == 0 {
+            return false;
+        }
+    }
+    true
 }
 
 /// A `camera3d` command: where the camera is and how it projects.

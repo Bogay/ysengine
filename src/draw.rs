@@ -417,7 +417,7 @@ fn line_style<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<(Joint, Cap, bool),
 fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
     let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else { return Ok(None) };
     let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err(format!("{what}: colors needs a list")) };
-    let per = if what == "circles" { 3 } else { 4 };
+    let per = if matches!(what, "circles" | "meshes" | "billboards") { 3 } else { 4 };
     let n = cmd.get(what).and_then(N::len).map_or(0, |len| len / per);
     if len != n {
         return Err(format!("{what}: {n} items but {len} colors"));
@@ -427,16 +427,44 @@ fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 
 
 /// A batch command's `rots`: one turn (radians) per item, or None to use `rot`.
 fn batch_rots<'a, N: Node<'a>>(cmd: N, n: usize, what: &str) -> Result<Option<Vec<f32>>, String> {
-    match cmd.get("rots").filter(|v| !v.is_null()) {
-        None => Ok(None),
-        Some(v) => {
-            let r = batch_nums(v, 1, &format!("{what} rots"))?;
-            if r.len() != n {
-                return Err(format!("{what}: {n} items but {} rots", r.len()));
-            }
-            Ok(Some(r))
+    batch_each(cmd, "rots", n, what)
+}
+
+/// A batch command's per-item numbers under `key` (`rots`, `ws`): one per
+/// item, or None when not given.
+fn batch_each<'a, N: Node<'a>>(cmd: N, key: &str, n: usize, what: &str) -> Result<Option<Vec<f32>>, String> {
+    Ok(batch_spread(cmd, key, n, &[1], what)?.map(|(v, _)| v))
+}
+
+/// A batch command's flat per-item numbers under `key`, with as many numbers
+/// for each item as one of `per` (`rots` on `meshes`: a yaw, [x y z] or a
+/// quaternion): the numbers and how many each item has. None when not given.
+fn batch_spread<'a, N: Node<'a>>(cmd: N, key: &str, n: usize, per: &[usize], what: &str) -> Result<Option<(Vec<f32>, usize)>, String> {
+    let Some(v) = cmd.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+    let r = batch_nums(v, 1, &format!("{what} {key}"))?;
+    match per.iter().find(|&&k| r.len() == k * n) {
+        Some(&k) => Ok(Some((r, k))),
+        None if per.len() == 1 => Err(format!("{what}: {n} items but {} {key}", r.len())),
+        None => {
+            let each: Vec<String> = per.iter().map(|k| k.to_string()).collect();
+            Err(format!("{what}: {n} items but {} numbers in {key} ({} each)", r.len(), each.join(" or ")))
         }
     }
+}
+
+/// A billboard's shared `pivot` (default the middle), `lock: y` and `flip-x`.
+fn billboard_keys<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<([f32; 2], bool, bool), String> {
+    let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
+        None => [0.5, 0.5],
+        Some(p) => fixed(Some(p)).ok_or(format!("{what} pivot needs [px py]"))?,
+    };
+    let lock_y = match cmd.get("lock") {
+        None => false,
+        Some(l) if l.is_null() => false,
+        Some(l) if l.as_str() == Some("y") => true,
+        Some(l) => return Err(format!("{what} lock needs \"y\", not {}", l.to_json())),
+    };
+    Ok((pivot, lock_y, cmd.get("flip-x").and_then(N::as_bool).unwrap_or(false)))
 }
 
 /// `unlit: true` on a command: drawn without the lit group's lights.
@@ -552,6 +580,10 @@ pub struct Draw3d {
     pub uv_offset: [f32; 2],
     /// A `billboard`: the mesh is a quad turned to the camera when drawn.
     pub billboard: Option<Billboard>,
+    /// The `meshes` or `billboards` command it came from (counted from 1 in
+    /// a frame), 0 for a single `mesh` or `billboard`: an opaque batch's
+    /// items stay together when sorted, so they draw as one instanced call.
+    pub batch: u32,
 }
 
 /// The image a `mesh` or `billboard` draws, as `texture3d` reads it.
@@ -563,8 +595,20 @@ struct Tex3d {
     size: [f32; 2],
     repeat: [bool; 2],
     uv_offset: [f32; 2],
+    /// The whole image's size and the `offset` in pixels, for a batch's
+    /// per-item regions (`region_uv`).
+    sheet: [f32; 2],
+    offset: [f32; 2],
     /// Drawn, but something in the command was ignored (repeat on a region).
     problem: Option<String>,
+}
+
+/// The uvs a 3D draw spans of a `sheet`-sized image for the pixel rect
+/// `[x y w h]` (a region, or the whole image), and its pixel `offset` in
+/// uvs of that rect.
+fn region_uv(sheet: [f32; 2], [rx, ry, rw, rh]: [f32; 4], [ox, oy]: [f32; 2]) -> ([f32; 4], [f32; 2]) {
+    let uv_offset = [if rw > 0.0 { ox / rw } else { 0.0 }, if rh > 0.0 { oy / rh } else { 0.0 }];
+    ([rx / sheet[0], ry / sheet[1], rw / sheet[0], rh / sheet[1]], uv_offset)
 }
 
 /// Where and how big a camera-facing sprite is, in world units.
@@ -600,13 +644,102 @@ pub struct Scene3d {
     pub order: u32,
 }
 
+/// What the renderer knows about a draw's mesh and image, for `Scene3d::plan`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DrawInfo {
+    /// The mesh's model-space (min, max); None draws it whatever it is.
+    pub bounds: Option<([f32; 3], [f32; 3])>,
+    /// Its vertex colours or image have see-through parts, so it blends with
+    /// what is behind it and is not sorted with the opaque meshes.
+    pub see_through: bool,
+}
+
 impl Scene3d {
+    /// The camera's view-projection for the aspect it is drawn at, before
+    /// it is squeezed into a clip rect: its view volume is what shows.
+    fn camera_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
+        let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
+        match self.rect.or(self.clip) {
+            None => self.camera.view_proj(w / h),
+            Some([x0, y0, x1, y1]) => self.camera.view_proj((x1 - x0).max(1e-3) / (y1 - y0).max(1e-3)),
+        }
+    }
+
+    /// What to draw and in what order, on a canvas of `logical` size, with
+    /// each draw's model matrix (a billboard's turned to the camera): the
+    /// indices in `draws` of
+    /// - the opaque meshes near to far, so the depth test throws away hidden
+    ///   pixels early; a batch's items stay together (one instanced call),
+    ///   placed by its nearest item. The depth buffer decides what shows, so
+    ///   this order changes no pixels (bar exactly coplanar faces);
+    /// - then the see-through ones (`color` alpha under 1, or `info` says
+    ///   so), in command order;
+    /// - then the billboards far to near, so soft edges blend over what is
+    ///   behind.
+    ///
+    /// Draws whose bounding box (`info`) is wholly outside the camera's view
+    /// volume, behind it or past `far` included, are left out: they could not
+    /// show. Only drawing: picking projects every mesh as before.
+    pub fn plan(&self, logical: (u32, u32), info: impl Fn(&Draw3d) -> DrawInfo) -> Vec<(usize, crate::mesh::Mat4)> {
+        use crate::mesh;
+        let vp = self.camera_proj(logical);
+        let cam = &self.camera;
+        // Distance (squared) for a perspective camera; depth along the view
+        // for an orthographic one, where every ray is parallel.
+        let ahead = mesh::sub(cam.target, cam.pos);
+        let ortho = cam.ortho.is_some();
+        let dist = |p: [f32; 3]| {
+            let v = mesh::sub(p, cam.pos);
+            mesh::dot(v, if ortho { ahead } else { v })
+        };
+        let mut opaque: Vec<(f32, u64, f32, usize, mesh::Mat4)> = Vec::new();
+        let mut clear = Vec::new();
+        let mut boards: Vec<(f32, usize, mesh::Mat4)> = Vec::new();
+        for (i, d) in self.draws.iter().enumerate() {
+            let model = match d.billboard {
+                Some(b) => mesh::billboard_matrix(cam, b.pos, b.size, b.pivot, b.lock_y),
+                None => d.model,
+            };
+            let inf = info(d);
+            let centre = match inf.bounds {
+                Some((lo, hi)) => {
+                    if mesh::outside_view(&mesh::mul(&vp, &model), lo, hi) {
+                        continue;
+                    }
+                    mesh::transform_point(&model, [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0))
+                }
+                None => [model[12], model[13], model[14]],
+            };
+            match d.billboard {
+                Some(b) => boards.push((dist(b.pos), i, model)),
+                None if inf.see_through || d.tint[3] < 1.0 => clear.push((i, model)),
+                // A single mesh is a unit of its own; a batch's items share one.
+                None => opaque.push((0.0, if d.batch > 0 { d.batch as u64 } else { (1 << 32) + i as u64 }, dist(centre), i, model)),
+            }
+        }
+        // A batch is as near as its nearest item.
+        let mut nearest: HashMap<u64, f32> = HashMap::new();
+        for o in &opaque {
+            nearest.entry(o.1).and_modify(|d| *d = d.min(o.2)).or_insert(o.2);
+        }
+        for o in &mut opaque {
+            o.0 = nearest[&o.1];
+        }
+        opaque.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)).then(a.3.cmp(&b.3)));
+        // Stable: billboards as far as each other keep their command order.
+        boards.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut out: Vec<(usize, mesh::Mat4)> = opaque.into_iter().map(|o| (o.3, o.4)).collect();
+        out.extend(clear);
+        out.extend(boards.into_iter().map(|b| (b.1, b.2)));
+        out
+    }
+
     /// The camera's view-projection on a canvas of `logical` size: over the
     /// whole canvas, or with the aspect of the clip rect and squeezed into it.
     pub fn view_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
         let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
-        let Some([x0, y0, x1, y1]) = self.rect.or(self.clip) else { return self.camera.view_proj(w / h) };
-        let vp = self.camera.view_proj((x1 - x0).max(1e-3) / (y1 - y0).max(1e-3));
+        let vp = self.camera_proj(logical);
+        let Some([x0, y0, x1, y1]) = self.rect.or(self.clip) else { return vp };
         // Clip space -> the rect's part of the canvas's clip space (y up).
         let (l, r) = (x0 / w * 2.0 - 1.0, x1 / w * 2.0 - 1.0);
         let (t, b) = (1.0 - y0 / h * 2.0, 1.0 - y1 / h * 2.0);
@@ -689,6 +822,8 @@ pub struct Builder<'a> {
     light_set: Option<u32>,
     /// The normal map of the sprite being drawn into a lit group (`normal:`).
     normal: Option<u32>,
+    /// `meshes` and `billboards` commands drawn so far (`Draw3d::batch`).
+    batch3d: u32,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -803,6 +938,7 @@ impl<'a> Builder<'a> {
             lit: None,
             light_set: None,
             normal: None,
+            batch3d: 0,
         }
     }
 
@@ -1352,7 +1488,7 @@ impl<'a> Builder<'a> {
         if cmd.get("particles").is_some() {
             return self.particles(cmd);
         }
-        if ["camera3d", "light3d", "mesh", "billboard"].iter().any(|k| cmd.get(k).is_some()) {
+        if ["camera3d", "light3d", "mesh", "billboard", "meshes", "billboards"].iter().any(|k| cmd.get(k).is_some()) {
             return self.command3d(cmd);
         }
         if let Some(post) = cmd.get("post") {
@@ -1461,6 +1597,10 @@ impl<'a> Builder<'a> {
             };
             let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient: lin3(cmd.get("ambient"), d.ambient)? };
             self.scene3d().0.light = light;
+        } else if let Some(list) = cmd.get("meshes") {
+            return self.meshes(cmd, list);
+        } else if let Some(list) = cmd.get("billboards") {
+            return self.billboards(cmd, list);
         } else if let Some(name) = cmd.get("mesh") {
             let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
             let model = mesh::model_matrix(cmd)?;
@@ -1481,6 +1621,7 @@ impl<'a> Builder<'a> {
                 repeat: t.repeat,
                 uv_offset: t.uv_offset,
                 billboard: None,
+                batch: 0,
             });
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
@@ -1495,44 +1636,204 @@ impl<'a> Builder<'a> {
             if texture == 1 {
                 return Err("billboard needs an image name".into());
             }
-            let mut w = num(cmd, "w", 1.0);
-            let mut h = num(cmd, "h", if rw > 0.0 { w * rh / rw } else { w });
-            let mut pos = match cmd.get("pos") {
+            let w = num(cmd, "w", 1.0);
+            let h = num(cmd, "h", if rw > 0.0 { w * rh / rw } else { w });
+            let pos = match cmd.get("pos") {
                 None => [0.0; 3],
                 Some(p) => fixed(Some(p)).ok_or("billboard pos needs [x y z]")?,
             };
-            if let Some(g) = self.xf3 {
-                // Inside a 3D group: its position moves with the group, and
-                // its width and height scale by the group's x and y scale
-                // (the lengths of its first two columns); it still faces
-                // the camera, so the group's rotation doesn't turn it.
-                pos = mesh::transform_point(&g, pos);
-                w *= (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
-                h *= (g[4] * g[4] + g[5] * g[5] + g[6] * g[6]).sqrt();
-            }
-            let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
-                None => [0.5, 0.5],
-                Some(p) => fixed(Some(p)).ok_or("billboard pivot needs [px py]")?,
-            };
-            let lock_y = match cmd.get("lock") {
-                None => false,
-                Some(l) if l.is_null() => false,
-                Some(l) if l.as_str() == Some("y") => true,
-                Some(l) => return Err(format!("billboard lock needs \"y\", not {}", l.to_json())),
-            };
-            if cmd.get("flip-x").and_then(N::as_bool).unwrap_or(false) {
+            let (pivot, lock_y, flip) = billboard_keys(cmd, "billboard")?;
+            if flip {
                 uv_rect[0] += uv_rect[2];
                 uv_rect[2] = -uv_rect[2];
             }
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh("billboard")?;
-            let billboard = Some(Billboard { pos, size: [w, h], pivot, lock_y });
+            let (pos, size) = self.board_in_group(pos, [w, h]);
+            let billboard = Some(Billboard { pos, size, pivot, lock_y });
             let (linear, repeat, uv_offset) = (t.linear, t.repeat, t.uv_offset);
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model: crate::mesh::IDENTITY, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard });
+            let model = crate::mesh::IDENTITY;
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0 });
             return t.problem.map_or(Ok(()), Err);
         }
         Ok(())
+    }
+
+    /// A billboard at `pos`, `size` big, inside the enclosing 3D groups: its
+    /// position moves with them, and its width and height scale by their x
+    /// and y scale (the lengths of the first two columns); it still faces the
+    /// camera, so their rotation doesn't turn it.
+    fn board_in_group(&self, pos: [f32; 3], [w, h]: [f32; 2]) -> ([f32; 3], [f32; 2]) {
+        let Some(g) = self.xf3 else { return (pos, [w, h]) };
+        let sx = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+        let sy = (g[4] * g[4] + g[5] * g[5] + g[6] * g[6]).sqrt();
+        (crate::mesh::transform_point(&g, pos), [w * sx, h * sy])
+    }
+
+    /// `{meshes: [x y z ...], mesh: name}`: many copies of one mesh in one
+    /// command, each at its own position, with its own `rots` (a yaw,
+    /// `[x y z]` or `[x y z w]` each), `scales` (a number or `[x y z]` each)
+    /// and `colors` when given, else the command's `rot`, `scale` and `color`.
+    /// `texture`, `region`, `filter`, `repeat`, `offset`, `unlit` and `id`
+    /// are shared. The renderer draws the batch as one instanced call.
+    fn meshes<'v, N: Node<'v>>(&mut self, cmd: N, list: N) -> Result<(), String> {
+        use crate::mesh;
+        let a = batch_nums(list, 3, "meshes")?;
+        let n = a.len() / 3;
+        let Some(name) = cmd.get("mesh").and_then(N::as_str) else { return Err("meshes needs mesh: name".into()) };
+        for k in ["pos", "matrix"] {
+            if cmd.get(k).is_some_and(|v| !v.is_null()) {
+                return Err(format!("meshes: no {k}; the list holds the positions, and a 3D group moves the whole batch"));
+            }
+        }
+        let rot = match cmd.get("rot").filter(|v| !v.is_null()) {
+            None => mesh::IDENTITY,
+            Some(r) => mesh::parse_rot(r, "meshes")?,
+        };
+        let scale = match cmd.get("scale").filter(|v| !v.is_null()) {
+            None => [1.0; 3],
+            Some(v) => mesh::parse_scale(v, "meshes")?,
+        };
+        let rots = batch_spread(cmd, "rots", n, &[1, 3, 4], "meshes")?.map(|(r, per)| {
+            r.chunks_exact(per)
+                .map(|q| match *q {
+                    [y] => mesh::euler_matrix([0.0, y, 0.0]),
+                    [x, y, z] => mesh::euler_matrix([x, y, z]),
+                    _ => mesh::quat_matrix([q[0], q[1], q[2], q[3]]),
+                })
+                .collect::<Vec<_>>()
+        });
+        let scales = batch_spread(cmd, "scales", n, &[1, 3], "meshes")?;
+        let colors = batch_colors(cmd, "meshes")?;
+        let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
+        let unlit = unlit(cmd);
+        let id = self.textures.mesh(&self.sc(name))?;
+        let t = self.texture3d(cmd, "meshes", "texture")?;
+        self.batch3d += 1;
+        let (batch, xf3) = (self.batch3d, self.xf3);
+        let pick = cmd.get("id").and_then(N::as_str).filter(|_| self.ids.is_some() && !self.no_ids).map(str::to_string);
+        let (scene, pass) = self.scene3d();
+        let layer = scene.order;
+        scene.draws.reserve(n);
+        let mut models = Vec::new();
+        for (i, p) in a.chunks_exact(3).enumerate() {
+            let s = match &scales {
+                None => scale,
+                Some((v, 1)) => [v[i]; 3],
+                Some((v, _)) => [v[3 * i], v[3 * i + 1], v[3 * i + 2]],
+            };
+            let model = mesh::compose([p[0], p[1], p[2]], rots.as_ref().map_or(&rot, |r| &r[i]), s);
+            let model = xf3.map_or(model, |g| mesh::mul(&g, &model));
+            scene.draws.push(Draw3d {
+                mesh: id,
+                model,
+                tint: colors.as_ref().map_or(tint, |c| c[i]),
+                unlit,
+                texture: t.texture,
+                linear: t.linear,
+                uv_rect: t.uv_rect,
+                repeat: t.repeat,
+                uv_offset: t.uv_offset,
+                billboard: None,
+                batch,
+            });
+            if pick.is_some() {
+                models.push(model);
+            }
+        }
+        if let (Some(name), Some(ids)) = (pick, &mut self.ids) {
+            // Every item is picked as the batch's id, where it is drawn.
+            for model in models {
+                self.id_meshes.push((ids.len(), id, model, pass));
+                ids.push(IdRecord { shape: IdShape { id: name.clone(), hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
+            }
+        }
+        t.problem.map_or(Ok(()), Err)
+    }
+
+    /// `{billboards: [x y z ...], billboard: image}`: many billboards of one
+    /// image in one command, each at its own position, with its own `ws`,
+    /// `hs`, `colors` and `regions` when given, else the command's `w`, `h`,
+    /// `color` and `region`. `pivot`, `lock`, `flip-x`, `filter`, `repeat`,
+    /// `offset` and `unlit` are shared. Each still sorts far to near with
+    /// the other billboards; the renderer draws runs of them as one call.
+    fn billboards<'v, N: Node<'v>>(&mut self, cmd: N, list: N) -> Result<(), String> {
+        let a = batch_nums(list, 3, "billboards")?;
+        let n = a.len() / 3;
+        let Some(name) = cmd.get("billboard").and_then(N::as_str) else { return Err("billboards needs billboard: image".into()) };
+        let mut t = self.texture3d(cmd, "billboards", "billboard")?;
+        let colors = batch_colors(cmd, "billboards")?;
+        let ws = batch_each(cmd, "ws", n, "billboards")?;
+        let hs = batch_each(cmd, "hs", n, "billboards")?;
+        let (pivot, lock_y, flip) = billboard_keys(cmd, "billboards")?;
+        // Per-item regions: (uv rect, uv offset, size in pixels) each.
+        type Part = ([f32; 4], [f32; 2], [f32; 2]);
+        let regions: Option<Vec<Part>> = match cmd.get("regions").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => {
+                let (Some(len), Some(items)) = (v.len(), v.items()) else { return Err("billboards: regions needs a list".into()) };
+                if len != n {
+                    return Err(format!("billboards: {n} items but {len} regions"));
+                }
+                if t.repeat != [false, false] {
+                    t.problem = Some(format!("billboards {name}: an atlas region can't repeat (repeat ignored); give the image a file of its own"));
+                    t.repeat = [false, false];
+                }
+                let sheet = self.sc(name).into_owned();
+                let mut seen: HashMap<String, Part> = HashMap::new();
+                let mut out = Vec::with_capacity(n);
+                for r in items {
+                    let Some(r) = r.as_str() else { return Err(format!("billboards {name}: region {} is not a name", r.to_json())) };
+                    if let Some(&u) = seen.get(r) {
+                        out.push(u);
+                        continue;
+                    }
+                    let rect = self.textures.region(&sheet, r).map_err(|e| format!("billboards {name}: {e}"))?.rect;
+                    let (uv, off) = region_uv(t.sheet, rect, t.offset);
+                    seen.insert(r.to_string(), (uv, off, [rect[2], rect[3]]));
+                    out.push((uv, off, [rect[2], rect[3]]));
+                }
+                Some(out)
+            }
+        };
+        let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
+        let unlit = unlit(cmd);
+        let id = self.textures.mesh("billboard")?;
+        self.batch3d += 1;
+        let batch = self.batch3d;
+        let (w0, h0) = (cmd.get("w").and_then(N::as_f64).map(|x| x as f32), cmd.get("h").and_then(N::as_f64).map(|x| x as f32));
+        let mut items = Vec::with_capacity(n);
+        for (i, p) in a.chunks_exact(3).enumerate() {
+            let (mut uv_rect, uv_offset, [rw, rh]) = regions.as_ref().map_or((t.uv_rect, t.uv_offset, t.size), |r| r[i]);
+            if flip {
+                uv_rect[0] += uv_rect[2];
+                uv_rect[2] = -uv_rect[2];
+            }
+            let w = ws.as_ref().map_or(w0.unwrap_or(1.0), |v| v[i]);
+            let h = match (&hs, h0) {
+                (Some(v), _) => v[i],
+                (None, Some(h)) => h,
+                (None, None) if rw > 0.0 => w * rh / rw,
+                _ => w,
+            };
+            let (pos, size) = self.board_in_group([p[0], p[1], p[2]], [w, h]);
+            items.push(Draw3d {
+                mesh: id,
+                model: crate::mesh::IDENTITY,
+                tint: colors.as_ref().map_or(tint, |c| c[i]),
+                unlit,
+                texture: t.texture,
+                linear: t.linear,
+                uv_rect,
+                repeat: t.repeat,
+                uv_offset,
+                billboard: Some(Billboard { pos, size, pivot, lock_y }),
+                batch,
+            });
+        }
+        self.scene3d().0.draws.extend(items);
+        t.problem.map_or(Ok(()), Err)
     }
 
     /// The image a 3D draw names under `key` (with the command's `region` and
@@ -1540,7 +1841,17 @@ impl<'a> Builder<'a> {
     /// mesh keeps its own colours.
     fn texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, key: &str) -> Result<Tex3d, String> {
         let Some(name) = cmd.get(key).filter(|v| !v.is_null()) else {
-            return Ok(Tex3d { texture: 1, linear: false, uv_rect: [0.0, 0.0, 1.0, 1.0], size: [1.0, 1.0], repeat: [false; 2], uv_offset: [0.0; 2], problem: None });
+            return Ok(Tex3d {
+                texture: 1,
+                linear: false,
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                size: [1.0, 1.0],
+                repeat: [false; 2],
+                uv_offset: [0.0; 2],
+                sheet: [1.0, 1.0],
+                offset: [0.0; 2],
+                problem: None,
+            });
         };
         let Some(name) = name.as_str() else { return Err(format!("{what} {key} needs an image name")) };
         let linear = self.filter(cmd, what)?;
@@ -1565,9 +1876,8 @@ impl<'a> Builder<'a> {
         if !(ox.is_finite() && oy.is_finite()) {
             return Err(format!("{what} offset needs [u v]"));
         }
-        let uv_offset = [if rw > 0.0 { ox / rw } else { 0.0 }, if rh > 0.0 { oy / rh } else { 0.0 }];
-        let uv_rect = [rx / tw, ry / th, rw / tw, rh / th];
-        Ok(Tex3d { texture: tex, linear, uv_rect, size: [rw, rh], repeat, uv_offset, problem })
+        let (uv_rect, uv_offset) = region_uv([tw, th], [rx, ry, rw, rh], [ox, oy]);
+        Ok(Tex3d { texture: tex, linear, uv_rect, size: [rw, rh], repeat, uv_offset, sheet: [tw, th], offset: [ox, oy], problem })
     }
 
     /// `{particles: name, t, seed, x, y, rot, scale, with, path}`: a
@@ -4729,5 +5039,181 @@ mod tests {
         // The camera's target (the origin) lands in the middle of the rect.
         let p = crate::mesh::transform_point(&vp, [0.0, 0.0, 0.0]);
         assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] - 0.5).abs() < 1e-5, "{p:?}");
+    }
+
+    /// The 3D draws a view makes, with the batch number cleared so a batch's
+    /// items compare with single commands.
+    fn draws3d(t: &mut dyn Textures, view: Value) -> (Vec<Draw3d>, Result<(), String>) {
+        let mut b = Builder::new(t);
+        let mut r = Ok(());
+        for c in view.as_array().unwrap() {
+            if let Err(e) = b.command(c) {
+                r = Err(e);
+            }
+        }
+        (b.scene.draws.into_iter().map(|d| Draw3d { batch: 0, ..d }).collect(), r)
+    }
+
+    fn near_draws(a: &[Draw3d], b: &[Draw3d]) {
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(b) {
+            assert!(x.model.iter().zip(&y.model).all(|(p, q)| (p - q).abs() < 1e-5), "{:?} vs {:?}", x.model, y.model);
+            assert_eq!(Draw3d { model: y.model, ..x.clone() }, *y);
+        }
+    }
+
+    #[test]
+    fn meshes_batch_draws_like_single_meshes() {
+        let mut t = SheetAndCube;
+        // Per-item rots (yaws), scales (numbers) and colors, shared texture.
+        let (batch, r) = draws3d(&mut t, json!([{"meshes": [0, 0, 0, 1, 2, 3], "mesh": "cube", "rots": [0.5, 1], "scales": [2, 3],
+            "colors": ["red", "blue"], "texture": "hero", "region": "idle", "unlit": true}]));
+        r.unwrap();
+        let (singles, _) = draws3d(&mut t, json!([
+            {"mesh": "cube", "pos": [0, 0, 0], "rot": 0.5, "scale": 2, "color": "red", "texture": "hero", "region": "idle", "unlit": true},
+            {"mesh": "cube", "pos": [1, 2, 3], "rot": 1, "scale": 3, "color": "blue", "texture": "hero", "region": "idle", "unlit": true}]));
+        near_draws(&batch, &singles);
+        // [x y z] and quaternion rots, [x y z] scales; else the shared ones.
+        let (batch, _) = draws3d(&mut t, json!([{"meshes": [1, 0, 0, 0, 1, 0], "mesh": "cube", "rots": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], "scales": [1, 2, 3, 4, 5, 6]},
+            {"meshes": [2, 0, 0, 0, 2, 0], "mesh": "cube", "rots": [0, 0, 0, 1, 0, 0.7071, 0, 0.7071], "scale": [1, 2, 1], "color": "green"},
+            {"meshes": [3, 0, 0], "mesh": "cube", "rot": [0.1, 0.2, 0.3], "scale": 4}]));
+        let (singles, _) = draws3d(&mut t, json!([
+            {"mesh": "cube", "pos": [1, 0, 0], "rot": [0.1, 0.2, 0.3], "scale": [1, 2, 3]},
+            {"mesh": "cube", "pos": [0, 1, 0], "rot": [0.4, 0.5, 0.6], "scale": [4, 5, 6]},
+            {"mesh": "cube", "pos": [2, 0, 0], "rot": [0, 0, 0, 1], "scale": [1, 2, 1], "color": "green"},
+            {"mesh": "cube", "pos": [0, 2, 0], "rot": [0, 0.7071, 0, 0.7071], "scale": [1, 2, 1], "color": "green"},
+            {"mesh": "cube", "pos": [3, 0, 0], "rot": [0.1, 0.2, 0.3], "scale": 4}]));
+        near_draws(&batch, &singles);
+        // A 3D group moves a batch as it moves single meshes.
+        let g = |c: Value| json!([{"group": [c], "pos": [0, 1, 0], "rot": 0.5, "scale": 2}]);
+        let (batch, _) = draws3d(&mut t, g(json!({"meshes": [1, 0, 0, 0, 0, 2], "mesh": "cube"})));
+        let (singles, _) = draws3d(&mut t, json!([{"group": [{"mesh": "cube", "pos": [1, 0, 0]}, {"mesh": "cube", "pos": [0, 0, 2]}], "pos": [0, 1, 0], "rot": 0.5, "scale": 2}]));
+        near_draws(&batch, &singles);
+        // Each batch is numbered; single meshes are 0.
+        let mut b = Builder::new(&mut t);
+        for c in [json!({"meshes": [0, 0, 0, 1, 1, 1], "mesh": "cube"}), json!({"mesh": "cube"}), json!({"meshes": [0, 0, 0], "mesh": "cube"})] {
+            b.command(&c).unwrap();
+        }
+        assert_eq!(b.scene.draws.iter().map(|d| d.batch).collect::<Vec<_>>(), [1, 1, 0, 2]);
+        // An empty batch draws nothing; bad ones are errors.
+        assert!(draws3d(&mut t, json!([{"meshes": [], "mesh": "cube"}])).0.is_empty());
+        let err = |t: &mut SheetAndCube, c: Value| draws3d(t, json!([c])).1.unwrap_err();
+        assert_eq!(err(&mut t, json!({"meshes": [0, 0, 0]})), "meshes needs mesh: name");
+        assert!(err(&mut t, json!({"meshes": [0, 0, 0, 1], "mesh": "cube"})).contains("3 numbers per item"));
+        assert!(err(&mut t, json!({"meshes": [0, "a", 0], "mesh": "cube"})).contains("is not a number"));
+        assert_eq!(err(&mut t, json!({"meshes": [0, 0, 0, 1, 1, 1], "mesh": "cube", "rots": [1, 2, 3, 4, 5]})), "meshes: 2 items but 5 numbers in rots (1 or 3 or 4 each)");
+        assert_eq!(err(&mut t, json!({"meshes": [0, 0, 0], "mesh": "cube", "scales": [1, 2]})), "meshes: 1 items but 2 numbers in scales (1 or 3 each)");
+        assert_eq!(err(&mut t, json!({"meshes": [0, 0, 0], "mesh": "cube", "colors": ["red", "blue"]})), "meshes: 1 items but 2 colors");
+        assert!(err(&mut t, json!({"meshes": [0, 0, 0], "mesh": "cube", "pos": [1, 1, 1]})).starts_with("meshes: no pos"));
+        assert!(err(&mut t, json!({"meshes": [0, 0, 0], "mesh": "cube", "matrix": crate::mesh::IDENTITY})).starts_with("meshes: no matrix"));
+        assert!(err(&mut t, json!({"meshes": [0, 0, 0], "mesh": "cube", "rot": [1, 2]})).contains("meshes rot needs"));
+        assert!(err(&mut t, json!({"meshes": [0, 0, 0], "mesh": "cube", "texture": "nope"})).contains("assets/nope.png"));
+        assert!(err(&mut t, json!({"meshes": [0, 0, 0], "mesh": "cube", "texture": "hero", "repeat": "z"})).contains("meshes repeat needs"));
+    }
+
+    #[test]
+    fn meshes_batch_items_are_picked_by_its_id() {
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        b.record_ids();
+        b.command(&json!({"camera3d": [0, 0, 10]})).unwrap();
+        b.command(&json!({"meshes": [-3, 0, 0, 3, 0, 0], "mesh": "cube", "id": "rocks"})).unwrap();
+        let shapes = b.take_ids((400, 400));
+        assert_eq!(shapes.len(), 2);
+        assert!(shapes.iter().all(|s| s.id == "rocks"));
+        // One left of the middle, one right.
+        let xs: Vec<f32> = shapes.iter().map(|s| s.hull.iter().map(|p| p[0]).sum::<f32>() / s.hull.len() as f32).collect();
+        assert!(xs.iter().any(|&x| x < 200.0) && xs.iter().any(|&x| x > 200.0), "{xs:?}");
+    }
+
+    #[test]
+    fn billboards_batch_draws_like_single_billboards() {
+        let mut t = SheetAndCube;
+        // Per-item ws, regions and colors; shared pivot, lock, flip-x, offset.
+        let (batch, r) = draws3d(&mut t, json!([{"billboards": [0, 0, 0, 1, 2, 3], "billboard": "hero", "ws": [1, 2], "regions": ["idle", "run-1"],
+            "colors": ["red", "blue"], "pivot": [0.5, 1], "lock": "y", "flip-x": true, "offset": [4, 0], "unlit": true, "filter": "linear"}]));
+        r.unwrap();
+        let one = |pos: [i32; 3], w: i32, region: &str, color: &str| {
+            json!({"billboard": "hero", "pos": pos, "w": w, "region": region, "color": color,
+                "pivot": [0.5, 1], "lock": "y", "flip-x": true, "offset": [4, 0], "unlit": true, "filter": "linear"})
+        };
+        let (singles, _) = draws3d(&mut t, json!([one([0, 0, 0], 1, "idle", "red"), one([1, 2, 3], 2, "run-1", "blue")]));
+        assert_eq!(batch, singles);
+        // Shared w, h, region and color; hs per item.
+        let (batch, _) = draws3d(&mut t, json!([{"billboards": [0, 0, 0, 5, 0, 0], "billboard": "hero", "w": 3, "hs": [1, 2], "color": "green"},
+            {"billboards": [0, 1, 0], "billboard": "hero", "region": "idle", "w": 2}]));
+        let (singles, _) = draws3d(&mut t, json!([
+            {"billboard": "hero", "pos": [0, 0, 0], "w": 3, "h": 1, "color": "green"},
+            {"billboard": "hero", "pos": [5, 0, 0], "w": 3, "h": 2, "color": "green"},
+            {"billboard": "hero", "pos": [0, 1, 0], "region": "idle", "w": 2}]));
+        assert_eq!(batch, singles);
+        // A 3D group moves and scales them as it does single billboards.
+        let (batch, _) = draws3d(&mut t, json!([{"group": [{"billboards": [1, 0, 0, 0, 0, 1], "billboard": "hero"}], "pos": [0, 2, 0], "scale": [2, 3, 1]}]));
+        let (singles, _) = draws3d(&mut t, json!([{"group": [{"billboard": "hero", "pos": [1, 0, 0]}, {"billboard": "hero", "pos": [0, 0, 1]}], "pos": [0, 2, 0], "scale": [2, 3, 1]}]));
+        assert_eq!(batch, singles);
+        // Bad ones are errors; per-item regions can't repeat (drawn, and said).
+        let err = |t: &mut SheetAndCube, c: Value| draws3d(t, json!([c])).1.unwrap_err();
+        assert_eq!(err(&mut t, json!({"billboards": [0, 0, 0]})), "billboards needs billboard: image");
+        assert!(err(&mut t, json!({"billboards": [0, 0], "billboard": "hero"})).contains("3 numbers per item"));
+        assert_eq!(err(&mut t, json!({"billboards": [0, 0, 0], "billboard": "hero", "ws": [1, 2]})), "billboards: 1 items but 2 ws");
+        assert_eq!(err(&mut t, json!({"billboards": [0, 0, 0], "billboard": "hero", "regions": ["idle", "idle"]})), "billboards: 1 items but 2 regions");
+        assert!(err(&mut t, json!({"billboards": [0, 0, 0], "billboard": "hero", "regions": ["jump"]})).contains("no region"));
+        assert!(err(&mut t, json!({"billboards": [0, 0, 0], "billboard": "hero", "regions": [3]})).contains("is not a name"));
+        assert!(err(&mut t, json!({"billboards": [0, 0, 0], "billboard": "hero", "lock": "x"})).contains("billboards lock needs"));
+        assert!(err(&mut t, json!({"billboards": [0, 0, 0], "billboard": "hero", "pivot": [1]})).contains("billboards pivot needs"));
+        assert!(err(&mut t, json!({"billboards": [0, 0, 0], "billboard": "nope"})).contains("assets/nope.png"));
+        let (d, r) = draws3d(&mut t, json!([{"billboards": [0, 0, 0], "billboard": "hero", "regions": ["idle"], "repeat": true}]));
+        assert_eq!(d[0].repeat, [false; 2]);
+        assert!(r.unwrap_err().contains("an atlas region can't repeat"));
+        assert!(draws3d(&mut t, json!([{"billboards": [], "billboard": "hero"}])).0.is_empty());
+    }
+
+    #[test]
+    fn plan_culls_what_cannot_show_and_sorts_opaque_near_to_far() {
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        let view = json!([
+            {"camera3d": [0, 0, 10], "far": 50},
+            {"mesh": "cube", "pos": [0, 0, -5]},                         // 0: in view, far-ish
+            {"mesh": "cube", "pos": [0, 0, 20]},                         // 1: behind the camera
+            {"mesh": "cube", "pos": [0, 0, -45]},                        // 2: past far (60 away)
+            {"mesh": "cube", "pos": [40, 0, 0]},                         // 3: off to the side
+            {"mesh": "cube", "pos": [0, 0, -39.6]},                      // 4: straddles far: kept
+            {"meshes": [1, 0, 5, 0, 0, 30, -1, 0, 0], "mesh": "cube"},   // 5 6 7: a batch, its middle item behind
+            {"mesh": "cube", "pos": [0, 0, 0], "color": [1, 1, 1, 0.5]}, // 8: see-through
+            // 9: a 3D group moves a mesh from behind the camera into view, 10: out of it.
+            {"group": [{"mesh": "cube", "pos": [0, 0, 20]}], "pos": [0, 0, -20]},
+            {"group": [{"mesh": "cube"}], "pos": [0, 0, 30]},
+            {"billboard": "tree", "pos": [0, 0, 0]},                     // 11
+            {"billboards": [0, 0, -3, 0, 0, 40], "billboard": "tree"},   // 12 13 (13 behind)
+            {"billboard": "tree", "pos": [0, 0, 5]}                      // 14
+        ]);
+        for c in view.as_array().unwrap() {
+            b.command(c).unwrap();
+        }
+        let cube = DrawInfo { bounds: Some(([-0.5; 3], [0.5; 3])), see_through: false };
+        let plan = |s: &Scene3d| s.plan((400, 300), |_| cube).into_iter().map(|(i, _)| i).collect::<Vec<_>>();
+        // Opaque near to far, the batch together (placed by its nearest item,
+        // 5 away), then the see-through mesh, then billboards far to near.
+        assert_eq!(plan(&b.scene), [5, 7, 9, 0, 4, 8, 12, 11, 14]);
+        // A billboard's matrix turns it to the camera.
+        let s = b.scene.plan((400, 300), |_| cube);
+        assert_eq!(s.last().unwrap().1, crate::mesh::billboard_matrix(&b.scene.camera, [0.0, 0.0, 5.0], [1.0, 2.0], [0.5, 0.5], false));
+        // Without bounds (unknown), nothing is culled; the renderer's word on
+        // see-through moves a mesh after the opaque ones.
+        let all = b.scene.plan((400, 300), |d| DrawInfo { bounds: None, see_through: d.model[12] == 40.0 });
+        assert_eq!(all.len(), 15);
+        assert_eq!(all.iter().position(|p| p.0 == 3), Some(9));
+        // A clipped scene culls by its own rect's shape: a wide strip sees
+        // farther to the side than the canvas would.
+        let mut wide = b.scene.clone();
+        wide.draws = vec![Draw3d { model: crate::mesh::compose([9.0, 0.0, 0.0], &crate::mesh::IDENTITY, [1.0; 3]), ..b.scene.draws[0].clone() }];
+        assert!(plan(&wide).is_empty());
+        (wide.rect, wide.clip) = (Some([0.0, 0.0, 400.0, 50.0]), Some([0.0, 0.0, 400.0, 50.0]));
+        assert_eq!(plan(&wide), [0]);
+        // Orthographic: past far along the view is culled, beside is kept.
+        let mut ortho = b.scene.clone();
+        ortho.camera.ortho = Some(4.0);
+        assert!(!plan(&ortho).contains(&2) && !plan(&ortho).contains(&1));
     }
 }

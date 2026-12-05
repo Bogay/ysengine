@@ -1255,6 +1255,8 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 | `group: [cmd ...]` (3D) | moves, turns and scales the meshes and billboards inside it: `pos: [x y z]`, `rot`, `scale` and `matrix` as on a `mesh`. See [3D groups](#3d-groups). |
 | `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. |
 | `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `repeat` and `offset` (as on a `mesh`), `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
+| `meshes: [x y z ...]` | many copies of one `mesh: name` in one command, at the positions in the flat list. Per item, all optional: `rots` (a flat list with a yaw each, or three numbers `[x y z]` each, or four, a quaternion, each), `scales` (a number each, or three each) and `colors`; without them every item takes the command's `rot`, `scale` and `color`. `texture`, `region`, `filter`, `repeat`, `offset`, `unlit` and `id` are shared. No `pos` or `matrix` (a 3D group moves the whole batch). See [Many objects](#many-objects). |
+| `billboards: [x y z ...]` | many billboards of one `billboard: image` in one command, at the positions in the flat list. Per item: `ws`, `hs`, `colors` and `regions`, else the command's `w`, `h`, `color` and `region`. `pivot`, `lock`, `flip-x`, `filter`, `repeat`, `offset` and `unlit` are shared. |
 
 - Space is right-handed with +Y up, and the camera looks down its -Z. `rot: [x y z]` is
   applied as yaw (y), then pitch (x), then roll (z): `R = Ry * Rx * Rz`. The prelude's
@@ -1287,8 +1289,11 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   after the meshes, farthest first, so soft edges blend over what is behind. Billboards do not
   have `id`s for picking yet.
 - Lighting is per pixel: `color * (ambient + sun * max(0, n . -dir))`, in linear colour.
-  Alpha in `color` blends, but transparent meshes are not sorted, so draw them last.
-- 2D commands before the first 3D command (`camera3d`, `light3d` or `mesh`) draw behind
+  Alpha in `color` blends: meshes that are see-through (alpha under 1 in `color` or in the
+  mesh's own colours, a texture with texels between clear and opaque, or clear texels drawn
+  with `filter: linear`) are drawn after the opaque ones, in command order but not sorted
+  among themselves, so draw them back to front.
+- 2D commands before the first 3D command (`camera3d`, `light3d`, `mesh`, `billboard` or a batch of them) draw behind
   the scene; everything after it draws on top. `post` shaders run over both. A 2D
   `group`'s `x`, `y`, `rot` and `scale` do not move meshes; a 3D group does (below).
 - A `group` with `clip` that holds 3D commands gets its own 3D view in its clip rect: its
@@ -1298,6 +1303,39 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   group make up the view's own scene as before. This is how thumbnails and several 3D
   views in one frame work.
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2, as on the desktop.
+
+#### Many objects
+
+Level geometry and props (walls, rocks, trees by a track) are many copies of a few things.
+`meshes` and `billboards` draw all the copies of one mesh or one image with one command and a
+flat list of positions, instead of a map each:
+
+```yaml
+- meshes: [0, 0, 0,  4, 0, 0,  8, 0, 2]   # x y z per item
+  mesh: cube
+  rots: [0, 0.4, 1.2]                      # optional: a yaw each ([x y z] or [x y z w] each work too)
+  colors: ['#8a7a66', '#7a6a56', '#8a7a66']
+- billboards: [3, 0, 5,  -2, 0, 9]
+  billboard: cactus
+  ws: [1.5, 2]                             # optional: a width each
+  pivot: [0.5, 1]
+  lock: y
+```
+
+- A batch draws exactly what the same single commands would. Its list can be built once and
+  kept in the state: the game hands over three numbers an item rather than a map.
+- The engine leaves out of every frame each mesh and billboard (single or batched) whose
+  bounding box is wholly outside the camera's view: behind it, off to the side or past `far`.
+  So a game can send its whole level each frame, and setting `far` on `camera3d` to how far
+  the player should see also saves the GPU the work past it. This is only drawing: picking
+  still sees every mesh with an `id`, and a mesh's pixels are the same either way.
+- Opaque meshes are drawn nearest first, so the depth test skips the pixels they hide; a
+  batch stays together and draws as one instanced call. Single commands of the same mesh and
+  image that end up next to each other share a call too, and so do billboards of one image
+  next to each other in their far-to-near order. The F1 overlay's command count drops
+  from one per item to one per batch. Faces of two opaque meshes at the very same depth (a
+  decal laid flat on a floor) no longer win by command order: lift the one on top a little.
+- A `meshes` batch with an `id` is picked as that id wherever any of its items is drawn.
 
 #### 3D groups
 
@@ -1328,7 +1366,7 @@ the engine, instead of a matrix product per part in YS:
   turning model that has no other 3D key needs `pos` (`[0 0 0]` will do) to be 3D. Every
   other group is 2D, exactly as before: `rot: 0.5` or `scale: 2` alone, and `x`, `y` and
   `origin`, are 2D keys.
-- It moves every `mesh` and `billboard` inside it, through nested groups too; 3D groups
+- It moves every `mesh` and `billboard` (and `meshes` and `billboards` batch) inside it, through nested groups too; 3D groups
   inside it compose (`outer * inner * part`). A mesh's `id` is picked where it is drawn.
 - A billboard's position moves with the group and it still faces the camera; its `w` and
   `h` scale by the group's x and y scale (the lengths of the transform's first two
