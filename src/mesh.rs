@@ -352,11 +352,22 @@ pub struct Camera {
     pub far: f32,
     /// Orthographic, showing this many world units vertically.
     pub ortho: Option<f32>,
+    /// `fog: {color near far}` (parsed by draw.rs, which reads colours).
+    pub fog: Option<Fog>,
+}
+
+/// Linear fog by distance from the camera: none up to `near`, all `color`
+/// (linear RGB) from `far` on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fog {
+    pub color: [f32; 3],
+    pub near: f32,
+    pub far: f32,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { pos: [0.0, 2.0, 6.0], target: [0.0; 3], up: [0.0, 1.0, 0.0], fov: 60.0, near: 0.1, far: 1000.0, ortho: None }
+        Camera { pos: [0.0, 2.0, 6.0], target: [0.0; 3], up: [0.0, 1.0, 0.0], fov: 60.0, near: 0.1, far: 1000.0, ortho: None, fog: None }
     }
 }
 
@@ -380,6 +391,7 @@ impl Camera {
             near: num("near", d.near),
             far: num("far", d.far),
             ortho: cmd.get("ortho").and_then(N::as_f64).map(|x| x as f32),
+            fog: None,
         };
         if !(c.near > 0.0 && c.far > c.near) {
             return Err("camera3d needs 0 < near < far".into());
@@ -410,6 +422,35 @@ impl Default for Light {
     fn default() -> Self {
         Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3] }
     }
+}
+
+/// Most point lights one 3D scene lights per pixel: the size of the 3D
+/// shader's light array (src/gpu.rs). More are fine; the nearest to the
+/// camera are used (`nearest_points`).
+pub const MAX_POINT_LIGHTS: usize = 8;
+
+/// A `light3d` command with `pos`: a point light, in world space (after
+/// any 3D groups), with its colour in linear RGB times `energy`. It lights
+/// `color * (1 - d / range)^2` at distance `d`, nothing past `range`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointLight {
+    pub pos: [f32; 3],
+    pub color: [f32; 3],
+    pub range: f32,
+}
+
+/// The `MAX_POINT_LIGHTS` of `lights` nearest to `eye`, nearest first;
+/// lights at the same distance keep their command order.
+pub fn nearest_points(lights: &[PointLight], eye: [f32; 3]) -> Vec<PointLight> {
+    let dist = |l: &PointLight| {
+        let d = sub(l.pos, eye);
+        dot(d, d)
+    };
+    let mut v = lights.to_vec();
+    // Stable, so ties go by command order.
+    v.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
+    v.truncate(MAX_POINT_LIGHTS);
+    v
 }
 
 // ---------------------------------------------------------------- built-in shapes

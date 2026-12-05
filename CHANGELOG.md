@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D: point lights and fog** ([#403](https://github.com/Bogay/ysengine/issues/403)). A `light3d` with
+  `pos: [x y z]` is a point light, with `color`, `range` (default 5) and `energy` (default 1), lit per pixel
+  like the sun with a smooth `(1 - d / range)^2` fall-off; enclosing 3D groups move it. A scene lights with up
+  to 8, the nearest to the camera. `fog: {color, near, far}` on `camera3d` fades meshes and billboards
+  (lit or unlit) into `color` with their distance from the camera. A `light3d` without `pos` is the sun
+  as before, and scenes without point lights or fog draw the very same pixels. Desktop, WebGPU and
+  WebGL2. See [Point lights and fog](README.md#point-lights-and-fog) and `games/lamps`.
+
 - **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
   `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
   optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:
