@@ -477,6 +477,8 @@ pub struct Joined {
     pub client: Client,
     /// `seed`, `players`, `delay`.
     pub start: Value,
+    /// Our seat; a spectator's is one past the last seat (`players`), which
+    /// no input comes from.
     pub me: usize,
     /// The relay's `welcome`: our `rejoin` secret (relays from before
     /// rejoining send none), and when we came back, `rejoined` and `resume`.
@@ -484,6 +486,11 @@ pub struct Joined {
 }
 
 impl Joined {
+    /// We watch: no seat, no input.
+    pub fn watching(&self) -> bool {
+        self.welcome["watching"] == true
+    }
+
     /// The secret that takes our seat back after a disconnect.
     pub fn secret(&self) -> Option<String> {
         self.welcome.get("rejoin").and_then(Value::as_str).map(str::to_string)
@@ -493,8 +500,10 @@ impl Joined {
     /// input for. Ticks before it replay from the relay's log.
     /// The same for a player who joined an open room while it played:
     /// the tick their seat counts from.
+    /// And for a spectator of a game that plays already: the tick the log
+    /// they replay reaches.
     pub fn resume(&self) -> Option<u64> {
-        let late = self.welcome["rejoined"] == true || self.welcome["joined"] == true;
+        let late = self.welcome["rejoined"] == true || self.welcome["joined"] == true || self.watching();
         self.welcome.get("resume").and_then(Value::as_u64).filter(|_| late)
     }
 }
@@ -519,19 +528,52 @@ pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bo
     join_hello(client, &room, players, h)
 }
 
+/// Watch a room's game (`run --net URL --watch`), from its start, and wait
+/// until it plays. `rollback` and the game's seats and packages go in the
+/// hello as a player's do: the room must play the same game.
+pub fn watch_with(url: &str, game: &str, rollback: bool, meta: &Map<String, Value>) -> Result<Joined> {
+    let client = Client::connect(url)?;
+    let room = room_of(url);
+    let h = watch_hello(url, game, 0, rollback, meta);
+    join_hello(client, &room, 0, h)
+}
+
+/// A spectator's `hello` for the room at `url`; `from`: the first tick
+/// whose inputs we still need (past 0 when we come back after a drop).
+pub fn watch_hello(url: &str, game: &str, from: u64, rollback: bool, meta: &Map<String, Value>) -> Value {
+    let mut h = with_meta(with_netcode(hello(&room_of(url), game, 0, 0, url), rollback), meta);
+    h["watch"] = json!(true);
+    if from > 0 {
+        h["from"] = json!(from);
+    }
+    h
+}
+
 /// Send `hello` over `client` and wait until the room starts.
 fn join_hello(client: Client, room: &str, players: usize, hello: Value) -> Result<Joined> {
-    client.send(hello);
+    client.send(hello.clone());
     let mut welcome = None;
     loop {
         match client.wait() {
             Event::Closed(why) => bail!("relay: {why}"),
             Event::Message(m) => match m.get("type").and_then(Value::as_str) {
                 Some("welcome") => {
-                    let p = m.get("player").and_then(Value::as_u64).context("welcome without a player")?;
                     let n = m.get("players").and_then(Value::as_u64).unwrap_or(players as u64);
                     let who = m.get("account").and_then(Account::from_json).map(|a| format!(" ({})", a.name));
                     let who = who.unwrap_or_default();
+                    let watch = hello["watch"] == true;
+                    if watch != (m["watching"] == true) {
+                        // A relay from before spectators seats a spectator.
+                        client.finish(json!({"type": "leave"}), Duration::from_millis(500));
+                        bail!("this relay does not take spectators; it needs a newer gay-engine (or Worker)");
+                    }
+                    if watch {
+                        let how = if m.get("resume").is_some() { "; catching up" } else { "; waiting for it to start" };
+                        println!("[net] watching room {room}{who}{how}");
+                        welcome = Some(m);
+                        continue;
+                    }
+                    let p = m.get("player").and_then(Value::as_u64).context("welcome without a player")?;
                     if m["rejoined"] == true {
                         println!("[net] back in room {room} as player {} of {n}{who}", p + 1);
                     } else if m["joined"] == true {
@@ -543,7 +585,11 @@ fn join_hello(client: Client, room: &str, players: usize, hello: Value) -> Resul
                 }
                 Some("start") => {
                     let welcome = welcome.context("start before welcome")?;
-                    let me = welcome["player"].as_u64().unwrap_or(0) as usize;
+                    let me = match welcome["watching"] == true {
+                        // One past the last seat: no input is ours.
+                        true => m.get("players").and_then(Value::as_u64).unwrap_or(0) as usize,
+                        false => welcome["player"].as_u64().unwrap_or(0) as usize,
+                    };
                     return Ok(Joined { client, start: m, me, welcome });
                 }
                 Some("error") => bail!("relay: {}", m.get("message").and_then(Value::as_str).unwrap_or("error")),
@@ -869,6 +915,9 @@ struct Room {
     /// because their datagram came first.
     ws_tick: Vec<Option<u64>>,
     ahead: Vec<std::collections::BTreeSet<u64>>,
+    /// Spectators (`relay::Room::watch`): they hear everything the players
+    /// hear, and nobody hears of them.
+    watchers: Vec<Member>,
 }
 
 /// A seated player's connection: its number among all connections (so a
@@ -942,12 +991,16 @@ impl Room {
         }
     }
 
-    /// Send a message to every connected player but `except`.
+    /// Send a message to every connected player but `except`, and to
+    /// every spectator.
     fn tell_others(&self, except: Option<usize>, text: &str) {
         for (i, m) in self.members.iter().enumerate() {
             if let (false, Some(m)) = (Some(i) == except, m) {
                 let _ = m.tx.send(text.to_string());
             }
+        }
+        for w in &self.watchers {
+            let _ = w.tx.send(text.to_string());
         }
     }
 }
@@ -1393,6 +1446,10 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     let (tx, outbox) = channel::<String>();
     let conn = relay.conns.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
+    if hello.watch {
+        return watch(ws, relay, &hello, &peer, conn, tx, outbox, rate);
+    }
+
     // Take a seat, or explain why not. Everything a player who comes back
     // must get (welcome, start, the log) goes into their outbox while the
     // room is locked, so no live input can slip in between.
@@ -1405,7 +1462,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         }
         let room = rooms
             .entry(room_name.clone())
-            .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default(), ws_tick: vec![], ahead: vec![] });
+            .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default(), ws_tick: vec![], ahead: vec![], watchers: vec![] });
         let seated = match room.state.seat_logged(&room_name, &hello, &mut room.log, seed, secret) {
             Ok(s) => s,
             Err(refusal) => {
@@ -1455,7 +1512,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
 
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
     let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
-    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate, lag);
+    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, Some(me), conn, &mut rate, lag);
     // A player who said `leave` is gone for good: no seat is held.
     let said_leave = matches!(result, Ok(true));
     let result = result.map(|_| ());
@@ -1491,6 +1548,56 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     result
 }
 
+/// A spectator's connection (`hello` says `watch: true`): let them in,
+/// send them what they missed, then pass on what the players are sent
+/// until they go. They take no seat, and what they send is dropped.
+#[allow(clippy::too_many_arguments)]
+fn watch(
+    mut ws: WebSocket<TcpStream>,
+    relay: Relay,
+    hello: &Hello,
+    peer: &str,
+    conn: u64,
+    tx: Sender<String>,
+    outbox: Receiver<String>,
+    mut rate: relay::Rate,
+) -> Result<()> {
+    let room_name = hello.room.clone();
+    {
+        let mut rooms = relay.rooms.lock().unwrap();
+        let Some(room) = rooms.get_mut(&room_name) else {
+            drop(rooms);
+            return send_text(&mut ws, &relay::error(format!("room {room_name} has no game to watch")));
+        };
+        let watching = match room.state.watch(&room_name, hello, &room.log, room.watchers.len()) {
+            Ok(w) => w,
+            Err(refusal) => {
+                drop(rooms);
+                return send_text(&mut ws, &refusal);
+            }
+        };
+        // All of it while the room is locked, so no live message slips in
+        // before the log ends.
+        let _ = tx.send(encode(&watching.welcome));
+        if let Some(start) = &watching.start {
+            let _ = tx.send(encode(start));
+            for text in room.log.replay(watching.from) {
+                let _ = tx.send(text.to_string());
+            }
+        }
+        room.watchers.push(Member { conn, tx });
+    }
+    let who = hello.account.as_ref().map(|a| format!(" ({} {:?})", a.id, a.name)).unwrap_or_default();
+    println!("[relay] {peer}{who} watches room {room_name}");
+    ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
+    let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
+    let result = relay_loop(&mut ws, &outbox, &relay.rooms, &room_name, None, conn, &mut rate, lag);
+    if let Some(room) = relay.rooms.lock().unwrap().get_mut(&room_name) {
+        room.watchers.retain(|w| w.conn != conn);
+    }
+    result.map(|_| ())
+}
+
 /// Give up on the players of a room who did not come back in time.
 fn expire(rooms: &Rooms, name: &str) {
     let mut rooms = rooms.lock().unwrap();
@@ -1506,14 +1613,15 @@ fn expire(rooms: &Rooms, name: &str) {
 }
 
 /// Pass a seated player's messages on and deliver what the others send them,
-/// until their connection ends. `Ok(true)`: they said `leave`.
+/// until their connection ends. `Ok(true)`: they said `leave`. A spectator
+/// (`me` None) only gets: what they send is dropped.
 #[allow(clippy::too_many_arguments)]
 fn relay_loop(
     ws: &mut WebSocket<TcpStream>,
     outbox: &Receiver<String>,
     rooms: &Rooms,
     room: &str,
-    me: usize,
+    me: Option<usize>,
     conn: u64,
     rate: &mut relay::Rate,
     mut lag: Option<(relay::LagRng, relay::Delayed<String>)>,
@@ -1554,7 +1662,7 @@ fn relay_loop(
             Ok(Message::Text(t)) => {
                 last_heard = Instant::now();
                 if let Err(refusal) = relay::check_message(rate, now_ms(), t.len()) {
-                    eprintln!("[relay] room {room}: player {}: {}", me + 1, refusal["message"].as_str().unwrap_or(""));
+                    eprintln!("[relay] room {room}: {}: {}", who(me), refusal["message"].as_str().unwrap_or(""));
                     let _ = send_text(ws, &refusal);
                     return Ok(false);
                 }
@@ -1563,6 +1671,7 @@ fn relay_loop(
                     let _ = ws.flush();
                     return Ok(true);
                 }
+                let Some(me) = me else { continue };
                 let Some(fwd) = relay::forward(&t, me) else { continue };
                 let mut rooms = rooms.lock().unwrap();
                 if let Some(r) = rooms.get_mut(room) {
@@ -1588,13 +1697,18 @@ fn relay_loop(
             Err(e) if gone(&e) => return Ok(false),
             Err(e) if too_big(&e) => {
                 let why = format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES);
-                eprintln!("[relay] room {room}: player {}: {why}", me + 1);
+                eprintln!("[relay] room {room}: {}: {why}", who(me));
                 let _ = send_text(ws, &relay::error(why));
                 return Ok(false);
             }
             Err(e) => return Err(e.into()),
         }
     }
+}
+
+/// "player 2", or "a spectator", for the relay's log.
+fn who(me: Option<usize>) -> String {
+    me.map_or("a spectator".into(), |p| format!("player {}", p + 1))
 }
 
 /// A message over `relay::MAX_MESSAGE_BYTES` (tungstenite stops reading it).
@@ -1755,6 +1869,7 @@ mod tests {
         drop(b);
         rejoin_conformance(&url("back"));
         open_conformance(&url("drop-in"));
+        watch_conformance(&url("watched"), &url("watched-open"));
 
         // What each player says about themselves reaches everyone (#486).
         let meta = |m: Value| m.as_object().unwrap().clone();
@@ -1895,6 +2010,80 @@ mod tests {
         play(&mut [&mut a, &mut c], n);
         assert_eq!(a.ran, c.ran);
         assert_eq!(a.changes, c.changes);
+    }
+
+    /// A spectator's hello to `url`, with `extra` fields over it.
+    fn watch_raw(url: &str, extra: Value) -> Result<Joined> {
+        let mut h = watch_hello(url, "Test", 0, false, &Map::new());
+        for (k, v) in extra.as_object().unwrap() {
+            h[k.as_str()] = v.clone();
+        }
+        join_hello(Client::connect(url)?, &room_of(url), 0, h)
+    }
+
+    /// Spectators: one who comes before the start and one who comes in the
+    /// middle both run every tick the players run, the same, without a seat
+    /// and without the players hearing of them; one who comes back after a
+    /// drop gets the log from where they were; an open room's watchers see
+    /// its players come and go on the same ticks. Rooms nobody opened, and
+    /// spectators of another game or without the password, are refused.
+    fn watch_conformance(url: &str, open_url: &str) {
+        let none = watch_raw(url, json!({}));
+        assert!(none.is_err_and(|e| e.to_string().contains("no game to watch")));
+        let u = url.to_string();
+        let first = std::thread::spawn(move || join_with(&u, "Test", 2, 3, false, &[], &Map::new()).unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        let u = url.to_string();
+        let early = std::thread::spawn(move || watch_raw(&u, json!({})).unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(watch_raw(url, json!({"game": "Other"})).is_err_and(|e| e.to_string().contains("Other")));
+        let b = join_with(url, "Test", 2, 3, false, &[], &Map::new()).unwrap();
+        let (a, w1) = (first.join().unwrap(), early.join().unwrap());
+        assert!(w1.watching());
+        assert_eq!(w1.me, 2, "a spectator's place is past the last seat");
+        assert_eq!(w1.start["seed"], a.start["seed"]);
+        assert_eq!(net_env(w1.me, 2, &w1.start), json!({"watching": true, "players": 2}));
+        let (mut a, mut b, mut w1) = (Player::new(a), Player::new(b), Player::new(w1));
+        play(&mut [&mut a, &mut b, &mut w1], 40);
+        // One more comes in the middle and catches up from the log.
+        let w2 = watch_raw(url, json!({})).unwrap();
+        let resume = w2.resume().expect("a late spectator knows where the log ends");
+        assert!(resume >= 40, "the log reaches tick {resume}");
+        let mut w2 = Player::new(w2);
+        play(&mut [&mut a, &mut b, &mut w1, &mut w2], 80);
+        assert_eq!(w1.ran, a.ran[..80]);
+        assert_eq!(w2.ran, a.ran[..80]);
+        assert_eq!(a.ran[50][0], json!({"p": 0, "t": 50}));
+        // Back after a drop: the log from tick 60 on, not before.
+        let w3 = watch_raw(url, json!({"from": 60})).unwrap();
+        let mut first_tick = None;
+        for _ in 0..200 {
+            if let Some(Event::Message(m)) = w3.client.poll() {
+                if m["type"] == "input" {
+                    first_tick = m["tick"].as_u64();
+                    break;
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(first_tick.is_some_and(|t| t >= 60), "first input after a rejoin: {first_tick:?}");
+        drop((w1, w3));
+        play(&mut [&mut a, &mut b, &mut w2], 100);
+        assert!(!a.heard.iter().chain(&b.heard).any(|m| m["type"] != "hash"), "players hear nothing of spectators: {:?}", a.heard);
+        drop((a, b, w2));
+
+        // An open room: the spectator sees who comes and goes, on their tick.
+        let mut a = Player::new(join_open(open_url, 3));
+        let open = json!({"runtime": "ysc test", "seats": "open", "max": 3});
+        assert!(watch_raw(open_url, json!({"runtime": "ysc test"})).is_err_and(|e| e.to_string().contains("open seats")));
+        play(&mut [&mut a], 20);
+        let mut w = Player::new(watch_raw(open_url, open.clone()).unwrap());
+        let mut b = Player::new(join_open(open_url, 3));
+        play(&mut [&mut a, &mut b, &mut w], 80);
+        assert_eq!(w.ran, a.ran[..80]);
+        assert_eq!(w.changes, a.changes);
+        assert_eq!(w.changes.len(), 1, "{:?}", w.changes);
     }
 
     /// Run players until each has run `ticks` ticks.

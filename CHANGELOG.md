@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Spectators** ([#485](https://github.com/Bogay/ysengine/issues/485)). `gay-engine run <game> --net URL --watch`
+  (or `play.html?net=URL&watch=1`) watches a room's game without a seat: before it starts or in the
+  middle, in rooms with fixed or open seats, lockstep or rollback. A spectator replays the room's
+  log to catch up, then runs every tick the players run; the players never wait for them or hear
+  of them. On a spectator's machine `env.net` has `watching: true` and no `me`, and
+  `net-watching?(env)` says so. Both relays (`gay-engine serve` and the Cloudflare Worker) take up
+  to 32 per room. A spectator needs a relay this new: an older one says so instead of seating them.
+
 - **Editor: Full bright shades faces by direction.** The 3D tool's Full bright lit everything with
   one grey sun, so a white box's top matched the floor and boxes read as hollow. Each face now gets a
   grey by which way it turns (up lightest, then x, z, down) and is lighter higher up, so boxes read

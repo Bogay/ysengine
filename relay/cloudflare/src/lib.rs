@@ -113,8 +113,8 @@ fn lobby_stub(env: &Env) -> Result<Stub> {
 }
 
 /// One room. Its sockets are tagged with nothing; a seated player's socket
-/// holds their number as its attachment, and a socket without one has not
-/// said hello yet.
+/// holds their number as its attachment, a spectator's `WATCHER`, and a
+/// socket without one has not said hello yet.
 #[durable_object]
 pub struct Room {
     state: State,
@@ -138,9 +138,12 @@ pub struct Room {
     held: Held,
 }
 
-/// Sockets one room takes at once: its seats (at most 16) plus players who
-/// have not said hello yet, with room to spare.
+/// Sockets one room takes at once: its seats (at most 16), its spectators
+/// (at most `relay::MAX_WATCHERS`, 32) and players who have not said hello
+/// yet, with room to spare.
 const ROOM_SOCKETS: usize = 64;
+/// A spectator's socket attachment (no seat has this number).
+const WATCHER: usize = u32::MAX as usize;
 /// Rooms the lobby lists at once. The list is one stored value, which may
 /// be at most 128 KiB, and a listing takes up to about 250 bytes. A room it
 /// does not list still works for players who know its name.
@@ -222,6 +225,7 @@ impl Room {
                 for (_, other) in &seated {
                     Self::send(other, &msg);
                 }
+                self.tell_watchers(&relay::encode(&msg));
             }
         }
         let room = (!room.is_empty()).then_some(room);
@@ -319,6 +323,10 @@ impl Room {
             None => {
                 self.state.storage().delete(KEY).await?;
                 self.drop_log().await?;
+                // Nobody is left to watch.
+                for ws in self.watchers() {
+                    let _ = ws.close(Some(1000), Some("the room closed"));
+                }
             }
         }
         // Update the cached room before telling the lobby: the input gate
@@ -354,7 +362,63 @@ impl Room {
             .get_websockets()
             .into_iter()
             .filter_map(|ws| Some((ws.deserialize_attachment::<usize>().ok()??, ws)))
+            .filter(|(p, _)| *p != WATCHER)
             .collect()
+    }
+
+    /// Every spectator's socket.
+    fn watchers(&self) -> Vec<WebSocket> {
+        self.state
+            .get_websockets()
+            .into_iter()
+            .filter(|ws| ws.deserialize_attachment::<usize>().ok().flatten() == Some(WATCHER))
+            .collect()
+    }
+
+    /// Pass `text` on to every spectator. (Test lag holds only what the
+    /// players are sent.)
+    fn tell_watchers(&self, text: &str) {
+        for ws in self.watchers() {
+            let _ = ws.send_with_str(text);
+        }
+    }
+
+    /// A spectator's hello (`relay::Room::watch`): send them what they
+    /// missed, and from then on what the players are sent.
+    async fn watch(&self, ws: &WebSocket, hello: &relay::Hello) -> Result<()> {
+        let name = hello.room.clone();
+        let Some(room) = self.load().await? else {
+            return Self::refuse(ws, &relay::error(format!("room {name} has no game to watch")));
+        };
+        self.load_log().await?;
+        let watching = {
+            let log = self.log.borrow();
+            match room.watch(&name, hello, log.as_ref().expect("loaded above"), self.watchers().len()) {
+                Ok(w) => w,
+                Err(refusal) => return Self::refuse(ws, &refusal),
+            }
+        };
+        // All of it before the next await, so no live message slips in
+        // before the log ends.
+        ws.serialize_attachment(WATCHER)?;
+        Self::send(ws, &watching.welcome);
+        if let Some(start) = &watching.start {
+            Self::send(ws, start);
+            let log = self.log.borrow();
+            for text in log.as_ref().expect("loaded above").replay(watching.from) {
+                let _ = ws.send_with_str(text);
+            }
+        }
+        console_log!("room {name}: a spectator came in");
+        Ok(())
+    }
+
+    /// What a spectator sends: nothing goes on, but `leave` hangs up.
+    fn watcher_says(&self, ws: &WebSocket, text: &str) -> Result<()> {
+        if relay::says_leave(text) {
+            let _ = ws.close(Some(1000), Some("bye"));
+        }
+        Ok(())
     }
 
     fn send(ws: &WebSocket, v: &Value) {
@@ -412,6 +476,9 @@ impl Room {
             Ok(h) => h,
             Err(refusal) => return Self::refuse(ws, &refusal),
         };
+        if hello.watch {
+            return self.watch(ws, &hello).await;
+        }
         let name = hello.room.clone();
         let mut room = self.load().await?.unwrap_or_else(|| relay::Room::new(&hello));
         self.load_log().await?;
@@ -452,6 +519,7 @@ impl Room {
                         self.deliver(p, &other, relay::encode(back));
                     }
                 }
+                self.tell_watchers(&relay::encode(back));
             }
             let verb = if r.joined { "joined the game" } else { "is back" };
             console_log!("room {name}: player {} {verb}", me + 1);
@@ -462,6 +530,7 @@ impl Room {
             for (p, other) in self.seated() {
                 self.deliver(p, &other, relay::encode(start));
             }
+            self.tell_watchers(&relay::encode(start));
             console_log!("room {name} started");
         }
         // A `joined` is in the log now: store it with the room.
@@ -495,6 +564,7 @@ impl Room {
                 self.deliver(p, &other, out.text.clone());
             }
         }
+        self.tell_watchers(&out.text);
         let Some(tick) = out.input_tick else { return Ok(()) };
         self.load_log().await?;
         if let Some(log) = self.log.borrow_mut().as_mut() {
@@ -521,6 +591,10 @@ impl Room {
     /// `gone`; `left`: the player said `leave`, so no seat is held.
     async fn gone_for(&self, ws: &WebSocket, left: bool) -> Result<()> {
         let Some(me) = ws.deserialize_attachment::<usize>().ok().flatten() else { return Ok(()) };
+        // A spectator going leaves nothing behind.
+        if me == WATCHER {
+            return Ok(());
+        }
         // Only once per socket, whether it closed or failed.
         ws.serialize_attachment(Option::<usize>::None)?;
         // What was still on its way to this socket is lost with it.
@@ -539,6 +613,7 @@ impl Room {
                     self.deliver(p, &other, relay::encode(&msg));
                 }
             }
+            self.tell_watchers(&relay::encode(&msg));
         }
         // A `left` goes to storage at once, like inputs while someone is away.
         if room.open.is_some() && room.started {
@@ -591,6 +666,7 @@ impl DurableObject for Room {
                 Self::refuse(&ws, &relay::check_message(&mut relay::Rate::default(), 0, text.len()).unwrap_err())
             }
             None => self.hello(&ws, &text).await,
+            Some(WATCHER) => self.watcher_says(&ws, &text),
             Some(me) => self.forward(&ws, me, &text).await,
         }
     }
@@ -626,6 +702,9 @@ impl DurableObject for Room {
                     for leave in &leaves {
                         self.deliver(p, &other, relay::encode(leave));
                     }
+                }
+                for leave in &leaves {
+                    self.tell_watchers(&relay::encode(leave));
                 }
                 let empty = room.is_empty();
                 self.save(if empty { None } else { Some(room.clone()) }).await?;

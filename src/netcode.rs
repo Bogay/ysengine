@@ -47,8 +47,12 @@ pub fn login_param(url: &str) -> Option<String> {
 /// (`[{"id" "name"} ...]` by player number) when the relay has accounts,
 /// and `meta` (`[{...} ...]` by player number, untrusted) when a player
 /// sent one in their hello. Every machine gets the same from `start`.
+///
+/// A spectator's `me` is past the last seat: their env.net has no `me`
+/// (so `net-me` reads 0, and views show player 0's side) and says
+/// `watching: true`.
 pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
-    let mut env = json!({"me": me, "players": players});
+    let mut env = if me < players { json!({"me": me, "players": players}) } else { json!({"watching": true, "players": players}) };
     if let Some(a) = start.get("accounts").filter(|a| a.is_array()) {
         env["accounts"] = a.clone();
     }
