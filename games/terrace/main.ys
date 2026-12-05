@@ -1,0 +1,83 @@
+!ys-0
+
+# TERRACE: land from fractal noise, and the ground your flags hold, both
+# worked out by a WebAssembly plugin written in Rust (plugins/terra, built
+# from plugin-src; docs/plugins.md "WebAssembly plugins").
+#
+# terra-fbm(x y octaves) is numbers in, a number out: the engine calls the
+# module straight, 2304 times a frame here. terra-hull(points) takes YS data
+# (a list of {x y} maps) and gives some back. Click to plant a flag, R
+# clears them, Space stops the drift.
+#
+# Things to try in the browser REPL:
+#   terra-fbm(1.5 2.5 4)                 a height, 0..1
+#   terra-hull([{x: 0 y: 0} {x: 4 y: 0} {x: 2 y: 1} {x: 2 y: 3}])
+
+W =: 640
+H =: 360
+CELL =: 10
+COLS =: W / CELL
+ROWS =: H / CELL
+# How many cells one unit of noise spans, and its layers.
+SCALE =: 18
+OCTAVES =: 5
+MAX-FLAGS =: 40
+
+defn config()::
+  title: Terrace
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#0b1d33'
+  engine: '0.3'
+
+defn init(env)::
+  t: 0
+  drift: true
+  flags: []
+  hull: []
+
+defn update(s in):
+  click =: in.mouse && in.mouse.pressed
+  flags =:
+    cond:
+      get(in.pressed "r"): vector()
+      click && (count(s.flags) < MAX-FLAGS): conj(s.flags hash-map("x" in.mouse.x "y" in.mouse.y))
+      else: s.flags
+  merge s::
+    t:: if(s.drift (s.t + (in.dt * 0.6)) s.t)
+    drift:: if(get(in.pressed "space") not(s.drift) s.drift)
+    flags:: flags
+    hull:: if((flags == s.flags) s.hull terra-hull(flags))
+
+# The land's bands: up to this height, this color.
+defn band(h):
+  cond:
+    (h < 0.38): '#1d4e89'
+    (h < 0.45): '#3a7bc8'
+    (h < 0.49): '#e3d39a'
+    (h < 0.60): '#5ea04b'
+    (h < 0.70): '#3c7a35'
+    (h < 0.78): '#7d6b5a'
+    else: '#e8e8ef'
+
+# The land: one batch of rects, each cell colored by its height from the
+# plugin.
+defn land(t):
+  cells =:
+    for [r range(ROWS) c range(COLS)]:
+      vector(c r terra-fbm(((c / SCALE) + t) (r / SCALE) OCTAVES))
+  rects =: vec(mapcat(\(vector((first(_) * CELL) (second(_) * CELL) CELL CELL)) cells))
+  =>: hash-map("rects" rects "colors" mapv(\(band(last(_))) cells))
+
+defn view(s):
+  ground =:
+    when (count(s.hull) >= 3):
+      pts =: mapv(\(vector(_.x _.y)) s.hull)
+      =>: vector(hash-map("poly" pts "color" "#ffd16655")
+                 hash-map("polyline" pts "closed" true "width" 2 "color" "#ffd166"))
+  flags =: mapv(\(hash-map("circle" vector(_.x _.y 4) "color" "#ff5d5d")) s.flags)
+  verb =: if(s.drift "stops" "starts")
+  help =: str(count(s.flags) " flags. Click to plant one, R clears them, Space " verb " the drift")
+  text =: hash-map("text" help "x" 8 "y" 8 "size" 1 "color" "#f2f4f8" "shadow" [1 1 "#000000aa"])
+  =>: vec(concat(vector(land(s.t)) ground flags vector(text)))

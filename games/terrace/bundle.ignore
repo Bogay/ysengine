@@ -1,0 +1,2 @@
+# The plugin's Rust source and its build: the game ships plugins/terra/terra.wasm.
+plugin-src/

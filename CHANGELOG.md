@@ -16,11 +16,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (the engine runs modules with wasmi, about 0.3 MB more gzipped wasm in the browser). A module may
   import nothing, so it can't reach files, the network, the clock or randomness; endless loops stop at
   the usual time limit, and its memory is capped at 64 MB. Numbers-only functions are called
-  straight; others take and give YS data in a small byte format. Changing the .wasm is a hot reload
-  that keeps the state. Plugin functions must not keep state between calls (rollback and time travel
-  call them again): `gay-engine test` calls each twice and fails on a different second answer. Lint
+  straight; others take and give YS data in a small byte format. On the desktop, changing the .wasm
+  is a hot reload that keeps the state (the browser loads modules when the game loads). Plugin
+  functions must not keep state between calls (rollback and time travel call them again):
+  `gay-engine test` calls each twice and fails on a different second answer. Lint
   and completion know their names and arguments, `gay-engine pkg` packs the module, bundles ship it.
-  A function named like one the game already has is an error. Docs and an example plugin follow.
+  A function named like one the game already has is an error. In Rust, `gay_guest_abi::plugin!`
+  writes the glue for functions of data. See [docs/plugins.md](docs/plugins.md#webassembly-plugins)
+  and `games/terrace`, whose `terra` plugin is Rust.
 
 - **`games/rig` shows rigs in motion.** The tank gets an arm that reaches for the gem under the
   mouse with `scene-ik`, X plays a `bash` clip whose `target:` tracks swing the arm (on top of

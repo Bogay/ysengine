@@ -1,0 +1,13 @@
+# A WebAssembly plugin: terra.wasm, built from ../../plugin-src (Rust).
+name: terra
+version: "1.0"
+description: Fractal noise and convex hulls, in Rust
+license: MIT
+kind: wasm
+functions:
+  fbm:
+    args: x y octaves
+    doc: Fractal value noise at (x, y) in 0..1, octaves layers (0-16).
+  hull:
+    args: points
+    doc: The convex hull of a list of {x y} points, going round counter-clockwise.

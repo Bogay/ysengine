@@ -1,0 +1,27 @@
+# Terrace and its WebAssembly plugin: run with `gay-engine test games/terrace`.
+# Every call into the plugin runs twice here, so a function that kept state
+# between calls would fail (docs/plugins.md, "WebAssembly plugins").
+
+defn click(x y): hash-map("dt" (1 / 60) "mouse" hash-map("x" x "y" y "pressed" true))
+
+s0 =: test-init(1)
+s3 =: test-run(s0 [click(100 100) click(300 100) click(200 300)])
+s4 =: test-step(s3 click(200 150))
+s5 =: test-step(s4 hash-map("dt" (1 / 60) "pressed" ["r"]))
+heights =: for([x range(0 40 3) y range(0 20 3)] terra-fbm((x / 7) (y / 5) OCTAVES))
+defn pt(x y): hash-map("x" x "y" y)
+square =: mapv(\(apply(pt _)) [[0 0] [4 0] [4 4] [0 4] [2 2] [1 3]])
+land =: first(test-view(s0))
+
+=>: check(
+  expect("heights stay in 0..1" remove(\((_ >= 0) && (_ <= 1)) heights) [])
+  truthy("and vary" \(count(distinct(_)) > 50) heights)
+  expect("the same point, the same height" terra-fbm(1.25 2.5 5) terra-fbm(1.25 2.5 5))
+  expect("no octaves, no height" terra-fbm(3 4 0) 0.0)
+  expect("a hull leaves the inside points out" terra-hull(square)
+    mapv(\(apply(pt _)) [[0.0 0.0] [4.0 0.0] [4.0 4.0] [0.0 4.0]]))
+  expect("three flags make a triangle" count(s3.hull) 3)
+  expect("a fourth inside it changes nothing" s4.hull s3.hull)
+  expect("R clears them" [count(s5.flags) count(s5.hull)] [0 0])
+  expect("one rect a cell" count(get(land "rects")) (COLS * ROWS * 4))
+  expect("one color each" count(get(land "colors")) (COLS * ROWS)))

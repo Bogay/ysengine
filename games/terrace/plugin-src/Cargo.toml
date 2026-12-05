@@ -1,0 +1,24 @@
+# The terra plugin's source: Rust built to a WebAssembly module, which
+# ../plugins/terra/terra.wasm is. Rebuild it with ./build.sh after a change.
+[package]
+name = "terra"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Its own workspace, apart from the engine's.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+gay-guest-abi = { path = "../../../crates/gay-guest-abi" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true
