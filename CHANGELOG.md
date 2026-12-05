@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: Full bright shades faces by direction.** The 3D tool's Full bright lit everything with
+  one grey sun, so a white box's top matched the floor and boxes read as hollow. Each face now gets a
+  grey by which way it turns (up lightest, then x, z, down) and is lighter higher up, so boxes read
+  solid. Editor view only (a viewport's `full-bright`); games are drawn as before.
+
 - **`gay-engine edit` no longer warns about the editor itself** ([#646](https://github.com/Bogay/ysengine/issues/646)).
   The built-in editor's config said `engine: "0.2"`, so every `edit` printed "this game was made
   for GAY Engine 0.2" even for a game made for 0.3. It now names the engine it ships with, and a
