@@ -358,3 +358,32 @@ fn a_hosted_games_folder_is_relative_to_the_hosting_game() {
     let e = state["err"].as_str().unwrap_or("");
     assert!(e.contains("no game at") && e.contains("game/nowhere"), "{state}");
 }
+
+/// An editor's restart gives the hosted game env.edit (the scene it has
+/// open) and its unsaved input.yaml (env.input): #645.
+#[test]
+fn a_restart_gives_init_env_edit_and_input() {
+    let dir = temp("env-edit");
+    let player = dir.join("player");
+    std::fs::create_dir_all(&player).unwrap();
+    std::fs::write(
+        player.join("main.ys"),
+        "defn init(env):\n  hash-map(\"edit\" get(env \"edit\") \"input\" get(env \"input\"))\n\n\
+         defn update(s in): s\n\n\
+         defn view(s):\n  vector:\n    hash-map(\"rect\" [0 0 4 4] \"color\" \"#fff\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.ys"),
+        "defn init(env):\n  fx({} host-open(\"b\" \"player\"))\n\n\
+         defn update(s in):\n  t =: get(s \"t\" 0)\n  s2 =: assoc(s \"t\" (t + 1) \"got\" host-state-of(in \"b\"))\n  \
+         restart =: host-restart(\"b\" hash-map(\"edit\" hash-map(\"scene\" \"scenes/two.yaml\") \"input\" hash-map(\"jump\" [\"x\"])))\n  \
+         =>: if((t == 3) fx(s2 restart host-step(\"b\")) if((t > 5) fx(s2 host-state(\"b\")) s2))\n\n\
+         defn view(s):\n  vector:\n    hash-map(\"rect\" [0 0 10 10] \"color\" \"#fff\")\n",
+    )
+    .unwrap();
+    let (state, err) = shot_in(&dir, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(state["got"]["edit"], json!({"scene": "scenes/two.yaml"}), "{state} {err}");
+    assert_eq!(state["got"]["input"], json!({"jump": ["x"]}), "{state} {err}");
+}

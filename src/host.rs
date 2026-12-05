@@ -539,8 +539,10 @@ const SLOW: Duration = Duration::from_secs(2);
 const SLOW_OPEN: Duration = Duration::from_secs(30);
 
 /// What an open or restart effect carries to the hosted game's process
-/// besides the scene kinds: its files in memory and its update time limit.
-const CARRIED: [&str; 2] = ["files", "time-limit"];
+/// besides the scene kinds: its files in memory, its update time limit, an
+/// editor's unsaved input.yaml (`input`) and the scene it has open (`edit`,
+/// env.edit). `overrides` keeps the last two across restarts.
+const CARRIED: [&str; 4] = ["files", "time-limit", crate::scenes::INPUT, "edit"];
 
 /// The games a game hosts, by the id its effects gave them.
 pub struct Hosts {
