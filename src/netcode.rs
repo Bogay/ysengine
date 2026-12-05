@@ -361,6 +361,21 @@ impl Roster {
         here
     }
 
+    /// The tick seat `p`'s player sat down on, when that is a change still
+    /// kept (not yet folded into the seats by `forget_below`) and they are
+    /// still here on `tick`. Inputs before it were somebody else's.
+    pub fn sat_down(&self, p: usize, tick: u64) -> Option<u64> {
+        let mut since = None;
+        for (&t, cs) in self.changes.range(..=tick) {
+            for (q, joined, _) in cs {
+                if *q == p {
+                    since = joined.then_some(t);
+                }
+            }
+        }
+        since
+    }
+
     /// A `joined` or `left` from the relay: its tick, or None when it is not
     /// one, was heard before, or names no seat this room has.
     pub fn change(&mut self, msg: &Value) -> Option<u64> {
@@ -626,6 +641,8 @@ pub struct Rollback {
     base: u64,
     /// Each player's last real input below `base`: where predictions start.
     last: Vec<Value>,
+    /// The input before anybody's first: what a newcomer is guessed to send.
+    neutral: Value,
     /// Real inputs by tick, from `base` on.
     inputs: BTreeMap<u64, Vec<Option<Value>>>,
     /// What each tick in `base..next` last ran on.
@@ -656,6 +673,7 @@ impl Rollback {
             next: 0,
             base: 0,
             last: vec![neutral.clone(); players],
+            neutral: neutral.clone(),
             inputs: BTreeMap::new(),
             ran: BTreeMap::new(),
             heard: vec![None; players],
@@ -738,10 +756,15 @@ impl Rollback {
     }
 
     /// The guess for `player`'s input at `tick`: their latest real input
-    /// before it, without edges.
+    /// before it, without edges. In an open room that is only an input sent
+    /// since they sat down: until a newcomer's first one arrives, they are
+    /// guessed to send the neutral input, not what the seat's previous
+    /// player last sent. (A sit-down that settled is folded into `last`, which
+    /// then holds the newcomer's own input: a settled tick has every input.)
     pub fn predicted(&self, player: usize, tick: u64) -> Value {
-        let latest = self.inputs.range(..tick).rev().find_map(|(_, s)| s.get(player)?.as_ref());
-        without_edges(latest.unwrap_or(&self.last[player]))
+        let since = self.roster.sat_down(player, tick);
+        let latest = self.inputs.range(since.unwrap_or(0)..tick).rev().find_map(|(_, s)| s.get(player)?.as_ref());
+        without_edges(latest.unwrap_or(if since.is_some() { &self.neutral } else { &self.last[player] }))
     }
 
     /// An empty seat's input is null, and not a guess.
@@ -1391,6 +1414,47 @@ mod tests {
         }
         assert_eq!(r.rollback_to(), None);
         assert!(r.change(&json!({"type": "left", "player": 0, "tick": 3, "n": 1})).is_err(), "3 settled long ago");
+    }
+
+    /// A newcomer in a seat somebody left is guessed from the neutral input
+    /// until their own arrives, not from what the seat's last player sent.
+    #[test]
+    fn rollback_guesses_a_newcomer_from_neutral() {
+        let n = json!("n");
+        let mut r = Rollback::new(0, 2, 2, 8, &n);
+        r.roster = Roster::of_start(2, &open_start(&[0, 1]));
+        for t in 2..8 {
+            r.receive(0, t, json!(format!("a{t}")));
+        }
+        for t in 2..4 {
+            r.receive(1, t, json!(format!("b{t}")));
+        }
+        r.change(&json!({"type": "left", "player": 1, "tick": 4, "n": 0})).unwrap();
+        for t in 0..6 {
+            r.run(t);
+        }
+        assert_eq!(r.settled(), 6, "4 and 5 need nobody in seat 1");
+        // Somebody else takes seat 1 on 6 (the left on 4 has settled: folded).
+        r.change(&json!({"type": "joined", "player": 1, "tick": 6, "n": 1})).unwrap();
+        let step = r.run(6);
+        assert_eq!((step.inputs[1].clone(), step.predicted[1]), (n.clone(), true), "not b3");
+        assert_eq!(r.predicted(1, 7), n);
+        r.receive(1, 6, json!("c6"));
+        assert_eq!(r.predicted(1, 7), json!("c6"));
+        assert_eq!(r.rollback_to(), Some(6), "6 ran on the guess");
+
+        // A seat that changes hands within the unsettled ticks: the old
+        // player's inputs before the join are not the newcomer's.
+        let mut r = Rollback::new(0, 2, 0, 8, &n);
+        r.roster = Roster::of_start(2, &open_start(&[0, 1]));
+        r.receive(1, 0, json!("b0"));
+        r.receive(1, 1, json!("b1"));
+        r.change(&json!({"type": "left", "player": 1, "tick": 2, "n": 0})).unwrap();
+        r.change(&json!({"type": "joined", "player": 1, "tick": 3, "n": 1})).unwrap();
+        assert_eq!(r.settled(), 0, "player 0 sent nothing yet");
+        assert_eq!(r.predicted(1, 3), n);
+        r.receive(1, 3, json!("c3"));
+        assert_eq!(r.predicted(1, 5), json!("c3"));
     }
 
     #[test]
