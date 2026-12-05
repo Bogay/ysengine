@@ -614,6 +614,10 @@ pub struct Step {
     pub tick: u64,
     pub inputs: Vec<Value>,
     pub predicted: Vec<bool>,
+    /// What changed in the seats on this tick (`with_changes`): read before
+    /// `run` settles the tick, which folds its changes into the seats (a
+    /// newcomer catching up runs every tick settled, their own sit-down too).
+    pub changes: Option<Value>,
 }
 
 /// Rollback bookkeeping (GGRS-style): which
@@ -750,11 +754,6 @@ impl Rollback {
         }
     }
 
-    /// What changed in the seats on `tick` (`with_changes`).
-    pub fn changes(&self, tick: u64) -> Option<Value> {
-        self.roster.changes_at(tick)
-    }
-
     /// The guess for `player`'s input at `tick`: their latest real input
     /// before it, without edges. In an open room that is only an input sent
     /// since they sat down: until a newcomer's first one arrives, they are
@@ -784,6 +783,7 @@ impl Rollback {
     pub fn run(&mut self, tick: u64) -> Step {
         assert!(tick >= self.base && tick <= self.next, "run({tick}) outside {}..={}", self.base, self.next);
         let (inputs, predicted) = self.inputs_for(tick);
+        let changes = self.roster.changes_at(tick);
         self.ran.insert(tick, inputs.clone());
         if tick == self.next {
             self.next += 1;
@@ -792,7 +792,7 @@ impl Rollback {
         // again (their state follows from this one's), even when their
         // inputs were guessed right: they don't settle before that.
         self.forget_below(if tick + 1 < self.next { tick + 1 } else { u64::MAX });
-        Step { tick, inputs, predicted }
+        Step { tick, inputs, predicted, changes }
     }
 
     /// The earliest tick that ran on inputs other than the ones it would
@@ -1407,13 +1407,35 @@ mod tests {
         r.change(&json!({"type": "joined", "player": 2, "tick": 6, "n": 0})).unwrap();
         assert_eq!(r.rollback_to(), Some(6), "6 to 9 ran without them");
         assert_eq!(r.waiting_for(), vec![1, 2]);
-        assert_eq!(r.changes(6), Some(json!({"joined": [{"player": 2}]})));
         for t in 6..10 {
             let step = r.run(t);
             assert!(step.predicted[2], "a guess for the newcomer");
+            assert_eq!(step.changes, (t == 6).then(|| json!({"joined": [{"player": 2}]})));
         }
         assert_eq!(r.rollback_to(), None);
         assert!(r.change(&json!({"type": "left", "player": 0, "tick": 3, "n": 1})).is_err(), "3 settled long ago");
+    }
+
+    /// A newcomer catching up runs every tick on real inputs, so each one
+    /// settles as it runs: the step still says who sat down on it (their own
+    /// sit-down too), though the seats have folded it in by then.
+    #[test]
+    fn rollback_step_keeps_a_settled_ticks_changes() {
+        let n = json!("n");
+        let mut r = Rollback::new(1, 2, 2, 8, &n);
+        r.seat(&open_start(&[0]));
+        r.change(&json!({"type": "joined", "player": 1, "tick": 5, "n": 0, "meta": {"name": "Bob"}})).unwrap();
+        for t in 2..9 {
+            r.receive(0, t, json!(format!("a{t}")));
+        }
+        for t in 5..9 {
+            r.receive(1, t, json!(format!("b{t}")));
+        }
+        for t in 0..9 {
+            let step = r.run(t);
+            assert_eq!(r.settled(), t + 1, "{t} settles as it runs");
+            assert_eq!(step.changes, (t == 5).then(|| json!({"joined": [{"player": 1, "meta": {"name": "Bob"}}]})), "tick {t}");
+        }
     }
 
     /// A newcomer in a seat somebody left is guessed from the neutral input
