@@ -16,7 +16,7 @@ import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { FrameHistory } from './frames.js';
-import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
+import { makeProfile, makeReport, folded, traceJson, preludePlace, TRACE_CALLS } from './profile.js';
 import { MemoryWatch, LARGEST, DEPTH } from './memory.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
@@ -1084,6 +1084,7 @@ export class Game {
     const packed = this.ys.callView && this.renderer;
     const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
+    if (what === 'update') await this.traceTick(t0, 'tick');
     this.take(r, what);
     await this.applyPhysics();
     await this.applyLocaleFx();
@@ -1919,6 +1920,12 @@ export class Game {
     return out;
   }
 
+  /** While the profiler records a timeline, mark the update that started
+   *  at t0 on it as `tick N` (src/game.rs trace_tick). */
+  async traceTick(t0, what) {
+    if (this.profileTracing && this.ys.profileSpan) await this.ys.profileSpan(`${what} ${this.tick + 1}`, t0);
+  }
+
   /** While the profiler is on, a memory sample once a game second (every
    *  tick-rate ticks), as src/memprof.rs sample does on the desktop. */
   async watchMemory() {
@@ -1965,7 +1972,10 @@ export class Game {
       await this.ys.profile(on);
       if (this.ys.stateBytes && this.mem.set(on)) await this.ys.memory({ resetPeak: true });
     }
-    if (typeof trace === 'boolean' && this.ys.profileTrace) await this.ys.profileTrace(trace ? TRACE_CALLS : 0);
+    if (typeof trace === 'boolean' && this.ys.profileTrace) {
+      this.profileTracing = !!(await this.ys.profileTrace(trace ? TRACE_CALLS : 0)).data;
+    }
+    if (on === false) this.profileTracing = false;
     const out = { rows: profile?.rows, frames, memory, profile };
     if (take && report) {
       const gpu = this.stats.gpuMs != null ? { timed: true, 'ms-per-frame': this.stats.gpuMs } : null;
@@ -1994,7 +2004,26 @@ export class Game {
       const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
       return m ? { ...r, file: m.name, line: m.line } : { ...r, file: 'engine', line: 0 };
     }
-    return r.file === 'prelude' ? r : { ...r, file: 'engine', line: 0 };
+    if (r.file !== 'prelude') return { ...r, file: 'engine', line: 0 };
+    const modules = this.preludeModules();
+    if (!modules) return r;   // prelude:LINE
+    const p = preludePlace(modules, r.line);
+    return p ? { ...r, ...p } : { ...r, file: 'engine', line: 0 };
+  }
+
+  /** The prelude's modules ([[file, lines], ...]) when the engine module's
+   *  list matches the prelude this page loaded, else null: a page served
+   *  from src/prelude/ after a module changed, with the wasm not built
+   *  again, would name the wrong modules. */
+  preludeModules() {
+    if (this.preludeModulesFor !== this.prelude) {
+      this.preludeModulesFor = this.prelude;
+      let modules = null;
+      try { modules = JSON.parse(loadedEngine()?.prelude_modules?.() ?? 'null'); } catch { /* an older module */ }
+      const lines = (this.prelude ?? '').replace(/\n?$/, '\n').split('\n').length - 1;
+      this.preludeModulesList = modules && modules.reduce((a, m) => a + m[1], 0) === lines ? modules : null;
+    }
+    return this.preludeModulesList;
   }
 
   /** Hand particles/ (with overrides and live edits, and the frame clips
@@ -2510,6 +2539,7 @@ export class Game {
     const t0 = performance.now();
     const res = await this.ys.call('engine-advance', input);
     this.stats.lastMs = performance.now() - t0;
+    await this.traceTick(t0, 'advance');
     this.stats.frames.tick(this.tick + 1, this.stats.lastMs, this.stats.lastMs);
     if (res.error) {
       this.error = `update(): ${this.sourceMap ? this.sourceMap.fixSites(res.error) : res.error}`;
