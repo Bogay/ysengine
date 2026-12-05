@@ -89,6 +89,16 @@ can't hold (as the LSP's Content-Length does).
    (copy another one), and seeds in `fuzz/seeds/<name>/` if the repo has no
    files of it. `cargo test -p gay-fuzz-cases` says what is missing.
 
+## The browser's side
+
+The page's own JavaScript around the engine's checks, `web/fs.js` and
+`web/http.js`, is fuzzed by `web/fuzz.test.mjs`: random `fs` and `http`
+effects with a fake fetch, checking that it never throws, answers every
+request, keeps folder paths clean and only fetches the hosts config() lists.
+check.sh runs it with the other `web/*.test.mjs` (3000 rounds); for longer,
+`FUZZ_ROUNDS=50000 FUZZ_SEED=7 node web/fuzz.test.mjs` (about a minute). It
+needs `scripts/build-web.sh engine`.
+
 ## Proofs, Miri and model tests
 
 The fuzzer tries many inputs; a few small pieces are checked for all of them:
