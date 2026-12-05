@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: children moved by a parent's clip are boxed where they are drawn.** A child that a
+  `target:` track of its parent's timeline clip moves now has its selection box, dot and pick
+  spot where the game draws it, while the Timeline panel previews the parent and at the parent's
+  own anim time.
+
 - **The lobby hides rooms with other packages.** A game with packages sends its package id in the
   lobby's `list` as well, and the relay leaves out rooms that play with another `plugins.lock`
   (joining them is refused anyway). Rooms and players without packages see each other as before.

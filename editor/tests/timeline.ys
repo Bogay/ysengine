@@ -34,6 +34,16 @@ tl-sync =: ed-sync(tl-at1 ed-shown(tl-sel))
 tl-box =: ed-box-of(ed-box-points(tl-at1 ed-entity("level" ed-doc(tl-at1) "coin")))
 # Not previewed (another one selected), it is drawn at its own anim t (0).
 tl-box0 =: ed-box-of(ed-box-points(assoc(tl-at1 "sel" "box") ed-entity("level" ed-doc(tl-at1) "coin")))
+# A child moved by a "target" track of its parent's clip is drawn (and
+# boxed) where the game draws it, previewed or not.
+tl-kid-doc =::
+  entities:
+  - {id: coin, pos: [100, 50], anim: {clip: bob, t: 0.5}, look: {rect: [10, 10]}}
+  - {id: gem, parent: coin, pos: [10, 0], look: {rect: [4, 4]}}
+  - {id: box, pos: [200, 80], look: {rect: [20, 20]}}
+tl-swing =: assoc(tl-bob "tracks" conj(get(tl-bob "tracks") {"path" "pos" "target" "gem" "add" true "keys" [{"t" 0 "v" [0 0]} {"t" 1 "v" [0 30]}]}))
+tl-kid =: assoc-in(merge(tl-at1 {"hist" undo-new(tl-kid-doc)}) ["tl" "clips" "bob"] tl-swing)
+tl-gem =: \(ed-box-of(ed-box-points(_ ed-entity("level" ed-doc(_) "gem"))))
 
 # Scrubbing stops on a key a few pixels away, else goes where the mouse is.
 tl-r =: get(tl-lay "tl")
@@ -101,6 +111,8 @@ tl-texts =: set(keep(\(get(_ "text")) ui-view(tl-sel.ui)))
   expect("scrubbing restarts the game with the preview" get-in(first(tl-sync) ["scenes" "level" "entities" 0 "anim" "t"]) 1)
   expect("the box follows the pose" tl-box [95.0 25.0 105.0 35.0])
   expect("others are posed at their own t" tl-box0 [95.0 45.0 105.0 55.0])
+  expect("a parent's clip moves its targeted child's box" tl-gem(tl-kid) [108.0 58.0 112.0 62.0])
+  expect("at the parent's own t when not previewed" tl-gem(assoc(tl-kid "sel" "box")) [108.0 53.0 112.0 57.0])
   expect("scrubbing near a key stops on it" tl-scrub-key 1)
   expect("elsewhere it doesn't" (abs((tl-scrub-free - 0.5)) < 0.01) true)
   expect("a key makes a track" get(last(get(tl-k1 "tracks")) "keys") [{"t" 0.5 "v" 2}])
