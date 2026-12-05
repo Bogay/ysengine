@@ -79,7 +79,10 @@ in a frame are not on screen and can't be focused.
   at the end. Tab and other control characters are dropped. `opts`: `"max"`
   (longest length), `"placeholder"` (dim text while empty and not focused) and
   `"pad"` (8). Enter emits `"submit"` and keeps the focus. The view scrolls to
-  keep the cursor in the box.
+  keep the cursor in the box. A tap, click or pad-a on the focused field opens
+  the system's on-screen keyboard (Steam's, in Steam Deck Game Mode; see the
+  `screen-keyboard` effect), and leaving the field closes it; moving the focus
+  to it with the pad doesn't, so a pad player can move past it.
 - **Menu.** A vertical list of items, one row each. An item is a string or a map
   `{"label" "..." "image" sprite "region" name "note" "dimmer second line"
   "disabled" true "rich" true}`: the picture sits at the left (`opts` `"icon-size"`

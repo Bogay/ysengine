@@ -251,6 +251,8 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
+- **`games/easel`**: a [canvas](#canvases). Paint a 16x16 picture with the mouse; the view draws
+  it into a canvas image that shows as a big sprite, as a tilemap's sheet and as a turning cube's texture.
 - **`games/skyline`**: parallax, nine-slice and repeating sprites: a scene camera scrolls over
   image layers that repeat forever, each at its own `parallax`, and a ui panel and buttons are
   drawn from one small sheet whose regions carry a `slice`.
@@ -736,11 +738,13 @@ show its own "leave site?" prompt instead.
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, copy, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in packages); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](docs/prelude/fs.md) |
-| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. See [http](docs/prelude/http.md) |
+| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. With `"as" "image" "name" n` the response is a PNG or JPEG that sprites, tilemaps and meshes draw by name `n` (answer `{"ok" true "status" 200 "image" n "size" [w h]}`). See [http](docs/prelude/http.md) |
+| `{"image-drop" "tile-5-3-12"}` | forget an image fetched with `"as" "image"` (a tile cache stays bounded). See [http](docs/prelude/http.md#images) |
 | `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online and in hosted games. See [source](docs/prelude/source.md) and [docs/plugins.md](docs/plugins.md#sources) |
 | `{"secret" "set" "name" "github" "value" v}` | keep an API token the player gave out of the state, saves and recordings (the player's data folder on the desktop, page storage in the browser; nil forgets it), for `http` headers to name. Only an interactive run keeps it. See [http](docs/prelude/http.md#secrets-api-tokens) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
+| `{"screen-keyboard" true}` | open the system's on-screen keyboard; `false` closes it. Only Steam's is wired up: under Steam's gamepad UI (Steam Deck Game Mode) the desktop engine opens `steam://open/keyboard`, which needs no Steamworks; elsewhere it does nothing. `GAY_ENGINE_SCREEN_KEYBOARD=steam` forces it on (desktop Big Picture), `off` turns it off. `ui-text-field` and `ui-text-area` send it themselves when tapped or pressed with pad-a (not when the focus only moves to them), and false when they lose the focus |
 | `{"quit" true}` | exit |
 | `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
 
@@ -786,6 +790,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](#3d-groups). |
 | `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](#shadows); default 0). See [2D lights](#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` (or a point light, with `pos`) | 3D, see [3D](#3d) below |
+| `canvas: name` | draws `draw: [cmd ...]` into an image of `size: [w h]` pixels over `background` (default clear) that later commands name like a PNG: `sprite`, `sprites`, a tilemap `sheet`, a `mesh` `texture`, a `billboard`. Draws nothing where it stands. See [Canvases](#canvases) |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d`, `cut-y`, `full-bright` and `input`. See [host](docs/prelude/host.md) |
 
 Any command may carry `blend: add`: its colour is added to what is under it (scaled by its
@@ -873,6 +878,37 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
 - The scene editor's Assets tool slices a sheet into regions and sets their
   pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
   as the `slice` command: see [docs/editor.md](docs/editor.md#slicing-a-sprite-sheet).
+
+### Canvases
+
+A `canvas` command draws other commands into an image at run time, which any command that
+takes an image name can then use: paint a skin and see it on a model, draw a minimap once and
+show it as a sprite, build a tileset in code. `games/easel` paints one and shows it as a
+sprite, as a tilemap's sheet and on a turning cube.
+
+```yaml
+- canvas: skin             # the image's name, used like assets/skin.png
+  size: [32, 32]           # in pixels, 1 to 4096 a side
+  background: '#ffffff'    # default: clear
+  draw:                    # any 2D or 3D commands, with (0, 0) the image's top left
+  - rects: [0, 0, 1, 1,  1, 0, 1, 1]
+    colors: ['#e05a47', '#3f6fd8']
+- mesh: cube
+  texture: skin
+```
+
+- The picture comes from the game's state, as the rest of the view does: keep the strokes or
+  cells in the state and draw them into the canvas each frame. The engine keeps the image on
+  the GPU and draws it again only when the canvas's `draw`, `size` or `background` change, so
+  a still picture costs a hash of its commands per frame. Saves, replays, rollback, `shot` and
+  `movie` need nothing more.
+- Put the canvas before the commands that use it. A frame whose view has no `canvas` of that
+  name no longer has the image, so a sprite naming it then looks for `assets/<name>.png`.
+- A canvas may use other canvases drawn before it, but not itself, and `post` passes don't run
+  inside one. Shaders that move with `time` are drawn at the time the canvas last changed.
+- Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
+  darker where they are partly clear; give it a `background` when that shows.
+- In a hosted game's `viewport`, canvas names are the hosted game's own, as asset names are.
 
 ### Nine-slice and repeating sprites
 

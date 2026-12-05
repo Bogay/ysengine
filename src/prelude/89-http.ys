@@ -19,6 +19,17 @@ defn http-post(id url body headers=nil):
   r =: hash-map("http" "post" "id" id "url" url "body" body)
   =>: if(headers assoc(r "headers" headers) r)
 
+# GET an image (PNG or JPEG) to draw by name: once the answer comes,
+# sprite: name, a tilemap sheet or a mesh texture shows it. The answer is
+# {"ok" true "status" 200 "image" name "size" [w h]}.
+#   http-image("tile/5/3/12" "https://tile.example.org/5/3/12.png" "tile-5-3-12")
+defn http-image(id url name headers=nil):
+  r =: hash-map("http" "get" "id" id "url" url "as" "image" "name" name)
+  =>: if(headers assoc(r "headers" headers) r)
+
+# Forget an image fetched with http-image, so a cache of them stays bounded.
+defn image-drop(name): hash-map("image-drop" name)
+
 # A header value that names a stored secret (an API token): the engine puts
 # the token in as the request goes out, so it never enters the state.
 #   http-get("runs" url {"Authorization" http-secret("github")})

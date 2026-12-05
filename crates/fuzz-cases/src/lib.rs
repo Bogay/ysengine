@@ -289,6 +289,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         }
         InputKind::Image => {
             let _ = load::<load_media::Png>(data);
+            let _ = load::<load_media::NetImage>(data);
         }
         InputKind::Font => {
             if let Ok(load_media::Font(f)) = load::<load_media::Font>(data.to_vec()) {

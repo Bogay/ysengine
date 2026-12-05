@@ -115,13 +115,20 @@ defn ui-end(ui):
   # The IME is allowed while a text widget has the focus, its candidate window by the caret.
   ime =: get(ui "next-ime") || false
   ui =: if((ime == get(ui "ime" false)) ui ui-effect(assoc(ui "ime" ime) hash-map("ime" ime)))
+  # The on-screen keyboard (Steam's, in Game Mode): open when asked while
+  # the IME is on, closed when it goes off after that.
+  ui =:
+    cond:
+      (get(ui "next-osk") && ime): ui-effect(assoc(ui "osk" true) hash-map("screen-keyboard" true))
+      (get(ui "osk") && not(ime)): ui-effect(dissoc(ui "osk") hash-map("screen-keyboard" false))
+      else: ui
   # A turn-based game (dt 0) built this frame's widgets before the events
   # changed its state: one more update shows the change at once (#477), but
   # not after an update that was itself that one.
   in =: ui-impl-in(ui)
   again =: seq(get(ui "events")) && zero?(get(in "dt" 0)) && (get(in "woke") != "again")
   ui =: if(again ui-effect(ui hash-map("update-again" true)) ui)
-  dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "next-ime" "claimed" "navved" "typing"
+  dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "next-ime" "next-osk" "claimed" "navved" "typing"
 
 # The draw commands of the last frame, to add to view: the widgets in the
 # order they were called, then the overlays (open popups) on top.
@@ -440,6 +447,15 @@ defn ui-slider:
 # A text widget with the focus has its caret at canvas (x, y), h tall:
 # ui-end turns it into an {"ime" {...}} effect (see input.preedit).
 defn ui-impl-ime(ui x y h): assoc(ui "next-ime" hash-map("x" round(x) "y" round(y) "w" 2 "h" round(h)))
+
+# A tap or click on a focused text widget, or pad-a on it, asks for the
+# system's on-screen keyboard: ui-end sends {"screen-keyboard" true}, and
+# false once the widget lets go of the focus. Focus alone doesn't, so
+# moving through a menu with the pad doesn't pop it up.
+defn ui-impl-osk(ui w):
+  in =: ui-impl-in(ui)
+  ask =: w.focused && (w.click || (w.keys && boolean(get-in(in ["pressed" "pad-a"]))))
+  if ask: assoc(ui "next-osk" true) ui
 
 # Typed text without control characters (tab, enter, escape).
 defn ui-impl-printable(t):

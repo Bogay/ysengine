@@ -16,6 +16,27 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   of them. On a spectator's machine `env.net` has `watching: true` and no `me`, and
   `net-watching?(env)` says so. Both relays (`gay-engine serve` and the Cloudflare Worker) take up
   to 32 per room. A spectator needs a relay this new: an older one says so instead of seating them.
+- **Images over HTTP** ([#470](https://github.com/Bogay/ysengine/issues/470)). An `http` GET with
+  `"as" "image" "name" n` (prelude `http-image(id url name)`) answers with a picture instead of a body:
+  the engine decodes the PNG or JPEG off the game thread, and `sprite`, `sprites`, a tilemap `sheet`, a
+  mesh `texture` and a `billboard` draw it by `n` from the update that gets the answer
+  (`{"ok" true "status" 200 "image" n "size" [w h]}`). Up to 8 MB; `{"image-drop" n}` forgets one, so a
+  tile cache stays bounded. Desktop and browser. Replays, `shot` and `movie` fetch nothing and draw a
+  grey checkerboard of the recorded size instead. JPEG decoding adds about 220 KB to the browser's wasm.
+
+- **Canvases: draw into an image at run time** ([#409](https://github.com/Bogay/ysengine/issues/409)). A
+  `canvas: name` command draws its `draw` commands into an image of `size` pixels that `sprite`,
+  `sprites`, a tilemap `sheet`, a mesh `texture` and a `billboard` can name like a PNG, on the desktop
+  and in the browser. It is drawn again only when what it holds changes. New sample `games/easel`.
+  Alpha blending now builds up alpha as "over" does, so soft edges no longer leave a partly clear
+  pixel in an opaque frame (`shot` PNGs and `post` passes were a little see-through there).
+
+- **Text fields open Steam's on-screen keyboard on a Steam Deck.** In Game Mode, tapping a
+  `ui-text-field` or `ui-text-area`, or pressing pad-a on it, opens Steam's keyboard, and leaving the
+  field closes it, so a name entry no longer needs Steam+X. The widgets send a new
+  `{"screen-keyboard" true}` effect, which the desktop engine turns into `steam://open/keyboard`
+  under Steam's gamepad UI (no Steamworks needed) and ignores elsewhere.
+  `GAY_ENGINE_SCREEN_KEYBOARD=steam` or `off` overrides the check.
 
 - **Editor: Full bright shades faces by direction.** The 3D tool's Full bright lit everything with
   one grey sun, so a white box's top matched the floor and boxes read as hollow. Each face now gets a

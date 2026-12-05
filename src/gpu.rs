@@ -538,6 +538,43 @@ pub struct Gpu {
     /// GPU time per frame from timestamp queries; None when the device has
     /// none (WebGL2, some drivers).
     timer: Option<GpuTimer>,
+    /// The view's `canvas` images by (scoped) name. One not drawn in a
+    /// frame is dropped at its end, and its slot in `textures` goes to
+    /// `spare_slots`.
+    canvases: HashMap<String, Canvas>,
+    /// Slots in `textures` that a dropped canvas or http image left (a 1x1
+    /// stand-in in each), for the next ones.
+    spare_slots: Vec<u32>,
+    /// Images the game fetched over http (`"as" "image"`), by name: drawn
+    /// like `assets/<name>.png` (uploaded on first use), kept over a code
+    /// reload since no file brings them back, until `drop_image`. With a
+    /// version, so a canvas drawn from one is drawn again when it changes.
+    net_images: HashMap<String, (Arc<image::RgbaImage>, u64)>,
+    /// The version the next http image gets.
+    image_version: u64,
+    /// The canvases being drawn now (outermost first), each with the
+    /// canvases it has drawn from so far: one can't draw itself.
+    drawing_canvases: Vec<(String, Vec<(String, u64)>)>,
+    /// While a canvas is drawn: its background, which `draw_batches` clears
+    /// the target to (no letterbox, clear stays clear).
+    canvas_clear: Option<[f32; 4]>,
+    /// A frame is being drawn (`render`).
+    in_frame: bool,
+    /// How many times a canvas was drawn (not found fresh), all told.
+    pub canvas_draws: u64,
+}
+
+/// A `canvas` image (`draw::Builder::canvas`): its slot in `Gpu::textures`,
+/// its size, the hash of what it holds, whether this frame drew it, which
+/// drawing it holds (`version`), and the canvases (name, version) it drew
+/// from: it is drawn again when one of those changes, too.
+struct Canvas {
+    id: u32,
+    size: (u32, u32),
+    key: u64,
+    seen: bool,
+    version: u64,
+    deps: Vec<(String, u64)>,
 }
 
 /// Frame timing on the GPU with timestamp queries. Each render pass of a
@@ -1136,6 +1173,14 @@ impl Gpu {
             stale_sprites: HashMap::new(),
             last_scale: 1.0,
             timer: None,
+            canvases: HashMap::new(),
+            spare_slots: Vec::new(),
+            net_images: HashMap::new(),
+            image_version: 0,
+            drawing_canvases: Vec::new(),
+            canvas_clear: None,
+            canvas_draws: 0,
+            in_frame: false,
         };
         gpu.timer = GpuTimer::new(&gpu.device, &gpu.queue);
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
@@ -1230,6 +1275,8 @@ impl Gpu {
             .collect();
         self.textures.truncate(GLYPH_TEXTURE as usize + 1);
         self.by_name.clear();
+        self.canvases.clear();
+        self.spare_slots.clear();
         self.atlases.clear();
         self.fonts.clear();
         self.glyphs.clear();
@@ -1248,6 +1295,7 @@ impl Gpu {
     /// Forget every asset and every made mesh: another game takes over.
     pub fn clear_assets(&mut self) {
         self.made_meshes.clear();
+        self.net_images.clear();
         self.reload_assets();
     }
 
@@ -1449,11 +1497,78 @@ impl Gpu {
         if let Some(t) = &mut self.timer {
             t.begin(&self.device);
         }
+        self.in_frame = true;
         let problems = self.render_frame(target, target_size, logical, background, view, overlay);
+        self.in_frame = false;
         if let Some(t) = &mut self.timer {
             t.end(&self.device, &self.queue);
         }
+        self.drop_unseen_canvases();
         problems
+    }
+
+    /// Let the image in texture slot `id` go (a 1x1 stand-in takes its
+    /// place) and keep the slot for the next canvas or http image.
+    fn free_slot(&mut self, id: u32) {
+        let (stand_in, _) = self.make_texture(1, 1, &[0; 4], wgpu::TextureUsages::empty());
+        self.textures.swap(id as usize, stand_in as usize);
+        self.textures.pop();
+        self.spare_slots.push(id);
+    }
+
+    /// An image fetched over http (`"as" "image"`, src/http.rs), drawn by
+    /// `name` from now on in place of `assets/<name>.png`; one of the same
+    /// name is replaced.
+    pub fn add_image(&mut self, name: &str, img: image::RgbaImage) {
+        self.drop_image(name);
+        if let Some(Some(id)) = self.by_name.remove(name) {
+            self.free_slot(id);
+        }
+        self.image_version += 1;
+        self.net_images.insert(name.to_string(), (Arc::new(img), self.image_version));
+    }
+
+    /// An `image-drop` effect: forget an image fetched over http.
+    pub fn drop_image(&mut self, name: &str) {
+        if self.net_images.remove(name).is_some()
+            && let Some(Some(id)) = self.by_name.remove(name)
+        {
+            self.free_slot(id);
+        }
+    }
+
+    /// For the http answers of an input (`input.http`) that name an image
+    /// this renderer doesn't have (a replay, `shot` or `movie`, which fetch
+    /// nothing): a grey checkerboard of the answer's size in its place, so
+    /// the layout matches.
+    pub fn image_placeholders(&mut self, answers: Option<&serde_json::Value>) {
+        let Some(m) = answers.and_then(serde_json::Value::as_object) else { return };
+        for a in m.values() {
+            let (Some(name), Some(size)) = (a.get("image").and_then(serde_json::Value::as_str), a.get("size")) else { continue };
+            if a.get("ok") != Some(&serde_json::Value::Bool(true)) || self.net_images.contains_key(name) {
+                continue;
+            }
+            let side = |i: usize| size.get(i).and_then(serde_json::Value::as_u64).filter(|&n| (1..=4096).contains(&n));
+            let (Some(w), Some(h)) = (side(0), side(1)) else { continue };
+            let img = image::RgbaImage::from_fn(w as u32, h as u32, |x, y| {
+                let v = if (x / 8 + y / 8) % 2 == 0 { 96 } else { 128 };
+                image::Rgba([v, v, v, 255])
+            });
+            self.add_image(name, img);
+        }
+    }
+
+    /// Free the canvases this frame's view no longer draws (their images
+    /// are a cache of the view), keeping their slots for the next ones.
+    fn drop_unseen_canvases(&mut self) {
+        let gone: Vec<String> = self.canvases.iter().filter(|(_, c)| !c.seen).map(|(n, _)| n.clone()).collect();
+        for name in gone {
+            let c = self.canvases.remove(&name).unwrap();
+            self.free_slot(c.id);
+        }
+        for c in self.canvases.values_mut() {
+            c.seen = false;
+        }
     }
 
     /// Whether this device can time frames on the GPU (timestamp queries:
@@ -1666,9 +1781,12 @@ impl Gpu {
             return;
         };
         let file = format!("{name}.png");
-        let img = match self.assets.read(&file) {
-            Ok(Some(bytes)) => crate::load::load::<crate::load_media::Png>(&bytes).ok().map(|p| p.0),
-            _ => None,
+        let img = match self.net_images.get(&name) {
+            Some((img, _)) => Some((**img).clone()),
+            None => match self.assets.read(&file) {
+                Ok(Some(bytes)) => crate::load::load::<crate::load_media::Png>(&bytes).ok().map(|p| p.0),
+                _ => None,
+            },
         };
         let smooth = img.map(|img| {
             let levels = mip_chain(img.width(), img.height(), img.into_raw());
@@ -1878,14 +1996,19 @@ impl Gpu {
         };
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
-            // Clear the whole target to black (letterbox), then the canvas to bg.
+            // Clear the whole target to black (letterbox), then the canvas to
+            // bg; a `canvas` image is cleared to its background as it is.
+            let clear = match self.canvas_clear {
+                Some([r, g, b, a]) => wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: a as f64 },
+                None => wgpu::Color::BLACK,
+            };
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
                 })],
                 timestamp_writes: self.pass_timing(),
                 ..Default::default()
@@ -1907,7 +2030,9 @@ impl Gpu {
             pass.set_bind_group(1, &self.textures[0].bind, &[]);
             pass.set_bind_group(3, &self.textures[0].bind, &[]);
             pass.set_vertex_buffer(0, bgbuf.slice(..));
-            pass.draw(0..6, 0..1);
+            if self.canvas_clear.is_none() {
+                pass.draw(0..6, 0..1);
+            }
             draw_range(&mut pass, 0..scenes.first().map_or(batches.len(), |s| s.0));
         }
         for (n, &(split, scene)) in scenes.iter().enumerate() {
@@ -2461,7 +2586,12 @@ fn clip_scissor(target: (u32, u32), logical: (u32, u32), [vx, vy, vw, vh]: [f32;
 /// alpha.
 pub fn blend_state(blend: draw::Blend) -> wgpu::BlendState {
     match blend {
-        draw::Blend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
+        // Alpha builds up as "over" does (a + dst (1 - a)), so an opaque
+        // target stays opaque and a clear `canvas` keeps the alpha drawn.
+        draw::Blend::Alpha => wgpu::BlendState {
+            color: wgpu::BlendState::ALPHA_BLENDING.color,
+            alpha: wgpu::BlendComponent::OVER,
+        },
         draw::Blend::Add => wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -2710,9 +2840,148 @@ impl Textures for Gpu {
         r
     }
 
+    fn canvas_fresh(&mut self, name: &str, size: (u32, u32), key: u64) -> bool {
+        match self.canvases.get_mut(name) {
+            Some(c) => {
+                c.seen = true;
+                if c.size != size || c.key != key {
+                    return false;
+                }
+            }
+            None => return false,
+        }
+        // The canvases it drew from must be drawn this frame, as they were then.
+        let c = &self.canvases[name];
+        // So must the http images it drew (`add_image` replaces one).
+        c.deps.iter().all(|(d, v)| match self.canvases.get(d) {
+            Some(d) => d.seen && d.version == *v,
+            None => self.net_images.get(d).is_some_and(|i| i.1 == *v),
+        })
+    }
+
+    fn canvas_draw(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64) -> Vec<String> {
+        if self.drawing_canvases.iter().any(|d| d.0 == name) {
+            return vec!["a canvas can't draw itself".into()];
+        }
+        let max = self.device.limits().max_texture_dimension_2d;
+        if size.0 > max || size.1 > max {
+            return vec![format!("{} x {} is larger than this GPU allows ({max} x {max})", size.0, size.1)];
+        }
+        let old = self.canvases.get(name).map(|c| (c.id, c.size));
+        let id = match old {
+            Some((id, s)) if s == size => id,
+            _ => {
+                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("canvas"),
+                    size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                let view = texture.create_view(&Default::default());
+                // Drawn smoothly it is sampled bilinearly (no mip levels:
+                // they would have to be made again at every change).
+                let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view.clone());
+                let tex = Tex {
+                    bind: self.bind_texture(&view),
+                    w: size.0 as f32,
+                    h: size.1 as f32,
+                    texture: Some(texture),
+                    name: None,
+                    smooth: Some(Some(smooth)),
+                    view: Some(view),
+                    wrap: Default::default(),
+                    // An opaque background stays opaque under what is drawn over it.
+                    alpha: if background[3] >= 1.0 { Alpha::Opaque } else { Alpha::Soft },
+                };
+                match old.map(|o| o.0).or_else(|| self.spare_slots.pop()) {
+                    Some(id) => {
+                        self.textures[id as usize] = tex;
+                        id
+                    }
+                    None => {
+                        self.textures.push(tex);
+                        (self.textures.len() - 1) as u32
+                    }
+                }
+            }
+        };
+        // Known (at its new size) before it is drawn, so what it draws sees it.
+        self.canvas_draws += 1;
+        self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new() });
+        self.drawing_canvases.push((name.to_string(), Vec::new()));
+        let mut problems = Vec::new();
+        let (batches, scenes3d, lights) = {
+            let mut b = draw::Builder::new(self);
+            b.linear = linear;
+            b.scope = scope.to_string();
+            for cmd in cmds.as_array().into_iter().flatten() {
+                if let Err(e) = b.command(cmd) {
+                    problems.push(e);
+                }
+            }
+            if !b.posts.is_empty() {
+                problems.push("post passes don't work inside a canvas".into());
+            }
+            let mut scenes3d = vec![b.scene];
+            scenes3d.append(&mut b.clipped);
+            (b.batches, scenes3d, b.lights)
+        };
+        let view = self.textures[id as usize].view.clone().unwrap();
+        let (saved, saved_clear) = (self.scaling, self.canvas_clear);
+        (self.scaling, self.canvas_clear) = (Scaling::Stretch, Some(background));
+        self.draw_batches(&view, size, size, background, &batches, &lights, &scenes3d);
+        (self.scaling, self.canvas_clear) = (saved, saved_clear);
+        let deps = self.drawing_canvases.pop().map(|d| d.1).unwrap_or_default();
+        if let Some(c) = self.canvases.get_mut(name) {
+            c.key = key;
+            c.deps = deps;
+        }
+        problems
+    }
+
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+        // While a frame is drawn, only a canvas it has drawn already counts
+        // (one from the last frame that this one leaves out is going away).
+        if let Some(c) = self.canvases.get(name).filter(|c| c.seen || !self.in_frame) {
+            // A canvas can't draw itself (a texture can't be read and drawn
+            // into in one pass).
+            if self.drawing_canvases.iter().any(|d| d.0 == name) {
+                return None;
+            }
+            let found = (c.id, c.size.0 as f32, c.size.1 as f32);
+            // The canvas being drawn now depends on this one.
+            if let Some((_, deps)) = self.drawing_canvases.last_mut() {
+                deps.push((name.to_string(), c.version));
+            }
+            return Some(found);
+        }
+        if let (Some((_, version)), Some((_, deps))) = (self.net_images.get(name), self.drawing_canvases.last_mut()) {
+            deps.push((name.to_string(), *version));
+        }
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
+        }
+        if let Some((img, _)) = self.net_images.get(name).cloned() {
+            // http.rs keeps them to MAX_IMAGE_SIDE; a GPU allowing less refuses them here.
+            let max = self.device.limits().max_texture_dimension_2d;
+            if img.width() > max || img.height() > max {
+                eprintln!("http image {name}: {} x {} is larger than this GPU allows ({max} x {max})", img.width(), img.height());
+                self.by_name.insert(name.to_string(), None);
+                return None;
+            }
+            let mut id = self.add_texture(img.width(), img.height(), &img);
+            if let Some(slot) = self.spare_slots.pop() {
+                self.textures.swap(slot as usize, id as usize);
+                self.textures.pop();
+                id = slot;
+            }
+            self.textures[id as usize].name = Some(name.to_string());
+            self.by_name.insert(name.to_string(), Some(id));
+            return Some((id, img.width() as f32, img.height() as f32));
         }
         let file = format!("{name}.png");
         let id = match self.assets.read(&file) {
@@ -3296,6 +3565,129 @@ mod tests {
         assert!(gpu.mesh("tri").is_err());
         gpu.mesh_effect(&tri(0.0));
         assert_eq!(gpu.mesh("tri").unwrap(), id, "a freed slot is reused");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn canvases_draw_once_and_show_as_sprites() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-canvas-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // A 4x4 canvas: blue left half over red; drawn as a 32x32 sprite.
+        let paint = |left: serde_json::Value, bg: serde_json::Value| {
+            serde_json::json!([
+                {"canvas": "c", "size": [4, 4], "background": bg, "draw": [{"rect": [0, 0, 2, 4], "color": left}]},
+                {"sprite": "c", "x": 0, "y": 0, "w": 32, "h": 32}
+            ])
+        };
+        let draw = |gpu: &mut Gpu, view: &serde_json::Value| {
+            gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        let red = serde_json::json!([1, 0, 0, 1]);
+        let img = draw(&mut gpu, &paint(serde_json::json!([0, 0, 1, 1]), red.clone()));
+        assert_eq!(img.get_pixel(4, 16).0, [0, 0, 255, 255], "what the canvas drew");
+        assert_eq!(img.get_pixel(28, 16).0, [255, 0, 0, 255], "its background");
+        assert_eq!(gpu.canvas_draws, 1);
+        let id = gpu.canvases["c"].id;
+        // The same view again: the image is kept, not drawn again.
+        draw(&mut gpu, &paint(serde_json::json!([0, 0, 1, 1]), red.clone()));
+        assert_eq!(gpu.canvas_draws, 1, "nothing changed, nothing drawn");
+        // A change draws it again, in the same slot.
+        let img = draw(&mut gpu, &paint(serde_json::json!([0, 1, 0, 1]), red.clone()));
+        assert_eq!(gpu.canvas_draws, 2);
+        assert_eq!(gpu.canvases["c"].id, id);
+        assert_eq!(img.get_pixel(4, 16).0, [0, 255, 0, 255], "the new picture shows");
+        // A clear background stays clear: the frame shows through.
+        let img = draw(&mut gpu, &paint(serde_json::json!([0, 1, 0, 1]), serde_json::Value::Null));
+        assert_eq!(img.get_pixel(28, 16).0, [0, 0, 0, 255], "clear canvas, black frame behind");
+        assert_eq!(img.get_pixel(4, 16).0, [0, 255, 0, 255]);
+        // A frame without the canvas drops it; the next one takes its slot.
+        let img = draw(&mut gpu, &serde_json::json!([{"sprite": "c", "x": 0, "y": 0, "w": 32, "h": 32}]));
+        assert!(gpu.canvases.is_empty(), "dropped with the view");
+        assert_eq!(img.get_pixel(4, 16).0, [0, 0, 0, 255], "and no longer drawn");
+        let view = serde_json::json!([{"canvas": "d", "size": [2, 2], "background": [1, 1, 1, 1]}]);
+        draw(&mut gpu, &view);
+        assert_eq!(gpu.canvases["d"].id, id, "a dropped canvas's slot is reused");
+        // A canvas that draws itself, or is too big, is refused without a GPU error.
+        let own = serde_json::json!([{"canvas": "d", "size": [2, 2], "draw": [{"sprite": "d", "x": 0, "y": 0}]}]);
+        draw(&mut gpu, &own);
+        let size = draw::MAX_CANVAS as u32 + 1;
+        let big = serde_json::json!([{"canvas": "e", "size": [size, 2]}]);
+        draw(&mut gpu, &big);
+        assert!(!gpu.canvases.contains_key("e"));
+        // A canvas drawn from another is drawn again when that one changes,
+        // though its own commands are the same.
+        let nested = |color: serde_json::Value| {
+            serde_json::json!([
+                {"canvas": "inner", "size": [2, 2], "background": color},
+                {"canvas": "outer", "size": [4, 4], "draw": [{"sprite": "inner", "x": 0, "y": 0, "w": 4, "h": 4}]},
+                {"sprite": "outer", "x": 0, "y": 0, "w": 32, "h": 32}
+            ])
+        };
+        let img = draw(&mut gpu, &nested(red.clone()));
+        assert_eq!(img.get_pixel(16, 16).0, [255, 0, 0, 255]);
+        let draws = gpu.canvas_draws;
+        draw(&mut gpu, &nested(red.clone()));
+        assert_eq!(gpu.canvas_draws, draws, "nothing changed, nothing drawn");
+        let img = draw(&mut gpu, &nested(serde_json::json!([0, 0, 1, 1])));
+        assert_eq!(gpu.canvas_draws, draws + 2, "inner changed, so both are drawn");
+        assert_eq!(img.get_pixel(16, 16).0, [0, 0, 255, 255], "outer shows the new inner");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_images_draw_by_name_until_dropped() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-netimg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let view = serde_json::json!([{"sprite": "tile", "x": 0, "y": 0, "w": 32, "h": 32}]);
+        let draw = |gpu: &mut Gpu| gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let solid = |c: [u8; 4]| image::RgbaImage::from_pixel(2, 2, image::Rgba(c));
+        assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [0, 0, 0, 255], "nothing yet");
+        gpu.add_image("tile", solid([255, 0, 0, 255]));
+        assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [255, 0, 0, 255], "drawn by its name");
+        let id = gpu.by_name["tile"].unwrap();
+        // The same name again replaces it; a code reload keeps it.
+        gpu.add_image("tile", solid([0, 0, 255, 255]));
+        assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [0, 0, 255, 255], "replaced");
+        assert_eq!(gpu.by_name["tile"], Some(id), "in the slot the old one left");
+        gpu.reload_assets();
+        assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [0, 0, 255, 255], "kept over a reload");
+        // Dropped, it is gone, and its slot waits for the next one.
+        gpu.drop_image("tile");
+        assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [0, 0, 0, 255], "dropped");
+        assert_eq!(gpu.spare_slots.len(), 1);
+        // A replay's answer naming an image it lacks: a checkerboard of its size.
+        let answers = serde_json::json!({"t": {"ok": true, "status": 200, "image": "tile", "size": [16, 16]}, "x": {"ok": false, "status": 0}});
+        gpu.image_placeholders(Some(&answers));
+        assert_eq!(gpu.net_images["tile"].0.dimensions(), (16, 16));
+        let img = draw(&mut gpu);
+        assert_ne!(img.get_pixel(4, 4).0, img.get_pixel(20, 4).0, "a checkerboard");
+        assert!(gpu.spare_slots.is_empty(), "the spare slot was used");
+        // One it has is left alone.
+        gpu.add_image("tile", solid([0, 255, 0, 255]));
+        gpu.image_placeholders(Some(&answers));
+        assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [0, 255, 0, 255]);
+        // A canvas drawn from one is drawn again when it is replaced.
+        let framed = serde_json::json!([
+            {"canvas": "c", "size": [2, 2], "draw": [{"sprite": "tile", "x": 0, "y": 0}]},
+            {"sprite": "c", "x": 0, "y": 0, "w": 32, "h": 32}
+        ]);
+        let draw_c = |gpu: &mut Gpu| gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], framed.as_array().unwrap(), None).unwrap();
+        assert_eq!(draw_c(&mut gpu).get_pixel(16, 16).0, [0, 255, 0, 255]);
+        let n = gpu.canvas_draws;
+        draw_c(&mut gpu);
+        assert_eq!(gpu.canvas_draws, n, "unchanged, not drawn again");
+        gpu.add_image("tile", solid([255, 255, 0, 255]));
+        assert_eq!(draw_c(&mut gpu).get_pixel(16, 16).0, [255, 255, 0, 255], "the canvas follows the new image");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
