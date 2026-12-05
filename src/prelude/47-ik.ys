@@ -42,8 +42,9 @@ defn ik-two-bone(root target len1 len2 bend=1):
   base =: if(zero?(dist) 0 det-atan2(d.1 d.0))
   side =: if((bend < 0) -1 1)
   # The angles at the root (A) and at the joint (B), by the law of cosines.
-  ca =: if(zero?(reach) 0 ((((len1 * len1) + (reach * reach)) - (len2 * len2)) / (2 * len1 * reach)))
-  cb =: (((len1 * len1) + (len2 * len2)) - (reach * reach)) / max((2 * len1 * len2) 0.000000000001)
+  # A zero-length bone leaves the other one pointing at the target.
+  ca =: cond(zero?(reach) 0 zero?(len1) 1 :else ((((len1 * len1) + (reach * reach)) - (len2 * len2)) / (2 * len1 * reach)))
+  cb =: if(zero?(len1 * len2) -1 ((((len1 * len1) + (len2 * len2)) - (reach * reach)) / (2 * len1 * len2)))
   a1 =: base + (side * ik-impl-acos(ca))
   a2 =: side * (ik-impl-acos(cb) - clojure::math/PI)
   joint =: v-add(root vector((len1 * det-cos(a1)) (len1 * det-sin(a1))))
@@ -55,7 +56,7 @@ defn ik-two-bone(root target len1 len2 bend=1):
 
 # The length of each bone of a chain of joints [[x y] ...].
 defn ik-lengths(points):
-  vec: map(\(v-dist(nth(points _) nth(points inc(_)))) range(dec(count(points))))
+  =>: mapv(\(v-dist(nth(points _) nth(points inc(_)))) range(dec(count(points))))
 
 defn ik-impl-back(lens target pts):
   n =: count(pts)
@@ -117,9 +118,9 @@ defn scene-ik(s ids target opts=nil):
   if (n < 2):
     then: s
     else:
-      pts =: vec(map(\(get(scene-posed(s _) "pos")) ids))
+      pts =: mapv(\(get(scene-posed(s _) "pos")) ids)
       # Each bone's angle in its joint's own space (where the child sits).
-      rests =: vec(map(\(angle-to([0 0] scene-to-local(s nth(ids _) nth(pts inc(_))))) range(dec(n))))
+      rests =: mapv(\(angle-to([0 0] scene-to-local(s nth(ids _) nth(pts inc(_))))) range(dec(n)))
       world =: ik-impl-world(pts target opts)
       =>: reduce(fn([acc i] scene-set-world(acc nth(ids i) {"rot" (nth(world i) - nth(rests i))})) s range(dec(n)))
 
@@ -137,4 +138,4 @@ defn ik-impl-two-world(pts target bend):
 
 # The world angle of each bone of a chain of joints.
 defn ik-impl-angles(pts):
-  vec: map(\(angle-to(nth(pts _) nth(pts inc(_)))) range(dec(count(pts))))
+  =>: mapv(\(angle-to(nth(pts _) nth(pts inc(_)))) range(dec(count(pts))))
