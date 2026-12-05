@@ -381,3 +381,34 @@ fn a_hosted_games_on_death_plays_its_own_system() {
     let c = lib.expand(&json!({"particles": "\u{1}g\u{1}shell", "t": 1.5}), 1.0).unwrap();
     assert_eq!(c[0]["rects"].as_array().unwrap().len(), 8);
 }
+
+#[test]
+fn info_says_whether_each_output_fits_a_gpu_draw() {
+    let mut lib = Library::new();
+    let mut two = fire();
+    two["output"] = json!([{"shape": {"kind": "circle", "blend": "add"}}, {"sprite": {"image": "glow", "clip": {"frames": ["a", "b"], "fps": 8}}}]);
+    let mut trail = fire();
+    trail["output"] = json!([{"trail": {"width": 2}}]);
+    let mut many = fire();
+    many["spawn"] = json!([{"rate": 40}, {"burst": 5}]);
+    many["output"] = json!([{"shape": {"kind": "circle", "blend": "add"}}, {"shape": {"kind": "rect"}}]);
+    lib.set(&json!({"fire": fire(), "two": two, "trail": trail, "many": many}));
+    let v = lib.info(&json!({"particles": "fire", "t": 5.0}), &[0.0, 1.0]).unwrap();
+    let g = &v["gpu"][0];
+    assert_eq!(g["ok"], true, "{g}");
+    assert_eq!(g["runs"], 1);
+    assert_eq!(g["limits"]["runs"], gpu::MAX_RUNS);
+    assert!(g["words"].as_u64().unwrap() > 0 && g["words"].as_u64().unwrap() <= gpu::MAX_WORDS as u64);
+    // One entry per output; a two-frame clip needs two texture rects.
+    let v = lib.info(&json!({"particles": "two", "t": 1.0}), &[]).unwrap();
+    assert_eq!(v["gpu"].as_array().unwrap().len(), 2);
+    assert_eq!(v["gpu"][1]["ok"], true, "{}", v["gpu"][1]);
+    // Trails always draw on the CPU, with the engine's own reason.
+    let v = lib.info(&json!({"particles": "trail", "t": 1.0}), &[]).unwrap();
+    assert_eq!(v["gpu"][0]["ok"], false);
+    assert!(v["gpu"][0]["why"].as_str().unwrap().contains("trail"));
+    // Several spawn blocks only fit under additive blending.
+    let v = lib.info(&json!({"particles": "many", "t": 1.0}), &[]).unwrap();
+    assert_eq!(v["gpu"][0]["ok"], true, "{}", v["gpu"][0]);
+    assert_eq!(v["gpu"][1]["ok"], false);
+}

@@ -170,8 +170,10 @@ impl Library {
 
     /// How many particles a `{particles ...}` command has alive: at its own
     /// `t` (`"live"`), at each of `times` (`"counts"`, in order) and the most
-    /// of those (`"peak"`, with `"live"`), at full quality. For tools (the
-    /// editor's Effects tab, `host-particles`); the game never reads it.
+    /// of those (`"peak"`, with `"live"`), at full quality; and per output
+    /// block whether a GPU draw takes it at all of those times (`"gpu"`, see
+    /// `gpu_fit`). For tools (the editor's Effects tab, `host-particles`);
+    /// the game never reads it.
     pub fn info(&self, cmd: &Value, times: &[f64]) -> Result<Value, String> {
         let sys = self.system_for(cmd)?;
         // Every particle drawn: the system's and its on-death systems'.
@@ -184,7 +186,11 @@ impl Library {
             counts.push(count(&at)?);
         }
         let peak = counts.iter().copied().chain([live]).max().unwrap_or(0);
-        Ok(json!({"live": live, "counts": counts, "peak": peak, "outputs": sys.outputs.len()}))
+        let mut insts = vec![instance(cmd)?];
+        for &t in times.iter().filter(|t| t.is_finite()) {
+            insts.push(Instance { t, ..insts[0].clone() });
+        }
+        Ok(json!({"live": live, "counts": counts, "peak": peak, "outputs": sys.outputs.len(), "gpu": gpu_fit(&sys, &insts)}))
     }
 
     /// The system a `{particles: name, with, burst}` command draws: its
@@ -231,6 +237,50 @@ impl Library {
         made.insert(key, sys.clone());
         Ok(sys)
     }
+}
+
+/// Per output block of `sys`, whether a GPU draw (`gpu::plan`,
+/// `gpu::program`) takes it at each of `insts`: `{"ok" true "runs" "slots"
+/// "radial" "path" "words" "limits"}` with the most each needs, or `{"ok"
+/// false "why"}` with the first reason it is drawn on the CPU. Says nothing
+/// of the renderer: a software adapter draws everything on the CPU.
+pub fn gpu_fit(sys: &Sys, insts: &[Instance]) -> Vec<Value> {
+    let limits = json!({"runs": gpu::MAX_RUNS, "slots": gpu::MAX_SLOTS, "radial": gpu::MAX_RADIAL, "path": gpu::MAX_PATH, "words": gpu::MAX_WORDS});
+    let radial = sys.init.iter().filter(|(_, b)| matches!(b, system::Init::Radial(_))).count();
+    let no = |why: String| json!({"ok": false, "why": why});
+    let mut plans = Vec::with_capacity(insts.len());
+    for inst in insts {
+        match gpu::plan(sys, inst) {
+            Ok(rs) => plans.push((inst, rs)),
+            Err(why) => return vec![no(why); sys.outputs.len()],
+        }
+    }
+    let runs = plans.iter().map(|(_, rs)| rs.len()).max().unwrap_or(0);
+    let path = insts.iter().map(|i| i.path.len()).max().unwrap_or(0);
+    let xf = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    (0..sys.outputs.len())
+        .map(|o| {
+            // The renderer draws several spawn blocks block by block, so
+            // their order would show under alpha blending (the default).
+            if gpu::order_differs(sys) && sys.outputs[o].blend.as_deref() != Some("add") {
+                return no("several spawn blocks draw in another order on the GPU, so with blend alpha they are drawn on the CPU".into());
+            }
+            // Texture rects don't change the program's size: one per frame.
+            let frames = match &sys.outputs[o].look {
+                Look::Sprite { clip: Some(c), .. } if !c.frames.is_empty() => c.frames.len(),
+                _ => 1,
+            };
+            let uvs = vec![[0.0, 0.0, 1.0, 1.0]; frames];
+            let mut words = 0;
+            for (inst, rs) in &plans {
+                match gpu::program(sys, rs, inst, 1.0, xf, o, &uvs) {
+                    Ok(p) => words = words.max(p.words.len()),
+                    Err(why) => return no(why),
+                }
+            }
+            json!({"ok": true, "runs": runs, "slots": sys.slots, "radial": radial, "path": path, "words": words, "limits": limits})
+        })
+        .collect()
 }
 
 /// The instance a `{particles ...}` command describes.
