@@ -160,11 +160,11 @@ defn ui-impl-lists-core(ui id r ids value opts g):
   ui =: if(start ui-drag-start(ui id sel2 if((count(sel2) == 1) ui-impl-lists-label-of(opts first(sel2)) str(count(sel2) " items"))) ui)
   dragging =: (dragging || start) && w.held
   ui =: if(dragging ui-impl-lists-drag-label(ui) ui)
-  # The source marks its drag done (released) or cancelled (escape), so
+  # The source marks its drag done (released) or cancelled (the cancel bind), so
   # ui-dragging is nil after this frame.
   mine =: (get-in(ui ["drag" "from"]) == id) && not(get-in(ui ["drag" "done"]))
   ui =: if((mine && not(dragging)) assoc-in(ui ["drag" "done"] true) ui)
-  ui =: if((mine && get-in(in ["pressed" "escape"])) assoc-in(ui ["drag" "cancelled"] true) ui)
+  ui =: if((mine && ui-impl-hit?(ui "cancel")) assoc-in(ui ["drag" "cancelled"] true) ui)
   # Drops land on this widget when it takes them.
   drag =: ui-dragging(ui)
   over-drop =: get(opts "drop") && drag && ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
@@ -502,7 +502,7 @@ defn ui-impl-lists-picture(item x y side):
 # A drag carries items (ids or any data) from one widget to another. Lists,
 # trees and grids start one with opts "drag" and take one with opts "drop";
 # ui-drop-zone takes one anywhere. It ends when the mouse button goes up (or
-# escape is pressed), and the widget under the mouse emits "drop".
+# cancel is pressed: escape or pad b), and the widget under the mouse emits "drop".
 
 # Start a drag of items from widget id, shown by label next to the mouse.
 defn ui-drag-start(ui from items label):
@@ -517,7 +517,7 @@ defn ui-dragging(ui):
   in =: get(ui "in")
   live =:
     if in:
-      then: (get(m "down") || get(m "released")) && not(get-in(in ["pressed" "escape"]))
+      then: (get(m "down") || get(m "released")) && not(ui-impl-hit?(ui "cancel"))
       else: not(get(d "done"))
   when (d && live && not(get(d "cancelled"))): d
 
@@ -564,8 +564,8 @@ defn ui-dropped(ui id): get(ui-event(ui id "drop") "value")
 # A popup menu. It opens at the mouse on a right click inside rect r (nil:
 # only when ui-open-menu opens it), draws over everything and keeps the mouse
 # from the widgets under it. A click on an item or confirm on the highlighted
-# one emits "choose" with its index and closes it; escape or a click outside
-# closes it. Items are strings, "-" (a separator) or maps {"label" "hint"
+# one emits "choose" with its index and closes it; cancel (escape or pad b)
+# or a click outside closes it. Items are strings, "-" (a separator) or maps {"label" "hint"
 # "disabled"} where hint is dim text on the right, such as a shortcut.
 # opts: "width" (else the widest item), "screen" ([w h], to keep it inside;
 # else input.screen). The value is true while it is open.
@@ -660,7 +660,7 @@ defn ui-impl-lists-menu(ui id items opts):
   fresh =: get(mem "fresh")
   outside =: not(fresh) && not(ui-impl-inside?(r get(m "x") get(m "y"))) &&
     (get(m "pressed") || get-in(in ["pressed" "mouse-right"]))
-  esc =: get-in(in ["pressed" "escape"])
+  esc =: ui-impl-hit?(ui "cancel")
   ui =: if(chose ui-impl-emit(ui id "choose" chose) ui)
   if (chose || outside || esc):
     then:
@@ -712,7 +712,7 @@ defn ui-impl-lists-menu-item(ui r items hints tops hs sel opts i):
 # string: shows a text field id/field with it, for rename dialogs; enter
 # there chooses the first button), "max" (the field's longest length),
 # "screen" ([w h], else input.screen). Emits "choose" with the button index,
-# or "cancel" on escape; the value is the field's text (keep it in your
+# or "cancel" on escape or pad b (the cancel bind); the value is the field's text (keep it in your
 # state and pass it back as "field", as with ui-text-field). Widgets of your own
 # with ids id/... drawn inside ui-on-top go over it too.
 defn ui-modal:
@@ -748,13 +748,12 @@ defn ui-impl-lists-modal-body(id r opts prefix buttons field u):
   nb =: count(buttons)
   bw =: get(opts "button-width" min(100 (((r.2 - (2 * pad)) - (8 * (nb - 1))) / nb)))
   u =: reduce(partial(ui-impl-lists-modal-button r prefix buttons pad bw by bh opts) u range(nb))
-  in =: ui-impl-in(u)
   clicked =: first(filter(\(ui-clicked?(u str(prefix _1))) range(nb)))
   submitted =: string?(field) && ui-submitted?(u str(prefix "field"))
   choice =: if(submitted 0 clicked)
   u =: ui-impl-set(u id if(string?(field) ui-value(u str(prefix "field") field) nil))
   u =: if(choice ui-impl-emit(u id "choose" choice) u)
-  =>: if((get-in(in ["pressed" "escape"]) && not(choice)) ui-impl-emit(u id "cancel" true) u)
+  =>: if((ui-impl-hit?(u "cancel") && not(choice)) ui-impl-emit(u id "cancel" true) u)
 
 defn ui-impl-lists-modal-screen(ui opts):
   sc =: ui-impl-lists-screen(ui opts) || vector(4096 4096)
@@ -777,7 +776,7 @@ defn ui-on-top(ui f):
 # The button index modal id chose this frame, or nil.
 defn ui-modal-choice(ui id): ui-chosen(ui id)
 
-# True when modal id was dismissed with escape this frame.
+# True when modal id was dismissed with cancel (escape or pad b) this frame.
 defn ui-cancelled?(ui id): boolean(ui-event(ui id "cancel"))
 
 # ---- tooltip ----
