@@ -36,6 +36,14 @@ defn net-online?(x):
 defn net-me(env):
   get-in: env ["net" "me"] 0
 
+# true on a spectator's machine (`run --net URL --watch`, play.html's
+# &watch=1): it runs the same game as the players but controls nobody, and
+# net-me reads 0. Like net-me, for view only (say "watching", follow
+# another player), never for what update does. Reads a state that kept
+# env.net too.
+defn net-watching?(env):
+  true?: get-in(env ["net" "watching"])
+
 # Player p's name: their account's on a relay with accounts
 # (env.net.accounts), else the "name" they sent in their meta (run --name,
 # lobby-join's "meta"; trimmed, at most 32 characters), else "Player 1",

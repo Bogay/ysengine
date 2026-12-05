@@ -460,6 +460,39 @@ Bob drops in from a page and matches her state hash, leaves, and Cy takes his se
 on a later tick and matches again. It passes on `gay-engine serve` and on the
 Worker under `wrangler dev`.
 
+## Spectators
+
+A spectator watches a room's game without playing in it:
+
+```bash
+gay-engine run games/pong --net ws://localhost:7878/pong-1 --watch
+# or in a browser: web/play.html?net=ws://localhost:7878/pong-1&watch=1#pong
+```
+
+- **Any room, any time.** A spectator can come before the room starts (they wait
+  for it with the players) or in the middle of a game, in a room with fixed or
+  [open](#open-seats) seats, lockstep or [rollback](#rollback). The room must
+  exist (someone opened it), and the spectator needs what a player needs: the
+  same game, engine, netcode, packages and seats, the room's password, and on a
+  relay with a token or [accounts](#player-accounts), those.
+- **Catching up.** A spectator who comes in the middle replays the room's input
+  log from the start, as a [rejoining](#rejoining) player does (fast, without
+  sound), then plays along. A room whose log grew too big to keep takes no new
+  spectators.
+- **Nobody waits for them.** A spectator takes no seat and sends nothing. They
+  run a tick once every seated player's input for it is in, so they are a round
+  trip or so behind the players, and a rollback game never guesses on a
+  spectator's machine (it runs lockstep there). The players never hear of
+  spectators, and a spectator leaving changes nothing.
+- **What the game sees.** The same `init` and `update` as the players, with
+  `env.net.watching: true` and no `env.net.me`, so `net-me` reads 0 and a view
+  shows player 0's side. `net-watching?(env)` ([net prelude
+  module](prelude/net.md)) lets a view say "watching" or follow another player.
+- **Dropping out.** A spectator whose connection drops reconnects by itself and
+  gets the log from where they were.
+- **Limits.** A room takes 32 spectators at once, on both relays. The desktop's
+  `--watch` needs `--net`; the lobby does not list rooms to watch yet.
+
 ## Messages
 
 Each WebSocket text frame holds one YAML document. YAML is a superset of JSON, so
@@ -490,6 +523,9 @@ packs: 3e684cd5f77a5727 # only from a game with packages: the id of its plugins.
                        # id differs from the room's is turned away; none matches any.
 seats: open            # only from a game with open seats (see Open seats), with
 max: 8                 #   the most players; fixed seats say nothing. Everyone must match.
+watch: true            # only from a spectator (see Spectators): no seat, and the
+                       #   relay passes on nothing they send but `leave`. With
+                       #   `from`, the log from that tick on (after a drop).
 ---
 type: input            # my input for a tick
 tick: 120
@@ -525,6 +561,9 @@ account: {id: test:ann, name: Ann}   # with accounts: who the relay says you are
 # rejoined: true       # when a hello's secret took the seat back; then
 # resume: 1504         #   `start` and the logged inputs follow, and the
 #                      #   relay needs our input from tick `resume` on
+# watching: true       # a spectator's welcome has this and no `player` (nor
+#                      #   `rejoin`); in a room that plays, `resume` is where
+#                      #   the log ends, and `start` and the log follow
 ---
 type: start            # the room is full: the shared settings
 seed: 12345
@@ -834,8 +873,8 @@ No login service ships yet; GitHub sign-in is the plan (#43).
 - **Desktop and browser floats.** Native YS and YS in WebAssembly can differ in
   the last bit of some float results (`sin`, `pow`, ...), so a mixed desktop and
   browser game whose state depends on them can drift apart.
-- **Spectators** are not supported yet. In a game with [open seats](#open-seats),
-  a player who just watches is close: they join, catch up and send idle input.
+- **Spectators** come in by a room's name: the lobby does not list rooms to
+  watch yet. Like a joining player, one who comes late replays the whole log.
 - **Joining a long open-seat game** replays its whole log, as a rejoin does: about a
   minute for every ten minutes played. A snapshot from another player would be faster.
 - **Rejoining from the lobby** after restarting the engine: a lobby game
