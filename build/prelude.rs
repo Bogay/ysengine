@@ -185,9 +185,9 @@ fn docs(root: &Path, files: &[std::path::PathBuf], guides: bool) {
             println!("cargo:rerun-if-changed={}", guide.display());
             format!("Some(include_str!({:?}))", guide.display().to_string())
         } else {
-            if guides {
-                println!("cargo:rerun-if-changed={}", guide.display());
-            }
+            // No rerun-if-changed for a missing guide: cargo reruns the script
+            // on every build when a watched path is missing, and the
+            // `docs/prelude` watch above already sees a new guide appear.
             "None".to_string()
         };
         out.push_str(&format!("    ({file:?}, include_str!({:?}), {guide}),\n", f.display().to_string()));
