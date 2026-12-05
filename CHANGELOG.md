@@ -9,6 +9,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **WebAssembly plugins** ([#489](https://github.com/Bogay/ysengine/issues/489)). A plugin whose
+  plugin.yaml says `kind: wasm` is a WebAssembly module (`<name>.wasm`, or `module:`) whose
+  `functions:` YS calls as `<plugin>-<function>` (`_` becomes `-`): `functions: [fbm, grid_near]` in
+  plugins/noise gives `noise-fbm` and `noise-grid-near`. Same answers on the desktop and in the browser
+  (the engine runs modules with wasmi, about 0.3 MB more gzipped wasm in the browser). A module may
+  import nothing, so it can't reach files, the network, the clock or randomness; endless loops stop at
+  the usual time limit, and its memory is capped at 64 MB. Numbers-only functions are called
+  straight; others take and give YS data in a small byte format. Changing the .wasm is a hot reload
+  that keeps the state. Plugin functions must not keep state between calls (rollback and time travel
+  call them again): `gay-engine test` calls each twice and fails on a different second answer. Lint
+  and completion know their names and arguments, `gay-engine pkg` packs the module, bundles ship it.
+  A function named like one the game already has is an error. Docs and an example plugin follow.
+
 - **Spectators** ([#485](https://github.com/Bogay/ysengine/issues/485)). `gay-engine run <game> --net URL --watch`
   (or `play.html?net=URL&watch=1`) watches a room's game without a seat: before it starts or in the
   middle, in rooms with fixed or open seats, lockstep or rollback. A spectator replays the room's

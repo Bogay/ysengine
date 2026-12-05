@@ -144,6 +144,28 @@ impl YsInstance {
         self.inner.set_call_limit(ms);
     }
 
+    /// Load plugin `plugin`'s WebAssembly module (`kind: wasm`, #489) with
+    /// its functions (`[{"export", "name", "args", "doc"}]`, rules.rs
+    /// `wasmPlugins`); again for a hot reload.
+    pub fn load_wasm(&mut self, plugin: &str, wasm: &[u8], functions_json: &str) -> String {
+        let fns: Vec<ysc_host::WasmFunction> = serde_json::from_str::<Vec<Value>>(functions_json)
+            .unwrap_or_default()
+            .iter()
+            .map(|f| {
+                let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+                ysc_host::WasmFunction { export: s("export"), name: s("name"), args: s("args"), doc: s("doc") }
+            })
+            .collect();
+        answer(self.inner.load_wasm(plugin, wasm, &fns).map(|()| Value::Null).map_err(Error::Host))
+    }
+
+    /// Drop the `kind: wasm` plugins not named in `names_json` (a list).
+    pub fn keep_wasm(&mut self, names_json: &str) -> String {
+        let names: Vec<String> = serde_json::from_str(names_json).unwrap_or_default();
+        self.inner.keep_wasm(&names);
+        answer(Ok(Value::Null))
+    }
+
     /// Compile and run YS source.
     pub fn eval(&mut self, src: &str) -> String {
         answer(self.inner.eval(src).map_err(Error::from))
@@ -356,7 +378,14 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         let (lint, code): (Vec<(String, String)>, Vec<(String, String)>) = disk.into_iter().partition(|(p, _)| {
             p.starts_with("lint/") || (p.starts_with("plugins/") && (p.ends_with("/lint.yaml") || p.contains("/lint/")))
         });
+        // The plugins' manifests aren't code either; a `kind: wasm` one's
+        // functions come in as stand-in files (src/game.rs add_builtin_texts).
+        let (manifests, code): (Vec<(String, String)>, Vec<(String, String)>) =
+            code.into_iter().partition(|(p, _)| p.starts_with("plugins/") && p.ends_with(&format!("/{}", crate::plugin_manifest::FILE)));
         disk = code;
+        let manifests: Vec<(String, String)> =
+            manifests.into_iter().filter_map(|(p, t)| Some((p.strip_prefix("plugins/")?.split('/').next()?.to_string(), t))).collect();
+        disk.extend(crate::plugin_manifest::wasm_stubs(&manifests));
         // The built-in packages the game requires: their code, for the
         // names they define, as src/files.rs does with src/game.rs's copy.
         let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, PACKAGES);

@@ -79,6 +79,16 @@ impl Ysc {
 }
 
 impl Ysc {
+    /// Load a `kind: wasm` plugin's module (see `ysc_host::Instance::load_wasm`).
+    pub fn load_wasm(&self, plugin: &str, wasm: &[u8], functions: &[ysc_host::WasmFunction]) -> Result<(), String> {
+        self.rt.borrow_mut().load_wasm(plugin, wasm, functions)
+    }
+
+    /// Drop the `kind: wasm` plugins not in `keep`.
+    pub fn keep_wasm(&self, keep: &[String]) {
+        self.rt.borrow_mut().keep_wasm(keep);
+    }
+
     /// Call a global function with JSON arguments, without compiling.
     pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();

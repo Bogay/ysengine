@@ -236,6 +236,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A `kind: wasm` plugin's functions are known names, with their
+    /// arity; their stand-in file reports nothing itself.
+    #[test]
+    fn wasm_plugin_functions_are_known() {
+        let dir = std::env::temp_dir().join(format!("gay-lint-wasm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("plugins/fuzz")).unwrap();
+        std::fs::write(dir.join("plugins/fuzz/plugin.yaml"), "kind: wasm\nfunctions:\n  fbm: {args: x y octaves, doc: Noise}\n  hull: {}\n").unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): fuzz-fbm(1 2 3)\ndefn view(s): fuzz-hull(s s s s)\ndefn update(s i): fuzz-fbm(1 2)\n").unwrap();
+        let none = serde_json::Map::new();
+        let ps = check(&dir, false, None, &none).unwrap();
+        let got: Vec<String> = ps.iter().map(|p| line(std::path::Path::new("g"), p)).collect();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].starts_with("g/main.ys:4:") && got[0].contains("wrong-arity"), "{got:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn fix_rewrites_and_keeps_the_meaning() {
         let dir = std::env::temp_dir().join(format!("gay-lint-fix-{}", std::process::id()));

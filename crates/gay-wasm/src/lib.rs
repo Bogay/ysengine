@@ -30,10 +30,13 @@ use gay_guest_abi::{Val, decode_all, decode_answer, encode};
 use std::cell::RefCell;
 use std::rc::Rc;
 use wasmi::{
-    Config, Engine, Func, Linker, Memory, Module, ResumableCall, Store, StoreLimits, StoreLimitsBuilder, TypedFunc,
+    Config, Func, Linker, Memory, Module, ResumableCall, Store, StoreLimits, StoreLimitsBuilder, TypedFunc,
     TypedResumableCall, Val as WVal, ValType,
 };
 use ysc::eval::{R, err};
+
+/// The wasmi engine modules are compiled for ([`engine`]).
+pub use wasmi::Engine;
 use ysc::value::Value;
 
 /// wasm instructions (about) between looks at ysc's time and memory limits.

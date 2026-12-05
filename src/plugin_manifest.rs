@@ -30,11 +30,15 @@ pub const FILE: &str = "plugin.yaml";
 
 /// The kinds of plugin this engine runs. `assets` has no code: images,
 /// sounds, fonts and data files only.
-pub const KINDS: &[&str] = &["ys", "assets", "source"];
+pub const KINDS: &[&str] = &["ys", "assets", "source", "wasm"];
 
 /// The kind of plugin that is a program answering a source's calls (#490):
 /// `run:` names it, `ops:` its operations (src/process_source.rs).
 pub const SOURCE: &str = "source";
+
+/// The kind of plugin that is a WebAssembly module (#489): `module:` names
+/// its file, `functions:` what it gives YS ([`wasm_of`]).
+pub const WASM: &str = "wasm";
 
 /// The kind of plugin that may not have code.
 pub const ASSETS: &str = "assets";
@@ -89,13 +93,14 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     if kind == "component" {
         return Err(format!(
             "{file}: plugin {name} is a WebAssembly component (kind: component), which GAY Engine {} can't run yet: \
-             only kind: ys, kind: assets and kind: source plugins run (see https://github.com/Bogay/ysengine/issues/101)",
+             only kind: ys, kind: assets, kind: source and kind: wasm (a plain WebAssembly module) plugins run \
+             (see https://github.com/Bogay/ysengine/issues/489)",
             crate::version::VERSION
         ));
     }
     if !KINDS.contains(&kind.as_str()) {
         return Err(format!(
-            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys, kind: assets and kind: source): \
+            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys, kind: assets, kind: source and kind: wasm): \
              a newer engine may run it",
             crate::version::VERSION
         ));
@@ -104,6 +109,11 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         source_of(&file, &m)?;
     } else if m.get("run").is_some() {
         warnings.push(format!("{file}: run: is for kind: source plugins (a program that answers source effects); add kind: source"));
+    }
+    if kind == WASM {
+        wasm_of(name, &file, &m)?;
+    } else if m.get("functions").is_some() || m.get("module").is_some() {
+        warnings.push(format!("{file}: functions: and module: are for kind: wasm plugins (a WebAssembly module); add kind: wasm"));
     }
     m.insert("kind".into(), json!(kind));
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
@@ -187,6 +197,107 @@ pub fn source_of(file: &str, m: &Map<String, Value>) -> Result<SourceSpec, Strin
         Some(other) => return Err(format!("{file}: ops: wants a map of operations, like ops: {{status: {{kind: call}}}}, got {other}")),
     }
     Ok(SourceSpec { run, ops })
+}
+
+/// A `kind: wasm` plugin's module and functions, from its manifest.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct WasmSpec {
+    /// The module's file in the plugin's folder (`module:`, by default
+    /// `<name>.wasm`).
+    pub module: String,
+    /// Its functions: (name in the module, name YS calls, args, doc).
+    pub functions: Vec<WasmFn>,
+}
+
+/// One function of a `kind: wasm` plugin.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct WasmFn {
+    /// Its name in the module (`grid_near`).
+    pub export: String,
+    /// The name YS calls it by: the plugin's name, `-` and the export's,
+    /// with `_` as `-` (`noise-grid-near`).
+    pub name: String,
+    /// Its arguments as the editor shows them (`x y octaves`).
+    pub args: String,
+    pub doc: String,
+}
+
+/// `module:` and `functions:` of plugin `name`'s `kind: wasm` manifest
+/// (`file` names it in errors). `functions:` is a list of the module's
+/// function names, or a map from name to `{args, doc}`.
+pub fn wasm_of(name: &str, file: &str, m: &Map<String, Value>) -> Result<WasmSpec, String> {
+    let module = match m.get("module") {
+        None | Some(Value::Null) => format!("{name}.wasm"),
+        Some(Value::String(p)) if plain(p) && p.ends_with(".wasm") => p.clone(),
+        Some(other) => return Err(format!("{file}: module: should be the .wasm file in the plugin's folder, like {name}.wasm, got {other}")),
+    };
+    let ok = |f: &str| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !f.starts_with("gay_");
+    let one = |f: &str, v: Option<&Value>| -> Result<WasmFn, String> {
+        if !ok(f) {
+            return Err(format!("{file}: functions: {f:?} should be a function's name in the module (letters, digits, _ and -; not gay_...)"));
+        }
+        let text = |k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_str).unwrap_or("").to_string();
+        if let Some(v) = v.filter(|v| !v.is_null() && !v.is_object()) {
+            return Err(format!("{file}: functions: {f} wants a map like {{args: \"x y\", doc: \"...\"}}, got {v}"));
+        }
+        Ok(WasmFn { export: f.to_string(), name: format!("{name}-{}", f.replace('_', "-")), args: text("args"), doc: text("doc") })
+    };
+    let functions = match m.get("functions") {
+        None | Some(Value::Null) => return Err(format!("{file}: a kind: wasm plugin needs functions:, the module's functions YS calls, like functions: [fbm]")),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|f| match f.as_str() {
+                Some(f) => one(f, None),
+                None => Err(format!("{file}: functions: should list names, like [fbm, centroid], got {f}")),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(Value::Object(o)) => o.iter().map(|(f, v)| one(f, Some(v))).collect::<Result<Vec<_>, _>>()?,
+        Some(other) => return Err(format!("{file}: functions: should be a list of names or a map, like [fbm], got {other}")),
+    };
+    for (i, f) in functions.iter().enumerate() {
+        if functions[..i].iter().any(|g| g.name == f.name) {
+            return Err(format!("{file}: functions: two functions are both called {} in YS", f.name));
+        }
+    }
+    Ok(WasmSpec { module, functions })
+}
+
+/// The `kind: wasm` plugins among a game's manifests ((name, text), as
+/// [`setup`] takes them), in order. A manifest that doesn't read is left
+/// out here; [`setup`] reports it.
+pub fn wasm_plugins(manifests: &[(String, String)]) -> Vec<(String, WasmSpec)> {
+    manifests
+        .iter()
+        .filter_map(|(name, text)| {
+            let v = parse(name, text).ok()?;
+            let m = v.as_object()?;
+            (m.get("kind").and_then(Value::as_str) == Some(WASM)).then_some(())?;
+            Some((name.clone(), wasm_of(name, &shown(name), m).ok()?))
+        })
+        .collect()
+}
+
+/// For code analysis (lint, completion, signatures): each `kind: wasm`
+/// plugin's functions as a YS file of empty `defn`s with their docs,
+/// `plugins/<name>/<module>.ys` (a file that isn't on disk). `manifests`
+/// are (name, text).
+pub fn wasm_stubs(manifests: &[(String, String)]) -> Vec<(String, String)> {
+    // Arguments that aren't plain names (or none given) take any number.
+    let plain = |a: &str| a.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && a.chars().all(|c| c.is_ascii_alphanumeric() || "-_?".contains(c));
+    let mut out = Vec::new();
+    for (name, spec) in wasm_plugins(manifests) {
+        let mut stub = String::from("!ys-0\n");
+        for f in &spec.functions {
+            for d in f.doc.lines() {
+                stub.push_str(&format!("# {}\n", d.trim_end()));
+            }
+            let args: Vec<&str> = f.args.split_whitespace().collect();
+            let params = if !args.is_empty() && args.iter().all(|a| plain(a)) { args.join(" ") } else { "& args".into() };
+            stub.push_str(&format!("defn {}({params}): nil\n", f.name));
+        }
+        out.push((format!("plugins/{name}/{}.ys", spec.module), stub));
+    }
+    out
 }
 
 /// A path inside the package, as its manifest names one: `/`-separated,
@@ -597,7 +708,7 @@ mod tests {
         assert!(e("engine: \"99.0\"").contains("plugin trail needs GAY Engine 99.0"));
         assert!(e("engine: 0.1").contains("plugins/trail/plugin.yaml: engine: want"));
         let c = e("kind: component");
-        assert!(c.contains("WebAssembly component") && c.contains("kind: ys") && c.contains("/101"), "{c}");
+        assert!(c.contains("WebAssembly component") && c.contains("kind: wasm") && c.contains("/489"), "{c}");
         assert_eq!(check("trail", &yaml("kind: assets")).unwrap().0["kind"], "assets");
         let u = e("kind: native");
         assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
@@ -631,6 +742,47 @@ mod tests {
         assert_eq!(check("tail", &yaml("kind: source\nrun: x")).unwrap().0["kind"], "source");
         assert!(check("tail", &yaml("kind: source")).unwrap_err().contains("needs run:"));
         assert!(check("tail", &yaml("run: x")).unwrap().1[0].contains("add kind: source"));
+    }
+
+    #[test]
+    fn wasm_plugins_name_their_module_and_functions() {
+        let (m, w) = check("noise", &yaml("kind: wasm\nfunctions: [fbm, grid_near]\n")).unwrap();
+        assert_eq!(m["kind"], "wasm");
+        assert!(w.is_empty(), "{w:?}");
+        let got = wasm_plugins(&[
+            ("noise".into(), "kind: wasm\nfunctions: [fbm, grid_near]\n".into()),
+            ("geo".into(), "kind: wasm\nmodule: bin/geo.wasm\nfunctions:\n  hull: {args: points, doc: Convex hull}\n".into()),
+            ("trail".into(), "kind: ys\n".into()),
+            ("bad".into(), "kind: wasm\n".into()),
+        ]);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].1.module, "noise.wasm");
+        let names: Vec<_> = got[0].1.functions.iter().map(|f| (f.export.as_str(), f.name.as_str())).collect();
+        assert_eq!(names, [("fbm", "noise-fbm"), ("grid_near", "noise-grid-near")]);
+        assert_eq!(got[1].1.module, "bin/geo.wasm");
+        assert_eq!((got[1].1.functions[0].args.as_str(), got[1].1.functions[0].doc.as_str()), ("points", "Convex hull"));
+        for (bad, says) in [
+            ("kind: wasm\n", "needs functions:"),
+            ("kind: wasm\nfunctions: [gay_call]\n", "not gay_"),
+            ("kind: wasm\nfunctions: [\"a b\"]\n", "function's name"),
+            ("kind: wasm\nfunctions: [a_b, a-b]\n", "both called noise-a-b"),
+            ("kind: wasm\nfunctions: [f]\nmodule: ../x.wasm\n", "module:"),
+            ("kind: wasm\nfunctions: {f: 3}\n", "wants a map"),
+        ] {
+            let e = check("noise", &yaml(bad)).unwrap_err();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        let (_, w) = check("trail", &yaml("functions: [f]\n")).unwrap();
+        assert!(w[0].contains("add kind: wasm"), "{w:?}");
+    }
+
+    #[test]
+    fn wasm_functions_have_stubs_for_code_analysis() {
+        let m = "kind: wasm\nfunctions:\n  fbm:\n    args: x y octaves\n    doc: Fractal noise\n  hull: {args: \"points...\"}\n";
+        let got = wasm_stubs(&[("noise".into(), m.into()), ("trail".into(), "kind: ys\n".into())]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].0, "plugins/noise/noise.wasm.ys");
+        assert_eq!(got[0].1, "!ys-0\n# Fractal noise\ndefn noise-fbm(x y octaves): nil\ndefn noise-hull(& args): nil\n");
     }
 
     #[test]

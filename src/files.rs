@@ -347,7 +347,7 @@ impl Files {
                 Some((p, t))
             })
             .collect();
-        crate::game::add_builtin_texts(&mut disk);
+        crate::game::add_builtin_texts(&dir, &mut disk);
         let r = with_lint_config(r, &self.root);
         let r = with_addresses(&r, &dir, &disk);
         crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())

@@ -96,6 +96,8 @@ serde_yaml_ng = "0.10"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
+# WebAssembly plugin modules for tests, written as WAT (src/game.rs).
+wat = "1"
 
 [features]
 default = ["audio", "gamepad", "clipboard", "dialogs", "keychain"]

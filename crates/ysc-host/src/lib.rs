@@ -42,11 +42,46 @@ pub struct Instance {
     /// How long one call (a tick) may run: [`CALL_LIMIT_MS`] unless the
     /// engine lowered it (a hosted game's `time-limit`).
     call_limit_ms: f64,
+    /// The `kind: wasm` plugins loaded here, by name: their slots in
+    /// gay-guest's table, which a hot reload loads the new module into.
+    wasm: HashMap<String, usize>,
+}
+
+/// Run every `kind: wasm` plugin call twice on this thread, and make a
+/// different second answer an error (`gay-engine test` does, so a plugin
+/// function that keeps state between calls fails the game's tests instead
+/// of desyncing rollback later). Gives what it was.
+pub fn wasm_check_twice(on: bool) -> bool {
+    #[cfg(feature = "wasm")]
+    return gay_guest::check_twice(on);
+    #[cfg(not(feature = "wasm"))]
+    {
+        let _ = on;
+        false
+    }
+}
+
+/// One function of a `kind: wasm` plugin, for [`Instance::load_wasm`].
+#[derive(Clone, Debug, Default)]
+pub struct WasmFunction {
+    /// Its name in the module (`grid_near`).
+    pub export: String,
+    /// The name YS calls it by (`noise-grid-near`).
+    pub name: String,
+    /// Its arguments as the editor shows them, and what it does.
+    pub args: String,
+    pub doc: String,
 }
 
 impl Default for Instance {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        self.keep_wasm(&[]);
     }
 }
 
@@ -125,8 +160,59 @@ impl Instance {
             file_srcs: HashMap::new(),
             debug: None,
             call_limit_ms: CALL_LIMIT_MS,
+            wasm: HashMap::new(),
         }
     }
+
+    /// Load the WebAssembly module `wasm` of plugin `plugin` (`kind: wasm`,
+    /// #489) and define its `functions` here. Loading the same plugin again
+    /// (a hot reload) puts the new module in the old one's place, so the
+    /// functions a game holds call the new code.
+    #[cfg(feature = "wasm")]
+    pub fn load_wasm(&mut self, plugin: &str, wasm: &[u8], functions: &[WasmFunction]) -> Result<(), String> {
+        thread_local! {
+            static ENGINE: gay_wasm::Engine = gay_wasm::engine();
+        }
+        let old = self.wasm.get(plugin).copied();
+        // A name the prelude, a native plugin or another plugin has: the
+        // other one would be called, or this one would hide it.
+        if old.is_none()
+            && let Some(f) = functions.iter().find(|f| self.rt.get(&f.name).is_some())
+        {
+            return Err(format!(
+                "its function {} has the name of a function the game already has (from the prelude or another plugin): \
+                 rename the plugin's folder",
+                f.name
+            ));
+        }
+        let exports: Vec<&str> = functions.iter().map(|f| f.export.as_str()).collect();
+        let guest = ENGINE.with(|e| gay_wasm::load(e, plugin, wasm, &exports))?;
+        let names: Vec<gay_guest::Export> =
+            functions.iter().map(|f| gay_guest::Export { name: f.name.clone(), args: f.args.clone(), doc: f.doc.clone() }).collect();
+        let slot = gay_guest::install(&mut self.rt, &names, std::rc::Rc::new(guest), old);
+        self.wasm.insert(plugin.to_string(), slot);
+        Ok(())
+    }
+
+    /// Without the `wasm` feature: an error saying so.
+    #[cfg(not(feature = "wasm"))]
+    pub fn load_wasm(&mut self, plugin: &str, _wasm: &[u8], _functions: &[WasmFunction]) -> Result<(), String> {
+        Err(format!("plugin {plugin} is kind: wasm, but this build of GAY Engine has no WebAssembly plugins (feature `wasm`)"))
+    }
+
+    /// Unload the `kind: wasm` plugins loaded here that aren't in `keep`
+    /// (the game no longer has them): their functions answer an error.
+    pub fn keep_wasm(&mut self, keep: &[String]) {
+        self.wasm.retain(|name, _slot| {
+            let kept = keep.contains(name);
+            #[cfg(feature = "wasm")]
+            if !kept {
+                gay_guest::unload(*_slot);
+            }
+            kept
+        });
+    }
+
     /// Define a native function under its full name (`ys.v0.yaml/load`),
     /// for the host's own functions that need code this crate doesn't have.
     pub fn define_native(&mut self, name: &'static str, f: ysc::eval::NativeFn, min_args: u8) {

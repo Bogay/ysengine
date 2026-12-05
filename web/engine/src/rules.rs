@@ -79,11 +79,27 @@ pub fn save_target(effect_json: &str) -> Result<String, JsError> {
 /// manifest, `[{"name": folder, "text"}]`. Gives `{"line", "names",
 /// "warnings"}` as JSON, or the error a bad manifest stops the game with
 /// (src/plugin_manifest.rs `setup`).
-#[wasm_bindgen(js_name = pluginSetup)]
-pub fn plugin_setup(files_json: &str, manifests_json: &str) -> Result<String, JsError> {
-    let files: Vec<String> = serde_json::from_value(parse("sources", files_json)?).map_err(|e| JsError::new(&format!("sources: {e}")))?;
-    let manifests = parse("plugin manifests", manifests_json)?;
-    let manifests: Vec<(String, String)> = manifests
+/// The game's `kind: wasm` plugins (#489) from its manifests
+/// (`[{"name": folder, "text"}]`): `[{"name", "module", "functions":
+/// [{"export", "name", "args", "doc"}]}]`, for web/engine.js to fetch each
+/// module and load it (YsInstance `load_wasm`).
+#[wasm_bindgen(js_name = wasmPlugins)]
+pub fn wasm_plugins(manifests_json: &str) -> Result<String, JsError> {
+    let manifests = manifest_pairs(&parse("plugin manifests", manifests_json)?);
+    let out: Vec<Value> = plugin_manifest::wasm_plugins(&manifests)
+        .into_iter()
+        .map(|(name, spec)| {
+            let fns: Vec<Value> =
+                spec.functions.iter().map(|f| json!({"export": f.export, "name": f.name, "args": f.args, "doc": f.doc})).collect();
+            json!({"name": name, "module": spec.module, "functions": fns})
+        })
+        .collect();
+    Ok(Value::Array(out).to_string())
+}
+
+/// `[{"name", "text"}]` as (name, text) pairs.
+fn manifest_pairs(manifests: &Value) -> Vec<(String, String)> {
+    manifests
         .as_array()
         .into_iter()
         .flatten()
@@ -91,7 +107,13 @@ pub fn plugin_setup(files_json: &str, manifests_json: &str) -> Result<String, Js
             let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
             (s("name"), s("text"))
         })
-        .collect();
+        .collect()
+}
+
+#[wasm_bindgen(js_name = pluginSetup)]
+pub fn plugin_setup(files_json: &str, manifests_json: &str) -> Result<String, JsError> {
+    let files: Vec<String> = serde_json::from_value(parse("sources", files_json)?).map_err(|e| JsError::new(&format!("sources: {e}")))?;
+    let manifests = manifest_pairs(&parse("plugin manifests", manifests_json)?);
     let s = plugin_manifest::setup(&files, &manifests).map_err(|e| JsError::new(&e))?;
     Ok(json!({ "line": s.line, "names": s.names, "warnings": s.warnings }).to_string())
 }

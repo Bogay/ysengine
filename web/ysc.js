@@ -48,6 +48,18 @@ export class Ysc {
     return this.run((i) => i.eval_file(file, source));
   }
 
+  /** Load a kind: wasm plugin's module (bytes, a Uint8Array) with its
+   *  functions ([{export, name, args, doc}], rules wasmPlugins); again for
+   *  a hot reload, which the functions the game holds then call. */
+  loadWasm(plugin, bytes, functions) {
+    return this.run((i) => i.load_wasm(plugin, bytes, JSON.stringify(functions)));
+  }
+
+  /** Drop the kind: wasm plugins not in names. */
+  keepWasm(names) {
+    return this.run((i) => i.keep_wasm(JSON.stringify(names)));
+  }
+
   /** Inspect top-level definitions, macros, and `init` shape in a YS file. */
   inspectDefs(source) {
     return this.run((i) => i.inspect_defs(source));
