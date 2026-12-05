@@ -17,6 +17,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `{cmd: view-3d, cut, cut-y, bright}`. They are the new `cut-y` and `full-bright` options of a host's
   `viewport` (desktop and browser); games draw the very same pixels.
 
+- **`bundle --engine FILE` ships another gay-engine binary.** A desktop bundle can carry the release
+  binary for another system (Windows, macOS, Linux) instead of the one bundling, so one machine
+  bundles for all three, or a Linux binary built against an older glibc, so the bundle starts on
+  SteamOS and older distributions. It must be the same version. For Linux binaries `bundle` now
+  prints the oldest glibc they start on, and says when that is newer than the release build's.
+
 - **3D: point lights and fog** ([#403](https://github.com/Bogay/ysengine/issues/403)). A `light3d` with
   `pos: [x y z]` is a point light, with `color`, `range` (default 5) and `energy` (default 1), lit per pixel
   like the sun with a smooth `(1 - d / range)^2` fall-off; enclosing 3D groups move it. A scene lights with up

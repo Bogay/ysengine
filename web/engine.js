@@ -2533,7 +2533,9 @@ export class Game {
     const step = n.lock.run(t);
     const rate = this.config['tick-rate'];
     const dt = rate > 0 ? 1 / rate : 0;
-    const input = { dt, players: step.inputs, tick: this.tick, ...n.lock.changes(t) };
+    // The seat changes come with the step: running a tick that every
+    // input is here for settles it, and forgets them.
+    const input = { dt, players: step.inputs, tick: this.tick, ...step.changes };
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
     const t0 = performance.now();

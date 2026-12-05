@@ -313,6 +313,7 @@ if [ $full = 1 ]; then
       skip web-open-seats "no Xvfb, xdotool or ImageMagick import"
     else
       step web-open-seats env NODE_PATH="$(npm root -g)" node web/open-seats.e2e.mjs
+      step web-open-seats-rollback env NODE_PATH="$(npm root -g)" node web/open-seats.e2e.mjs --netcode rollback
     fi
     # A short mixed desktop/browser physics match (scripts/net-physics.sh
     # runs the long ones, every combination).
