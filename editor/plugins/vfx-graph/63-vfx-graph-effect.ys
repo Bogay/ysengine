@@ -1,0 +1,370 @@
+!ys-0
+
+# ---- vfx-graph: an effect file (vfx/<name>.yaml) as a graph ----
+# The second graph (docs/editor.md, "VFX Graph"): where an effect's values
+# come from. Timing stays on the Timeline's cue strip (46-cues.ys).
+#
+# - The effect's params are nodes on the left (60-61's param node: its
+#   default and live); its cues are nodes in a column in time order, each
+#   with a mini ruler (the cue's moment and how long it lasts over the
+#   effect's length) and its fields, which edit the cue as the strip does.
+# - A particles cue also lists the system's own params: one the cue sets
+#   overrides it (a key of the cue), the others show their default. A vfx
+#   cue lists the nested effect's params the same way.
+# - Wires go from an effect param to the fields that read "$name". Drag a
+#   param's port (or the palette's Param chip) onto a field's port to wire
+#   it; the effect's check refuses what the file can't take (a live param
+#   in a particles cue's burst, rate or for). Click a wired port to unwire
+#   it: a system's or effect's param goes back to its own default, any
+#   other field gets the param's default.
+# - open on a particles or vfx cue shows that system's or effect's graph,
+#   and so does open beside a system's on-death event; Back in the side
+#   panel returns.
+
+VG-ROW-H =: 30
+VG-RULER-H =: 20
+VG-NAMED =:: [particles, vfx, sprite, sound, post]
+VG-CUE-COLORS =::
+  particles: '#a070e0'
+  sprite: '#5cbf6e'
+  vfx: '#c9a0ff'
+  sound: '#4f8fe0'
+  post: '#e05a5a'
+
+# ---- the effect shown
+
+# The effect shown: the current effect when it is a vfx/ file (and there).
+defn vg-eid(s):
+  id =: vg-current(s)
+  =>: when(((first(ed-fx-split(id)) == "vfx") && map?(ed-fx-data(s id))) id)
+
+# The file the graph shows, a system or an effect.
+defn vg-shown(s): vg-id(s) || vg-eid(s)
+
+# Show id, remembering the one shown now for Back.
+defn vg-open(s id):
+  was =: vg-current(s)
+  back =: conj(get(vg-state(s) "back" []) was)
+  s =: vg-pick(s id)
+  =>: vg-set(s assoc(dissoc(vg-state(s) "pan" "zoom" "drag" "wire") "back" back))
+
+defn vg-back(s):
+  back =: get(vg-state(s) "back" [])
+  if seq(back):
+    then:
+      s =: vg-pick(s peek(back))
+      =>: vg-set(s assoc(dissoc(vg-state(s) "pan" "zoom" "drag" "wire") "back" pop(back)))
+    else: s
+
+# ---- what the effect says
+
+# The system or effect a cue plays, as an id (when the cue names one).
+defn vg-target(cue):
+  k =: ed-cue-kind(cue)
+  n =: get(cue k)
+  =>: when((vfx-impl-in?(k ["particles" "vfx"]) && string?(n) && seq(n)) str(k "/" n))
+
+# The params of the system or effect a cue plays: {name {"value" "live"}}.
+defn vg-target-params(s cue):
+  id =: vg-target(cue)
+  data =: id && ed-fx-data(s id)
+  =>: if(map?(data) particle-params(data) {})
+
+# The cues in time order, as indexes into the file's cues.
+defn vg-cue-order(cues):
+  vec: sort-by(\(vector(get(nth(cues _) "t" 0) _)) range(count(cues)))
+
+# A cue's rows: {"path" "v" "sys" (a param of what it plays) "ghost" (that
+# param not set by the cue: v is its default)}.
+defn vg-cue-rows(s cue):
+  k =: ed-cue-kind(cue)
+  tp =: vg-target-params(s cue)
+  own =: remove(\((first(_) == k) && vfx-impl-in?(k VG-NAMED)) ed-cue-fields(cue))
+  set-rows =: map(\(hash-map("path" _ "v" get-in(cue _) "sys" contains?(tp first(_)) "ghost" false)) own)
+  ghosts =: map(\(hash-map("path" vector(_) "v" get-in(tp [_ "value"]) "sys" true "ghost" true)) sort(remove(\(contains?(cue _)) keys(tp))))
+  =>: vec(concat(set-rows ghosts))
+
+defn vg-cue-h(rows): ((VG-HEAD + VG-RULER-H) + (count(rows) * VG-ROW-H)) + 8
+
+# Row k of a node whose rows start at top: its port and kind.
+defn vg-place-row(row top k):
+  y =: (top + (k * VG-ROW-H)) + 15
+  =>: merge(row hash-map("p" vector(0 y) "kind" if(number?(get(row "v")) "num" "text")))
+
+# The cue nodes in a column: {"i" (the cue's index) "cue" "rect" "rows"},
+# each row also with "p" (its port) and "kind" ("num" or "text").
+defn vg-cue-nodes(s cues):
+  first:
+    reduce _ vector([] 0) vg-cue-order(cues):
+      fn(acc i):
+        cue =: nth(cues i)
+        rows =: vg-cue-rows(s cue)
+        h =: vg-cue-h(rows)
+        top =: (acc.1 + VG-HEAD) + VG-RULER-H
+        rows =: vec(map-indexed(fn([k row] vg-place-row(row top k)) rows))
+        node =: hash-map("i" i "cue" cue "rect" vector(0 acc.1 VG-W h) "rows" rows)
+        =>: vector(conj(acc.0 node) ((acc.1 + h) + 24))
+
+# Every row's port, with its cue's index: what wires land on.
+defn vg-cue-ports(nodes):
+  vec: mapcat(fn([n] map(\(assoc(_ "i" get(n "i"))) get(n "rows"))) nodes)
+
+# The effect's graph: {"nodes" (cues) "ports" "params" "attrs" []}.
+defn vg-egraph(s file):
+  nodes =: vg-cue-nodes(s ed-cue-cues(file))
+  ports =: vg-cue-ports(nodes)
+  pnames =: sort(keys(vg-params(file)))
+  puses =: mapv(fn([n] mapv(\(get(_ "p")) filter(\((not(get(_ "ghost")) && vg-uses?(get(_ "v") vg-ref(n)))) ports))) pnames)
+  pys =: vg-stack(mapv(fn([u] hash-map("want" vg-want(map(second u)) "h" VG-PARAM-H)) puses))
+  px =: 0 - (VG-VX + VG-VW)
+  params =: mapv(fn([n u y] hash-map("name" n "rect" vector(px y VG-VW VG-PARAM-H) "port" vector((px + VG-VW) (y + 15)) "uses" u)) pnames puses pys)
+  =>: hash-map("nodes" nodes "ports" ports "params" params "attrs" [])
+
+# ---- changes, checked as the Effects tab checks the file
+
+defn vg-eerrors(s file):
+  f =: ed-fx-shown(s)
+  =>: set(check-errors(vfx-check-with(file hash-map("particles" get(f "particles" {}) "vfx" get(f "vfx" {}) "animations" ed-fc-clips(s)))))
+
+# file2 if it has no error file hasn't, as [file2 nil], else [nil why].
+defn vg-etry(s file file2):
+  before =: vg-eerrors(s file)
+  new =: remove(\(contains?(before _)) sort(vg-eerrors(s file2)))
+  if seq(new): vector(nil first(new)) vector(file2 nil)
+
+# file with cue i's field at path set to v (nil: the key taken out).
+defn vg-cue-set(file i path v):
+  cues =: ed-cue-cues(file)
+  cue =: nth(cues i)
+  cue =:
+    cond:
+      some?(v): assoc-in(cue path v)
+      (count(path) == 1): dissoc(cue first(path))
+      else: assoc(cue first(path) dissoc(get(cue first(path)) second(path)))
+  =>: assoc(file "cues" assoc(cues i cue))
+
+# Every x in the cues that equals from, as to.
+defn vg-replace-cues(file from to): assoc(file "cues" vg-replace(ed-cue-cues(file) from to))
+
+# What kind of value v is, reading a "$name" as that param's value:
+# "num" (a number, a range, keys), "text" (a colour, a name) or nil.
+defn vg-vkind(file v):
+  ref =: string?(v) && clojure::string/starts-with?(v "$")
+  v =: if(ref vg-param-value(get(vg-params(file) subs(v 1))) v)
+  cond:
+    (number?(v) || (sequential?(v) && seq(v) && every?(\(number?(_) || map?(_)) v))): "num"
+    string?(v): "text"
+    else: nil
+
+# file with wire from (a param node or the Param chip) dropped on port.
+defn vg-ewire-result(s file from port):
+  n =: get(from "name")
+  path =: get(port "path")
+  want =: vg-vkind(file get(port "v"))
+  have =: when(n vg-vkind(file vg-ref(n)))
+  if (want && have && (want != have)):
+    then: vector(nil if((want == "num") "a number field takes a number param" "a colour or name field takes a colour or name param"))
+    else: vg-ewire-new(s file n path port)
+
+defn vg-ewire-new(s file n path port):
+  cand =:
+    if n:
+      then: vg-cue-set(file get(port "i") path vg-ref(n))
+      else:
+        name =: vg-fresh(keys(vg-params(file)) last(path))
+        v =: get(port "v")
+        f2 =: assoc(file "params" assoc(vg-params(file) name if(nil?(v) 0 v)))
+        =>: vg-cue-set(f2 get(port "i") path vg-ref(name))
+  =>: vg-etry(s file cand)
+
+# A press on a wired port: a param of what the cue plays goes back to its
+# own default (the key taken out), any other field to the param's default.
+defn vg-eunwire(file port):
+  v =: get(port "v")
+  n =: subs(v 1)
+  =>: vg-cue-set(file get(port "i") get(port "path") if(get(port "sys") nil vg-param-value(get(vg-params(file) n))))
+
+# The effect params edited in their nodes (60-61's param node, the same
+# widget ids). Returns [file why].
+defn vg-eparam-edits(s ui file):
+  step =:
+    fn(acc f):
+      f2 =: f(acc.0)
+      if (f2 == acc.0):
+        then: acc
+        else:
+          r =: vg-etry(s acc.0 f2)
+          if r.0: vector(r.0 acc.1) vector(acc.0 r.1)
+  fs =:
+    mapcat _ sort(keys(vg-params(file))):
+      fn(n):
+        id =: \(str("vg-p-" n "-" _))
+        e =: get(vg-params(file) n)
+        v =: vg-param-value(e)
+        set-e =: fn([m v2 live] assoc(m "params" assoc(vg-params(m) n if(live hash-map("value" v2 "live" true) v2))))
+        typed =: if(number?(v) when(ui-changed?(ui id("v")) vector(ui-value(ui id("v") v))) when(ui-submitted?(ui id("v")) vector(ed-parse-value(ui-value(ui id("v") "")))))
+        vector:
+          fn([m] if(typed set-e(m first(typed) vg-param-live?(e)) m))
+          fn([m] if(ui-changed?(ui id("live")) set-e(m v boolean(ui-value(ui id("live") false))) m))
+          fn([m] if(ui-clicked?(ui id("del")) vg-dissoc-empty(assoc(vg-replace-cues(m vg-ref(n) v) "params" dissoc(vg-params(m) n)) "params") m))
+  =>: reduce(step vector(file nil) fs)
+
+defn vg-field-id(i path): str("vg-c-" i "-" clojure::string/join("." path))
+
+# The cue fields edited on their nodes. Returns file2 (or file).
+defn vg-cue-field-edits(ui file nodes):
+  reduce _ file vg-cue-ports(nodes):
+    fn(f row):
+      fid =: vg-field-id(get(row "i") get(row "path"))
+      v =: get(row "v")
+      cond:
+        get(row "ghost"): f
+        (number?(v) && ui-changed?(ui fid)): vg-cue-set(f get(row "i") get(row "path") ui-value(ui fid v))
+        (not(number?(v)) && ui-submitted?(ui fid)): vg-cue-set(f get(row "i") get(row "path") ed-cue-parse(v ui-value(ui fid "")))
+        else: f
+
+# ---- drawing (canvas coordinates)
+
+# A cue's mini ruler: the effect's length, the cue's moment and how long it
+# lasts.
+defn vg-cue-ruler(r cue len col):
+  x0 =: r.0 + 10
+  w =: r.2 - 20
+  y =: (r.1 + VG-HEAD) + 4
+  t =: get(cue "t" 0)
+  d =: ed-cue-dur(cue)
+  at =: \(x0 + (w * clamp((_ / max(0.001 len)) 0 1)))
+  vector:
+    hash-map("rect" vector(x0 y w 10) "color" "#151923")
+    hash-map("rect" vector(at(t) y max(2 (at((t + d)) - at(t))) 10) "color" col)
+    hash-map("poly" vector(vector(at(t) (y - 3)) vector((at(t) + 6) (y + 5)) vector(at(t) (y + 13)) vector((at(t) - 6) (y + 5))) "color" "#f0f0f0")
+
+defn vg-cue-node(ui s n len):
+  r =: get(n "rect")
+  cue =: get(n "cue")
+  i =: get(n "i")
+  k =: ed-cue-kind(cue) || "cue"
+  col =: get(VG-CUE-COLORS k "#e0913a")
+  named =: when(vfx-impl-in?(k VG-NAMED) get(cue k))
+  title =: str(clojure::string/upper-case(k) if(named str("  " ed-value-text(named)) ""))
+  ui =: ui-draw(ui hash-map("rect" r "color" VG-NODE) hash-map("rect" vector(r.0 r.1 r.2 4) "color" col))
+  ui =: ui-label(ui title (r.0 + 10) (r.1 + 9) {"color" "text"})
+  ui =: ui-label(ui format("t %.2f" double(get(cue "t" 0))) ((r.0 + r.2) - if(vg-target(cue) 124 60)) (r.1 + 10) {"color" "dim" "size" 12})
+  ui =: if(vg-target(cue) ui-button(ui str("vg-open-" i) vector(((r.0 + r.2) - 62) (r.1 + 5) 56 24) "open") ui)
+  ui =: ui-draw(ui hash-map("group" vg-cue-ruler(r cue len col)))
+  reduce _ ui get(n "rows"):
+    fn(u row):
+      y =: get(row "p").1 - 15
+      path =: get(row "path")
+      v =: get(row "v")
+      fid =: vg-field-id(i path)
+      fr =: vector((r.0 + 104) (y + 2) (r.2 - 112) 26)
+      lab =: clojure::string/join("." path)
+      u =: ui-label(u lab (r.0 + 12) (y + 7) hash-map("color" if(get(row "sys") VG-PARAM-COLOR "dim") "size" 12))
+      cond:
+        get(row "ghost"): ui-label(u str("default " ed-value-text(v)) (fr.0 + 6) (y + 7) {"color" "dim" "size" 12})
+        number?(v): ui-number(u fid fr v {"step" 0.1 "decimals" 2})
+        else: ui-text-field(u fid fr ed-cue-text(v) {})
+
+# The wires from the params, and every port's dot.
+defn vg-ewires(g): vg-value-wires(g)
+
+# The palette over the canvas: Param only (an effect has no attributes or
+# stage values).
+defn vg-epalette(ui c):
+  r =: vg-chip-rect(c 0)
+  ui =: ui-draw(ui hash-map("rect" r "color" "#2d3550") hash-map("rect" vector(r.0 r.1 3 r.3) "color" VG-PARAM-COLOR))
+  =>: ui-label(ui "Param" (r.0 + 10) (r.1 + 4) {"color" "text" "size" 13})
+
+# The effect's canvas in rect c.
+defn vg-ecanvas(ui s st c id):
+  file =: ed-fx-data(s id)
+  g =: vg-egraph(s file)
+  len =: ed-fx-length(s id)
+  o =: vg-origin(st c)
+  w =: get(st "wire")
+  ui =: ui-transform-begin(ui "vg-canvas" hash-map("x" o.0 "y" o.1 "scale" vg-zoom(st) "clip" c))
+  ui =: reduce(fn([u n] vg-cue-node(u s n len)) ui get(g "nodes"))
+  ui =: ui-draw(ui hash-map("group" vg-ewires(g)))
+  ui =: reduce(fn([u n] vg-param-node(u file n)) ui get(g "params"))
+  ui =: if(empty?(get(g "nodes")) ui-label(ui "No cues yet - add them on the Timeline's cue strip." 0 0 {"color" "dim"}) ui)
+  ui =: if(w ui-draw(ui hash-map("group" vg-wire-draw(w))) ui)
+  ui =: ui-transform-end(ui)
+  =>: vg-epalette(ui c)
+
+# On-death links in a system's graph: open beside each on-death event that
+# plays a system.
+defn vg-death-links(sys nodes):
+  n =: first(filter(\(get(_ "stage") == "events") nodes))
+  bs =: get(sys "events" [])
+  vec:
+    keep _ get(n "rows"):
+      fn(row):
+        b =: nth(bs get(row "i"))
+        arg =: ed-fxb-arg(b)
+        p =: when(map?(arg) get(arg "particles"))
+        rr =: get(row "rect")
+        when ((ed-fxb-name(b) == "on-death") && string?(p) && seq(p)):
+          hash-map("i" get(row "i") "id" str("particles/" p) "rect" vector((VG-W + 8) (rr.1 + 4) 130 24) "label" str("open " p))
+
+defn vg-death-buttons(ui links):
+  reduce(fn([u l] ui-button(u str("vg-od-" get(l "i")) get(l "rect") get(l "label"))) ui links)
+
+# ---- what the effect's canvas did. Returns s.
+
+defn vg-eport-at(g p): first(filter(\(vg-near(get(_ "p") p VG-PORT-R)) get(g "ports")))
+
+defn vg-ewire(s st ui c in g file id):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  cm =: vg-to-canvas(st c m)
+  down =: get-in(in ["mouse" "down"])
+  w =: get(st "wire")
+  inside =: get-in(in ["mouse" "pressed"]) && ed-in-view?(ui c m)
+  chip =: when((inside && (vg-chip-at(c m) == 0)) 0)
+  src =: when((inside && nil?(chip)) vg-source-at(g cm))
+  port =: when((inside && nil?(chip) && nil?(src)) vg-eport-at(g cm))
+  pv =: get(port "v")
+  fed =: port && not(get(port "ghost")) && string?(pv) && clojure::string/starts-with?(pv "$") && contains?(vg-params(file) subs(pv 1))
+  cond:
+    (w && down):
+      to =: vg-eport-at(g cm)
+      why =: when(to second(vg-ewire-result(s file w to)))
+      =>: vector(vg-set(s assoc(st "wire" merge(w hash-map("m" cm "to" to "why" why)))) true)
+    w:
+      to =: vg-eport-at(g cm)
+      r =: when(to vg-ewire-result(s file w to))
+      st =: dissoc(st "wire")
+      cond:
+        (r && r.0): vector(vg-set(ed-fx-put(s id r.0) st) true)
+        r: vector(vg-set(s vg-say(st r.1)) true)
+        else: vector(vg-set(s st) true)
+    chip:
+      r =: vg-chip-rect(c 0)
+      a =: vg-to-canvas(st c vector((r.0 + r.2) (r.1 + (r.3 / 2))))
+      =>: vector(vg-set(s assoc(dissoc(st "msg") "wire" hash-map("kind" "param" "a" a "m" cm))) true)
+    src: vector(vg-set(s assoc(dissoc(st "msg") "wire" assoc(src "m" cm))) true)
+    fed: vector(ed-fx-put(s id vg-eunwire(file port)) true)
+    else: vector(s false)
+
+# The effect's part of ed-vfx-graph-edits. Returns [s fx].
+defn vg-effect-edits(s ui in c id):
+  st =: vg-state(s)
+  file =: ed-fx-data(s id)
+  g =: vg-egraph(s file)
+  st =: assoc(st "home" vg-home(g c))
+  s =: vg-set(s st)
+  wr =: vg-ewire(s st ui c in g file id)
+  s =: wr.0
+  s =: if(wr.1 s vg-set(s vg-camera(vg-state(s) ui c in g)))
+  file =: ed-fx-data(s id)
+  f2 =: vg-cue-field-edits(ui file get(g "nodes"))
+  s =: if((f2 != file) ed-fx-put(s id f2) s)
+  file =: ed-fx-data(s id)
+  pe =: vg-eparam-edits(s ui file)
+  s =: if((pe.0 != file) ed-fx-put(s id pe.0) s)
+  s =: if(pe.1 vg-set(s vg-say(vg-state(s) pe.1)) s)
+  s =: vg-record(s id in)
+  s =: if(ui-clicked?(ui "fxb-revert") ed-fx-revert(s id) s)
+  open =: first(keep(\(when(ui-clicked?(ui str("vg-open-" get(_ "i"))) vg-target(get(_ "cue")))) get(g "nodes")))
+  s =: if((open && ed-fx-data(s open)) vg-open(s open) s)
+  if ui-clicked?(ui "fxb-save"): ed-fx-save(s id) vector(s [])

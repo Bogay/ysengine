@@ -332,8 +332,24 @@ its list picks it in the tab too.
   **CPU** badge, and the blocks that make it miss (a trail output, an
   on-death event, too many spawn blocks, a radial velocity, too many
   attributes) are outlined in red.
+- **Effects** (`vfx/` files, listed after the systems as `vfx/<name>`) get a
+  graph of where their values come from; timing stays on the Timeline's cue
+  strip. The effect's params are nodes on the left; its cues are nodes in
+  time order, each with a mini ruler (its moment and how long it lasts over
+  the effect's length) and its fields, which edit the cue. A `particles`
+  cue also lists the system's own params (the ones the cue sets override
+  them; the others show their default), a `vfx` cue the nested effect's.
+  Drag a param's dot (or the **Param** chip) onto a field's dot to wire it;
+  the effect's check refuses what the file can't take (a live param in a
+  `burst`, or where the system reads it in `init`), and so does a colour
+  param on a number field or the other way round. Click a wired dot to
+  unwire it: a system's param goes back to its own default, any other
+  field gets the param's default.
+- **open** on a `particles` or `vfx` cue shows that system's or effect's
+  graph, and **open** beside a system's `on-death` event the system it
+  plays; **Back** in the side panel returns.
 - Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's buttons) take back the
-  graph's edits of the system shown; a drag of a number is one step.
+  graph's edits of the system or effect shown; a drag of a number is one step.
 - Node places are worked out from the file each time: nothing about the
   graph is stored, so the file diffs as before.
 

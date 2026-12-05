@@ -51,6 +51,7 @@ defn vg-canvas(ui s st c):
       ui =: ui-transform-begin(ui "vg-canvas" hash-map("x" o.0 "y" o.1 "scale" vg-zoom(st) "clip" c))
       ui =: ui-draw(ui hash-map("group" vec(mapcat(vg-flow nodes rest(nodes)))))
       ui =: reduce(fn([u n] vg-node(u st sys n)) ui nodes)
+      ui =: vg-death-buttons(ui vg-death-links(sys nodes))
       ui =: ui-draw(ui hash-map("group" vec(concat(vg-value-wires(g) vg-order-marks(sys g) vg-budget-marks(sys g get(st "info"))))))
       ui =: reduce(fn([u n] vg-param-node(u sys n)) ui get(g "params"))
       ui =: reduce(fn([u n] vg-attr-node(u sys n)) ui get(g "attrs"))
@@ -63,8 +64,10 @@ defn vg-canvas(ui s st c):
       ui =: ui-draw(ui hash-map("rect" vector(((c.0 + c.2) - 58) ((c.1 + c.3) - 26) 50 20) "color" "#101219e0"))
       =>: ui-label(ui format("%d%%" int(clojure::math/round(double(vg-zoom(st) * 100)))) ((c.0 + c.2) - 52) ((c.1 + c.3) - 22) {"color" "dim" "size" 12})
     else:
-      msg =: if((first(ed-fx-split(vg-current(s))) == "vfx") "Effect files (vfx/) get a graph later - pick a particle system." "Pick a particle system in the panel on the right.")
-      ui-label: ui msg (c.0 + 16) (c.1 + 16) {"color" "dim"}
+      eid =: vg-eid(s)
+      if eid:
+        then: vg-ecanvas(ui s st c eid)
+        else: ui-label(ui "Pick a particle system or an effect in the panel on the right." (c.0 + 16) (c.1 + 16) {"color" "dim"})
 
 # A wire being dragged: from its start to the mouse, and a ring on the
 # port under it (green: it takes it; red: refused).
@@ -100,12 +103,13 @@ defn ed-vfx-graph-panel(ui s r):
   b =: ui-inset(ui-body(ui "vg-panel") 8)
   x =: b.0
   w =: b.2
-  names =: vg-names(s)
-  id =: vg-id(s)
-  cur =: when(id second(ed-fx-split(id)))
+  names =: vg-entries(s)
+  id =: vg-shown(s)
+  cur =: when(id vg-id-entry(id))
+  back =: peek(get(st "back" []))
   cond:
     not(contains?(s "fx-files")): ui-label(ui "Reading particles/ ..." x b.1 {"color" "dim"})
-    empty?(names): ui-label(ui "No particle systems yet:\nparticles/<name>.yaml, or New\nin the Assets tool's Effects tab." x b.1 {"color" "dim"})
+    empty?(names): ui-label(ui "No particle systems or effects yet:\nparticles/<name>.yaml, vfx/<name>.yaml,\nor New in the Assets tool's Effects tab." x b.1 {"color" "dim"})
     else:
       ui =: ui-list(ui "vg-files" vector(x b.1 w 112) names if(cur vector(cur) []))
       y =: b.1 + 120
@@ -118,12 +122,16 @@ defn ed-vfx-graph-panel(ui s r):
           ui =: ui-button(ui "fxb-revert" vector((x + 76) y 70 28) "Revert" {"disabled" not(dirty)})
           ui =: ui-button(ui "vg-fit" vector(((x + w) - 90) y 90 28) "Reset view")
           y =: y + ROWH
+          ui =: if(back ui-button(ui "vg-back" vector(x y w 28) str("Back to " back)) ui)
+          y =: if(back (y + ROWH) y)
           probs =: ed-fx-problems(s id)
           ui =: if(seq(probs) ui-label(ui text-wrap(first(probs) w {"font" "outfit" "size" 12}) x y {"color" ED-FX-ERR "size" 12}) ui)
           y =: if(seq(probs) (y + 34) y)
           ui =: vg-preview(ui s st id vector(x y w VG-PREVIEW))
           y =: (y + VG-PREVIEW) + 8
-          vg-side: ui s st id x y w
+          if vg-id(s):
+            then: vg-side(ui s st id x y w)
+            else: ui-label(ui text-wrap("Params on the left feed the cues' fields. Drag a param's dot onto a field's, click a wired dot to unwire it. open shows a cue's system or effect. Timing is on the Timeline's cue strip." w {"font" "outfit" "size" 13}) x y {"color" "dim" "size" 13})
         else: ui
 
 # The block picked for the side panel, at full size, or a hint.
@@ -208,7 +216,10 @@ defn ed-vfx-graph-edits(s ui in lay):
   # Nothing picked yet: the first system.
   s =: if((nil?(vg-current(s)) && seq(vg-names(s))) vg-pick(s str("particles/" first(vg-names(s)))) s)
   s =: vg-set(s assoc(vg-state(s) "t" (get(vg-state(s) "t" 0) + dt)))
-  s =: if(ui-changed?(ui "vg-files") vg-pick(s str("particles/" first(ui-value(ui "vg-files" [])))) s)
+  picked =: when(ui-changed?(ui "vg-files") first(ui-value(ui "vg-files" [])))
+  s =: if(picked vg-pick(s vg-entry-id(picked)) s)
+  s =: if(picked vg-set(s dissoc(vg-state(s) "back")) s)
+  s =: if(ui-clicked?(ui "vg-back") vg-back(s) s)
   s =: if(ui-clicked?(ui "vg-fit") vg-set(s dissoc(vg-state(s) "pan" "zoom")) s)
   id =: vg-id(s)
   s =: vg-set(s vg-msg-tick(vg-state(s) dt))
@@ -241,8 +252,14 @@ defn ed-vfx-graph-edits(s ui in lay):
       s =: vg-record(s id in)
       # The GPU budget: ask the engine, take its answer (61-vfx-graph-budget.ys).
       b =: vg-budget-step(s vg-state(s) in id dt)
-      =>: vector(vg-set(s b.0) vec(concat(e.1 b.1)))
-    else: vector(s [])
+      s =: vg-set(s b.0)
+      # An on-death event's open: the system it plays (63-vfx-graph-effect.ys).
+      od =: first(keep(\(when(ui-clicked?(ui str("vg-od-" get(_ "i"))) get(_ "id"))) vg-death-links(sys get(g "nodes"))))
+      s =: if((od && ed-fx-data(s od)) vg-open(s od) s)
+      =>: vector(s vec(concat(e.1 b.1)))
+    else:
+      eid =: vg-eid(s)
+      if eid: vg-effect-edits(s ui in c eid) vector(s [])
 
 # The view that shows the whole graph's width (value nodes included) across
 # canvas c, at 30% to 100%: {"zoom" "pan"}.
@@ -302,7 +319,7 @@ defn vg-wire(s st ui c in g sys id):
 # ---- undo and redo (the editor's ctrl+z): the graph's history of the
 # system shown, or nil when it has nothing to take back (the scene's then).
 defn ed-vfx-graph-take-back(s redo):
-  id =: vg-id(s)
+  id =: vg-shown(s)
   h =: id && get-in(vg-state(s) ["hist" id])
   ok =: h && if(redo undo-can-redo?(h) undo-can-undo?(h))
   when ok:
@@ -311,4 +328,4 @@ defn ed-vfx-graph-take-back(s redo):
     =>: vg-set(s assoc-in(vg-state(s) ["hist" id] h2))
 
 # The editor ticks while a system shows, for the preview.
-defn ed-vfx-graph-ticking?(s): boolean(vg-id(s) && (s.mode != "play"))
+defn ed-vfx-graph-ticking?(s): boolean(vg-shown(s) && (s.mode != "play"))
