@@ -139,4 +139,13 @@ fn paragraph_cursor() {
     assert_eq!(cursor(field(json!([4, 1, 4, 2]))), json!([1, 0]));
     let e = msg(call("tui", &[from_json(&json!({"paragraph": "a", "cursor": 0, "wrap": true})), from_json(&OPTS(4, 2))]));
     assert!(e.contains("cursor can't go with wrap"), "{e}");
+    // scroll: cursor keeps the cursor in the box, counting cells: a CJK
+    // note scrolls twice as fast as an ASCII one.
+    assert_eq!(cursor(json!({"paragraph": "abc", "cursor": 3, "scroll": "cursor"})), json!([3, 0]), "fits: no scroll");
+    assert_eq!(cursor(json!({"paragraph": "abcdefghijkl", "cursor": 12, "scroll": "cursor"})), json!([9, 0]));
+    assert_eq!(cursor(json!({"paragraph": "漢字漢字漢字", "cursor": 6, "scroll": "cursor"})), json!([8, 0]), "not half a character");
+    assert_eq!(cursor(json!({"paragraph": "漢字漢字漢字", "cursor": 6, "scroll": "cursor", "block": true})), json!([7, 1]));
+    assert_eq!(cursor(json!({"paragraph": "1\n2\n3\n4\n5\n6", "cursor": 10, "scroll": "cursor"})), json!([0, 3]), "rows too");
+    let e = msg(call("tui", &[from_json(&json!({"paragraph": "a", "scroll": "cursor"})), from_json(&OPTS(4, 2))]));
+    assert!(e.contains("scroll: cursor needs a cursor"), "{e}");
 }

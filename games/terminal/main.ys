@@ -183,7 +183,7 @@ defn status(s):
 defn details(s):
   note =: get(s.notes s.sel "")
   info =: vector(vector(vector("job " {"fg" "gray"}) vector(get(JOBS s.sel) {"fg" "light-yellow" "bold" true})) str(int(progress(s s.sel) * 100) "% done"))
-  field =: hash-map("paragraph" note "cursor" count(note) "scroll" vector(0 max(0 (count(note) - 37))) "block" hash-map("borders" "all" "title" " note " "border-style" hash-map("fg" "gray")))
+  field =: hash-map("paragraph" note "cursor" count(note) "scroll" "cursor" "block" hash-map("borders" "all" "title" " note " "border-style" hash-map("fg" "gray")))
   hint =: hash-map("paragraph" vector(vector("type a note; escape or enter closes this" {"dim" true})))
   =>: hash-map("id" "details" "area" [18 8 44 11] "rows" [2 3 "fill"] "margin" [1 1] "children" vector(hash-map("paragraph" info) field hint) "block" hash-map("borders" "all" "border-type" "double" "title" " Details " "style" hash-map("bg" "#1c2430")))
 

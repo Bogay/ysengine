@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **tui: `scroll: cursor` for text fields.** A paragraph with a `cursor` can take `scroll: cursor`
+  to scroll just enough to keep the cursor in its box, counted in cells and never into half a
+  wide character, so CJK notes scroll right. `games/terminal`'s note field uses it (it used to
+  scroll by characters and lose the cursor with CJK text).
+
 - **Editor: children moved by a parent's clip are boxed where they are drawn.** A child that a
   `target:` track of its parent's timeline clip moves now has its selection box, dot and pick
   spot where the game draws it, while the Timeline panel previews the parent and at the parent's
