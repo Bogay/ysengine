@@ -171,8 +171,9 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   (default 2; dragging or typing a height turns it on), cutting through
   walls, so the ceiling no longer hides the level, and entities above it
   lose their dots and can't be clicked; **Full bright** draws the scene in
-  plain light (no `color` tints, a plain grey sun, no lamps or fog), so a
-  dark game shows. Both change only the editor's view, for this session:
+  plain light (no `color` tints, no lamps or fog; each face a grey by which
+  way it turns, lighter higher up, so a box's top stands out from the
+  floor), so a dark game shows. Both change only the editor's view, for this session:
   the game, Play and `shot`s of the game itself see nothing of them.
   `{cmd: view-3d}` sets them too. A game that opens on a title screen
   draws that under the open scene's dots; with `env.edit` its `init` can

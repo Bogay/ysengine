@@ -676,14 +676,18 @@ pub struct Scene3d {
     /// A viewport's `cut-y` (`View3d`): pixels above this world height are
     /// not drawn, and meshes wholly above it are not picked. None: all.
     pub cut_y: Option<f32>,
+    /// A viewport's `full-bright` (`View3d`): faces shaded by which way they
+    /// turn and how high they are, in place of the scene's lights.
+    pub face_shade: bool,
 }
 
 /// How a host's `viewport` shows a hosted game's 3D, for an editor's view
 /// of an indoor level (the editor's 3D tool): `cut-y: h` leaves out what is
 /// above world height h, and `full-bright: true` draws the scene in plain
-/// light: every `color` tint white (its alpha kept), a grey sun from the
-/// default direction over grey ambient (`full_bright_light`), no point
-/// lights and no fog. The game itself never sees it.
+/// light: every `color` tint white (its alpha kept), each face a grey by
+/// which way it turns and how high it is (`Scene3d::face_shade`, so a box's
+/// top stands out from the floor), no point lights and no fog. The game
+/// itself never sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View3d {
     pub cut_y: Option<f32>,
@@ -718,6 +722,7 @@ impl View3d {
         scene.cut_y = self.cut_y;
         if self.full_bright {
             scene.light = View3d::full_bright_light();
+            scene.face_shade = true;
             scene.points.clear();
             scene.camera.fog = None;
             for d in &mut scene.draws {
@@ -5028,7 +5033,7 @@ mod tests {
         assert_eq!((s.cut_y, s.points.len(), s.camera.fog.is_some(), s.draws[0].tint), (None, 1, true, [1.0, 0.0, 0.0, 0.5]));
         b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "cut-y": 1.5, "full-bright": true})).unwrap();
         let s = &b.clipped[1];
-        assert_eq!((s.cut_y, s.points.len(), s.camera.fog), (Some(1.5), 0, None));
+        assert_eq!((s.cut_y, s.points.len(), s.camera.fog, s.face_shade), (Some(1.5), 0, None, true));
         assert_eq!(s.light, View3d::full_bright_light());
         assert_eq!(s.draws.iter().map(|d| d.tint).collect::<Vec<_>>(), [[1.0, 1.0, 1.0, 0.5], [1.0; 4]], "white, alpha kept");
         assert!(b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "cut-y": "high"})).is_err());
