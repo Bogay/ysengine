@@ -1,0 +1,13 @@
+# The website on Cloudflare as static assets only (no Worker script runs, so
+# no CPU limits): export it, then deploy the folder.
+#   target/release/gay-server export backend/website
+#   cd backend/website && npx wrangler deploy
+name = "gay-engine-website"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist/site"
+# /docs/getting-started serves docs/getting-started.html, /docs/prelude/ its index.html.
+html_handling = "auto-trailing-slash"
+# A path that isn't there gets 404.html with a 404 status.
+not_found_handling = "404-page"

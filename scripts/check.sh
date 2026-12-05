@@ -97,7 +97,7 @@ if ls crates/*/Cargo.toml >/dev/null 2>&1; then
 fi
 
 # gay-server apps (docs/server.md): each backend/*/ with a test/ folder
-# (storage and crypto asks for real), the leaderboard's 42 HTTP checks on
+# (storage and crypto asks for real), the website's export (its links), the leaderboard's 42 HTTP checks on
 # backend/server-leaderboard, the cloud-saves flows (backend/cloud-saves/e2e.mjs),
 # channels over real streams (backend/live-board/e2e.mjs),
 # and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
@@ -110,6 +110,9 @@ server_apps() {
     echo "== ${t%/test}"
     target/release/gay-server test "${t%/test}" --db || rc=1
   done
+  # The website: exporting it checks every link between the docs.
+  echo "== backend/website: export"
+  target/release/gay-server export backend/website --out out/website >/dev/null || rc=1
   if command -v node >/dev/null; then
     echo "== backend/server-leaderboard: dev.e2e.mjs"
     GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs || rc=1

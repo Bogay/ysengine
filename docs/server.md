@@ -303,7 +303,8 @@ static-cache: "public, max-age=3600"   # optional; the default asks each time
   gives a file's text by its path from the app folder (`"content/guide.md"`), or nil;
   `content-paths(prefix)` gives the paths that start with `prefix`, sorted
   (`content-paths("content/docs/")`). Each isolate has its own copy, so they are limited to
-  32 MB in all, and must be UTF-8.
+  32 MB in all, and must be UTF-8. Pictures (except SVG), sounds, videos and fonts in them are
+  left out, so a docs folder can be content with its pictures beside the pages.
 - **`static:`** is one folder whose files are served for GET and HEAD before any route
   is tried: `public/css/site.css` at `/css/site.css`, `public/docs/index.html` at `/docs/`
   (and `/docs` redirects there), `public/about.html` at `/about` too. Each reply has its
@@ -475,6 +476,14 @@ the pages from `content-paths`:
 defn export-paths():
   concat: vector('/' '/404.html') map(\(str('/docs/' _.name)) pages)
 ```
+
+[`backend/website`](../backend/website/) is the project's own website: a home page, and this
+repo's `docs/` and README as pages. `content/docs` and `public/docs` link to `docs/`, so the
+pages and their pictures are the docs as they are on the branch; links between docs become
+links between pages, and links to other files of the repo go to GitHub. `scripts/check.sh`
+exports it, so a doc that links to a missing page fails the check. Its `wrangler.toml` puts the
+exported folder on Cloudflare as static assets only, with no Worker script:
+`gay-server export backend/website`, then `npx wrangler deploy` in `backend/website`.
 
 ## Errors and reloads
 

@@ -1,0 +1,70 @@
+{{#extends layout}}
+{{#block body}}
+<main class="home">
+<section class="hero">
+<p class="kicker">Great Animated Yaml Engine</p>
+<h1>Games as data, written in <a href="https://github.com/yaml/yamlscript">YAMLScript</a>.</h1>
+<p class="lede">A game is a folder with a <code>main.ys</code>: four pure functions that turn input into state and state into draw commands. A Rust engine owns the window, input, time, sound and the GPU, and runs the same game on the desktop, in the browser, headless for tests, and inside its own scene editor.</p>
+<p class="actions">
+<a class="button primary" href="/docs/getting-started">Get started</a>
+<a class="button" href="https://github.com/Bogay/ysengine/releases/tag/v0.3.0">Download 0.3.0</a>
+<a class="button" href="https://claude.ai/artifact/U7FfoP9EYHeWMEbK1tR7ZU">Play the examples</a>
+</p>
+</section>
+
+<section class="split">
+<div>
+<h2>Four functions</h2>
+<p><code>config()</code> sets the window, <code>init(env)</code> returns the first state, <code>update(state input)</code> returns the next one, and <code>view(state)</code> returns what to draw. Nothing changes in place, so the same inputs always give the same game.</p>
+<p>That is what makes the rest work: save the file and the game reloads keeping its state, press F2 to step back in time, record a session and replay it exactly, and test a game by its pictures and its state.</p>
+<p><a href="/docs/reference">The game API</a> · <a href="/docs/prelude/">The prelude, by task</a></p>
+</div>
+<pre class="code"><code>!ys-0
+
+defn config()::
+  title: Catch
+  width: 480
+  height: 320
+
+defn init(env)::
+  x: 208
+
+defn update(s in):
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  assoc s "x": clamp((s.x + (dx * 300 * in.dt)) 0 416)
+
+defn view(s)::
+- rect:: vector(s.x 296 64 10)
+  color: '#7cc4ff'</code></pre>
+</section>
+
+<section>
+<h2>What comes with it</h2>
+<ul class="features">
+<li><h3>Desktop and browser</h3><p>One engine on winit and wgpu: a desktop window on Vulkan or GL, and the same renderer compiled to wasm for WebGPU or WebGL2 in a browser tab. <code>gay-engine bundle</code> makes a folder, a zip or a web page to share.</p></li>
+<li><h3>2D and 3D</h3><p>Sprites, sheets, nine-slice, tilemaps, TTF and CJK text, 2D lights with normal maps and shadows, shaders written as <code>defshader</code>, particles, and 3D meshes with point lights and fog.</p></li>
+<li><h3>A scene editor</h3><p>Built as a GAY Engine game itself: scenes and prefabs, physics, 3D, animation clips and a timeline, with the game running live in the view. Agents can drive it with <code>gay-engine edit --cmd</code>.</p></li>
+<li><h3>Batteries</h3><p>About 1,600 prelude helpers (scenes, tweens, timers, input actions, UI widgets, saves), Rapier physics, packages for hex grids, procgen, dialogue and SDF shapes, and native plugins for pathfinding, tables, Markdown and terminal UIs.</p></li>
+<li><h3>Online play</h3><p>A relay with lobbies and rejoin, lockstep or rollback netcode, WebSocket and WebTransport, and a Cloudflare Workers version to host yourself.</p></li>
+<li><h3>gay-server</h3><p>HTTP APIs and sites written in YS, with routes as data, SQLite, scheduled runs and tests, on its own server or on Cloudflare Workers. This site is one: Markdown pages exported as static files.</p></li>
+<li><h3>Tools</h3><p>An LSP with completion and go to definition, <code>gay-engine lint</code> and <code>fmt</code>, a profiler with flame graphs and traces, headless screenshots, movies of recordings, and <code>gay-engine test</code>.</p></li>
+<li><h3>Its own YS runtime</h3><p>Games run on ysc, a YAMLScript compiler and runtime written in Rust, built into the engine on the desktop and compiled to wasm for the browser.</p></li>
+</ul>
+</section>
+
+<section>
+<h2>Examples</h2>
+<p>Each example was built to find what the engine was missing, and the gaps it found were fixed in the engine.</p>
+<ul class="cards two">
+<li><a href="https://claude.ai/artifact/U7FfoP9EYHeWMEbK1tR7ZU">Games</a><p>A tower defense, an RTS, a cozy farm, a voxel sandbox, a 3D platformer, a racer and a retro shooter.</p></li>
+<li><a href="https://claude.ai/artifact/XjupTMMbhdFKc56mmNmchy">Apps</a><p>Not only games: a slide deck presenter, Markdown notes, a data explorer, a map viewer, a node editor, a step sequencer and a whiteboard.</p></li>
+</ul>
+</section>
+
+<section class="release">
+<h2>0.3.0 is out</h2>
+<p>Released on 5 December 2026. Games now run only on ysc, the engine's own runtime, and the release adds 3D groups, textures and batches, normal maps and shadows for 2D lights, the template, html and Markdown plugins, gay-server's static sites, many new lint rules and much more. <a href="https://github.com/Bogay/ysengine/releases/tag/v0.3.0">Release notes</a> · <a href="https://github.com/Bogay/ysengine/blob/main/CHANGELOG.md">Changelog</a></p>
+</section>
+</main>
+{{/block}}
+{{/extends}}

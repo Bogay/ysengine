@@ -1,0 +1,38 @@
+# gay-server test backend/website
+- name: the home page
+  request: {path: /}
+  reply:
+    status: 200
+    headers: {content-type: text/html; charset=utf-8}
+
+- name: the docs index lists the docs in groups
+  request: {path: /docs/}
+  reply: {status: 200}
+
+- name: a doc from docs/ is a page
+  request: {path: /docs/getting-started}
+  reply: {status: 200}
+
+- name: a package doc from docs/packages/ is a page
+  request: {path: /docs/packages/hex}
+  reply: {status: 200}
+
+- name: docs/prelude/README.md is the prelude's index, with its modules beside it
+  request: {path: /docs/prelude/}
+  reply: {status: 200}
+
+- name: a prelude module
+  request: {path: /docs/prelude/core}
+  reply: {status: 200}
+
+- name: the README is the reference
+  request: {path: /docs/reference}
+  reply: {status: 200}
+
+- name: a page that isn't there is the 404 page
+  request: {path: /docs/nope}
+  reply: {status: 404}
+
+- name: the docs' pictures are served beside them
+  request: {path: /docs/packages/procgen.png}
+  reply: {status: 200, headers: {content-type: image/png}}
