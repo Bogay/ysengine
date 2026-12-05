@@ -470,7 +470,7 @@ export class Lobby {
   }
   list() {
     if (!this.lister || this.lister.closed) this.lister = openClient(roomUrl(this.relay, LOBBY_PATH));
-    this.lister.send(JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin)));
+    this.lister.send(JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin, packsOf() ?? undefined)));
   }
   join(room, players, delay, priv, password, meta = null) {
     this.leave();

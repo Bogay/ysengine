@@ -322,6 +322,9 @@ pub struct List {
     pub account: Option<Account>,
     /// The asker's YS runtime: only rooms on it are listed.
     pub runtime: String,
+    /// The id of the asker's package files (see `Hello::packs`): rooms
+    /// that play with other ones are left out, since joining them fails.
+    pub packs: String,
 }
 
 /// Check a `list` message (the lobby asks which rooms are open) at `now`.
@@ -335,18 +338,23 @@ pub fn check_list(list: &Value, gate: &Gate, now: u64) -> Result<List, Value> {
         return Err(error(format!("this relay speaks protocol version {VERSION}; update the engine")));
     }
     let account = gate.check(list, now)?;
-    Ok(List { game: s("game"), account, runtime: runtime_of(list) })
+    Ok(List { game: s("game"), account, runtime: runtime_of(list), packs: s("packs").chars().take(64).collect() })
 }
 
 /// The `rooms` answer to a `list`: the listed rooms (see `Room::listing`)
-/// of its game (every game when it is ""), sorted by name, and the asker's
-/// account when they have one.
+/// of its game (every game when it is ""), on the asker's runtime and with
+/// package files the asker can join with (`Room::other_packs`), sorted by
+/// name, and the asker's account when they have one.
 pub fn rooms_message(listed: impl IntoIterator<Item = Value>, list: &List) -> Value {
     let game = list.game.as_str();
     let mut rooms: Vec<Value> = listed
         .into_iter()
         .filter(|r| game.is_empty() || r.get("game").and_then(Value::as_str) == Some(game))
         .filter(|r| r.get("runtime").and_then(Value::as_str).unwrap_or("libys") == list.runtime)
+        .filter(|r| {
+            let packs = r.get("packs").and_then(Value::as_str).unwrap_or("");
+            packs.is_empty() || list.packs.is_empty() || packs == list.packs
+        })
         .collect();
     let name = |r: &Value| r.get("room").and_then(Value::as_str).unwrap_or("").to_string();
     rooms.sort_by_key(name);
@@ -850,6 +858,9 @@ impl Room {
         }
         let mut l = json!({"room": name, "game": self.game, "players": self.players, "seated": self.seated(),
             "delay": self.delay, "locked": !self.password.is_empty(), "runtime": self.runtime});
+        if !self.packs.is_empty() {
+            l["packs"] = json!(self.packs);
+        }
         if let Some(max) = self.open {
             l["open"] = json!(true);
             l["max"] = json!(max);
@@ -1264,6 +1275,23 @@ mod tests {
         assert!(Room::new(&on(None, None)).to_json().get("packs").is_none());
         let secret0 = first.welcome["rejoin"].as_str().unwrap().to_string();
         assert!(room.seat("r", &on(Some("bbbb"), Some(&secret0)), || 1, secret).is_err());
+
+        // The lobby lists a room only to players who could join it.
+        let listed = |packs: Option<&str>| {
+            let mut l = json!({"type": "list", "version": VERSION, "game": "G"});
+            if let Some(p) = packs {
+                l["packs"] = json!(p);
+            }
+            let list = check_list(&l, &Gate::default(), 0).unwrap();
+            rooms_message(room.listing("r"), &list)["rooms"].as_array().unwrap().len()
+        };
+        assert_eq!(room.listing("r").unwrap()["packs"], "aaaa");
+        assert_eq!(listed(Some("aaaa")), 1);
+        assert_eq!(listed(Some("bbbb")), 0, "another set of packages can't join");
+        assert_eq!(listed(None), 1, "an older engine, or a game without packages, still sees it");
+        let mut plain = Room::new(&on(None, None));
+        plain.seat("p", &on(None, None), || 1, secret).unwrap();
+        assert!(plain.listing("p").unwrap().get("packs").is_none(), "listings stay as before without packages");
     }
 
     /// The first player's netcode is the room's (plan D7): a hello with
@@ -1384,7 +1412,7 @@ mod tests {
     }
 
     fn all_of(game: &str) -> List {
-        List { game: game.into(), account: None, runtime: "libys".into() }
+        List { game: game.into(), account: None, runtime: "libys".into(), packs: String::new() }
     }
 
     #[test]

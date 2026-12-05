@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The lobby hides rooms with other packages.** A game with packages sends its package id in the
+  lobby's `list` as well, and the relay leaves out rooms that play with another `plugins.lock`
+  (joining them is refused anyway). Rooms and players without packages see each other as before.
+
 - **Open seats: players join and leave a game while it runs** ([#485](https://github.com/Bogay/ysengine/issues/485)).
   A game with `seats: open` (and `max-players`) in its `config()` plays in rooms that start with
   one player, take newcomers up to the limit while they play, and go on when someone leaves.

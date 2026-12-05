@@ -719,7 +719,7 @@ impl Lobby {
     /// Ask the relay for its open rooms (over one socket, kept open).
     pub fn list(&mut self) {
         let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, relay::LOBBY_PATH)));
-        let msg = list_message(&self.game, &self.relay, &crate::ys::runtime_id(), env_login().as_deref());
+        let msg = with_packs(list_message(&self.game, &self.relay, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
         lister.send(msg);
     }
 

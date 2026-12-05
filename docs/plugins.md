@@ -232,8 +232,10 @@ the same wherever the packages were fetched from:
 
 - **Online**, each `hello` carries it as `packs` (desktop and browser), and
   the relay turns away a player whose id differs from the room's, naming
-  both ([multiplayer](multiplayer.md)). A game without packages, and an
-  engine from before 0.3, send none and play as before.
+  both ([multiplayer](multiplayer.md)). The lobby's `list` carries it too,
+  so the room list leaves out rooms the player couldn't join. A game
+  without packages, and an engine from before 0.3, send none and play as
+  before.
 - **Recordings** keep it in the header line (`"packs"`, null without
   packages). `replay` and `shot --input` warn, and play on, when the game's
   packages changed since the recording was made.
