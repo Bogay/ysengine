@@ -18,3 +18,4 @@ crash.log
 # gay-server app databases (app.yaml db: .data/...)
 .data/
 /backend/*/dist
+.wrangler/

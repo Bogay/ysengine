@@ -481,7 +481,9 @@ defn export-paths():
 repo's `docs/` and README as pages. `content/docs` and `public/docs` link to `docs/`, so the
 pages and their pictures are the docs as they are on the branch; links between docs become
 links between pages, and links to other files of the repo go to GitHub. `scripts/check.sh`
-exports it, so a doc that links to a missing page fails the check.
+exports it, so a doc that links to a missing page fails the check. Its `wrangler.toml` puts the
+exported folder on Cloudflare as static assets only, with no Worker script:
+`gay-server export backend/website`, then `npx wrangler deploy` in `backend/website`.
 
 ## Errors and reloads
 
