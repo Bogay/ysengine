@@ -30,7 +30,12 @@ from the lobby.
 - `lobby-rooms(in)` is the last list (`[]` before the first), `lobby-status(in)`
   is `"idle"`, `"joining"` or `"waiting"`.
 - `lobby-list()` is the effect that asks for the open rooms; they arrive in a
-  later update.
+  later update. `lobby-list({"watch" true})` also asks for the rooms you can
+  only watch: full ones and ones already playing, with `"full"` true.
+- `lobby-watch(room)`, `lobby-watch(room {"password" p})` watches a room's game
+  as a [spectator](../multiplayer.md#spectators): no seat, and the game starts
+  online on your machine too (`net-watching?(env)` is true). Escape stops
+  watching and goes back to the lobby.
 - `lobby-join(room)`, `lobby-join(room {"password" p})` sit in a room. A room that
   does not exist yet is opened, and then the other options are its settings.
 - `lobby-create(opts)` opens a new room: `"room"` (a made-up name when left out),
@@ -58,7 +63,9 @@ A ready-made screen, built with the [ui](ui.md) widgets: the list of rooms (choo
 one to join; a locked room gets the password field's text), a room name with
 **Join**, a **Private** toggle and a password for **Open a new room**, **Refresh**
 and **Back**. It lists again every 2 seconds. While you sit in a room it shows the
-room and your seat, with **Cancel**. Errors (a full room, a wrong password) and
+room and your seat, with **Cancel**. Full rooms and rooms already playing are
+listed too, marked `watch`: choosing one watches it (`lobby-new` option
+`"watch"`, true by default; false lists only rooms to join). Errors (a full room, a wrong password) and
 the reason the last game ended are shown under it.
 
 ```yaml

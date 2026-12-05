@@ -1,5 +1,6 @@
 // node web/lobby.e2e.mjs: two browser pages meet in a
-// relay's lobby (play.html?relay=..., pong's lobby screen) and play.
+// relay's lobby (play.html?relay=..., pong's lobby screen) and play, and a
+// third finds their game in the lobby and watches it (#485).
 // Needs target/release/gay-engine (it starts `gay-engine serve`),
 // web/engine/pkg (scripts/build-web.sh) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)).
@@ -79,6 +80,38 @@ try {
   }
   check('both pages started the room online', now.every((s) => s.tick > 0), JSON.stringify(now));
   check(`both pages play past tick ${goal} (no stall at the input delay)`, now.every((s) => s.tick >= goal), JSON.stringify(now));
+
+  // A third page finds the room that plays in the lobby (asking for rooms
+  // to watch), watches it, and goes back to the lobby with Escape.
+  const fan = await browser.newPage();
+  fan.on('pageerror', (e) => console.log(`  [fan] ${e.message}`));
+  await fan.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
+  await fan.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000 });
+  const listed = await fan.evaluate(async () => {
+    for (let i = 0; i < 100; i++) {
+      window.game.lobbyEffect({ lobby: 'list', watch: true });
+      await new Promise((r) => setTimeout(r, 200));
+      const room = (window.game.lobby.snapshot().rooms ?? []).find((r) => r.room === 'lobby-e2e');
+      if (room) return room;
+    }
+    return null;
+  });
+  check('a room that plays is listed to watch', listed?.full === true && listed?.started === true, JSON.stringify(listed));
+  await fan.evaluate(() => window.game.lobbyEffect({ lobby: 'watch', room: 'lobby-e2e' }));
+  await fan.waitForFunction(() => window.game.net?.watching, null, { timeout: 30000 }).catch(() => {});
+  const target = (await state(first)).tick + 120;
+  let w = null;
+  for (let t = Date.now(); Date.now() - t < 60000; await sleep(500)) {
+    w = await fan.evaluate(() => ({ watching: !!window.game.net?.watching, matched: window.game.net?.check.matched ?? null, desync: window.game.net?.desync ?? null, error: window.game.error ?? null }));
+    if (w.matched >= target || w.desync || w.error) break;
+  }
+  check('the spectator matches the players', w?.watching && w.matched >= target && !w.desync, JSON.stringify(w));
+  await fan.click('canvas').catch(() => {});
+  await fan.keyboard.press('Escape');
+  const back = await fan.waitForFunction(() => !window.game.net && window.game.lobby?.notice === 'you stopped watching', null, { timeout: 20000 }).then(() => true, () => false);
+  check('Escape takes the spectator back to the lobby', back);
+  const players = await Promise.all(pages.map(state));
+  check('the players play on', players.every((s) => s.tick > target && !s.error), JSON.stringify(players));
 } finally {
   await browser.close();
   relay.kill();

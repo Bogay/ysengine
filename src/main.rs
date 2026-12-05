@@ -1127,7 +1127,9 @@ impl App {
         self.game.saves = Saves::online(dir);
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
         let net_env = net::net_env(joined.me, players, &joined.start);
-        let rollback = rollback_mode(&self.game, &joined.start);
+        // A spectator never guesses (see run --watch).
+        let watching = joined.watching();
+        let rollback = rollback_mode(&self.game, &joined.start).map(|w| if watching { 0 } else { w });
         let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None, rollback);
         self.game.seed = seed;
         self.game.net = net_env;
@@ -1135,12 +1137,16 @@ impl App {
         self.game.catching_up = np.catching_up();
         self.game.start();
         self.game.catching_up = false;
-        println!(
-            "[net] room {room} started: player {} of {}, {} ticks of input delay",
-            np.sync.me() + 1,
-            np.sync.players(),
-            np.sync.delay()
-        );
+        if np.watching {
+            println!("[net] watching room {room}: {} players; Escape goes back to the lobby", np.sync.players());
+        } else {
+            println!(
+                "[net] room {room} started: player {} of {}, {} ticks of input delay",
+                np.sync.me() + 1,
+                np.sync.players(),
+                np.sync.delay()
+            );
+        }
         self.net = Some(np);
         self.restarted();
     }
@@ -1318,6 +1324,17 @@ impl App {
     /// `delay` ahead and runs the next tick once every player's input for it
     /// is here; until then the game waits (and keeps collecting our input).
     fn net_step(&mut self, elapsed: f64) {
+        // A spectator's own input goes nowhere: in a game they came to from
+        // the lobby, Escape takes them back there.
+        if let Some(np) = &self.net
+            && np.watching {
+            let back = np.room.is_some() && self.input.pressed.contains("escape");
+            self.input.clear_edges();
+            if back {
+                self.back_to_lobby(Some("you stopped watching".into()));
+                return;
+            }
+        }
         let Some(np) = &mut self.net else { return };
         let mut dropped = false;
         while let Some(ev) = np.client.poll() {

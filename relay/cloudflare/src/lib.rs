@@ -128,6 +128,10 @@ pub struct Room {
     stored: Cell<(usize, u64)>,
     /// An alarm will store the rest of the log.
     flush_due: Cell<bool>,
+    /// When this room last told the lobby how it looks (ms; 0 since a
+    /// wake-up), so a room that plays reports once a `HEARTBEAT`, not on
+    /// every alarm that stores its log.
+    reported: Cell<f64>,
     /// How fast each seat is sending (see `relay::Rate`). Kept in memory
     /// only: a socket that floods never hibernates.
     rates: RefCell<HashMap<usize, relay::Rate>>,
@@ -293,10 +297,11 @@ impl Room {
     async fn schedule(&self, room: &relay::Room) -> Result<()> {
         let flush = self.flush_due.get().then(|| now_ms() as f64 + FLUSH_AFTER_MS);
         let deadline = room.next_deadline().map(|t| t as f64);
-        let at = match (flush, deadline) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        // A started room that is listed (to watch) keeps its heartbeat.
+        let name: Option<String> = self.state.storage().get(NAME).await?;
+        let listed = room.started && name.is_some_and(|n| room.listing(&n).is_some());
+        let heartbeat = listed.then(|| now_ms() as f64 + HEARTBEAT.as_millis() as f64);
+        let at = [flush, deadline, heartbeat].into_iter().flatten().reduce(f64::min);
         if let Some(at) = at {
             let when = js_sys::Date::new(&at.into());
             self.state.storage().set_alarm(ScheduledTime::new(when)).await?;
@@ -337,8 +342,15 @@ impl Room {
             let listing = room.as_ref().and_then(|r| r.listing(&name));
             // A listed room checks in now and then (see `alarm`), so the
             // lobby drops it soon if it dies without a word.
+            // A started room has deadlines and a log to store too, so
+            // `schedule` picks the earliest; a plain heartbeat alarm here
+            // would put off an away seat's grace (the room would stall).
             if listing.is_some() {
-                self.state.storage().set_alarm(HEARTBEAT).await?;
+                match room.as_ref().filter(|r| r.started) {
+                    Some(r) => self.schedule(r).await?,
+                    None => self.state.storage().set_alarm(HEARTBEAT).await?,
+                }
+                self.reported.set(now_ms() as f64);
             }
             if let Err(e) = self.report(&name, listing).await {
                 console_log!("room {name}: could not tell the lobby: {e}");
@@ -413,8 +425,16 @@ impl Room {
         Ok(())
     }
 
-    /// What a spectator sends: nothing goes on, but `leave` hangs up.
+    /// What a spectator sends: nothing goes on, but `leave` hangs up, and
+    /// so does sending too much (`relay::check_message`, as for players;
+    /// the spectators of a room share one budget, since they have no seat
+    /// to keep it by and send nearly nothing).
     fn watcher_says(&self, ws: &WebSocket, text: &str) -> Result<()> {
+        let checked = relay::check_message(self.rates.borrow_mut().entry(WATCHER).or_default(), now_ms(), text.len());
+        if let Err(refusal) = checked {
+            console_log!("a spectator: {}", refusal["message"].as_str().unwrap_or(""));
+            return Self::refuse(ws, &refusal);
+        }
         if relay::says_leave(text) {
             let _ = ws.close(Some(1000), Some("bye"));
         }
@@ -641,6 +661,7 @@ impl DurableObject for Room {
             log: RefCell::new(None),
             stored: Cell::new((0, 0)),
             flush_due: Cell::new(false),
+            reported: Cell::new(0.0),
             rates: RefCell::new(HashMap::new()),
             lag: RefCell::new(lag),
             held: Rc::default(),
@@ -695,6 +716,13 @@ impl DurableObject for Room {
                 for leave in &mut leaves {
                     room.stamp(log, leave);
                 }
+            }
+            // A listed room that plays (spectators find it in the lobby)
+            // checks in too; `schedule` may then set an earlier alarm.
+            let name: Option<String> = self.state.storage().get(NAME).await?;
+            let due = now_ms() as f64 - self.reported.get() >= HEARTBEAT.as_millis() as f64;
+            if leaves.is_empty() && due && name.is_some_and(|n| room.listing(&n).is_some()) {
+                self.save(Some(room.clone())).await?;
             }
             if !leaves.is_empty() {
                 self.flush().await?;

@@ -36,7 +36,9 @@ notice: player 2 left the game    # why the last online game ended
 ```
 
 The game asks for things with effects: `{"lobby" "list"}` (the open rooms of this
-game), `{"lobby" "join" "room" name}` (sit in a room, or open it when it is new:
+game; with `"watch" true`, full and playing rooms too, to watch),
+`{"lobby" "watch" "room" name}` (watch a room as a [spectator](#spectators); Escape
+goes back to the lobby), `{"lobby" "join" "room" name}` (sit in a room, or open it when it is new:
 then `players`, `delay`, `private` and `password` are its settings; without `room`
 the engine makes up a name), and `{"lobby" "leave"}`. When the room fills, the
 engine restarts the game online, with the room's seed, `env.net`, and
@@ -491,7 +493,8 @@ gay-engine run games/pong --net ws://localhost:7878/pong-1 --watch
 - **Dropping out.** A spectator whose connection drops reconnects by itself and
   gets the log from where they were.
 - **Limits.** A room takes 32 spectators at once, on both relays. The desktop's
-  `--watch` needs `--net`; the lobby does not list rooms to watch yet.
+  `--watch` needs `--net`. The lobby lists rooms to watch when asked (`list` with
+  `watch: true`), and its ready-made screen watches a full room you choose.
 
 ## Messages
 
@@ -623,12 +626,16 @@ token: secret          # only for relays started with --token
 login: eyJhbGciOi...   # only for relays with accounts
 packs: 3e684cd5f77a5727 # only from a game with packages, as in hello: rooms that
                        # play with other packages are left out (they'd turn you away)
+watch: true            # also list rooms that are full or playing (to watch); they
+                       # have full: true. Left out: only rooms with a free seat
 # relay -> client
 ---
 type: rooms
 rooms:                 # by name, at most 100
 - {room: pong-1, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}
   # a room of a game with packages also has packs: <id>
+- {room: pong-2, game: YS Pong, players: 2, seated: 2, delay: 4, locked: false, started: true, full: true}
+  # only for a list with watch: true
 account: {id: test:ann, name: Ann}   # with accounts: who asked
 ```
 
@@ -873,8 +880,7 @@ No login service ships yet; GitHub sign-in is the plan (#43).
 - **Desktop and browser floats.** Native YS and YS in WebAssembly can differ in
   the last bit of some float results (`sin`, `pow`, ...), so a mixed desktop and
   browser game whose state depends on them can drift apart.
-- **Spectators** come in by a room's name: the lobby does not list rooms to
-  watch yet. Like a joining player, one who comes late replays the whole log.
+- **Spectators** who come late replay the whole log, as a joining player does.
 - **Joining a long open-seat game** replays its whole log, as a rejoin does: about a
   minute for every ten minutes played. A snapshot from another player would be faster.
 - **Rejoining from the lobby** after restarting the engine: a lobby game

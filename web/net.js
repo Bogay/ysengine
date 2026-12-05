@@ -472,7 +472,16 @@ export class Lobby {
   shownRelay() { return this.relay.split(/[?#]/)[0].replace(/\/+$/, ''); }
   effect(fx) {
     const what = fx.lobby;
-    if (what === 'list') this.list();
+    if (what === 'list') this.list(!!fx.watch);
+    else if (what === 'watch') {
+      const room = cleanRoom(fx.room);
+      if (!room) { this.error = 'lobby watch: which room?'; return; }
+      if (fx.meta != null && (typeof fx.meta !== 'object' || Array.isArray(fx.meta))) {
+        this.error = `meta must be a map, not ${JSON.stringify(fx.meta)}`;
+        return;
+      }
+      this.watch(room, String(fx.password ?? ''), fx.meta);
+    }
     else if (what === 'join') {
       const room = cleanRoom(fx.room) || this.madeUpName();
       if (fx.meta != null && (typeof fx.meta !== 'object' || Array.isArray(fx.meta))) {
@@ -482,16 +491,32 @@ export class Lobby {
       // A game with open seats starts its rooms with one player.
       this.join(room, fx.players ?? (seatsOf() ? 1 : 2), fx.delay ?? defaultDelay(), !!fx.private, String(fx.password ?? ''), fx.meta);
     } else if (what === 'leave') this.leave();
-    else console.warn(`[lobby] unknown lobby effect ${JSON.stringify(what)} (use list, join or leave)`);
+    else console.warn(`[lobby] unknown lobby effect ${JSON.stringify(what)} (use list, join, watch or leave)`);
   }
   madeUpName() {
     this.made++;
     const slug = cleanRoom(this.game.toLowerCase()) || 'room';
     return `${slug}-${String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0')}`;
   }
-  list() {
+  /** Ask for the open rooms; `watch`: the rooms to watch too (`full`). */
+  list(watch = false) {
     if (!this.lister || this.lister.closed) this.lister = openClient(roomUrl(this.relay, LOBBY_PATH));
-    this.lister.send(JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin, packsOf() ?? undefined)));
+    const msg = JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin, packsOf() ?? undefined));
+    if (watch) msg.watch = true;
+    this.lister.send(msg);
+  }
+  /** Watch a room's game without a seat (src/net.rs Lobby::watch). */
+  watch(room, password, meta = null) {
+    this.leave();
+    const url = roomUrl(this.relay, room);
+    const client = openClient(url);
+    client.watching = true;
+    const msg = withMeta(watchHello(url, this.game, 0), meta);
+    if (password) msg.password = password;
+    client.send(msg);
+    this.error = null;
+    this.notice = null;
+    this.joining = { client, room, players: null, delay: null, me: null, watching: true };
   }
   join(room, players, delay, priv, password, meta = null) {
     this.leave();
@@ -533,11 +558,20 @@ export class Lobby {
     // all here lost those inputs, and the game stalled at tick `delay`.
     while (j.client.inbox.length) {
       const m = j.client.inbox.shift();
-      if (m.type === 'welcome') { j.me = m.player; j.players = m.players ?? j.players; j.welcome = m; }
+      if (m.type === 'welcome' && j.watching && !m.watching) {
+        // A relay from before spectators seats a spectator.
+        j.client.send({ type: 'leave' });
+        this.error = 'this relay does not take spectators; it needs a newer gay-engine (or Worker)';
+        this.leave();
+        return null;
+      }
+      if (m.type === 'welcome') { j.me = j.watching ? null : m.player; j.players = m.players ?? j.players; j.welcome = m; }
       else if (m.type === 'start') {
         this.joining = null;
-        if (j.me == null) { this.error = 'relay: start before welcome'; return null; }
-        return { client: j.client, start: m, me: j.me, room: j.room, welcome: j.welcome };
+        // A spectator's place is one past the last seat.
+        const me = j.watching ? m.players : j.me;
+        if (me == null || !j.welcome) { this.error = 'relay: start before welcome'; return null; }
+        return { client: j.client, start: m, me, room: j.room, welcome: j.welcome };
       } else if (m.type === 'error') {
         this.error = m.message ?? 'error';
         this.leave();
@@ -552,7 +586,11 @@ export class Lobby {
     const v = { relay: this.shownRelay(), rooms: this.rooms };
     if (this.account) v.account = this.account;
     const j = this.joining;
-    if (j) {
+    if (j?.watching) {
+      // A spectator waiting for the room to start: `watching`, no seat.
+      Object.assign(v, { status: j.welcome ? 'waiting' : 'joining', room: j.room, watching: true });
+      if (j.players != null) v.players = j.players;
+    } else if (j) {
       Object.assign(v, { status: j.me == null ? 'joining' : 'waiting', room: j.room, players: j.players, delay: j.delay });
       if (j.me != null) v.me = j.me;
     } else v.status = 'idle';
