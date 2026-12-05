@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Steam Input no longer shows one pad twice.** The desktop engine hides the pads listed in
+  `SDL_GAMECONTROLLER_IGNORE_DEVICES` (and those left out of `..._EXCEPT`), which Steam sets to
+  the controllers it stands in for, so on a Steam Deck or with a pad configured in Steam
+  `input.pads` has Steam's virtual pad only, not also the real one. Local multiplayer and
+  "press A to join" screens counted the real pad as a second player before.
+
 - **Editor: the 3D tool's Cut above y and Full bright** ([#406](https://github.com/Bogay/ysengine/issues/406)). A
   View row over the inspector in the 3D tool: Cut above y hides the level's 3D above a height (per pixel,
   so walls through the cut show their lower part; meshes wholly above it are not picked), so a ceiling no
