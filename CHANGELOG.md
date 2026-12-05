@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Pad B closes UI popups.** `ui-binds` has a `cancel` action (escape, `pad-b`), and popup menus,
+  dropdowns, the colour picker, modals (which emit `"cancel"`), drags and number typing use it
+  instead of the escape key alone, so a menu opened with the pad can be closed with it (Steam Deck,
+  couch play). A game that binds `cancel` through `ui-new`'s `"binds"` changes it for all of them.
+
 - **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
   `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
   optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:

@@ -57,13 +57,15 @@ ui-theme-high-contrast =::
   focus-line: 3
 
 # Actions the widgets read, as in default-actions (30-input.ys). Tab always
-# moves the focus forward and shift-tab back.
+# moves the focus forward and shift-tab back. cancel closes popups, menus,
+# dropdowns and modals and drops a drag, so a gamepad alone can back out.
 ui-binds =::
   next: [down, pad-down, pad-lstick-down]
   prev: [up, pad-up, pad-lstick-up]
   left: [left, pad-left, pad-lstick-left]
   right: [right, pad-right, pad-lstick-right]
   confirm: [enter, space, pad-a]
+  cancel: [escape, pad-b]
 
 # A new ui. opts may set "theme" (merged over ui-theme), "binds" (merged over
 # ui-binds) and "focus" (the id focused at the start, for keyboard menus).

@@ -57,8 +57,8 @@ half out of view are cut at the edge.
 
 With `"drag" true`, holding the mouse on a selected item and moving it starts a
 drag that carries the selection. While it is in flight a label follows the
-mouse. Releasing it over a widget that takes drops emits `"drop"` there; escape
-cancels it.
+mouse. Releasing it over a widget that takes drops emits `"drop"` there; cancel
+(escape or `pad-b`) drops it.
 
 - A list, tree or grid with `"drop" true` emits `"drop"` with
   `{"from" "items" "onto" "where" "index"}`: the source widget's id, the dragged
@@ -84,8 +84,8 @@ clicks the button below it.
   `ui-open-menu(ui id)` / `ui-open-menu(ui id x y)`. Items are strings, `"-"`
   for a separator, or `{"label" "hint" "disabled"}` where `hint` is dim text on
   the right, such as a shortcut. A click or confirm on an item emits `"choose"`
-  with its index (read it with `ui-chosen`) and closes the menu; escape or a
-  click outside closes it. While open it has the keyboard focus (up / down skip
+  with its index (read it with `ui-chosen`) and closes the menu; cancel (escape or
+  `pad-b`) or a click outside closes it. While open it has the keyboard focus (up / down skip
   separators and disabled items) and gives it back when it closes.
   `ui-menu-open?(ui id)` and `ui-close-menu(ui id)` do what they say. `opts`:
   `"width"`, `"row"`, `"screen"` (`[w h]`, to keep it on screen; otherwise
@@ -97,7 +97,7 @@ clicks the button below it.
   `"buttons"` (`["OK"]`), `"field"` (a string: shows a text field, for rename
   dialogs; enter there chooses the first button), `"max"` (the field's
   length), `"screen"`. It emits `"choose"` with the button's index
-  (`ui-modal-choice(ui id)`) or `"cancel"` on escape (`ui-cancelled?(ui id)`).
+  (`ui-modal-choice(ui id)`) or `"cancel"` on cancel, escape or `pad-b` (`ui-cancelled?(ui id)`).
   Its value is the field's text: keep it in your state and pass it back as
   `"field"` next frame, as with `ui-text-field`. Call it after the other
   widgets of the frame.
