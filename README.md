@@ -71,7 +71,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](docs/prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
-| `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
+| `gay-engine bundle <dir> --out DIR\|F.zip [--web] [--engine FILE]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--scale N] [--profile] [--profile-out F.json] [--flame F.svg] [--trace F.json]` | Headless: run the game on recorded input and save PNG frames and the final state. The frames are the game's size; `--scale 3` draws them three times as big, as a window that size shows the game (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`). `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile) and [the memory](docs/performance.md#what-takes-the-memory); `--flame`, `--trace` and `--profile-out` write it to files, as with `run`. |
 | `gay-engine movie <dir> --input FILE --out DIR\|F.gif\|F.mp4 [--from S] [--to S] [--fps N] [--scale N]` | Headless: play a recording and save it as a movie: PNG frames in DIR (`frame-00000.png`, ...), an animated GIF, or, when `ffmpeg` is on the PATH, a video (`.mp4`, `.webm`, `.mov`, `.mkv`). The replay is exact, in the recording's languages (or `--locale`), so every frame is what the player saw. `--from`/`--to` cut it to that span of game time, in seconds (`--to` is needed without `--input`); `--fps` defaults to the tick rate (30 for a GIF; 2 for a turn-based game, GIF or not, where each update is a frame); `--scale 0.5` halves the size, `2` doubles it with sharp pixels. No sound yet. Desktop only. |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
@@ -185,7 +185,8 @@ assets/generated/**
   double-click plays it. Its saves go to the player's data folder (see
   [save](docs/prelude/save.md#where-saves-go)), not the bundle, and so do its
   [`user://` files](docs/prelude/fs.md#the-players-folder-user); its own `game/` folder is
-  read-only to `fs`. It is for the platform you bundle on.
+  read-only to `fs`. It is for the platform you bundle on, unless `--engine FILE` names another
+  `gay-engine` binary of the same version to ship instead (see below).
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
   module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
   with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current
@@ -195,6 +196,19 @@ assets/generated/**
   draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`) is
   not bundled when the physics is missing, rather than exported without it;
   `--allow-missing` bundles it anyway.
+
+**Another system, Steam Deck and older Linux.** `--engine FILE` ships that binary instead of the one
+bundling: the release download for Windows, macOS or Linux, so one machine bundles for all three.
+It must be the same version (a binary that runs here is asked with `--version`; another system's is
+taken with a note, so check it yourself). For Linux, `bundle` prints the oldest glibc the shipped
+binary starts on. A binary built on a new distribution needs that distribution's glibc and may not
+start on SteamOS or older systems. The Linux release binary is built on Ubuntu 22.04 and needs glibc
+2.35 (Ubuntu 22.04, Debian 12 and newer); for systems older than that, such as Debian 11 (2.31, the
+base of Steam's sniper runtime), build gay-engine on one of them and bundle with that binary:
+
+```bash
+gay-engine bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.3.0-linux-x86_64/gay-engine
+```
 
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
 list as data in `THIRD_PARTY_NOTICES.yaml` (see [Third-party notices](#third-party-notices)).
@@ -326,6 +340,9 @@ building, no window, no GPU, no sound, and the browser.
   (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera, with
   `billboard` trees standing on it; space raises a hill and makes the same name again, which
   replaces the mesh.
+- **`games/lamps`**: 3D point lights and fog. A dark hall lit by four flickering lamps on posts
+  and a drone that carries its own lamp in a 3D group; fog fades the far walls. F toggles the fog,
+  L the lamps.
 - **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
 - **`games/hexes`**: the optional [hex package](docs/packages/hex.md) on a small walled map:
@@ -763,7 +780,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](#3d-groups). |
 | `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](#shadows); default 0). See [2D lights](#2d-lights) |
-| `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
+| `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` (or a point light, with `pos`) | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
 
 Any command may carry `blend: add`: its colour is added to what is under it (scaled by its
@@ -1250,8 +1267,9 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 
 | Command | Fields |
 |---|---|
-| `camera3d: [x y z]` | `target` (default `[0 0 0]`), `up` (default `[0 1 0]`), `fov` (vertical, degrees, default 60), `near` (0.1), `far` (1000), `ortho` (orthographic, showing this many world units vertically). Default camera: at `[0 2 6]` looking at the origin. |
+| `camera3d: [x y z]` | `target` (default `[0 0 0]`), `up` (default `[0 1 0]`), `fov` (vertical, degrees, default 60), `near` (0.1), `far` (1000), `ortho` (orthographic, showing this many world units vertically), `fog: {color near far}` (linear fog by distance from the camera; see [Point lights and fog](#point-lights-and-fog)). Default camera: at `[0 2 6]` looking at the origin. |
 | `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
+| `light3d: true` with `pos: [x y z]` | a point light at `pos` (moved by enclosing 3D groups): `color` (default white), `range` (default 5; it lights nothing farther), `energy` (default 1, multiplies `color`). Up to 8 per scene, the nearest to the camera. See [Point lights and fog](#point-lights-and-fog). |
 | `group: [cmd ...]` (3D) | moves, turns and scales the meshes and billboards inside it: `pos: [x y z]`, `rot`, `scale` and `matrix` as on a `mesh`. See [3D groups](#3d-groups). |
 | `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. |
 | `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `repeat` and `offset` (as on a `mesh`), `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
@@ -1288,7 +1306,8 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   quad that turns to face the camera each frame; it is drawn with the depth test (a wall hides it)
   after the meshes, farthest first, so soft edges blend over what is behind. Billboards do not
   have `id`s for picking yet.
-- Lighting is per pixel: `color * (ambient + sun * max(0, n . -dir))`, in linear colour.
+- Lighting is per pixel: `color * (ambient + sun * max(0, n . -dir) + point lights)`, in linear colour
+  (point lights and fog: [below](#point-lights-and-fog)).
   Alpha in `color` blends: meshes that are see-through (alpha under 1 in `color` or in the
   mesh's own colours, a texture with texels between clear and opaque, or clear texels drawn
   with `filter: linear`) are drawn after the opaque ones, in command order but not sorted
@@ -1337,6 +1356,46 @@ flat list of positions, instead of a map each:
   decal laid flat on a floor) no longer win by command order: lift the one on top a little.
 - A `meshes` batch with an `id` is picked as that id wherever any of its items is drawn.
 
+#### Point lights and fog
+
+An indoor level is lit by lamps, not the sun. A `light3d` with a `pos` is a point light, lit per
+pixel like the sun, so a lamp halfway along a long wall makes a bright spot on it and a pool of
+light on the floor; `fog` on the camera fades what is far away into a colour:
+
+```yaml
+- camera3d: [0, 4, 10]
+  fog: {color: '#0a0c14', near: 6, far: 20}   # clear up to 6 units away, all fog from 20
+- light3d: [0, -1, 0]                         # the sun, dimmed for indoors
+  color: black
+  ambient: '#101218'
+- light3d: true                               # a lamp
+  pos: [-4, 1.6, -4]
+  color: '#ffb060'
+  range: 6                                    # lights nothing farther than this
+  energy: 1.5                                 # times color: flicker it, or flash it for a muzzle flash
+```
+
+- A point light adds `color * energy * (1 - d / range)^2 * max(0, n . l)` at distance `d` (`l` the
+  direction to the light): full `color * energy` at the light, fading smoothly to nothing at
+  `range`. It is added to the ambient and the sun before the surface's colour multiplies it, as
+  the sun is, so a light brighter than 1 can wash a surface out to white.
+- Up to 8 point lights light a scene (a clipped group's 3D view has its own 8). With more, the
+  engine uses the 8 nearest the camera (lights the same distance away go by command order), so a
+  level can send every lamp it has.
+- `pos` is moved by enclosing 3D groups, as a mesh is, so a lamp can be a part of a model (a
+  drone's light, a torch in a hand); `range` is in world units and is not scaled by the group.
+  The direction `light3d` (the sun) is not moved by groups, and a scene has one: the last wins.
+- `fog: {color near far}` on `camera3d` mixes each mesh's and billboard's pixel, lit or `unlit`,
+  toward `color`, linearly with its distance from the camera: none up to `near` (default 0), all
+  fog from `far` (default the camera's `far`), `color` default black. It does not cover the 2D
+  drawn behind the scene, so give the background (or a sky `rect`) the fog colour.
+- `unlit` meshes and billboards ignore point lights as they ignore the sun. A lit billboard is lit
+  as a flat card facing the camera, by the sun and the point lights alike.
+- Scenes without point lights or fog draw exactly as before. Lights and fog are only drawing:
+  they are not in picking or the game's state, and `shot`, `test` and replays draw them the same.
+- `games/lamps` is a hall lit by flickering lamps and a drone that carries its own; F switches the
+  fog, L the lamps.
+
 #### 3D groups
 
 A model made of parts (a body, a head, eyes, a backpack) is one 3D `group` with the parts
@@ -1371,7 +1430,7 @@ the engine, instead of a matrix product per part in YS:
 - A billboard's position moves with the group and it still faces the camera; its `w` and
   `h` scale by the group's x and y scale (the lengths of the transform's first two
   columns), and the group's rotation does not turn it.
-- `camera3d` and `light3d` are not moved. 2D commands inside a 3D group are drawn as if
+- `camera3d` and the sun (`light3d` without `pos`) are not moved; a point light's `pos` is. 2D commands inside a 3D group are drawn as if
   the group had no transform (its `x`, `y` and `origin` are not read); `clip`, `blend`,
   `ambient`, `unlit` and `id` work as on any group.
 - `m4-mul(m4-compose(pos rot scale) part-matrix)` (the [3d module](docs/prelude/3d.md))

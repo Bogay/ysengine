@@ -112,12 +112,48 @@ jobs:
           [ "$DRY_RUN" = true ] && args+=(--dry-run)
           scripts/release.sh "${args[@]}"
 
+      - name: Benchmark (scripts/perf.sh, report only)
+        # The engine's speed against perf/baseline-ysc.json, on the release commit. Cases are
+        # compared as multiples of the YS floor call, but a GitHub runner is not the machine
+        # the baseline was measured on, so a slower case is reported here and doesn't stop
+        # the release. The report goes with the check logs and on the run's summary page.
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: true
+        run: |
+          mkdir -p out/check
+          set -o pipefail
+          scripts/perf.sh 2>&1 | tee out/check/perf.log
+
+      - name: Step times and benchmark on the summary page
+        if: ${{ always() && !inputs.dry_run }}
+        run: |
+          table() {  # table FILE: a tab-separated NAME, RESULT, SECONDS file, slowest first
+            echo "| step | result | time |"
+            echo "|---|---|---:|"
+            sort -t$'\t' -k3,3nr "$1" | awk -F'\t' '{
+              t = ($3 == "") ? "" : ($3 >= 60 ? sprintf("%dm %02ds", $3 / 60, $3 % 60) : $3 "s")
+              printf "| %s | %s | %s |\n", $1, $2, t }'
+          }
+          {
+            if [ -s out/release/timings.tsv ]; then
+              echo "### scripts/release.sh steps"; echo; table out/release/timings.tsv; echo
+            fi
+            if [ -s out/check/timings.tsv ]; then
+              echo "### scripts/check.sh --full steps"; echo; table out/check/timings.tsv; echo
+            fi
+            if [ -s out/check/perf.log ]; then
+              echo "### Benchmark (scripts/perf.sh)"; echo; echo '```'; cat out/check/perf.log; echo '```'
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+
       - name: Keep check.sh's logs
         if: ${{ always() && !inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
           name: check-logs
-          path: out/check/
+          path: |
+            out/check/
+            out/release/
           if-no-files-found: ignore
 
       - name: Push release/vX.Y.Z and open the pull request
@@ -138,7 +174,7 @@ jobs:
           body=$(cat <<EOF
           Made by the Release workflow ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)) with \`scripts/release.sh $VERSION\`.
 
-          $checks
+          $checks Step times and the benchmark report (\`scripts/perf.sh\`) are on the run's summary page.
 
           After merging, run **Actions > Release** with \`step: publish\` (ref \`main\`) to tag \`v$new\` and make the GitHub Release.
           EOF

@@ -1,6 +1,6 @@
 [package]
 name = "ysc"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "GAY Engine's runtime for YS: compiler and evaluator for the Clojure YS compiles to (desktop and wasm)"
 publish = false

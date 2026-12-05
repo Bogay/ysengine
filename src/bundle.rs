@@ -1,6 +1,6 @@
 //! `gay-engine bundle`: package one game so it runs without the repo.
 //!
-//!   gay-engine bundle <game-dir> --out DIR|FILE.zip
+//!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--engine FILE]
 //!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]
 //!
 //! The game's `bundle.ignore` (gitignore syntax, see [`Ignore`]) leaves files out
@@ -9,7 +9,10 @@
 //! The desktop bundle holds this binary and the game in `game/`. Started with
 //! no arguments, the binary runs `game/` next to it (see [`bundled_game`]),
 //! so the bundle starts with a double click. Games run on ysc, which is in
-//! the binary.
+//! the binary. `--engine FILE` ships another gay-engine binary of the same
+//! version instead (see [`Engine`]): the release build for another system,
+//! or one built against an older glibc, so a Linux bundle starts on SteamOS
+//! and older distributions.
 //!
 //! The web export is a static site: `index.html` (web/play.html), the browser
 //! engine, its wasm module (web/engine: ysc and the wgpu renderer), the
@@ -83,13 +86,15 @@ struct Opts {
     out: PathBuf,
     web: bool,
     allow_missing: bool,
+    /// `--engine`: the binary a desktop bundle ships instead of this one.
+    engine: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage:\n  gay-engine bundle <game-dir> --out DIR|FILE.zip\n  gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]";
+const USAGE: &str = "usage:\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]";
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     let game = PathBuf::from(args.next().context(USAGE)?);
-    let (mut out, mut web, mut allow_missing) = (None, false, false);
+    let (mut out, mut web, mut allow_missing, mut engine) = (None, false, false, None);
     while let Some(flag) = args.next() {
         let mut val = || args.next().map(PathBuf::from).with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
@@ -97,11 +102,15 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
             "--web" => web = true,
             "--libys" | "--wasm" => bail!("bundle {flag}: libys and ys.wasm were removed in gay-engine 0.3.0; bundles run on ysc, which is in the binary"),
             "--allow-missing" => allow_missing = true,
+            "--engine" => engine = Some(val()?),
             other => bail!("unknown argument {other}\n{USAGE}"),
         }
     }
     let out = out.with_context(|| format!("bundle needs --out\n{USAGE}"))?;
-    Ok(Opts { game, out, web, allow_missing })
+    if web && engine.is_some() {
+        bail!("--engine is for desktop bundles; a web export runs in the browser's engine");
+    }
+    Ok(Opts { game, out, web, allow_missing, engine })
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
@@ -110,6 +119,12 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         bail!("{} has no main.ys", o.game.display());
     }
     let name = game_name(&o.game);
+    // Read (and checked) before the output exists, so a wrong --engine leaves nothing behind.
+    let engine = match (&o.engine, o.web) {
+        (_, true) => None,
+        (Some(f), false) => Some(Engine::given(f)?),
+        (None, false) => Some(Engine::this()?),
+    };
     let mut sink = Sink::open(&o.out)?;
     let mut ignore = Ignore::load(&o.game);
     if ignore.matches(Path::new("main.ys"), false).is_some() {
@@ -121,7 +136,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         // the same files as the desktop bundle, .ys files and data included.
         Staged::new(&o.game, &o.out, &mut ignore).and_then(|staged| web(&o, &staged.0, &name, &mut sink))
     } else {
-        desktop(&o, &name, &mut sink, &mut ignore)
+        desktop(&o, &name, engine.as_ref().expect("desktop bundles read their engine"), &mut sink, &mut ignore)
     };
     let n = sink.count;
     // finish (or drop) closes the zip before a failed one is removed.
@@ -137,7 +152,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         let _ = if o.out.is_dir() { fs::remove_dir_all(&o.out) } else { fs::remove_file(&o.out) };
         return Err(e);
     }
-    println!("bundled {name} ({}, {n} files) into {}", if o.web { "web" } else { "desktop" }, o.out.display());
+    let kind = engine.as_ref().map_or("web".to_string(), |e| format!("desktop, {}", e.os.label()));
+    println!("bundled {name} ({kind}, {n} files) into {}", o.out.display());
+    for line in engine.iter().flat_map(Engine::notes) {
+        println!("{line}");
+    }
     for line in ignore.summary() {
         println!("{line}");
     }
@@ -151,10 +170,9 @@ fn game_name(dir: &Path) -> String {
 
 //------------------------------------------------------------------ desktop
 
-fn desktop(o: &Opts, name: &str, sink: &mut Sink, ignore: &mut Ignore) -> Result<()> {
-    let exe = std::env::current_exe().context("finding the gay-engine binary")?;
-    let exe_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay-engine").to_string();
-    sink.file(&exe_name, &fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?, true)?;
+fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut Ignore) -> Result<()> {
+    let exe_name = engine.file_name.clone();
+    sink.file(&exe_name, &engine.bytes, true)?;
 
     copy_tree(&o.game, "game", sink, &ships, Some((ignore, Path::new(""))))?;
     // The built-in packages it requires: their code is in the binary, their
@@ -166,9 +184,9 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink, ignore: &mut Ignore) -> Result
     }
     // Bundles keep saves under this name in the player's data folder.
     sink.file("name", format!("{name}\n").as_bytes(), false)?;
-    let saves = if cfg!(windows) {
+    let saves = if engine.os == Os::Windows {
         format!("%APPDATA%\\{name}\\saves")
-    } else if cfg!(target_os = "macos") {
+    } else if engine.os == Os::Mac {
         format!("~/Library/Application Support/{name}/saves")
     } else {
         format!("~/.local/share/{name}/saves, or $XDG_DATA_HOME/{name}/saves")
@@ -188,6 +206,152 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink, ignore: &mut Ignore) -> Result
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::notices().as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::notices_yaml().as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
+}
+
+/// The system a gay-engine binary runs on, from its first bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Os {
+    Linux,
+    Windows,
+    Mac,
+}
+
+impl Os {
+    /// The system this binary was built for.
+    fn this() -> Os {
+        if cfg!(windows) {
+            Os::Windows
+        } else if cfg!(target_os = "macos") {
+            Os::Mac
+        } else {
+            Os::Linux
+        }
+    }
+
+    /// An ELF, PE or Mach-O executable's system; None for anything else.
+    fn of(bytes: &[u8]) -> Option<Os> {
+        const MACH_O: [[u8; 4]; 4] = [[0xcf, 0xfa, 0xed, 0xfe], [0xfe, 0xed, 0xfa, 0xcf], [0xca, 0xfe, 0xba, 0xbe], [0xbe, 0xba, 0xfe, 0xca]];
+        if bytes.starts_with(b"\x7fELF") {
+            Some(Os::Linux)
+        } else if bytes.starts_with(b"MZ") {
+            Some(Os::Windows)
+        } else if MACH_O.iter().any(|m| bytes.starts_with(m)) {
+            Some(Os::Mac)
+        } else {
+            None
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Os::Linux => "Linux",
+            Os::Windows => "Windows",
+            Os::Mac => "macOS",
+        }
+    }
+}
+
+/// The newest glibc the Linux engine build shipped with a bundle can start
+/// on everywhere the project supports: the release workflow builds on
+/// Ubuntu 22.04. A binary that needs more is worth a note.
+const RELEASE_GLIBC: (u32, u32) = (2, 35);
+
+/// The gay-engine binary a desktop bundle ships: this one, or `--engine FILE`.
+struct Engine {
+    /// Its name in the bundle (the file's own name).
+    file_name: String,
+    bytes: Vec<u8>,
+    os: Os,
+    /// Why its version could not be checked (it does not run here).
+    unchecked: Option<String>,
+}
+
+impl Engine {
+    fn this() -> Result<Engine> {
+        let exe = std::env::current_exe().context("finding the gay-engine binary")?;
+        let bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
+        let file_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay-engine").to_string();
+        Ok(Engine { file_name, bytes, os: Os::this(), unchecked: None })
+    }
+
+    /// `--engine FILE`: a gay-engine binary of this version, for any system.
+    /// One that runs here must say so with `--version`; one that does not
+    /// (another system's) is taken with a note, as nothing here can ask it.
+    fn given(path: &Path) -> Result<Engine> {
+        let bytes = fs::read(path).with_context(|| format!("--engine: reading {}", path.display()))?;
+        let os = Os::of(&bytes).with_context(|| format!("--engine: {} is not a program (not an ELF, PE or Mach-O executable)", path.display()))?;
+        let file_name = path.file_name().and_then(|n| n.to_str()).context("--engine needs a file name")?.to_string();
+        // A bare file name would be looked up on the PATH: run the file that was read.
+        let run = if path.components().count() == 1 { Path::new(".").join(path) } else { path.to_path_buf() };
+        let unchecked = match std::process::Command::new(&run).arg("--version").output() {
+            Ok(out) if out.status.success() => {
+                check_version(&String::from_utf8_lossy(&out.stdout), path)?;
+                None
+            }
+            Ok(out) => bail!("--engine: {} --version failed: {}", path.display(), String::from_utf8_lossy(&out.stderr).trim()),
+            Err(e) => Some(e.to_string()),
+        };
+        Ok(Engine { file_name, bytes, os, unchecked })
+    }
+
+    /// What to tell whoever bundles about the binary shipped.
+    fn notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        if let Some(why) = &self.unchecked {
+            notes.push(format!(
+                "  engine: {} is a {} program that does not run here ({why}), so its version was not checked: \
+                 it must be gay-engine {}, as the game's prelude and built-in packages come from this one",
+                self.file_name, self.os.label(), env!("CARGO_PKG_VERSION")
+            ));
+        }
+        if self.os == Os::Linux
+            && let Some(v) = glibc_needed(&self.bytes) {
+            notes.push(format!("  engine: needs glibc {}.{} or newer", v.0, v.1));
+            if v > RELEASE_GLIBC {
+                notes.push(format!(
+                    "  engine: newer than the release build's glibc {}.{}: Linux systems with an older glibc can't \
+                     start it; bundle with --engine and the release binary to reach them (README, Sharing a game)",
+                    RELEASE_GLIBC.0, RELEASE_GLIBC.1
+                ));
+            }
+        }
+        notes
+    }
+}
+
+/// Refuse a `--version` answer from anything but this version of gay-engine.
+fn check_version(answer: &str, path: &Path) -> Result<()> {
+    let mine = env!("CARGO_PKG_VERSION");
+    let theirs = answer.strip_prefix("gay-engine ").and_then(|r| r.split_whitespace().next());
+    match theirs {
+        Some(v) if v == mine => Ok(()),
+        Some(v) => bail!(
+            "--engine: {} is gay-engine {v}, this is {mine}: bundle with that version's own binary (the game's prelude \
+             and built-in packages come from the binary that bundles)",
+            path.display()
+        ),
+        None => bail!("--engine: {} is not gay-engine (its --version says {:?})", path.display(), answer.trim()),
+    }
+}
+
+/// The newest glibc symbol version an ELF binary names (`GLIBC_2.34`, ...),
+/// which is the oldest glibc it starts with.
+fn glibc_needed(elf: &[u8]) -> Option<(u32, u32)> {
+    const TAG: &[u8] = b"GLIBC_2.";
+    let mut best = None;
+    let mut i = 0;
+    while let Some(at) = elf[i..].windows(TAG.len()).position(|w| w == TAG) {
+        let start = i + at + TAG.len();
+        let digits = elf[start..].iter().take_while(|b| b.is_ascii_digit()).count();
+        // A version name ends with its NUL (GLIBC_2.3.4 ends after the 3 here; fine, the minor is what counts).
+        if digits > 0 && digits <= 3
+            && let Ok(minor) = std::str::from_utf8(&elf[start..start + digits]).unwrap_or("").parse::<u32>()
+            && matches!(elf.get(start + digits), Some(0) | Some(b'.')) {
+            best = best.max(Some((2, minor)));
+        }
+        i = start;
+    }
+    best
 }
 
 /// Which of the game folder's files a bundle takes before bundle.ignore:
@@ -962,6 +1126,105 @@ mod tests {
             let e = parse(args(&["g", "--out", "o", flag, "f"])).err().unwrap().to_string();
             assert!(e.contains("removed in gay-engine 0.3.0"), "{e}");
         }
+    }
+
+    #[test]
+    fn engine_flag_is_for_desktop_bundles() {
+        let o = parse(args(&["g", "--out", "o", "--engine", "bin/gay-engine"])).unwrap();
+        assert_eq!(o.engine.as_deref(), Some(Path::new("bin/gay-engine")));
+        let e = parse(args(&["g", "--web", "--out", "o", "--engine", "x"])).err().unwrap().to_string();
+        assert!(e.contains("--engine is for desktop bundles"), "{e}");
+    }
+
+    #[test]
+    fn engine_system_from_its_first_bytes() {
+        assert_eq!(Os::of(b"\x7fELF\x02\x01\x01"), Some(Os::Linux));
+        assert_eq!(Os::of(b"MZ\x90\x00"), Some(Os::Windows));
+        assert_eq!(Os::of(&[0xcf, 0xfa, 0xed, 0xfe, 7]), Some(Os::Mac));
+        assert_eq!(Os::of(&[0xca, 0xfe, 0xba, 0xbe, 0]), Some(Os::Mac));
+        assert_eq!(Os::of(b"#!/bin/sh\n"), None);
+        assert_eq!(Os::of(b""), None);
+    }
+
+    #[test]
+    fn glibc_needed_is_the_newest_version_named() {
+        let elf = b"\x7fELF..GLIBC_2.2.5\0GLIBC_2.34\0GLIBC_2.39\0GLIBC_2.17\0GLIBC_PRIVATE\0GLIBC_2.x\0";
+        assert_eq!(glibc_needed(elf), Some((2, 39)));
+        assert_eq!(glibc_needed(b"\x7fELF static, no glibc"), None);
+        // Text that only starts like a version is not one.
+        assert_eq!(glibc_needed(b"GLIBC_2.31abc GLIBC_2.28\0"), Some((2, 28)));
+    }
+
+    #[test]
+    fn engine_version_must_match() {
+        let p = Path::new("other/gay-engine");
+        let mine = env!("CARGO_PKG_VERSION");
+        check_version(&format!("gay-engine {mine} (abc1234) (scene/prefab format 2)\n"), p).unwrap();
+        let e = check_version("gay-engine 0.0.1 (abc)\n", p).unwrap_err().to_string();
+        assert!(e.contains("is gay-engine 0.0.1") && e.contains(mine), "{e}");
+        let e = check_version("ls (GNU coreutils) 9.4\n", p).unwrap_err().to_string();
+        assert!(e.contains("is not gay-engine"), "{e}");
+    }
+
+    #[test]
+    fn engine_that_is_not_a_program_is_refused_before_any_output() {
+        let g = sample_game("notexe");
+        let fake = tmp("fake-engine");
+        fs::write(&fake, "#!/bin/sh\necho gay-engine 9.9.9\n").unwrap();
+        let out = tmp("notexe-out");
+        let e = run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", fake.to_str().unwrap()]))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("is not a program"), "{e}");
+        assert!(!out.exists());
+        let _ = fs::remove_file(&fake);
+    }
+
+    /// `--engine` ships the given binary under its own name, and the README's
+    /// saves folder is for the system that binary runs on.
+    #[test]
+    fn desktop_bundle_with_another_engine() {
+        let g = sample_game("engine");
+        let dir = tmp("engine-bin");
+        fs::create_dir_all(&dir).unwrap();
+        // An ELF that does not start (the test binary would not answer --version):
+        // it is shipped with a note, as another system's engine is.
+        let other = dir.join("deck-engine");
+        fs::write(&other, b"\x7fELF\x02\x01\x01 not really GLIBC_2.31\0").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&other, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let engine = Engine::given(&other).unwrap();
+        assert_eq!(engine.os, Os::Linux);
+        assert!(engine.notes().iter().any(|n| n.contains("needs glibc 2.31")), "{:?}", engine.notes());
+        assert!(!engine.notes().iter().any(|n| n.contains("newer than the release")), "{:?}", engine.notes());
+        let out = tmp("engine-out");
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", other.to_str().unwrap()])).unwrap();
+        assert_eq!(fs::read(out.join("deck-engine")).unwrap(), fs::read(&other).unwrap());
+        let readme = fs::read_to_string(out.join("README.txt")).unwrap();
+        assert!(readme.contains("Start deck-engine"), "{readme}");
+        let mine = std::env::current_exe().unwrap().file_name().unwrap().to_owned();
+        assert!(!out.join(&mine).exists());
+
+        // A Windows engine (only its first bytes matter here: it does not run
+        // on this system, so it is taken with a note).
+        #[cfg(unix)]
+        {
+            let win = dir.join("gay-engine.exe");
+            fs::write(&win, b"MZ\x90\x00not really").unwrap();
+            let engine = Engine::given(&win).unwrap();
+            assert_eq!(engine.os, Os::Windows);
+            assert!(engine.notes().iter().any(|n| n.contains("its version was not checked")), "{:?}", engine.notes());
+            let out = tmp("engine-out-win");
+            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", win.to_str().unwrap()])).unwrap();
+            let readme = fs::read_to_string(out.join("README.txt")).unwrap();
+            assert!(readme.contains("%APPDATA%") && readme.contains("Start gay-engine.exe"), "{readme}");
+            let _ = fs::remove_dir_all(&out);
+        }
+        let _ = fs::remove_dir_all(&out);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

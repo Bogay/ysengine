@@ -2,6 +2,6 @@
 # editor's plugins are built into the binary with the rest of the editor.
 name: ruler
 version: "1.0"
-engine: "0.2"
+engine: "0.3"
 kind: ys
 description: An editor tool that measures distances in the view, in game units.

@@ -1,6 +1,6 @@
 [package]
 name = "gay-spatial"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "GAY Engine's spatial hash, a native plugin (#319): spatial-grid, grid-near and grid-pairs in Rust, giving the same lists as the YS reference (reference.ys)."
 license = "MIT"
