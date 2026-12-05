@@ -274,9 +274,12 @@ defn ed-commands(s ui in lay):
   # edit (45-timeline.ys).
   undo? =: ui-clicked?(ui "undo") || get(keys "undo")
   redo? =: ui-clicked?(ui "redo") || get(keys "redo")
-  # With the Input tool on, they take back input.yaml edits (56-input.ys).
+  # With the Input tool on, they take back input.yaml edits (56-input.ys);
+  # a tool with a take-back hook takes back its own first (25-tools.ys).
+  tool-undo =: when(((undo? || redo?) && (s.mode != "play")) ed-tool-call(s "take-back" [s boolean(redo?)] nil))
   s =:
     cond:
+      tool-undo: tool-undo
       (undo? && ed-input-undo-here?(s)): if(ed-input-can-undo?(s) ed-input-undo(s) s)
       (redo? && ed-input-undo-here?(s)): if(ed-input-can-redo?(s) ed-input-redo(s) s)
       (undo? && ed-tl-can-undo?(s)): ed-tl-undo(s)

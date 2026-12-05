@@ -1,0 +1,101 @@
+!ys-0
+# The vfx-graph plugin (plugins/vfx-graph/): a particle system as stage
+# nodes on a canvas, editing the Effects tab's drafts with its functions.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+doc =:: {entities: [{id: b, pos: [50, 50]}]}
+lists =:: {fs: {fx-plist: {entries: [{name: flame.yaml, dir: false, size: 10}, {name: flat.yaml, dir: false, size: 10}]}, fx-vlist: {entries: [{name: bump.yaml, dir: false, size: 10}]}}}
+flame =::
+  format: 1
+  spawn: [{rate: 50}]
+  init:
+  - velocity: {angle: -1.5708, spread: 0.5, speed: [24, 44]}
+  - life: 0.5
+  - color: '#ffcc00'
+  update:
+  - gravity: [0, 100]
+  - size-over-life: [1, 0.2]
+  output: [{shape: circle}, {sprite: {image: glow, blend: add}}]
+flat =:: {rate: 20, gravity: 100, size: [4, 0], color: '#ff0000'}
+bump =::
+  cues:
+  - {t: 0, particles: flame, burst: 6}
+
+id =: "particles/flame"
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s2 =: test-step(test-update(s1 lists).0 {"fs" {"fxp:flame" {"data" flame} "fxp:flat" {"data" flat} "fxv:bump" {"data" bump}}})
+i =: first(keep-indexed(fn([i x] when((x == "vfx-graph") i)) ed-tools()))
+# Opened with nothing picked: the first system, picked in the Effects tab too.
+g0 =: test-step(ed-pick-tool(s2 i) {})
+lay =: ed-lay(g0)
+c =: get(lay "graph")
+st =: vg-state(g0)
+nodes =: vg-nodes(ed-fxb-sys(flame) st)
+node =: \(first(filter(fn([n] (get(n "stage") == _)) nodes)))
+row-at =: \(get(nth(get(node(_1) "rows") _2) "rect"))
+at =: \(vg-to-screen(st c _))
+click =: \(test-step(_1 hash-map("mouse" {"x" _2.0 "y" _2.1 "pressed" true "released" true})))
+# The on/off box of init's second block (life), on the canvas.
+life =: row-at("init" 1)
+off =: click(g0 at(vector((life.0 + 16) (life.1 + 14))))
+# Undo and redo: the editor's ctrl+z goes to the graph's history.
+undone =: ed-vfx-graph-take-back(off false)
+redone =: ed-vfx-graph-take-back(undone true)
+nothing =: ed-vfx-graph-take-back(g0 false)
+ctrl-z =: test-step(off {"pressed" ["ctrl" "z"] "keys" ["ctrl" "z"]})
+# Its name picks it for the side panel; its line there puts it back.
+named =: click(g0 at(vector((life.0 + 60) (life.1 + 10))))
+named-rows =: get(nth(filter(\(get(_ "stage") == "init") vg-nodes(ed-fxb-sys(flame) vg-state(named))) 0) "rows")
+back =: click(named at(vector((life.0 + 20) (life.1 + 10))))
+# Save writes what the block stack's Save writes.
+saved-fx =: ed-fx-save(off id)
+# Pan: drag an empty part; the wheel zooms around the mouse.
+empty =: vector((c.0 + 10) (c.1 + 10))
+grab =: test-step(g0 hash-map("mouse" {"x" empty.0 "y" empty.1 "pressed" true "down" true}))
+moved =: test-step(grab hash-map("mouse" {"x" (empty.0 + 30) "y" (empty.1 + 20) "down" true}))
+let-go =: test-step(moved hash-map("mouse" {"x" (empty.0 + 30) "y" (empty.1 + 20) "released" true}))
+mid =: vector((c.0 + (c.2 / 2)) (c.1 + 60))
+zoomed =: test-step(g0 hash-map("mouse" {"x" mid.0 "y" mid.1 "wheel" -1}))
+under =: \(vg-to-canvas(vg-state(_1) c _2))
+# Picking another system in the list picks it in the Effects tab.
+flat-picked =: ed-vfx-graph-edits(g0 ui-impl-emit(ui-impl-set(get(g0 "ui") "vg-files" ["flat"]) "vg-files" "change" ["flat"]) {} lay)
+# The update the Tool menu picks it, the layout is still the Select tool's.
+first-update =: ed-vfx-graph-edits(g0 get(g0 "ui") {"mouse" {"x" 300 "y" 300 "pressed" true}} ed-layout(1200 720))
+texts =: \(set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq test-view(_)))))
+
+
+=>: check(
+  expect("the editor has the plugin" plugin?("vfx-graph") true)
+  expect("it is a tool" boolean(i) true)
+  expect("the view splits, the game above, the canvas below" vector((lay.view.1 + lay.view.3) c.1) vector(c.1 c.1))
+  expect("the first system is shown" vg-id(g0) id)
+  expect("and is the Effects tab's too" get-in(g0 ["tools" "assets" "fx"]) id)
+  expect("a node per stage, in order" mapv(\(get(_ "stage")) nodes) ED-FXB-STAGES)
+  expect("a row per block" mapv(\(count(get(_ "rows"))) nodes) [1 3 2 2 0])
+  expect("in a column, top to bottom" apply(< mapv(\(get(_ "rect").1) nodes)) true)
+  expect("the canvas shows the blocks' names" every?(\(contains?(texts(g0) _)) ["SPAWN" "INIT" "life" "size-over-life" "sprite"]) true)
+  expect("the on/off box on the node turns a block off" get-in(ed-fx-data(off id) ["init" 1 "off"]) true)
+  expect("a draft the block stack sees" get-in(ed-fxb-sys(ed-fx-data(off id)) ["init" 1]) {"life" 0.5 "off" true})
+  expect("unsaved" ed-fx-dirty?(off id) true)
+  expect("undo takes it back" ed-fx-data(undone id) flame)
+  expect("clean again" ed-fx-dirty?(undone id) false)
+  expect("ctrl+z is the graph's undo while it is on" ed-fx-data(ctrl-z id) flame)
+  expect("and leaves the scene alone" ed-doc(ctrl-z) ed-doc(off))
+  expect("redo does it again" get-in(ed-fx-data(redone id) ["init" 1 "off"]) true)
+  expect("nothing to undo, the scene's undo runs" nothing nil)
+  expect("the toolbar's Undo is on for the graph's edits" mapv(\(ed-tool-can-take-back?(_ false)) [off g0]) [true false])
+  expect("and Redo after an undo" ed-tool-can-take-back?(undone true) true)
+  expect("a block's name picks it for the side panel" get(vg-state(named) "sel") ["init" 1])
+  expect("its row on the canvas becomes one line" mapv(\(get(_ "side")) named-rows) [false true false])
+  expect("the side panel shows its card" contains?(texts(named) "init block 2") true)
+  expect("clicking the line puts it back" get(vg-state(back) "sel") nil)
+  expect("Save is the block stack's" first(saved-fx.1) first(ed-fx-save(off id).1))
+  expect("dragging empty canvas pans" mapv(\(_ - _2) vg-origin(vg-state(let-go) c) vg-origin(st c)) [30 20])
+  expect("the drag ends" get(vg-state(let-go) "drag") nil)
+  expect("the wheel zooms in" (vg-zoom(vg-state(zoomed)) > 1) true)
+  expect("around the mouse" mapv(\(clojure::math/round(double(_))) under(zoomed mid)) mapv(\(clojure::math/round(double(_))) under(g0 mid)))
+  expect("picking in the list picks in the Effects tab" get-in(flat-picked.0 ["tools" "assets" "fx"]) "particles/flat")
+  expect("a flat file shows as stages, as in the block stack" mapv(\(count(get(_ "rows"))) vg-nodes(ed-fxb-sys(flat) {})) mapv(\(count(get(ed-fxb-sys(flat) _))) ED-FXB-STAGES))
+  expect("picked this update, it still works" vg-id(first-update.0) id)
+  expect("the editor ticks for the preview" ed-vfx-graph-ticking?(g0) true)
+  )

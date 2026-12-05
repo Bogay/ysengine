@@ -58,7 +58,7 @@ not-fired =: ed-fx-fire(assoc(playing "mode" "edit") {"mouse" {"x" mid.0 "y" mid
   expect("a flat file shows as stages" get(ed-fxb-sys(flat) "spawn") [{"rate" 20}])
   expect("its blocks are named" mapv(ed-fxb-name get(sys "output")) ["shape" "sprite"])
   expect("a field per argument key" ed-fxb-fields("velocity" get(nth(get(sys "init") 0) "velocity")) [["angle" "num"] ["speed" "num"] ["spread" "num"]])
-  expect("field kinds" mapv(\(apply(ed-fxb-kind _)) [["life" nil [0.4 0.8]] ["gravity" nil [0 100]] ["color" nil "#ff0000"] ["shape" "blend" "add"] ["size-over-life" nil [1 0]] ["sprite" "image" "glow"] ["trail" "fade" true] ["position" "box" [30 6]]]) ["num" "vec" "color" "choice" "stops" "text" "bool" "vec"])
+  expect("field kinds" mapv(\(apply(ed-fxb-kind _)) [["life" nil [0.4 0.8]] ["gravity" nil [0 100]] ["color" nil "#ff0000"] ["shape" "blend" "add"] ["size-over-life" nil [1 0]] ["sprite" "image" "glow"] ["trail" "fade" true] ["position" "box" [30 6]] ["gravity" nil 100]]) ["num" "vec" "color" "choice" "stops" "text" "bool" "vec" "num"])
   expect("set a field" get-in(ed-fxb-set-field(sys "init" 0 "spread" 1) ["init" 0 "velocity" "spread"]) 1)
   expect("nil removes it" get-in(ed-fxb-set-field(sys "init" 0 "spread" nil) ["init" 0 "velocity"]) {"angle" -1.5708 "speed" [24 44]})
   expect("off and on again" mapv(\(get-in(_ ["init" 1 "off"])) [ed-fxb-toggle(sys "init" 1) ed-fxb-toggle(ed-fxb-toggle(sys "init" 1) "init" 1)]) [true nil])

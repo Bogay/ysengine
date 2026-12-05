@@ -285,6 +285,30 @@ still selects and moves things):
   and opens its blocks. Effect files (`vfx/`) are edited on the
   [Timeline](#cues-of-an-effect).
 
+### VFX Graph
+
+The **vfx-graph** tool (a plugin shipped with the editor,
+`editor/plugins/vfx-graph/`) shows a particle system as a node graph: a
+second view over the same file, edited through the same drafts as the
+Blocks cards, so an edit in one shows in the other, and in the game, at
+once. It shows the Effects tab's current effect, and picking a system in
+its list picks it in the tab too.
+
+- The view splits: the game above, the canvas below. The stages (`spawn`,
+  `init`, `update`, `output`, `events`) are nodes in a column joined by flow
+  wires; each holds its blocks as the Blocks tab's cards, with their fields
+  on the node, and **+ block** on its title bar. Drag an empty part of the
+  canvas (or with the right or middle button) to pan; the wheel zooms
+  around the mouse; **Reset view** goes back.
+- Click a block's name to edit it in the side panel at full size (long
+  stops, keys); click its line on the canvas to put it back.
+- The side panel has the file's **Save** and **Revert**, what is wrong with
+  it, and a preview that plays it.
+- Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's buttons) take back the
+  graph's edits of the system shown; a drag of a number is one step.
+- Node places are worked out from the file each time: nothing about the
+  graph is stored, so the file diffs as before.
+
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
 
@@ -976,6 +1000,8 @@ the Select tool has it:
 | `ed-t-markers?(s)` | bool | false hides the entity markers. |
 | `ed-t-viewport(s r)` | map | Options merged into the view's `host-viewport` (`camera3d`, `camera`). |
 | `ed-t-layout(s lay)` | layout | Changes the window's layout (`view`, `left`, `right`, ...), as the Code tool does to make room. |
+| `ed-t-take-back(s redo)` | s or nil | Undo (redo when `redo` is true) the tool's own edits, for ctrl+z and the toolbar's Undo and Redo; nil when it has nothing to take back, and the scene's undo runs. |
+| `ed-t-ticking?(s)` | bool | true keeps the editor updating 60 times a second while not playing (a preview that animates). |
 
 A tool keeps its own state in `s.tools.t` (`ed-tool-state(s)`,
 `ed-tool-set(s st)`) and changes the scene with `ed-edit(s doc label
