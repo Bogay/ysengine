@@ -38,6 +38,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use system::{fill_params, Look};
 
+/// What [`Library::live`] returns: each system a command shows, with its particles.
+pub type Live = Vec<(Arc<Sys>, Vec<Particle>)>;
+
 /// The systems a renderer knows, by name.
 #[derive(Default)]
 pub struct Library {
@@ -119,7 +122,7 @@ impl Library {
 
     /// The particles a command shows: its system's, then each `on-death`
     /// event's (the system it plays, with every particle of every death).
-    pub fn live(&self, cmd: &Value, quality: f64) -> Result<Vec<(Arc<Sys>, Vec<Particle>)>, String> {
+    pub fn live(&self, cmd: &Value, quality: f64) -> Result<Live, String> {
         let inst = instance(cmd)?;
         let sys = self.system_for(cmd)?;
         let mut out = vec![(sys.clone(), particles(&sys, &inst, quality))];

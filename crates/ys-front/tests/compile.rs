@@ -61,7 +61,8 @@ fn ys_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             // fuzz/corpus holds fuzzer-made inputs (gitignored), not repo files.
             let corpus = name == "corpus" && dir.ends_with("fuzz");
-            if !name.starts_with('.') && !corpus && !matches!(&*name, "target" | "out" | "lib" | "node_modules" | "pkg") {
+            if !name.starts_with('.') && !corpus && !matches!(&*name, "target" | "out" | "lib" | "node_modules" | "pkg")
+            {
                 ys_files(&path, out);
             }
         } else if name.ends_with(".ys") {
@@ -139,11 +140,7 @@ fn compile_blocks_mapped_preserves_code_and_records_spans() {
     assert_eq!(mapped[0].code, plain[0].code);
     assert_eq!(mapped[0].line, plain[0].line);
     // `x + 1` is on 0-based line 2, column 2.
-    assert!(
-        mapped[0].spans.iter().any(|(_, sp)| sp.start.line == 2 && sp.start.column == 2),
-        "{:?}",
-        mapped[0].spans
-    );
+    assert!(mapped[0].spans.iter().any(|(_, sp)| sp.start.line == 2 && sp.start.column == 2), "{:?}", mapped[0].spans);
 }
 
 #[test]

@@ -37,7 +37,8 @@ fn ys_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             // fuzz/corpus holds fuzzer-made inputs (gitignored), not repo files.
             let corpus = name == "corpus" && dir.ends_with("fuzz");
-            if !name.starts_with('.') && !corpus && !matches!(&*name, "target" | "out" | "lib" | "node_modules" | "pkg") {
+            if !name.starts_with('.') && !corpus && !matches!(&*name, "target" | "out" | "lib" | "node_modules" | "pkg")
+            {
                 ys_files(&path, out);
             }
         } else if name.ends_with(".ys") {
