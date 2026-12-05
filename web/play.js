@@ -164,8 +164,10 @@ try {
   const relay = params.get('net');
   if (relay && !game.error) {
     say(`connecting to ${relay.split(/[?#]/)[0]}…`);
+    // &watch=1 watches the room's game instead of playing (no seat).
     await game.goOnline(relay, {
       players: Number(params.get('players') ?? 2), delay: params.has('delay') ? Number(params.get('delay')) : null, say,
+      watch: ['1', 'true'].includes(params.get('watch')),
     });
   }
   // ?relay=ws://host:7878 (or relay in the game's config) starts in that
@@ -174,7 +176,8 @@ try {
   if (lobby && !game.error) await game.openLobby(lobby);
   if (game.error) say(game.error, true);
   else if (relay) {
-    const online = `online as player ${game.net.lock.me + 1}${game.net.rollback ? ' (rollback)' : ''}: click the game if keys do nothing`;
+    const online = game.net.watching ? 'watching online'
+      : `online as player ${game.net.lock.me + 1}${game.net.rollback ? ' (rollback)' : ''}: click the game if keys do nothing`;
     say(online);
     // Rollback's numbers, as the desktop's F1 overlay shows them.
     if (game.net.rollback) setInterval(() => { if (!game.error && game.rollbackText()) say(`${online} · ${game.rollbackText()}`); }, 500);

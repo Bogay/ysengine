@@ -1063,7 +1063,7 @@ pub fn spend() -> R<()> {
 /// Make the next step look at the clock and the memory (the allocator calls
 /// it when the memory goes over the limit). Doesn't allocate.
 #[inline]
-pub(crate) fn look_now() {
+pub fn look_now() {
     let _ = FUEL_LEFT.try_with(|f| f.set(0));
 }
 

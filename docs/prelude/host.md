@@ -174,8 +174,18 @@ game can't host games itself.
   `particles` command does (`"seed"`, `"with"`, `"burst"`, `"rate"`,
   `"until"`). The next input answers under the tag:
   `host-particles-of(in tag)` is `{"live" n "counts" [n ...] "peak" n
-  "outputs" n "ms" cost}` (`"ms"` is missing in the browser) or `{"error"
-  why}`. The editor's Effects tab counts with it. It goes unanswered online.
+  "outputs" n "gpu" [fit ...] "gpu-used" bool "ms" cost}` (`"ms"` is missing
+  in the browser) or `{"error" why}`. `"gpu"` has one entry per output block:
+  whether a GPU draw takes it at `"t"` and every one of `"times"`, as
+  `{"ok" true "runs" n "slots" n "radial" n "path" n "words" n "limits"
+  {"runs" 64 "slots" 16 "radial" 4 "path" 64 "words" 2048}}` (the most each
+  of those needs) or `{"ok" false "why" reason}` (trail outputs, on-death
+  events, a cutting `capacity`, several spawn blocks under alpha blending (an
+  output's own `blend`, else the one in opts), or
+  a limit passed). `"gpu-used"` says whether this renderer draws particles on
+  the GPU at all: not on a software adapter (lavapipe, SwiftShader), nor
+  before the editor's first frame. The editor's Effects tab counts with it.
+  It goes unanswered online.
 - `host-to-game(cmd config [x y])` turns a point of your canvas into the
   hosted game's canvas, for the viewport command `cmd` and the game's config
   (`host-config`); `host-from-game(cmd config [x y])` goes the other way, to

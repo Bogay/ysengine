@@ -2756,7 +2756,10 @@ impl Textures for Gpu {
     }
 
     fn particle_info(&mut self, cmd: &serde_json::Value, times: &[f64]) -> Result<serde_json::Value, String> {
-        draw::particle_info_with(&self.particles, cmd, times)
+        let mut v = draw::particle_info_with(&self.particles, cmd, times)?;
+        // Whether this renderer draws GPU particles at all (not on a software adapter).
+        v["gpu-used"] = serde_json::json!(self.gpu_particles);
+        Ok(v)
     }
 
     fn particle_plan(&mut self, cmd: &serde_json::Value) -> Option<Result<draw::ParticlePlan, String>> {

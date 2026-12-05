@@ -284,6 +284,9 @@ export class NetClient {
     // Nothing once the WebSocket is closing (the game is over), so no input
     // goes out as a datagram alone.
     if (this.ws.readyState !== WebSocket.OPEN) return;
+    // A spectator's client says nothing to the players (the relay would
+    // drop it anyway).
+    if (this.watching && ['input', 'hash', 'state'].includes(msg.type)) return;
     this.ws.send(encode(msg));
     if (msg.type === 'input' && this.datagrams) {
       this.recent.unshift([msg.tick, msg.input]);
@@ -358,8 +361,9 @@ export class NetClient {
 
 /** Join a room and wait until it starts: {client, start, me, welcome}.
  *  `say` reports progress. `rejoin` holds secrets of seats this browser
- *  held in the room: the relay gives one back if its game is still on. */
-export async function join(url, game, players, delay, say = () => {}, rejoin = []) {
+ *  held in the room: the relay gives one back if its game is still on.
+ *  `watch`: watch the room's game without a seat (src/net.rs watch_with). */
+export async function join(url, game, players, delay, say = () => {}, rejoin = [], { watch = false } = {}) {
   const ws = new WebSocket(withoutQuery(url));
   const client = new NetClient(ws);
   await new Promise((ok, fail) => {
@@ -367,13 +371,22 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
     ws.addEventListener('close', () => fail(new Error(`could not reach the relay at ${withoutQuery(url)}`)), { once: true });
   });
   const room = roomOf(url);
-  const msg = withMeta(hello(room, game, players, delay, url));
+  const msg = watch ? watchHello(url, game, 0) : withMeta(hello(room, game, players, delay, url));
   if (rejoin.length) msg.rejoin = rejoin;
   client.send(msg);
   let welcome = null;
   for (;;) {
     const m = await client.next();
-    if (m.type === 'welcome') {
+    if (m.type === 'welcome' && watch !== !!m.watching) {
+      // A relay from before spectators seats a spectator.
+      client.send({ type: 'leave' });
+      client.close();
+      throw new Error('this relay does not take spectators; it needs a newer gay-engine (or Worker)');
+    } else if (m.type === 'welcome' && watch) {
+      welcome = m;
+      client.watching = true;
+      say(`watching room ${room}${m.resume != null ? '; catching up…' : '; waiting for it to start…'}`);
+    } else if (m.type === 'welcome') {
       welcome = m;
       const who = m.account ? ` (${m.account.name})` : '';
       say(m.rejoined ? `back in room ${room} as player ${m.player + 1}${who}; catching up…`
@@ -381,12 +394,22 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
         : `joined room ${room} as player ${m.player + 1} of ${m.players}${who}; waiting for the others…`);
     } else if (m.type === 'start') {
       if (welcome == null) throw new Error('relay: start before welcome');
-      return { client, start: m, me: welcome.player, welcome };
+      // A spectator's place is one past the last seat: no input is theirs.
+      return { client, start: m, me: watch ? m.players : welcome.player, welcome };
     } else if (m.type === 'error') {
       client.close();
       throw new Error(`relay: ${m.message}`);
     }
   }
+}
+
+/** A spectator's hello for the room at `url` (src/net.rs watch_hello);
+ *  `from`: the first tick whose inputs we still need, past 0 after a drop. */
+export function watchHello(url, game, from = 0) {
+  const msg = withMeta(hello(roomOf(url), game, 0, 0, url));
+  msg.watch = true;
+  if (from > 0) msg.from = from;
+  return msg;
 }
 
 /** The hello that takes our seat back over a new connection after the old
