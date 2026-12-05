@@ -281,7 +281,9 @@ impl Engine {
         let bytes = fs::read(path).with_context(|| format!("--engine: reading {}", path.display()))?;
         let os = Os::of(&bytes).with_context(|| format!("--engine: {} is not a program (not an ELF, PE or Mach-O executable)", path.display()))?;
         let file_name = path.file_name().and_then(|n| n.to_str()).context("--engine needs a file name")?.to_string();
-        let unchecked = match std::process::Command::new(path).arg("--version").output() {
+        // A bare file name would be looked up on the PATH: run the file that was read.
+        let run = if path.components().count() == 1 { Path::new(".").join(path) } else { path.to_path_buf() };
+        let unchecked = match std::process::Command::new(&run).arg("--version").output() {
             Ok(out) if out.status.success() => {
                 check_version(&String::from_utf8_lossy(&out.stdout), path)?;
                 None
