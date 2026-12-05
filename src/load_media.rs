@@ -41,6 +41,14 @@ impl Fuzzable for NetImage {
     }
 }
 
+impl NetImage {
+    /// Its width and height in pixels. (src/http.rs asks only this, so
+    /// gay-server, which decodes no images, can stand in its own NetImage.)
+    pub fn size(&self) -> (u32, u32) {
+        self.0.dimensions()
+    }
+}
+
 /// A TTF or OTF font.
 pub struct Font(pub ab_glyph::FontArc);
 

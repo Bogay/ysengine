@@ -16,6 +16,27 @@ pub mod load;
 #[path = "../../../src/http.rs"]
 #[allow(dead_code)]
 pub mod http;
+/// What src/http.rs needs of src/load_media.rs: the server decodes no
+/// pictures, so an `"as" "image"` fetch answers that it can't.
+pub mod load_media {
+    use crate::load::{Fuzzable, InputKind, LoadError};
+
+    pub struct NetImage(());
+
+    impl NetImage {
+        pub fn size(&self) -> (u32, u32) {
+            (0, 0)
+        }
+    }
+
+    impl Fuzzable for NetImage {
+        const KINDS: &'static [InputKind] = &[InputKind::Image];
+        type Input<'a> = &'a [u8];
+        fn parse(_: &[u8]) -> Result<NetImage, LoadError> {
+            Err(LoadError("gay-server doesn't decode images".into()))
+        }
+    }
+}
 #[path = "../../../src/auth.rs"]
 #[allow(dead_code)]
 pub mod auth;
