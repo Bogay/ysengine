@@ -9,6 +9,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The project website: `backend/website`.** A gay-server app with a home page and the repo's
+  `docs/` and README as pages, exported as a static site with `gay-server export backend/website`.
+  Links between docs become links between pages and the docs' pictures come along; `scripts/check.sh`
+  exports it, so a broken link between docs fails the check.
+
+- **gay-server: `content:` folders leave pictures out, and export ignores links in code.** A
+  `content:` folder may hold PNGs, sounds, videos and fonts beside its text (a docs folder with
+  its pictures); they are skipped instead of stopping the app as "not UTF-8". `gay-server export`
+  only follows `href` and `src` inside tags, so a page showing `<a href="...">` in a code block
+  no longer reports a broken link.
+
 - **Text fields open Steam's on-screen keyboard on a Steam Deck.** In Game Mode, tapping a
   `ui-text-field` or `ui-text-area`, or pressing pad-a on it, opens Steam's keyboard, and leaving the
   field closes it, so a name entry no longer needs Steam+X. The widgets send a new

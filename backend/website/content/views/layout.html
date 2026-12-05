@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{#block title}}GAY Engine{{/block}}</title>
+<meta name="description" content="{{#block description}}GAY Engine (Great Animated Yaml Engine): write 2D and 3D games in YAMLScript, as pure functions, and run them on the desktop and in the browser.{{/block}}">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<header class="top">
+<a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28"> GAY Engine</a>
+<nav class="links">
+<a href="/docs/"{{#if docs}} aria-current="page"{{/if}}>Docs</a>
+<a href="/docs/reference">Reference</a>
+<a href="https://claude.ai/artifact/U7FfoP9EYHeWMEbK1tR7ZU">Examples</a>
+<a href="https://github.com/Bogay/ysengine">GitHub</a>
+</nav>
+</header>
+{{#block body}}
+<div class="cols">
+<nav class="side" aria-label="Documentation">
+{{#each groups as g}}
+<h2>{{g.title}}</h2>
+<ul>
+{{#each g.pages as p}}
+<li><a href="{{p.url}}"{{#if p.current}} aria-current="page"{{/if}}>{{p.title}}</a></li>
+{{/each}}
+</ul>
+{{/each}}
+</nav>
+<main class="doc">
+{{#block content}}{{/block}}
+</main>
+</div>
+{{/block}}
+<footer>
+<p>GAY Engine is released under the <a href="https://github.com/Bogay/ysengine/blob/main/LICENSE">MIT License</a>. This site is built with gay-server from the docs in the repo.</p>
+</footer>
+</html>

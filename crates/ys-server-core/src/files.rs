@@ -78,11 +78,17 @@ pub fn read_folder(dir: &Path, sub: &str, max_total: u64) -> Result<Vec<(String,
 }
 
 /// The `content:` folders' files as text, by path from the app folder.
+/// Pictures, sounds, videos and fonts are left out, so a docs folder can be
+/// content with its pictures beside the pages (serve those from `static:`
+/// or link them elsewhere).
 pub fn read_content(dir: &Path, folders: &[String]) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     let mut total = 0u64;
     for f in folders {
         for (path, bytes) in read_folder(dir, f, MAX_CONTENT)? {
+            if is_media(&path) {
+                continue;
+            }
             total += bytes.len() as u64;
             if total > MAX_CONTENT {
                 return Err(format!("content: the folders hold more than {} MB", MAX_CONTENT >> 20));
@@ -92,6 +98,12 @@ pub fn read_content(dir: &Path, folders: &[String]) -> Result<BTreeMap<String, S
         }
     }
     Ok(out)
+}
+
+/// True for a picture (but not SVG, which is text), sound, video or font.
+fn is_media(path: &str) -> bool {
+    let t = content_type(path);
+    (t.starts_with("image/") && t != "image/svg+xml") || t.starts_with("audio/") || t.starts_with("video/") || t.starts_with("font/")
 }
 
 /// A file of the static folder, ready to send.
@@ -311,6 +323,15 @@ mod tests {
         assert_eq!(s.files.keys().collect::<Vec<_>>(), ["/.well-known/security.txt", "/a.css"]);
         std::os::unix::fs::symlink("..", d.join("public/up")).unwrap();
         assert!(Statics::read(&d, "public", None).unwrap_err().contains("above it"));
+        // Content leaves pictures out, but not SVG, and other bytes are an error.
+        std::fs::create_dir_all(d.join("content")).unwrap();
+        std::fs::write(d.join("content/a.md"), "# A").unwrap();
+        std::fs::write(d.join("content/a.png"), [0x89, b'P', b'N', b'G', 0xff]).unwrap();
+        std::fs::write(d.join("content/b.svg"), "<svg/>").unwrap();
+        let c = read_content(&d, &["content".into()]).unwrap();
+        assert_eq!(c.keys().collect::<Vec<_>>(), ["content/a.md", "content/b.svg"]);
+        std::fs::write(d.join("content/c.bin"), [0xff, 0xfe]).unwrap();
+        assert!(read_content(&d, &["content".into()]).unwrap_err().contains("not UTF-8"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

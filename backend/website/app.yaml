@@ -1,0 +1,7 @@
+# The GAY Engine website: a home page and the repo's own docs (docs/ and
+# README.md, linked into content/), served by gay-server or exported as static files:
+#   gay-server dev backend/website      http://127.0.0.1:8787
+#   gay-server export backend/website   into backend/website/dist/site
+requires: [html, markdown]
+content: [content]
+static: public

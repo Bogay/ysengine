@@ -1,0 +1,15 @@
+{{#extends layout}}
+{{#block title}}{{page.title}} · GAY Engine{{/block}}
+{{#block description}}{{page.summary}}{{/block}}
+{{#block content}}
+{{#if toc}}
+<aside class="toc"><b>On this page</b>
+<ul>{{#each toc as h}}<li><a href="#{{h.id}}">{{h.text}}</a></li>{{/each}}</ul>
+</aside>
+{{/if}}
+<article class="md">
+{{{page.html}}}
+</article>
+<p class="edit"><a href="https://github.com/Bogay/ysengine/blob/main/{{page.repo}}">{{page.repo}} on GitHub</a></p>
+{{/block}}
+{{/extends}}

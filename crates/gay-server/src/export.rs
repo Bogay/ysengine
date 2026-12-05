@@ -258,14 +258,29 @@ pub fn is_external(link: &str) -> bool {
 }
 
 /// The values of the `href` and `src` attributes in HTML, with the five
-/// entities the html package and md-page write decoded.
+/// entities the html package and md-page write decoded. Only inside tags:
+/// `href="x"` in a page's text (code showing HTML, where `<` is `&lt;`) is
+/// not a link.
 pub fn links(html: &str) -> Vec<String> {
     let mut out = Vec::new();
     let lower = html.to_ascii_lowercase();
     let b = lower.as_bytes();
     let mut i = 0;
+    // How far the tags have been followed, and whether that is inside one.
+    let (mut seen, mut in_tag) = (0, false);
     while let Some(at) = lower[i..].find("=").map(|k| k + i) {
         i = at + 1;
+        for &c in &b[seen..at] {
+            match c {
+                b'<' => in_tag = true,
+                b'>' => in_tag = false,
+                _ => {}
+            }
+        }
+        seen = at;
+        if !in_tag {
+            continue;
+        }
         // The attribute name before the `=`, after a space.
         let mut j = at;
         while j > 0 && b[j - 1] == b' ' {
@@ -276,7 +291,7 @@ pub fn links(html: &str) -> Vec<String> {
             j -= 1;
         }
         let name = &lower[j..name_end];
-        if !(name == "href" || name == "src") || j == 0 || !b[j - 1].is_ascii_whitespace() {
+        if name.is_empty() || j == 0 || !b[j - 1].is_ascii_whitespace() {
             continue;
         }
         let mut k = at + 1;
@@ -294,12 +309,16 @@ pub fn links(html: &str) -> Vec<String> {
             let e = lower[k..].find(|c: char| c.is_ascii_whitespace() || c == '>').map(|e| e + k).unwrap_or(b.len());
             (k, e)
         };
-        let v = html[start..end].replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
-        let v = v.trim().to_string();
-        if !v.is_empty() {
-            out.push(v);
+        if name == "href" || name == "src" {
+            let v = html[start..end].replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+            let v = v.trim().to_string();
+            if !v.is_empty() {
+                out.push(v);
+            }
         }
         i = end;
+        // Any attribute's value is skipped whole: a `>` in it doesn't end the tag.
+        seen = end.min(b.len());
     }
     out
 }
@@ -368,5 +387,8 @@ mod tests {
         assert_eq!(links(h), ["/a", "b.html", "c.png", "/s.css", "/q?a=1&b=2"]);
         assert!(links("<a href=\"unclosed").is_empty());
         assert!(links("=").is_empty());
+        // Text and code that show HTML aren't links; a `>` in a value doesn't end the tag.
+        let code = r#"<pre><code>&lt;a href="/no"&gt;</code></pre> a(href="/no2") <a title="x>y" href="/yes">"#;
+        assert_eq!(links(code), ["/yes"]);
     }
 }

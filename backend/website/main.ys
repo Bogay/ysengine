@@ -1,0 +1,184 @@
+!ys-0
+
+# The GAY Engine website: a home page, and the repo's own documentation as
+# pages. content/docs links to the repo's docs/ folder and content/README.md
+# to its README, so the site always shows the docs as they are on the
+# branch it is built from. Links between docs become links between pages;
+# links to other files of the repo (source, games, LICENSE) go to GitHub.
+#
+#   gay-server dev backend/website       serve it, reloading on save
+#   gay-server export backend/website    write it as static files (dist/site)
+#   gay-server test backend/website
+
+REPO =: 'https://github.com/Bogay/ysengine'
+RAW =: 'https://raw.githubusercontent.com/Bogay/ysengine/main/'
+QUOTE =: char(34)
+# A link or picture tag's address: <a href="x" or <img src="x".
+LINK =: re-pattern(str('<(a href|img src)=' QUOTE '([^' QUOTE ']*)' QUOTE))
+
+routes =::
+- [GET, /,        home]
+- [GET, /docs/,   docs-index]
+- [GET, /docs/*,  doc]
+
+# The templates, parsed once: content/views/layout.html is "layout".
+views =:
+  template-parse-all:
+    into {}:
+      for [path content-paths("content/views/")]:
+        name =: clojure::string/replace(subs(path 14) '.html' '')
+        =>: vector(name content-file(path))
+
+defn view(name data):
+  html-render: get(views name) data {"partials" views}
+
+# --- Which repo file is which page ---------------------------------------
+
+# A repo path's page name: "docs/packages/hex.md" is "packages/hex",
+# "docs/prelude/README.md" is "prelude" and README.md is "reference".
+# Nil for a file that isn't a page.
+defn page-name(repo-path):
+  cond:
+    repo-path == 'README.md': 'reference'
+    not(clojure::string/starts-with?(repo-path 'docs/')): nil
+    not(clojure::string/ends-with?(repo-path '.md')): nil
+    else:
+      stem =: subs(repo-path 5 (count(repo-path) - 3))
+      if clojure::string/ends-with?(stem '/README'): subs(stem 0 (count(stem) - 7)) stem
+
+# A page's address. A folder's README is the folder's index, with a trailing
+# slash so that its pages (/docs/prelude/core) sit beside its index.html.
+defn page-url(name):
+  str('/docs/' name if((name == 'prelude') '/' ''))
+
+# The repo paths of every page: README.md and docs/**/*.md.
+repo-paths =:
+  map \(subs(_ 8)):
+    filter \(page-name(subs(_ 8))):
+      content-paths('content/')
+
+# --- Links ---------------------------------------------------------------
+
+# "docs/a/../b.md" is "docs/b.md".
+defn normalize(path):
+  parts =:
+    reduce _ [] clojure::string/split(path re-pattern('/')):
+      fn(acc part):
+        cond:
+          (part == '') || (part == '.'): acc
+          part == '..': if(empty?(acc) acc pop(acc))
+          else: conj(acc part)
+  str: clojure::string/join('/' parts) if(clojure::string/ends-with?(path '/') '/' '')
+
+# Where a link or picture in the repo file `from` goes on the site: `#x`
+# and web addresses stay; a page's file becomes the page; a picture in docs/
+# is served from public/docs (a link to the repo's docs/ folder, so the docs'
+# pictures sit at the same paths); any other file of the repo is on GitHub.
+defn site-url(from attr url):
+  cond:
+    (url == '') || clojure::string/starts-with?(url '#'): url
+    clojure::string/starts-with?(url '//'): url
+    re-find(/^[a-zA-Z][a-zA-Z0-9+.-]*:/ url): url
+    else:
+      cut =: or(clojure::string/index-of(url '#') count(url))
+      path =: subs(url 0 cut)
+      frag =: subs(url cut)
+      dir =: clojure::string/join('/' butlast(clojure::string/split(from re-pattern('/'))))
+      full =:
+        normalize:
+          cond:
+            clojure::string/starts-with?(path '/'): subs(path 1)
+            empty?(dir): path
+            else: str(dir '/' path)
+      name =:
+        page-name: if(clojure::string/ends-with?(full '/') str(full 'README.md') full)
+      cond:
+        name: str(page-url(name) frag)
+        (attr == 'src') && clojure::string/starts-with?(full 'docs/'): str('/' full)
+        attr == 'src': str(RAW full)
+        clojure::string/ends-with?(full '/'): str(REPO '/tree/main/' full frag)
+        else: str(REPO '/blob/main/' full frag)
+
+# The page's HTML with every link and picture on the site's addresses. Only
+# real tags: in code, `<` is `&lt;`, so a `<a href="x">` there is left alone.
+defn fix-links(from html):
+  clojure::string/replace html LINK:
+    fn(m):
+      attr =: if((m.1 == 'img src') 'src' 'href')
+      =>: str('<' m.1 '=' QUOTE site-url(from attr m.2) QUOTE)
+
+# --- Pages ---------------------------------------------------------------
+
+TITLES =::
+  reference: Reference
+
+# Every page by name: {name url repo title summary html outline}.
+pages =:
+  into {}:
+    for [repo repo-paths]:
+      name =: page-name(repo)
+      page =: md-page(content-file(str('content/' repo)))
+      =>: vector(name
+                 hash-map('name' name 'url' page-url(name) 'repo' repo
+                   'title' get(TITLES name or(page.title name))
+                   'summary' page.summary 'outline' page.outline
+                   'html' fix-links(repo page.html)))
+
+# The docs index and the side nav: groups of page names. Docs pages that no
+# group names land in "More", so a new doc shows up without a change here.
+GROUPS =::
+- title: Start here
+  pages: [getting-started, troubleshooting, reference]
+- title: Making games
+  pages: [editor, animation, vfx, accessibility, testing, performance, prelude]
+- title: Online
+  pages: [multiplayer, cloudflare, leaderboard, server]
+- title: Plugins
+  pages: [plugins, spatial, pathfinding, tui, table, markdown, ldtk, aseprite]
+- title: Packages
+  pages: [packages/hex, packages/procgen, packages/yarn, packages/avg, packages/template,
+          packages/html, packages/sdf, packages/credits, packages/cloud-save]
+- title: Tools
+  pages: [lsp, lint, doc-comments, stability]
+
+groups =:
+  named =: set(mapcat(\(_.pages) GROUPS))
+  more =:
+    sort:
+      remove \(or(contains?(named _) clojure::string/starts-with?(_ 'prelude/'))): keys(pages)
+  listed =: concat(GROUPS if(empty?(more) [] [{'title' 'More' 'pages' more}]))
+  vec:
+    for [g listed]:
+      hash-map 'title' g.title 'pages':
+        vec: keep(\(get(pages _)) g.pages)
+
+# The groups, with the page being read (or its folder's index) marked.
+defn nav(here):
+  section =: if(clojure::string/starts-with?(str(here) 'prelude/') 'prelude' here)
+  for [g groups]:
+    assoc g 'pages':
+      for [p g.pages]:
+        assoc(p 'current' (p.name == section))
+
+# --- Handlers -------------------------------------------------------------
+
+defn home(req):
+  html: view('home' hash-map('groups' nav(nil) 'home' true))
+
+defn docs-index(req):
+  html: view('docs' hash-map('groups' nav(nil) 'docs' true))
+
+defn doc(req):
+  name =: clojure::string/replace(get(req.params '*') re-pattern('/$') '')
+  page =: get(pages name)
+  if page:
+    html: view('page' hash-map('page' page 'groups' nav(name) 'toc' filterv(\(_.level == 2) page.outline) 'docs' true))
+    =>: not-found(req)
+
+defn not-found(req):
+  html: 404 view('missing' hash-map('groups' nav(nil)))
+
+# For gay-server export: the pages to write (it follows links from them too).
+# /404.html is the page static hosts send for a path they don't have.
+defn export-paths():
+  concat: vector('/' '/docs/' '/404.html') map(\(_.url) vals(pages))
