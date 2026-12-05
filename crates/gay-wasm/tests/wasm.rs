@@ -118,11 +118,13 @@ fn memory_is_capped_and_traps_are_errors() {
 
 #[test]
 fn state_between_calls_shows_in_the_purity_check() {
-    let wasm = wat::parse_str(TEST).unwrap();
-    let g = gay_wasm::load(&gay_wasm::engine(), "t", &wasm, &["add", "count"]).unwrap();
-    let args = [Value::Int(1), Value::Int(2)];
-    assert!(gay_guest::same_twice(&g, 0, &args).ok().unwrap());
-    assert!(!gay_guest::same_twice(&g, 1, &[]).ok().unwrap());
+    let mut rt = rt();
+    let was = gay_guest::check_twice(true);
+    assert_eq!(run(&mut rt, "(t-add 1 2)"), Ok(Value::Float(3.0)));
+    assert_eq!(run(&mut rt, "(t-echo 1)"), Ok(Value::vec(vec![Value::Int(1)])));
+    let e = run(&mut rt, "(t-count)").unwrap_err();
+    assert!(e.contains("t-count gave 1 and then 2"), "{e}");
+    gay_guest::check_twice(was);
 }
 
 #[test]
