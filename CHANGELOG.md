@@ -42,6 +42,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   as before, and scenes without point lights or fog draw the very same pixels. Desktop, WebGPU and
   WebGL2. See [Point lights and fog](README.md#point-lights-and-fog) and `games/lamps`.
 
+## 0.3.0 (2026-12-05)
+
 - **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
   `{meshes: [x y z ...], mesh: name}` draws many copies of one mesh from a flat list of positions, with
   optional per-item `rots` (a yaw, `[x y z]` or a quaternion each), `scales` and `colors`; `{billboards:
@@ -67,8 +69,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **The lobby hides rooms with other packages.** A game with packages sends its package id in the
   lobby's `list` as well, and the relay leaves out rooms that play with another `plugins.lock`
   (joining them is refused anyway). Rooms and players without packages see each other as before.
-
-## 0.3.0 (2026-12-05)
 
 - **Open seats: players join and leave a game while it runs** ([#485](https://github.com/Bogay/ysengine/issues/485)).
   A game with `seats: open` (and `max-players`) in its `config()` plays in rooms that start with
