@@ -1,6 +1,6 @@
 # The yard of games/rig: parent and child entities (docs/prelude/scene.md,
 # "Parent and child entities"). The tank is a dynamic body; the turret,
-# muzzle, shield, tag, plow and wheels hang off it, with pos relative to it.
+# muzzle, shield, arm, tag, plow and wheels hang off it, with pos relative to it.
 size: [640, 360]
 entities:
 - id: floor
@@ -35,6 +35,21 @@ entities:
   parent: turret
   pos: [0, 0]
   look: {polyline: [[22, -10], [26, 0], [22, 10]], color: '#7fd1ff', width: 2}
+# An arm on the tank's back, posed by inverse kinematics (scene-ik): the
+# arm (upper bone, 24 long), the forearm at the elbow (20 long), the claw
+# at the tip. Each joint draws the bone that runs to its child.
+- id: arm
+  parent: tank
+  pos: [-20, -12]
+  look: [{poly: [[0, -3], [24, -3], [24, 3], [0, 3]], color: '#8d9aa8'}, {circle: 4, color: '#5d6875'}]
+- id: forearm
+  parent: arm
+  pos: [24, 0]
+  look: [{poly: [[0, -2], [20, -2], [20, 2], [0, 2]], color: '#a7b4c2'}, {circle: 3, color: '#5d6875'}]
+- id: claw
+  parent: forearm
+  pos: [20, 0]
+  look: {polyline: [[-2, -6], [4, -4], [4, 4], [-2, 6]], color: '#c9ced8', width: 2}
 - id: tag
   parent: tank
   pos: [0, -40]

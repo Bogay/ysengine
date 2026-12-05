@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`games/rig` shows rigs in motion.** The tank gets an arm that reaches for the gem under the
+  mouse with `scene-ik`, X plays a `bash` clip whose `target:` tracks swing the arm (on top of
+  its IK pose) and ram the plow into crates, and a shot that hits the rival flashes its `tint`
+  red, turret and wheels too. The turret aims with `scene-ik` as well.
+
 - **2D inverse kinematics in the prelude** (`ik`, [docs/prelude/ik.md](docs/prelude/ik.md)).
   `ik-two-bone` solves an arm or a leg with the elbow or knee on the side you pick (`bend` 1 or -1)
   and points it straight at a target out of reach; `ik-chain` moves a longer chain (a tail, a
