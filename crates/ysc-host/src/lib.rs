@@ -10,6 +10,7 @@ pub mod custom;
 pub mod debug;
 pub mod effects;
 pub mod format;
+pub mod memory;
 pub mod pack;
 pub mod perf;
 pub mod plugins;
@@ -336,6 +337,15 @@ impl Instance {
     /// `ysc::Runtime::global_census`).
     pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc::census::Census> {
         self.rt.global_census(name, top, depth)
+    }
+
+    /// The state (`engine-current`) for the profile report's `memory`
+    /// section: `{"state-bytes", "state-values", "largest"}` with the `top`
+    /// largest parts at most `depth` levels down ([`memory::census_json`]).
+    pub fn state_memory(&self, top: usize, depth: usize) -> Json {
+        let c = self.rt.global_census("engine-current", top, depth).unwrap_or_default();
+        let (counts, largest) = memory::census_json(&c, c.bytes);
+        serde_json::json!({"state-bytes": c.bytes, "state-values": counts, "largest": largest})
     }
 
     /// Approximate heap bytes of one entry of a global map, alone or on top of
