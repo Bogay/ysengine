@@ -796,6 +796,21 @@ defn ed-cmd-lang-add(s c):
     (empty?(str(get(c "key" ""))) || empty?(str(get(c "text" "")))): ed-cmd-fail(s c "lang-add needs key and text")
     else: ed-cmd-wait(ed-lang-add(s code str(get(c "key")) str(get(c "text"))) c "lang-save" hash-map("path" ed-lang-path(code)))
 
+# The 3D tool's view of an indoor level (52-3d.ys): {"cut" bool "cut-y"
+# height "bright" bool}, each optional; replies all three. Cut above y hides
+# what is above cut-y and Full bright draws in plain light, in the editor's
+# view only and for this session; a shot shows them with the 3d tool on.
+defn ed-cmd-view-3d(s c):
+  bools =: filter(\(contains?(c _)) ["cut" "bright"])
+  cond:
+    (contains?(c "cut-y") && not(number?(get(c "cut-y")))): ed-cmd-fail(s c "cut-y needs a number")
+    some(\(not(boolean?(get(c _)))) bools): ed-cmd-fail(s c "cut and bright need true or false")
+    else:
+      m =: select-keys(c ["cut" "cut-y" "bright"])
+      m =: if(contains?(m "cut-y") update-in(m ["cut-y"] double) m)
+      s2 =: ed-3d-view-set(s m)
+      =>: ed-cmd-ok(s2 c ed-3d-view(s2))
+
 # name -> [handler needs]: needs is nil, "scene" (a scene is open) or
 # "entity" (and "id" names one of its entities).
 ED-CMDS =::
@@ -854,6 +869,7 @@ ED-CMDS =::
   save:: vector(ed-cmd-save "scene")
   scene-set:: vector(ed-cmd-scene-set "scene")
   preview-camera:: vector(ed-cmd-view "scene")
+  view-3d:: vector(ed-cmd-view-3d nil)
   lint:: vector(ed-cmd-lint nil)
   def-of:: vector(ed-cmd-def-of nil)
   refs:: vector(ed-cmd-refs nil)
