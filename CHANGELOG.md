@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Text fields open Steam's on-screen keyboard on a Steam Deck.** In Game Mode, tapping a
+  `ui-text-field` or `ui-text-area`, or pressing pad-a on it, opens Steam's keyboard, and leaving the
+  field closes it, so a name entry no longer needs Steam+X. The widgets send a new
+  `{"screen-keyboard" true}` effect, which the desktop engine turns into `steam://open/keyboard`
+  under Steam's gamepad UI (no Steamworks needed) and ignores elsewhere.
+  `GAY_ENGINE_SCREEN_KEYBOARD=steam` or `off` overrides the check.
+
 - **Editor: Full bright shades faces by direction.** The 3D tool's Full bright lit everything with
   one grey sun, so a white box's top matched the floor and boxes read as hollow. Each face now gets a
   grey by which way it turns (up lightest, then x, z, down) and is lighter higher up, so boxes read

@@ -31,6 +31,14 @@ pub fn url(v: &serde_json::Value) -> Result<&str, String> {
 /// Prints `[open] address` either way, and why when it could not.
 pub fn open(url: &str) {
     println!("[open] {url}");
+    if let Err(e) = spawn(url) {
+        eprintln!("[open] no system opener ({e}): {url}");
+    }
+}
+
+/// Hand `url` to the system's opener, without waiting for it. Callers check
+/// the address first.
+pub fn spawn(url: &str) -> std::io::Result<()> {
     let mut cmd = if cfg!(target_os = "macos") {
         std::process::Command::new("open")
     } else if cfg!(windows) {
@@ -42,13 +50,10 @@ pub fn open(url: &str) {
         std::process::Command::new("xdg-open")
     };
     cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    match cmd.spawn() {
-        // Wait on another thread, so the opener leaves no zombie behind.
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-        }
-        Err(e) => eprintln!("[open] no system opener ({e}): {url}"),
-    }
+    let mut child = cmd.spawn()?;
+    // Wait on another thread, so the opener leaves no zombie behind.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 #[cfg(test)]

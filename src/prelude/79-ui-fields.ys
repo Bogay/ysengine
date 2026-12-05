@@ -320,6 +320,7 @@ defn ui-impl-fields-field-draw(ui id r v opts w):
   px =: (x0 + nth(xs ca)) - sx
   cx =: (x0 + nth(xs (ca + count(pre)))) - sx
   ui =: if(w.focused ui-impl-ime(ui cx r.1 r.3) ui)
+  ui =: ui-impl-osk(ui w)
   ui =: if((w.focused && ui-impl-fields-blink?(ui) && (cx >= (x0 - 1)) && (cx <= ((x0 + iw) + 1))) ui-impl-draw(ui ui-impl-rect(vector((cx - 1) y 2 lh) tc)) ui)
   if empty?(pre): ui ui-impl-draw(ui ui-impl-rect(vector(max(x0 px) ((y + lh) - 1) (cx - max(x0 px)) 1) ui-impl-color(ui "text")))
 
@@ -1092,6 +1093,7 @@ defn ui-impl-fields-area-draw(ui id r v opts w):
   ui =: if((w.focused && shown && ui-impl-fields-blink?(ui)) ui-impl-draw(ui caret) ui)
   pre =: if((w.focused && shown && not(get(opts "read-only"))) input-preedit(ui-impl-in(ui)) "")
   ui =: if((w.focused && shown && not(get(opts "read-only"))) ui-impl-ime(ui (in.0 + cx) (in.1 + ((ry - top) * g.lh)) g.lh) ui)
+  ui =: if(not(get(opts "read-only")) ui-impl-osk(ui w) ui)
   # The IME's text goes at the caret, over what follows it on the line.
   px =: in.0 + cx
   py =: in.1 + ((ry - top) * g.lh)
