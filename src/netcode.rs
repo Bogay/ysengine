@@ -1438,6 +1438,33 @@ mod tests {
         }
     }
 
+    /// A tick a join landed on that runs again in a re-run, and settles as
+    /// it does, still hands its `joined` to that run (#638: the re-run lost
+    /// it, so every machine agreed on a state that never saw the join).
+    #[test]
+    fn rollback_rerun_keeps_a_joins_changes() {
+        let n = json!("n");
+        let mut r = Rollback::new(0, 2, 2, 8, &n);
+        r.seat(&open_start(&[0]));
+        r.change(&json!({"type": "joined", "player": 1, "tick": 4, "n": 0, "meta": {"name": "Bo"}})).unwrap();
+        for t in 2..8 {
+            r.local(json!(format!("a{t}")));
+            r.receive(0, t, json!(format!("a{t}")));
+            assert_eq!(r.run(t.saturating_sub(2)).changes.is_some(), t == 6, "first runs: only 4 has the join");
+        }
+        // Bo's real inputs arrive: 4 and 5 ran on guesses that were wrong.
+        for t in 4..8 {
+            r.receive(1, t, json!(format!("b{t}")));
+        }
+        assert_eq!(r.rollback_to(), Some(4));
+        let to = r.next;
+        for t in 4..to {
+            let step = r.run(t);
+            assert_eq!(step.changes, (t == 4).then(|| json!({"joined": [{"player": 1, "meta": {"name": "Bo"}}]})), "re-run of {t}");
+        }
+        assert!(r.settled() > 4, "4 settled during the re-run");
+    }
+
     /// A newcomer in a seat somebody left is guessed from the neutral input
     /// until their own arrives, not from what the seat's last player sent.
     #[test]

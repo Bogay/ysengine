@@ -119,7 +119,19 @@ async function browserPlayer(name) {
     const n = window.game.net;
     return { me: n?.lock.me, tick: n?.lock.next, rollback: !!n?.rollback, matched: n?.check.matched ?? null, catchUp: n?.catchUp, desync: n?.desync ?? null, error: window.game.error ?? null };
   });
-  return { page, status };
+  /** The name the game's state gives seat `p` (net.meta), and its news. */
+  const seen = () => page.evaluate(async () => {
+    const s = await window.game.getState();
+    return { names: (s?.net?.meta ?? []).map((m) => m?.name ?? null), news: s?.news ?? null };
+  });
+  return { page, status, seen };
+}
+
+/** A newcomer's state (which matches the others' by hash) must have heard
+ *  their own sit-down: their name in net.meta, and the news (#634, #638). */
+async function heardJoin(player, name) {
+  const s = await player.seen();
+  if (s.names[1] !== name || s.news !== `${name} sat down`) throw new Error(`${name}'s game missed their sit-down: ${JSON.stringify(s)}`);
 }
 
 let code = 0;
@@ -138,6 +150,7 @@ try {
     if (b.desync || b.error || ann.error) throw new Error(`Bob ${JSON.stringify(b)}, Ann ${ann.error}`);
     return b.matched >= bobIn + 120 && ann.synced >= bobIn + 120 && b;
   });
+  await heardJoin(bob, 'Bob');
   console.log(`Bob joined on tick ${bobIn} (catching up from 0), in sync with Ann at tick ${both.matched}`);
   // Bob leaves: his page goes away.
   await bob.page.goto('about:blank');
@@ -153,6 +166,7 @@ try {
     if (c.desync || c.error || ann.error) throw new Error(`Cy ${JSON.stringify(c)}, Ann ${ann.error}`);
     return c.matched >= cyIn + 120 && ann.synced >= cyIn + 120 && c;
   });
+  await heardJoin(cy, 'Cy');
   if (!(cyIn > bobOut)) throw new Error(`Cy joined on ${cyIn}, not after Bob left on ${bobOut}`);
   console.log(`Cy joined on tick ${cyIn} in Bob's seat, in sync with Ann at tick ${cyOk.matched}`);
   mkdirSync(opts.out, { recursive: true });
