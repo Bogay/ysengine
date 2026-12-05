@@ -251,6 +251,8 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
+- **`games/easel`**: a [canvas](#canvases). Paint a 16x16 picture with the mouse; the view draws
+  it into a canvas image that shows as a big sprite, as a tilemap's sheet and as a turning cube's texture.
 - **`games/skyline`**: parallax, nine-slice and repeating sprites: a scene camera scrolls over
   image layers that repeat forever, each at its own `parallax`, and a ui panel and buttons are
   drawn from one small sheet whose regions carry a `slice`.
@@ -787,6 +789,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](#3d-groups). |
 | `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](#shadows); default 0). See [2D lights](#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` (or a point light, with `pos`) | 3D, see [3D](#3d) below |
+| `canvas: name` | draws `draw: [cmd ...]` into an image of `size: [w h]` pixels over `background` (default clear) that later commands name like a PNG: `sprite`, `sprites`, a tilemap `sheet`, a `mesh` `texture`, a `billboard`. Draws nothing where it stands. See [Canvases](#canvases) |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d`, `cut-y`, `full-bright` and `input`. See [host](docs/prelude/host.md) |
 
 Any command may carry `blend: add`: its colour is added to what is under it (scaled by its
@@ -874,6 +877,37 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
 - The scene editor's Assets tool slices a sheet into regions and sets their
   pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
   as the `slice` command: see [docs/editor.md](docs/editor.md#slicing-a-sprite-sheet).
+
+### Canvases
+
+A `canvas` command draws other commands into an image at run time, which any command that
+takes an image name can then use: paint a skin and see it on a model, draw a minimap once and
+show it as a sprite, build a tileset in code. `games/easel` paints one and shows it as a
+sprite, as a tilemap's sheet and on a turning cube.
+
+```yaml
+- canvas: skin             # the image's name, used like assets/skin.png
+  size: [32, 32]           # in pixels, 1 to 4096 a side
+  background: '#ffffff'    # default: clear
+  draw:                    # any 2D or 3D commands, with (0, 0) the image's top left
+  - rects: [0, 0, 1, 1,  1, 0, 1, 1]
+    colors: ['#e05a47', '#3f6fd8']
+- mesh: cube
+  texture: skin
+```
+
+- The picture comes from the game's state, as the rest of the view does: keep the strokes or
+  cells in the state and draw them into the canvas each frame. The engine keeps the image on
+  the GPU and draws it again only when the canvas's `draw`, `size` or `background` change, so
+  a still picture costs a hash of its commands per frame. Saves, replays, rollback, `shot` and
+  `movie` need nothing more.
+- Put the canvas before the commands that use it. A frame whose view has no `canvas` of that
+  name no longer has the image, so a sprite naming it then looks for `assets/<name>.png`.
+- A canvas may use other canvases drawn before it, but not itself, and `post` passes don't run
+  inside one. Shaders that move with `time` are drawn at the time the canvas last changed.
+- Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
+  darker where they are partly clear; give it a `background` when that shows.
+- In a hosted game's `viewport`, canvas names are the hosted game's own, as asset names are.
 
 ### Nine-slice and repeating sprites
 

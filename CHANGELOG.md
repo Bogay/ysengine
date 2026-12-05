@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Canvases: draw into an image at run time** ([#409](https://github.com/Bogay/ysengine/issues/409)). A
+  `canvas: name` command draws its `draw` commands into an image of `size` pixels that `sprite`,
+  `sprites`, a tilemap `sheet`, a mesh `texture` and a `billboard` can name like a PNG, on the desktop
+  and in the browser. It is drawn again only when what it holds changes. New sample `games/easel`.
+  Alpha blending now builds up alpha as "over" does, so soft edges no longer leave a partly clear
+  pixel in an opaque frame (`shot` PNGs and `post` passes were a little see-through there).
+
 - **Text fields open Steam's on-screen keyboard on a Steam Deck.** In Game Mode, tapping a
   `ui-text-field` or `ui-text-area`, or pressing pad-a on it, opens Steam's keyboard, and leaving the
   field closes it, so a name entry no longer needs Steam+X. The widgets send a new
