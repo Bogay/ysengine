@@ -102,6 +102,10 @@ tab, and runs only when started by hand (Actions > Release > Run workflow):
    on `main`, pushes the `Release <version>` commit to `release/v<version>` and opens a pull
    request. `skip_checks` leaves out `scripts/check.sh --full` (about an hour on a GitHub
    runner; its logs are kept as the `check-logs` artifact); `dry_run` only shows the plan.
+   It then runs `scripts/perf.sh` on the release commit as a report only: a slower case
+   doesn't stop the release. The run's summary page shows how long each `release.sh` and
+   `check.sh` step took, slowest first, and the benchmark table. Locally, the step times are
+   in `out/release/timings.tsv` and `out/check/timings.tsv`.
    Opening the pull request needs Settings > Actions > General > "Allow GitHub Actions to
    create and approve pull requests"; without it the run pushes the branch and links the page
    that opens one.
