@@ -1,0 +1,14 @@
+# Campfire tests: run with `gay-engine test games/campfire`.
+
+env =:: {"seed": 1, "net": {"me": 0, "players": 3, "seats": "open", "seated": [0], "meta": [{"name": "Ann"}]}}
+s0 =: init(env)
+# Cy sits down on tick 5 while Ann holds right; Ann leaves on tick 6.
+s1 =: update(s0 {"dt" 0.1 "tick" 5 "players" [{"keys" {"right" true}} nil {"keys" {}}] "joined" [{"player" 2 "meta" {"name" "Cy"}}]})
+s2 =: update(s1 {"dt" 0.1 "tick" 6 "players" [nil nil {"keys" {}}] "left" [{"player" 0}]})
+
+=>: check(
+  expect("alone at the start" keys(s0.sparks) [0])
+  expect("Cy sat down" [sort(keys(s1.sparks)) s1.news] [[0 2] "Cy sat down"])
+  expect("Ann moved right" (get-in(s1.sparks [0 "x"]) > get-in(s0.sparks [0 "x"])) true)
+  expect("Ann left" [keys(s2.sparks) s2.news] [[2] "Ann left"])
+  expect("offline, one spark" keys(init({"seed" 1}).sparks) [0]))

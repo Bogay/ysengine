@@ -109,12 +109,14 @@ pub fn clean_room(name: &str) -> String {
 /// A `hello` for `room` at the relay `url` (JSON). `login`: the login
 /// token to send when the URL has none. `rollback`: the game plays by
 /// rollback (netcode::with_netcode). `packs`: the id of the game's package
-/// files, when it has some (netcode::with_packs).
+/// files, when it has some (netcode::with_packs). `seats`: the most
+/// players of a game with open seats (netcode::with_seats), none for fixed.
 #[wasm_bindgen(js_name = netHello)]
 #[allow(clippy::too_many_arguments)]
-pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>) -> String {
+pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>, seats: Option<u32>) -> String {
     let h = netcode::hello_message(room, game, players as usize, tick(delay), url, runtime, login.as_deref());
-    netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref()).to_string()
+    let h = netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref());
+    netcode::with_seats(h, seats.map(|s| s as usize)).to_string()
 }
 
 /// What the id of the game's package files is the SHA-256 of, from its
@@ -130,9 +132,10 @@ pub fn packs_text(lock: &str) -> String {
 /// The `hello` that takes our seat back (JSON).
 #[wasm_bindgen(js_name = netRejoinHello)]
 #[allow(clippy::too_many_arguments)]
-pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: f64, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>) -> String {
+pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: f64, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>, seats: Option<u32>) -> String {
     let h = netcode::rejoin_message(url, game, secret, tick(from), runtime, login.as_deref());
-    netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref()).to_string()
+    let h = netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref());
+    netcode::with_seats(h, seats.map(|s| s as usize)).to_string()
 }
 
 /// Whether a room's `start` (JSON) says it plays by rollback.
@@ -333,6 +336,24 @@ impl NetLockstep {
     pub fn take(&mut self) -> String {
         json!(self.0.take()).to_string()
     }
+
+    /// The seats from the room's `start` (JSON): an open room's.
+    pub fn seat(&mut self, start: &str) -> Result<(), JsError> {
+        self.0.seat(&value(start)?);
+        Ok(())
+    }
+
+    /// A `joined` or `left` from the relay (JSON); throws when its tick
+    /// already ran here.
+    pub fn change(&mut self, msg: &str) -> Result<(), JsError> {
+        self.0.change(&value(msg)?).map_err(|e| JsError::new(&e))
+    }
+
+    /// What changed in the seats on the next tick: `{joined, left}` (JSON)
+    /// to add to its input, or null.
+    pub fn changes(&self) -> Option<String> {
+        self.0.changes().map(|c| c.to_string())
+    }
 }
 
 //------------------------------------------------------------------ rollback
@@ -429,6 +450,23 @@ impl NetRollback {
     #[wasm_bindgen(js_name = shouldSkip)]
     pub fn should_skip(&mut self, rtt_ticks: f64) -> bool {
         self.0.should_skip(rtt_ticks)
+    }
+
+    /// The seats from the room's `start` (JSON): an open room's.
+    pub fn seat(&mut self, start: &str) -> Result<(), JsError> {
+        self.0.seat(&value(start)?);
+        Ok(())
+    }
+
+    /// A `joined` or `left` from the relay (JSON); throws when its tick
+    /// already settled here.
+    pub fn change(&mut self, msg: &str) -> Result<(), JsError> {
+        self.0.change(&value(msg)?).map_err(|e| JsError::new(&e))
+    }
+
+    /// What changed in the seats on `at`: `{joined, left}` (JSON), or null.
+    pub fn changes(&self, at: f64) -> Option<String> {
+        self.0.changes(tick(at)).map(|c| c.to_string())
     }
 }
 

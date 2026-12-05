@@ -211,8 +211,14 @@ impl Room {
         let ghosts: Vec<usize> = (0..room.seats.len())
             .filter(|&i| room.seats[i].connected && !seated.iter().any(|(p, _)| *p == i))
             .collect();
+        if !ghosts.is_empty() {
+            self.load_log().await?;
+        }
         for i in &ghosts {
-            if let Some(msg) = room.disconnect(*i, now_ms(), self.grace_ms()) {
+            if let Some(mut msg) = room.disconnect(*i, now_ms(), self.grace_ms()) {
+                if let Some(log) = self.log.borrow_mut().as_mut() {
+                    room.stamp(log, &mut msg);
+                }
                 for (_, other) in &seated {
                     Self::send(other, &msg);
                 }
@@ -410,9 +416,12 @@ impl Room {
         let mut room = self.load().await?.unwrap_or_else(|| relay::Room::new(&hello));
         self.load_log().await?;
         let seed = || (js_sys::Math::random() * 2147483648.0) as u64;
-        let seated = match room.seat(&name, &hello, seed, secret) {
-            Ok(s) => s,
-            Err(refusal) => return Self::refuse(ws, &refusal),
+        let seated = {
+            let mut log = self.log.borrow_mut();
+            match room.seat_logged(&name, &hello, log.as_mut().expect("loaded above"), seed, secret) {
+                Ok(s) => s,
+                Err(refusal) => return Self::refuse(ws, &refusal),
+            }
         };
         let me = seated.me;
         // Everything a returning player must get (welcome, start, the log)
@@ -428,11 +437,10 @@ impl Room {
         }
         ws.serialize_attachment(me)?;
         *self.room.borrow_mut() = Some(room.clone());
-        let mut welcome = seated.welcome;
+        let welcome = seated.welcome;
         if let Some(r) = &seated.rejoined {
             let log = self.log.borrow();
             let log = log.as_ref().expect("loaded above");
-            welcome["resume"] = log.resume(me, room.delay).into();
             Self::send(ws, &welcome);
             Self::send(ws, &r.start);
             for text in log.replay(r.from) {
@@ -445,7 +453,8 @@ impl Room {
                     }
                 }
             }
-            console_log!("room {name}: player {} is back", me + 1);
+            let verb = if r.joined { "joined the game" } else { "is back" };
+            console_log!("room {name}: player {} {verb}", me + 1);
         } else {
             Self::send(ws, &welcome);
         }
@@ -454,6 +463,10 @@ impl Room {
                 self.deliver(p, &other, relay::encode(start));
             }
             console_log!("room {name} started");
+        }
+        // A `joined` is in the log now: store it with the room.
+        if seated.rejoined.as_ref().is_some_and(|r| r.joined) {
+            self.flush().await?;
         }
         self.state.storage().put(NAME, &name).await?;
         self.save(Some(room.clone())).await?;
@@ -469,9 +482,16 @@ impl Room {
             Self::refuse(ws, &refusal)?;
             return self.gone(ws).await;
         }
+        if relay::says_leave(text) {
+            let _ = ws.close(Some(1000), Some("bye"));
+            return self.gone_for(ws, true).await;
+        }
         let Some(out) = relay::forward(text, me) else { return Ok(()) };
+        // An open room sends each input back to its sender too: it counts
+        // there only once the relay has it (src/netcode.rs `Roster`).
+        let echo = out.input_tick.is_some() && self.room.borrow().as_ref().is_some_and(|r| r.open.is_some());
         for (p, other) in self.seated() {
-            if p != me {
+            if p != me || echo {
                 self.deliver(p, &other, out.text.clone());
             }
         }
@@ -495,6 +515,11 @@ impl Room {
     /// A player's socket went away: hold their seat or free it, and tell
     /// the others.
     async fn gone(&self, ws: &WebSocket) -> Result<()> {
+        self.gone_for(ws, false).await
+    }
+
+    /// `gone`; `left`: the player said `leave`, so no seat is held.
+    async fn gone_for(&self, ws: &WebSocket, left: bool) -> Result<()> {
         let Some(me) = ws.deserialize_attachment::<usize>().ok().flatten() else { return Ok(()) };
         // Only once per socket, whether it closed or failed.
         ws.serialize_attachment(Option::<usize>::None)?;
@@ -504,12 +529,20 @@ impl Room {
         }
         let Some(mut room) = self.load().await? else { return Ok(()) };
         self.load_log().await?;
-        if let Some(msg) = room.disconnect(me, now_ms(), self.grace_ms()) {
+        let grace = if left { 0 } else { self.grace_ms() };
+        if let Some(mut msg) = room.disconnect(me, now_ms(), grace) {
+            if let Some(log) = self.log.borrow_mut().as_mut() {
+                room.stamp(log, &mut msg);
+            }
             for (p, other) in self.seated() {
                 if p != me {
                     self.deliver(p, &other, relay::encode(&msg));
                 }
             }
+        }
+        // A `left` goes to storage at once, like inputs while someone is away.
+        if room.open.is_some() && room.started {
+            self.flush().await?;
         }
         if room.next_deadline().is_some() {
             self.flush().await?;
@@ -581,8 +614,14 @@ impl DurableObject for Room {
         if room.started {
             self.load_log().await?;
             self.flush().await?;
-            let leaves = room.expire(now_ms());
+            let mut leaves = room.expire(now_ms());
+            if let Some(log) = self.log.borrow_mut().as_mut() {
+                for leave in &mut leaves {
+                    room.stamp(log, leave);
+                }
+            }
             if !leaves.is_empty() {
+                self.flush().await?;
                 for (p, other) in self.seated() {
                     for leave in &leaves {
                         self.deliver(p, &other, relay::encode(leave));

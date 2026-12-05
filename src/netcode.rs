@@ -55,6 +55,12 @@ pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
     if let Some(m) = start.get("meta").filter(|m| m.is_array()) {
         env["meta"] = m.clone();
     }
+    // An open room (#485): `players` is how many seats it may have, and
+    // `seated` who sat when it started.
+    if start.get("seats").and_then(Value::as_str) == Some("open") {
+        env["seats"] = json!("open");
+        env["seated"] = start.get("seated").cloned().unwrap_or(json!([]));
+    }
     env
 }
 
@@ -300,6 +306,128 @@ pub fn state_diff(a: &Value, b: &Value, max: usize) -> Vec<String> {
     out
 }
 
+//-------------------------------------------------------------------- roster
+
+/// Who sits in which seat on each tick. In a room with fixed seats that is
+/// everyone, always. In an open room (#485) players come and go: the relay
+/// says so with a `joined` or `left` for a tick (relay::Room::stamp), which
+/// no machine has run yet, so every machine runs that tick with the new
+/// seats. A seat nobody sits in sends no input, and nobody waits for it;
+/// its input in `input.players` is null.
+///
+/// For that promise to hold, a machine in an open room counts its own
+/// input only once the relay sent it back (`echo` in `Lockstep` and
+/// `Rollback`), like everyone else's: so no machine runs (or, by
+/// rollback, settles) a tick the relay has not seen every input for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Roster {
+    /// By seat: taken at the start.
+    first: Vec<bool>,
+    /// The changes by tick, in the order the relay sent them: the seat,
+    /// whether it joined, and what `input.joined` says about them.
+    changes: BTreeMap<u64, Vec<(usize, bool, Value)>>,
+    /// The number (`n`) the next change from the relay has: one heard
+    /// again (the log replayed after a rejoin) is skipped.
+    next_n: u64,
+}
+
+impl Roster {
+    /// Every seat taken, for good: a room with fixed seats.
+    pub fn fixed(players: usize) -> Roster {
+        Roster { first: vec![true; players], changes: BTreeMap::new(), next_n: 0 }
+    }
+
+    /// The seats of a room as its `start` says: `seated` in an open room,
+    /// every one of `players` otherwise.
+    pub fn of_start(players: usize, start: &Value) -> Roster {
+        let mut r = Roster::fixed(players);
+        if start.get("seats").and_then(Value::as_str) == Some("open") {
+            let seated: Vec<u64> = start.get("seated").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            r.first = (0..players).map(|p| seated.contains(&(p as u64))).collect();
+        }
+        r
+    }
+
+    /// Whether seat `p` is taken on `tick`.
+    pub fn here(&self, p: usize, tick: u64) -> bool {
+        let mut here = self.first.get(p).copied().unwrap_or(false);
+        for (_, cs) in self.changes.range(..=tick) {
+            for (q, joined, _) in cs {
+                if *q == p {
+                    here = *joined;
+                }
+            }
+        }
+        here
+    }
+
+    /// A `joined` or `left` from the relay: its tick, or None when it is not
+    /// one, was heard before, or names no seat this room has.
+    pub fn change(&mut self, msg: &Value) -> Option<u64> {
+        let joined = match msg.get("type").and_then(Value::as_str) {
+            Some("joined") => true,
+            Some("left") => false,
+            _ => return None,
+        };
+        let p = msg.get("player").and_then(Value::as_u64)? as usize;
+        let tick = msg.get("tick").and_then(Value::as_u64)?;
+        if p >= self.first.len() {
+            return None;
+        }
+        if let Some(n) = msg.get("n").and_then(Value::as_u64) {
+            if n < self.next_n {
+                return None;
+            }
+            self.next_n = n + 1;
+        }
+        let mut who = json!({"player": p});
+        for k in ["meta", "account"] {
+            if let Some(v) = msg.get(k).filter(|v| v.is_object()) {
+                who[k] = v.clone();
+            }
+        }
+        self.changes.entry(tick).or_default().push((p, joined, who));
+        Some(tick)
+    }
+
+    /// What `update` hears of the changes on `tick`: `joined`, the players
+    /// who sat down (`{"player" p}`, with their `meta` and `account` when
+    /// they have them), and `left`, the ones who stood up (`{"player" p}`).
+    pub fn changes_at(&self, tick: u64) -> Option<Value> {
+        let cs = self.changes.get(&tick)?;
+        let pick = |j: bool| cs.iter().filter(|c| c.1 == j).map(|c| c.2.clone()).collect::<Vec<_>>();
+        let mut out = serde_json::Map::new();
+        for (k, v) in [("joined", pick(true)), ("left", pick(false))] {
+            if !v.is_empty() {
+                out.insert(k.into(), Value::Array(v));
+            }
+        }
+        Some(canon(Value::Object(out)))
+    }
+
+    /// Fold the changes before `tick` into the seats (they ran, settled).
+    pub fn forget_below(&mut self, tick: u64) {
+        while let Some((&t, _)) = self.changes.first_key_value() {
+            if t >= tick {
+                break;
+            }
+            let (_, cs) = self.changes.pop_first().expect("there is one");
+            for (p, joined, _) in cs {
+                self.first[p] = joined;
+            }
+        }
+    }
+}
+
+/// An online update's input with what changed in the seats on its tick
+/// (`Roster::changes_at`): `joined` and `left`, when anybody did.
+pub fn with_changes(mut input: Value, changes: Option<Value>) -> Value {
+    if let (Value::Object(m), Some(Value::Object(c))) = (&mut input, changes) {
+        m.extend(c);
+    }
+    input
+}
+
 //------------------------------------------------------------------ lockstep
 
 /// Which inputs have arrived and which tick may run next. Pure bookkeeping,
@@ -311,13 +439,19 @@ pub struct Lockstep {
     /// The next network tick to run.
     pub next: u64,
     inputs: BTreeMap<u64, Vec<Option<Value>>>,
+    /// Who sits where, by tick (everyone, with fixed seats).
+    pub roster: Roster,
+    /// An open room: our own input counts once the relay echoes it back
+    /// (see `Roster`); until then it waits in `own`.
+    pub echo: bool,
+    own: BTreeMap<u64, Value>,
 }
 
 impl Lockstep {
     /// The first `delay` ticks run on `neutral` (nothing pressed) for
     /// everybody, since nobody's input can be there yet.
     pub fn new(me: usize, players: usize, delay: u64, neutral: &Value) -> Lockstep {
-        let mut l = Lockstep { me, players, delay, next: 0, inputs: BTreeMap::new() };
+        let mut l = Lockstep { me, players, delay, next: 0, inputs: BTreeMap::new(), roster: Roster::fixed(players), echo: false, own: BTreeMap::new() };
         for t in 0..delay {
             l.inputs.insert(t, vec![Some(neutral.clone()); players]);
         }
@@ -334,41 +468,76 @@ impl Lockstep {
         slot[player] = Some(input);
     }
 
-    /// Every player's input for the next tick is here.
-    pub fn ready(&self) -> bool {
-        self.inputs.get(&self.next).is_some_and(|s| s.iter().all(Option::is_some))
+    /// Take the seats from the room's `start`: an open room's (`Roster`),
+    /// where our own input counts once the relay echoes it.
+    pub fn seat(&mut self, start: &Value) {
+        self.roster = Roster::of_start(self.players, start);
+        self.echo = start.get("seats").and_then(Value::as_str) == Some("open");
     }
 
-    /// The players whose input for the next tick has not arrived.
+    /// Every seated player's input for the next tick is here.
+    pub fn ready(&self) -> bool {
+        self.waiting_for().is_empty()
+    }
+
+    /// The seated players whose input for the next tick has not arrived.
     pub fn waiting_for(&self) -> Vec<usize> {
         let slot = self.inputs.get(&self.next);
-        (0..self.players).filter(|&p| slot.is_none_or(|s| s[p].is_none())).collect()
+        (0..self.players).filter(|&p| self.roster.here(p, self.next) && slot.is_none_or(|s| s[p].is_none())).collect()
     }
 
-    /// Whether `player`'s input for `tick` is here.
+    /// A `joined` or `left` from the relay (see `Roster`). Its tick has not
+    /// run yet, unless the relay broke its promise: then `Err`.
+    pub fn change(&mut self, msg: &Value) -> Result<(), String> {
+        match self.roster.change(msg) {
+            Some(t) if t < self.next => Err(format!("the relay moved the seats on tick {t}, which already ran here")),
+            _ => Ok(()),
+        }
+    }
+
+    /// What changed in the seats on the next tick (`with_changes`).
+    pub fn changes(&self) -> Option<Value> {
+        self.roster.changes_at(self.next)
+    }
+
+    /// Whether `player`'s input for `tick` is here (ours: or sent, and not
+    /// back from the relay yet).
     pub fn has(&self, player: usize, tick: u64) -> bool {
-        self.inputs.get(&tick).is_some_and(|s| s.get(player).is_some_and(Option::is_some))
+        (player == self.me && self.own.contains_key(&tick))
+            || self.inputs.get(&tick).is_some_and(|s| s.get(player).is_some_and(Option::is_some))
     }
 
     /// Our own input, sampled now: it is for the tick `delay` ahead of the
     /// next one. Returns that tick, to send with it, or None when our input
     /// for it is already here (a player who rejoined replays their own
     /// inputs from the relay's log until they reach the present).
+    /// In an open room, we send nothing for a tick our seat is not taken
+    /// on (before we joined).
     pub fn local(&mut self, input: Value) -> Option<u64> {
         let tick = self.next + self.delay;
-        if self.has(self.me, tick) {
+        if self.has(self.me, tick) || !self.roster.here(self.me, tick) {
             return None;
         }
-        self.receive(self.me, tick, input);
+        if self.echo {
+            self.own.insert(tick, input);
+        } else {
+            self.receive(self.me, tick, input);
+        }
         Some(tick)
     }
 
-    /// Take every player's input for the next tick and move on. Call only
-    /// when `ready()`.
+    /// Take every player's input for the next tick and move on (null for
+    /// an empty seat). Call only when `ready()`.
     pub fn take(&mut self) -> Vec<Value> {
         let slot = self.inputs.remove(&self.next).unwrap_or_default();
+        let t = self.next;
         self.next += 1;
-        slot.into_iter().map(|i| i.unwrap_or(Value::Null)).collect()
+        self.own.remove(&t);
+        let taken: Vec<Value> = (0..self.players)
+            .map(|p| if self.roster.here(p, t) { slot.get(p).cloned().flatten().unwrap_or(Value::Null) } else { Value::Null })
+            .collect();
+        self.roster.forget_below(self.next);
+        taken
     }
 }
 
@@ -465,6 +634,13 @@ pub struct Rollback {
     heard: Vec<Option<u64>>,
     /// Recent frame advantages, for `should_skip`.
     samples: std::collections::VecDeque<f64>,
+    /// Who sits where, by tick (everyone, with fixed seats).
+    pub roster: Roster,
+    /// An open room: our own input is real for running ticks, but counts
+    /// toward the confirmed frontier only once the relay echoes it back
+    /// (see `Roster`); until then it waits in `own`.
+    pub echo: bool,
+    own: BTreeMap<u64, Value>,
 }
 
 #[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
@@ -484,6 +660,9 @@ impl Rollback {
             ran: BTreeMap::new(),
             heard: vec![None; players],
             samples: Default::default(),
+            roster: Roster::fixed(players),
+            echo: false,
+            own: BTreeMap::new(),
         };
         for t in 0..delay {
             r.inputs.insert(t, vec![Some(neutral.clone()); players]);
@@ -512,7 +691,14 @@ impl Rollback {
     }
 
     fn real(&self, player: usize, tick: u64) -> Option<&Value> {
-        self.inputs.get(&tick)?.get(player)?.as_ref()
+        let echoed = self.inputs.get(&tick).and_then(|s| s.get(player)?.as_ref());
+        echoed.or_else(|| if player == self.me { self.own.get(&tick) } else { None })
+    }
+
+    /// Take the seats from the room's `start` (see `Lockstep::seat`).
+    pub fn seat(&mut self, start: &Value) {
+        self.roster = Roster::of_start(self.players, start);
+        self.echo = start.get("seats").and_then(Value::as_str) == Some("open");
     }
 
     /// Our own input, sampled now, for the tick `delay` after the next one.
@@ -520,11 +706,35 @@ impl Rollback {
     /// (replayed from the relay's log after a rejoin), as `Lockstep::local`.
     pub fn local(&mut self, input: Value) -> Option<u64> {
         let tick = self.next + self.delay;
-        if self.has(self.me, tick) {
+        if self.has(self.me, tick) || !self.roster.here(self.me, tick) {
             return None;
         }
-        self.receive(self.me, tick, input);
+        if self.echo {
+            self.own.insert(tick, input);
+        } else {
+            self.receive(self.me, tick, input);
+        }
         Some(tick)
+    }
+
+    /// A `joined` or `left` from the relay (see `Roster`). Ticks from its
+    /// tick on that ran with the old seats run again (`rollback_to`); a
+    /// tick that settled already can't, so that is an `Err` (the relay
+    /// promises it never happens).
+    pub fn change(&mut self, msg: &Value) -> Result<(), String> {
+        match self.roster.change(msg) {
+            Some(t) if t < self.base => Err(format!("the relay moved the seats on tick {t}, which already settled here")),
+            Some(_) => {
+                self.forget();
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// What changed in the seats on `tick` (`with_changes`).
+    pub fn changes(&self, tick: u64) -> Option<Value> {
+        self.roster.changes_at(tick)
     }
 
     /// The guess for `player`'s input at `tick`: their latest real input
@@ -534,9 +744,11 @@ impl Rollback {
         without_edges(latest.unwrap_or(&self.last[player]))
     }
 
+    /// An empty seat's input is null, and not a guess.
     fn inputs_for(&self, tick: u64) -> (Vec<Value>, Vec<bool>) {
         (0..self.players)
             .map(|p| match self.real(p, tick) {
+                _ if !self.roster.here(p, tick) => (Value::Null, false),
                 Some(i) => (i.clone(), false),
                 None => (self.predicted(p, tick), true),
             })
@@ -572,7 +784,7 @@ impl Rollback {
     /// is still missing. Every tick below it has every real input.
     pub fn confirmed(&self) -> u64 {
         let mut t = self.base;
-        while self.inputs.get(&t).is_some_and(|s| s.iter().all(Option::is_some)) {
+        while self.inputs.get(&t).is_some_and(|s| (0..self.players).all(|p| s[p].is_some() || !self.roster.here(p, t))) {
             t += 1;
         }
         t
@@ -588,7 +800,7 @@ impl Rollback {
     /// (whom a stalled game waits for).
     pub fn waiting_for(&self) -> Vec<usize> {
         let t = self.confirmed();
-        (0..self.players).filter(|&p| !self.has(p, t)).collect()
+        (0..self.players).filter(|&p| self.roster.here(p, t) && !self.has(p, t)).collect()
     }
 
     /// Whether `next` may run: it is fewer than `window` ticks past the
@@ -605,7 +817,8 @@ impl Rollback {
     /// `SKIP_SAMPLES` frames, this says to skip one tick (run nothing this
     /// frame), and starts averaging afresh.
     pub fn should_skip(&mut self, rtt_ticks: f64) -> bool {
-        let others: Option<Vec<u64>> = (0..self.players).filter(|&p| p != self.me).map(|p| self.heard[p]).collect();
+        let others: Option<Vec<u64>> =
+            (0..self.players).filter(|&p| p != self.me && self.roster.here(p, self.next)).map(|p| self.heard[p]).collect();
         let Some(theirs) = others.and_then(|h| h.into_iter().min()) else { return false };
         let theirs = theirs as f64 - self.delay as f64 + rtt_ticks / 2.0;
         self.samples.push_back(self.next as f64 - theirs);
@@ -636,8 +849,10 @@ impl Rollback {
                 }
             }
             self.ran.remove(&self.base);
+            self.own.remove(&self.base);
             self.base += 1;
         }
+        self.roster.forget_below(self.base);
     }
 }
 
@@ -710,6 +925,17 @@ pub fn hello_message(room: &str, game: &str, players: usize, delay: u64, url: &s
 pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
     if rollback {
         hello["netcode"] = json!("rollback");
+    }
+    hello
+}
+
+/// A hello for a game with open seats (`seats: open` in its `config()`,
+/// #485) says so, with the most players it takes (`max-players`); a game
+/// with fixed seats says nothing, as before.
+pub fn with_seats(mut hello: Value, open: Option<usize>) -> Value {
+    if let Some(max) = open {
+        hello["seats"] = json!("open");
+        hello["max"] = json!(max);
     }
     hello
 }
@@ -1086,6 +1312,85 @@ mod tests {
             }
         }
         assert!(checked > 50, "only {checked} checks ran");
+    }
+
+    fn open_start(seated: &[usize]) -> Value {
+        json!({"type": "start", "seed": 1, "players": 3, "delay": 2, "seats": "open", "seated": seated})
+    }
+
+    /// In an open room (#485) a seat counts from its `joined` tick to its
+    /// `left` tick: nobody waits for an empty seat, its input is null, and
+    /// `update` hears who came and went on the tick it happened.
+    #[test]
+    fn open_seats_change_on_their_tick() {
+        let n = json!("n");
+        let mut l = Lockstep::new(0, 3, 2, &n);
+        l.roster = Roster::of_start(3, &open_start(&[0]));
+        assert_eq!(net_env(0, 3, &open_start(&[0])), json!({"me": 0, "players": 3, "seats": "open", "seated": [0]}));
+        assert!(l.ready());
+        assert_eq!(l.take(), vec![json!("n"), Value::Null, Value::Null]);
+        l.take();
+        l.receive(0, 2, json!("a2"));
+        l.receive(0, 3, json!("a3"));
+        let joined = json!({"type": "joined", "player": 2, "tick": 3, "n": 0, "meta": {"name": "Cy"}});
+        l.change(&joined).unwrap();
+        l.change(&joined).unwrap(); // heard again (a replayed log): once only
+        assert!(l.ready());
+        assert_eq!(l.changes(), None);
+        assert_eq!(l.take(), vec![json!("a2"), Value::Null, Value::Null]);
+        assert_eq!(l.waiting_for(), vec![2], "tick 3 waits for the newcomer");
+        assert_eq!(l.changes(), Some(json!({"joined": [{"player": 2, "meta": {"name": "Cy"}}]})));
+        l.receive(2, 3, json!("c3"));
+        let changes = l.changes();
+        assert_eq!(with_changes(merged_input(0.0, 3, l.take()), changes), json!({"dt": 0, "tick": 3, "players": ["a3", null, "c3"], "joined": [{"player": 2, "meta": {"name": "Cy"}}]}));
+        // Player 0 leaves on 5: only player 2 counts from there.
+        l.change(&json!({"type": "left", "player": 0, "tick": 5, "n": 1})).unwrap();
+        l.receive(0, 4, json!("a4"));
+        l.receive(2, 4, json!("c4"));
+        l.receive(2, 5, json!("c5"));
+        assert_eq!(l.take(), vec![json!("a4"), Value::Null, json!("c4")]);
+        assert_eq!(l.changes(), Some(json!({"left": [{"player": 0}]})));
+        assert_eq!(l.take(), vec![Value::Null, Value::Null, json!("c5")]);
+        assert!(l.change(&json!({"type": "joined", "player": 1, "tick": 4, "n": 2})).is_err(), "a tick that ran can't change");
+        // The newcomer's side: nothing to send before its seat counts.
+        let mut me = Lockstep::new(2, 3, 2, &n);
+        me.roster = Roster::of_start(3, &open_start(&[0]));
+        me.change(&joined).unwrap();
+        assert_eq!(me.local(json!("c")), None, "tick 2: not seated yet");
+        me.receive(0, 2, json!("a2"));
+        me.take();
+        assert_eq!(me.local(json!("c3")), Some(3));
+    }
+
+    /// Rollback in an open room: ticks that ran on the old seats run again
+    /// once a `joined` says the newcomer counts from an earlier tick.
+    #[test]
+    fn rollback_reruns_ticks_a_join_changes() {
+        let n = json!("n");
+        let mut r = Rollback::new(0, 3, 2, 8, &n);
+        r.roster = Roster::of_start(3, &open_start(&[0, 1]));
+        for t in 2..10 {
+            r.receive(0, t, json!(format!("a{t}")));
+        }
+        for t in 2..6 {
+            r.receive(1, t, json!(format!("b{t}")));
+        }
+        for t in 0..10 {
+            let step = r.run(t);
+            assert_eq!((step.inputs[2].clone(), step.predicted[2]), (Value::Null, false), "an empty seat is not guessed");
+        }
+        assert_eq!((r.settled(), r.confirmed(), r.rollback_to()), (6, 6, None));
+        // The relay has every input up to 5: player 2 counts from 6.
+        r.change(&json!({"type": "joined", "player": 2, "tick": 6, "n": 0})).unwrap();
+        assert_eq!(r.rollback_to(), Some(6), "6 to 9 ran without them");
+        assert_eq!(r.waiting_for(), vec![1, 2]);
+        assert_eq!(r.changes(6), Some(json!({"joined": [{"player": 2}]})));
+        for t in 6..10 {
+            let step = r.run(t);
+            assert!(step.predicted[2], "a guess for the newcomer");
+        }
+        assert_eq!(r.rollback_to(), None);
+        assert!(r.change(&json!({"type": "left", "player": 0, "tick": 3, "n": 1})).is_err(), "3 settled long ago");
     }
 
     #[test]

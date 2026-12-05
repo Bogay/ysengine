@@ -1,0 +1,75 @@
+!ys-0
+
+# CAMPFIRE: open seats (docs/multiplayer.md#open-seats). Every player is a
+# spark by the fire, moved with the arrow keys. Players come and go while it
+# runs, and nobody waits for anyone:
+#   gay-engine serve
+#   gay-engine run games/campfire --net ws://localhost:7878/fire --name Ann
+#   gay-engine run games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
+# Closing the window leaves the fire; the others stay. Alone (no --net),
+# you are the only spark.
+
+W =: 640
+H =: 400
+SPEED =: 170
+COLORS =:: ['#ff9f43', '#7cc4ff', '#a3e635', '#f472b6', '#facc15', '#c084fc', '#5eead4', '#fb7185']
+
+defn config()::
+  title: Campfire
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#0d1018'
+  seats: open       # online: players join and leave while it runs
+  max-players: 8
+
+defn init(env):
+  seated =: or(get-in(env ["net" "seated"]) [0])
+  =>: hash-map("net" get(env "net") "sparks" into({} map(\(vector(_1 spark-at(_1))) seated)) "news" "")
+
+# Where seat p's spark starts: on a ring around the fire.
+defn spark-at(p):
+  a =: p * 0.785
+  =>: hash-map("x" ((W / 2) + (120 * det-cos(a))) "y" ((H / 2) + (120 * det-sin(a))))
+
+defn move(sp in):
+  dx =: if(get-in(in ["keys" "right"]) 1 0) - if(get-in(in ["keys" "left"]) 1 0)
+  dy =: if(get-in(in ["keys" "down"]) 1 0) - if(get-in(in ["keys" "up"]) 1 0)
+  =>: hash-map("x" clamp((sp.x + (dx * SPEED * in.dt)) 10 (W - 10)) "y" clamp((sp.y + (dy * SPEED * in.dt)) 10 (H - 10)))
+
+# Who sat down or stood up on this tick, in words: the newcomers' names
+# from the state after net-roster, the leavers' from the one before.
+defn news(before after in):
+  came =: map(\(str(net-name(after _1) " sat down")) net-joined(in))
+  went =: map(\(str(net-name(before _1) " left")) net-left(in))
+  said =: concat(came went)
+  if seq(said): clojure::string/join(", " said) before.news
+
+defn update(before in):
+  s =: net-roster(before in)
+  step =: \(vector(_1 move(or(get(s.sparks _1) spark-at(_1)) net-input(in _1))))
+  merge s::
+    sparks:: into({} map(step net-seated(in)))
+    news:: news(before s in)
+
+defn view(s):
+  me =: net-me(s)
+  fire =::
+  - circle:: vector((W / 2) (H / 2) 26)
+    color: '#ff7a1a'
+  - circle:: vector((W / 2) (H / 2) 14)
+    color: '#ffd36b'
+  sparks =: mapcat(\(spark-view(s me _1)) sort(keys(s.sparks)))
+  status =::
+  - text:: str(count(s.sparks) " by the fire.  " s.news)
+    x: 12
+    y: 372
+    size: 1.5
+    color: '#8a91a3'
+  concat: fire sparks status
+
+defn spark-view(s me p):
+  sp =: get(s.sparks p)
+  name =: if((p == me) str(net-name(s p) " (you)") net-name(s p))
+  =>: vector(hash-map("circle" vector(sp.x sp.y 9) "color" get(COLORS (p % count(COLORS))))
+    hash-map("text" name "x" sp.x "y" (sp.y - 26) "size" 1 "align" "center" "color" "#c9cfdb"))

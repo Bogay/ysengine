@@ -9,6 +9,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Open seats: players join and leave a game while it runs** ([#485](https://github.com/Bogay/ysengine/issues/485)).
+  A game with `seats: open` (and `max-players`) in its `config()` plays in rooms that start with
+  one player, take newcomers up to the limit while they play, and go on when someone leaves.
+  A newcomer catches up from the room's log as a rejoining player does; each join and leave
+  lands on a tick the relay picks, so every machine runs it the same way (`input.joined`,
+  `input.left`, null for an empty seat in `input.players`). New net helpers `net-seated`,
+  `net-here?`, `net-joined`, `net-left`, `net-roster`, `net-open?`; `lobby-leave(p)` sends one
+  player back; the lobby lists started open rooms with a free seat. Both relays (`gay-engine
+  serve` and the Worker) and both clients support it; open rooms play over the WebSocket only.
+  A player may also send `leave` to free their seat at once. Example: `games/campfire`. See
+  [docs/multiplayer.md](docs/multiplayer.md#open-seats).
+- **Fix: the Cloudflare relay builds again** (its Cargo.toml lacked `serde`, which the shared
+  `src/load.rs` now uses).
 - **The browser editor's Code tool knows the built-in packages a game requires**: a game with
   `requires: [hex]` no longer shows `unknown name` for every hex function there, and a built-in
   package's `lint.yaml` and `lint/*.ys` rules apply in the browser as on the desktop.

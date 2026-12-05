@@ -169,6 +169,20 @@ fn packs() -> Option<String> {
     PACKS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The running game's open seats (`seats: open` and `max-players` in its
+/// `config()`, #485), sent in every hello (`set_seats`).
+static SEATS: Mutex<Option<usize>> = Mutex::new(None);
+
+/// Say whether the game has open seats, and how many at most, before it
+/// goes online: its hellos say so.
+pub fn set_seats(open: Option<usize>) {
+    *SEATS.lock().unwrap_or_else(|e| e.into_inner()) = open;
+}
+
+fn seats() -> Option<usize> {
+    *SEATS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Seconds since 1970, for checking login tokens.
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -307,6 +321,28 @@ impl Client {
 
     pub fn send(&self, msg: Value) {
         let _ = self.tx.send(msg);
+    }
+
+    /// A client with no connection, standing in for one handed to `finish`.
+    pub fn gone() -> Client {
+        let (tx, _) = channel();
+        let (_, rx) = channel();
+        Client { tx, rx, datagrams: Default::default() }
+    }
+
+    /// Send `msg` last, close the connection, and wait (at most `wait`)
+    /// until it went out: for a goodbye from an engine about to exit.
+    pub fn finish(self, msg: Value, wait: Duration) {
+        let Client { tx, rx, .. } = self;
+        let _ = tx.send(msg);
+        drop(tx);
+        // The socket's thread ends (and drops its end) once it sent it.
+        let until = Instant::now() + wait;
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            if rx.recv_timeout(left).is_err() {
+                break;
+            }
+        }
     }
 
     /// The next message, if one is waiting.
@@ -455,8 +491,11 @@ impl Joined {
 
     /// When we took our seat back: the first tick the relay needs our
     /// input for. Ticks before it replay from the relay's log.
+    /// The same for a player who joined an open room while it played:
+    /// the tick their seat counts from.
     pub fn resume(&self) -> Option<u64> {
-        self.welcome.get("resume").and_then(Value::as_u64).filter(|_| self.welcome["rejoined"] == true)
+        let late = self.welcome["rejoined"] == true || self.welcome["joined"] == true;
+        self.welcome.get("resume").and_then(Value::as_u64).filter(|_| late)
     }
 }
 
@@ -477,7 +516,12 @@ pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bo
     if !rejoin.is_empty() {
         h["rejoin"] = json!(rejoin);
     }
-    client.send(h);
+    join_hello(client, &room, players, h)
+}
+
+/// Send `hello` over `client` and wait until the room starts.
+fn join_hello(client: Client, room: &str, players: usize, hello: Value) -> Result<Joined> {
+    client.send(hello);
     let mut welcome = None;
     loop {
         match client.wait() {
@@ -490,6 +534,8 @@ pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bo
                     let who = who.unwrap_or_default();
                     if m["rejoined"] == true {
                         println!("[net] back in room {room} as player {} of {n}{who}", p + 1);
+                    } else if m["joined"] == true {
+                        println!("[net] joined room {room}'s game as player {}{who}; catching up", p + 1);
                     } else {
                         println!("[net] joined room {room} as player {} of {n}{who}; waiting for the others", p + 1);
                     }
@@ -512,7 +558,7 @@ pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bo
 /// for.
 pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: u64, rollback: bool) -> Value {
     let h = rejoin_message(url, game, secret, from, &crate::ys::runtime_id(), env_login().as_deref());
-    with_packs(with_netcode(h, rollback), packs().as_deref())
+    with_seats(with_packs(with_netcode(h, rollback), packs().as_deref()), seats())
 }
 
 //------------------------------------------------------------------- rejoin
@@ -654,7 +700,9 @@ impl Lobby {
                     self.error = Some(m);
                     return;
                 }
-                self.join(&room, n("players", 2) as usize, delay, private, &s("password"), &meta);
+                // A game with open seats starts its rooms with one player.
+                let players = n("players", if seats().is_some() { 1 } else { 2 });
+                self.join(&room, players as usize, delay, private, &s("password"), &meta);
             }
             "leave" => self.joining = None,
             other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join or leave)"),
@@ -803,7 +851,8 @@ impl Lobby {
 
 /// A `hello` for a room, with the token and login token for the relay at `url`.
 fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value {
-    with_packs(hello_message(room, game, players, delay, url, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref())
+    let h = with_packs(hello_message(room, game, players, delay, url, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
+    with_seats(h, seats())
 }
 
 //--------------------------------------------------------------------- relay
@@ -886,7 +935,9 @@ impl Room {
             new
         };
         if new {
-            self.tell_others(Some(me), &text);
+            // An open room sends each input back to its sender too: it
+            // counts there only once the relay has it (netcode::Roster).
+            self.tell_others(if self.state.open.is_some() { None } else { Some(me) }, &text);
             self.record(me, tick, text);
         }
     }
@@ -1355,7 +1406,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         let room = rooms
             .entry(room_name.clone())
             .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default(), ws_tick: vec![], ahead: vec![] });
-        let seated = match room.state.seat(&room_name, &hello, seed, secret) {
+        let seated = match room.state.seat_logged(&room_name, &hello, &mut room.log, seed, secret) {
             Ok(s) => s,
             Err(refusal) => {
                 // A room made just for this refused hello goes again.
@@ -1373,10 +1424,9 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         room.members[me] = Some(Member { conn, tx });
         let tx = &room.members[me].as_ref().unwrap().tx;
         let mut welcome = seated.welcome;
-        if seated.rejoined.is_some() {
-            welcome["resume"] = json!(room.log.resume(me, room.state.delay));
-        }
-        if let Some(wt) = &relay.wt {
+        // Open rooms play over the WebSocket alone: a datagram could
+        // overtake a `joined` or `left` (see `relay::Room::stamp`).
+        if let Some(wt) = relay.wt.as_ref().filter(|_| room.state.open.is_none()) {
             welcome["webtransport"] = wt.seat(&room_name, me, conn);
         }
         let _ = tx.send(encode(&welcome));
@@ -1393,15 +1443,22 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
                 room.tell_others(Some(me), &encode(back));
             }
         }
-        (me, seated.rejoined.is_some())
+        (me, seated.rejoined.as_ref().map(|r| r.joined))
     };
-    let verb = if rejoined { "is back as" } else { "is" };
+    let verb = match rejoined {
+        Some(true) => "joined the game as",
+        Some(false) => "is back as",
+        None => "is",
+    };
     let who = hello.account.as_ref().map(|a| format!(" ({} {:?})", a.id, a.name)).unwrap_or_default();
     println!("[relay] {peer}{who} {verb} player {} in room {room_name}", me + 1);
 
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
     let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
     let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate, lag);
+    // A player who said `leave` is gone for good: no seat is held.
+    let said_leave = matches!(result, Ok(true));
+    let result = result.map(|_| ());
 
     // Gone: hold the seat (`away`) or free it (`leave`), tell the others,
     // and drop the room once nobody is left or coming back. A connection
@@ -1413,8 +1470,9 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         if let Some(wt) = &relay.wt {
             wt.unseat(&room_name, me);
         }
-        let grace = if room.log.full { 0 } else { relay.grace.as_millis() as u64 };
-        if let Some(msg) = room.state.disconnect(me, now_ms(), grace) {
+        let grace = if room.log.full || said_leave { 0 } else { relay.grace.as_millis() as u64 };
+        if let Some(mut msg) = room.state.disconnect(me, now_ms(), grace) {
+            room.state.stamp(&mut room.log, &mut msg);
             room.tell_others(Some(me), &encode(&msg));
             if msg["type"] == "away" {
                 println!("[relay] room {room_name}: holding player {}'s seat for {} s", me + 1, relay.grace.as_secs());
@@ -1437,7 +1495,8 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
 fn expire(rooms: &Rooms, name: &str) {
     let mut rooms = rooms.lock().unwrap();
     let Some(room) = rooms.get_mut(name) else { return };
-    for leave in room.state.expire(now_ms()) {
+    for mut leave in room.state.expire(now_ms()) {
+        room.state.stamp(&mut room.log, &mut leave);
         room.tell_others(None, &encode(&leave));
     }
     if room.state.is_empty() {
@@ -1446,6 +1505,8 @@ fn expire(rooms: &Rooms, name: &str) {
     }
 }
 
+/// Pass a seated player's messages on and deliver what the others send them,
+/// until their connection ends. `Ok(true)`: they said `leave`.
 #[allow(clippy::too_many_arguments)]
 fn relay_loop(
     ws: &mut WebSocket<TcpStream>,
@@ -1456,7 +1517,7 @@ fn relay_loop(
     conn: u64,
     rate: &mut relay::Rate,
     mut lag: Option<(relay::LagRng, relay::Delayed<String>)>,
-) -> Result<()> {
+) -> Result<bool> {
     let mut last_heard = Instant::now();
     let mut last_ping = Instant::now();
     loop {
@@ -1485,7 +1546,7 @@ fn relay_loop(
                 Err(TryRecvError::Disconnected) => {
                     let _ = ws.close(None);
                     let _ = ws.flush();
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
@@ -1495,7 +1556,12 @@ fn relay_loop(
                 if let Err(refusal) = relay::check_message(rate, now_ms(), t.len()) {
                     eprintln!("[relay] room {room}: player {}: {}", me + 1, refusal["message"].as_str().unwrap_or(""));
                     let _ = send_text(ws, &refusal);
-                    return Ok(());
+                    return Ok(false);
+                }
+                if relay::says_leave(&t) {
+                    let _ = ws.close(None);
+                    let _ = ws.flush();
+                    return Ok(true);
                 }
                 let Some(fwd) = relay::forward(&t, me) else { continue };
                 let mut rooms = rooms.lock().unwrap();
@@ -1510,21 +1576,21 @@ fn relay_loop(
                     }
                 }
             }
-            Ok(Message::Close(_)) => return Ok(()),
+            Ok(Message::Close(_)) => return Ok(false),
             Ok(_) => last_heard = Instant::now(),
             Err(e) if would_block(&e) => {
                 // A player that says nothing for a minute is gone (a game
                 // in progress sends input every tick).
                 if last_heard.elapsed() > Duration::from_secs(60) {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
-            Err(e) if gone(&e) => return Ok(()),
+            Err(e) if gone(&e) => return Ok(false),
             Err(e) if too_big(&e) => {
                 let why = format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES);
                 eprintln!("[relay] room {room}: player {}: {why}", me + 1);
                 let _ = send_text(ws, &relay::error(why));
-                return Ok(());
+                return Ok(false);
             }
             Err(e) => return Err(e.into()),
         }
@@ -1688,6 +1754,7 @@ mod tests {
         assert_eq!(expect(&b, "away")["player"], json!(me_a));
         drop(b);
         rejoin_conformance(&url("back"));
+        open_conformance(&url("drop-in"));
 
         // What each player says about themselves reaches everyone (#486).
         let meta = |m: Value| m.as_object().unwrap().clone();
@@ -1748,13 +1815,17 @@ mod tests {
         ran: Vec<Vec<Value>>,
         /// Every other message, oldest first.
         heard: Vec<Value>,
+        /// In an open room: the ticks the seats changed on, and how.
+        changes: Vec<(u64, Value)>,
     }
 
     impl Player {
         fn new(j: Joined) -> Player {
             let players = j.start["players"].as_u64().unwrap() as usize;
             let delay = j.start["delay"].as_u64().unwrap();
-            Player { lock: Lockstep::new(j.me, players, delay, &json!("neutral")), client: j.client, ran: vec![], heard: vec![] }
+            let mut lock = Lockstep::new(j.me, players, delay, &json!("neutral"));
+            lock.seat(&j.start);
+            Player { lock, client: j.client, ran: vec![], heard: vec![], changes: vec![] }
         }
 
         /// Read what arrived and run every tick that is ready, up to `until`.
@@ -1764,6 +1835,9 @@ mod tests {
                     let (p, t) = (m["player"].as_u64().unwrap() as usize, m["tick"].as_u64().unwrap());
                     self.lock.receive(p, t, m["input"].clone());
                 } else {
+                    if m["type"] == "joined" || m["type"] == "left" {
+                        self.lock.change(&m).unwrap();
+                    }
                     self.heard.push(m);
                 }
             }
@@ -1772,9 +1846,55 @@ mod tests {
                 if let Some(tick) = self.lock.local(input.clone()) {
                     self.client.send(json!({"type": "input", "tick": tick, "input": input}));
                 }
+                if let Some(c) = self.lock.changes() {
+                    self.changes.push((self.lock.next, c));
+                }
                 self.ran.push(self.lock.take());
             }
         }
+    }
+
+    /// Join an open room (#485) of at most `max` players that starts with one.
+    fn join_open(url: &str, max: usize) -> Joined {
+        let h = with_seats(hello_message(&room_of(url), "Test", 1, 2, url, "ysc test", None), Some(max));
+        join_hello(Client::connect(url).unwrap(), &room_of(url), 1, h).unwrap()
+    }
+
+    /// An open room starts with its first player, takes a second one in
+    /// while it plays (who catches up from the log and runs every tick the
+    /// first one ran, the same), lets them go with `leave` (the first plays
+    /// on, not waiting), and gives the free seat to a third.
+    fn open_conformance(url: &str) {
+        let mut a = Player::new(join_open(url, 3));
+        assert_eq!(a.lock.roster, Roster::of_start(3, &json!({"seats": "open", "seated": [0]})));
+        play(&mut [&mut a], 30);
+        let bj = join_open(url, 3);
+        assert_eq!((bj.me, bj.welcome["joined"].clone()), (1, json!(true)));
+        let resume = bj.resume().expect("a newcomer resumes like a rejoin");
+        assert!(resume >= 30, "B counts from {resume}, after the ticks A ran");
+        let mut b = Player::new(bj);
+        play(&mut [&mut a, &mut b], resume as usize + 40);
+        assert_eq!(a.ran, b.ran, "B replayed the game and plays the same ticks");
+        assert_eq!(a.changes, vec![(resume, json!({"joined": [{"player": 1}]}))]);
+        assert_eq!(b.changes, a.changes);
+        assert_eq!(a.ran[resume as usize - 1][1], Value::Null);
+        assert_eq!(a.ran[resume as usize][1], json!({"p": 1, "t": resume}));
+        // B leaves: A hears it on a tick after B's last input, and goes on.
+        b.client.send(json!({"type": "leave"}));
+        let left = hear(&mut a, "left");
+        let gone = left["tick"].as_u64().unwrap() as usize;
+        let n = a.ran.len();
+        play(&mut [&mut a], (gone + 20).max(n + 20));
+        assert_eq!(a.ran[gone - 1][1]["p"], json!(1));
+        assert_eq!(a.ran[gone][1], Value::Null);
+        assert_eq!(a.changes.last(), Some(&(gone as u64, json!({"left": [{"player": 1}]}))));
+        // C gets the free seat, and the same game again.
+        let mut c = Player::new(join_open(url, 3));
+        assert_eq!(c.lock.me, 1);
+        let n = a.ran.len() + 20;
+        play(&mut [&mut a, &mut c], n);
+        assert_eq!(a.ran, c.ran);
+        assert_eq!(a.changes, c.changes);
     }
 
     /// Run players until each has run `ticks` ticks.
