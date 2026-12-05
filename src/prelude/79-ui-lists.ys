@@ -160,7 +160,7 @@ defn ui-impl-lists-core(ui id r ids value opts g):
   ui =: if(start ui-drag-start(ui id sel2 if((count(sel2) == 1) ui-impl-lists-label-of(opts first(sel2)) str(count(sel2) " items"))) ui)
   dragging =: (dragging || start) && w.held
   ui =: if(dragging ui-impl-lists-drag-label(ui) ui)
-  # The source marks its drag done (released) or cancelled (cancel), so
+  # The source marks its drag done (released) or cancelled (the cancel bind), so
   # ui-dragging is nil after this frame.
   mine =: (get-in(ui ["drag" "from"]) == id) && not(get-in(ui ["drag" "done"]))
   ui =: if((mine && not(dragging)) assoc-in(ui ["drag" "done"] true) ui)
@@ -712,7 +712,7 @@ defn ui-impl-lists-menu-item(ui r items hints tops hs sel opts i):
 # string: shows a text field id/field with it, for rename dialogs; enter
 # there chooses the first button), "max" (the field's longest length),
 # "screen" ([w h], else input.screen). Emits "choose" with the button index,
-# or "cancel" on cancel (escape or pad b); the value is the field's text (keep it in your
+# or "cancel" on escape or pad b (the cancel bind); the value is the field's text (keep it in your
 # state and pass it back as "field", as with ui-text-field). Widgets of your own
 # with ids id/... drawn inside ui-on-top go over it too.
 defn ui-modal:

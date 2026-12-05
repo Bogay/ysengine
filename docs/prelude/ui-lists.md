@@ -97,7 +97,8 @@ clicks the button below it.
   `"buttons"` (`["OK"]`), `"field"` (a string: shows a text field, for rename
   dialogs; enter there chooses the first button), `"max"` (the field's
   length), `"screen"`. It emits `"choose"` with the button's index
-  (`ui-modal-choice(ui id)`) or `"cancel"` on cancel, escape or `pad-b` (`ui-cancelled?(ui id)`).
+  (`ui-modal-choice(ui id)`) or `"cancel"` on escape or `pad-b` (the `cancel` bind)
+  (`ui-cancelled?(ui id)`).
   Its value is the field's text: keep it in your state and pass it back as
   `"field"` next frame, as with `ui-text-field`. Call it after the other
   widgets of the frame.
