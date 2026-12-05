@@ -40,6 +40,7 @@ pub const EFFECTS: &[&str] = &[
     "quit",
     "rumble",
     "save",
+    "screen-keyboard",
     "secret",
     "sound",
     "sound-make",
