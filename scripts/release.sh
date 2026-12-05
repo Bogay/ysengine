@@ -20,7 +20,7 @@
 # takes its version from web/engine's; a Rust test checks it matches), editors/vscode's
 # package.json and package-lock.json, and the `since` of config keys added since the last
 # release (src/config_keys.rs), and the `engine:` of the built-in plugins (packages/*,
-# editor/plugins/*) to the new major.minor. File formats (src/version.rs FILE_FORMAT, RECORDING_FORMAT)
+# editor/plugins/*) and of the built-in editor (editor/main.ys) to the new major.minor. File formats (src/version.rs FILE_FORMAT, RECORDING_FORMAT)
 # are separate numbers and stay as they are.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -180,6 +180,9 @@ for path in subprocess.run(["git", "ls-files", "packages/*/plugin.yaml", "editor
                            capture_output=True, text=True, check=True).stdout.split():
     text = pathlib.Path(path).read_text()
     edit(path, re.sub(r'^engine: "[0-9.]+"$', 'engine: "' + ".".join(new.split(".")[:2]) + '"', text, flags=re.M))
+# So does the built-in editor's config, or `gay-engine edit` warns about the editor itself (#646).
+text = pathlib.Path("editor/main.ys").read_text()
+edit("editor/main.ys", re.sub(r'^  engine: "[0-9.]+"$', '  engine: "' + ".".join(new.split(".")[:2]) + '"', text, count=1, flags=re.M))
 
 # Config keys added since the last release arrive in this one (src/config_keys.rs).
 # Rows read key("name", Type::X, UNRELEASED, "doc").

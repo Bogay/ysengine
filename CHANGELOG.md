@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine edit` no longer warns about the editor itself** ([#646](https://github.com/Bogay/ysengine/issues/646)).
+  The built-in editor's config said `engine: "0.2"`, so every `edit` printed "this game was made
+  for GAY Engine 0.2" even for a game made for 0.3. It now names the engine it ships with, and a
+  release bumps it with the built-in plugins.
+
 - **Editor: the game in the view gets `env.edit`** ([#645](https://github.com/Bogay/ysengine/issues/645)). On the
   desktop, a hosted game's restart dropped `edit` and `input`, so a game in the editor never saw
   `env.edit` (the scene open in the editor) or the Input tool's unsaved `input.yaml` as `env.input`.

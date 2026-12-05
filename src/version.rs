@@ -151,6 +151,16 @@ mod tests {
         assert!(need1("1.5").is_err());
     }
 
+    /// The built-in editor's config names this engine's release line, so
+    /// `gay-engine edit` warns only about the game (#646; scripts/release.sh bumps it).
+    #[test]
+    fn the_editor_names_this_engine() {
+        let ys = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/editor/main.ys")).unwrap();
+        let need = ys.lines().find_map(|l| l.strip_prefix("  engine: ")).expect("editor/main.ys config has engine:");
+        let need = need.trim_matches('"');
+        assert_eq!(check_engine(Some(&Value::String(need.into()))).unwrap(), None, "editor/main.ys engine: \"{need}\"");
+    }
+
     /// The browser's module has the same version (its VERSION is its own
     /// crate's), and the scene prelude the same format.
     #[test]
