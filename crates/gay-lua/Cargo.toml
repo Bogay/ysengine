@@ -1,0 +1,13 @@
+[package]
+name = "gay-lua"
+version = "0.3.0"
+edition = "2024"
+description = "SPIKE: Lua plugin functions on piccolo (a Lua VM in pure Rust), installed through gay-guest."
+license = "MIT"
+publish = false
+
+[dependencies]
+ysc = { path = "../ysc", default-features = false }
+gay-guest = { path = "../gay-guest" }
+piccolo = "0.3"
+libm = "0.2"

@@ -101,3 +101,5 @@ mod source;
 mod render;
 mod rules;
 mod runtime;
+#[cfg(any(feature = "spike-lua", feature = "spike-wasm"))]
+mod guest_spike;

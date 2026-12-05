@@ -1,0 +1,13 @@
+[package]
+name = "guest-bench"
+version = "0.3.0"
+edition = "2024"
+description = "SPIKE: measures Lua (piccolo) and WebAssembly (wasmi) plugin functions against YS and Rust."
+license = "MIT"
+publish = false
+
+[dependencies]
+ysc = { path = "../ysc" }
+gay-guest = { path = "../gay-guest" }
+gay-lua = { path = "../gay-lua" }
+gay-wasm = { path = "../gay-wasm" }

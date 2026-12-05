@@ -1,0 +1,18 @@
+[package]
+name = "component-host"
+version = "0.1.0"
+edition = "2024"
+description = "SPIKE: the noise plugin as a WebAssembly component on wasmtime (desktop only), called from ysc through gay-guest."
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+ysc = { path = "../../ysc" }
+gay-guest = { path = "../../gay-guest" }
+gay-guest-abi = { path = "../../gay-guest-abi" }
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+
+[features]
+# Build with wasmtime's runtime only (no compiler): plugins precompiled ahead of time.

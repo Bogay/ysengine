@@ -1,0 +1,7 @@
+[package]
+name = "gay-guest-abi"
+version = "0.3.0"
+edition = "2024"
+description = "SPIKE: the byte format a WebAssembly plugin and GAY Engine pass values in (no dependencies, so a guest crate can use it too)."
+license = "MIT"
+publish = false

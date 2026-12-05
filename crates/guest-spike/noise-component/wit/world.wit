@@ -1,0 +1,9 @@
+package gay:plugin;
+
+world noise {
+  /// All numbers: the host calls it with no copying.
+  export fbm: func(x: f64, y: f64, octaves: s32) -> f64;
+  /// Data (YS maps, vectors...) as gay-guest-abi bytes: WIT has no
+  /// recursive types, so a YS value can't be a WIT type.
+  export call: func(index: u32, args: list<u8>) -> list<u8>;
+}

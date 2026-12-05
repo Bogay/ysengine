@@ -1,0 +1,22 @@
+[package]
+name = "noise-guest"
+version = "0.1.0"
+edition = "2024"
+description = "SPIKE: a WebAssembly plugin for gay-wasm (value-noise fbm + a data function)."
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+gay-guest-abi = { path = "../../gay-guest-abi" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true

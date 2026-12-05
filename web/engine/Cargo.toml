@@ -20,6 +20,11 @@ serde_yaml_ng = "0.10"
 [features]
 # `echo`, a source for tests (#490): cargo build --features echo-source.
 echo-source = ["ysc-host/echo"]
+# SPIKE (2026-12-05, script-languages/spike-results.md): run-time plugins,
+# built only to measure the module's size. Lua needs
+# RUSTFLAGS='--cfg getrandom_backend="wasm_js"' (piccolo's ahash seeds).
+spike-lua = ["dep:gay-lua", "dep:getrandom", "dep:getrandom02"]
+spike-wasm = ["dep:gay-wasm"]
 
 [dependencies]
 ab_glyph = "0.2"
@@ -43,6 +48,10 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }
 js-sys = "0.3"
 gay-particles = { path = "../../crates/gay-particles" }
 ysc-host = { path = "../../crates/ysc-host" }
+gay-lua = { path = "../../crates/gay-lua", optional = true }
+gay-wasm = { path = "../../crates/gay-wasm", optional = true }
+getrandom = { version = "0.3", features = ["wasm_js"], optional = true }
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"], optional = true }
 # Without ysc's json-order (serde_json's preserve_order), as on the desktop:
 # Cargo would turn it on for the whole module, and the renderer, its
 # particles and the YAML writer would then see maps in another order than
