@@ -1,0 +1,113 @@
+!ys-0
+
+# EASEL: paint a picture and see it on a sprite, a tilemap and a turning
+# cube. The picture lives in the state as one colour per cell; the view draws
+# it into a `canvas` image with one `rects` command, and everything else
+# names that image like a PNG in assets/. The engine draws the canvas again
+# only when the cells change, so a still picture costs nothing on the GPU.
+#   mouse    paint on the big picture (left button)
+#   1-6      pick a colour
+#   c        clear
+
+W =: 640
+H =: 360
+N =: 16
+CELL =: 18
+LEFT =: 24
+TOP =: 36
+PALETTE =: vector('#f4efe6' '#e05a47' '#f2b33d' '#4fa36b' '#3f6fd8' '#2b2433')
+
+defn config()::
+  title: Easel
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1a1d26'
+
+# A small house to start from, so the cube has something on it.
+defn start-cell(i j):
+  cond:
+    (j > 11): 3
+    ((j > 6) && ((i > 3) && (i < 12))): if(((i > 6) && ((i < 9) && (j > 8))) 5 2)
+    ((j > 2) && (((j - 2) > abs(i - 8)) && (j < 7))): 1
+    else: 0
+
+defn init(env)::
+  cells:: vec(for([j range(N) i range(N)] start-cell(i j)))
+  ink: 1
+  t: 0
+
+# The cell under the mouse, or nil off the picture.
+defn cell-at(x y):
+  i =: floor((x - LEFT) / CELL)
+  j =: floor((y - TOP) / CELL)
+  inside =: ((i >= 0) && (i < N)) && ((j >= 0) && (j < N))
+  =>: when(inside ((j * N) + i))
+
+defn pick-ink(s in):
+  hit =: first(filter(fn([c] get(in.pressed str(inc(c)))) range(count(PALETTE))))
+  =>: if(nil?(hit) s assoc(s "ink" hit))
+
+defn update(s in):
+  s2 =: pick-ink(assoc(s "t" (s.t + in.dt)) in)
+  k =: in.mouse.down && cell-at(in.mouse.x in.mouse.y)
+  s3 =: if(k assoc-in(s2 ["cells" k] s2.ink) s2)
+  =>: if(get(in.pressed "c") assoc(s3 "cells" vec(repeat((N * N) 0))) s3)
+
+# One 1x1 rect per cell, row by row.
+RECTS =: vec(mapcat(fn([k] vector(rem(k N) quot(k N) 1 1)) range(N * N)))
+
+# The picture drawn into an N x N image named art.
+defn art(s):
+  =>: hash-map("canvas" "art" "size" vector(N N) "background" first(PALETTE)
+    "draw" vector(hash-map("rects" RECTS "colors" mapv(fn([c] get(PALETTE c)) s.cells))))
+
+defn swatches(s):
+  boxes =: for([c range(count(PALETTE))] hash-map("rect" vector((LEFT + (c * 34)) 334 26 18) "color" get(PALETTE c)))
+  ring =: hash-map("rect" vector(((LEFT - 3) + (s.ink * 34)) 331 32 24) "color" '#ffffff' "fill" false "line" 2)
+  =>: conj(vec(boxes) ring)
+
+defn picture()::
+  sprite: art
+  x:: LEFT
+  y:: TOP
+  w:: N * CELL
+  h:: N * CELL
+
+defn tiles()::
+  tilemap: [[0, 1, 0, 1], [2, 3, 2, 3]]
+  sheet: art
+  tile: 8
+  size: 36
+  x: 400
+  y: 36
+
+defn cube(s)::
+  mesh: cube
+  pos: [1.0, -0.45, 0]
+  scale: 0.8
+  rot:: vector(0.3 (s.t * 0.7) 0)
+  texture: art
+
+defn scene3d()::
+- camera3d: [0, 1.2, 3]
+  target: [0, 0, 0]
+- light3d: [-0.4, -1, -0.6]
+  ambient: '#5a5f70'
+
+defn labels()::
+- text: Easel
+  x: 24
+  y: 10
+  size: 2
+  color: '#ffffff'
+- text: 1-6 colour   c clear
+  x: 236
+  y: 338
+  size: 2
+  color: '#c8ccd8'
+
+# The canvas first, then what shows it: a big sprite to paint on, a
+# tilemap (each 8x8 quarter of it is a tile) and a turning cube's texture.
+defn view(s):
+  vec: concat(vector(art(s) picture() tiles()) scene3d() vector(cube(s)) labels() swatches(s))

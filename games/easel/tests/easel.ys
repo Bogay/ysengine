@@ -1,0 +1,15 @@
+# Easel tests: run with `gay-engine test games/easel`.
+
+s0 =: test-init(1)
+click =: hash-map("mouse" {"x" 30 "y" 40 "down" true})
+painted =: test-step(test-step(s0 {"pressed" ["5"]}) click)
+canvas =: first(test-view(painted))
+
+=>: check(
+  expect("starts with red ink" s0.ink 1)
+  expect("a number picks the ink" test-step(s0 {"pressed" ["3"]}).ink 2)
+  expect("the mouse paints the cell under it" first(painted.cells) 4)
+  expect("off the picture paints nothing" test-step(s0 {"mouse" {"x" 600 "y" 300 "down" true}}).cells s0.cells)
+  expect("c clears" distinct(test-step(painted {"pressed" ["c"]}).cells) [0])
+  expect("the canvas comes first" [get(canvas "canvas") get(canvas "size")] ["art" [16 16]])
+  expect("one colour per cell" count(get(first(get(canvas "draw")) "colors")) 256))

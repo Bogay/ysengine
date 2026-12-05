@@ -538,6 +538,29 @@ pub struct Gpu {
     /// GPU time per frame from timestamp queries; None when the device has
     /// none (WebGL2, some drivers).
     timer: Option<GpuTimer>,
+    /// The view's `canvas` images by (scoped) name. One not drawn in a
+    /// frame is dropped at its end, and its slot in `textures` goes to
+    /// `spare_canvases`.
+    canvases: HashMap<String, Canvas>,
+    spare_canvases: Vec<u32>,
+    /// The canvases being drawn now (outermost first): one can't draw itself.
+    drawing_canvases: Vec<String>,
+    /// While a canvas is drawn: its background, which `draw_batches` clears
+    /// the target to (no letterbox, clear stays clear).
+    canvas_clear: Option<[f32; 4]>,
+    /// A frame is being drawn (`render`).
+    in_frame: bool,
+    /// How many times a canvas was drawn (not found fresh), all told.
+    pub canvas_draws: u64,
+}
+
+/// A `canvas` image (`draw::Builder::canvas`): its slot in `Gpu::textures`,
+/// its size, the hash of what it holds, and whether this frame drew it.
+struct Canvas {
+    id: u32,
+    size: (u32, u32),
+    key: u64,
+    seen: bool,
 }
 
 /// Frame timing on the GPU with timestamp queries. Each render pass of a
@@ -1136,6 +1159,12 @@ impl Gpu {
             stale_sprites: HashMap::new(),
             last_scale: 1.0,
             timer: None,
+            canvases: HashMap::new(),
+            spare_canvases: Vec::new(),
+            drawing_canvases: Vec::new(),
+            canvas_clear: None,
+            canvas_draws: 0,
+            in_frame: false,
         };
         gpu.timer = GpuTimer::new(&gpu.device, &gpu.queue);
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
@@ -1230,6 +1259,8 @@ impl Gpu {
             .collect();
         self.textures.truncate(GLYPH_TEXTURE as usize + 1);
         self.by_name.clear();
+        self.canvases.clear();
+        self.spare_canvases.clear();
         self.atlases.clear();
         self.fonts.clear();
         self.glyphs.clear();
@@ -1449,11 +1480,31 @@ impl Gpu {
         if let Some(t) = &mut self.timer {
             t.begin(&self.device);
         }
+        self.in_frame = true;
         let problems = self.render_frame(target, target_size, logical, background, view, overlay);
+        self.in_frame = false;
         if let Some(t) = &mut self.timer {
             t.end(&self.device, &self.queue);
         }
+        self.drop_unseen_canvases();
         problems
+    }
+
+    /// Free the canvases this frame's view no longer draws (their images
+    /// are a cache of the view), keeping their slots for the next ones.
+    fn drop_unseen_canvases(&mut self) {
+        let gone: Vec<String> = self.canvases.iter().filter(|(_, c)| !c.seen).map(|(n, _)| n.clone()).collect();
+        for name in gone {
+            let c = self.canvases.remove(&name).unwrap();
+            // A 1x1 stand-in lets the image itself go.
+            let (id, _) = self.make_texture(1, 1, &[0; 4], wgpu::TextureUsages::empty());
+            self.textures.swap(c.id as usize, id as usize);
+            self.textures.pop();
+            self.spare_canvases.push(c.id);
+        }
+        for c in self.canvases.values_mut() {
+            c.seen = false;
+        }
     }
 
     /// Whether this device can time frames on the GPU (timestamp queries:
@@ -1878,14 +1929,19 @@ impl Gpu {
         };
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
-            // Clear the whole target to black (letterbox), then the canvas to bg.
+            // Clear the whole target to black (letterbox), then the canvas to
+            // bg; a `canvas` image is cleared to its background as it is.
+            let clear = match self.canvas_clear {
+                Some([r, g, b, a]) => wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: a as f64 },
+                None => wgpu::Color::BLACK,
+            };
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
                 })],
                 timestamp_writes: self.pass_timing(),
                 ..Default::default()
@@ -1907,7 +1963,9 @@ impl Gpu {
             pass.set_bind_group(1, &self.textures[0].bind, &[]);
             pass.set_bind_group(3, &self.textures[0].bind, &[]);
             pass.set_vertex_buffer(0, bgbuf.slice(..));
-            pass.draw(0..6, 0..1);
+            if self.canvas_clear.is_none() {
+                pass.draw(0..6, 0..1);
+            }
             draw_range(&mut pass, 0..scenes.first().map_or(batches.len(), |s| s.0));
         }
         for (n, &(split, scene)) in scenes.iter().enumerate() {
@@ -2461,7 +2519,12 @@ fn clip_scissor(target: (u32, u32), logical: (u32, u32), [vx, vy, vw, vh]: [f32;
 /// alpha.
 pub fn blend_state(blend: draw::Blend) -> wgpu::BlendState {
     match blend {
-        draw::Blend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
+        // Alpha builds up as "over" does (a + dst (1 - a)), so an opaque
+        // target stays opaque and a clear `canvas` keeps the alpha drawn.
+        draw::Blend::Alpha => wgpu::BlendState {
+            color: wgpu::BlendState::ALPHA_BLENDING.color,
+            alpha: wgpu::BlendComponent::OVER,
+        },
         draw::Blend::Add => wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -2710,7 +2773,110 @@ impl Textures for Gpu {
         r
     }
 
+    fn canvas_fresh(&mut self, name: &str, size: (u32, u32), key: u64) -> bool {
+        match self.canvases.get_mut(name) {
+            Some(c) => {
+                c.seen = true;
+                c.size == size && c.key == key
+            }
+            None => false,
+        }
+    }
+
+    fn canvas_draw(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64) -> Vec<String> {
+        if self.drawing_canvases.iter().any(|d| d == name) {
+            return vec!["a canvas can't draw itself".into()];
+        }
+        let max = self.device.limits().max_texture_dimension_2d;
+        if size.0 > max || size.1 > max {
+            return vec![format!("{} x {} is larger than this GPU allows ({max} x {max})", size.0, size.1)];
+        }
+        let old = self.canvases.get(name).map(|c| (c.id, c.size));
+        let id = match old {
+            Some((id, s)) if s == size => id,
+            _ => {
+                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("canvas"),
+                    size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                let view = texture.create_view(&Default::default());
+                // Drawn smoothly it is sampled bilinearly (no mip levels:
+                // they would have to be made again at every change).
+                let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view.clone());
+                let tex = Tex {
+                    bind: self.bind_texture(&view),
+                    w: size.0 as f32,
+                    h: size.1 as f32,
+                    texture: Some(texture),
+                    name: None,
+                    smooth: Some(Some(smooth)),
+                    view: Some(view),
+                    wrap: Default::default(),
+                    // An opaque background stays opaque under what is drawn over it.
+                    alpha: if background[3] >= 1.0 { Alpha::Opaque } else { Alpha::Soft },
+                };
+                match old.map(|o| o.0).or_else(|| self.spare_canvases.pop()) {
+                    Some(id) => {
+                        self.textures[id as usize] = tex;
+                        id
+                    }
+                    None => {
+                        self.textures.push(tex);
+                        (self.textures.len() - 1) as u32
+                    }
+                }
+            }
+        };
+        // Known (at its new size) before it is drawn, so what it draws sees it.
+        self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true });
+        self.canvas_draws += 1;
+        self.drawing_canvases.push(name.to_string());
+        let mut problems = Vec::new();
+        let (batches, scenes3d, lights) = {
+            let mut b = draw::Builder::new(self);
+            b.linear = linear;
+            b.scope = scope.to_string();
+            for cmd in cmds.as_array().into_iter().flatten() {
+                if let Err(e) = b.command(cmd) {
+                    problems.push(e);
+                }
+            }
+            if !b.posts.is_empty() {
+                problems.push("post passes don't work inside a canvas".into());
+            }
+            let mut scenes3d = vec![b.scene];
+            scenes3d.append(&mut b.clipped);
+            (b.batches, scenes3d, b.lights)
+        };
+        let view = self.textures[id as usize].view.clone().unwrap();
+        let (saved, saved_clear) = (self.scaling, self.canvas_clear);
+        (self.scaling, self.canvas_clear) = (Scaling::Stretch, Some(background));
+        self.draw_batches(&view, size, size, background, &batches, &lights, &scenes3d);
+        (self.scaling, self.canvas_clear) = (saved, saved_clear);
+        self.drawing_canvases.pop();
+        if let Some(c) = self.canvases.get_mut(name) {
+            c.key = key;
+        }
+        problems
+    }
+
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+        // While a frame is drawn, only a canvas it has drawn already counts
+        // (one from the last frame that this one leaves out is going away).
+        if let Some(c) = self.canvases.get(name).filter(|c| c.seen || !self.in_frame) {
+            // A canvas can't draw itself (a texture can't be read and drawn
+            // into in one pass).
+            if self.drawing_canvases.iter().any(|d| d == name) {
+                return None;
+            }
+            return Some((c.id, c.size.0 as f32, c.size.1 as f32));
+        }
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
         }
@@ -3296,6 +3462,60 @@ mod tests {
         assert!(gpu.mesh("tri").is_err());
         gpu.mesh_effect(&tri(0.0));
         assert_eq!(gpu.mesh("tri").unwrap(), id, "a freed slot is reused");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn canvases_draw_once_and_show_as_sprites() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-canvas-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // A 4x4 canvas: blue left half over red; drawn as a 32x32 sprite.
+        let paint = |left: serde_json::Value, bg: serde_json::Value| {
+            serde_json::json!([
+                {"canvas": "c", "size": [4, 4], "background": bg, "draw": [{"rect": [0, 0, 2, 4], "color": left}]},
+                {"sprite": "c", "x": 0, "y": 0, "w": 32, "h": 32}
+            ])
+        };
+        let draw = |gpu: &mut Gpu, view: &serde_json::Value| {
+            gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        let red = serde_json::json!([1, 0, 0, 1]);
+        let img = draw(&mut gpu, &paint(serde_json::json!([0, 0, 1, 1]), red.clone()));
+        assert_eq!(img.get_pixel(4, 16).0, [0, 0, 255, 255], "what the canvas drew");
+        assert_eq!(img.get_pixel(28, 16).0, [255, 0, 0, 255], "its background");
+        assert_eq!(gpu.canvas_draws, 1);
+        let id = gpu.canvases["c"].id;
+        // The same view again: the image is kept, not drawn again.
+        draw(&mut gpu, &paint(serde_json::json!([0, 0, 1, 1]), red.clone()));
+        assert_eq!(gpu.canvas_draws, 1, "nothing changed, nothing drawn");
+        // A change draws it again, in the same slot.
+        let img = draw(&mut gpu, &paint(serde_json::json!([0, 1, 0, 1]), red.clone()));
+        assert_eq!(gpu.canvas_draws, 2);
+        assert_eq!(gpu.canvases["c"].id, id);
+        assert_eq!(img.get_pixel(4, 16).0, [0, 255, 0, 255], "the new picture shows");
+        // A clear background stays clear: the frame shows through.
+        let img = draw(&mut gpu, &paint(serde_json::json!([0, 1, 0, 1]), serde_json::Value::Null));
+        assert_eq!(img.get_pixel(28, 16).0, [0, 0, 0, 255], "clear canvas, black frame behind");
+        assert_eq!(img.get_pixel(4, 16).0, [0, 255, 0, 255]);
+        // A frame without the canvas drops it; the next one takes its slot.
+        let img = draw(&mut gpu, &serde_json::json!([{"sprite": "c", "x": 0, "y": 0, "w": 32, "h": 32}]));
+        assert!(gpu.canvases.is_empty(), "dropped with the view");
+        assert_eq!(img.get_pixel(4, 16).0, [0, 0, 0, 255], "and no longer drawn");
+        let view = serde_json::json!([{"canvas": "d", "size": [2, 2], "background": [1, 1, 1, 1]}]);
+        draw(&mut gpu, &view);
+        assert_eq!(gpu.canvases["d"].id, id, "a dropped canvas's slot is reused");
+        // A canvas that draws itself, or is too big, is refused without a GPU error.
+        let own = serde_json::json!([{"canvas": "d", "size": [2, 2], "draw": [{"sprite": "d", "x": 0, "y": 0}]}]);
+        draw(&mut gpu, &own);
+        let size = draw::MAX_CANVAS as u32 + 1;
+        let big = serde_json::json!([{"canvas": "e", "size": [size, 2]}]);
+        draw(&mut gpu, &big);
+        assert!(!gpu.canvases.contains_key("e"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
