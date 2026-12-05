@@ -135,6 +135,7 @@ outline. `ui-binds` names the keys, in the same form as `default-actions`:
 | `next` / `prev` | down / up, the d-pad, the left stick | move the focus to the next / previous widget, in call order, wrapping |
 | `left` / `right` | arrows, the d-pad, the left stick | move a slider, flip a toggle |
 | `confirm` | enter, space, `pad-a` | press a button, flip a toggle, choose in a menu |
+| `cancel` | escape, `pad-b` | close a popup menu, dropdown, colour picker or modal, drop a drag, stop typing a number |
 
 Tab moves the focus forward and shift-tab back, always. A focused menu keeps
 up / down for its rows, so tab leaves it (so do an open dropdown and a text area

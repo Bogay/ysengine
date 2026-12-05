@@ -44,7 +44,7 @@ defn update(s in):
 - **Click** it, or press confirm while it has the focus, to type a number. The old
   value is selected, so the first key replaces it. Typing a digit, `-` or `.`
   while it has the focus starts typing too. Enter keeps the number (and emits
-  `"submit"`), escape cancels, and moving the focus away keeps it. Text that isn't
+  `"submit"`), cancel (escape or `pad-b`) drops it, and moving the focus away keeps it. Text that isn't
   a number leaves the value as it was.
 - **Keys and wheel:** left / right step it while it has the focus; the wheel
   steps it while the mouse is over it.
@@ -69,7 +69,7 @@ are those of `ui-number` (applied to every part) plus `"labels"`,
 
 A button showing `items[value]`. A press or confirm opens the list below it (above
 with `"above" true`); click a row, or move with up / down and press confirm.
-Escape, a click outside, or moving the focus away closes it without a choice.
+Escape or `pad-b` (the `cancel` bind), a click outside, or moving the focus away closes it without a choice.
 While the list is open it keeps up / down (tab still leaves), the wheel scrolls
 it, and it draws over every other widget: widgets underneath don't get the mouse.
 While it is closed and focused, left / right step through the items. `opts`:
@@ -86,7 +86,7 @@ A swatch with the colour's hex text. A press or confirm opens a picker below it
   the value.
 
 Drag in the square or the strips; the hue is remembered while the colour is grey.
-Escape, enter, a click outside, or moving the focus away closes it. The value
+Escape or `pad-b`, enter, a click outside, or moving the focus away closes it. The value
 can be any colour the engine draws; the field reports it as the
 [color](color.md) module writes colours (`"#rrggbb"`, or `"#rrggbbaa"` when it
 isn't opaque). `opts`: `"width"` (200, the picker's), `"alpha"`, `"above"`.

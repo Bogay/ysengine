@@ -365,7 +365,7 @@ defn ui-impl-fields-norm(v whole opts):
 # A number field over value. Drag it left / right (one "step" per "speed"
 # px), scroll the wheel over it, or press left / right while it has the
 # focus. Click it (or press enter, or type a digit while it has the focus) to
-# type a number: enter or leaving the field keeps it, escape cancels. opts:
+# type a number: enter or leaving the field keeps it, cancel (escape or pad b) drops it. opts:
 # "min", "max", "step" (1), "speed" (4), "decimals" (3, shown digits),
 # "label" (dim text at the left) and "label-color". Integer value and step
 # keep it whole. Emits "change", and "submit" on enter while typing.
@@ -417,7 +417,7 @@ defn ui-impl-fields-number-step(ui id value opts w):
     string?(edit):
       cond:
         not(w.focused): out(hash-map() commit(edit) false)
-        ui-impl-key?(ui "escape"): out(hash-map() value false)
+        ui-impl-hit?(ui "cancel"): out(hash-map() value false)
         ui-impl-key?(ui "enter"): out(hash-map() commit(edit) true)
         get(mem "fresh"):
           back =: ui-impl-key?(ui "backspace")
@@ -499,7 +499,7 @@ defn ui-vector:
 
 # A button showing items[value] (value is an index) that opens a list of
 # the items below it (above with opts "above"). Click a row, or move with
-# up / down and press confirm; escape or a click outside closes it. While
+# up / down and press confirm; cancel (escape or pad b) or a click outside closes it. While
 # closed and focused, left / right step through the items. opts: "rows" (8,
 # the most rows shown; the wheel scrolls the rest). Emits "change" with the
 # new index and "choose" when a row is picked.
@@ -554,7 +554,7 @@ defn ui-impl-fields-dropdown-step(ui id r n value opts w):
         not(w.focused): closed(value false)
         (pressed && under): closed(under true)
         pressed: closed(value false)
-        ui-impl-key?(ui "escape"): closed(value false)
+        ui-impl-hit?(ui "cancel"): closed(value false)
         (w.keys && ui-impl-hit?(ui "confirm")): closed(hl true)
         not(zero?(dir)): opened(clamp((hl + dir) 0 (n - 1)) top)
         (in-pop && not(zero?(get(m "wheel" 0)))):
@@ -698,7 +698,7 @@ defn ui-impl-fields-color-step(ui id r value opts w):
       cond:
         not(owned): ui-impl-fields-keep(ui id hash-map())
         (pressed && not(in-pop)): closing(ui)
-        (ui-impl-key?(ui "escape") || (ui-impl-key?(ui "enter") && not(ui-focused?(ui hexid)))): closing(ui)
+        (ui-impl-hit?(ui "cancel") || (ui-impl-key?(ui "enter") && not(ui-focused?(ui hexid)))): closing(ui)
         else:
           ui-impl-fields-keep: ui id hash-map("open" true "hsla" k "drag" drag "value" v "hex" when(not(drag) get(mem "hex")))
     else:

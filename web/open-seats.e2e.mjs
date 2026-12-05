@@ -1,4 +1,4 @@
-// node web/open-seats.e2e.mjs [--relay ws://HOST:PORT] [--out DIR]
+// node web/open-seats.e2e.mjs [--relay ws://HOST:PORT] [--netcode rollback] [--out DIR]
 //
 // Open seats (#485, docs/multiplayer.md#open-seats) across the desktop and
 // the browser, with games/campfire (`seats: open`):
@@ -13,6 +13,9 @@
 // Screenshots of Ann's window and Cy's page go to --out (out/ by default).
 // --relay plays through a relay already running (the Worker under
 // `wrangler dev`, say) instead of starting `gay-engine serve`.
+// --netcode rollback plays campfire with rollback netcode on both machines
+// (campfire's config says lockstep), so a newcomer catches up and guesses
+// as a rollback game does.
 //
 // Needs target/release/gay-engine, web/engine/pkg (scripts/build-web.sh
 // engine), Playwright with Chromium, Xvfb, xdotool and ImageMagick's import.
@@ -24,12 +27,14 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
-const opts = { relay: '', out: `${root}out`, timeout: 240 };
+const opts = { relay: '', netcode: '', out: `${root}out`, timeout: 240 };
 for (let a = process.argv.slice(2); a.length;) {
   const k = a.shift().replace(/^--/, '');
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
   opts[k] = typeof opts[k] === 'number' ? Number(a.shift()) : a.shift();
 }
+if (!['', 'lockstep', 'rollback'].includes(opts.netcode)) { console.error(`--netcode ${opts.netcode}: use lockstep or rollback`); process.exit(2); }
+const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
 const bin = `${root}target/release/gay-engine`;
 for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/engine/pkg`, 'scripts/build-web.sh engine']]) {
   if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
@@ -88,7 +93,7 @@ start('Xvfb', [display, '-screen', '0', '800x500x24', '-nolisten', 'tcp']);
 for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
 const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1' };
 const ann = { synced: 0, go: false, joined: [], left: [], error: null };
-const annProc = start(bin, ['run', 'games/campfire', '--net', room, '--name', 'Ann', '--mute'], { env });
+const annProc = start(bin, ['run', 'games/campfire', '--net', room, '--name', 'Ann', '--mute', ...netcode], { env });
 const seen = (t) => {
   let m;
   if ((m = /\[net\] in sync at tick (\d+)/.exec(t))) { ann.synced = Number(m[1]); return; }
@@ -108,13 +113,25 @@ async function browserPlayer(name) {
   const page = await browser.newPage({ viewport: { width: 700, height: 460 } });
   page.on('console', (m) => { if (/\[net\]|desync|error|joins|left|catching|caught/i.test(m.text())) console.log(`  [${name} browser] ${m.text()}`); });
   page.on('pageerror', (e) => console.log(`  [${name} browser] ${e.message}`));
-  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&name=${name}#campfire`);
+  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&name=${name}${opts.netcode ? `&netcode=${opts.netcode}` : ''}#campfire`);
   await page.waitForFunction(() => window.game?.hasState && window.game.net, null, { timeout: 180000 });
   const status = () => page.evaluate(() => {
     const n = window.game.net;
-    return { me: n?.lock.me, tick: n?.lock.next, matched: n?.check.matched ?? null, catchUp: n?.catchUp, desync: n?.desync ?? null, error: window.game.error ?? null };
+    return { me: n?.lock.me, tick: n?.lock.next, rollback: !!n?.rollback, matched: n?.check.matched ?? null, catchUp: n?.catchUp, desync: n?.desync ?? null, error: window.game.error ?? null };
   });
-  return { page, status };
+  /** The name the game's state gives seat `p` (net.meta), and its news. */
+  const seen = () => page.evaluate(async () => {
+    const s = await window.game.getState();
+    return { names: (s?.net?.meta ?? []).map((m) => m?.name ?? null), news: s?.news ?? null };
+  });
+  return { page, status, seen };
+}
+
+/** A newcomer's state (which matches the others' by hash) must have heard
+ *  their own sit-down: their name in net.meta, and the news (#634, #638). */
+async function heardJoin(player, name) {
+  const s = await player.seen();
+  if (s.names[1] !== name || s.news !== `${name} sat down`) throw new Error(`${name}'s game missed their sit-down: ${JSON.stringify(s)}`);
 }
 
 let code = 0;
@@ -125,6 +142,7 @@ try {
   const bob = await browserPlayer('Bob');
   const b0 = await bob.status();
   if (b0.me !== 1) throw new Error(`Bob should get seat 1, not ${b0.me}`);
+  if (b0.rollback !== (opts.netcode === 'rollback')) throw new Error(`Bob plays ${b0.rollback ? 'rollback' : 'lockstep'}, not ${opts.netcode || 'lockstep'}`);
   await page_keys(bob.page);
   const bobIn = await until('Ann hears Bob join', () => ann.joined[0]);
   const both = await until('both match past the join', async () => {
@@ -132,6 +150,7 @@ try {
     if (b.desync || b.error || ann.error) throw new Error(`Bob ${JSON.stringify(b)}, Ann ${ann.error}`);
     return b.matched >= bobIn + 120 && ann.synced >= bobIn + 120 && b;
   });
+  await heardJoin(bob, 'Bob');
   console.log(`Bob joined on tick ${bobIn} (catching up from 0), in sync with Ann at tick ${both.matched}`);
   // Bob leaves: his page goes away.
   await bob.page.goto('about:blank');
@@ -147,6 +166,7 @@ try {
     if (c.desync || c.error || ann.error) throw new Error(`Cy ${JSON.stringify(c)}, Ann ${ann.error}`);
     return c.matched >= cyIn + 120 && ann.synced >= cyIn + 120 && c;
   });
+  await heardJoin(cy, 'Cy');
   if (!(cyIn > bobOut)) throw new Error(`Cy joined on ${cyIn}, not after Bob left on ${bobOut}`);
   console.log(`Cy joined on tick ${cyIn} in Bob's seat, in sync with Ann at tick ${cyOk.matched}`);
   mkdirSync(opts.out, { recursive: true });

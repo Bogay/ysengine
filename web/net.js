@@ -212,7 +212,7 @@ export class Rollback {
   has(player, tick) { return this.w.has(player, tick); }
   local(input) { return this.w.local(json(input)) ?? null; }
   predicted(player, tick) { return JSON.parse(this.w.predicted(player, tick)); }
-  /** {tick, inputs, predicted} */
+  /** {tick, inputs, predicted, changes}: changes is {joined, left} or null. */
   run(tick) { return JSON.parse(this.w.run(tick)); }
   rollbackTo() { return this.w.rollbackTo() ?? null; }
   confirmed() { return this.w.confirmed(); }
@@ -222,8 +222,6 @@ export class Rollback {
   shouldSkip(rttTicks) { return this.w.shouldSkip(rttTicks); }
   seat(start) { this.w.seat(json(start ?? {})); }
   change(msg) { this.w.change(json(msg)); }
-  /** {joined, left} for tick `tick`'s input, or null. */
-  changes(tick) { return parse(this.w.changes(tick)); }
 }
 
 //-------------------------------------------------------------- WebTransport
