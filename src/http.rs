@@ -120,7 +120,7 @@ pub struct Request {
 /// the decoded picture, which goes to the renderer under its name.
 pub struct Answer {
     pub value: Value,
-    pub image: Option<(String, image::RgbaImage)>,
+    pub image: Option<(String, crate::load_media::NetImage)>,
 }
 
 impl From<Value> for Answer {
@@ -384,12 +384,12 @@ pub fn image_response(status: u16, name: &str, bytes: &[u8]) -> Answer {
         return answer(status, &String::from_utf8_lossy(bytes)).into();
     }
     match crate::load::load::<crate::load_media::NetImage>(bytes) {
-        Ok(crate::load_media::NetImage(img)) if img.width() > MAX_IMAGE_SIDE || img.height() > MAX_IMAGE_SIDE => {
-            json!({"ok": false, "status": status, "error": format!("http: the image is {} x {}, more than {MAX_IMAGE_SIDE} a side", img.width(), img.height())}).into()
-        }
-        Ok(crate::load_media::NetImage(img)) => {
-            Answer { value: image_answer(status, name, img.width(), img.height()), image: Some((name.to_string(), img)) }
-        }
+        Ok(img) => match img.size() {
+            (w, h) if w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE => {
+                json!({"ok": false, "status": status, "error": format!("http: the image is {w} x {h}, more than {MAX_IMAGE_SIDE} a side")}).into()
+            }
+            (w, h) => Answer { value: image_answer(status, name, w, h), image: Some((name.to_string(), img)) },
+        },
         Err(e) => json!({"ok": false, "status": status, "error": format!("http: the image: {e}")}).into(),
     }
 }
@@ -527,7 +527,7 @@ pub struct Http {
     rx: Receiver<(u64, String, Answer)>,
     /// Pictures that came back for `"as" "image"` requests, for the
     /// renderer (`Game::take_http_images`), by name.
-    pub images: Vec<(String, image::RgbaImage)>,
+    pub images: Vec<(String, crate::load_media::NetImage)>,
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,
     /// The game's stored secrets, by name, for headers that name one.
@@ -897,7 +897,7 @@ mod tests {
         let a = image_response(200, "tile", &png(3, 2));
         assert_eq!(a.value, json!({"ok": true, "status": 200, "image": "tile", "size": [3, 2]}));
         let (name, img) = a.image.unwrap();
-        assert_eq!((name.as_str(), img.dimensions(), img.get_pixel(0, 0).0), ("tile", (3, 2), [255, 0, 0, 255]));
+        assert_eq!((name.as_str(), img.0.dimensions(), img.0.get_pixel(0, 0).0), ("tile", (3, 2), [255, 0, 0, 255]));
         let mut jpg = std::io::Cursor::new(Vec::new());
         image::RgbImage::from_pixel(4, 4, image::Rgb([0, 0, 255])).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
         assert_eq!(image_response(200, "j", jpg.get_ref()).value["size"], json!([4, 4]));

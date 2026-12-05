@@ -51,7 +51,7 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option
         Sorted::Done(a) => a,
         Sorted::Random(body) => random(&body),
         Sorted::Fetch(req) => match tokio::task::spawn_blocking(move || http::send(&req)).await {
-            Ok(a) => reword(a),
+            Ok(a) => reword(a.value),
             Err(e) => failed(format!("fetch: {e}")),
         },
         Sorted::Channel(ask) => crate::channels::perform(ask, me.as_ref(), deadline).await,

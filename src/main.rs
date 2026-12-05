@@ -152,7 +152,7 @@ fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &Value) {
     let images = std::mem::take(&mut game.http.images);
     if let Some(g) = gpu {
         for (name, img) in images {
-            g.add_image(&name, img);
+            g.add_image(&name, img.0);
         }
         g.image_placeholders(input.get("http"));
     }

@@ -271,7 +271,7 @@ impl Renderer {
     pub fn add_image(&mut self, status: u16, name: &str, bytes: Vec<u8>) -> String {
         let a = crate::engine_http::image_response(status, name, &bytes);
         if let Some((n, img)) = a.image {
-            self.gpu.add_image(&n, img);
+            self.gpu.add_image(&n, img.0);
         }
         a.value.to_string()
     }
