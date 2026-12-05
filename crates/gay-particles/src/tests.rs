@@ -411,4 +411,7 @@ fn info_says_whether_each_output_fits_a_gpu_draw() {
     let v = lib.info(&json!({"particles": "many", "t": 1.0}), &[]).unwrap();
     assert_eq!(v["gpu"][0]["ok"], true, "{}", v["gpu"][0]);
     assert_eq!(v["gpu"][1]["ok"], false);
+    // An output without its own blend takes the command's, as drawn.
+    let v = lib.info(&json!({"particles": "many", "t": 1.0, "blend": "add"}), &[]).unwrap();
+    assert_eq!(v["gpu"][1]["ok"], true, "{}", v["gpu"][1]);
 }

@@ -180,7 +180,8 @@ game can't host games itself.
   `{"ok" true "runs" n "slots" n "radial" n "path" n "words" n "limits"
   {"runs" 64 "slots" 16 "radial" 4 "path" 64 "words" 2048}}` (the most each
   of those needs) or `{"ok" false "why" reason}` (trail outputs, on-death
-  events, a cutting `capacity`, several spawn blocks under alpha blending, or
+  events, a cutting `capacity`, several spawn blocks under alpha blending (an
+  output's own `blend`, else the one in opts), or
   a limit passed). `"gpu-used"` says whether this renderer draws particles on
   the GPU at all: not on a software adapter (lavapipe, SwiftShader), nor
   before the editor's first frame. The editor's Effects tab counts with it.

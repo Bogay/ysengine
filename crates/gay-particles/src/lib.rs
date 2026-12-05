@@ -190,7 +190,7 @@ impl Library {
         for &t in times.iter().filter(|t| t.is_finite()) {
             insts.push(Instance { t, ..insts[0].clone() });
         }
-        Ok(json!({"live": live, "counts": counts, "peak": peak, "outputs": sys.outputs.len(), "gpu": gpu_fit(&sys, &insts)}))
+        Ok(json!({"live": live, "counts": counts, "peak": peak, "outputs": sys.outputs.len(), "gpu": gpu_fit(&sys, &insts, cmd.get("blend").and_then(Value::as_str))}))
     }
 
     /// The system a `{particles: name, with, burst}` command draws: its
@@ -242,9 +242,11 @@ impl Library {
 /// Per output block of `sys`, whether a GPU draw (`gpu::plan`,
 /// `gpu::program`) takes it at each of `insts`: `{"ok" true "runs" "slots"
 /// "radial" "path" "words" "limits"}` with the most each needs, or `{"ok"
-/// false "why"}` with the first reason it is drawn on the CPU. Says nothing
-/// of the renderer: a software adapter draws everything on the CPU.
-pub fn gpu_fit(sys: &Sys, insts: &[Instance]) -> Vec<Value> {
+/// false "why"}` with the first reason it is drawn on the CPU. `blend` is
+/// the blend an output without its own draws with (the command's; alpha
+/// when None), as the renderer does. Says nothing of the renderer: a
+/// software adapter draws everything on the CPU, as do lit or picked draws.
+pub fn gpu_fit(sys: &Sys, insts: &[Instance], blend: Option<&str>) -> Vec<Value> {
     let limits = json!({"runs": gpu::MAX_RUNS, "slots": gpu::MAX_SLOTS, "radial": gpu::MAX_RADIAL, "path": gpu::MAX_PATH, "words": gpu::MAX_WORDS});
     let radial = sys.init.iter().filter(|(_, b)| matches!(b, system::Init::Radial(_))).count();
     let no = |why: String| json!({"ok": false, "why": why});
@@ -262,7 +264,7 @@ pub fn gpu_fit(sys: &Sys, insts: &[Instance]) -> Vec<Value> {
         .map(|o| {
             // The renderer draws several spawn blocks block by block, so
             // their order would show under alpha blending (the default).
-            if gpu::order_differs(sys) && sys.outputs[o].blend.as_deref() != Some("add") {
+            if gpu::order_differs(sys) && sys.outputs[o].blend.as_deref().or(blend) != Some("add") {
                 return no("several spawn blocks draw in another order on the GPU, so with blend alpha they are drawn on the CPU".into());
             }
             // Texture rects don't change the program's size: one per frame.
