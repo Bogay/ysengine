@@ -501,7 +501,8 @@ tool.
   playhead, in the game in the view. The scene isn't changed by this: the
   game gets the entity with `anim: {clip, t, paused: true}`. Entities that
   play a clip are drawn posed, and their selection box is where they are
-  drawn.
+  drawn; so are children that a parent's clip moves with `target:` tracks
+  ([timeline targets](prelude/scene.md#timeline-targets)).
 - **Rec**: with it on, moving the selected entity in the view (or with the
   arrows) or changing a field in the inspector puts a key at the playhead on
   that path (`pos`, `rot`, `scale`, `look.<field>`, `props.<field>`) instead
