@@ -158,7 +158,10 @@ defn pack-asset(pack path): str("pack://" pack "/" path)
 # took. opts also take what a {particles ...} command does: "seed", "with",
 # "burst", "rate", "until". The next input answers it under tag:
 # host-particles-of(in tag) is {"live" n "counts" [n ...] "peak" n
-# "outputs" n "ms" cost} ("ms" is missing in the browser), or {"error" why}.
+# "outputs" n "gpu" [fit ...] "gpu-used" bool "ms" cost} ("ms" is missing in
+# the browser), or {"error" why}. "gpu" says per output block whether a GPU
+# draw takes it ({"ok" true "runs" "slots" "radial" "path" "words" "limits"}
+# or {"ok" false "why"}); "gpu-used" whether this renderer draws on the GPU.
 # For tools such as the editor's Effects tab; it goes unanswered online.
 defn host-particles(id tag name opts={}):
   merge: opts hash-map("pick" "particles" "tag" tag "particles" host-asset(id name))
