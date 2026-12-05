@@ -1,0 +1,103 @@
+!ys-0
+# The vfx-graph plugin's value nodes (plugins/vfx-graph/61-vfx-graph-values.ys):
+# params and attrs as nodes, wires from the palette, refusals with the
+# particle check's reasons, the order marks.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+doc =:: {entities: [{id: b, pos: [50, 50]}]}
+lists =:: {fs: {fx-plist: {entries: [{name: embers.yaml, dir: false, size: 10}]}, fx-vlist: {entries: []}}}
+embers =::
+  format: 1
+  attrs: {heat: 1.0}
+  params:
+    glow: {value: 1, live: true}
+    speed: 40
+  spawn:
+  - burst: {count: [12, 18]}
+  init:
+  - position: {circle: 6}
+  - velocity: {angle: -1.5708, spread: 1.2, speed: $speed}
+  - life: 3
+  - set: {heat: [0.7, 1.0]}
+  update:
+  - gravity: 40
+  - drag: 0.8
+  - rate-of: {heat: -0.8}
+  - color-over: {by: heat, stops: ['#40101000', '#e2321c', '#fff3b0']}
+  - size-over: {by: heat, stops: [2, 6]}
+  - kill: {heat: 0}
+  output:
+  - shape: {kind: circle, blend: add, alpha: $glow}
+
+id =: "particles/embers"
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s2 =: test-step(test-update(s1 lists).0 {"fs" {"fxp:embers" {"data" embers}}})
+i =: first(keep-indexed(fn([i x] when((x == "vfx-graph") i)) ed-tools()))
+g00 =: test-step(ed-pick-tool(s2 i) {})
+c =: get(ed-lay(g00) "graph")
+# Zoomed out so every node is on the canvas.
+g0 =: vg-set(g00 merge(vg-state(g00) {"zoom" 0.35 "pan" [(c.2 / 2) 10]}))
+st =: vg-state(g0)
+sys =: ed-fxb-sys(embers)
+g =: vg-graph(sys st)
+port =: fn([stage i key] first(filter(\(and((get(_ "stage") == stage) (get(_ "i") == i) (get(_ "key") == key))) get(g "ports"))))
+wire =: fn([from p] vg-wire-result(g0 sys from p))
+at =: \(vg-to-screen(st c _))
+life =: port("init" 2 nil)
+glow-node =: first(get(g "params"))
+heat =: first(get(g "attrs"))
+# Drag the palette's Param chip onto init's life field, with the mouse.
+chip =: vg-chip-rect(c 0)
+lp =: at(get(life "p"))
+pressed =: test-step(g0 hash-map("mouse" {"x" (chip.0 + 20) "y" (chip.1 + 10) "pressed" true "down" true}))
+over =: test-step(pressed hash-map("mouse" {"x" lp.0 "y" lp.1 "down" true}))
+dropped =: test-step(over hash-map("mouse" {"x" lp.0 "y" lp.1 "released" true}))
+# The live glow param dragged onto init's life: refused.
+gp =: at(get(glow-node "port"))
+gpressed =: test-step(g0 hash-map("mouse" {"x" gp.0 "y" gp.1 "pressed" true "down" true}))
+gover =: test-step(gpressed hash-map("mouse" {"x" lp.0 "y" lp.1 "down" true}))
+gdropped =: test-step(gover hash-map("mouse" {"x" lp.0 "y" lp.1 "released" true}))
+# Unwire output's alpha: it gets glow's default.
+ap =: at(get(port("output" 0 "alpha") "p"))
+unwired =: test-step(g0 hash-map("mouse" {"x" ap.0 "y" ap.1 "pressed" true "released" true}))
+# The nodes' fields.
+ui0 =: get(g0 "ui")
+emit =: fn([u wid v] ui-impl-emit(ui-impl-set(u wid v) wid "change" v))
+click =: fn([u wid] ui-impl-emit(u wid "click" true))
+speed50 =: vg-value-edits(g0 emit(ui0 "vg-p-speed-v" 50) sys)
+speed-live =: vg-value-edits(g0 emit(ui0 "vg-p-speed-live" true) sys)
+speed-del =: vg-value-edits(g0 click(ui0 "vg-p-speed-del") sys)
+heat-del =: vg-value-edits(g0 click(ui0 "vg-a-heat-del") sys)
+heat2 =: vg-value-edits(g0 emit(ui0 "vg-a-heat-v" 2) sys)
+marks =: mapv(\(get(_ "text")) vg-order-marks(sys g))
+ys =: \(mapv(second _))
+
+=>: check(
+  expect("all on the canvas" every?(\(ui-impl-inside?(c _.0 _.1)) [gp lp ap]) true)
+  expect("a param node each, by name" mapv(\(get(_ "name")) get(g "params")) ["glow" "speed"])
+  expect("left of the stages" ((get(glow-node "rect").0 + get(glow-node "rect").2) < 0) true)
+  expect("glow feeds output's alpha" ys(get(glow-node "uses")) ys([get(port("output" 0 "alpha") "p")]))
+  expect("speed feeds init's velocity speed" ys(get(second(get(g "params")) "uses")) ys([get(port("init" 1 "speed") "p")]))
+  expect("an attr node, right of the stages" [get(heat "name") (get(heat "rect").0 > VG-W)] ["heat" true])
+  expect("set and rate-of write it" count(get(heat "writes")) 2)
+  expect("by, by and kill read it" count(get(heat "uses")) 3)
+  expect("the order rule, drawn" marks ["~" "~" "1" "2" "3" "4"])
+  expect("a param dragged onto a field makes one, named for it" get-in(ed-fx-data(dropped id) ["params" "life"]) 3)
+  expect("and wires it" get-in(ed-fx-data(dropped id) ["init" 2 "life"]) str("$" "life"))
+  expect("the wire ends" get(vg-state(dropped) "wire") nil)
+  expect("a live param into init is refused" boolean(re-find(/live param/ str(get-in(vg-state(gover) ["wire" "why"])))) true)
+  expect("the wire shows red" boolean(some(\(and(map?(_) contains?(_ "polyline") (get(_ "color") == VG-REFUSE))) tree-seq(coll? seq test-view(gover)))) true)
+  expect("and nothing changes" ed-fx-data(gdropped id) embers)
+  expect("the reason stays on the canvas" boolean(get(vg-state(gdropped) "msg")) true)
+  expect("glow into output is fine" second(wire({"kind" "param" "name" "glow"} port("output" 0 "alpha"))) nil)
+  expect("unwired, the field gets the default" get-in(ed-fx-data(unwired id) ["output" 0 "shape" "alpha"]) 1)
+  expect("a range from a number" get-in(first(wire({"kind" "range"} life)) ["init" 2 "life"]) [1.5 4.5])
+  expect("a curve over life is refused in init, with the check's reason" boolean(re-find(/should be a number/ str(second(wire({"kind" "curve"} life))))) true)
+  expect("a gradient only into a colour" second(wire({"kind" "gradient"} life)) "a gradient goes into a colour field")
+  expect("an attribute from the palette" get-in(first(wire({"kind" "attribute"} port("output" 0 "alpha"))) ["attrs" "attr"]) 1)
+  expect("a param's default, edited on its node" get-in(speed50 [0 "params" "speed"]) 50)
+  expect("speed made live is refused, init reads it" [speed-live.0 boolean(re-find(/live param/ str(speed-live.1)))] [sys true])
+  expect("deleting a param puts its default back" [get-in(speed-del [0 "init" 1 "velocity" "speed"]) contains?(get(speed-del.0 "params") "speed")] [40 false])
+  expect("deleting an attr in use is refused" [heat-del.0 boolean(heat-del.1)] [sys true])
+  expect("an attr's start, edited on its node" get-in(heat2 [0 "attrs" "heat"]) 2)
+  )

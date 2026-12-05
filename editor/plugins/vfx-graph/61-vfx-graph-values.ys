@@ -1,0 +1,336 @@
+!ys-0
+
+# ---- vfx-graph: value nodes ----
+# Small nodes that feed block fields, each a value form the file already
+# has (docs/editor.md, "VFX Graph"), so a wire is always something the file
+# can say:
+#
+# - A param node per entry of `params`, left of the stages: its name, its
+#   default and live. A wire from it to a field writes "$name" there.
+# - An attribute node per entry of `attrs`, right of the stages: its start.
+#   Wires come in from the set (init) and rate-of (update) blocks that
+#   change it and go out to what reads it (by, alpha: heat, kill).
+# - The palette over the canvas makes new ones: drag Param, Range, Curve,
+#   Gradient or Attribute onto a field's port (the dot at a node's left
+#   edge). Param and Attribute add an entry named after the field; Range,
+#   Curve and Gradient turn the field's value into a [lo hi] range, keys
+#   over life or colour stops, which its card then edits.
+# - A wire the file can't take is refused with the reason particle-check
+#   gives (a live param in init, keys in spawn, an attr that isn't
+#   declared), shown at the mouse while the wire is over the port.
+# - Click a port fed by a param to unwire it: the field gets the default.
+#
+# The update node marks the order rule: motion blocks (gravity, force,
+# drag) with "~" add up in any order; the others are numbered, applied in
+# that order.
+
+VG-VW =: 190
+VG-VX =: 70
+VG-PARAM-H =: 96
+VG-ATTR-H =: 64
+VG-PORT-R =: 8
+VG-PARAM-COLOR =: "#e0c040"
+VG-ATTR-COLOR =: "#40c0b0"
+VG-WRITE-COLOR =: "#e0913a"
+VG-OK =: "#7ee08a"
+VG-REFUSE =: "#ff8a8a"
+VG-PALETTE =:: [param, range, curve, gradient, attribute]
+VG-MOTION =:: [gravity, force, drag]
+VG-PORT-KINDS =:: [num, color, stops, text, vec]
+
+# ---- what the file says
+
+defn vg-params(sys): if(map?(get(sys "params")) get(sys "params") {})
+defn vg-attrs(sys): if(map?(get(sys "attrs")) get(sys "attrs") {})
+defn vg-param-value(e): if(map?(e) get(e "value") e)
+defn vg-param-live?(e): map?(e) && (get(e "live") == true)
+defn vg-ref(name): str("$" name)
+
+# m without key k when its value is empty.
+defn vg-dissoc-empty(m k): if(empty?(get(m k)) dissoc(m k) m)
+
+# Does field value v read x (the whole value, or one of a list's)?
+defn vg-uses?(v x): (v == x) || (sequential?(v) && boolean(some(\(_ == x) v)))
+
+# The value of block b's field key (nil: the whole argument).
+defn vg-field-value(b key):
+  arg =: ed-fxb-arg(b)
+  =>: if(key get(if(map?(arg) arg {}) key) arg)
+
+# A name not in names: base, base2, base3 ...
+defn vg-fresh(names base):
+  used =: set(names)
+  =>: first(remove(\(contains?(used _1)) cons(base map(\(str(base _1)) iterate(inc 2)))))
+
+# Every x in sys' stages that equals from, as to.
+defn vg-replace(x from to):
+  cond:
+    (x == from): to
+    map?(x): into(hash-map() map(\(vector(key(_) vg-replace(val(_) from to))) x))
+    sequential?(x): mapv(\(vg-replace(_ from to)) x)
+    else: x
+
+defn vg-replace-stages(sys from to):
+  reduce: fn([m stage] assoc(m stage vg-replace(get(m stage []) from to))) sys ED-FXB-STAGES
+
+# The errors particle-check finds in sys (the Effects tab's check).
+defn vg-errors(s sys):
+  set: check-errors(particle-check-with(sys hash-map("animations" ed-fc-clips(s))))
+
+# sys2 if it has no error sys hasn't, as [sys2 nil], else [nil why].
+defn vg-try(s sys sys2):
+  before =: vg-errors(s sys)
+  new =: remove(\(contains?(before _)) sort(vg-errors(s sys2)))
+  if seq(new): vector(nil first(new)) vector(sys2 nil)
+
+# ---- layout
+
+# A field's port: {"stage" "i" "name" (the block) "key" "kind" "v" "p" (its
+# dot at the node's left edge) "r" (the node's right edge, same height)}.
+defn vg-port(stage i b f y):
+  hash-map("stage" stage "i" i "name" ed-fxb-name(b) "key" f.0 "kind" f.1 "v" vg-field-value(b f.0) "p" vector(0 y) "r" vector(VG-W y))
+
+defn vg-row-ports(sys st n row):
+  stage =: get(n "stage")
+  i =: get(row "i")
+  b =: nth(get(sys stage) i)
+  rr =: get(row "rect")
+  folded =: contains?(get(st "fxb-folded" hash-set()) ed-fxb-fold-key(stage i))
+  fields =: ed-fxb-fields(ed-fxb-name(b) ed-fxb-arg(b))
+  if (get(row "side") || folded):
+    then: vector()
+    else: vec(map-indexed(\(vg-port(stage i b _2 (((rr.1 + ED-FXB-HEAD) + (_1 * ED-FXB-ROW)) + 13))) fields))
+
+defn vg-ports(sys st nodes):
+  vec: mapcat(fn([n] mapcat(fn([row] vg-row-ports(sys st n row)) get(n "rows"))) nodes)
+
+# Every row as {"stage" "i" "b" "at" (its right edge, by its title)}.
+defn vg-rows(sys nodes):
+  vec:
+    mapcat _ nodes:
+      fn(n):
+        stage =: get(n "stage")
+        =>: mapv(fn([row] hash-map("stage" stage "i" get(row "i") "b" nth(get(sys stage) get(row "i")) "at" vector(VG-W (get(row "rect").1 + 14)))) get(n "rows"))
+
+defn vg-row-has?(row stage name k):
+  b =: get(row "b")
+  arg =: ed-fxb-arg(b)
+  =>: (get(row "stage") == stage) && (ed-fxb-name(b) == name) && map?(arg) && contains?(arg k)
+
+# Places items ({"want" y "h" h}) down a column from their wanted y, none
+# overlapping. Returns their ys in the items' order.
+defn vg-stack(items):
+  order =: sort-by(\(get(nth(items _) "want")) range(count(items)))
+  ys =:
+    first:
+      reduce _ vector(hash-map() -1000000) order:
+        fn(acc k):
+          y =: max(get(nth(items k) "want") acc.1)
+          =>: vector(assoc(acc.0 k y) ((y + get(nth(items k) "h")) + 12))
+  =>: mapv(\(get(ys _)) range(count(items)))
+
+defn vg-want(ys): if(seq(ys) (apply(min ys) - 15) 0)
+
+# The value nodes of sys: {"params" [...] "attrs" [...]}, each node
+# {"name" "rect" "port" "uses" [canvas points]}; an attr's also "writes".
+defn vg-values(sys nodes ports):
+  rows =: vg-rows(sys nodes)
+  pnames =: sort(keys(vg-params(sys)))
+  puses =: mapv(fn([n] mapv(\(get(_ "p")) filter(\(vg-uses?(get(_ "v") vg-ref(n))) ports))) pnames)
+  pys =: vg-stack(mapv(fn([u] hash-map("want" vg-want(map(second u)) "h" VG-PARAM-H)) puses))
+  px =: 0 - (VG-VX + VG-VW)
+  params =: mapv(fn([n u y] hash-map("name" n "rect" vector(px y VG-VW VG-PARAM-H) "port" vector((px + VG-VW) (y + 15)) "uses" u)) pnames puses pys)
+  anames =: sort(keys(vg-attrs(sys)))
+  ax =: VG-W + VG-VX
+  writes =: mapv(fn([n] mapv(\(get(_ "at")) filter(\(vg-row-has?(_ "init" "set" n) || vg-row-has?(_ "update" "rate-of" n)) rows))) anames)
+  auses =: mapv(fn([n] vec(concat(mapv(\(get(_ "r")) filter(\(string?(get(_ "v")) && (get(_ "v") == n)) ports)) mapv(\(get(_ "at")) filter(\(vg-row-has?(_ "update" "kill" n)) rows))))) anames)
+  ays =: vg-stack(mapv(fn([w u] hash-map("want" vg-want(map(second concat(w u))) "h" VG-ATTR-H)) writes auses))
+  attrs =: mapv(fn([n w u y] hash-map("name" n "rect" vector(ax y VG-VW VG-ATTR-H) "port" vector(ax (y + 15)) "writes" w "uses" u)) anames writes auses ays)
+  =>: hash-map("params" params "attrs" attrs)
+
+# Everything the canvas shows, from sys: {"nodes" "ports" "params" "attrs"}.
+defn vg-graph(sys st):
+  nodes =: vg-nodes(sys st)
+  ports =: vg-ports(sys st nodes)
+  =>: merge(vg-values(sys nodes ports) hash-map("nodes" nodes "ports" ports))
+
+# Is canvas point p on a node of any kind?
+defn vg-solid?(g p):
+  rects =: concat(map(\(get(_ "rect")) get(g "nodes")) map(\(get(_ "rect")) get(g "params")) map(\(get(_ "rect")) get(g "attrs")))
+  =>: boolean(some(\(ui-impl-inside?(_ p.0 p.1)) rects))
+
+# The port of g within reach of canvas point p (a field's), or nil.
+defn vg-near(a b r): (((a.0 - b.0) * (a.0 - b.0)) + ((a.1 - b.1) * (a.1 - b.1))) <= (r * r)
+
+defn vg-port-at(g p):
+  first: filter(\(vfx-impl-in?(get(_ "kind") VG-PORT-KINDS) && vg-near(get(_ "p") p VG-PORT-R)) get(g "ports"))
+
+# A value node's out port within reach of p, as a wire's start.
+defn vg-source-at(g p):
+  pn =: first(filter(\(vg-near(get(_ "port") p VG-PORT-R)) get(g "params")))
+  an =: first(filter(\(vg-near(get(_ "port") p VG-PORT-R)) get(g "attrs")))
+  cond:
+    pn: hash-map("kind" "param" "name" get(pn "name") "a" get(pn "port"))
+    an: hash-map("kind" "attribute" "name" get(an "name") "a" get(an "port"))
+    else: nil
+
+# ---- what a wire does
+
+# sys with wire from dropped on port, as [sys2 nil], or [nil why].
+defn vg-wire-result(s sys from port):
+  v =: get(port "v")
+  k =: get(from "kind")
+  n =: get(from "name")
+  put =: \(ed-fxb-set-field(_1 get(port "stage") get(port "i") get(port "key") _2))
+  num =: \(if(number?(_) _ if((sequential?(_) && number?(first(_))) first(_) nil)))
+  x =: num(v)
+  base =: get(port "key") || get(port "name")
+  cand =:
+    cond:
+      (k == "param"):
+        if n:
+          then: vector(put(sys vg-ref(n)) nil)
+          else:
+            name =: vg-fresh(keys(vg-params(sys)) base)
+            =>: vector(put(assoc(sys "params" assoc(vg-params(sys) name if(nil?(v) 0 v))) vg-ref(name)) nil)
+      (k == "attribute"):
+        if n:
+          then: vector(put(sys n) nil)
+          else:
+            name =: vg-fresh(keys(vg-attrs(sys)) "attr")
+            =>: vector(put(assoc(sys "attrs" assoc(vg-attrs(sys) name 1)) name) nil)
+      (k == "range"):
+        if number?(x):
+          then: vector(put(sys if(zero?(x) [0 1] vector((x * 0.5) (x * 1.5)))) nil)
+          else: vector(nil "a range goes into a number field")
+      (k == "curve"):
+        if number?(x):
+          then: vector(put(sys vector(hash-map("t" 0 "v" x) hash-map("t" 1 "v" 0 "ease" "out-quad"))) nil)
+          else: vector(nil "a curve goes into a number field")
+      (k == "gradient"):
+        if vfx-impl-in?(get(port "kind") ["color" "stops"]):
+          then:
+            c =: if(ed-fxb-color?(v) v "#ffffff")
+            =>: vector(put(sys vector(c "#ffffff00")) nil)
+          else: vector(nil "a gradient goes into a colour field")
+      else: vector(nil "nothing to wire")
+  if cand.0: vg-try(s sys cand.0) cand
+
+# ---- drawing (in canvas coordinates)
+
+# A cubic from a (leaving to the right) to b (coming from the left).
+defn vg-bez(a b dx t):
+  u =: 1 - t
+  c1 =: vector((a.0 + dx) a.1)
+  c2 =: vector((b.0 - dx) b.1)
+  f =: \((((((u * u) * u) * _1) + (((3 * u) * u) * (t * _2))) + (((3 * u) * t) * (t * _3))) + (((t * t) * t) * _4))
+  =>: vector(f(a.0 c1.0 c2.0 b.0) f(a.1 c1.1 c2.1 b.1))
+
+defn vg-curve(a b color):
+  dx =: max(40 (abs(b.0 - a.0) * 0.5))
+  =>: hash-map("polyline" mapv(\(vg-bez(a b dx (_ / 16.0))) range(17)) "color" color "width" 2)
+
+defn vg-dot(p color fill):
+  hash-map("circle" vector(p.0 p.1 4) "color" color "fill" fill "line" 1.5)
+
+# The wires of the value nodes, and every port's dot.
+defn vg-value-wires(g):
+  pw =: mapcat(fn([n] map(\(vg-curve(get(n "port") _ VG-PARAM-COLOR)) get(n "uses"))) get(g "params"))
+  aw =: mapcat(fn([n] map(\(vg-curve(_ get(n "port") VG-WRITE-COLOR)) get(n "writes"))) get(g "attrs"))
+  au =: mapcat(fn([n] map(\(vg-curve(_ get(n "port") VG-ATTR-COLOR)) get(n "uses"))) get(g "attrs"))
+  wired =: set(concat(mapcat(\(get(_ "uses")) get(g "params"))))
+  dots =: map(\(vg-dot(get(_ "p") if(contains?(wired get(_ "p")) VG-PARAM-COLOR VG-WIRE) contains?(wired get(_ "p")))) filter(\(vfx-impl-in?(get(_ "kind") VG-PORT-KINDS)) get(g "ports")))
+  =>: vec(concat(pw aw au dots))
+
+# The update node's order marks: "~" on motion blocks, numbers on the rest.
+defn vg-order-marks(sys g):
+  n =: first(filter(\(get(_ "stage") == "update") get(g "nodes")))
+  rows =: get(n "rows")
+  bs =: get(sys "update" [])
+  first:
+    reduce _ vector([] 1) rows:
+      fn(acc row):
+        b =: nth(bs get(row "i"))
+        y =: get(row "rect").1 + 7
+        motion =: vfx-impl-in?(ed-fxb-name(b) VG-MOTION)
+        mark =: if(motion "~" str(acc.1))
+        cmd =: hash-map("text" mark "x" -18 "y" y "size" 1.5 "color" if(motion VG-ATTR-COLOR "#c8cce0"))
+        =>: vector(conj(acc.0 cmd) if(motion acc.1 inc(acc.1)))
+
+defn vg-num-or-text(ui id r v):
+  if number?(v):
+    then: ui-number(ui id r v {"step" 0.1 "decimals" 2})
+    else: ui-text-field(ui id r ed-value-text(v) {})
+
+defn vg-param-node(ui sys pn):
+  r =: get(pn "rect")
+  n =: get(pn "name")
+  e =: get(vg-params(sys) n)
+  id =: \(str("vg-p-" n "-" _))
+  ui =: ui-draw(ui hash-map("rect" r "color" VG-NODE) hash-map("rect" vector(r.0 r.1 r.2 4) "color" VG-PARAM-COLOR))
+  ui =: ui-label(ui vg-ref(n) (r.0 + 8) (r.1 + 9) {"color" "text"})
+  ui =: ui-button(ui id("del") vector(((r.0 + r.2) - 30) (r.1 + 5) 24 24) "x")
+  ui =: ui-label(ui "value" (r.0 + 8) (r.1 + 40) {"color" "dim" "size" 13})
+  ui =: vg-num-or-text(ui id("v") vector((r.0 + 56) (r.1 + 34) (r.2 - 64) 26) vg-param-value(e))
+  ui =: ui-toggle(ui id("live") vector((r.0 + 8) (r.1 + 64) (r.2 - 16) 26) "live" vg-param-live?(e))
+  =>: ui-draw(ui vg-dot(get(pn "port") VG-PARAM-COLOR true))
+
+defn vg-attr-node(ui sys an):
+  r =: get(an "rect")
+  n =: get(an "name")
+  id =: \(str("vg-a-" n "-" _))
+  ui =: ui-draw(ui hash-map("rect" r "color" VG-NODE) hash-map("rect" vector(r.0 r.1 r.2 4) "color" VG-ATTR-COLOR))
+  ui =: ui-label(ui str("attr " n) (r.0 + 12) (r.1 + 9) {"color" "text"})
+  ui =: ui-button(ui id("del") vector(((r.0 + r.2) - 30) (r.1 + 5) 24 24) "x")
+  ui =: ui-label(ui "start" (r.0 + 12) (r.1 + 38) {"color" "dim" "size" 13})
+  ui =: vg-num-or-text(ui id("v") vector((r.0 + 56) (r.1 + 32) (r.2 - 64) 26) get(vg-attrs(sys) n))
+  =>: ui-draw(ui vg-dot(get(an "port") VG-ATTR-COLOR true))
+
+# ---- the palette (screen coordinates, over the canvas' top left)
+
+defn vg-chip-rect(c k): vector(((c.0 + 8) + (k * 88)) (c.1 + 8) 84 24)
+
+defn vg-palette(ui c):
+  reduce _ ui range(count(VG-PALETTE)):
+    fn(u k):
+      r =: vg-chip-rect(c k)
+      u =: ui-draw(u hash-map("rect" r "color" "#2d3550") hash-map("rect" vector(r.0 r.1 3 r.3) "color" if((k == 0) VG-PARAM-COLOR if((k == 4) VG-ATTR-COLOR "#8c93b0"))))
+      ui-label: u clojure::string/capitalize(nth(VG-PALETTE k)) (r.0 + 10) (r.1 + 4) {"color" "text" "size" 13}
+
+defn vg-chip-at(c m):
+  first: filter(\(ui-impl-inside?(vg-chip-rect(c _) m.0 m.1)) range(count(VG-PALETTE)))
+
+# ---- what the value nodes' widgets did: sys2 (or sys) and a refusal
+
+# The params and attrs edited in their nodes. Returns [sys why].
+defn vg-value-edits(s ui sys):
+  step =:
+    fn(acc f):
+      sys2 =: f(acc.0)
+      if (sys2 == acc.0):
+        then: acc
+        else:
+          r =: vg-try(s acc.0 sys2)
+          if r.0: vector(r.0 acc.1) vector(acc.0 r.1)
+  pfs =:
+    mapcat _ sort(keys(vg-params(sys))):
+      fn(n):
+        id =: \(str("vg-p-" n "-" _))
+        e =: get(vg-params(sys) n)
+        v =: vg-param-value(e)
+        set-e =: fn([m v2 live] assoc(m "params" assoc(vg-params(m) n if(live hash-map("value" v2 "live" true) v2))))
+        typed =: if(number?(v) when(ui-changed?(ui id("v")) vector(ui-value(ui id("v") v))) when(ui-submitted?(ui id("v")) vector(ed-parse-value(ui-value(ui id("v") "")))))
+        vector:
+          fn([m] if(typed set-e(m first(typed) vg-param-live?(e)) m))
+          fn([m] if(ui-changed?(ui id("live")) set-e(m v boolean(ui-value(ui id("live") false))) m))
+          fn([m] if(ui-clicked?(ui id("del")) vg-dissoc-empty(assoc(vg-replace-stages(m vg-ref(n) v) "params" dissoc(vg-params(m) n)) "params") m))
+  afs =:
+    mapcat _ sort(keys(vg-attrs(sys))):
+      fn(n):
+        id =: \(str("vg-a-" n "-" _))
+        v =: get(vg-attrs(sys) n)
+        typed =: if(number?(v) when(ui-changed?(ui id("v")) vector(ui-value(ui id("v") v))) when(ui-submitted?(ui id("v")) vector(ed-parse-value(ui-value(ui id("v") "")))))
+        vector:
+          fn([m] if(typed assoc(m "attrs" assoc(vg-attrs(m) n first(typed))) m))
+          fn([m] if(ui-clicked?(ui id("del")) vg-dissoc-empty(assoc(m "attrs" dissoc(vg-attrs(m) n)) "attrs") m))
+  =>: reduce(step vector(sys nil) concat(pfs afs))

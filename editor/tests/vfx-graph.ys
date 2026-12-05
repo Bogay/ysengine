@@ -50,7 +50,7 @@ back =: click(named at(vector((life.0 + 20) (life.1 + 10))))
 # Save writes what the block stack's Save writes.
 saved-fx =: ed-fx-save(off id)
 # Pan: drag an empty part; the wheel zooms around the mouse.
-empty =: vector((c.0 + 10) (c.1 + 10))
+empty =: vector((c.0 + 10) (c.1 + 60))
 grab =: test-step(g0 hash-map("mouse" {"x" empty.0 "y" empty.1 "pressed" true "down" true}))
 moved =: test-step(grab hash-map("mouse" {"x" (empty.0 + 30) "y" (empty.1 + 20) "down" true}))
 let-go =: test-step(moved hash-map("mouse" {"x" (empty.0 + 30) "y" (empty.1 + 20) "released" true}))
