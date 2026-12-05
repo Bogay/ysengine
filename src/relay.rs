@@ -333,6 +333,9 @@ pub struct List {
     /// The id of the asker's package files (see `Hello::packs`): rooms
     /// that play with other ones are left out, since joining them fails.
     pub packs: String,
+    /// `watch: true`: also list rooms nobody can sit in now but anyone may
+    /// watch (a fixed room that plays, a full open room).
+    pub watch: bool,
 }
 
 /// Check a `list` message (the lobby asks which rooms are open) at `now`.
@@ -346,7 +349,13 @@ pub fn check_list(list: &Value, gate: &Gate, now: u64) -> Result<List, Value> {
         return Err(error(format!("this relay speaks protocol version {VERSION}; update the engine")));
     }
     let account = gate.check(list, now)?;
-    Ok(List { game: s("game"), account, runtime: runtime_of(list), packs: s("packs").chars().take(64).collect() })
+    Ok(List {
+        game: s("game"),
+        account,
+        runtime: runtime_of(list),
+        packs: s("packs").chars().take(64).collect(),
+        watch: list.get("watch").and_then(Value::as_bool).unwrap_or(false),
+    })
 }
 
 /// The `rooms` answer to a `list`: the listed rooms (see `Room::listing`)
@@ -363,6 +372,8 @@ pub fn rooms_message(listed: impl IntoIterator<Item = Value>, list: &List) -> Va
             let packs = r.get("packs").and_then(Value::as_str).unwrap_or("");
             packs.is_empty() || list.packs.is_empty() || packs == list.packs
         })
+        // Rooms to watch only, for a lobby that asked for them.
+        .filter(|r| list.watch || r.get("full") != Some(&Value::Bool(true)))
         .collect();
     let name = |r: &Value| r.get("room").and_then(Value::as_str).unwrap_or("").to_string();
     rooms.sort_by_key(name);
@@ -926,13 +937,15 @@ impl Room {
     }
 
     /// The room as the lobby lists it, or None when it is not listed: it
-    /// started, it is private, or nobody is in it.
+    /// is private, or nobody is in it. A room nobody can sit in now (a
+    /// fixed room that started, a full open room) has `full: true`: only a
+    /// lobby that asks for rooms to watch gets it (`rooms_message`).
     /// `locked` says the room needs a password.
     /// An open room is listed while it has a free seat, started or not,
     /// with `open: true`, `max` and `started`.
     pub fn listing(&self, name: &str) -> Option<Value> {
         let full = self.open.is_some_and(|max| self.seats.iter().filter(|s| s.taken()).count() >= max);
-        if (self.started && self.open.is_none()) || full || self.private || self.seated() == 0 {
+        if self.private || self.seated() == 0 {
             return None;
         }
         let mut l = json!({"room": name, "game": self.game, "players": self.players, "seated": self.seated(),
@@ -944,6 +957,12 @@ impl Room {
             l["open"] = json!(true);
             l["max"] = json!(max);
             l["started"] = json!(self.started);
+        }
+        if self.started && self.open.is_none() {
+            l["started"] = json!(true);
+        }
+        if full || (self.started && self.open.is_none()) {
+            l["full"] = json!(true);
         }
         // On a relay with accounts: who is waiting there.
         let names: Vec<Value> = (0..self.seats.len())
@@ -1491,7 +1510,7 @@ mod tests {
     }
 
     fn all_of(game: &str) -> List {
-        List { game: game.into(), account: None, runtime: "libys".into(), packs: String::new() }
+        List { game: game.into(), account: None, runtime: "libys".into(), packs: String::new(), watch: false }
     }
 
     #[test]
@@ -1565,7 +1584,14 @@ mod tests {
         assert!(refused["message"].as_str().unwrap().contains("needs a password"));
         assert!(locked.seat("b", &with(json!({"password": "no"})), || 1, secret).is_err());
         assert!(locked.seat("b", &with(json!({"password": "pw"})), || 1, secret).unwrap().start.is_some());
-        assert_eq!(locked.listing("b"), None, "a started room is not listed");
+        // A started room is listed only to a lobby that asks for rooms to watch.
+        let playing = locked.listing("b").unwrap();
+        assert_eq!((playing["started"].clone(), playing["full"].clone()), (json!(true), json!(true)));
+        assert_eq!(rooms_message([playing.clone()], &all_of("G"))["rooms"], json!([]), "a started room is not listed");
+        let watchers = check_list(&json!({"type": "list", "version": VERSION, "game": "G", "runtime": "libys", "watch": true}), &Gate::default(), 0).unwrap();
+        assert!(watchers.watch);
+        assert_eq!(rooms_message([playing], &watchers)["rooms"][0]["room"], json!("b"));
+        assert!(open.listing("a").unwrap().get("full").is_none());
         assert!(private.seat("c", &with(json!({"private": true})), || 1, secret).is_ok());
         assert_eq!(Room::from_json(&locked.to_json()), Some(locked.clone()));
         // Rooms stored before the lobby existed still load.
@@ -1864,7 +1890,7 @@ mod tests {
         assert_eq!(c.welcome["resume"], json!(20));
         // Full now: nobody else, and it leaves the lobby's list.
         assert!(r.seat("r", &open_hello(1, 3, None), || 1, secret).unwrap_err()["message"].as_str().unwrap().contains("full (3 players)"));
-        assert_eq!(r.listing("r"), None);
+        assert_eq!(r.listing("r").unwrap()["full"], json!(true), "full: listed only for watching");
         // B leaves after sending 20..23: the others go on from tick 23.
         input(&mut log, 1, 20..23);
         let mut left = r.leave(1).unwrap();

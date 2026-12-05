@@ -16,6 +16,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   of them. On a spectator's machine `env.net` has `watching: true` and no `me`, and
   `net-watching?(env)` says so. Both relays (`gay-engine serve` and the Cloudflare Worker) take up
   to 32 per room. A spectator needs a relay this new: an older one says so instead of seating them.
+  The lobby lists rooms to watch too: `lobby-list({"watch" true})` (the `list` message's `watch: true`)
+  adds full and playing rooms, marked `full`, and `lobby-watch(room)` watches one. The ready-made
+  lobby screen lists them with `watch` and watches the one you choose; Escape goes back to the lobby.
 
 - **Images over HTTP** ([#470](https://github.com/Bogay/ysengine/issues/470)). An `http` GET with
   `"as" "image" "name" n` (prelude `http-image(id url name)`) answers with a picture instead of a body:

@@ -675,6 +675,9 @@ impl Secrets {
 /// effects and sees it as `input.lobby`:
 ///
 /// - `{"lobby" "list"}`: ask which rooms are open; they arrive as `rooms`.
+///   With `"watch" true`, also the rooms only open to spectators (`full`).
+/// - `{"lobby" "watch" "room" name "password" p}`: watch a room's game
+///   without a seat (a spectator, docs/multiplayer.md#spectators).
 /// - `{"lobby" "join" "room" name "players" n "delay" n "private" b
 ///   "password" p}`: sit in a room, opening it when it is new (then the other
 ///   fields are its settings). Without `room`, open a new room with a made-up
@@ -709,6 +712,8 @@ struct Joining {
     delay: u64,
     me: Option<usize>,
     welcome: Value,
+    /// A spectator's join (`lobby-watch`).
+    watching: bool,
 }
 
 impl Lobby {
@@ -725,7 +730,23 @@ impl Lobby {
     pub fn effect(&mut self, e: &Value) {
         let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         match s("lobby").as_str() {
-            "list" => self.list(),
+            "list" => self.list_for(e.get("watch").and_then(Value::as_bool).unwrap_or(false)),
+            "watch" => {
+                let room = clean_room(&s("room"));
+                if room.is_empty() {
+                    self.error = Some("lobby watch: which room?".into());
+                    return;
+                }
+                let mut meta = self.meta.clone();
+                match relay::check_meta(e.get("meta")) {
+                    Ok(m) => meta.extend(m),
+                    Err(m) => {
+                        self.error = Some(m);
+                        return;
+                    }
+                }
+                self.watch(&room, &s("password"), &meta);
+            }
             "join" => {
                 let n = |k: &str, d: u64| e.get(k).and_then(Value::as_u64).unwrap_or(d);
                 let room = clean_room(&s("room"));
@@ -751,7 +772,7 @@ impl Lobby {
                 self.join(&room, players as usize, delay, private, &s("password"), &meta);
             }
             "leave" => self.joining = None,
-            other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join or leave)"),
+            other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join, watch or leave)"),
         }
     }
 
@@ -763,10 +784,33 @@ impl Lobby {
     }
 
     /// Ask the relay for its open rooms (over one socket, kept open).
+    #[allow(dead_code)]
     pub fn list(&mut self) {
+        self.list_for(false);
+    }
+
+    /// `list`; `watch`: rooms to watch too.
+    pub fn list_for(&mut self, watch: bool) {
         let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, relay::LOBBY_PATH)));
-        let msg = with_packs(list_message(&self.game, &self.relay, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
+        let mut msg = with_packs(list_message(&self.game, &self.relay, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
+        if watch {
+            msg["watch"] = json!(true);
+        }
         lister.send(msg);
+    }
+
+    /// Watch a room's game (leaving any other room).
+    pub fn watch(&mut self, room: &str, password: &str, meta: &Map<String, Value>) {
+        let url = room_url(&self.relay, room);
+        let client = Client::open(&url);
+        let mut h = watch_hello(&url, &self.game, 0, self.rollback, meta);
+        if !password.is_empty() {
+            h["password"] = json!(password);
+        }
+        client.send(h);
+        self.error = None;
+        self.notice = None;
+        self.joining = Some(Joining { client, room: room.into(), players: 0, delay: 0, me: None, welcome: Value::Null, watching: true });
     }
 
     /// Sit in a room (leaving any other one).
@@ -782,7 +826,7 @@ impl Lobby {
         client.send(h);
         self.error = None;
         self.notice = None;
-        self.joining = Some(Joining { client, room: room.into(), players, delay, me: None, welcome: Value::Null });
+        self.joining = Some(Joining { client, room: room.into(), players, delay, me: None, welcome: Value::Null, watching: false });
     }
 
     /// Read what the relay said. Returns the room once it starts, with its
@@ -816,6 +860,13 @@ impl Lobby {
         while let Some(ev) = j.client.poll() {
             match ev {
                 Event::Message(m) => match m.get("type").and_then(Value::as_str) {
+                    // A relay from before spectators seats a spectator.
+                    Some("welcome") if j.watching && m["watching"] != true => {
+                        let j = self.joining.take()?;
+                        j.client.finish(json!({"type": "leave"}), Duration::from_millis(200));
+                        self.error = Some("this relay does not take spectators; it needs a newer gay-engine (or Worker)".into());
+                        return None;
+                    }
                     Some("welcome") => {
                         j.me = m.get("player").and_then(Value::as_u64).map(|p| p as usize);
                         if let Some(n) = m.get("players").and_then(Value::as_u64) {
@@ -825,7 +876,9 @@ impl Lobby {
                     }
                     Some("start") => {
                         let j = self.joining.take()?;
-                        let Some(me) = j.me else {
+                        // A spectator's place is one past the last seat.
+                        let me = if j.watching { m.get("players").and_then(Value::as_u64).map(|p| p as usize) } else { j.me };
+                        let Some(me) = me else {
                             self.error = Some("relay: start before welcome".into());
                             return None;
                         };
@@ -855,6 +908,15 @@ impl Lobby {
             v["account"] = a.clone();
         }
         match &self.joining {
+            // A spectator waiting for the room to start: `watching`, no seat.
+            Some(j) if j.watching => {
+                v["status"] = json!(if j.welcome.is_null() { "joining" } else { "waiting" });
+                v["room"] = json!(j.room);
+                v["watching"] = json!(true);
+                if let Some(n) = j.welcome.get("players") {
+                    v["players"] = n.clone();
+                }
+            }
             Some(j) => {
                 v["status"] = json!(if j.me.is_some() { "waiting" } else { "joining" });
                 v["room"] = json!(j.room);
@@ -2070,6 +2132,18 @@ mod tests {
         }
         assert!(first_tick.is_some_and(|t| t >= 60), "first input after a rejoin: {first_tick:?}");
         drop((w1, w3));
+        // A spectator who floods the relay is cut off, as a player is.
+        let flood = raw_until_error(url, |ws| {
+            ws.send(Message::text(encode(&watch_hello(url, "Test", 0, false, &Map::new())))).unwrap();
+            // Plenty past the burst: a Durable Object takes them slower than
+            // serve does, and the bucket refills meanwhile.
+            for t in 0..(relay::MESSAGE_BURST as u64 * 5) {
+                if ws.send(Message::text(format!("{{type: hash, tick: {t}, hash: 1}}"))).is_err() {
+                    break;
+                }
+            }
+        });
+        assert!(flood.contains("too many messages"), "{flood}");
         play(&mut [&mut a, &mut b, &mut w2], 100);
         assert!(!a.heard.iter().chain(&b.heard).any(|m| m["type"] != "hash"), "players hear nothing of spectators: {:?}", a.heard);
         drop((a, b, w2));
@@ -2231,6 +2305,31 @@ mod tests {
         settle(&mut browser, "the new list", |s| s["rooms"].as_array().is_some_and(|r| r.iter().any(|r| r["room"] == json!(format!("moved-{tag}")))));
         let names: Vec<Value> = browser.snapshot()["rooms"].as_array().unwrap().iter().map(|r| r["room"].clone()).collect();
         assert_eq!(names, vec![json!(locked), json!(format!("moved-{tag}"))]);
+
+        // A room that plays is listed to a lobby that asks for rooms to
+        // watch (with `full`), and `watch` makes a spectator of it.
+        let played = format!("played-{tag}");
+        let (mut p1, mut p2) = (Lobby::new(&relay, &game), Lobby::new(&relay, &game));
+        p1.join(&played, 2, 3, false, "", &Map::new());
+        settle(&mut p1, "waiting", |s| s["status"] == "waiting");
+        p2.join(&played, 2, 3, false, "", &Map::new());
+        let (_a, _) = settle(&mut p2, "the start", |_| false).unwrap();
+        let (_b, _) = settle(&mut p1, "the start", |_| false).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let listed = |l: &Lobby| l.snapshot()["rooms"].as_array().and_then(|r| r.iter().find(|r| r["room"] == json!(played)).cloned());
+        let mut fan = Lobby::new(&relay, &game);
+        fan.list_for(true);
+        settle(&mut fan, "the room to watch", |s| s["rooms"].as_array().is_some_and(|r| r.iter().any(|r| r["room"] == json!(played))));
+        assert_eq!(listed(&fan).unwrap()["full"], json!(true));
+        browser.list();
+        std::thread::sleep(Duration::from_millis(300));
+        browser.poll();
+        assert_eq!(listed(&browser), None, "a plain list leaves out rooms to watch");
+        fan.effect(&json!({"lobby": "watch", "room": played}));
+        let (w, room) = settle(&mut fan, "watching", |_| false).unwrap();
+        assert!(w.watching());
+        assert_eq!((w.me, room), (2, played.clone()));
+        assert!(w.resume().is_some(), "a spectator of a game that plays catches up");
     }
 
     /// A raw WebSocket to a relay, for sending what a well-behaved client
