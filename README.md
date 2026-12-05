@@ -355,6 +355,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/swarm`**: the [spatial hash](docs/spatial.md) native plugin (`requires: [spatial]`):
   a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse
   from `grid-near`.
+- **`games/terrace`**: a [WebAssembly plugin](docs/plugins.md#webassembly-plugins) written in
+  Rust (`plugins/terra`, source in `plugin-src`): land drawn from its fractal noise, 2304 calls a
+  frame, and the convex hull of the flags you plant, worked out from YS data.
 - **`games/horde`**: the [pathfinding](docs/pathfinding.md) native plugin (`requires: [nav]`):
   three hundred chasers on one flow field find their way to you around walls and mud. Point at
   a cell to see the path there, click to build or knock down a wall.
@@ -403,7 +406,9 @@ own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
 <source>` installs a plugin from a git repository, an archive or a folder and pins
 it in `plugins.lock` ([Packages](docs/plugins.md#packages)). A plugin's own art, sounds and
 data files are named by address, `pack://<plugin>/<path>` ([Package
-assets](docs/plugins.md#package-assets)). See [docs/plugins.md](docs/plugins.md).
+assets](docs/plugins.md#package-assets)). A plugin can also be a WebAssembly module, built
+from Rust or another language, whose functions YS calls (`kind: wasm`, [WebAssembly
+plugins](docs/plugins.md#webassembly-plugins)). See [docs/plugins.md](docs/plugins.md).
 
 Optional packages ship with the engine in `packages/`, shaped like plugins:
 [hex](docs/packages/hex.md) has hex grid coordinates, lines, rings and paths, and

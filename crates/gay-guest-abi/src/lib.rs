@@ -17,6 +17,10 @@
 //! front: `0` and the value, or `1` and an error message as a string
 //! ([`encode_answer`], [`decode_answer`]).
 //!
+//! A plugin written in Rust gets the rest from [`plugin!`]: `gay_alloc`,
+//! `gay_exports` and `gay_call` for its functions of data (docs/plugins.md,
+//! "WebAssembly plugins").
+//!
 //! Vectors and maps nest at most [`MAX_DEPTH`] deep: bytes that go deeper
 //! don't decode, so a plugin can't overflow the engine's stack.
 
@@ -175,6 +179,102 @@ pub fn decode_answer(b: &[u8]) -> Option<Result<Val, String>> {
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Gives a plugin crate the three functions the engine calls a module's
+/// functions of data through: `gay_alloc`, `gay_exports` and `gay_call`.
+/// Name each function, `fn(&[Val]) -> Result<Val, String>` (its arguments,
+/// and its answer or an error message):
+///
+/// ```ignore
+/// use gay_guest_abi::Val;
+///
+/// fn centroid(args: &[Val]) -> Result<Val, String> { ... }
+/// fn hull(args: &[Val]) -> Result<Val, String> { ... }
+///
+/// gay_guest_abi::plugin!(centroid, hull);
+/// ```
+///
+/// Functions of numbers only don't need it: write them as
+/// `#[unsafe(no_mangle)] pub extern "C" fn fbm(x: f64, y: f64, octaves: i32) -> f64`.
+#[macro_export]
+macro_rules! plugin {
+    ($($f:ident),* $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn gay_alloc(len: i32) -> i32 {
+            $crate::__rt::alloc(len)
+        }
+
+        #[unsafe(no_mangle)]
+        pub extern "C" fn gay_exports() -> i64 {
+            $crate::__rt::names(&[$(stringify!($f)),*])
+        }
+
+        #[unsafe(no_mangle)]
+        pub extern "C" fn gay_call(index: i32, ptr: i32, len: i32) -> i64 {
+            let fns: &[$crate::__rt::Fn] = &[$($f),*];
+            $crate::__rt::call(fns.get(index as usize).copied(), ptr, len)
+        }
+    };
+}
+
+/// What [`plugin!`] expands to calls (not for plugins' own code).
+#[doc(hidden)]
+pub mod __rt {
+    use super::{Val, decode_all, encode_answer};
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    use core::cell::UnsafeCell;
+
+    /// A plugin's function of data.
+    pub type Fn = fn(&[Val]) -> Result<Val, String>;
+
+    /// The last answer's bytes, which the engine reads before it calls again.
+    struct Out(UnsafeCell<Vec<u8>>);
+    // A WebAssembly module runs on one thread.
+    unsafe impl Sync for Out {}
+    static OUT: Out = Out(UnsafeCell::new(Vec::new()));
+
+    /// `len` bytes for the engine to write the arguments into; `call`
+    /// takes them back.
+    pub fn alloc(len: i32) -> i32 {
+        let mut v = Vec::<u8>::with_capacity(len.max(0) as usize);
+        let p = v.as_mut_ptr();
+        core::mem::forget(v);
+        p as usize as i32
+    }
+
+    /// Put bytes in OUT (`write` gets it cleared); where they are.
+    fn out(write: impl FnOnce(&mut Vec<u8>)) -> i64 {
+        // SAFETY: one thread, and no reference to OUT outlives this call.
+        let out = unsafe { &mut *OUT.0.get() };
+        out.clear();
+        write(out);
+        ((out.as_ptr() as usize as u32 as i64) << 32) | out.len() as i64
+    }
+
+    fn give(answer: Result<&Val, &str>) -> i64 {
+        out(|o| encode_answer(answer, o))
+    }
+
+    /// The function names, for `gay_exports`: a plain list (no answer byte).
+    pub fn names(names: &[&str]) -> i64 {
+        out(|o| super::encode(&Val::Vec(names.iter().map(|n| Val::Str(String::from(*n))).collect()), o))
+    }
+
+    /// Call `f` with the arguments at `ptr` (from `alloc`), for `gay_call`.
+    pub fn call(f: Option<Fn>, ptr: i32, len: i32) -> i64 {
+        // SAFETY: the engine wrote `len` bytes where `alloc(len)` said.
+        let bytes = unsafe { Vec::from_raw_parts(ptr as usize as *mut u8, len.max(0) as usize, len.max(0) as usize) };
+        let Some(f) = f else { return give(Err("no such function")) };
+        match decode_all(&bytes) {
+            Some(Val::Vec(args)) => match f(&args) {
+                Ok(v) => give(Ok(&v)),
+                Err(e) => give(Err(&e)),
+            },
+            _ => give(Err("arguments that aren't a list")),
+        }
     }
 }
 

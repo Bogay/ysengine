@@ -20,7 +20,9 @@ To share a plugin between games, copy its folder into each game's
 `plugins/`, or install it with [`gay-engine pkg`](#packages), which also
 remembers where it came from and can update it. A plugin is plain YS, so it works everywhere the game does. It can
 use the prelude and draw, return effects and read input like any game code,
-but it can't add new native features (see [Native plugins](#native-plugins)).
+but it can't add new native features. For work too slow in YS, a plugin can be a
+[WebAssembly module](#webassembly-plugins) built from Rust, C, Zig or anything that
+compiles to one, or a [native plugin](#native-plugins) built into the engine.
 
 ## Load order
 
@@ -89,9 +91,10 @@ error that names the file when:
 - `engine` is newer than the running engine (`plugin trail needs GAY Engine 0.3
   or newer, but this is 0.1.0`). One from an older release line warns.
 - a plugin in `requires` is not in the game's `plugins/` folder.
-- `kind` is not `ys`, `assets` or `source`. `kind: component` is kept for WebAssembly component
-  plugins ([#101](https://github.com/Bogay/ysengine/issues/101)), which this
-  engine can't run yet; any other kind may need a newer engine.
+- `kind` is not `ys`, `assets`, `source` or `wasm`. `kind: component` is kept for
+  WebAssembly component plugins ([#489](https://github.com/Bogay/ysengine/issues/489)),
+  which this engine can't run yet (plain modules run: [`kind: wasm`](#webassembly-plugins));
+  any other kind may need a newer engine.
 - `format:` is newer than the engine reads, as for scene files
   ([stability rules](stability.md#file-formats)).
 
@@ -523,6 +526,137 @@ An editor plugin's own assets don't load yet; a game plugin's do (see
 `games/sparks/plugins/trail/` is the example game plugin: a library with a
 manifest and settings, which the game uses for the mouse's trail.
 
+## WebAssembly plugins
+
+A **WebAssembly plugin** is a module (`.wasm`) a game ships in its `plugins/`
+folder, with functions YS calls like its own: for work that is too slow in YS,
+written in Rust (or C, Zig, AssemblyScript, anything that builds a plain
+WebAssembly module). It needs no engine build, and it runs the same on the
+desktop and in the browser. Its plugin.yaml says `kind: wasm` and lists the
+module's functions:
+
+```yaml
+# games/terrace/plugins/terra/plugin.yaml, next to terra.wasm
+name: terra
+version: "1.0"
+kind: wasm
+functions:
+  fbm:
+    args: x y octaves
+    doc: Fractal value noise at (x, y) in 0..1, octaves layers (0-16).
+  hull:
+    args: points
+    doc: The convex hull of a list of {x y} points, going round counter-clockwise.
+```
+
+YS calls them by the plugin's name, a `-` and the function's, with `_` as `-`:
+`terra-fbm(x y 5)`, `terra-hull(points)`; a module function `grid_near` in
+plugin `noise` is `noise-grid-near`. `functions:` can also be a plain list
+(`functions: [fbm, hull]`); `args` and `doc` are what the editor and
+`gay-engine lsp` show, and `args` also gives lint the number of arguments (a
+word each; any other `args`, or none, takes any number). The module is
+`<name>.wasm` in the plugin's folder unless `module:` names another file there
+(`module: bin/terra.wasm`). `games/terrace` is a whole example, the plugin's
+Rust source in `games/terrace/plugin-src`.
+
+- **Numbers.** A function whose parameters and result are all numbers (`i32`,
+  `i64`, `f32`, `f64`) is called straight, with no copying: the cheapest kind,
+  about as fast to call as a YS function. An int argument for an `i32` must fit
+  one; a float for an int parameter is an error.
+- **Data.** Any other function takes YS data and gives some back: nil, booleans,
+  ints, floats, strings, keywords, lists (vectors, lists and sets all arrive as
+  lists) and maps, which keep their order. It goes through three functions the
+  module exports, `gay_alloc`, `gay_exports` and `gay_call`, and the values cross
+  in a small byte format (`crates/gay-guest-abi`); in Rust, `gay_guest_abi::plugin!`
+  writes all three. Every map and list is copied in and out, so give such a
+  function small values, or call it once with a batch instead of once per item.
+- **Nothing outside.** A module may import nothing: the engine refuses one that
+  does. So it can't read files, reach the network, read the clock or make up
+  random numbers. That is what makes its answers the same everywhere: on every
+  machine, in the browser and on the desktop (the engine runs every module on
+  [wasmi](https://github.com/wasmi-labs/wasmi), the same code everywhere, with
+  NaNs made canonical), in replays and online. Pass a seed in, as YS code does.
+- **Pure functions.** A function must give the same answer for the same
+  arguments: rollback and time travel run ticks again, and a function that kept
+  state between calls in the module's memory (a counter, a random generator)
+  would answer differently the second time and desync. `gay-engine test` calls
+  every plugin function twice and fails the test file when the second answer
+  differs (`plugin function tally-next gave 1 and then 2 for the same arguments`).
+  A cache that gives the same answers is fine.
+- **Limits.** A call runs in slices, and the game's time limit is looked at
+  between them, so an endless loop in a plugin stops the way one in YS does. A
+  module's memory stops growing at 64 MB, its tables at a million entries, and
+  its start function may run a moment only.
+- **Hot reload.** Building the module again is a hot reload that keeps the
+  state on the desktop; the functions the game holds call the new code. (The
+  browser editor loads it again on the next reload.)
+- **Names.** A plugin function named like one the game already has (the
+  prelude's, a native plugin's) stops the game with an error saying so: rename
+  the plugin's folder.
+- **Sharing.** A WebAssembly plugin is a package like any other: `gay-engine
+  pkg pack` packs the module with it (and refuses a `kind: wasm` folder that
+  lacks it), and bundles ship it.
+
+Size and speed, from the spike (`fbm` with 4 octaves, per call): 0.7-1 µs on
+the desktop and 3.5-4 µs in the browser, against 23 µs for the same code in
+YS; a call into a module costs about what a call to a YS function does
+(0.6-0.7 µs on the desktop).
+The engine's WebAssembly runtime adds about 0.3 MB (gzip) to the browser's
+module. Plugins themselves are small: terra.wasm is 30 KB.
+
+### Writing one in Rust
+
+A plugin is a `cdylib` crate built for `wasm32-unknown-unknown` (std is
+fine: on that target it imports nothing). Functions of numbers are plain
+exported functions; functions of data take `&[Val]` (their arguments) and
+answer `Result<Val, String>` (an `Err` is an error in the game, with the
+plugin's name):
+
+```toml
+# Cargo.toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+gay-guest-abi = { path = "<engine checkout>/crates/gay-guest-abi" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+```
+
+```rust
+use gay_guest_abi::Val;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fbm(x: f64, y: f64, octaves: i32) -> f64 {
+    // ...
+}
+
+fn hull(args: &[Val]) -> Result<Val, String> {
+    let Some(Val::Vec(points)) = args.first() else { return Err("hull wants a list of points".into()) };
+    // p.get("x").and_then(Val::as_f64) ...
+}
+
+gay_guest_abi::plugin!(hull);
+```
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/terra.wasm ../plugins/terra/
+```
+
+In another language, export `memory` and the functions of numbers by name. For
+functions of data, export `gay_alloc(len: i32) -> i32` (room for the
+arguments, which the module owns from then on), `gay_exports() -> i64` (where
+the list of names is: pointer in the high 32 bits, length in the low) and
+`gay_call(index: i32, ptr: i32, len: i32) -> i64` (the arguments as a list, its
+answer where it put it, one status byte first: 0 and the value, or 1 and an
+error message); the format is in `crates/gay-guest-abi/src/lib.rs`.
+
 ## Native plugins
 
 A **native plugin** is Rust code built into the engine that YS calls like any
@@ -804,8 +938,5 @@ of its crates is left unused there.
   --web`, which copies the module built last. A stock engine still stops a game
   that `requires:` one with *unknown capability or package*.
 
-Plugins are compiled in, not loaded at run time. `NativePlugin::install` is the
-one place a plugin meets the runtime, so a loader for WebAssembly components
-(a plugin.yaml saying `kind: component`, [#101](https://github.com/Bogay/ysengine/issues/101))
-can be added later as another implementation of the trait, if third-party
-native plugins are ever needed.
+Native plugins are compiled in, not loaded at run time. For code a game ships
+itself, without building an engine, write a [WebAssembly plugin](#webassembly-plugins).

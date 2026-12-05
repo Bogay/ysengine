@@ -20,7 +20,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   that keeps the state. Plugin functions must not keep state between calls (rollback and time travel
   call them again): `gay-engine test` calls each twice and fails on a different second answer. Lint
   and completion know their names and arguments, `gay-engine pkg` packs the module, bundles ship it.
-  A function named like one the game already has is an error. Docs and an example plugin follow.
+  A function named like one the game already has is an error. In Rust, `gay_guest_abi::plugin!`
+  writes the glue for functions of data. See [docs/plugins.md](docs/plugins.md#webassembly-plugins)
+  and `games/terrace`, whose `terra` plugin is Rust.
 
 - **`games/rig` shows rigs in motion.** The tank gets an arm that reaches for the gem under the
   mouse with `scene-ik`, X plays a `bash` clip whose `target:` tracks swing the arm (on top of
