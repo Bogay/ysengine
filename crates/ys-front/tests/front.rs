@@ -100,6 +100,23 @@ fn star_tokens_are_ys_aliases() {
 }
 
 #[test]
+fn star_dollar_keeps_its_text() {
+    // libys turned a `$` right after a masked `*` into `$$` or `$$$`.
+    for (src, want) in [
+        ("!ys-0\nf: *$x\n", r#":= "*$x""#),
+        ("!ys-0\na: [*$b]\n", r#":= "*$b""#),
+        ("!ys-0\na: {*$b: 1}\n", r#":= "*$b""#),
+        ("*$x\n", r#":= "*$x""#),
+    ] {
+        let got = canon::source(src);
+        assert!(got.contains(want), "{src:?}: {got}");
+        assert!(!got.contains("$$"), "{src:?}: {got}");
+    }
+    let e = ys_front::compile("!ys-0\nf: *$x\n").unwrap_err();
+    assert_eq!(e.message, "Invalid reference syntax: *$x");
+}
+
+#[test]
 fn marks_count_characters() {
     let docs = read("!ys-0\nsay: é\nx: y\n").unwrap();
     let scalars: Vec<_> = docs[0]
