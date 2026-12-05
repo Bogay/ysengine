@@ -67,7 +67,7 @@ defn vg-names(s): ed-fx-names(s "particles")
 defn vg-pick(s id):
   st =: get-in(s ["tools" "assets"] {})
   s =: assoc-in(s ["tools" "assets"] merge(st hash-map("fx" id "fx-t" 0 "fx-stats" nil "fxb-text" {})))
-  =>: vg-set(s merge(vg-state(s) hash-map("sel" nil "t" 0 "fxb-text" {})))
+  =>: vg-set(s merge(vg-state(s) hash-map("sel" nil "t" 0 "fxb-text" {} "info" nil "ask" 1)))
 
 # ---- layout: canvas coordinates, worked out from the system
 
