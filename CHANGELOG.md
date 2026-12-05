@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: the game in the view gets `env.edit`** ([#645](https://github.com/Bogay/ysengine/issues/645)). On the
+  desktop, a hosted game's restart dropped `edit` and `input`, so a game in the editor never saw
+  `env.edit` (the scene open in the editor) or the Input tool's unsaved `input.yaml` as `env.input`.
+  A game that opens on a title can now start in the scene being edited, as docs/editor.md says.
+
 - **Steam Input no longer shows one pad twice.** The desktop engine hides the pads listed in
   `SDL_GAMECONTROLLER_IGNORE_DEVICES` (and those left out of `..._EXCEPT`), which Steam sets to
   the controllers it stands in for, so on a Steam Deck or with a pad configured in Steam
