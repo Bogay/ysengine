@@ -1,0 +1,18 @@
+[package]
+name = "gay-wasm"
+version = "0.3.0"
+edition = "2024"
+description = "WebAssembly plugin functions on wasmi (an interpreter in pure Rust, so the same on desktop and in the browser), installed through gay-guest."
+license = "MIT"
+publish = false
+
+[dependencies]
+ysc = { path = "../ysc", default-features = false }
+gay-guest = { path = "../gay-guest" }
+gay-guest-abi = { path = "../gay-guest-abi" }
+# auto-dispatch: without it wasmi's tail-call dispatch overflows V8's stack
+# in the browser build. deterministic: NaNs come out the same everywhere.
+wasmi = { version = "2", default-features = false, features = ["std", "validate", "deterministic", "libm", "auto-dispatch"] }
+
+[dev-dependencies]
+wat = "1"

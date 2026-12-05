@@ -1,0 +1,11 @@
+[package]
+name = "gay-guest"
+version = "0.3.0"
+edition = "2024"
+description = "The loader for plugins whose functions are only known when a game loads (WebAssembly modules), installed as ysc functions."
+license = "MIT"
+publish = false
+
+[dependencies]
+ysc = { path = "../ysc", default-features = false }
+gay-guest-abi = { path = "../gay-guest-abi" }
