@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+## 0.3.0 (2026-12-05)
+
 - **Open seats: players join and leave a game while it runs** ([#485](https://github.com/Bogay/ysengine/issues/485)).
   A game with `seats: open` (and `max-players`) in its `config()` plays in rooms that start with
   one player, take newcomers up to the limit while they play, and go on when someone leaves.

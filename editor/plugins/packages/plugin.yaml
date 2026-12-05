@@ -2,6 +2,6 @@
 # into the binary with the rest of the editor.
 name: packages
 version: "1.0"
-engine: "0.2"
+engine: "0.3"
 kind: ys
 description: An editor tool that lists the game's packages and adds, updates and removes them (gay-engine pkg).

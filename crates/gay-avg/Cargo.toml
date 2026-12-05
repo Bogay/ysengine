@@ -1,6 +1,6 @@
 [package]
 name = "gay-avg"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "AVG stories built by avgc for GAY Engine, a native plugin: story/*.ir.json played by avgc's own VM (avg-vm), one call per player action, the state kept by the game."
 license = "MIT"

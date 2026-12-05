@@ -326,7 +326,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "ys-front"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "regex",
  "thiserror",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "ys-worker"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "ys-front",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "ysc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "imbl",
  "indexmap",
