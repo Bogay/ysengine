@@ -78,8 +78,11 @@ jobs:
         run: |
           sudo apt-get update
           # audio (rodio) and gamepad (gilrs) need the first two; the rest let the
-          # headless renderer, Xvfb and xdotool tests in check.sh --full run.
-          sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers xvfb xdotool imagemagick
+          # headless renderer, Xvfb and xdotool tests in check.sh --full run. winit loads
+          # libxkbcommon-x11 at run time to open a window under Xvfb (net-physics, net-rollback).
+          # gnome-keyring, libsecret-tools and dbus let the keychain step run instead of skipping.
+          sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers xvfb xdotool imagemagick \
+            libxkbcommon-x11-0 gnome-keyring libsecret-tools dbus
 
       - name: Install Rust
         run: |

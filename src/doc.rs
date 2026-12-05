@@ -5,7 +5,7 @@
 //! convention is the one the prelude already follows:
 //!
 //! - The `#` lines directly above a top-level `defn`, `defn-`, `defmacro`,
-//!   `def`, `defshader` or `name =:` (no blank line between) document it.
+//!   `def`, `defshader`, `defshader-fn` or `name =:` (no blank line between) document it.
 //!   Undocumented one-liners that directly follow another definition share
 //!   its entry (`ease-in-sine`, `ease-out-sine`, ...).
 //! - The first comment block in a file, when a blank line follows it, is the
@@ -258,7 +258,7 @@ fn short_value(v: &str) -> Option<&str> {
 /// multi-arity `defn name:` whose signatures are on the following lines.
 fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
     let item = |name: &str, kind, sigs: Vec<String>, private| Item { name: name.to_string(), kind, sigs, line: lineno, private };
-    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("def ", "value")] {
+    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("defshader-fn ", "shader"), ("def ", "value")] {
         let Some(rest) = line.strip_prefix(kw) else { continue };
         let rest = rest.trim_start();
         let end = rest.find(|c: char| !is_symbol_char(c) || c == ':').unwrap_or(rest.len());

@@ -18,8 +18,33 @@ net-test-meta =::
 
 net-test-local =:: {"dt": 0.5, "tick": 3, "keys": {"w": true}}
 
+net-test-open-env =:: {"net": {"me": 0, "players": 3, "seats": "open", "seated": [0], "meta": [{"name": "Ann"}]}}
+net-test-open-in =::
+  dt: 0.5
+  tick: 9
+  players:
+  - keys: {up: true}
+  - null
+  - keys: {}
+  joined: [{player: 2, meta: {name: Cy}}]
+net-test-open-left =::
+  dt: 0.5
+  tick: 12
+  players: [null, null, {keys: {}}]
+  left: [{player: 0}]
+
 =>: check(
   expect("online env" net-online?(net-test-env) true)
+  expect("open seats - online" net-online?(net-test-open-in) true)
+  expect("open seats - open?" [net-open?(net-test-open-env) net-open?(net-test-env)] [true false])
+  expect("open seats - here" [net-here?(net-test-open-in 0) net-here?(net-test-open-in 1) net-here?(net-test-local 0)] [true false true])
+  expect("open seats - seated" [net-seated(net-test-open-in) net-seated(net-test-local)] [[0 2] [0]])
+  expect("open seats - joined and left" [net-joined(net-test-open-in) net-left(net-test-open-in) net-left(net-test-open-left)] [[2] [] [0]])
+  expect("open seats - an empty seat is idle" get(net-input(net-test-open-in 1) "keys") {})
+  expect("open seats - roster" get(net-roster(net-test-open-env net-test-open-in) "net") {"me" 0 "players" 3 "seats" "open" "seated" [0 2] "meta" [{"name" "Ann"} {} {"name" "Cy"}]})
+  expect("open seats - a newcomer's name" net-name(net-roster(net-test-open-env net-test-open-in) 2) "Cy")
+  expect("open seats - who left" get-in(net-roster(net-roster(net-test-open-env net-test-open-in) net-test-open-left) ["net" "meta"]) [{} {} {"name" "Cy"}])
+  expect("open seats - offline roster is the same" net-roster(net-test-open-env net-test-local) net-test-open-env)
   expect("online input" net-online?(net-test-in) true)
   expect("offline input" net-online?(net-test-local) false)
   expect("offline state with players" net-online?({"seed" 1 "players" [{"sel" []} {"sel" [1]}]}) false)

@@ -65,10 +65,19 @@ licenses (what `gay-engine licenses --yaml` prints), for a credits screen. It
 is built into the engine, so a `read` works in `run`, `replay`, `shot`, bundles
 and the browser alike, with `"as" "yaml"` giving the data
 (`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}] "other" [...]} "web" {...}}`;
-a crate's `files` name its license texts by `text` id) or as text. It takes
-no other operation, and no other `engine://` file exists.
+a crate's `files` name its license texts by `text` id; `"engine"` is GAY
+Engine's own name, version, licence and LICENSE text, and `"plugins"` the native
+plugins compiled in) or as text. The [credits package](../packages/credits.md)
+draws it as a credits screen.
 
-`rename` keeps a file in its folder: both paths are under `user://`, or neither.
+`engine://packages.yaml` lists the [built-in packages](../plugins.md#built-in-packages)
+this engine has (what the editor's Assets tool offers): `{"packages" [...]}`,
+each one's `plugin.yaml` with its `name`, its `files` (`{"name" "size"}`, the
+images, atlases, meshes, fonts and sounds under its `assets/`, by `/` path)
+and its `atlases` (each `.atlas.json`'s data by path without the ending).
+`engine://` files take no other operation, and no others exist.
+
+`rename` and `copy` keep a file in its folder: both paths are under `user://`, or neither.
 Watches work on `user://` paths too, and report changes under those names.
 
 Save slots or `user://`? A save slot is one JSON value that `init` gets in
@@ -88,6 +97,7 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
+| `{"fs" "copy" "id" i "path" p "to" q}` | `{"ok" true}`: a file's bytes as they are (an image, a sound), to a new path |
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
@@ -103,7 +113,7 @@ order instead, so a table shows a file's columns in the order the file has them
 the answer, so recordings and replays keep it, and the browser gives the same.
 Nothing else changes: maps the game builds, `env.data` and saves are as before.
 
-A write, rename or delete under `assets/` makes the engine load that file
+A write, rename, copy or delete under `assets/` makes the engine load that file
 again: the sprite, atlas, font or mesh it holds (the editor's slicer saves an
 atlas and the game shows it; a game writes a mesh and draws it). Everything
 else stays loaded.
@@ -111,8 +121,8 @@ else stays loaded.
 Any failure answers `{"error" "message"}` instead. Several requests can go out
 in one update; they run in order, and a later one with the same id wins.
 Writes make missing parent folders, and go to a temp file that is then renamed
-over the target, so a crash never leaves half a file. `rename` refuses to
-replace an existing file.
+over the target, so a crash never leaves half a file. `rename` and `copy`
+refuse to replace an existing file.
 
 ## Checking code
 
@@ -227,7 +237,7 @@ order (a JSON file's own order is not kept).
 
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-read-ordered(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
-  `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
+  `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
   `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for

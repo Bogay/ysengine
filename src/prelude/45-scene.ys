@@ -420,7 +420,25 @@ defn scene-check(s):
   ids =: sort(keys(live))
   orphans =: keep(\(when((get(get(live _) "parent") && not(contains?(live get(get(live _) "parent")))) str("entity " pr-str(_) " has parent " pr-str(get(get(live _) "parent")) ", which isn't there"))) ids)
   cycles =: keep(\(when(scene-impl-in-cycle?(live _) str("entity " pr-str(_) " is in a parent cycle"))) ids)
-  vec: concat(orphans cycles)
+  clips =: scene-clips(s)
+  targets =: mapcat(partial(scene-impl-check-targets s clips) ids)
+  vec: concat(orphans cycles targets)
+
+# A clip's targets that aren't below the entity playing it, as problems.
+defn scene-impl-check-targets(s clips id):
+  e =: scene-entity(s id)
+  tl =: scene-impl-timeline(clips e)
+  when (tl && tl-targets?(tl)):
+    above =: cons(id map(\(get(_ "id")) scene-impl-target-ancestors(s id)))
+    name =: scene-impl-player-clip(scene-impl-player(e))
+    keep-indexed _ get(tl "tracks" []):
+      fn(i tr):
+        t =: get(tr "target")
+        when (string?(t) && not(some(partial(scene-impl-target-below? s id) cons(t map(\(str(_ "/" t)) above))))):
+          str("entity " pr-str(id) " plays clip " pr-str(name) ", whose track " inc(i) " (" get(tr "path") ") targets " pr-str(t) ", which isn't below " pr-str(id))
+
+defn scene-impl-target-below?(s id cand):
+  some(\(get(_ "id") == id) scene-impl-target-ancestors(s cand)) && true
 
 defn scene-impl-in-cycle?(live id):
   scene-impl-cycle-from: live id get(get(live id) "parent") 0
@@ -876,7 +894,7 @@ defn scene-impl-tilemap-layer(name tilesets layer):
     then: scene-impl-terrain-layer(name tilesets layer grid)
     else:
       size =: get(layer "size" get(layer "tile"))
-      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter" "normal"])
+      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter" "normal" "occluder"])
       cmd =: scene-impl-parallax-of(layer assoc(tilemap-view(grid opts) "id" get(layer "tilemap")))
       =>: assoc(layer "grid" grid "size" size "draw" cmd)
 
@@ -895,7 +913,7 @@ defn scene-impl-terrain-layer(name tilesets layer grid):
   tile =: get(layer "tile" get(ts "tile"))
   size =: get(layer "size" tile)
   base =: hash-map("tilemap" drawn "sheet" sheet "tile" tile "size" size "id" get(layer "tilemap"))
-  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax" "normal"]))
+  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax" "normal" "occluder"]))
   assoc: layer "grid" grid "drawn" drawn "size" size "draw" cmd
 
 # cmd with the layer's or look's "parallax", when it has one.
@@ -958,7 +976,7 @@ defn scene-impl-walk(s clips kids csf drawing pw pz e):
   when-not (drawing && get(e "hidden")):
     id =: get(e "id")
     local =: scene-impl-posed(s clips e)
-    w0 =: if((pw && not(phys-body(s id))) scene-impl-compose(pw local) local)
+    w0 =: scene-impl-tint-under(pw if((pw && not(phys-body(s id))) scene-impl-compose(pw local) local))
     w1 =: if(drawing scene-impl-carry-parallax(pw w0) w0)
     ks =: get(kids id)
     w =: if(ks assoc(w1 "rot-cs" scene-impl-own-cs(csf pw w1)) w1)
@@ -995,9 +1013,62 @@ defn scene-impl-world(s clips e depth):
   pid =: get(e "parent")
   pe =: pid && scene-entity(s pid)
   cond:
-    not(pe) || some?(phys-body(s get(e "id"))): local
+    not(pe): local
     (depth > 1000): throw(ex-info(str("entity " pr-str(get(e "id")) " is in a parent cycle") {}))
-    else: scene-impl-compose(scene-impl-world(s clips pe inc(depth)) local)
+    else:
+      pw =: scene-impl-world(s clips pe inc(depth))
+      w =: if(some?(phys-body(s get(e "id"))) local scene-impl-compose(pw local))
+      scene-impl-tint-under: pw w
+
+# ---- tint: an entity's "tint" multiplies the colours of its looks and of
+# its whole subtree's, whatever "inherit" says (fading a character fades
+# its sword and name tag too). Lights are not tinted.
+
+# Two colours multiplied, as [r g b a] in 0..1.
+defn scene-impl-tint-of(a b):
+  ca =: color-rgba(a)
+  cb =: color-rgba(b)
+  vector: ((ca.0 * cb.0) / 65025.0) ((ca.1 * cb.1) / 65025.0) ((ca.2 * cb.2) / 65025.0) (ca.3 * cb.3)
+
+# World pose w under its parent's world pose pw: the parent's tint times
+# its own.
+defn scene-impl-tint-under(pw w):
+  pt =: pw && get(pw "tint")
+  if some?(pt):
+    then:
+      own =: get(w "tint")
+      assoc: w "tint" if(some?(own) scene-impl-tint-named(pw pt own w) pt)
+    else: w
+
+# A posed entity's tint as [r g b a] in 0..1 (parsed once for all its
+# looks), or nil without one. A bad colour names the entity.
+defn scene-impl-tint-vec(p):
+  t =: get(p "tint")
+  when some?(t): scene-impl-tint-named(p t "white")
+
+# a times b, where a is posed entity pa's tint and b is pb's (or a look's
+# colour): a bad tint throws naming its entity.
+defn scene-impl-tint-named(pa a b pb=nil):
+  try(scene-impl-tint-of(a b) catch(Exception e scene-impl-tint-blame(e pa a pb b)))
+
+defn scene-impl-tint-blame(e pa a pb b):
+  scene-impl-tint-check: pa a
+  when pb: scene-impl-tint-check(pb b)
+  throw: e
+
+defn scene-impl-tint-check(q c):
+  try(color-rgba(c) catch(Exception e throw(ex-info(str("entity " pr-str(get(q "id")) " has a bad tint -- " ex-message(e)) {}))))
+
+# A draw command with tint t multiplied into its colours.
+defn scene-impl-tint-cmd(t cmd):
+  cond:
+    contains?(cmd "light2d"): cmd
+    contains?(cmd "group"): assoc(cmd "group" mapv(partial(scene-impl-tint-cmd t) get(cmd "group")))
+    else:
+      c =: assoc(cmd "color" scene-impl-tint-of(t get(cmd "color" "white")))
+      c =: if(sequential?(get(c "colors")) assoc(c "colors" mapv(partial(scene-impl-tint-of t) get(c "colors"))) c)
+      c =: if(sequential?(get(c "outline")) update(c "outline" \(assoc(vec(_) 1 scene-impl-tint-of(t nth(_ 1))))) c)
+      =>: if(sequential?(get(c "shadow")) update(c "shadow" \(assoc(vec(_) 2 scene-impl-tint-of(t nth(_ 2))))) c)
 
 defn scene-impl-inherits(e):
   i =: get(e "inherit")
@@ -1227,12 +1298,14 @@ defn scene-impl-world-draws(clips p v=nil):
   looks =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
   px =: get(p "parallax-from-parent")
   pl =: if(some?(px) \(assoc(_1 "parallax" px)) identity)
+  t =: scene-impl-tint-vec(p)
+  tf =: if(t partial(scene-impl-tint-cmd t) identity)
   mapcat _ looks:
     fn(look):
       lk =: pl(look)
       if vfx-look?(look):
-        then: if(v map(partial(scene-impl-parallax-of lk) vfx-look-draws(v look p)) [])
-        else: vector(scene-impl-parallax-of(lk scene-impl-cmd(lk get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id"))))
+        then: if(v map(comp(partial(scene-impl-parallax-of lk) tf) vfx-look-draws(v look p)) [])
+        else: vector(scene-impl-parallax-of(lk tf(scene-impl-cmd(lk get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id")))))
 
 # ---- players: entity "anim" {"clip" name "t" seconds "speed" k "paused" b}
 
@@ -1253,12 +1326,52 @@ defn scene-impl-timeline(clips e):
   clip =: name && anim-clip(clips name)
   when tl-clip?(clip): clip
 
-# The entity where its body is, posed by its timeline clip.
+# The entity where its body is, posed by its timeline clip, then by the
+# tracks of its ancestors' clips that target it.
 defn scene-impl-posed(s clips e):
   pose =: scene-impl-pose(s e)
   placed =: if(phys-body(s get(e "id")) assoc(e "pos" pose.0 "rot" pose.1) e)
   tl =: scene-impl-timeline(clips e)
-  if tl: tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed
+  own =: if(tl tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed)
+  if get(e "parent"): scene-impl-targeted(s clips e own) own
+
+# ---- timeline targets: a track with "target": id in a clip played on an
+# entity writes on that entity's descendant id, or on a prefab child named
+# as in its prefab (rival/muzzle is "muzzle" to clips on rival and on
+# rival/turret), so one clip on a parent moves its parts. The nearest
+# ancestor's tracks are applied last and win.
+defn scene-impl-targeted(s clips e posed):
+  id =: get(e "id")
+  ups =: scene-impl-target-ancestors(s id)
+  steps =: map-indexed(fn([i a] vector(a scene-impl-target-names(id map(\(get(_ "id")) drop(i ups))))) ups)
+  reduce _ posed reverse(steps):
+    fn(acc step):
+      a =: step.0
+      tl =: scene-impl-timeline(clips a)
+      if (tl && tl-targets?(tl)):
+        then: tl-apply-target(acc tl get(scene-impl-player(a) "t" 0) step.1)
+        else: acc
+
+# The names id answers to in the clip of the first of above (its ancestor
+# ids, from the player up): id, and id without the "<instance>/" of the
+# player or anything above it.
+defn scene-impl-target-names(id above):
+  set: cons(id keep(\(scene-impl-target-rel(id _)) above))
+
+defn scene-impl-target-rel(id aid):
+  pre =: str(aid "/")
+  when clojure::string/starts-with?(id pre): subs(id count(pre))
+
+# The ancestors of id, nearest first, stopping at a cycle (which draws
+# nothing anyway; scene-check names it).
+defn scene-impl-target-ancestors(s id):
+  scene-impl-target-up: s scene-parent(s id) [] set([id])
+
+defn scene-impl-target-up(s p out seen):
+  a =: p && scene-entity(s p)
+  if (a && not(contains?(seen p))):
+    then: scene-impl-target-up(s get(a "parent") conj(out a) conj(seen p))
+    else: out
 
 defn scene-impl-look-clip(e):
   some: \(map?(_) && get(_ "anim")) scene-impl-looks(e)
@@ -1348,14 +1461,15 @@ defn scene-impl-cmd(look pos rot scale id):
     else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text, light or mesh") {}))
 
 # A light look {light: radius, at: [dx dy], rot, cone, color, energy,
-# soft, height}: a light2d at the entity (moved by "at" in its space),
-# pointing along the entity's rot plus the look's own. Its radius and
-# height grow with the entity's scale.
+# soft, height, shadows, penumbra}: a light2d at the entity (moved by "at"
+# in its space), pointing along the entity's rot plus the look's own. Its
+# radius, height and penumbra grow with the entity's scale.
 defn scene-impl-light(base x y r sx sy):
   at =: scene-impl-xform(get(base "at" [0 0]) x y r sx sy)
   k =: clojure::math/sqrt(abs(sx * sy))
   l =: dissoc(base "light" "at")
   l =: if(number?(get(l "height")) assoc(l "height" (get(l "height") * k)) l)
+  l =: if(number?(get(l "penumbra")) assoc(l "penumbra" (get(l "penumbra") * k)) l)
   assoc: l "light2d" at "radius" (get(base "light") * k) "rot" (r + get(base "rot" 0))
 
 defn scene-impl-rect(base x y r sx sy):

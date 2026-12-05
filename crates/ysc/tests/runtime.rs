@@ -677,3 +677,25 @@ fn sorted_sets_stay_sorted() {
     }
     assert!(rt.load("(conj (sorted-set 1) \"a\")").is_err(), "a number and a string don't compare");
 }
+
+/// A thread-local Runtime holding a nested value drops cleanly when its
+/// thread ends, even after the drop's own thread-locals are gone, as
+/// ysc-host's analysis runtime (crates/ysc-host/src/code.rs `RT`) does.
+#[test]
+fn a_thread_local_runtime_drops_at_thread_exit() {
+    thread_local! {
+        static RT: ysc::Runtime = {
+            let mut rt = ysc::Runtime::new();
+            rt.define("info", ysc::value::from_json(&serde_json::json!({"a": {"b": [1, [2, [3]]]}})));
+            rt
+        };
+    }
+    std::thread::spawn(|| {
+        RT.with(|_| ());
+        // The drop's thread-locals are first used now, after RT's, so they
+        // are torn down before it.
+        drop(ysc::Runtime::new().load("(nth (iterate vector []) 300)").unwrap());
+    })
+    .join()
+    .unwrap();
+}

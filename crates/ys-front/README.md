@@ -46,10 +46,9 @@ syntax errors, and `Error::stage` says which stage failed.
 The port copies what libys does, including where its Glojure build does
 something odd:
 
-- `*$` is masked as `*$$` (or `*$$$`), because Glojure's `str/replace` changes
-  `$` in a replacement function's result. The same thing doubles every `$` in
-  the expression tokenizer's regex, so `$name` is never one token (`csym`
-  takes it).
+- Glojure's `str/replace` doubles every `$` in the expression tokenizer's
+  regex, so `$name` is never one token (`csym` takes it). (The same bug turned
+  `*$` into `*$$` or `*$$$` when masking stars; that one is fixed here.)
 - A shebang file that contains only comments fails to compose.
 - go-yaml's `isBOM` checks the start of its read buffer, not the current
   character, so a BOM later in the input is not skipped and is an error.

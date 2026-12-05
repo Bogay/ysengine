@@ -2,8 +2,12 @@
 //! as one `prelude.ys` in OUT_DIR, which src/game.rs embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay-engine doc`.
-//! It also lists the built-in packages (`packages/<name>/`) as `packages.rs`.
-//! The engine's build.rs and crates/game-core's both call [`write`].
+//! It also lists the built-in packages (`packages/<name>/`) as `packages.rs`,
+//! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
+//! Each package's lint.yaml and lint/*.ys go in `packages_lint.rs`.
+//! `prelude_modules.rs` lists each module's file name and line count.
+//! The engine's build.rs and crates/game-core's both call [`write`];
+//! web/engine's calls only [`packages`] and [`modules`].
 
 use std::{env, fs, path::Path};
 
@@ -29,14 +33,39 @@ pub fn write(root: &Path, guides: bool) {
     let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
     fs::write(dest, out).unwrap();
     docs(root, &files, guides);
+    modules(root);
     packages(root);
+}
+
+/// Each prelude module's file name and line count, in file-name order, as
+/// `prelude_modules.rs`: `&[("00-core.ys", 120), ...]`. The browser, which
+/// loads the modules joined into one prelude.ys, names a prelude line's
+/// module with it (web/profile.js preludePlace), as src/profiler.rs
+/// prelude_place does on the desktop.
+pub fn modules(root: &Path) {
+    let dir = root.join("src/prelude");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files: Vec<_> = fs::read_dir(&dir)
+        .expect("reading src/prelude")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "ys"))
+        .collect();
+    files.sort();
+    let mut out = String::from("&[\n");
+    for f in &files {
+        println!("cargo:rerun-if-changed={}", f.display());
+        let lines = fs::read_to_string(f).unwrap().lines().count();
+        out.push_str(&format!("    ({:?}, {lines}),\n", f.file_name().unwrap().to_str().unwrap()));
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("prelude_modules.rs"), out).unwrap();
 }
 
 /// The built-in packages (`packages/<name>/`): each one's top-level `.ys`
 /// files and `plugin.yaml`, as `packages.rs`: `&[("hex", "05-hex.ys",
 /// include_str!(...)), ...]`, by package then file name. A game loads one
 /// when its config's `requires:` names it (src/game.rs).
-fn packages(root: &Path) {
+pub fn packages(root: &Path) {
     let dir = root.join("packages");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut out = String::from("&[\n");
@@ -59,6 +88,86 @@ fn packages(root: &Path) {
     }
     out.push_str("]\n");
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("packages.rs"), out).unwrap();
+    packages_lint(&dir);
+    packs_index(root);
+}
+
+/// Each built-in package's lint rules, as `packages_lint.rs`: `&[("hex",
+/// "lint.yaml", include_str!(...)), ("hex", "lint/odd.ys", ...)]`, by
+/// package then file. The browser's Code tool reads them from there, as
+/// the desktop reads packages/<name>/lint.yaml and lint/*.ys
+/// (src/plugin_manifest.rs `builtin_lint`).
+fn packages_lint(dir: &Path) {
+    let mut names: Vec<_> = fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+    names.sort();
+    let mut out = String::from("&[\n");
+    for d in names {
+        let name = d.file_name().unwrap().to_str().unwrap().to_string();
+        let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+        if d.join("lint.yaml").is_file() {
+            files.push(("lint.yaml".into(), d.join("lint.yaml")));
+        }
+        let mut rules: Vec<_> = fs::read_dir(d.join("lint"))
+            .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "ys")).collect())
+            .unwrap_or_default();
+        rules.sort();
+        files.extend(rules.into_iter().map(|p| (format!("lint/{}", p.file_name().unwrap().to_str().unwrap()), p)));
+        for (file, p) in files {
+            println!("cargo:rerun-if-changed={}", p.display());
+            out.push_str(&format!("    ({name:?}, {file:?}, include_str!({:?})),\n", p.display().to_string()));
+        }
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("packages_lint.rs"), out).unwrap();
+}
+
+/// What the editor's Assets tool shows of each built-in package
+/// (`engine://packages.yaml`, src/fs_check.rs): `builtin_packs.rs`,
+/// `&[(name, plugin.yaml text, &[(path under assets/, size, atlas text)])]`,
+/// by package then path. Only the asset kinds the engine reads are listed;
+/// an `.atlas.json`'s text is included (the editor shows its regions).
+pub fn packs_index(root: &Path) {
+    let dir = root.join("packages");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    const KINDS: &[&str] = &["png", "json", "glb", "gltf", "obj", "ttf", "otf", "wav", "ogg", "mp3", "flac"];
+    fn walk(base: &Path, d: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        let Ok(rd) = fs::read_dir(d) else { return };
+        let mut ps: Vec<_> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        ps.sort();
+        for p in ps {
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else if let Ok(rel) = p.strip_prefix(base) {
+                out.push((rel.to_string_lossy().replace('\\', "/"), p.clone()));
+            }
+        }
+    }
+    let mut names: Vec<_> = fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+    names.sort();
+    let mut out = String::from("&[\n");
+    for d in names {
+        let name = d.file_name().unwrap().to_str().unwrap().to_string();
+        let manifest = d.join("plugin.yaml");
+        let manifest = if manifest.is_file() { format!("include_str!({:?})", manifest.display().to_string()) } else { "\"\"".into() };
+        // No rerun-if-changed of its own: a missing path would rerun this
+        // script on every build, and the `packages` watch above covers it.
+        let assets = d.join("assets");
+        let mut files = Vec::new();
+        walk(&assets, &assets, &mut files);
+        out.push_str(&format!("    ({name:?}, {manifest}, &[\n"));
+        for (rel, p) in files {
+            let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            if !KINDS.contains(&ext.as_str()) || (ext == "json" && !rel.ends_with(".atlas.json")) {
+                continue;
+            }
+            let size = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            let atlas = if rel.ends_with(".atlas.json") { format!("Some(include_str!({:?}))", p.display().to_string()) } else { "None".into() };
+            out.push_str(&format!("        ({rel:?}, {size}, {atlas}),\n"));
+        }
+        out.push_str("    ]),\n");
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("builtin_packs.rs"), out).unwrap();
 }
 
 fn docs(root: &Path, files: &[std::path::PathBuf], guides: bool) {
@@ -76,9 +185,9 @@ fn docs(root: &Path, files: &[std::path::PathBuf], guides: bool) {
             println!("cargo:rerun-if-changed={}", guide.display());
             format!("Some(include_str!({:?}))", guide.display().to_string())
         } else {
-            if guides {
-                println!("cargo:rerun-if-changed={}", guide.display());
-            }
+            // No rerun-if-changed for a missing guide: cargo reruns the script
+            // on every build when a watched path is missing, and the
+            // `docs/prelude` watch above already sees a new guide appear.
             "None".to_string()
         };
         out.push_str(&format!("    ({file:?}, include_str!({:?}), {guide}),\n", f.display().to_string()));

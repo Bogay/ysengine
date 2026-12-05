@@ -1541,6 +1541,7 @@ dependencies = [
 name = "gay-plugin"
 version = "0.2.0"
 dependencies = [
+ "serde_json",
  "ysc",
 ]
 

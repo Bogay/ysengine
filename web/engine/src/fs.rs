@@ -38,6 +38,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::Engine { as_ } => ("engine", json!({ "as": as_ })),
         Op::Write { text } => ("write", json!({ "text": text })),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
+        Op::Copy { to, clash } => ("copy", json!({ "to": target(to), "clash": clash })),
         Op::Delete => ("delete", json!({})),
         Op::Mkdir => ("mkdir", json!({})),
         Op::Watch { paths } => ("watch", json!({ "paths": paths })),
@@ -86,7 +87,7 @@ pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>) -> String {
     }
 }
 
-/// A read of an engine file (`engine://notices.yaml`): `{"text"}`, `{"data"}`
+/// A read of an engine file (`engine://notices.yaml` or `packages.yaml`): `{"text"}`, `{"data"}`
 /// or `{"error"}`, from the module's own copy.
 #[wasm_bindgen(js_name = fsEngine)]
 pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
@@ -94,6 +95,17 @@ pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }
+}
+
+/// The `pack://` addresses for a `complete` request (src/fs_check.rs
+/// `pack_completions`): `plugins` is `[[name, plugin.yaml text or null,
+/// [file ...]] ...]`, `texts` the game's sources.
+#[wasm_bindgen(js_name = packCompletions)]
+pub fn pack_completions(plugins: &str, texts: &str) -> Result<String, JsError> {
+    let plugins: Vec<(String, Option<String>, Vec<String>)> = serde_json::from_value(parse(plugins)?).map_err(|e| JsError::new(&e.to_string()))?;
+    let texts: Vec<String> = serde_json::from_value(parse(texts)?).map_err(|e| JsError::new(&e.to_string()))?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    Ok(Value::Array(fs_check::pack_completions(plugins, &texts)).to_string())
 }
 
 /// A list's answer from `[[name, dir, size] ...]`, by name.

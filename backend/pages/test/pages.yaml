@@ -63,3 +63,28 @@
       <title>Shelf</title>
       <main>
       <h1 class="shelf">3 on the shelf</h1><ul id="books"><li data-year="1965"><a href="/books/1">Dune</a> by <em>Frank Herbert</em></li><li data-year="1961"><a href="/books/2">Solaris</a> by <em>Stanisław Lem</em></li><li data-year="1940"><a href="/books/3">Tom &amp; Jerry &lt;comics&gt;</a> by <em>someone</em></li></ul></main>
+
+- name: a Markdown page from content/, with front matter, heading ids and .md links
+  request: {path: /about}
+  reply:
+    html: |
+      <!doctype html>
+      <title>About the library</title>
+      <main>
+      <nav><a href="#about">About</a> <a href="#hours">Hours</a> </nav>
+      <h1 id="about">About</h1>
+      <p>A small library of <strong>three</strong> books. See <a href="books">the books</a>.</p>
+      <h2 id="hours">Hours</h2>
+      <p>Open &lt;em&gt;every&lt;/em&gt; day.</p>
+      </main>
+
+- name: a static file, with its type and cache headers
+  request: {path: /site.css}
+  reply:
+    status: 200
+    headers: {content-type: text/css; charset=utf-8, cache-control: "public, max-age=0, must-revalidate"}
+    text: "body { font-family: sans-serif; max-width: 40em; margin: auto; }\n"
+
+- name: routes still answer what the static folder doesn't have
+  request: {path: /site.js}
+  reply: {status: 404}

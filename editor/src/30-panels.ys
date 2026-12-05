@@ -184,8 +184,9 @@ defn ed-field-rows(s e):
       vector(vector("head" "Look") vector("shape"))
       if(some(\(_ == shape) ED-EDIT-SHAPES) vector(vector("size")) [])
       if(shape vector(vector("color")) [])
-      if((shape == "light") [["cone"] ["energy"] ["height"]] [])
+      if((shape == "light") [["cone"] ["energy"] ["height"] ["penumbra"] ["shadows"]] [])
       if((shape == "sprite") [["normal"]] [])
+      if(some(\(_ == shape) ED-OCCLUDER-SHAPES) [["occluder"]] [])
       vector(vector("head" "Props"))
       map(\(vector("prop" _)) pkeys)
       vector(vector("new-prop") vector("head" "Body") vector("body") vector("buttons"))
@@ -303,6 +304,17 @@ defn ed-field-row(ctx ui i row):
       r =: ed-num(get-in(m ["look" "light"]) 0)
       ui =: ed-greyed(ui (get(o "from") == "prefab") "f-height" \(ui-number(_ "f-height" ed-row-r(b i) ed-num(get-in(m ["look" "height"]) (r / 4)) {"label" "px" "min" 0 "step" 1 "decimals" 0})))
       ui-tooltip: ui "f-height-hint" ed-row-r(b i) "How far above the scene the light is, for normal-mapped sprites; lower lights rake across their bumps (default a quarter of the radius)"
+    (kind == "penumbra"):
+      o =: ed-origin(pf e ["look" "penumbra"])
+      ui =: ed-label-from(ui ctx "Penumbra" i o "f-penumbra")
+      ui =: ed-greyed(ui (get(o "from") == "prefab") "f-penumbra" \(ui-number(_ "f-penumbra" ed-row-r(b i) ed-num(get-in(m ["look" "penumbra"]) 0) {"label" "px" "min" 0 "step" 1 "decimals" 0})))
+      ui-tooltip: ui "f-penumbra-hint" ed-row-r(b i) "How wide the lamp is, in pixels; wider lamps cast softer shadows (0 - sharp)"
+    (kind == "shadows"):
+      ui =: ui-toggle(ui "f-shadows" ed-row(b i) "Casts shadows" (get-in(m ["look" "shadows"]) != false))
+      ui-tooltip: ui "f-shadows-hint" ed-row(b i) "Off, the light shines through occluders"
+    (kind == "occluder"):
+      ui =: ui-toggle(ui "f-occluder" ed-row(b i) "Occluder" (get-in(m ["look" "occluder"]) == true))
+      ui-tooltip: ui "f-occluder-hint" ed-row(b i) "Blocks the scene's lights; its shadow starts at its far side"
     (kind == "normal"):
       o =: ed-origin(pf e ["look" "normal"])
       ui =: ed-label-from(ui ctx "Normal" i o "f-normal")

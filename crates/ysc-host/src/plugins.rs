@@ -3,7 +3,7 @@
 //! it is made. A game asks for one by name in config `requires:`, which
 //! checks this build (and runtime) has it. See `gay-plugin` for the trait.
 
-pub use gay_plugin::{LintCtx, LintHit, NativeFunction, NativePlugin, NativeRule};
+pub use gay_plugin::{LintCtx, LintHit, NativeFunction, NativePlugin, NativeRule, source};
 
 /// Every native plugin in this build, by name: the ones in this repository,
 /// then an app's own (`gay_extra::PLUGINS`, #489) whose names differ from
@@ -30,6 +30,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_markdown::Markdown,
         #[cfg(feature = "avg")]
         &gay_avg::Avg,
+        #[cfg(feature = "echo")]
+        &gay_plugin::source::echo::Echo,
     ]
 }
 
@@ -53,11 +55,50 @@ pub fn names() -> Vec<&'static str> {
     all().iter().map(|p| p.name()).collect()
 }
 
-/// Put every plugin's functions into `rt`.
+/// Put every plugin's functions into `rt`, and what they are
+/// ([`info`]) as `engine-native-plugins`, which the prelude's
+/// `plugin-info` and `native-plugins` read.
 pub fn install(rt: &mut ysc::Runtime) {
     for p in all() {
         p.install(rt);
     }
+    static INFO: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let info = INFO.get_or_init(|| serde_json::Value::Object(all().iter().map(|p| (p.name().to_string(), info(*p))).collect()));
+    rt.define("clojure.core/engine-native-plugins", ysc::value::from_json(info));
+}
+
+/// What a plugin is, as a game's `plugin-info` gives it: `{"name", "kind":
+/// "native", "description", "functions"}` and, when the plugin gives them,
+/// `"version"`, `"license"` (SPDX) and `"notice"` (text to ship with it).
+pub fn info(p: &dyn NativePlugin) -> serde_json::Value {
+    let mut m = serde_json::Map::new();
+    m.insert("name".into(), p.name().into());
+    m.insert("kind".into(), "native".into());
+    m.insert("description".into(), p.description().into());
+    for (k, v) in [("version", p.version()), ("license", p.license()), ("notice", p.notice())] {
+        if let Some(v) = v.filter(|v| !v.is_empty()) {
+            m.insert(k.into(), v.into());
+        }
+    }
+    m.insert("functions".into(), p.functions().iter().map(|f| serde_json::Value::from(f.name)).collect());
+    let ops = p.source_ops();
+    if !ops.is_empty() {
+        let ops = ops.iter().map(|o| (o.name.to_string(), serde_json::json!({"kind": o.kind.name(), "args": o.args, "doc": o.doc}))).collect();
+        m.insert("sources".into(), serde_json::Value::Object(ops));
+    }
+    serde_json::Value::Object(m)
+}
+
+/// A new backend for the source of the plugin called `name` (#490), if this
+/// build has that plugin and it has a source.
+pub fn source_backend(name: &str) -> Option<Box<dyn source::SourceBackend>> {
+    all().iter().find(|p| p.name() == name)?.source()
+}
+
+/// The operations of the plugin called `name`'s source: None when this build
+/// has no such plugin, empty when it has no source.
+pub fn source_ops(name: &str) -> Option<&'static [source::SourceOp]> {
+    all().iter().find(|p| p.name() == name).map(|p| p.source_ops())
 }
 
 /// The plugin function of this name, if one is in this build: the editor
@@ -110,5 +151,18 @@ mod tests {
         assert!(std::ptr::eq(got[0] as *const dyn NativePlugin as *const u8, &A as *const Named as *const u8));
         // This repository's own gay-extra adds nothing.
         assert_eq!(all().len(), built_in().len());
+    }
+
+    #[test]
+    fn info_gives_what_a_plugin_says_and_leaves_out_what_it_doesnt() {
+        static N: Named = Named("bare");
+        let v = info(&N);
+        assert_eq!(v, serde_json::json!({"name": "bare", "kind": "native", "description": "", "functions": []}));
+        for p in all() {
+            let v = info(*p);
+            assert_eq!(v["version"], env!("CARGO_PKG_VERSION"), "{}", p.name());
+            assert_eq!(v["license"], "MIT", "{}", p.name());
+            assert!(!v["functions"].as_array().unwrap().is_empty() || v.get("sources").is_some(), "{}", p.name());
+        }
     }
 }

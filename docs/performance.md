@@ -416,10 +416,13 @@ whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
 ([host](prelude/host.md)).
 
 In the browser, the REPL's `:profile` starts the profiler with a timeline and `:profile stop`
-saves `profile.json` (the report, with `runtime: "ysc (browser)"` and no `memory` yet),
+saves `profile.json` (the report, with `runtime: "ysc (browser)"`; its `memory` section is the page's, see
+[the browser](#in-the-browser)),
 `flame.folded` and `trace.json`; `game.profileStart()` and `game.profileStop()` do the same from
-script ([web/profile.js](../web/profile.js)). Places in the prelude stay `prelude:LINE` there
-(the desktop names the module), and the timeline has no tick slices, only the calls.
+script ([web/profile.js](../web/profile.js)). As on the desktop, places in the prelude name their
+module (`prelude/30-input.ys`), and the timeline has a `tick N` slice around each update's calls
+(`advance N` online). A page whose `src/prelude/` changed after its engine module was built keeps
+`prelude:LINE`, since the module's list of prelude files no longer matches.
 
 ## What takes the memory
 
@@ -463,6 +466,15 @@ memory: state 2.8 MB (13517 values), heap 18.5 MB (peak 21.6 MB, limit 1.00 GB)
 
 F1 in a `run` window adds `mem state 2.8 MB  heap 521 MB  history 63.9 MB`.
 
+### In the browser
+
+The browser's profiler (the REPL's `:profile`, the editor's Profile tab in `edit.html`,
+`game.profileRequest`) watches the memory the same way ([web/memory.js](../web/memory.js))
+and its report has the same `memory` section, with `runtime: "ysc (browser)"`. Two
+numbers differ: **heap** is the page's wasm memory, which every runtime on the page shares
+(the editor's and each hosted game's), and **history** is always 0, as the browser keeps
+no time-travel history. There is no F1 overlay in the browser.
+
 ### For agents: the `memory` section
 
 `{cmd: profile, ticks: N}` in `gay-engine edit --cmd` replies `memory` beside `profile`
@@ -473,7 +485,7 @@ Sizes are in bytes, and the keys say so:
 
 | key | what |
 | --- | --- |
-| `runtime` | `ysc` |
+| `runtime` | `ysc`, or `ysc (browser)` |
 | `tick` | the tick the numbers are from |
 | `state-bytes` | what the current state retains |
 | `state-values` | `{total maps vectors lists sets strings keywords numbers other}` |

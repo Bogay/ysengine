@@ -1,7 +1,7 @@
 //! `gay-engine pkg`: get plugins from somewhere, pin them, check them.
 //!
 //!   gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
-//!   gay-engine pkg update <game-dir> [NAME...] [--force]
+//!   gay-engine pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
 //!   gay-engine pkg install <game-dir>
 //!   gay-engine pkg verify <game-dir>
 //!   gay-engine pkg list <game-dir>
@@ -31,7 +31,7 @@ use std::process::Command;
 
 const USAGE: &str = "usage:
   gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
-  gay-engine pkg update <game-dir> [NAME...] [--force]
+  gay-engine pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
   gay-engine pkg install <game-dir>
   gay-engine pkg verify <game-dir>
   gay-engine pkg list <game-dir>
@@ -52,6 +52,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let mut subdir = None;
     let mut hash = None;
     let mut force = false;
+    let mut fix = false;
     let mut out = None;
     let mut editor = false;
     while let Some(a) = args.next() {
@@ -62,6 +63,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             "--subdir" => subdir = Some(args.next().ok_or_else(|| anyhow!("--subdir needs a folder"))?),
             "--hash" => hash = Some(args.next().ok_or_else(|| anyhow!("--hash needs sha256-..."))?),
             "--force" => force = true,
+            "--fix-addresses" => fix = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -95,7 +97,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let [src] = rest else { bail!("pkg add: give one source\n{USAGE}") };
             add(&game, src, Opts { name, subdir, hash, force })
         }
-        "update" => update(&game, rest, force),
+        "update" => {
+            update(&game, rest, force)?;
+            if fix {
+                fix_addresses(&game, rest)?;
+            }
+            Ok(())
+        }
         "install" => install(&game),
         "verify" => verify(&game),
         "list" => list(&game),
@@ -140,6 +148,7 @@ pub fn packages_json(game: &Path) -> Result<Value> {
             "version": field("version"),
             "description": field("description"),
             "license": field("license"),
+            "license_file": field("license_file"),
         });
         match lock.packages.get(&name) {
             None => v["state"] = "local".into(),
@@ -514,6 +523,11 @@ fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Resu
         }
         None => None,
     };
+    if let Some(f) = checked.as_ref().and_then(|m| m.get("license_file")).and_then(Value::as_str)
+        && !files.iter().any(|(p, _)| p == f)
+    {
+        bail!("{name}: its {} names license_file: {f}, but the package has no such file", plugin_manifest::FILE);
+    }
     if checked.as_ref().and_then(|m| m["kind"].as_str()) == Some(plugin_manifest::ASSETS)
         && let Some((p, _)) = files.iter().find(|(p, _)| p.ends_with(".ys"))
     {
@@ -684,6 +698,13 @@ fn internal_uses(game: &Path) -> Vec<String> {
     if exports.is_empty() {
         return vec![];
     }
+    crate::pack_exports::warnings(&own_files(game), &exports)
+}
+
+/// The game's own code and data that name addresses, as (path from the
+/// game folder, text): main.ys, then the .ys and .yaml files in src/ and the
+/// data folders, not its packages'.
+fn own_files(game: &Path) -> Vec<(String, String)> {
     let mut files = Vec::new();
     let mut add = |rel: String| {
         if let Ok(t) = fs::read_to_string(game.join(&rel)) {
@@ -698,7 +719,55 @@ fn internal_uses(game: &Path) -> Vec<String> {
             add(format!("{dir}/{n}"));
         }
     }
-    crate::pack_exports::warnings(&files, &exports)
+    files
+}
+
+/// `pkg update --fix-addresses`: the game's own files (own_files) name each
+/// moved file of the packages (`names`, or every installed one) by its new
+/// address, from the `renamed:` in the package's plugin.yaml as it is now.
+/// Each changed line is printed as a diff before the file is written.
+fn fix_addresses(game: &Path, names: &[String]) -> Result<()> {
+    let mut packs: Vec<String> = if names.is_empty() {
+        fs::read_dir(game.join("plugins")).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    } else {
+        names.to_vec()
+    };
+    packs.sort();
+    let mut moves: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for p in packs {
+        let file = format!("plugins/{p}/{}", plugin_manifest::FILE);
+        let Ok(text) = fs::read_to_string(game.join(&file)) else { continue };
+        let v = plugin_manifest::parse(&p, &text).map_err(|e| anyhow!(e))?;
+        let r = plugin_manifest::renamed_of(&file, v.get("renamed")).map_err(|e| anyhow!(e))?;
+        if !r.is_empty() {
+            moves.push((p, r));
+        }
+    }
+    let root = game.canonicalize().with_context(|| format!("reading {}", game.display()))?;
+    let mut n = 0;
+    for (rel, old) in own_files(game) {
+        let new = moves.iter().fold(old.clone(), |t, (p, r)| crate::pack_exports::fix_addresses(&t, p, r).unwrap_or(t));
+        if new == old {
+            continue;
+        }
+        // A link to a file outside the game (a shared src/, say) is not the game's to rewrite.
+        if !game.join(&rel).canonicalize().is_ok_and(|f| f.starts_with(&root)) {
+            println!("skipped {rel}: it is outside the game folder (a link); its moved addresses are left as they are");
+            continue;
+        }
+        println!("--- {rel}\n+++ {rel}");
+        for (k, (a, b)) in old.lines().zip(new.lines()).enumerate().filter(|(_, (a, b))| a != b) {
+            println!("@@ line {} @@\n-{a}\n+{b}", k + 1);
+        }
+        fs::write(game.join(&rel), &new).with_context(|| format!("writing {rel}"))?;
+        n += 1;
+    }
+    match n {
+        0 => println!("no moved addresses in the game's files"),
+        1 => println!("rewrote 1 file"),
+        _ => println!("rewrote {n} files"),
+    }
+    Ok(())
 }
 
 fn list(game: &Path) -> Result<()> {
@@ -853,6 +922,9 @@ fn show(src_text: &str, subdir: &str) -> Result<()> {
     println!("  from {resolved}{}", if gay { " (a .gay package)" } else { "" });
     if let Some(r) = s("repository") {
         println!("  repository {r}");
+    }
+    if let Some(f) = s("license_file") {
+        println!("  licence text in {f}");
     }
     let total: usize = raw.iter().map(|(_, b)| b.len()).sum();
     println!("  hash {}", package::tree_hash(&raw));
@@ -1072,6 +1144,21 @@ mod tests {
     }
 
     #[test]
+    fn pack_needs_the_license_file_it_names() {
+        let src = TempDir::new().unwrap();
+        let d = src.0.join("trail");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("plugin.yaml"), "name: trail\nversion: \"1.0\"\nlicense: MIT\nlicense_file: LICENSE\n").unwrap();
+        fs::write(d.join("05-trail.ys"), "!ys-0\n").unwrap();
+        let out = src.0.join("trail.gay");
+        let e = run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap_err();
+        assert!(e.to_string().contains("license_file: LICENSE"), "{e}");
+        fs::write(d.join("LICENSE"), "MIT License\n").unwrap();
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        assert!(out.is_file());
+    }
+
+    #[test]
     fn an_archive_package_downloads_from_a_local_server() {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (p, b) in [("trail-1.2/plugin.yaml", "name: trail\nversion: \"1.2\"\n"), ("trail-1.2/05-trail.ys", "!ys-0\n")] {
@@ -1229,6 +1316,50 @@ mod tests {
         let w = internal_uses(&g.0);
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].starts_with("prefabs/a.yaml: pack://ui/secret is internal"), "{w:?}");
+    }
+
+    #[test]
+    fn update_fix_addresses_rewrites_moved_files() {
+        let src = TempDir::new().unwrap();
+        let d = src.0.join("ui");
+        fs::create_dir_all(d.join("assets/buttons")).unwrap();
+        fs::write(d.join("plugin.yaml"), "name: ui\nversion: \"1.0\"\nkind: assets\n").unwrap();
+        fs::write(d.join("assets/buttons/blue.png"), b"x").unwrap();
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        run(args(&["add", gs, d.to_str().unwrap()])).unwrap();
+        fs::create_dir_all(g.0.join("prefabs")).unwrap();
+        fs::write(g.0.join("prefabs/a.yaml"), "sprite: pack://ui/blue\nicon: pack://ui/bluer\n").unwrap();
+        let main = "!ys-0\ndefn config()::\n  assets:\n    override:\n      pack://ui/blue.png: mine\n";
+        fs::write(g.0.join("main.ys"), main).unwrap();
+        // 1.1 moves blue under buttons/.
+        fs::write(d.join("plugin.yaml"), "name: ui\nversion: \"1.1\"\nkind: assets\nrenamed: {blue: buttons/blue}\n").unwrap();
+        run(args(&["update", gs])).unwrap();
+        assert!(fs::read_to_string(g.0.join("prefabs/a.yaml")).unwrap().contains("pack://ui/blue\n"), "plain update leaves the game alone");
+        run(args(&["update", gs, "ui", "--fix-addresses"])).unwrap();
+        assert_eq!(fs::read_to_string(g.0.join("prefabs/a.yaml")).unwrap(), "sprite: pack://ui/buttons/blue\nicon: pack://ui/bluer\n");
+        assert_eq!(fs::read_to_string(g.0.join("main.ys")).unwrap(), main.replace("ui/blue.png", "ui/buttons/blue.png"));
+        // Nothing left to move: the files stay as they are.
+        run(args(&["update", gs, "--fix-addresses"])).unwrap();
+        assert!(fs::read_to_string(g.0.join("prefabs/a.yaml")).unwrap().contains("pack://ui/buttons/blue"));
+        // A link to a file outside the game is left alone.
+        #[cfg(unix)]
+        {
+            let outside = src.0.join("shared.yaml");
+            fs::write(&outside, "sprite: pack://ui/blue\n").unwrap();
+            std::os::unix::fs::symlink(&outside, g.0.join("prefabs/b.yaml")).unwrap();
+            run(args(&["update", gs, "--fix-addresses"])).unwrap();
+            assert_eq!(fs::read_to_string(&outside).unwrap(), "sprite: pack://ui/blue\n");
+        }
+    }
+
+    #[test]
+    fn the_browser_hashes_the_same_text_for_the_lock_id() {
+        let lock = package::parse_lock("packages: {ui: {source: a, hash: sha256-u}, sfx: {source: b, hash: sha256-s}}").unwrap();
+        let text = crate::netcode::packs_text(lock.packages.iter().map(|(n, e)| (n.as_str(), e.hash.as_str())));
+        assert_eq!(text, "sfx sha256-s\nui sha256-u\n");
+        assert_eq!(lock.id().unwrap(), package::sha256_hex(text.as_bytes())[..16]);
+        assert_eq!(lock.id().unwrap(), "3e684cd5f77a5727", "web/net.test.mjs checks the same id");
     }
 
     #[test]

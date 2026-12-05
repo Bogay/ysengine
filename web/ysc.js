@@ -107,6 +107,33 @@ export class Ysc {
     return this.run((i) => `{"ok":${i.profile_trace(cap)}}`);
   }
 
+  /** Mark a span (a tick) on the profiler's timeline, from start (a
+   *  performance.now() reading: the profiler's clock) to now. */
+  profileSpan(name, start) {
+    return this.run((i) => { i.profile_span(name, start); return '{"ok":null}'; });
+  }
+
+  /** Bytes the game's state retains (the memory profiler's samples). */
+  stateBytes() {
+    return this.run((i) => `{"ok":${i.state_bytes()}}`);
+  }
+
+  /** The state's size, counts and largest parts
+   *  (ysc_host::Instance::state_memory). */
+  stateMemory(top, depth) {
+    return this.run((i) => `{"ok":${i.state_memory(top, depth)}}`);
+  }
+
+  /** The page's wasm memory: {used, peak, limit} in bytes (limit 0: none),
+   *  shared by every runtime on the page; with resetPeak the peak starts
+   *  again from now. */
+  memory({ resetPeak = false } = {}) {
+    return this.ready.then(() => {
+      if (resetPeak) this.mod.memory_reset_peak();
+      return { used: this.mod.memory_used(), peak: this.mod.memory_peak(), limit: this.mod.memory_limit() };
+    });
+  }
+
   /** The debugger (crates/ysc-host/src/debug.rs): each answers its state. */
   debug(cfg) {
     return this.run((i) => `{"ok":${i.debug(JSON.stringify(cfg))}}`);

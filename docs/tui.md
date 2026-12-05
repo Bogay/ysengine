@@ -68,7 +68,7 @@ explain how they share space.
 
 | Node | Fields |
 | --- | --- |
-| `paragraph: text` | `style`, `wrap` (`true`, or `trim` to drop leading spaces), `scroll` (rows, or `[rows cols]`), `align` (`left center right`), `cursor` (puts the text cursor before character n, a newline counting as one; not with `wrap`; a node placed with `area:` over it hides it) |
+| `paragraph: text` | `style`, `wrap` (`true`, or `trim` to drop leading spaces), `scroll` (rows, `[rows cols]`, or `cursor`: as little as keeps the cursor in the box), `align` (`left center right`), `cursor` (puts the text cursor before character n, a newline counting as one; not with `wrap`; a node placed with `area:` over it hides it) |
 | `list: [text ...]` | `style`, `selected` (an index, or nil), `offset` (the first item shown), `highlight` (the selected item's style), `symbol` (put before the selected item, `'> '`), `direction` (`top-to-bottom` or `bottom-to-top`) |
 | `table: [row ...]` | a row is a vector of cells (text), or `{cells style height}`. `header` and `footer` (rows), `widths` (sizes, as a layout's; default equal), `column-spacing`, `style`, `selected`, `offset`, `highlight` (the selected row's style), `symbol`, `selected-column`, `column-highlight`, `cell-highlight` |
 | `tabs: [title ...]` | `selected`, `style`, `highlight`, `divider` (default `│`), `padding` (`[left right]`, default `[' ' ' ']`) |
@@ -230,8 +230,9 @@ defn update(s in):
 - **The wheel** is `in.mouse.wheel`; move the selection or the offset with it.
 - **Text fields**: ratatui has none. Keep the string in the state, edit it with the prelude's
   `type-into(text in)`, show it in a paragraph and give it `cursor: count(text)`: the cursor
-  is drawn there, blinking with `opts`' `t`. Scroll the paragraph (`scroll: [0 n]`) when the
-  text is longer than its box.
+  is drawn there, blinking with `opts`' `t`. Give it `scroll: cursor` too: once the text is
+  longer than its box, it scrolls just enough to keep the cursor in view, counting cells, so
+  wide (CJK) characters count twice and are never cut in half.
 
 `games/terminal` does all of these: click, double click, the wheel, and a note field in a
 popup. Calling `tui` in both `update` and `view` costs about 0.6 ms a tick for its 80 x 30

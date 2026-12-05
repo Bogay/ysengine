@@ -174,6 +174,14 @@ pub const RULES: &[Rule] = &[
         explain: "`Math/sin(x)`, `Math/floor(x)` and even `Math/PI` are Java host interop. ysc, the engine's runtime on the desktop and in the browser, stops the game with \"host interop (Math/sin) is not supported\". Write `clojure::math/sin`, `clojure::math/PI` and so on, or the core function for `Math/max` and `Math/min`. `defshader` bodies are WGSL and are not checked.",
     },
     Rule {
+        id: "unknown-source-op",
+        group: "correctness",
+        kind: "engine",
+        level: None,
+        summary: "a `source` effect asking a native plugin for an operation its source doesn't have",
+        explain: "`source-call(\"sysstat\" \"smaple\" \"cpu\")` answers `{ok: false, error: ...}` when it runs, a few ticks later. The lint knows the operations of the native plugins in this build (their `source_ops`, which `plugin-info(name)` lists under `sources`), and whether each is a call or a stream: a stream is opened with `source-open`, a call asked with `source-call`. Sources it doesn't know (another engine's, a program's) are not checked.",
+    },
+    Rule {
         id: "core-update",
         group: "correctness",
         kind: "arity",
@@ -230,6 +238,14 @@ pub const RULES: &[Rule] = &[
         explain: "The file that loads later wins (src/*.ys by name, then main.ys), so one of the two definitions is dead.",
     },
     Rule {
+        id: "duplicate-ui-id",
+        group: "suspicious",
+        kind: "duplicate",
+        level: None,
+        summary: "two ui widgets with the same literal id in one frame",
+        explain: "The ui keeps focus, events and values by id (docs/prelude/ui.md), so two widgets with one id share them: a click on either reports a click on both, and they fight over the focus. Give each its own id; `str(\"row/\" i)` for widgets made in a loop. A widget with a literal id in the fn a `reduce` calls is flagged too, since every item draws one. Each function is checked on its own, and the branches of an `if`, `cond` or `case` don't count against each other.",
+    },
+    Rule {
         id: "nth-on-seq",
         group: "perf",
         kind: "perf",
@@ -268,6 +284,14 @@ pub const RULES: &[Rule] = &[
         level: None,
         summary: "a key in a literal `config()` map that the engine doesn't read",
         explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay-engine lint`, the LSP and the desktop editor).",
+    },
+    Rule {
+        id: "unknown-effect",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "a map handed to `fx` with no key the engine reads as an effect",
+        explain: "`fx(s {\"soudn\" \"hit\"})` does nothing when the game runs (the console says \"unknown effect\"). The lint names the nearest effect key (`sound`). Only maps written out in the `fx` call are checked; effects made by functions such as `play-sound` are not. The effect keys are README.md's table under `update`.",
     },
     Rule {
         id: "bool-if",

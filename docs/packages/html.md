@@ -72,7 +72,13 @@ button(hx-post=/like hx-target="#count"): Like
 
 Attribute values are written bare (up to a space, comma or `)`), or in `"` or `'` quotes
 for spaces. In a template they may hold `{{ }}` tags, spaces and all:
-`a(href="/books/{{b.id}}")`.
+`a(href="/books/{{b.id}}")`. In a template, `name?=expr` gives the bare attribute only
+when `expr` is true: `input(type=checkbox checked?=t.done)`,
+`option(selected?="kind | eq 'b'")`.
+
+`hx-*` attributes for [htmx](https://htmx.org) are attributes like any other:
+`button(hx-delete="/todos/{{t.id}}" hx-target="#todo-{{t.id}}" hx-swap=outerHTML)`. See
+docs/server.md, "htmx", and `backend/htmx-todo`.
 
 YAML reads a key starting with `#` as a comment, so quote it (`"#main": ..`) or write
 `div#main`.
@@ -168,4 +174,4 @@ HTML comes out on one line, without added spaces, so put spaces between inline
 elements yourself (`[Hello, " ", {b: you}]`).
 
 Not built yet: pretty-printed output, Pug's `+mixin`s and inline text after a key
-(`p Hello`), and the htmx helpers (`HX-Trigger`, `HX-Redirect`) planned for gay-server.
+(`p Hello`).

@@ -11,6 +11,7 @@ cargo build --release -p gay-server
 target/release/gay-server dev backend/hello      # http://127.0.0.1:8787, reloads on save
 target/release/gay-server test backend/hello     # the app's tests, no network (--db: storage for real)
 target/release/gay-server routes backend/hello   # the route table
+target/release/gay-server export backend/docs-site   # the app as static files (see "Static export")
 target/release/gay-server run backend/hello      # production: no reload on save, SIGHUP reloads
 ```
 
@@ -169,7 +170,8 @@ defn get-user(req):
   `kv-list(prefix limit)` (`{"ok" true "keys" [..]}`). Values are any data, kept as JSON
   in the table `_kv`.
 
-`backend/server-leaderboard` keeps its scores this way.
+`backend/server-leaderboard` keeps its scores this way, and `backend/cloud-saves` (the server of the
+[cloud-save](packages/cloud-save.md) package) keeps game saves with a version per slot.
 
 ### Crypto
 
@@ -184,6 +186,67 @@ Done by the server, so secrets are compared and checked the safe way:
   keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
+
+### Channels: pub/sub between requests
+
+A request can subscribe to named **channels**, and any handler (or a scheduled run) can
+publish to one. A channel is only a name: it needs no setup, has no seats and no start, and is
+gone when nobody subscribes, like a Socket.IO room or a Nakama stream. Apps use them for live
+fan-out where people come and go: a shared whiteboard, chat, "your save changed on another
+device". (The relay's rooms are different: they are lockstep sessions with fixed seats.)
+
+The quickest way is `channel-events`: a stream of server-sent events from channels.
+
+```yaml
+routes =::
+- [GET,  /rooms/:room/events, events]
+- [POST, /rooms/:room/say,    say]
+
+defn events(req):
+  channel-events: "room:$(req.params.room)" hash-map("as" hash-map("name" req.query.name))
+
+defn say(req):
+  ask publish("room:$(req.params.room)" req.body):
+    fn(r): json(hash-map("heard-by" r.subscribers))
+```
+
+In the browser, `new EventSource('/rooms/a/events?name=ann')` gets a `subscribed` event first
+(`{"ok" true "id" n "members" {channel [members]}}`), then each published message as an
+unnamed event (`onmessage`; its data is `{"channel" c "data" d}`), and `joined` and `left`
+events as others with an `as` come and go. A comment every 15 s keeps proxies from closing
+the connection. `opts`: `"as"` (presence data), `"keepalive"` (seconds), `"event"` (a
+function from a message to `sse(..)` text, or nil to skip it).
+
+Underneath are asks, for streams of your own or a long poll:
+
+- `subscribe(channels)`, `subscribe(channels member)`: a name or a list; `member` is any
+  data the others see. Answers `{"ok" true "id" n "members" {channel [the others' members]}}`.
+  The request stays subscribed until it ends: its stream is done, the client goes away, or
+  its reply is sent.
+- `unsubscribe(channels)`.
+- `publish(channel data)`, `publish(channel data except)`: to every subscriber but the one
+  whose `id` is `except` (the sender's own stream, say). Answers `{"ok" true "subscribers" n}`.
+- `receive(ms)`: the messages that came since the last receive, waiting up to `ms` (and the
+  request's deadline) for one. Answers `{"ok" true "messages" [..] "missed" n}`; a message
+  is `{"channel" c "data" d}`, `{"channel" c "joined" member}` or `{"channel" c "left"
+  member}`. `"gone" true`: the client left; `"closing" true`: the server is stopping, or a reload
+  replaced the app (end the stream: the drain doesn't wait for it, and an EventSource
+  reconnects to the new version).
+- `channel-members(channel)`: `{"ok" true "count" n "members" [..]}` (`count` includes
+  subscribers with no member).
+- `channel-list(prefix)`: `{"ok" true "channels" [{"name" "count"}]}`, by name.
+
+Limits: names up to 200 bytes, 64 channels per request, messages and members up to 64 KiB
+as JSON, and 256 messages or 1 MiB waiting per subscriber, whichever comes first (past
+that the oldest go, counted in `missed`, so a slow client can't grow the server's memory). Channels live in the server process: every isolate and every reload shares them,
+but several machines behind a load balancer don't (that needs a broker; not built). As a
+Cloudflare Worker, each channel is a Durable Object, which every isolate everywhere reaches
+(see "On Cloudflare Workers"). In `gay-server test`, channel asks get answers from the test
+like fetch; `backend/live-board` is a whiteboard built on them, and its `e2e.mjs` runs two
+listeners against a real server and, with wrangler, against the Worker.
+
+Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a package on top:
+`channel-list` and `channel-members` give what it needs to know.
 
 ### Middleware
 
@@ -216,7 +279,73 @@ does. gay-server has the ones that need no engine:
 | [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
 | [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
+A native plugin's name works there too. Every isolate has the native plugins
+(docs/plugins.md), so `requires: [markdown]` loads nothing more; it says the app
+uses [Markdown](markdown.md): `md-page(text opts?)` gives a web page's HTML, with an
+id on every heading, the front matter's text and the outline, and shows HTML in the
+text as text unless `{"raw-html" true}`. `yaml/load(text)` reads the front matter (or
+any YAML) as data, with the engine's own loader. `/about` in `backend/pages` uses both.
+
 A name gay-server doesn't have is an error when the app loads.
+
+### Content and static files
+
+An app can't read files while it runs, but it can name folders to read when it loads:
+
+```yaml
+# app.yaml
+content: [content, views]   # text the app reads as data
+static: public              # files sent as they are, before the routes
+static-cache: "public, max-age=3600"   # optional; the default asks each time
+```
+
+- **`content:`** folders hold text: Markdown pages, templates, YAML. `content-file(path)`
+  gives a file's text by its path from the app folder (`"content/guide.md"`), or nil;
+  `content-paths(prefix)` gives the paths that start with `prefix`, sorted
+  (`content-paths("content/docs/")`). Each isolate has its own copy, so they are limited to
+  32 MB in all, and must be UTF-8.
+- **`static:`** is one folder whose files are served for GET and HEAD before any route
+  is tried: `public/css/site.css` at `/css/site.css`, `public/docs/index.html` at `/docs/`
+  (and `/docs` redirects there), `public/about.html` at `/about` too. Each reply has its
+  `content-type` (by extension), an `etag`, and `cache-control` (`static-cache`, by default
+  `public, max-age=0, must-revalidate`: browsers keep the file but check it is the same,
+  and get a 304 when it is). A path the folder doesn't have goes to the routes as usual.
+
+Hidden files (`.git`, `.DS_Store`) are left out of both, except a `.well-known/` folder. Links
+are followed, so `content/docs` may link to a folder elsewhere; `gay-server build --target workers`
+won't write its `public/` over one of the app's own folders. `gay-server dev` reloads when any of
+them changes; `gay-server test` serves the static files too, so a test can check one
+(`reply: {text: ...}`). As a Worker, the content goes into `app.js` and the static folder
+into Cloudflare's [static assets](https://developers.cloudflare.com/workers/static-assets/)
+(see "On Cloudflare Workers"). `backend/pages` reads `/about` from `content/about.md` and
+serves `public/site.css`.
+
+### htmx
+
+[htmx](https://htmx.org) lets a page send requests from its own elements
+(`button(hx-post=/like hx-target=#count)`) and swap the HTML that comes back into the page.
+The server only answers with HTML, often a small part of a page, and the prelude has the
+headers htmx sends and reads:
+
+| Call | What it does |
+|---|---|
+| `htmx?(req)` | true for a request from htmx (`HX-Request`), but not for a history restore, which wants the whole page |
+| `htmx-target(req)` | the id of the element htmx will swap (`HX-Target`), or nil |
+| `htmx-view(req page part)` | `html(part())` for htmx and `html(page())` otherwise, with `Vary: HX-Request` |
+| `htmx-trigger(result events)` | fire events in the browser after the swap (`HX-Trigger`): a name, a list of names, or a map of name to detail |
+| `htmx-retarget(result selector)`, `htmx-reswap(result how)` | swap somewhere else, or another way (`innerHTML`, `beforeend`, ...) |
+| `htmx-push-url(result url)` | put url in the address bar and history |
+| `htmx-redirect(url)`, `htmx-refresh()` | a full page load of url, or a reload |
+
+The `result` helpers wrap any answer, asks included, as `after` does. With the
+[html](packages/html.md) package, a page is a tree with `block`s, and the part is one of
+them: `htmx-view(req \(html-render(page data)) \(html-render-block(page "items" data)))`.
+
+[`backend/htmx-todo`](../backend/htmx-todo/) is a todo list in about 150 lines: adding,
+checking and deleting answer with one `<li>`, an `HX-Trigger` event makes the counter load
+itself, search swaps the list block as you type, and the form still works without
+JavaScript. It loads htmx 2.0.4 from unpkg with Subresource Integrity, so the app serves no
+script of its own.
 
 ## app.yaml
 
@@ -235,6 +364,9 @@ tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
 requires: [template]  # built-in packages to load (see "Built-in packages")
+content: [content]    # folders of text read at load (see "Content and static files")
+static: public        # a folder served as it is, before the routes
+static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
@@ -301,6 +433,49 @@ built is freed, and other isolates never notice. The budget is per call into YS 
 handler, or one ask's function), counted on the isolate's thread. A crash inside the
 runtime fails the requests that isolate holds and loads it again.
 
+## Static export
+
+`gay-server export <app>` writes the app as a static site: every page is requested from
+the app, in the same process, and written as a file, so a static host (GitHub Pages,
+Cloudflare Pages, a bucket) can serve it with no server. The pages are made exactly as
+`gay-server run` makes them, asks included.
+
+```bash
+target/release/gay-server export backend/docs-site                # into backend/docs-site/dist/site
+target/release/gay-server export backend/docs-site --out out/site
+```
+
+- **Which pages:** main.ys's `export-paths()` gives a list of paths, or `/` when it has
+  none. Then export follows every link and asset (`href`, `src`) in the HTML it gets back
+  that stays in the site, unless `--no-crawl`. Links with a scheme (`https:`, `mailto:`) or
+  `//host` are left alone, and so are links with a query (`/search?q=`), which a static
+  file can't answer; export lists them.
+- **Broken links:** a link that doesn't answer 200 is reported with the page it is on, and
+  export exits with 1 once it has written the rest.
+- **Files:** `/` is `index.html`, `/docs/` is `docs/index.html`, an HTML page at `/about`
+  is `about.html` (static hosts serve that at `/about`, and so does `static:`), and any
+  other path is written as it is (`/feed.xml`). `/404.html` may answer 404: it is the page
+  static hosts send for a path they don't have, so list it in `export-paths` and let
+  `not-found` make it. A redirect becomes a small page that sends the browser on; export follows it only when it stays on the site and has no query.
+- **Static files:** the `static:` folder is copied as it is.
+- **The folder:** export writes a `.gay-export` file into it, and only writes into a
+  folder that has one, or that is empty or missing. It clears that folder first, so pages
+  from an earlier export never linger, and it never deletes a folder it didn't write.
+  `--db FILE` uses that database for the asks, as `run --db` does.
+
+Links that work in both places are root-relative (`/docs/care`) or relative to a page's
+own folder (`care` from `/docs/lighting`), as md-page's `"md-links" ""` makes them.
+
+[`backend/docs-site`](../backend/docs-site/) is a small documentation site: Markdown pages
+with front matter in `content/pages/`, templates in `content/views/`, a nav of every page,
+a table of contents per page, a 404 page and `public/style.css`. Its `export-paths` lists
+the pages from `content-paths`:
+
+```yaml
+defn export-paths():
+  concat: vector('/' '/404.html') map(\(str('/docs/' _.name)) pages)
+```
+
 ## Errors and reloads
 
 An error in a handler is a 500 with the request's `id`, and the log has the whole error
@@ -329,8 +504,8 @@ the log with the request's id), and:
   read them again; restart for a new certificate.
 - **Metrics:** `--metrics 127.0.0.1:9090` (or app.yaml `metrics:`) serves Prometheus text
   at `/metrics` on an address of its own, away from the app's: requests by status class,
-  in flight, a latency histogram, asks by kind, reloads, isolate restarts and the memory
-  the process holds.
+  in flight, a latency histogram, asks by kind, reloads, isolate restarts, channels and
+  their subscribers, and the memory the process holds.
 
 ### One file, and Docker
 
@@ -421,8 +596,8 @@ npx wrangler deploy
 
 `build` writes four files: `worker.js` (the same for every app), `gay-server.wasm` (the
 server's core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB), `app.js`
-(app.yaml, main.ys and the migrations), and `wrangler.toml`, which it writes only when
-there is none, so your edits stay. `--out DIR` puts them elsewhere. `build` compiles the
+(app.yaml, main.ys, the `content:` files and the migrations), and `wrangler.toml`, which it writes only when
+there is none, so your edits stay; with `static:`, it also copies that folder to `public/`. `--out DIR` puts them elsewhere. `build` compiles the
 wasm module from crates/gay-server/workers/wasm, which needs a source checkout and
 `rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built before.
 
@@ -437,6 +612,8 @@ The app runs unchanged, with these differences:
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
+| channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
+| `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` isn't applied (use a `_headers` file in the folder), and `/docs` redirects with a 307 |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS

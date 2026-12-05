@@ -8,7 +8,9 @@
 pub mod code;
 pub mod custom;
 pub mod debug;
+pub mod effects;
 pub mod format;
+pub mod memory;
 pub mod pack;
 pub mod perf;
 pub mod plugins;
@@ -16,6 +18,7 @@ pub mod rulefns;
 pub mod rules;
 pub mod style;
 pub mod traps;
+pub mod ui_ids;
 
 use serde_json::Value as Json;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -128,6 +131,12 @@ impl Instance {
     /// for the host's own functions that need code this crate doesn't have.
     pub fn define_native(&mut self, name: &'static str, f: ysc::eval::NativeFn, min_args: u8) {
         let v = ysc::value::Value::Fn(std::rc::Rc::new(ysc::eval::Function::Native(name, f, min_args)));
+        self.rt.define(name, v);
+    }
+
+    /// Define a value under its full name (`clojure.core/app-content`), for
+    /// data the host gives the program before it loads.
+    pub fn define(&mut self, name: &str, v: ysc::value::Value) {
         self.rt.define(name, v);
     }
 
@@ -328,6 +337,15 @@ impl Instance {
     /// `ysc::Runtime::global_census`).
     pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc::census::Census> {
         self.rt.global_census(name, top, depth)
+    }
+
+    /// The state (`engine-current`) for the profile report's `memory`
+    /// section: `{"state-bytes", "state-values", "largest"}` with the `top`
+    /// largest parts at most `depth` levels down ([`memory::census_json`]).
+    pub fn state_memory(&self, top: usize, depth: usize) -> Json {
+        let c = self.rt.global_census("engine-current", top, depth).unwrap_or_default();
+        let (counts, largest) = memory::census_json(&c, c.bytes);
+        serde_json::json!({"state-bytes": c.bytes, "state-values": counts, "largest": largest})
     }
 
     /// Approximate heap bytes of one entry of a global map, alone or on top of

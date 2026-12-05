@@ -39,6 +39,8 @@ cancel =: lobby-update(waiting {"dt" 0 "pressed" {"enter" true} "lobby" lobby-te
   expect("join" lobby-join("r" {"password" "p"}) {"lobby" "join" "room" "r" "password" "p"})
   expect("create" lobby-create({"players" 4}) {"lobby" "join" "players" 4})
   expect("leave" lobby-leave() {"lobby" "leave"})
+  expect("leave alone" lobby-leave(2) {"lobby" "leave" "player" 2})
+  expect("an open room's line" lobby-impl-room-line({"room" "r" "seated" 2 "players" 1 "open" true "max" 4 "started" true}) "r   2/4   playing")
   expect("clean names" lobby-clean-name(" a b/c ") "a-b-c")
   expect("lists first" lobby-fx(f1) [{"lobby" "list"}])
   expect("then waits" lobby-fx(f2) [])

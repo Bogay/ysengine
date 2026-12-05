@@ -1,6 +1,6 @@
 // node web/profile.test.mjs: the browser's profile files (web/profile.js)
 // match what src/profiler.rs writes on the desktop.
-import { makeProfile, makeReport, folded, traceJson } from './profile.js';
+import { makeProfile, makeReport, folded, traceJson, preludePlace } from './profile.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -46,5 +46,12 @@ check('paths on one place add up', twice.stacks.map((n) => n.calls), [4]);
 // A long take: more calls than a function call may have arguments.
 const many = { ...p, calls: Array.from({ length: 500_000 }, (_, i) => [0, 20 + i, 0.001]), spans: [] };
 check('a long take makes its trace', traceJson(many, 'Big').traceEvents.length, 500_002);
+
+// Prelude lines name their module, as src/profiler.rs prelude_place does:
+// line 1 is `!ys-0`, then 00-a.ys (3 lines), then 10-b.ys (2 lines).
+const mods = [['00-a.ys', 3], ['10-b.ys', 2]];
+check('prelude lines name their module', [2, 4, 5, 6, 1, 7].map((l) => preludePlace(mods, l)),
+  [{ file: 'prelude/00-a.ys', line: 1 }, { file: 'prelude/00-a.ys', line: 3 }, { file: 'prelude/10-b.ys', line: 1 },
+   { file: 'prelude/10-b.ys', line: 2 }, null, null]);
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

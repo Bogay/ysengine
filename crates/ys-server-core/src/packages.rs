@@ -1,6 +1,8 @@
 //! The built-in packages (`packages/<name>/`) a gay-server app can load with
 //! app.yaml `requires: [name]`: those that need nothing from the engine, only
-//! the server prelude. Each one's `.ys` files are built in, as the engine
+//! the server prelude. A native plugin's name (`markdown`) works there too:
+//! every isolate has the native plugins already, so it loads nothing and
+//! only says the app uses it. Each one's `.ys` files are built in, as the engine
 //! builds them into games (build/prelude.rs), so a one-file build and the
 //! Workers module have them too.
 
@@ -35,7 +37,10 @@ pub fn files_for(names: &[String]) -> Result<Vec<(&'static str, &'static str)>, 
             continue;
         }
         let Some(p) = PACKAGES.iter().find(|p| p.name == n) else {
-            let known: Vec<&str> = PACKAGES.iter().map(|p| p.name).collect();
+            if ysc_host::plugins::names().contains(&n.as_str()) {
+                continue;
+            }
+            let known: Vec<&str> = PACKAGES.iter().map(|p| p.name).chain(ysc_host::plugins::names()).collect();
             return Err(format!("app.yaml: requires names {n:?}, which gay-server doesn't have (it has: {})", known.join(", ")));
         };
         todo.extend(p.requires.iter().map(|r| r.to_string()));
@@ -70,7 +75,10 @@ mod tests {
         let f = files_for(&["html".into()]).unwrap();
         assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
         let e = files_for(&["hex".into()]).unwrap_err();
-        assert!(e.contains("\"hex\"") && e.contains("template"), "{e}");
+        assert!(e.contains("\"hex\"") && e.contains("template") && e.contains("markdown"), "{e}");
+        // A native plugin is in every isolate already: no files.
+        let f = files_for(&["markdown".into(), "html".into()]).unwrap();
+        assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
     }
 
     /// The table agrees with each package's plugin.yaml `requires`.

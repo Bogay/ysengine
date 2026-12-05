@@ -13,7 +13,9 @@
 # - Completions pop up after two letters of a name (ctrl+space: at once):
 #   up / down choose, enter or tab takes one, escape closes.
 # - The strip under the code shows the signature and doc of the call the
-#   cursor is in, or the problem on its line.
+#   cursor is in, or the problem on its line, with a Fix button when the
+#   lint has a rewrite for it (mod+. too); Fix all in the panel makes every
+#   rewrite that keeps the code's meaning.
 # - ctrl+click a name, or mod+b on it, goes to its definition: in this
 #   file, another one, or the prelude (prelude.ys, read only). alt+left goes
 #   back.
@@ -48,6 +50,16 @@ defn ed-ci-name-char?(c): boolean(re-matches(/[A-Za-z0-9_?!*+<>'$%&-]/ str(c)))
 defn ed-ci-word-start(t cur):
   from =: max(0 (cur - 80))
   =>: cur - count(take-while(ed-ci-name-char? reverse(subs(t from cur))))
+
+# Where a package address that ends at index cur starts ('pack://ui/b'),
+# or nil: completion then offers the game's addresses.
+defn ed-ci-addr-start(t cur):
+  from =: max(0 (cur - 200))
+  run =: apply(str reverse(take-while(\(re-matches(/[A-Za-z0-9_.\/:-]/ str(_))) reverse(subs(t from cur)))))
+  i =: clojure::string/last-index-of(run "pack:")
+  # 'unpack:' is a name, not an address.
+  word =: i && (i > 0) && re-matches(/[A-Za-z0-9_-]/ subs(run (i - 1) i))
+  =>: when((i && not(word)) ((cur - count(run)) + i))
 
 # [a b] of the name around index cur.
 defn ed-ci-word-at(t cur):
@@ -194,6 +206,8 @@ defn ed-ci-problem-list(ui st b y h):
       (mine == n): str("Problems - " n)
       else: str("Problems - " mine " here, " (n - mine) " in other files")
   ui =: ui-label(ui title b.0 y {"color" if(zero?(n) "dim" "#f5c26b") "size" 13})
+  nfix =: count(ed-ci-safe-fixes(st))
+  ui =: if(pos?(nfix) ui-button(ui "code-fix-all" vector(((b.0 + b.2) - 84) (y - 5) 84 24) str("Fix all " nfix) {"size" 12}) ui)
   if (pos?(n) && not(ed-ci-prelude?(st))):
     then: ui-list(ui "code-problems" vector(b.0 (y + 20) b.2 (h - 20)) ed-ci-problem-labels(st) [] {"row" 22})
     else: ui
@@ -208,6 +222,67 @@ defn ed-ci-problem-edits(st ui):
     nil?(p): vector(st [])
     (get(p "file") == get(st "file")): vector(assoc(ed-code-go(st hash-map("line" get(p "line") "col" get(p "col") "len" max(1 ((get(p "end") - get(p "col")) + 1)))) "focus-code" true) [])
     else: ed-ci-goto-file(st get(p "file") get(p "line"))
+
+# ---- fixes: the rewrites the lint offers (crates/ysc-host/src/style.rs)
+
+# The problems' fixes fit the text they were worked out for: this text.
+defn ed-ci-fresh?(st):
+  k =: get-in(st ["lint" "key"])
+  =>: boolean(k) && (first(k) == get(st "file")) && (second(k) == get(st "text"))
+
+# This file's problems that come with a fix, while the fixes fit.
+defn ed-ci-fixable(st):
+  if (ed-ci-fresh?(st) && not(ed-ci-off?(st))): filterv(\(get(_ "fix")) ed-ci-file-problems(st)) []
+
+# The ones Fix all makes: those whose fix never changes what the code does
+# (a custom rule's fix is made only one at a time, with Fix).
+defn ed-ci-safe-fixes(st): filterv(\(get-in(_ ["fix" "safe"])) ed-ci-fixable(st))
+
+# The first problem with a fix on line ln (from 1), or nil.
+defn ed-ci-fix-at(st ln): first(filter(\(get(_ "line") == ln) ed-ci-fixable(st)))
+
+# A fix's [a b) in text, and its new text.
+defn ed-ci-fix-span(text f):
+  ab =: ed-code-goto-range(text hash-map("line" get(f "line") "col" get(f "col") "len" (get(f "end") - get(f "col"))))
+  =>: hash-map("a" ab.0 "b" ab.1 "text" get(f "text"))
+
+# [text with fixes made, the spans made (last first)], from the last one
+# back so the earlier spans stay put; one that overlaps a fix already made
+# is left out.
+defn ed-ci-made-fixes(text fixes):
+  spans =: reverse(sort-by(\(get(_ "a")) map(partial(ed-ci-fix-span text) fixes)))
+  step =: fn([acc sp] if((get(sp "b") <= acc.1) vector(str(subs(acc.0 0 get(sp "a")) get(sp "text") subs(acc.0 get(sp "b"))) get(sp "a") conj(acc.2 sp)) acc))
+  r =: reduce(step vector(text (count(text) + 1) []) spans)
+  =>: vector(r.0 r.2)
+
+# text with fixes made (see ed-ci-made-fixes).
+defn ed-ci-apply-fixes(text fixes): first(ed-ci-made-fixes(text fixes))
+
+# Make the fixes of problems ps in the text, as an unsaved edit, with the
+# cursor where the first one starts. Returns st.
+defn ed-ci-fix(st ps):
+  t =: get(st "text" "")
+  m =: ed-ci-made-fixes(t mapv(\(get(_ "fix")) ps))
+  n =: count(m.1)
+  at =: get(last(m.1) "a")
+  msg =:
+    cond:
+      (count(ps) == 1): str("fixed " get(first(ps) "rule") " - save to keep it")
+      (n < count(ps)): str("fixed " n " of " count(ps) " problems - save to keep it")
+      else: str("fixed " n " problems - save to keep it")
+  =>: assoc(ed-code-go(merge(st {"text" m.0 "msg" msg}) hash-map("a" at "b" at "keep" true)) "focus-code" true)
+
+# Fix in the strip (or mod+. in the code) makes the fix of the problem on
+# the cursor's line; Fix all in the panel makes every safe one in the file.
+# Returns st.
+defn ed-ci-fix-edits(st ui in):
+  key =: ui-impl-lists-combo-on?(in "mod+.") && ui-focused?(ui ed-ci-text-id(st))
+  here =: when((key || ui-clicked?(ui "code-fix")) ed-ci-fix-at(st first(ed-ci-line-of(get(st "text" "") ed-ci-cursor(ui st)))))
+  all =: when(ui-clicked?(ui "code-fix-all") ed-ci-safe-fixes(st))
+  cond:
+    here: ed-ci-fix(st vector(here))
+    seq(all): ed-ci-fix(st all)
+    else: st
 
 # Open path (or prelude.ys) at line. Returns [st fx].
 defn ed-ci-goto-file(st path line & [at]):
@@ -271,7 +346,8 @@ defn ed-ci-comp-edits(st ui in):
   id =: ed-ci-text-id(st)
   t =: get(st "text" "")
   cur =: ed-ci-cursor(ui st)
-  a =: ed-ci-word-start(t cur)
+  addr =: ed-ci-addr-start(t cur)
+  a =: addr || ed-ci-word-start(t cur)
   prefix =: subs(t a cur)
   c =: get(st "comp")
   typed =: typed-text(in)
@@ -294,7 +370,7 @@ defn ed-ci-comp-edits(st ui in):
         (changed || asked): open(st)
         (nil?(get(c "asked")) && empty?(items)): vector(dissoc(st "comp") [])
         else: vector(assoc(st "comp" assoc(c "i" i)) [])
-    (asked || (named && changed && (count(prefix) >= 2))): open(st)
+    (asked || (named && changed && (count(prefix) >= 2)) || (addr && changed && seq(typed))): open(st)
     else: vector(st [])
 
 # The popup under the cursor, over everything.
@@ -358,7 +434,8 @@ defn ed-ci-hint-ask(st ui):
 defn ed-ci-strip(ui st r cur):
   t =: get(st "text" "")
   ln =: first(ed-ci-line-of(t cur))
-  here =: first(filter(\(get(_ "line") == ln) ed-ci-file-problems(st)))
+  fix =: ed-ci-fix-at(st ln)
+  here =: fix || first(filter(\(get(_ "line") == ln) ed-ci-file-problems(st)))
   got =: get-in(st ["hint" "got"])
   doc =: when(got first(clojure::string/split-lines(str(get(got "doc") ""))))
   text =:
@@ -367,8 +444,10 @@ defn ed-ci-strip(ui st r cur):
       got: str(get(got "sig") if(blank?(doc) "" str("  -  " doc)) if((get(got "kind") == "core") "  (clojure.core)" ""))
       else: "ctrl+space completes, ctrl+click or mod+b goes to a definition, alt+left back"
   color =: if(here ed-ci-color(here) if(got "#c9cfe0" "#59607a"))
+  bw =: if(fix 70 0)
   ui =: ui-draw(ui hash-map("rect" r "color" "#161922"))
-  ui-label: ui ed-clip(text int(((r.2 - 16) / 7.4))) (r.0 + 8) (r.1 + 5) {"font" "mono" "size" 12 "color" color}
+  ui =: ui-label(ui ed-clip(text int((((r.2 - 16) - bw) / 7.4))) (r.0 + 8) (r.1 + 5) {"font" "mono" "size" 12 "color" color})
+  =>: if(fix ui-button(ui "code-fix" vector(((r.0 + r.2) - 66) (r.1 + 2) 62 (r.3 - 4)) "Fix" {"size" 12}) ui)
 
 # ---- go to a definition, and back
 
@@ -411,7 +490,7 @@ defn ed-ci-back(st):
 # Everything above, each update the Code tool is on, after the text area.
 # Returns [st fx].
 defn ed-ci-edits(st ui in):
-  st =: ed-ci-answers(st in)
+  st =: ed-ci-fix-edits(ed-ci-answers(st in) ui in)
   d =: ed-ci-def-go(st in)
   st =: d.0
   id =: ed-ci-text-id(st)

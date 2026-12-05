@@ -1,0 +1,47 @@
+# gay-server test backend/docs-site
+- name: the home page lists every page in front matter order, with its summary
+  request: {path: /}
+  reply:
+    status: 200
+    html: |
+      <!doctype html>
+      <html lang="en">
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Lantern docs</title>
+      <link rel="stylesheet" href="/style.css">
+      <header><a href="/">Lantern docs</a></header>
+      <div class="cols">
+      <nav>
+      <ul>
+      <li><a href="/docs/getting-started">Getting started</a></li>
+      <li><a href="/docs/lighting">Lighting it</a></li>
+      <li><a href="/docs/care">Care</a></li>
+      </ul>
+      </nav>
+      <main>
+      <h1>Lantern docs</h1>
+      <p>A small manual for a made-up lantern, written in Markdown and built with gay-server.</p>
+      <ul class="cards">
+      <li><a href="/docs/getting-started">Getting started</a><p>Unpack the lantern, fit the wick and fill it with oil. Then read lighting it before the first evening.</p></li>
+      <li><a href="/docs/lighting">Lighting it</a><p>Open the glass, light the wick and close it again. Turn the knob to make the flame smaller or bigger.</p></li>
+      <li><a href="/docs/care">Care</a><p>Wipe the glass when it is cool.</p></li>
+      </ul>
+
+      </main>
+      </div>
+      </html>
+
+- name: a page from content/pages/ is HTML
+  request: {path: /docs/lighting}
+  reply:
+    status: 200
+    headers: {content-type: text/html; charset=utf-8}
+
+- name: a page that isn't there is the 404 page
+  request: {path: /docs/nope}
+  reply: {status: 404}
+
+- name: the stylesheet comes from public/
+  request: {path: /style.css}
+  reply: {status: 200, headers: {content-type: text/css; charset=utf-8}}

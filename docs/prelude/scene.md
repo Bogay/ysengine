@@ -417,6 +417,15 @@ defn update(s in):
   `[pos, rot, scale]`.
 - **`hidden: true`** on an entity hides it and its whole subtree from
   `scene-draw` (and so from picks). Its world pose still works.
+- **`tint`** (any colour) multiplies the colours of an entity's looks and of
+  its whole subtree's, whatever `inherit` says: `tint: '#ffffff80'` draws a
+  character with its sword and name tag at half alpha, and a tween on it
+  fades them all (`tween-to(s "hero" "tint" "#ffffff00" 0.5)`; a timeline
+  track can animate `tint` too). Tints multiply down the tree, a look
+  without a `color` is tinted from white, and `outline`, `shadow` and
+  `colors` are tinted as well. Lights are not. `scene-posed` gives the
+  world `tint` (as `[r g b a]` in 0..1 under a tinted parent). A root's
+  `tint` works the same, with or without children.
 - **Draw order.** A child's `z` is added to its parent's (a turret with `z: 1`
   stays over its own tank and under a tank at `z: 5`), and at the same `z` a
   child draws after its parent, the tree taken depth first with siblings in
@@ -449,7 +458,7 @@ defn update(s in):
 | `scene-detach(s id)` | Makes it a root again, keeping where it is. |
 | `scene-remove(s id)` | Removes it and its subtree, with `phys-remove` for their bodies: `fx(s ...)`. |
 | `scene-follow-bodies(s)` | `phys-set` effects that put each kinematic child body where its parent has it. |
-| `scene-check(s)` | Problems with the live tree, as strings: orphans and cycles. |
+| `scene-check(s)` | Problems with the live tree, as strings: orphans, cycles, and timeline targets that aren't below the entity playing the clip. |
 
 Picking up and dropping, with a [tween](tween.md) to snap into the hand:
 
@@ -459,6 +468,41 @@ s =: tween-to(s "sword" "pos" [0 0] 0.15)  # then slides into the hand
 ...
 s =: scene-detach(s "sword")               # dropped where it is
 ```
+
+#### Timeline targets
+
+A [timeline](timeline.md) track with `target: <id>` writes on a descendant of
+the entity that plays the clip instead of on the entity itself, so one clip
+animates a whole rig: the tank rocks, the turret recoils and the muzzle
+flashes, all from the tank's `anim`.
+
+```yaml
+# animations/fire.yaml, played by the tank (anim: {clip: fire})
+length: 0.4
+tracks:
+- {path: rot, add: true, keys: [{t: 0, v: 0}, {t: 0.1, v: -0.05}, {t: 0.4, v: 0}]}
+- {path: pos, target: turret, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.05, v: [-6, 0]}, {t: 0.4, v: [0, 0]}]}
+- {path: look.color, target: muzzle, keys: [{t: 0, v: '#ffffff'}, {t: 0.1, v: '#ffd166'}]}
+events:
+- {t: 0, name: shot}
+```
+
+- `target` names a child or any deeper descendant by its id. For an instance
+  of a prefab with `children`, the child's name in the prefab works too:
+  `turret` in a clip played by `rival` targets `rival/turret`, so a clip in
+  the prefab's files works on every instance. That goes for clips played by
+  a prefab child too: `muzzle` in a clip played by `rival/turret` targets
+  `rival/muzzle` (a sibling in the prefab, parented to the turret).
+- A target that isn't in the player's subtree is left alone; `scene-check(s)`
+  lists it.
+- The values are posed, not stored, like the entity's own clip: `scene-posed`
+  and `scene-draw` see them, and the stored fields stay as written. A child's
+  own clip applies first, then its ancestors' tracks that target it, the
+  nearest ancestor last (so it wins).
+- Events stay on the entity that plays the clip.
+- In the editor, the hosted game draws targeted children moving while the
+  Timeline panel previews the parent's clip; the selection box of a child
+  stays at its unanimated place.
 
 #### Prefab children
 
@@ -613,10 +657,18 @@ entities:
   on a light look says how far above the scene the light is (default a
   quarter of its radius; it grows with the entity's scale like the radius).
   `games/relief` has a normal-mapped wall and shields.
+- Shadows ([README](../../README.md#shadows)): `occluder: true` on a rect,
+  circle, poly, polyline, line or sprite look, or on a tilemap layer, makes
+  it block the scene's lights (its shadow starts at its far side; its own
+  body stays lit). `shadows: false` on a light look ignores occluders, and
+  `penumbra` (the lamp's width in pixels, growing with the entity's scale)
+  softens its shadows. `games/umbra` is a crypt with a wall layer, pillars
+  and crates that cast them.
 - In the [editor](../editor.md) a light look shows its radius (a wedge for a
   cone), and the selected light has a handle on its edge to resize it or
-  turn the cone; the inspector edits its radius, colour, cone, energy and
-  height, a sprite look's normal map, and the Scene section sets `ambient`.
+  turn the cone; the inspector edits its radius, colour, cone, energy,
+  height, penumbra and shadows, a sprite look's normal map, a shape or
+  sprite look's Occluder, and the Scene section sets `ambient`.
 
 ### Tilemap layers with a tileset
 

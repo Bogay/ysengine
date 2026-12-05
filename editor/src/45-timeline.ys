@@ -114,15 +114,53 @@ defn ed-tl-target(s):
   when (get(tl "open") && get(tl "clip") && id && s.hist && (s.mode != "play") && ed-entity(s.scene ed-doc(s) id)): id
 
 # Entity e as drawn: posed by its timeline clip at its anim's t, or by the
-# panel's clip at the playhead for the entity the panel previews. A clip
-# with something wrong in it leaves e as placed.
+# panel's clip at the playhead for the entity the panel previews, then by
+# the tracks of its ancestors' clips that target it (as the game poses it,
+# scene-impl-posed). A clip with something wrong in it leaves e as placed.
 defn ed-posed(s e):
+  ct =: ed-clip-at(s e)
+  own =: if(ct tl-apply(e ct.0 ct.1) e)
+  if (get(e "parent") && ed-tl-targets?(s)): ed-targeted(s e own) own
+
+# [clip t] that e plays in the view: the panel's clip at the playhead for
+# the previewed entity, else its own anim; nil for none or a broken clip.
+defn ed-clip-at(s e):
   tl =: ed-tl(s)
   prev =: (get(e "id") == ed-tl-target(s))
   name =: if(prev get(tl "clip") ed-anim-clip(e))
   clip =: ed-tl-clip-of(s name)
   t =: if(prev get(tl "t" 0) get(get(e "anim") "t" 0))
-  if (clip && number?(t) && empty?(tl-check(clip))): tl-apply(e clip t) e
+  when (clip && number?(t) && empty?(tl-check(clip))): vector(clip t)
+
+# posed with the targeted tracks of e's ancestors' clips written in, the
+# nearest ancestor's last (prelude scene-impl-targeted).
+defn ed-targeted(s e posed):
+  id =: get(e "id")
+  ups =: ed-tl-ancestors(s e)
+  steps =: map-indexed(fn([i a] vector(a scene-impl-target-names(id map(\(get(_ "id")) drop(i ups))))) ups)
+  reduce _ posed reverse(steps):
+    fn(acc step):
+      ct =: ed-clip-at(s step.0)
+      if (ct && tl-targets?(ct.0)):
+        then: tl-apply-target(acc ct.0 ct.1 step.1)
+        else: acc
+
+# e's ancestors in the scene being edited, nearest first, stopping at a
+# cycle or a parent that isn't there.
+defn ed-tl-ancestors(s e):
+  ed-tl-ancestors-up: s ed-doc(s) get(e "parent") [] set([get(e "id")])
+
+defn ed-tl-ancestors-up(s doc p out seen):
+  a =: doc && p && not(contains?(seen p)) && ed-entity(s.scene doc p)
+  if a:
+    then: ed-tl-ancestors-up(s doc get(a "parent") conj(out a) conj(seen p))
+    else: out
+
+# Does any clip, on disk or edited here, have a track with a target? Most
+# games' don't, and then children skip the walk up their ancestors.
+defn ed-tl-targets?(s):
+  clips =: concat(vals(get-in(s ["tl" "clips"] {})) map(\(undo-doc(val(_))) get-in(s ["tl" "hists"] {})))
+  boolean: some(\(map?(_) && tl-targets?(_)) clips)
 
 # What the hosted game is sent: [scene-doc {name clip} {name tileset}]. The
 # previewed entity's anim holds the playhead; the tilesets are the ones

@@ -1,0 +1,11 @@
+# A process source (docs/plugins.md, "Process sources"): tail.py answers
+# JSON lines on stdin and stdout. Desktop only; nothing to compile.
+name: tail
+kind: source
+version: 0.1.0
+license: MIT
+description: Read and follow text files in the game's folder.
+run: [python3, tail.py]
+ops:
+  lines: {kind: call, args: "{file n}", doc: "the last n lines of a file (10 by default)"}
+  follow: {kind: stream, args: "{file}", doc: "each line added to a file from now on"}

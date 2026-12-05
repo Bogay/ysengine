@@ -7,6 +7,9 @@
 //! - [`router`], [`config`], [`request`]: the route table, `app.yaml`, the
 //!   request as data.
 //! - [`crypto`]: the crypto asks, done without leaving the isolate's host.
+//! - [`channels`]: the `channel` ask (pub/sub), checked; the native server
+//!   keeps the channels.
+//! - [`files`]: the app's `content:` and `static:` folders.
 
 #[path = "../../../src/load.rs"]
 pub mod load;
@@ -23,8 +26,10 @@ pub mod version {
 }
 
 pub mod asks;
+pub mod channels;
 pub mod config;
 pub mod crypto;
+pub mod files;
 pub mod isolate;
 pub mod packages;
 pub mod request;

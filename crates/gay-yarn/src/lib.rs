@@ -140,6 +140,14 @@ impl NativePlugin for Yarn {
         "Yarn-compatible dialogue: .yarn scripts compiled into data for the yarn package's runner (yarn-compile, yarn-line, yarn-command)."
     }
 
+    fn version(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn license(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_LICENSE"))
+    }
+
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
     }

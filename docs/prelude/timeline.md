@@ -35,14 +35,15 @@ events:
 - **`loop`**: default `false`. A looping clip wraps its time; the others hold
   their first values before 0 and their last values after the end.
 - **`path`**: where the track writes on the entity: `pos`, `rot`, `scale`,
-  `look.<field>` or `props.<field>` (deeper paths such as `props.a.b` work
+  `tint` (see [scene](scene.md), "Parent and child entities"), `look.<field>` or `props.<field>` (deeper paths such as `props.a.b` work
   too). Anything else throws an error that names the path. A `look.anim`
   track switches the look's frame clip (from the [sprite](sprite.md) module).
 - **`keys`**: `{t, v}` pairs. They are sorted by `t`, so their order in the
   file doesn't matter. A track without keys is skipped.
 - **Values**: numbers and lists of numbers (of the same length) interpolate.
   Colours (`'#rrggbb'`, `'#rgb'`, with alpha, or a name like `red`) blend in
-  RGB and come out as `"#rrggbb"`; at a key's own time you get the value
+  RGB and come out as `"#rrggbb"` (a colour written as an `[r g b a]` list
+  in 0..1 blends with one written as a string); at a key's own time you get the value
   exactly as written. Anything else (other strings, booleans, maps) holds
   until the next key.
 - **`ease`** on a key shapes the segment that *ends* at that key. Any curve
@@ -52,6 +53,12 @@ events:
   replacing it. `pos` defaults to `[0 0]`, `rot` to 0 and `scale` to 1 when the
   entity doesn't set them; a number added to a list is added to each item.
   Adding needs numbers, so `add` on a colour or a string throws.
+- **`target`** on a track makes it write on another entity: a descendant of
+  the entity that plays the clip, named by its id (or, for a
+  [prefab child](scene.md#prefab-children), by its name in the prefab). One
+  clip on a tank can then recoil its turret. See [scene](scene.md),
+  "Timeline targets". `tl-apply` and `tl-sample` leave these tracks out;
+  `tl-apply-target` applies only them.
 - **`events`**: `{t, name}` plus anything else you like (`data`, ...). On a
   scene entity, `vfx: name` (or `vfx: {name, at: [dx dy], params, z, follow}`)
   also plays that effect at the entity when `scene-animate` passes the event
@@ -63,7 +70,9 @@ events:
 | Function | What it does |
 |---|---|
 | `tl-sample(clip t)` | `{path value}` for every track at time `t`. |
-| `tl-apply(entity clip t)` | The entity with the sampled values written in (honours `add`). |
+| `tl-apply(entity clip t)` | The entity with the sampled values written in (honours `add`). Tracks with a `target` are left out. |
+| `tl-apply-target(entity clip t names)` | The entity with only the tracks whose `target` is in the set `names` written in. The scene module uses it to pose children. |
+| `tl-targets?(clip)` | True when some track has a `target`. |
 | `tl-events(clip t0 t1)` | Events with `t0 < t <= t1`, in time order, each with `"at"`, the time it happened. A looping clip fires them on every pass (at most 1000 passes per call). Pass `nil` as `t0` when the clip starts so events at `t: 0` fire too. |
 | `tl-done?(clip t)` | True once a non-looping clip has finished (`t >= length`). |
 | `tl-length(clip)` | Seconds for one pass. |

@@ -474,7 +474,7 @@ defn ed-bytes(b):
 defn ed-mem-panel(ui st r):
   m =: get-in(st ["prof" "memory"])
   if (nil?(m) || nil?(get(m "state-bytes"))):
-    then: ui-label(ui text-wrap("The game's memory shows here while the profiler counts (ysc, on the desktop; not in the browser yet)." r.2 {"font" "outfit" "size" 13}) r.0 r.1 {"color" "dim" "size" 13})
+    then: ui-label(ui text-wrap("The game's memory shows here while the profiler counts (ysc)." r.2 {"font" "outfit" "size" 13}) r.0 r.1 {"color" "dim" "size" 13})
     else:
       l1 =: str("state   " ed-bytes(get(m "state-bytes")))
       l2 =: str("heap    " ed-bytes(get(m "heap-bytes")) " (peak " ed-bytes(get(m "heap-peak-bytes")) ")")

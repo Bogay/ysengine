@@ -101,6 +101,14 @@ impl NativePlugin for Tui {
         "Terminal-style UIs with ratatui's widgets and layouts, drawn into a grid of cells and onto the screen (tui, tui-hit, tui-row, tui-buffer, tui-view, tui-text)."
     }
 
+    fn version(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn license(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_LICENSE"))
+    }
+
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
     }

@@ -90,6 +90,29 @@ export function setRuntime(f) { runtimeOf = f; }
 let netcodeOf = () => null;
 export function setNetcode(f) { netcodeOf = f; }
 const rollback = () => netcodeOf() === 'rollback';
+
+// The id of this page's game's package files (src/package.rs Lock::id), or
+// null for a game without packages, which sends nothing. The relay keeps
+// players with other package files out of the room (src/relay.rs Hello::packs).
+let packsOf = () => null;
+export function setPacks(f) { packsOf = f; }
+
+// The most players of this page's game when it has open seats (`seats:
+// open` and `max-players` in its config, #485), or null for fixed seats,
+// which sends nothing (src/netcode.rs with_seats).
+let seatsOf = () => null;
+export function setSeats(f) { seatsOf = f; }
+
+/** The id of a game's package files from its plugins.lock text: the first
+ *  8 bytes of SHA-256 over netPacksText, in hex, as the desktop computes it.
+ *  null when it has no packages. */
+export async function packsId(lockText) {
+  await ready();   // at load, before the game goes online
+  const text = wasm.netPacksText(lockText ?? '');
+  if (!text) return null;
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return [...d.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 /** The input delay a room gets when nobody chose one. */
 export const defaultDelay = () => (rollback() ? ROLLBACK_DELAY : DEFAULT_DELAY);
 /** Whether a room's `start` says it plays by rollback (none from an old relay). */
@@ -98,7 +121,7 @@ export const startsRollback = (start) => wasm.netStartsRollback(json(start ?? {}
 /** A hello for `room` at the relay `url`, with our runtime, the relay's
  *  token, our login token and the netcode. */
 const hello = (room, game, players, delay, url) =>
-  JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin, rollback()));
+  JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin, rollback(), packsOf() ?? undefined, seatsOf() ?? undefined));
 
 /** What init sees as env.net: me, players, and with accounts, every
  *  player's {id, name} from the start message. */
@@ -167,6 +190,12 @@ export class Lockstep {
    *  is already here (replayed from the relay's log after rejoining). */
   local(input) { return this.w.local(json(input)) ?? null; }
   take() { return JSON.parse(this.w.take()); }
+  /** The seats from the room's `start` (an open room's, #485). */
+  seat(start) { this.w.seat(json(start ?? {})); }
+  /** A `joined` or `left` from the relay; throws when its tick already ran. */
+  change(msg) { this.w.change(json(msg)); }
+  /** {joined, left} for the next tick's input, or null. */
+  changes() { return parse(this.w.changes()); }
 }
 
 /** Rollback bookkeeping (src/netcode.rs Rollback; see there). */
@@ -191,6 +220,10 @@ export class Rollback {
   waitingFor() { return Array.from(this.w.waitingFor()); }
   canAdvance() { return this.w.canAdvance(); }
   shouldSkip(rttTicks) { return this.w.shouldSkip(rttTicks); }
+  seat(start) { this.w.seat(json(start ?? {})); }
+  change(msg) { this.w.change(json(msg)); }
+  /** {joined, left} for tick `tick`'s input, or null. */
+  changes(tick) { return parse(this.w.changes(tick)); }
 }
 
 //-------------------------------------------------------------- WebTransport
@@ -346,6 +379,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
       welcome = m;
       const who = m.account ? ` (${m.account.name})` : '';
       say(m.rejoined ? `back in room ${room} as player ${m.player + 1}${who}; catching up…`
+        : m.joined ? `joined room ${room}'s game as player ${m.player + 1}${who}; catching up…`
         : `joined room ${room} as player ${m.player + 1} of ${m.players}${who}; waiting for the others…`);
     } else if (m.type === 'start') {
       if (welcome == null) throw new Error('relay: start before welcome');
@@ -361,7 +395,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
  *  one dropped (src/net.rs rejoin_hello). `from`: the first tick we still
  *  need inputs for. */
 export function rejoinHello(url, game, secret, from) {
-  return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback()));
+  return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback(), packsOf() ?? undefined, seatsOf() ?? undefined));
 }
 
 /** The rejoin secrets this browser holds for a room (src/net.rs Secrets),
@@ -424,7 +458,8 @@ export class Lobby {
         this.error = `meta must be a map, not ${JSON.stringify(fx.meta)}`;
         return;
       }
-      this.join(room, fx.players ?? 2, fx.delay ?? defaultDelay(), !!fx.private, String(fx.password ?? ''), fx.meta);
+      // A game with open seats starts its rooms with one player.
+      this.join(room, fx.players ?? (seatsOf() ? 1 : 2), fx.delay ?? defaultDelay(), !!fx.private, String(fx.password ?? ''), fx.meta);
     } else if (what === 'leave') this.leave();
     else console.warn(`[lobby] unknown lobby effect ${JSON.stringify(what)} (use list, join or leave)`);
   }
@@ -435,7 +470,7 @@ export class Lobby {
   }
   list() {
     if (!this.lister || this.lister.closed) this.lister = openClient(roomUrl(this.relay, LOBBY_PATH));
-    this.lister.send(JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin)));
+    this.lister.send(JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin, packsOf() ?? undefined)));
   }
   join(room, players, delay, priv, password, meta = null) {
     this.leave();

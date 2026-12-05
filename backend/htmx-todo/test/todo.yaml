@@ -1,0 +1,68 @@
+# gay-server test backend/htmx-todo --db (each file gets a fresh database,
+# and its tests run in order)
+- name: an empty list
+  request: {path: /}
+  reply: {status: 200}
+
+- name: htmx adds a todo and gets its <li>, with an event for the counter
+  request:
+    method: POST
+    path: /todos
+    body: title=Milk+%3C2l%3E
+    headers: {content-type: application/x-www-form-urlencoded, hx-request: "true"}
+  reply:
+    status: 200
+    headers: {hx-trigger: todos-changed}
+    html: <li class="" id="todo-1"><input type="checkbox" hx-post="/todos/1/toggle" hx-target="#todo-1" hx-swap="outerHTML"> <span>Milk &lt;2l&gt;</span> <button hx-delete="/todos/1" hx-target="#todo-1" hx-swap="outerHTML" title="Delete">×</button></li>
+
+- name: without htmx the form posts and goes back to the page
+  request:
+    method: POST
+    path: /todos
+    body: title=Eggs
+    headers: {content-type: application/x-www-form-urlencoded}
+  reply: {status: 303, headers: {location: /}}
+
+- name: a title is needed, said in #error
+  request: {method: POST, path: /todos, body: title=+, headers: {content-type: application/x-www-form-urlencoded, hx-request: "true"}}
+  reply: {status: 200, html: A todo needs a title., headers: {hx-retarget: "#error", hx-reswap: innerHTML}}
+
+- name: without htmx, a 422
+  request: {method: POST, path: /todos, body: title=, headers: {content-type: application/x-www-form-urlencoded}}
+  reply: {status: 422}
+
+- name: toggling answers with the item, checked
+  request: {method: POST, path: /todos/1/toggle, headers: {hx-request: "true"}}
+  reply:
+    headers: {hx-trigger: todos-changed}
+    html: <li class="done" id="todo-1"><input type="checkbox" checked hx-post="/todos/1/toggle" hx-target="#todo-1" hx-swap="outerHTML"> <span>Milk &lt;2l&gt;</span> <button hx-delete="/todos/1" hx-target="#todo-1" hx-swap="outerHTML" title="Delete">×</button></li>
+
+- name: the counter
+  request: {path: /count, headers: {hx-request: "true"}}
+  reply: {html: 1 left of 2}
+
+- name: search gets the items block alone
+  request: {path: /todos?q=egg, headers: {hx-request: "true"}}
+  reply:
+    headers: {vary: HX-Request}
+    html: <li class="" id="todo-2"><input type="checkbox" hx-post="/todos/2/toggle" hx-target="#todo-2" hx-swap="outerHTML"> <span>Eggs</span> <button hx-delete="/todos/2" hx-target="#todo-2" hx-swap="outerHTML" title="Delete">×</button></li>
+
+- name: deleting answers with nothing, so htmx removes the item
+  request: {method: DELETE, path: /todos/2, headers: {hx-request: "true"}}
+  reply: {status: 200, html: "", headers: {hx-trigger: todos-changed}}
+
+- name: toggling a missing todo
+  request: {method: POST, path: /todos/2/toggle, headers: {hx-request: "true"}}
+  reply: {status: 404}
+
+- name: clearing done todos reloads the page
+  request: {method: POST, path: /clear, headers: {hx-request: "true"}}
+  reply: {status: 200, headers: {hx-refresh: "true"}}
+
+- name: the done one is gone
+  request: {path: /count, headers: {hx-request: "true"}}
+  reply: {html: 0 left of 0}
+
+- name: a history restore gets the whole page
+  request: {path: /todos, headers: {hx-request: "true", hx-history-restore-request: "true"}}
+  reply: {status: 200, headers: {vary: HX-Request}}

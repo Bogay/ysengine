@@ -16,6 +16,13 @@ zin =: choose(opened 0)
 hc =: choose(test-step(zin.0 click) 3)
 # Past High contrast and the second separator: CJK font.
 cj =: choose(test-step(hc.0 click) 4)
+# Past CJK font and the third separator: Third-party notices, a dialog with
+# the credits package's view, which asks for the engine's notices.
+nt =: choose(test-step(cj.0 click) 5)
+notices =:: {"native": {"crates": [{"name": "ab_glyph", "version": "0.2.32", "license": "Apache-2.0", "files": []}], "texts": [], "other": []}, "engine": {"name": "GAY Engine", "license": "MIT", "text": "MIT License"}, "plugins": []}
+nt-fx =: test-effects(nt.0 {})
+listed =: test-step(nt.0 {"fs" {"credits/notices" {"data" notices}}})
+closed =: test-step(listed {"pressed" ["escape"]})
 texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
 colors =: \(set(keep(\(get(_ "color")) flatten(test-view(_)))))
 
@@ -38,4 +45,8 @@ colors =: \(set(keep(\(get(_ "color")) flatten(test-view(_)))))
   expect("CJK font item" contains?(texts(opened) "CJK font") true)
   expect("CJK font shown as Auto" contains?(texts(opened) "Auto") true)
   expect("CJK font chosen" get(cj.0 "prefs") {"zoom" 1.25 "contrast" true "cjk" "zh-hans"})
+  expect("notices open" get(nt.0 "notices-open") true)
+  truthy("they ask for the notices file" \(some(fn([e] (get(e "path") == "engine://notices.yaml")) _)) concat(nt.1 nt-fx))
+  truthy("and list them" \(clojure::string/includes?(_ "ab_glyph 0.2.32  ·  Apache-2.0")) str(test-view(listed)))
+  expect("escape closes them" get(closed "notices-open") nil)
   expect("CJK font effects" cj.1 [{"font-fallback" "zh-hans"} {"save" {"zoom" 1.25 "contrast" true "cjk" "zh-hans"} "slot" "editor"} {"update-again" true}]))

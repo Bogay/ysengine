@@ -61,7 +61,7 @@ mod server_config;
 mod router;
 
 pub use load::InputKind;
-use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, Yaml};
+use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, SourceLine, Yaml};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -354,6 +354,15 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             // A game may load the text itself (ysc's json/load).
             let _ = ys_call("fuzz-json-load", &[json!(body)]);
         }
+        InputKind::SourceLine => {
+            let Ok(t) = std::str::from_utf8(data) else { return Ok(()) };
+            if let Ok(SourceLine(m)) = load::<SourceLine>(t) {
+                // As src/process_source.rs hands it on: a stream's event or
+                // a call's value, into a later input's sources.
+                let a = json!({"ok": m.get("ok").and_then(Value::as_bool).unwrap_or(true), "value": m.get("value").cloned().unwrap_or(Value::Null), "events": [m.get("event").cloned().unwrap_or(Value::Null)]});
+                strict(ys_call("fuzz-source", &[a]), "reading a source answer threw")?;
+            }
+        }
         InputKind::RichText => {
             let Some(t) = text().filter(|t| t.len() <= 1024) else { return Ok(()) };
             strict(ys_call("fuzz-rich", &[json!(t)]), "rich text threw (unknown tags should stay text)")?;
@@ -452,7 +461,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Ldtk => glob(&["games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
         InputKind::Aseprite => glob(&["games/*/aseprite"], &["json"]),
         InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
-        InputKind::Http => vec![],
+        InputKind::Http | InputKind::SourceLine => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
         InputKind::Markdown => glob(&["docs", "docs/prelude", "crates/gay-markdown/tests/seeds"], &["md"]),
         InputKind::Recording => glob(&["games/*/"], &["jsonl"]),
@@ -790,7 +799,7 @@ fn csv(data: &[u8]) {
 
 /// Markdown through the markdown plugin's natives, as a notes app calls
 /// them: parsed, searched for a word of its own, counted and written as
-/// HTML. Errors are fine; a panic or a hang is the finding.
+/// HTML, and as a web site calls md-page. Errors are fine; a panic or a hang is the finding.
 fn markdown(data: &[u8]) {
     use ysc_host::ysc::map::Map;
     use ysc_host::ysc::value::Value as V;
@@ -800,6 +809,15 @@ fn markdown(data: &[u8]) {
     let _ = native("md-parse")(std::slice::from_ref(&t));
     let _ = native("md-words")(std::slice::from_ref(&t));
     let _ = native("md-html")(std::slice::from_ref(&t));
+    // A web page: with raw HTML off (the default) no tag of the text's own
+    // gets through, whatever the text.
+    if let Ok(V::Map(p)) = &native("md-page")(std::slice::from_ref(&t)) {
+        if let Some(V::Str(h)) = p.get(&V::str("html")) {
+            assert!(!h.to_ascii_lowercase().contains("<script"), "md-page let a script tag through: {h:?}");
+        }
+    }
+    let opts = V::map(Map::from_distinct(vec![(V::str("raw-html"), V::Bool(true)), (V::str("md-links"), V::str(".html"))]));
+    let _ = native("md-page")(&[t.clone(), opts]);
     let query: String = text.chars().take(8).collect();
     let notes = V::map(Map::from_distinct(vec![(V::str("a"), t.clone()), (V::str(&format!("{query}.md")), V::str("x"))]));
     let _ = native("md-search")(&[notes, V::str(&query)]);

@@ -270,6 +270,11 @@ impl<'a> Reader<'a> {
                         b'r' => out.push(b'\r'),
                         b'"' => out.push(b'"'),
                         b'\\' => out.push(b'\\'),
+                        // JSON's other escapes: serde_json writes \b and \f for
+                        // those control characters (found by fuzzing plugin.yaml).
+                        b'b' => out.push(0x08),
+                        b'f' => out.push(0x0c),
+                        b'/' => out.push(b'/'),
                         b'u' => {
                             let ch = unicode_escape(self.s, self.pos).ok_or("bad \\u escape")?;
                             self.pos += 4;
@@ -469,5 +474,22 @@ mod proofs {
         } else {
             assert!(got.is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every escape serde_json writes reads back (plugin.yaml text goes
+    /// through serde_json into the line after the prelude).
+    #[test]
+    fn json_escapes_read_back() {
+        let s = "a\u{8}b\u{c}c/d\"\\\n\t\r\u{1}";
+        let json = serde_json::to_string(s).unwrap();
+        let v = read_all(&json).unwrap();
+        assert!(matches!(&v[..], [Value::Str(got)] if &**got == s), "{json}: {v:?}");
+        let v = read_all("\"a\\/b\"").unwrap();
+        assert!(matches!(&v[..], [Value::Str(got)] if &**got == "a/b"));
     }
 }

@@ -50,17 +50,20 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `math-interop` | correctness | `Math/sin`, `Math/PI` and other `Math/` host calls: ysc stops the game on them (host interop); write `clojure::math/sin` (not checked in `defshader`) |
 | `unbounded-iterate` | correctness | `count`, `vec`, `reduce` and the like on `iterate(...)`, which never ends; `take` first |
 | `core-update` | correctness | `update(m :k f)` in a game whose own `update` replaces clojure.core's; write `update-in(m [:k] f)` |
+| `unknown-source-op` | correctness | a `source` effect asking a native plugin's source for an operation it doesn't have, or a stream with `source-call` (a call with `source-open`); see [Sources](plugins.md#sources) |
 | `unknown-name` | correctness | a name nothing defines |
 | `wrong-arity` | correctness | a call with a number of arguments the function doesn't take |
 | `unused-local` | suspicious | a local (`x =: ...`) nothing reads; `_x` is never flagged |
 | `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
 | `duplicate-def` | suspicious | two of the game's files define the same name |
+| `duplicate-ui-id` | suspicious | two ui widgets given the same literal id where one frame calls both (`ui-button(ui "ok" ...)` twice, or once in the fn a `reduce` calls per item), so they share focus and events |
 | `nth-on-seq` | perf | `nth(map(f xs) i)`: `nth` walks a lazy sequence from the start; index a vector instead |
 | `last-on-vector` | perf | `last(mapv(f xs))`: `peek` gives a vector's last item in one step |
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
 | `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
+| `unknown-effect` | engine | a map handed to `fx` with no effect key, with the nearest one (`fx(s {"soudn" "hit"})` → `sound`); only maps written out in the call |
 | `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |
 | `when-for-if-nil` | style | `if(c x nil)` → `when(c x)` (fix); off by default, since an explicit `nil` often reads better in a value |
 | `vec-of-map` | style | `vec(map(...))` → `mapv(...)`, `vec(filter(...))` → `filterv(...)` (fix) |
@@ -86,7 +89,8 @@ in as rules are added; `gay-engine lint --rules` is always the full list.
 
 Rules marked (fix) above come with a rewrite of the call as written, offered when the call is on
 one line. `gay-engine lint --fix` makes them and then reports what is left; the LSP offers each as
-a quick fix (code action) on its problem. A fix is offered and made only when the file compiles
+a quick fix (code action) on its problem, and the editor's Code tool as a Fix button (and Fix all)
+([docs/editor.md](editor.md)). A fix is offered and made only when the file compiles
 to the same code once that rewrite is allowed for, so a fix never changes what the game does.
 Spellings the fix can't find (a chained `xs.map(f).vec()`, an `if` written as a block) are still
 reported. In the lint's JSON a fixable problem has `fix: {line, col, end, text}`: the columns
@@ -205,7 +209,8 @@ functions. They apply to every game that uses the package. Its rules are named a
 refused), its rule functions run in a runtime of their own, and the game's own `lint.yaml` wins:
 the game sets their levels like any rule's (`rules: {fx/no-burst: off}`, `groups`, `paths`, `-D`), a
 game rule of the same id replaces the package's, and the game's `lint-as` comes before the
-package's. In the browser, a game's own plugins bring their rules; built-in packages don't yet.
+package's. The browser's editor reads them too: a game's own plugins' from its folder, the built-in
+packages' from the engine's module.
 
 ### Rules that come with a native plugin
 

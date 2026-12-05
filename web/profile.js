@@ -42,6 +42,21 @@ export function makeProfile(all, place) {
   return { rows, stacks, calls, spans: all?.spans ?? [], dropped: all?.dropped ?? 0, ticks: 0 };
 }
 
+/** Line `line` of the prelude program (`!ys-0`, then the modules joined)
+ *  as {file: 'prelude/<module>.ys', line in it}, or null (src/profiler.rs
+ *  prelude_place). `modules` is [[file name, lines], ...] in load order
+ *  (the engine module's prelude_modules). */
+export function preludePlace(modules, line) {
+  // Line 1 is the `!ys-0` header.
+  let n = line - 1;
+  for (const [file, lines] of modules) {
+    if (n < 0) return null;
+    if (n >= 1 && n <= lines) return { file: `prelude/${file}`, line: n };
+    n -= lines;
+  }
+  return null;
+}
+
 /** The report: the same keys as src/profiler.rs report(). Other sections
  *  (frames, memory) go in with extra. */
 export function makeReport({ runtime, profile, gpu = null, ...extra }) {

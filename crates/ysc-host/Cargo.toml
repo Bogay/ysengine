@@ -39,7 +39,9 @@ nav = ["dep:gay-nav"]
 yarn = ["dep:gay-yarn"]
 # Tables: table-csv, table-query, table-stats, table-group, table-hist.
 table = ["dep:gay-table"]
-# Markdown with pulldown-cmark: md-parse, md-search, md-outline, md-html.
+# Markdown with pulldown-cmark: md-parse, md-search, md-outline, md-html, md-page.
 markdown = ["dep:gay-markdown"]
 # AVG stories built by avgc: avg-story, avg-start, avg-step.
 avg = ["dep:gay-avg"]
+# `echo`, a source for tests (#490, gay_plugin::source::echo). Off by default.
+echo = ["gay-plugin/echo"]

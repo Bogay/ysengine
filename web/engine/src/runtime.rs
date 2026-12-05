@@ -54,6 +54,35 @@ pub fn memory_used() -> f64 {
     ysc::mem::live() as f64
 }
 
+/// The prelude modules (src/prelude/*.ys) this module was built with, in
+/// load order, as JSON text: `[["00-core.ys", lines], ...]`. The page loads
+/// them joined into one program; a profile place `prelude:LINE` names its
+/// module with this (web/profile.js preludePlace).
+#[wasm_bindgen]
+pub fn prelude_modules() -> String {
+    const MODULES: &[(&str, usize)] = include!(concat!(env!("OUT_DIR"), "/prelude_modules.rs"));
+    serde_json::to_string(MODULES).unwrap()
+}
+
+/// The most the page's runtimes held since the last
+/// [`memory_reset_peak`] (the profile report's `heap-peak-bytes`).
+#[wasm_bindgen]
+pub fn memory_peak() -> f64 {
+    ysc::mem::peak() as f64
+}
+
+/// Start the peak again from now (the profiler turned on).
+#[wasm_bindgen]
+pub fn memory_reset_peak() {
+    ysc::mem::reset_peak();
+}
+
+/// The page's memory limit in bytes.
+#[wasm_bindgen]
+pub fn memory_limit() -> f64 {
+    ysc::mem::limit().map_or(0.0, |b| b as f64)
+}
+
 #[wasm_bindgen]
 pub struct YsInstance {
     inner: ysc_host::Instance,
@@ -238,6 +267,25 @@ impl YsInstance {
         self.inner.profile_trace(cap as usize)
     }
 
+    /// Mark a span (a tick) on the profiler's timeline, from `start` (the
+    /// page's performance.now(), the profiler's clock) to now. Nothing
+    /// unless it records a timeline.
+    pub fn profile_span(&mut self, name: &str, start: f64) {
+        self.inner.profile_span(name, start);
+    }
+
+    /// Approximate bytes the game's state retains (one walk, no JSON), for
+    /// the memory profiler's samples (src/memprof.rs on the desktop).
+    pub fn state_bytes(&self) -> f64 {
+        self.inner.global_retained_bytes("engine-current") as f64
+    }
+
+    /// The state's size, counts and `top` largest parts as JSON text
+    /// (ysc_host::Instance::state_memory).
+    pub fn state_memory(&self, top: u32, depth: u32) -> String {
+        self.inner.state_memory(top as usize, depth as usize).to_string()
+    }
+
     /// Turn the debugger on, change it or turn it off; answers its state as
     /// JSON text (ysc_host::Instance::debug).
     pub fn debug(&mut self, cfg: &str) -> String {
@@ -274,6 +322,12 @@ impl Default for YsInstance {
     }
 }
 
+/// The built-in packages' `.ys` files and `plugin.yaml` (build/prelude.rs),
+/// as src/game.rs has them.
+const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
+/// Their lint.yaml and lint/*.ys files.
+const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages_lint.rs"));
+
 /// The editor's Code tool: answer an `{"fs" "code" ...}` request (JSON)
 /// for a game whose files are `files` (JSON {path: text}), with the
 /// engine's prelude (crates/ysc-host/src/code.rs).
@@ -303,6 +357,9 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             p.starts_with("lint/") || (p.starts_with("plugins/") && (p.ends_with("/lint.yaml") || p.contains("/lint/")))
         });
         disk = code;
+        // The built-in packages the game requires: their code, for the
+        // names they define, as src/files.rs does with src/game.rs's copy.
+        let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, PACKAGES);
         if req.get("lint-files").is_none() {
             req["lint-files"] = lint.iter().filter(|(p, _)| p.starts_with("lint/")).map(|(p, t)| serde_json::json!([p, t])).collect();
         }
@@ -317,6 +374,12 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
                 } else if let Some(a) = e["files"].as_array_mut() {
                     a.push(serde_json::json!([format!("{name}/{file}"), t]));
                 }
+            }
+            // And their lint rules, which the desktop reads from packages/.
+            // A plugins/<name>/ of the game's own hides the built-in one, even
+            // one with only lint files in it (src/packs.rs `all`).
+            for (name, config, files) in crate::plugin_manifest::builtin_lint(&wanted, PACKAGES_LINT) {
+                pk.entry(name).or_insert_with(|| serde_json::json!({"config": config.map(crate::load::lint_config), "files": files}));
             }
             req["packages"] = Value::Object(pk);
         }

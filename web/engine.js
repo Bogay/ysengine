@@ -10,13 +10,18 @@ import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
-import { SecretVault } from './secrets.js';
+import { Passkey, SecretVault } from './secrets.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { FrameHistory } from './frames.js';
-import { makeProfile, makeReport, folded, traceJson, TRACE_CALLS } from './profile.js';
+import { makeProfile, makeReport, folded, traceJson, preludePlace, TRACE_CALLS } from './profile.js';
+import { MemoryWatch, LARGEST, DEPTH } from './memory.js';
+
+/** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
+ *  close: ID}` (src/plugin_sources.rs is_effect). */
+export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 
 // The engine's rules for versions, file formats, config requires:, joined
 // sources and their errors, and save slots are src/ code in the engine's wasm
@@ -376,6 +381,12 @@ export class Game {
     if (!headless) net.setRuntime(() => ys.version ?? 'ysc');
     // A game with `netcode: rollback` asks rooms for it (src/net.rs, D7).
     if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
+    // And one with packages, which ones (plugins.lock; loadPacks).
+    if (!headless) net.setPacks(() => this.packs ?? null);
+    // And one with open seats (#485), how many at most.
+    if (!headless) net.setSeats(() => this.openSeats());
+    // Closing the tab of an open room's game leaves it (netLeave).
+    if (!headless && typeof addEventListener === 'function') addEventListener('pagehide', () => this.netLeave());
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
@@ -436,6 +447,7 @@ export class Game {
     this.lock = Promise.resolve();
     // frames: each kept tick's times (web/frames.js, docs/performance.md#spikes-each-ticks-time).
     this.stats = { lastMs: 0, frames: new FrameHistory() };
+    this.mem = new MemoryWatch();   // the memory profiler's samples (web/memory.js)
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
     this.screen = null;       // logical size for resizable games (see layout)
@@ -459,7 +471,7 @@ export class Game {
     await loadRules();
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
-    await Promise.all([this.loadData(), this.loadScenes(), this.loadSources()]);
+    await Promise.all([this.loadData(), this.loadScenes(), this.loadSources().then(() => this.loadPacks())]);
     this.joinDataYaml();
   }
 
@@ -501,6 +513,27 @@ export class Game {
     const m = /^pack:\/\/([^/]+)\//.exec(file);
     return m ? `${file}: the game has no package ${JSON.stringify(m[1])} (plugins/${m[1]}/, or a built-in one in config's requires:)`
       : `${JSON.stringify(file)}: a pack address is pack://<package>/<path>`;
+  }
+
+  /** The id of the game's package files, from its plugins.lock (none: null),
+   *  for the relay's check that everyone in a room has the same ones. After
+   *  loadSources, which says whether the game has plugins at all. */
+  async loadPacks() {
+    this.packs = null;
+    if (this.headless) return;
+    try {
+      let text = this.memFiles?.['plugins.lock'];
+      if (text == null) {
+        // Packages live in plugins/<name>/ (src/pkg.rs), each with a .ys
+        // file or a plugin.yaml there: without one, don't ask for a lock
+        // most games don't have (#502).
+        const named = [...this.sources, ...this.pluginManifests];
+        if (!named.some((f) => f.name.startsWith('plugins/'))) return;
+        const r = await fetch(new URL('plugins.lock', this.gameUrl), { cache: 'no-cache' });
+        text = r.ok ? await r.text() : '';
+      }
+      this.packs = await net.packsId(text);
+    } catch { this.packs = null; }
   }
 
   async loadSources() {
@@ -872,7 +905,8 @@ export class Game {
   // the state lacks (driver.ys engine-merge-init).
   async keepOrStart(keepState, mergeInit) {
     if (!(keepState && this.hasState)) return this.startNow();
-    if (mergeInit) return this.step('engine-merge-init', [this.initEnv()], 'init');
+    // The -env forms also keep env as engine-env, as the desktop does (src/game.rs).
+    if (mergeInit) return this.step('engine-merge-init-env', [this.initEnv()], 'init');
     return this.step('engine-redraw', [], 'view');
   }
 
@@ -1020,10 +1054,11 @@ export class Game {
     this.fsEvents = {};
     this.watches.clear();
     this.http.reset();
+    this.sourceSet?.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
     this.particleEdits = {};
     await this.refreshParticles();
-    await this.step('engine-start', [env], 'init');
+    await this.step('engine-start-env', [env], 'init');
     this.render();
   }
 
@@ -1049,6 +1084,7 @@ export class Game {
     const packed = this.ys.callView && this.renderer;
     const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
+    if (what === 'update') await this.traceTick(t0, 'tick');
     this.take(r, what);
     await this.applyPhysics();
     await this.applyLocaleFx();
@@ -1116,6 +1152,7 @@ export class Game {
       else if ('load' in fx) this.loadEffect(fx);
       // http requests go out now; an input after the answer came brings it.
       else if (isHttpEffect(fx)) this.httpEffect(fx);
+      else if (isSourceEffect(fx)) this.sourceEffect(fx);
       else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
@@ -1152,10 +1189,34 @@ export class Game {
     this.http.request(fx, this.config.http, (m) => this.log(m), () => this.secrets().all());
   }
 
+  /** Run a `source` effect (#490, src/plugin_sources.rs in the engine's
+   *  module): a compiled-in plugin's source answers in a later input's
+   *  `sources`. Online and hosted games drop them, as on the desktop. */
+  sourceEffect(fx) {
+    if (this.net) { this.log('[source] sources are off in online games: 1 dropped'); return; }
+    if (this.headless) return;
+    const m = loadedEngine();
+    if (!m) { this.log('[source] the engine\'s module is not loaded: 1 dropped'); return; }
+    this.sourceSet ??= new m.SourceSet();
+    this.sourceSet.setManifests(JSON.stringify((this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }))));
+    this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
+  }
+
+  /** Put the sources' answers and stream events into input.sources (an
+   *  input that has some already keeps them). */
+  answerSources(input) {
+    const a = this.sourceSet?.answer();
+    if (a !== undefined && input.sources === undefined) input.sources = JSON.parse(a);
+  }
+
   /** The game's secrets (web/secrets.js), opened the first time one is
    *  needed. */
   secrets() {
-    this.secretVault ??= new SecretVault(this.name, { log: (m) => this.log(m) });
+    // `secrets: passkey` in config: unlocked with a passkey (WebAuthn PRF).
+    this.secretVault ??= new SecretVault(this.name, {
+      log: (m) => this.log(m),
+      passkey: this.config?.secrets === 'passkey' ? new Passkey(this.name) : null,
+    });
     return this.secretVault;
   }
 
@@ -1784,12 +1845,14 @@ export class Game {
     await this.answerFs(input);
     this.answerLoad(input);
     this.http.answer(input);
+    this.answerSources(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
+    await this.watchMemory();
     await this.hostAfter(input, dt, places);
     this.timedTick(t0);
   }
@@ -1835,6 +1898,7 @@ export class Game {
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
+    await this.watchMemory();
     this.timedTick(t0);
   }
 
@@ -1856,9 +1920,37 @@ export class Game {
     return out;
   }
 
+  /** While the profiler records a timeline, mark the update that started
+   *  at t0 on it as `tick N` (src/game.rs trace_tick). */
+  async traceTick(t0, what) {
+    if (this.profileTracing && this.ys.profileSpan) await this.ys.profileSpan(`${what} ${this.tick + 1}`, t0);
+  }
+
+  /** While the profiler is on, a memory sample once a game second (every
+   *  tick-rate ticks), as src/memprof.rs sample does on the desktop. */
+  async watchMemory() {
+    if (!this.mem.on || this.error || this.tick % Math.max(1, this.config['tick-rate'] || 0)) return;
+    this.mem.push(await this.memorySample());
+  }
+
+  /** The state's size and the page's wasm memory now. */
+  async memorySample() {
+    const [b, m] = await Promise.all([this.ys.stateBytes(), this.ys.memory()]);
+    return { tick: this.tick, stateBytes: b.data ?? 0, heapBytes: m.used };
+  }
+
+  /** The report's `memory` section (web/memory.js): a sample taken now,
+   *  the samples so far, the state's largest parts and the growth check. */
+  async memorySection() {
+    const now = await this.memorySample();
+    const state = (await this.ys.stateMemory(LARGEST, DEPTH)).data;
+    const m = await this.ys.memory();
+    return this.mem.section({ now, state, peak: m.peak, limit: m.limit, rate: this.config['tick-rate'] });
+  }
+
   /** ysc's profiler: {on} turns it on or off, {take} answers the rows
-   *  (places in the game's files) and frames, each update's times since it
-   *  was turned on (web/frames.js); with {report: true} also the report
+   *  (places in the game's files), frames, each update's times since it
+   *  was turned on (web/frames.js), and memory (web/memory.js); with {report: true} also the report
    *  (call tree too, web/profile.js), and with {trace} it records (or
    *  stops recording) a timeline. */
   async profileRequest({ on, take, report, trace } = {}) {
@@ -1866,7 +1958,9 @@ export class Game {
     if (on === true) { this.stats.frames.clear(); this.profileTick = this.tick; }
     if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
     let profile;
+    let memory;
     if (take) {
+      if (this.ys.stateMemory) memory = await this.memorySection();
       const all = this.ys.profileTakeAll
         ? (await this.ys.profileTakeAll()).data
         : { functions: (await this.ys.profileTake()).data };
@@ -1874,12 +1968,18 @@ export class Game {
       profile.ticks = Math.max(0, this.tick - (this.profileTick ?? 0));
       this.profileTick = this.tick;
     }
-    if (typeof on === 'boolean') await this.ys.profile(on);
-    if (typeof trace === 'boolean' && this.ys.profileTrace) await this.ys.profileTrace(trace ? TRACE_CALLS : 0);
-    const out = { rows: profile?.rows, frames, profile };
+    if (typeof on === 'boolean') {
+      await this.ys.profile(on);
+      if (this.ys.stateBytes && this.mem.set(on)) await this.ys.memory({ resetPeak: true });
+    }
+    if (typeof trace === 'boolean' && this.ys.profileTrace) {
+      this.profileTracing = !!(await this.ys.profileTrace(trace ? TRACE_CALLS : 0)).data;
+    }
+    if (on === false) this.profileTracing = false;
+    const out = { rows: profile?.rows, frames, memory, profile };
     if (take && report) {
       const gpu = this.stats.gpuMs != null ? { timed: true, 'ms-per-frame': this.stats.gpuMs } : null;
-      out.report = makeReport({ runtime: 'ysc (browser)', profile, gpu, frames });
+      out.report = makeReport({ runtime: 'ysc (browser)', profile, gpu, frames, memory });
     }
     return out;
   }
@@ -1904,7 +2004,26 @@ export class Game {
       const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
       return m ? { ...r, file: m.name, line: m.line } : { ...r, file: 'engine', line: 0 };
     }
-    return r.file === 'prelude' ? r : { ...r, file: 'engine', line: 0 };
+    if (r.file !== 'prelude') return { ...r, file: 'engine', line: 0 };
+    const modules = this.preludeModules();
+    if (!modules) return r;   // prelude:LINE
+    const p = preludePlace(modules, r.line);
+    return p ? { ...r, ...p } : { ...r, file: 'engine', line: 0 };
+  }
+
+  /** The prelude's modules ([[file, lines], ...]) when the engine module's
+   *  list matches the prelude this page loaded, else null: a page served
+   *  from src/prelude/ after a module changed, with the wasm not built
+   *  again, would name the wrong modules. */
+  preludeModules() {
+    if (this.preludeModulesFor !== this.prelude) {
+      this.preludeModulesFor = this.prelude;
+      let modules = null;
+      try { modules = JSON.parse(loadedEngine()?.prelude_modules?.() ?? 'null'); } catch { /* an older module */ }
+      const lines = (this.prelude ?? '').replace(/\n?$/, '\n').split('\n').length - 1;
+      this.preludeModulesList = modules && modules.reduce((a, m) => a + m[1], 0) === lines ? modules : null;
+    }
+    return this.preludeModulesList;
   }
 
   /** Hand particles/ (with overrides and live edits, and the frame clips
@@ -2001,7 +2120,7 @@ export class Game {
     this.net = this.netPlay(joined, { url, secrets });
     this.seed = joined.start.seed;
     const n = this.net.lock;
-    if (this.catchingUp()) this.log(`back online as player ${n.me + 1}: catching up to tick ${this.net.catchUp}`);
+    if (this.catchingUp()) this.log(`${joined.welcome?.joined ? 'in' : 'back online'} as player ${n.me + 1}: catching up to tick ${this.net.catchUp}`);
     else this.log(`online: player ${n.me + 1} of ${n.players}, ${n.delay} ticks of input delay${this.net.rollback ? ', rollback' : ''}`);
     await this.start(joined.start.seed);
   }
@@ -2013,11 +2132,15 @@ export class Game {
     const players = start.players ?? 2;
     const delay = start.delay ?? net.DEFAULT_DELAY;
     const rollback = this.rollbackRoom(start);
+    const lock = rollback ? new net.Rollback(me, players, delay, this.rollbackWindow(), net.NEUTRAL)
+      : new net.Lockstep(me, players, delay, net.NEUTRAL);
+    // An open room's seats (#485): who sits now, and players come and go.
+    lock.seat(start);
     return {
       // `lock` is the bookkeeping: net.Lockstep, or net.Rollback in a
       // rollback room (both have me, players, delay, next, waitingFor).
-      lock: rollback ? new net.Rollback(me, players, delay, this.rollbackWindow(), net.NEUTRAL)
-        : new net.Lockstep(me, players, delay, net.NEUTRAL),
+      lock,
+      open: start.seats === 'open',
       rollback: rollback ? newRollbackPlay() : null,
       misses: 0,   // rollbacks since the start (a guessed input was wrong)
       client,
@@ -2028,7 +2151,8 @@ export class Game {
       // After rejoining: the first tick of ours the relay did not have;
       // until then the game replays the relay's log, fast and silent.
       confirmed: false,
-      catchUp: welcome?.rejoined ? (welcome.resume ?? 0) : 0,
+      // (A player who joined an open room's game catches up the same way.)
+      catchUp: welcome?.rejoined || welcome?.joined ? (welcome.resume ?? 0) : 0,
       away: new Map(), reconnect: null,
     };
   }
@@ -2081,8 +2205,14 @@ export class Game {
   lobbyEffect(fx) {
     if (!this.lobby) { this.log('this game has no relay: open it with ?relay=ws://HOST:PORT (or set relay in config)'); return; }
     if (this.net) {
-      // Online, every machine leaves together (they ran the same update).
-      if (fx.lobby === 'leave' && this.net.room) this.net.leaving = true;
+      // Online, every machine leaves together (they ran the same update),
+      // or with `player`, that player alone: the relay frees their seat (an
+      // open room goes on without them).
+      const alone = Number.isInteger(fx.player);
+      if (fx.lobby === 'leave' && this.net.room && (!alone || fx.player === this.net.lock.me)) {
+        if (alone) this.net.client.send({ type: 'leave' });
+        this.net.leaving = true;
+      }
       return;
     }
     this.lobby.effect(fx);
@@ -2101,6 +2231,7 @@ export class Game {
 
   /** Leave the online game and restart in the lobby, saying why. */
   async backToLobby(notice = null) {
+    this.netLeave();
     this.net?.client.close();
     if (this.net?.rollback) await this.rollbackForget();
     this.net = null;
@@ -2108,6 +2239,14 @@ export class Game {
     this.lobbyEnv = this.lobby.env();
     this.seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483648;
     await this.startNow(this.seed);
+  }
+
+  /** Quitting an open room's game is leaving it (src/main.rs NetPlay's
+   *  drop): the relay frees the seat at once and the others play on. In a
+   *  room with fixed seats the seat is held, so a closed tab can come back. */
+  netLeave() {
+    const n = this.net;
+    if (n?.open && !n.gone) n.client.send({ type: 'leave' });
   }
 
   /** What the online game is waiting on, if anything. */
@@ -2156,7 +2295,13 @@ export class Game {
       // game (it restarted) and seated us in a new room of the same name.
       else if (m.type === 'welcome' && n.reconnect) this.netEnd('the relay lost the room');
       else if (m.type === 'leave') this.netEnd(`player ${m.player + 1} left the game`);
-      else if (m.type === 'error') this.netEnd(`relay: ${m.message}`);
+      // An open room: someone came in or left, on a tick every machine
+      // runs with the new seats.
+      else if (m.type === 'joined' || m.type === 'left') {
+        if (m.player !== n.lock.me) this.log(`player ${m.player + 1} ${m.type === 'joined' ? 'joins' : 'left'} (tick ${m.tick})`);
+        n.away.delete(m.player);
+        try { n.lock.change(m); } catch (e) { this.netEnd(e.message ?? String(e)); }
+      } else if (m.type === 'error') this.netEnd(`relay: ${m.message}`);
     }
     if (n.catchUp && !n.confirmed && n.check.matched != null && n.check.matched + n.lock.delay >= n.catchUp) {
       n.confirmed = true;
@@ -2192,12 +2337,14 @@ export class Game {
       if (n.sent.length > 600) n.sent.shift();
     }
     const catching = this.catchingUp();
+    const changes = n.lock.changes();
     const players = n.lock.take();
-    // Turn-based games update only when somebody pressed something.
-    if (rate !== 0 || players.some(net.hasEdge)) {
+    // Turn-based games update only when somebody pressed something (or
+    // came or went).
+    if (rate !== 0 || changes || players.some(net.hasEdge)) {
       const dt = rate > 0 ? 1 / rate : 0;
       await this.exclusive(async () => {
-        const input = { dt, players, tick: this.tick };
+        const input = { dt, players, tick: this.tick, ...changes };
         // Online, picks go unanswered: each machine's view and mouse differ,
         // so an answer in the shared input would desync the players.
         this.picks = [];
@@ -2245,6 +2392,14 @@ export class Game {
   // of the first wrong tick and runs the ticks again, quietly and without
   // view (the plan in docs/multiplayer.md; src/main.rs does the same on the
   // desktop). The bookkeeping is net.Rollback.
+
+  /** The most players of a game with `seats: open` (#485; `max-players`,
+   *  8 when not set), or null for fixed seats (src/game.rs open_seats). */
+  openSeats() {
+    if (this.config?.seats !== 'open') return null;
+    const max = this.config['max-players'];
+    return Number.isInteger(max) ? Math.min(Math.max(max, 1), 16) : 8;
+  }
 
   /** Does this game ask for rollback netcode? It needs ysc and a tick-rate
    *  (plan D1, D2); otherwise it plays lockstep. */
@@ -2378,12 +2533,13 @@ export class Game {
     const step = n.lock.run(t);
     const rate = this.config['tick-rate'];
     const dt = rate > 0 ? 1 / rate : 0;
-    const input = { dt, players: step.inputs, tick: this.tick };
+    const input = { dt, players: step.inputs, tick: this.tick, ...n.lock.changes(t) };
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
     const t0 = performance.now();
     const res = await this.ys.call('engine-advance', input);
     this.stats.lastMs = performance.now() - t0;
+    await this.traceTick(t0, 'advance');
     this.stats.frames.tick(this.tick + 1, this.stats.lastMs, this.stats.lastMs);
     if (res.error) {
       this.error = `update(): ${this.sourceMap ? this.sourceMap.fixSites(res.error) : res.error}`;
@@ -2410,6 +2566,7 @@ export class Game {
     await this.applyLocaleFx();
     if (this.error) return;
     this.tick++;
+    await this.watchMemory();
     await this.rollbackSnap(t + 1);
   }
 
@@ -2621,7 +2778,7 @@ export class Game {
       prev = now;
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
-      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
+      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting();
       let steps = 0;
       if (rate > 0 && !this.paused) {
         const dt = 1 / rate;

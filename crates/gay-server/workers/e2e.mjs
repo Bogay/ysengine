@@ -1,7 +1,7 @@
 // node crates/gay-server/workers/e2e.mjs: e2e-app/ on gay-server and as a
 // Cloudflare Worker under `wrangler dev`, with the same checks on each:
-// every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch), errors,
-// 404/405, HEAD, the body limit, a streamed reply and a scheduled run.
+// every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch, channels), errors,
+// 404/405, HEAD, the body limit, a streamed reply, a scheduled run, content: and static: files.
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
@@ -115,8 +115,33 @@ async function checks(base, where) {
     await new Promise((ok) => setTimeout(ok, 100));
   }
   check(`${where}: scheduled(event) saw its event`, last, [200, { cron: '*/10 * * * *', time: true, id: true }]);
+  check(`${where}: channels`, await getJson(base, '/channel'), [200, {
+    members: { e2e: [] }, sent: 1, got: [{ channel: 'e2e', data: 'hi' }], who: { ok: true, count: 1, members: [{ n: 1 }] },
+  }]);
+  check(`${where}: a channel named twice, then a new member`, await getJson(base, '/channel-again'), [200, { ok: true, count: 1, members: [{ n: 2 }] }]);
+  // The reply ended the request, which left the channel.
+  let chans;
+  for (let i = 0; i < 50; i++) {
+    chans = await getJson(base, '/channels');
+    if (chans[1] && !chans[1].length) break;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  check(`${where}: a channel is gone once its last subscriber's request ends`, chans, [200, []]);
   const head = await fetch(base + '/crypto', { method: 'HEAD' });
   check(`${where}: HEAD`, [head.status, (await head.arrayBuffer()).byteLength], [200, 0]);
+  check(`${where}: content files and md-page`, await getJson(base, '/content'), [200, {
+    paths: ['content/notes/tea.md', 'content/notes/two.yaml'], meta: { title: 'Tea' }, html: '<h1 id="tea">Tea</h1>\n<p>Green <strong>tea</strong>.</p>\n', none: null,
+  }]);
+  const css = await fetch(base + '/site.css');
+  const etag = css.headers.get('etag');
+  check(`${where}: a static file`, [css.status, css.headers.get('content-type')?.split(';')[0], await css.text(), typeof etag], [200, 'text/css', 'body{}\n', 'string']);
+  const again = await fetch(base + '/site.css', { headers: { 'if-none-match': etag } });
+  check(`${where}: a static file not modified`, again.status, 304);
+  const docs = await fetch(base + '/docs/');
+  check(`${where}: a folder's index.html`, [docs.status, await docs.text()], [200, '<h1>docs</h1>\n']);
+  const bare = await fetch(base + '/docs', { redirect: 'manual' });
+  check(`${where}: a folder without its slash`, // gay-server sends a 301, Cloudflare a 307.
+    [[301, 307, 308].includes(bare.status), new URL(bare.headers.get('location'), base).pathname], [true, '/docs/']);
 }
 
 async function hmacHex(key, text) {

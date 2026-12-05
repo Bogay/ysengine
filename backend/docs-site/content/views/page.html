@@ -1,0 +1,11 @@
+{{#extends layout}}
+{{#block title}}{{page.title}} · Lantern docs{{/block}}
+{{#block content}}
+{{#if toc}}
+<aside class="toc"><b>On this page</b>
+<ul>{{#each toc as h}}<li><a href="#{{h.id}}">{{h.text}}</a></li>{{/each}}</ul>
+</aside>
+{{/if}}
+{{{page.html}}}
+{{/block}}
+{{/extends}}

@@ -21,6 +21,140 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and 200 meshes round a track, culling left about 150 of the 531 to draw and the batches turned them
   into 4 draw calls. See [Many objects](README.md#many-objects).
 
+- **tui: `scroll: cursor` for text fields.** A paragraph with a `cursor` can take `scroll: cursor`
+  to scroll just enough to keep the cursor in its box, counted in cells and never into half a
+  wide character, so CJK notes scroll right. `games/terminal`'s note field uses it (it used to
+  scroll by characters and lose the cursor with CJK text).
+
+- **Editor: children moved by a parent's clip are boxed where they are drawn.** A child that a
+  `target:` track of its parent's timeline clip moves now has its selection box, dot and pick
+  spot where the game draws it, while the Timeline panel previews the parent and at the parent's
+  own anim time.
+
+- **The lobby hides rooms with other packages.** A game with packages sends its package id in the
+  lobby's `list` as well, and the relay leaves out rooms that play with another `plugins.lock`
+  (joining them is refused anyway). Rooms and players without packages see each other as before.
+
+- **Open seats: players join and leave a game while it runs** ([#485](https://github.com/Bogay/ysengine/issues/485)).
+  A game with `seats: open` (and `max-players`) in its `config()` plays in rooms that start with
+  one player, take newcomers up to the limit while they play, and go on when someone leaves.
+  A newcomer catches up from the room's log as a rejoining player does; each join and leave
+  lands on a tick the relay picks, so every machine runs it the same way (`input.joined`,
+  `input.left`, null for an empty seat in `input.players`). New net helpers `net-seated`,
+  `net-here?`, `net-joined`, `net-left`, `net-roster`, `net-open?`; `lobby-leave(p)` sends one
+  player back; the lobby lists started open rooms with a free seat. Both relays (`gay-engine
+  serve` and the Worker) and both clients support it; open rooms play over the WebSocket only.
+  A player may also send `leave` to free their seat at once. Example: `games/campfire`. See
+  [docs/multiplayer.md](docs/multiplayer.md#open-seats).
+- **Fix: the Cloudflare relay builds again** (its Cargo.toml lacked `serde`, which the shared
+  `src/load.rs` now uses).
+- **The browser editor's Code tool knows the built-in packages a game requires**: a game with
+  `requires: [hex]` no longer shows `unknown name` for every hex function there, and a built-in
+  package's `lint.yaml` and `lint/*.ys` rules apply in the browser as on the desktop.
+- **Lint: `unknown-effect`** warns about a map handed to `fx` that has no key the engine reads
+  as an effect, with the nearest one: `fx(s {"soudn" "hit"})` → did you mean `sound`. The effect
+  keys are listed in `crates/ysc-host/src/effects.rs`, checked against the README's table. See
+  [docs/lint.md](docs/lint.md).
+- **Parent and child entities: inherited tint and timeline targets.** An entity's `tint` multiplies the
+  colours of its looks and its whole subtree's ([#612](https://github.com/Bogay/ysengine/pull/612)). A
+  timeline track with `target: <id>` in a clip played on an entity moves a descendant instead (a prefab
+  child by its name in the prefab), so one clip on a tank recoils its turret; the values are posed, not
+  stored, and the nearest ancestor's clip wins. `tl-apply-target`, `tl-targets?`; `scene-check` lists
+  targets that aren't below the player. See [docs/prelude/scene.md](docs/prelude/scene.md#timeline-targets).
+- **Fix and Fix all in the editor's Code tool**: the strip under the code has a Fix button (or
+  mod+.) for the lint's rewrite of the problem on the cursor's line, and Fix all by the Problems
+  title makes every fix in the file that keeps its meaning, as `gay-engine lint --fix` does. See
+  [docs/editor.md](docs/editor.md).
+- **Lint: `duplicate-ui-id`** warns when two ui widgets get the same literal id where one frame
+  calls both (`ui-button(ui "ok" ...)` twice in a `view`, or once in the fn a `reduce` calls for each item), so they would share focus, clicks and
+  value. Branches of an `if`, `cond` or `case` don't count against each other, and ids made with
+  `str(...)` are not checked. See [docs/lint.md](docs/lint.md).
+- **`gay-server export`: an app as a static site.** Every page is requested from the app and written as a
+  file (`/` is `index.html`, `/about` is `about.html`, `/docs/` is `docs/index.html`), starting from main.ys's
+  `export-paths()` (or `/`) and following the links and assets in the HTML; the `static:` folder is copied.
+  Broken links are reported with the page they are on, and export fails. `backend/docs-site` is a
+  documentation site from Markdown pages and templates in `content/`. See
+  [docs/server.md](docs/server.md#static-export).
+
+- **gay-server: content and static files.** app.yaml `content: [content]` reads folders of text when the
+  app loads (`content-file("content/guide.md")`, `content-paths("content/docs/")`), and `static: public`
+  serves a folder's files before the routes, with their type, an ETag (304s) and `cache-control`
+  (`static-cache`). `gay-server test` serves them too; as a Worker, content goes into app.js and the
+  static folder into Cloudflare's static assets. `backend/pages` reads `/about` from `content/about.md`.
+  See [docs/server.md](docs/server.md#content-and-static-files).
+
+- **Markdown web pages, and Markdown in gay-server.** The markdown plugin has `md-page(text opts?)`:
+  `{"html" "meta" "title" "summary" "outline"}` with an id on every heading (the outline's ids, so a
+  table of contents links to them), the front matter's text, and `"md-links"` to point links to `.md`
+  files at the pages made from them. HTML in the text shows as text and `javascript:` links are emptied
+  unless `{"raw-html" true}`. gay-server apps can now say `requires: [markdown]` (any native plugin's
+  name) and have `yaml/load` for front matter; `/about` in `backend/pages` uses them. Heading ids from
+  `md-parse` and `md-outline` are now unique in a document (`setup`, `setup-1`), as GitHub makes them.
+  See [docs/markdown.md](docs/markdown.md#web-pages).
+
+- **Shadows for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `occluder: true` on a
+  shape, sprite, `sprites` or `tilemap` in a lit group blocks its group's lights: its own body stays lit and
+  its shadow starts at its far side (open lines block from both sides; touching tiles make one outline).
+  `light2d` takes `shadows: false` (shine through) and `penumbra` (the lamp's width in pixels, for soft edges).
+  Scene files take `occluder` on shape and sprite looks and tilemap layers and `shadows`/`penumbra` on light
+  looks; the editor's inspector has Occluder, Penumbra and Casts shadows. `games/umbra` shows it. Lit groups
+  without occluders draw as before.
+
+- **Cloud saves: the `cloud-save` package and `backend/cloud-saves`.** `requires: [cloud-save]`,
+  `cloud-save-start(s env {"url" .. "game" ..})` and `cloud-save-game(s data slot)` keep save slots
+  on a server as well as on the machine: saved here at once, sent once they settle, pulled at start.
+  Accounts are tokens kept as http secrets; `cloud-save-link-code` and `cloud-save-link` sign in a
+  second device with a short code. Every slot has a version, so two machines that changed it apart
+  get a `"conflict"` event (or `"on-conflict"` `"local"` / `"cloud"`). The server is a gay-server app,
+  `backend/cloud-saves`; `games/keepsake` uses both. See
+  [docs/packages/cloud-save.md](docs/packages/cloud-save.md).
+
+- **A credits screen: the `credits` package.** `requires: [credits]` and
+  `credits-view(ui id r value)` list everything the game ships with, beside the selected entry's
+  licence and full text: the game's own credits (`"own"`), its packages that name a licence (with
+  their `license_file`), GAY Engine, the native plugins and every crate and asset in
+  `engine://notices.yaml` (which now also has `engine:`, the engine's own licence). The editor's Aa
+  menu shows the same under **Third-party notices**, and `games/widgets` has a Credits page. See
+  [docs/packages/credits.md](docs/packages/credits.md).
+
+- **Notices list native plugins, and an app's own.** `gay-engine licenses`, bundles'
+  `THIRD_PARTY_NOTICES` and `engine://notices.yaml` list the native plugins compiled in (`plugins:`,
+  with version, licence and notice). An engine or browser module built with an app's plugins
+  (`GAY_PLUGINS`) makes its notices while it builds, so those plugins' crates are listed too. See
+  [README.md](README.md#third-party-notices).
+
+- **2D signed distance field shapes: the `sdf` package.** `requires: [sdf]` adds shapes as data
+  (`["smooth-union" 12 ["circle" 30] ["move" 40 0 ["box" 50 30]]]`: circles, boxes, segments and triangles,
+  moved, turned, scaled, rounded and ringed, joined with union, intersect and subtract, plain or smooth).
+  `sdf-define(name shape)` makes a shader for a shape's structure at load; `sdf-draw(name shape opts)` draws
+  any shape of that structure with a fill, an outline and a glow, its numbers sent as params; and
+  `sdf-distance`, `sdf-inside?` and `sdf-bounds` measure the same data on the CPU, for hit tests that match
+  the pixels. The shader helpers (`sdf-circle`, `sdf-box`, `sdf-smin`, ...) work in any `defshader`.
+  See [docs/packages/sdf.md](docs/packages/sdf.md) and `games/putty`.
+
+- **Shaders: helper functions, loops, and vector and array parameters.** `defshader-fn name(args): body`
+  defines a helper any shader can call (inlined at each call, so it works on floats and vectors alike).
+  `reduce(fn([acc i] ...) start range(n))` in a shader is a loop of a fixed count (at most 1024); at the end
+  of its body `if`/`cond` run only the branch taken and `reduced(x)` stops the loop, so a shader can raymarch
+  a 3D signed distance field (`games/lava`). `name =: param(vec2)`/`vec3`/`vec4` declares a vector parameter
+  and `param(vec4 8)` or `param(float 8)` an array one, given as lists in `params:` and indexed with
+  `xs.0`, `xs.$i` or `get(xs i)`. A shader's parameters now share 56 floats instead of 8 (float params work
+  as before). See the README's "Helper functions and loops".
+
+- **Plugins say their licence.** Native plugins give a `version`, an SPDX `license` and `notice` text
+  (all optional on `gay_plugin::NativePlugin`; the engine's own give their crate's), which
+  `plugin-info(name)` returns with `kind: native`; `native-plugins()` lists them. A plugin.yaml can name
+  its licence text with `license_file:` (a file in its folder, which `pkg pack` and `pkg add` check is
+  there), and `license` and `repository` must be text. See
+  [docs/plugins.md](docs/plugins.md#the-manifest).
+
+- **htmx in gay-server.** The server prelude reads htmx's request headers (`htmx?(req)`, `htmx-target`)
+  and sets the ones it acts on (`htmx-trigger`, `htmx-retarget`, `htmx-reswap`, `htmx-push-url`,
+  `htmx-redirect`, `htmx-refresh`); `htmx-view(req page part)` answers htmx with the part and others with
+  the page. The html package takes `name?=expr` for an attribute that is there only when expr is true
+  (`input(type=checkbox checked?=t.done)`). `backend/htmx-todo` is a todo list that updates in place. See
+  [docs/server.md](docs/server.md#htmx).
+
 - **HTML as YAML data: the `html` package.** `requires: [html]` (which loads `template` too) writes HTML
   Pug-style: keys are elements (`div.card#main(href=/x hx-post=/like)`), values are their content, and
   text and attributes are escaped. `html-string(tree)` renders data built in code; `html-render(tree data

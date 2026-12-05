@@ -129,7 +129,10 @@ pub const KEYS: &[Key] = &[
     start_only(key("relay", Type::Text, "0.1.0", "start in this relay's lobby")),
     start_only(key("netcode", Type::Text, "0.2.0", "online: lockstep (default) or rollback (ysc)")),
     start_only(key("rollback-window", Type::Whole, "0.2.0", "ticks a rollback game may run on guessed inputs (8)")),
+    start_only(key("seats", Type::Text, UNRELEASED, "online: fixed (default) or open (players join and leave while it plays)")),
+    start_only(key("max-players", Type::Whole, UNRELEASED, "with seats: open, the most players a room takes (8)")),
     key("http", Type::NameOrNames, "0.2.0", "hosts the http effect may reach"),
+    key("secrets", Type::Text, UNRELEASED, "passkey: the browser unlocks the secret effect's secrets with a passkey (WebAuthn PRF)"),
     key("engine", Type::Text, "0.1.0", "the GAY Engine version the game was made for"),
     key("memory-limit", Type::Whole, "0.2.0", "MB the game may use (ysc)"),
     key("default-locale", Type::Text, "0.2.0", "the language of lang/*.yaml every key has"),
@@ -285,7 +288,7 @@ mod tests {
         assert!(warn(json!({})).is_empty());
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
-            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "http": "a.example.com",
+            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "secrets": "passkey",
             "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "history": 120, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "assets": {"override": {"pack://ui/blue": "my-blue"}}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());

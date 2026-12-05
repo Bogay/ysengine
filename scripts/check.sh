@@ -94,8 +94,10 @@ fi
 
 # gay-server apps (docs/server.md): each backend/*/ with a test/ folder
 # (storage and crypto asks for real), the leaderboard's 42 HTTP checks on
-# backend/server-leaderboard, and every kind of ask on gay-server and (with
-# wrangler on PATH or in WRANGLER) as a Cloudflare Worker.
+# backend/server-leaderboard, the cloud-saves flows (backend/cloud-saves/e2e.mjs),
+# channels over real streams (backend/live-board/e2e.mjs),
+# and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
+# as a Cloudflare Worker.
 server_apps() {
   cargo build --release --quiet -p gay-server || return 1
   local rc=0
@@ -107,6 +109,10 @@ server_apps() {
   if command -v node >/dev/null; then
     echo "== backend/server-leaderboard: dev.e2e.mjs"
     GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs || rc=1
+    echo "== backend/cloud-saves: e2e.mjs"
+    GAY_SERVER=target/release/gay-server node backend/cloud-saves/e2e.mjs || rc=1
+    echo "== backend/live-board: e2e.mjs"
+    GAY_SERVER=target/release/gay-server node backend/live-board/e2e.mjs || rc=1
     echo "== crates/gay-server/workers: e2e.mjs"
     node crates/gay-server/workers/e2e.mjs || rc=1
   fi
@@ -298,6 +304,12 @@ if [ $full = 1 ]; then
     step web-host env NODE_PATH="$(npm root -g)" node web/host.e2e.mjs
     # Two pages meet in a relay's lobby and play (the hand-over from the lobby).
     step web-lobby env NODE_PATH="$(npm root -g)" node web/lobby.e2e.mjs
+    # Open seats (#485): a desktop player alone, browsers dropping in and out.
+    if ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null || ! command -v import >/dev/null; then
+      skip web-open-seats "no Xvfb, xdotool or ImageMagick import"
+    else
+      step web-open-seats env NODE_PATH="$(npm root -g)" node web/open-seats.e2e.mjs
+    fi
     # A short mixed desktop/browser physics match (scripts/net-physics.sh
     # runs the long ones, every combination).
     if [ ! -d web/physics/pkg ]; then

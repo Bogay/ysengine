@@ -30,7 +30,11 @@ pub const FILE: &str = "plugin.yaml";
 
 /// The kinds of plugin this engine runs. `assets` has no code: images,
 /// sounds, fonts and data files only.
-pub const KINDS: &[&str] = &["ys", "assets"];
+pub const KINDS: &[&str] = &["ys", "assets", "source"];
+
+/// The kind of plugin that is a program answering a source's calls (#490):
+/// `run:` names it, `ops:` its operations (src/process_source.rs).
+pub const SOURCE: &str = "source";
 
 /// The kind of plugin that may not have code.
 pub const ASSETS: &str = "assets";
@@ -65,7 +69,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         }
     }
     m.insert("name".into(), json!(name));
-    for key in ["version", "description"] {
+    for key in ["version", "description", "license", "repository"] {
         match m.get(key) {
             None | Some(Value::Null) | Some(Value::String(_)) => {}
             Some(other) => return Err(format!("{file}: {key} should be text (in quotes, like \"1.0\"), got {other}")),
@@ -85,23 +89,121 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     if kind == "component" {
         return Err(format!(
             "{file}: plugin {name} is a WebAssembly component (kind: component), which GAY Engine {} can't run yet: \
-             only kind: ys and kind: assets plugins run (see https://github.com/Bogay/ysengine/issues/101)",
+             only kind: ys, kind: assets and kind: source plugins run (see https://github.com/Bogay/ysengine/issues/101)",
             crate::version::VERSION
         ));
     }
     if !KINDS.contains(&kind.as_str()) {
         return Err(format!(
-            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys and kind: assets): \
+            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys, kind: assets and kind: source): \
              a newer engine may run it",
             crate::version::VERSION
         ));
+    }
+    if kind == SOURCE {
+        source_of(&file, &m)?;
+    } else if m.get("run").is_some() {
+        warnings.push(format!("{file}: run: is for kind: source plugins (a program that answers source effects); add kind: source"));
     }
     m.insert("kind".into(), json!(kind));
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
     m.insert("requires".into(), Value::Array(requires));
     renamed_of(&file, m.get("renamed"))?;
+    license_file_of(&file, m.get("license_file"))?;
     crate::pack_exports::exports_of(&file, m.get("exports"))?;
     Ok((Value::Object(m), warnings))
+}
+
+/// A `kind: source` plugin's program and operations, from its manifest.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SourceSpec {
+    /// The program and its arguments on this platform (`run:`); None when
+    /// the manifest has none for it.
+    pub run: Option<Vec<String>>,
+    /// Its operations: name, `call` or `stream`, args and doc as the docs
+    /// show them.
+    pub ops: Vec<(String, String, String, String)>,
+}
+
+/// `run:` and `ops:` of a `kind: source` manifest (`file` names it in
+/// errors). `run:` is a list (`[python3, tail.py]`), one program's name, or
+/// a map from platform (`linux`, `macos`, `windows`) to either. Its program
+/// is a bare name (found in the plugin's folder, else on PATH) or a path
+/// inside the plugin's folder (`bin/tail`): never outside it.
+pub fn source_of(file: &str, m: &Map<String, Value>) -> Result<SourceSpec, String> {
+    let one = |v: &Value, at: &str| -> Result<Vec<String>, String> {
+        let words: Vec<String> = match v {
+            Value::String(s) => vec![s.clone()],
+            Value::Array(a) => a
+                .iter()
+                .map(|w| w.as_str().map(str::to_string).ok_or_else(|| format!("{file}: {at} wants text, like [python3, tail.py], got {w}")))
+                .collect::<Result<_, _>>()?,
+            other => return Err(format!("{file}: {at} wants a program and its arguments, like [python3, tail.py], got {other}")),
+        };
+        let Some(prog) = words.first().filter(|p| !p.trim().is_empty()) else {
+            return Err(format!("{file}: {at} names no program"));
+        };
+        if prog.contains(['/', '\\']) && !plain(prog) {
+            return Err(format!(
+                "{file}: {at} runs {prog:?}, outside the plugin's folder: name a program on PATH (python3) or one in the folder (bin/tail)"
+            ));
+        }
+        Ok(words)
+    };
+    let run = match m.get("run") {
+        None | Some(Value::Null) => return Err(format!("{file}: a kind: source plugin needs run:, the program that answers it, like run: [python3, tail.py]")),
+        Some(Value::Object(by)) => {
+            let mut mine = None;
+            for (os, v) in by {
+                if !["linux", "macos", "windows"].contains(&os.as_str()) {
+                    return Err(format!("{file}: run: has {os:?}; its platforms are linux, macos and windows"));
+                }
+                let words = one(v, &format!("run: {os}"))?;
+                if os == std::env::consts::OS {
+                    mine = Some(words);
+                }
+            }
+            mine
+        }
+        Some(v) => Some(one(v, "run:")?),
+    };
+    let mut ops = Vec::new();
+    match m.get("ops") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(o)) => {
+            for (name, v) in o {
+                let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                let kind = match v.get("kind") {
+                    None | Some(Value::Null) => "call".to_string(),
+                    Some(Value::String(k)) if k == "call" || k == "stream" => k.clone(),
+                    Some(other) => return Err(format!("{file}: ops: {name}: kind is call or stream, not {other}")),
+                };
+                if !(v.is_object() || v.is_null()) {
+                    return Err(format!("{file}: ops: {name} wants a map like {{kind: call, args: \"repo\", doc: \"...\"}}"));
+                }
+                ops.push((name.clone(), kind, text("args"), text("doc")));
+            }
+        }
+        Some(other) => return Err(format!("{file}: ops: wants a map of operations, like ops: {{status: {{kind: call}}}}, got {other}")),
+    }
+    Ok(SourceSpec { run, ops })
+}
+
+/// A path inside the package, as its manifest names one: `/`-separated,
+/// with no empty, `.` or `..` part, no `\\` and no `:`.
+fn plain(p: &str) -> bool {
+    !p.is_empty() && !p.contains(['\\', ':', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+}
+
+/// A manifest's `license_file:`, the file in the package with its licence
+/// and notice text (`LICENSE`, `legal/NOTICE.txt`), which credits screens
+/// show and `pkg pack` checks is there. None when it has none.
+pub fn license_file_of(file: &str, v: Option<&Value>) -> Result<Option<String>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(p)) if plain(p) => Ok(Some(p.clone())),
+        Some(other) => Err(format!("{file}: license_file should be a file in the plugin's folder, like LICENSE, got {other}")),
+    }
 }
 
 /// A manifest's `renamed:`, the files a package moved: `{old path: new
@@ -109,7 +211,6 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
 /// (`buttons/blue`, for `pack://<name>/buttons/blue`). Games that still use
 /// the old address get the new file and a warning (src/pack_override.rs).
 pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>, String> {
-    let plain = |p: &str| !p.is_empty() && !p.contains(['\\', ':', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..");
     let m = match v {
         None | Some(Value::Null) => return Ok(vec![]),
         Some(Value::Object(m)) => m,
@@ -345,15 +446,84 @@ pub fn wanted_packages<'a>(
     out
 }
 
+/// Add the code of the built-in packages (`packages`: (name, file, text),
+/// as src/game.rs `PACKAGES`) that `files` (a game's YS files, by path
+/// relative to the game folder) ask for, as packages/<name>/<file>, for code
+/// analysis (the Code tool, `gay-engine lsp`). Returns those packages'
+/// names. A plugins/<name>/ folder of the game's own replaces a built-in one.
+pub fn add_builtin_texts(files: &mut Vec<(String, String)>, packages: &[(&str, &str, &str)]) -> Vec<String> {
+    let own: Vec<String> = files.iter().filter_map(|(n, _)| Some(n.strip_prefix("plugins/")?.split('/').next()?.to_string())).collect();
+    let wanted = wanted_packages(files.iter().map(|(_, t)| t.as_str()), packages, &own);
+    for (p, f, t) in packages {
+        if f.ends_with(".ys") && wanted.iter().any(|w| w == p) {
+            files.push((format!("packages/{p}/{f}"), t.to_string()));
+        }
+    }
+    wanted
+}
+
+/// A package's lint.yaml text and rule files (shown path, text).
+pub type PackageLint<'a> = (String, Option<&'a str>, Vec<(String, &'a str)>);
+
+/// The lint files of the built-in packages named in `wanted`, from `lint`
+/// ((name, file, text) with file `lint.yaml` or `lint/<rule>.ys`, as
+/// build/prelude.rs writes `packages_lint.rs`): for each package that has
+/// any, its lint.yaml text and its rule files as (`<name>/lint/<rule>.ys`,
+/// text), the shape crates/ysc-host/src/code.rs reads as `packages`.
+/// Only the browser's Code tool (web/engine/src/runtime.rs) uses it: the
+/// desktop reads packages/<name>/ from disk (src/files.rs `with_lint_config`).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn builtin_lint<'a>(wanted: &[String], lint: &[(&'a str, &'a str, &'a str)]) -> Vec<PackageLint<'a>> {
+    let mut out: Vec<PackageLint> = Vec::new();
+    for (p, f, t) in lint {
+        if !wanted.iter().any(|w| w == p) {
+            continue;
+        }
+        let at = match out.iter().position(|(n, _, _)| n == p) {
+            Some(i) => i,
+            None => {
+                out.push((p.to_string(), None, Vec::new()));
+                out.len() - 1
+            }
+        };
+        if *f == "lint.yaml" {
+            out[at].1 = Some(t);
+        } else {
+            out[at].2.push((format!("{p}/{f}"), t));
+        }
+    }
+    out
+}
+
 /// The lines right after the prelude that tell `plugins()` which plugins
 /// the game has and `plugin-info` their manifests.
 pub fn line(names: &[String], info: &Value) -> String {
     let info = if info.is_object() { info.clone() } else { json!({}) };
     format!(
         "engine-plugins =:: {}\nengine-plugin-info =:: {}\n",
-        serde_json::to_string(names).unwrap_or_else(|_| "[]".into()),
-        serde_json::to_string(&info).unwrap_or_else(|_| "{}".into())
+        yaml_safe(serde_json::to_string(names).unwrap_or_else(|_| "[]".into())),
+        yaml_safe(serde_json::to_string(&info).unwrap_or_else(|_| "{}".into()))
     )
+}
+
+/// JSON text that reads back the same as YAML in a YS file: the characters
+/// JSON leaves raw but YAML treats as line breaks or drops (DEL, the C1
+/// controls such as NEL, U+2028, U+2029 and the BOM) as `\u` escapes,
+/// which both read. Found by fuzzing plugin.yaml.
+fn yaml_safe(json: String) -> String {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{feff}');
+    if !json.chars().any(odd) {
+        return json;
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    for c in json.chars() {
+        if odd(c) {
+            out.push_str(&format!("\\u{:04x}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The warnings for config `plugins:`: settings for a plugin the game
@@ -385,6 +555,8 @@ mod tests {
         assert_eq!(m["requires"], json!(["math"]));
         // A key this engine doesn't know is kept (stability rule 4).
         assert_eq!(m["extra"], json!({"a": 1}));
+        let (m, _) = check("trail", &yaml("license: MIT OR Apache-2.0\nlicense_file: legal/LICENSE.txt\n")).unwrap();
+        assert_eq!((m["license"].as_str(), m["license_file"].as_str()), (Some("MIT OR Apache-2.0"), Some("legal/LICENSE.txt")));
     }
 
     /// The plugins that ship with the engine are kept at its release line:
@@ -415,6 +587,10 @@ mod tests {
         assert!(e("[1, 2]").contains("must be a map"), "{}", e("[1, 2]"));
         assert!(e("name: other").contains("plugins/trail"));
         assert!(e("version: 1.2").contains("in quotes"));
+        assert!(e("license: 3").contains("license should be text"));
+        for bad in ["license_file: ../LICENSE", "license_file: /etc/passwd", "license_file: [LICENSE]", "license_file: a//b", "license_file: \"C:x\""] {
+            assert!(e(bad).contains("license_file should be a file in the plugin's folder"), "{bad}: {}", e(bad));
+        }
         assert!(e("requires: trail").contains("list of plugin names"));
         assert!(e("requires: [\"a/b\"]").contains("plugin names"));
         assert!(e("format: 99").contains("format 99"));
@@ -426,6 +602,35 @@ mod tests {
         let u = e("kind: native");
         assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
         assert!(e("kind: 3").contains("kind should be text"));
+    }
+
+    #[test]
+    fn source_plugins_name_their_program_and_ops() {
+        let src = |t: &str| {
+            let Value::Object(m) = yaml(t) else { panic!() };
+            source_of("plugins/tail/plugin.yaml", &m)
+        };
+        let ok = src("kind: source\nrun: [python3, tail.py]\nops: {lines: {args: \"{file n}\", doc: last lines}, follow: {kind: stream}}").unwrap();
+        assert_eq!(ok.run, Some(vec!["python3".to_string(), "tail.py".to_string()]));
+        assert_eq!(ok.ops, [("follow".into(), "stream".into(), "".into(), "".into()), ("lines".into(), "call".into(), "{file n}".into(), "last lines".into())]);
+        assert_eq!(src("run: bin/tail").unwrap().run, Some(vec!["bin/tail".to_string()]));
+        // A map by platform: only this one's is used, but each is checked.
+        let by = src("run: {linux: bin/tail, macos: bin/tail-mac, windows: bin/tail.exe}").unwrap();
+        assert!(by.run.unwrap()[0].starts_with("bin/tail"));
+        assert_eq!(src("run: {plan9: x}").unwrap_err(), "plugins/tail/plugin.yaml: run: has \"plan9\"; its platforms are linux, macos and windows");
+        assert!(src("run: {linux: ../x}").unwrap_err().contains("outside the plugin's folder"));
+        for bad in ["run: /usr/bin/python3", "run: ../tail", "run: [\"a/../../b\"]", "run: \"C:\\\\x.exe\""] {
+            assert!(src(bad).unwrap_err().contains("outside the plugin's folder"), "{bad}");
+        }
+        assert!(src("ops: {}").unwrap_err().contains("needs run:"));
+        assert!(src("run: []").unwrap_err().contains("names no program"));
+        assert!(src("run: 3").unwrap_err().contains("a program and its arguments"));
+        assert!(src("run: x\nops: {a: {kind: poll}}").unwrap_err().contains("call or stream"));
+        assert!(src("run: x\nops: [a]").unwrap_err().contains("a map of operations"));
+        // check() takes kind: source and checks run:; other kinds warn about one.
+        assert_eq!(check("tail", &yaml("kind: source\nrun: x")).unwrap().0["kind"], "source");
+        assert!(check("tail", &yaml("kind: source")).unwrap_err().contains("needs run:"));
+        assert!(check("tail", &yaml("run: x")).unwrap().1[0].contains("add kind: source"));
     }
 
     #[test]
@@ -450,6 +655,21 @@ mod tests {
         assert_eq!(wanted_packages(["requires: [hex, physics]"], pk, &[]), ["grid", "hex"]);
         assert_eq!(wanted_packages(["requires: [hex]"], pk, &["grid".to_string()]), ["hex"]);
         assert!(wanted_packages(["requires: [physics]"], pk, &[]).is_empty());
+    }
+
+    #[test]
+    fn builtin_code_and_lint_files() {
+        let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", "defn hex-a(): 1"), ("hex", FILE, "name: hex"), ("yarn", "10-yarn.ys", "y")];
+        let mut files = vec![("main.ys".to_string(), "defn config():: {requires: [hex]}".to_string())];
+        assert_eq!(add_builtin_texts(&mut files, pk), ["hex"]);
+        assert_eq!(files[1], ("packages/hex/05-hex.ys".to_string(), "defn hex-a(): 1".to_string()));
+        assert_eq!(files.len(), 2);
+        // The game's own plugins/hex wins.
+        let mut own = vec![("main.ys".to_string(), "requires: [hex]".to_string()), ("plugins/hex/a.ys".to_string(), String::new())];
+        assert!(add_builtin_texts(&mut own, pk).is_empty());
+        let lint: &[(&str, &str, &str)] = &[("hex", "lint.yaml", "rules: {}"), ("hex", "lint/odd.ys", "defn odd(m): nil"), ("yarn", "lint.yaml", "x")];
+        let got = builtin_lint(&["hex".to_string()], lint);
+        assert_eq!(got, [("hex".to_string(), Some("rules: {}"), vec![("hex/lint/odd.ys".to_string(), "defn odd(m): nil")])]);
         assert_eq!(names(["packages/hex/a.ys", "plugins/b/x.ys"]), ["b", "hex"]);
     }
 
@@ -511,6 +731,8 @@ mod tests {
         assert_eq!(names, ["a", "b"]);
         let l = line(&names, &json!({"a": {"name": "a"}}));
         assert_eq!(l, "engine-plugins =:: [\"a\",\"b\"]\nengine-plugin-info =:: {\"a\":{\"name\":\"a\"}}\n");
+        let l = line(&["a\u{85}b\u{7f}\u{2028}[*$".into()], &json!({}));
+        assert_eq!(l, "engine-plugins =:: [\"a\\u0085b\\u007f\\u2028[*$\"]\nengine-plugin-info =:: {}\n");
     }
 
     #[test]

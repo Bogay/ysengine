@@ -1,0 +1,65 @@
+!ys-0
+# Override in game (src/53-assets-override.ys): copy a package's file into
+# the game and map its address there in config()'s assets: override:.
+
+main-text =: "!ys-0\n\ndefn config()::\n  title: Hop\n  width: 320\n\ndefn init(env):: {}\n"
+with-assets =: "!ys-0\ndefn config()::\n  title: Hop\n  assets:\n    fonts: [a]\n# a note\ndefn init(env):: {}\n"
+with-map =: "!ys-0\ndefn config()::\n  title: Hop\n  assets:\n    override:\n      pack://ui/click: tick\n      pack://ui/buttons/blue: old\n\n\ndefn init(env):: {}\n"
+flow-text =: "!ys-0\ndefn config()::\n  assets: {override: {}}\n"
+code-text =: "!ys-0\ndefn config():\n  =>: {\"title\" \"Hop\"}\n"
+
+CLASH =: "copy: assets/ui/buttons/blue.atlas.json already exists"
+WANT-MAIN =: "!ys-0\n\ndefn config()::\n  title: Hop\n  width: 320\n  assets:\n    override:\n      pack://ui/buttons/blue: ui/buttons/blue\n\ndefn init(env):: {}\n"
+WANT-ASSETS =: "!ys-0\ndefn config()::\n  title: Hop\n  assets:\n    override:\n      pack://ui/buttons/blue: ui/buttons/blue\n    fonts: [a]\n# a note\ndefn init(env):: {}\n"
+WANT-MAP =: "!ys-0\ndefn config()::\n  title: Hop\n  assets:\n    override:\n      pack://ui/click: tick\n      pack://ui/buttons/blue: ui/buttons/blue\n\n\ndefn init(env):: {}\n"
+WANT-NEW =: "!ys-0\ndefn config()::\n  title: Hop\n  assets:\n    override:\n      pack://ui/x: ui/x\n      pack://ui/click: tick\n      pack://ui/buttons/blue: old\n\n\ndefn init(env):: {}\n"
+
+put-ov =: \(ed-assets-add-override(_ "pack://ui/buttons/blue" "ui/buttons/blue"))
+
+# The Assets tool with plugins/ui picked, its buttons/ listed: blue.png with an atlas, and click.ogg.
+defn with-events(s evs): assoc(s.ui "events" evs)
+s0 =: test-init(1)
+s1 =: test-step(s0 {"fs" {"scenes" {"entries" [{"name" "level.yaml" "dir" false "size" 10}]}}})
+s2 =: test-step(s1 {"fs" {"open" {"data" {"entities" [{"id" "b" "pos" [50 50]}]}}}})
+t1 =: test-step(assoc(s2 "tool" "assets") {"fs" {"as-list" {"entries" []} "as-packs" {"entries" [{"name" "ui" "dir" true "size" 0}]}}})
+t2 =: test-step(t1 {"fs" {"as-pinfo/ui" {"data" {"name" "ui" "version" "1.0"}}}})
+lay =: ed-layout(t2.screen.0 t2.screen.1)
+pick-ui =: ed-assets-edits(t2 assoc(with-events(t2 [{"id" "as-source" "type" "change"}]) "values" {"as-source" 1}) {} lay)
+t3 =: test-step(assoc(pick-ui.0 "ui" t2.ui) {"fs" {"as-plist/ui/" {"entries" [{"name" "buttons" "dir" true "size" 0}]}}})
+t4 =: test-step(t3 {"fs" {"as-plist/ui/buttons/" {"entries" [{"name" "blue.png" "dir" false "size" 9} {"name" "blue.atlas.json" "dir" false "size" 9} {"name" "click.ogg" "dir" false "size" 9}]}}})
+t5 =: test-step(t4 {"fs" {"as-atlas/pack://ui/buttons/blue" {"data" {"regions" {"a" [0 0 8 8]}}}}})
+choose =: \(ed-tool-set(t5 assoc(ed-tool-state(t5) "sel" [_])))
+blue =: choose("image:pack://ui/buttons/blue")
+plan =: ed-assets-override-plan(ed-tool-state(blue))
+click =: ed-assets-override-click(blue with-events(blue [{"id" "as-override" "type" "click"}]))
+answered =: ed-assets-override-answers(click.0 {"fs" {"as-ov-copy/0" {"ok" true} "as-ov-copy/1" {"error" CLASH} "as-ov-main" {"text" main-text}}})
+wrote =: ed-assets-override-answers(answered.0 {"fs" {"as-ov-write" {"ok" true}}})
+code-open =: assoc-in(answered.0 ["tools" "code"] {"file" "main.ys" "text" main-text "saved" main-text})
+wrote-open =: ed-assets-override-answers(code-open {"fs" {"as-ov-write" {"ok" true}}})
+NOT-FOUND =: "copy plugins/ui/assets/buttons/blue.png: not found"
+failed =: ed-assets-override-answers(click.0 {"fs" {"as-ov-copy/0" {"error" NOT-FOUND} "as-ov-copy/1" {"ok" true} "as-ov-main" {"text" main-text}}})
+by-hand =: ed-assets-override-answers(click.0 {"fs" {"as-ov-copy/0" {"ok" true} "as-ov-copy/1" {"ok" true} "as-ov-main" {"text" code-text}}})
+dirty =: ed-assets-override-click(assoc-in(blue ["tools" "code"] {"file" "main.ys" "text" "x" "saved" "y"}) with-events(blue [{"id" "as-override" "type" "click"}]))
+overridden =: test-step(blue {"games" hash-map(GAME {"status" "paused" "config" {"assets" {"override" {"pack://ui/buttons/blue" "ui/buttons/blue"}}}})})
+texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+
+=>: check(
+  expect("a new assets goes at the end of config()" put-ov(main-text).0 WANT-MAIN)
+  expect("an override goes under assets, beside what is there" put-ov(with-assets).0 WANT-ASSETS)
+  expect("an address already mapped is replaced, others kept" put-ov(with-map).0 WANT-MAP)
+  expect("a new address goes first in the map" ed-assets-add-override(with-map "pack://ui/x" "ui/x").0 WANT-NEW)
+  expect("a one-line assets is left alone" [put-ov(flow-text).0 clojure::string/includes?(put-ov(flow-text).1 "pack://ui/buttons/blue")] [nil true])
+  expect("so is a config() written as code" [put-ov(code-text).0 clojure::string/includes?(put-ov(code-text).1 "defn config()")] [nil true])
+  expect("the plan copies the file and its atlas under assets/<package>/" plan {"addr" "pack://ui/buttons/blue" "target" "ui/buttons/blue" "files" [["plugins/ui/assets/buttons/blue.png" "assets/ui/buttons/blue.png"] ["plugins/ui/assets/buttons/blue.atlas.json" "assets/ui/buttons/blue.atlas.json"]]})
+  expect("a sound is one file" get(ed-assets-override-plan(ed-tool-state(choose("sound:pack://ui/buttons/click"))) "files") [["plugins/ui/assets/buttons/click.ogg" "assets/ui/buttons/click.ogg"]])
+  expect("nothing to override in the game's own files" ed-assets-override-plan(dissoc(ed-tool-state(blue) "source")) nil)
+  expect("the package's files show Override" contains?(texts(blue) "Override") true)
+  expect("Override copies and reads main.ys" mapv(\(vector(get(_ "fs") get(_ "path") get(_ "to"))) click.1) [["copy" "plugins/ui/assets/buttons/blue.png" "assets/ui/buttons/blue.png"] ["copy" "plugins/ui/assets/buttons/blue.atlas.json" "assets/ui/buttons/blue.atlas.json"] ["read" "main.ys" nil]])
+  expect("a copy that is there already is used; main.ys gets the entry" mapv(\(vector(get(_ "path") get(_ "text"))) answered.1) [["main.ys" put-ov(main-text).0]])
+  expect("once written, the game restarts with it" [get(ed-tool-state(wrote.0) "override") some(\(get(_ "game") == "restart") wrote.1) wrote.0.msg] [nil true "pack://ui/buttons/blue now reads the game's assets/ui/buttons/blue - change that copy"])
+  expect("the Code tool reads main.ys again rather than keep the old text" get-in(wrote-open.0 ["tools" "code"]) {})
+  expect("a failed copy stops it" [failed.1 failed.0.msg] [[] str("not overridden - " NOT-FOUND)])
+  expect("a config it can't edit says what to add" [by-hand.1 clojure::string/starts-with?(by-hand.0.msg "copied; main.ys has no data-block config")] [[] true])
+  expect("unsaved main.ys in the Code tool waits" [dirty.1 dirty.0.msg] [[] "save main.ys in the Code tool first (ctrl+s)"])
+  expect("an overridden file says so" boolean(some(\(clojure::string/includes?(str(_) "The game overrides it with its ui/buttons/blue.")) texts(overridden))) true)
+  )

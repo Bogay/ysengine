@@ -4,7 +4,8 @@
 # `play.html?relay=URL`, or `relay:` in config) gets env.lobby in init and
 # input.lobby in every update:
 #   relay: ws://host:7878     status: idle | joining | waiting
-#   rooms: [{room seated players delay locked game} ...]   (nil before a list)
+#   rooms: [{room seated players delay locked game} ...]   (nil before a list;
+#          a game with open seats also lists started rooms: open max started)
 #   room, players, me         (while joining or waiting in a room)
 #   error, notice             (why a join failed; why the last game ended)
 # The game drives it with effects. When the room it sits in fills, the
@@ -32,7 +33,12 @@ defn lobby-join:
 defn lobby-create:
   (): lobby-create({})
   (opts): merge(opts hash-map("lobby" "join"))
-defn lobby-leave(): hash-map("lobby" "leave")
+# Online, lobby-leave() sends every machine back together (they ran the
+# same update); lobby-leave(p) sends player p alone, and in a game with
+# open seats (`seats: open`) the others play on without them.
+defn lobby-leave:
+  (): hash-map("lobby" "leave")
+  (p): hash-map("lobby" "leave" "player" p)
 
 # ---- a ready-made lobby screen, built with the ui widgets ----
 #   init:    lobby: lobby-new({"players" 2})
@@ -104,7 +110,8 @@ defn lobby-clean-name(name):
   apply str: map(fn([c] (if re-matches(ok str(c)) c "-")) clojure::string/trim(str(name)))
 
 defn lobby-impl-room-line(r):
-  str: get(r "room") "   " get(r "seated") "/" get(r "players") if(get(r "locked") "   locked" "")
+  size =: if(get(r "open") get(r "max") get(r "players"))
+  str: get(r "room") "   " get(r "seated") "/" size if(get(r "started") "   playing" "") if(get(r "locked") "   locked" "")
 
 defn lobby-impl-head(lb ui seen):
   r =: get(lb "rect")

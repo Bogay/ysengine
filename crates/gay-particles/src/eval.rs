@@ -146,8 +146,12 @@ fn runs_since(sys: &Sys, inst: &Instance, from: f64) -> Vec<Run> {
                 if let Some(f) = sys.for_secs {
                     end = end.min(f);
                 }
-                let mut hi = libm::floor(end * rate).max(-1.0) as i64;
-                let mut lo = (libm::floor(from * rate) as i64).max(0).max(hi - MAX_WINDOW as i64);
+                // Past 2^53 a particle index is no longer exact in f64, and an
+                // index near i64::MAX would overflow the steps below (a rate
+                // of 1e44, found by fuzzing).
+                const TOP: f64 = 9_007_199_254_740_992.0;
+                let mut hi = libm::floor(end * rate).clamp(-1.0, TOP) as i64;
+                let mut lo = (libm::floor(from * rate).min(TOP) as i64).max(0).max(hi - MAX_WINDOW as i64);
                 // Every bound is monotone in s, so only the ends can fall outside.
                 let live = |i: i64| {
                     let s = i as f64 / rate;

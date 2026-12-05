@@ -156,3 +156,12 @@ fn timing() {
     assert_eq!(r[0]["count"], 2000);
     println!("1,000 lines: md-parse {parse:?}, md-search {find:?}");
 }
+
+#[test]
+fn heading_ids_are_unique() {
+    let b = blocks("# A\n\n# A\n\n# B {#a-1}\n\n# A\n");
+    let ids: Vec<_> = b.iter().map(|h| h["id"].as_str().unwrap()).collect();
+    // An id written as {#id} is kept as written, even when a slug took it.
+    assert_eq!(ids, ["a", "a-1", "a-1", "a-2"]);
+    assert!(b.iter().all(|h| h.get("explicit-id").is_none()));
+}

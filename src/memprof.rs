@@ -147,30 +147,7 @@ pub fn section(game: &mut Game) -> Value {
     let g = game.mem.growth();
     let samples: Vec<Value> = game.mem.samples.iter().map(Sample::to_json).collect();
     let mem = ysc_host::ysc::mem::limit();
-    let (counts, largest) = {
-        let c = &census;
-        {
-            let k = &c.counts;
-            let counts = json!({
-                "total": k.total(), "maps": k.maps, "vectors": k.vectors, "lists": k.lists, "sets": k.sets,
-                "strings": k.strings, "keywords": k.keywords, "numbers": k.numbers, "other": k.other,
-            });
-            let whole = s.state_bytes.max(1) as f64;
-            let largest: Vec<Value> = c
-                .largest
-                .iter()
-                .map(|p| {
-                    let path: Vec<Value> = p.path.iter().map(ysc_host::ysc::value::to_json).collect();
-                    json!({
-                        "path": path, "at": at(&path), "bytes": p.bytes,
-                        "share": (p.bytes as f64 / whole * 1000.0).round() / 1000.0,
-                        "kind": p.kind, "items": p.items, "of": p.of,
-                    })
-                })
-                .collect();
-            (counts, largest)
-        }
-    };
+    let (counts, largest) = ysc_host::memory::census_json(&census, s.state_bytes);
     let warning = g.growing.then(|| {
         format!(
             "the state grew from {} to {} over the last {} ticks ({}/tick) and is still growing: something keeps adding to it (see largest)",
@@ -198,24 +175,6 @@ pub fn section(game: &mut Game) -> Value {
             "warning": warning,
         },
     })
-}
-
-/// A path as people write it: `enemies[3].pos`.
-pub fn at(path: &[Value]) -> String {
-    let mut out = String::new();
-    for k in path {
-        match k {
-            Value::Number(n) => out.push_str(&format!("[{n}]")),
-            Value::String(s) if !s.is_empty() && !s.contains(['.', '[', ']', ' ']) => {
-                if !out.is_empty() {
-                    out.push('.');
-                }
-                out.push_str(s);
-            }
-            other => out.push_str(&format!("[{other}]")),
-        }
-    }
-    out
 }
 
 /// Bytes for people: `812 B`, `14.2 KB`, `1.2 MB`.
@@ -346,8 +305,6 @@ mod tests {
 
     #[test]
     fn paths_and_sizes_read_well() {
-        assert_eq!(at(&[json!("enemies"), json!(3), json!("pos")]), "enemies[3].pos");
-        assert_eq!(at(&[json!("a b"), json!("c")]), "[\"a b\"].c");
         assert_eq!(size(812), "812 B");
         assert_eq!(size(14 * 1024 + 200), "14.2 KB");
         assert_eq!(size(1_258_291), "1.2 MB");

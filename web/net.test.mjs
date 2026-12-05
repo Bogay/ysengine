@@ -49,6 +49,16 @@ const hello = net.rejoinHello('ws://h/room-1?token=t', 'G', 's3cret', 120);
 check('a rejoin hello', same(hello, { delay: 0, from: 120, game: 'G', login: 'page-login', players: 0, rejoin: 's3cret',
   room: 'room-1', runtime: 'ysc 1', token: 't', type: 'hello', version: net.VERSION }));
 check('the URL login wins', net.rejoinHello('ws://h/r?login=url', 'G', 's', 0).login === 'url');
+// The id of the game's package files, the same as the desktop's (src/pkg.rs
+// the_browser_hashes_the_same_text_for_the_lock_id).
+const lock = 'packages: {ui: {source: a, hash: sha256-u}, sfx: {source: b, hash: sha256-s}}';
+const id = await net.packsId(lock);
+check('a lock gives the desktop\'s package id', id === '3e684cd5f77a5727');
+check('no packages, no id', (await net.packsId('')) === null && (await net.packsId('packages: {}')) === null);
+check('a hello without packages says nothing', !('packs' in net.rejoinHello('ws://h/r', 'G', 's', 0)));
+net.setPacks(() => id);
+check('a hello with packages says which', net.rejoinHello('ws://h/r', 'G', 's', 0).packs === id);
+net.setPacks(() => null);
 check('constants', net.DEFAULT_DELAY === 4 && net.HASH_EVERY === 60 && net.LOBBY_PATH === '_rooms' && net.REPEAT === 8);
 const store = new Map();
 globalThis.localStorage = {
@@ -148,6 +158,17 @@ lobby.joining = { client, room: 'r', players: 2, delay: 4, me: null };
 const joined = lobby.poll();
 check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
 check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
+// The lobby's list carries the package id, so the relay leaves out rooms
+// with other packages (src/relay.rs rooms_message).
+const listed = [];
+lobby.lister = new net.NetClient({ readyState: 1, send(s) { listed.push(s); }, close() {} });
+lobby.list();
+net.setPacks(() => id);
+lobby.list();
+net.setPacks(() => null);
+const lists = listed.map((s) => net.decode(s));
+check('a list without packages says nothing', lists[0]?.type === 'list' && !('packs' in lists[0]));
+check('a list with packages says which', lists[1]?.packs === id);
 
 console.log(`${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);

@@ -5,7 +5,11 @@
 # The arguments name the texture coordinate and the vertex color. Also in
 # scope: xy (canvas pixel), time, size. Any other free name (here
 # `intensity`) is a parameter, set per draw command with params: {...}.
+# `name =: param(vec2)` or `param(vec3 8)` declares a vector or array one.
+# defshader-fn defines a helper that shaders call (inlined at each call);
+# reduce(fn([acc i] ...) start range(n)) is a loop of a fixed count.
 engine-shaders =: atom({})
+engine-shader-fns =: atom({})
 sh-state =: atom({})
 
 # Name -> WGSL expression for the built-in inputs.
@@ -50,11 +54,15 @@ defn sh-param(name):
 
 defn sh-name(s env):
   cond:
+    map?(get(env s)):
+      sh-fail: str(s " is an array param; index it, like get(" s " i) or " s ".0")
     contains?(env s): get(env s)
     (s == "Math/PI"): "3.141592653589793"
     (s == "Math/E"): "2.718281828459045"
     re-find(/^:/ s): sh-fail(str("keyword " s " is not allowed in a shader"))
     re-find(/\// s): sh-fail(str("unknown name " s))
+    get(env " fn"): sh-fail(str("unknown name " s " in shader fn " get(env " fn") " (a shader fn takes its values as arguments)"))
+    contains?(get(deref(sh-state) "typed") s): sh-fail(str(s " is used before its param declaration"))
     else: sh-param(s)
 
 defn sh-compile(f env):
@@ -71,10 +79,39 @@ defn sh-bind(env kv):
   k =: first(kv)
   when-not string?(k):
     sh-fail: "destructuring is not supported in shaders"
-  e =: sh-compile(second(kv) env)
-  id =: sh-fresh(k)
-  sh-emit: str("  let " id " = " e ";")
-  =>: assoc(env k id)
+  v =: second(kv)
+  if (vector?(v) && (first(v) == "param")):
+    then: sh-declare(env k vec(rest(v)))
+    else:
+      e =: sh-compile(v env)
+      id =: sh-fresh(k)
+      sh-emit: str("  let " id " = " e ";")
+      =>: assoc(env k id)
+
+sh-param-types =: set(vector("float" "vec2" "vec3" "vec4"))
+
+sh-swizzles =::
+  float: '.x'
+  vec2: '.xy'
+  vec3: '.xyz'
+  vec4: ''
+
+# name =: param(type) or param(type n): a vector or array parameter.
+defn sh-declare(env k args):
+  t =: first(args)
+  n =: second(args)
+  when get(env " fn"):
+    sh-fail: str("param is not allowed in shader fn " get(env " fn"))
+  when-not (contains?(sh-param-types t) && (count(args) <= 2)):
+    sh-fail: str("param takes a type (float, vec2, vec3 or vec4) and an optional count, like param(vec2 8)")
+  when-not (nil?(n) || (integer?(n) && (n >= 1) && (n <= 56))):
+    sh-fail: str("param " k " - the count must be a whole number from 1 to 56, not " pr-str(n))
+  st =: deref(sh-state)
+  when (contains?(get(st "typed") k) || contains?(get(st "params") k)):
+    sh-fail: str("param " k " is declared twice, or used before its declaration")
+  swap!: sh-state update-in vector("typed") assoc k {"type" t "len" (n || 0)}
+  field =: str("ys_params.p_" sh-mangle(k))
+  =>: assoc(env k (if n {"array" field "len" n "type" t} field))
 
 defn sh-do(forms env):
   when empty?(forms):
@@ -152,12 +189,31 @@ defn sh-arity(op a n):
   =>: a
 
 defn sh-get(args env):
-  x =: sh-compile(first(args) env)
+  a =: first(args)
   k =: second(args)
   cond:
-    (vector?(k) && (first(k) == "quote")): str(x "." second(k))
-    integer?(k): str(x "[" k "]")
-    else: sh-fail("only .field swizzles and constant indexes are supported")
+    (string?(a) && map?(get(env a))): sh-index(get(env a) k env)
+    (vector?(k) && (first(k) == "quote")): str(sh-compile(a env) "." second(k))
+    integer?(k): str(sh-compile(a env) "[" k "]")
+    else: str(sh-compile(a env) "[i32(" sh-compile(k env) ")]")
+
+# One element of an array param; the index is clamped to the array.
+defn sh-index(arr k env):
+  n =: get(arr "len")
+  t =: get(arr "type")
+  i =:
+    if integer?(k):
+      then:
+        when-not ((k >= 0) && (k < n)):
+          sh-fail: str("index " k " is outside an array param of " n)
+        =>: str(k "i")
+      else:
+        id =: sh-fresh("ys_i")
+        sh-emit: str("  let " id " = clamp(i32(" sh-compile(k env) "), 0i, " dec(n) "i);")
+        =>: id
+  if (t == "float"):
+    str(get(arr "array") "[" i " / 4i][" i " % 4i]")
+    str(get(arr "array") "[" i "]" get(sh-swizzles t))
 
 sh-unsupported =: set(vector("fn" "defn" "def" "loop" "recur" "quote" "when" "when-not" "let*" "fn*"))
 
@@ -183,10 +239,131 @@ defn sh-call(op args env):
     (op == "if"): sh-if(args env)
     (op == "cond"): sh-cond(args env)
     (op == "get+"): sh-get(args env)
+    (op == "get"): sh-get(args env)
+    (op == "nth"): sh-get(args env)
+    (op == "count"): sh-count(args env)
+    (op == "reduce"): sh-reduce(args env)
+    (op == "reduced"): sh-fail("reduced is allowed only as the result of a reduce fn, or of an if or cond there")
+    (op == "param"): sh-fail("param(...) must be the whole value of a binding, which names the parameter")
+    contains?(deref(engine-shader-fns) op): sh-inline(op args env)
     (op == "str"): sh-fail(str("strings are not allowed in shaders (" pr-str(first(args)) ")"))
     (op == "map"): sh-fail("maps are not allowed in shaders")
     contains?(sh-unsupported op): sh-fail(str(op " is not supported in shaders"))
     else: sh-op(op sh-all(args env))
+
+defn sh-count(args env):
+  arr =: get(env first(args))
+  when-not map?(arr):
+    sh-fail: "count in a shader takes an array param"
+  =>: sh-num(get(arr "len"))
+
+# Statements emitted while running f go into a block of their own,
+# returned (the outer block is left as it was).
+defn sh-block(f):
+  saved =: get(deref(sh-state) "stmts")
+  swap!: sh-state assoc "stmts" vector()
+  _ =: f()
+  inner =: get(deref(sh-state) "stmts")
+  swap!: sh-state assoc "stmts" saved
+  =>: inner
+
+defn sh-emit-block(head stmts):
+  sh-emit: str("  " head " {")
+  doseq [l stmts]:
+    sh-emit: str("  " l)
+  sh-emit: "  }"
+
+defn sh-range(coll):
+  args =: when((vector?(coll) && (first(coll) == "range")) vec(rest(coll)))
+  lo hi =: if((count(args) == 1) vector(0 first(args)) args)
+  when-not ((count(args) >= 1) && (count(args) <= 2) && integer?(lo) && integer?(hi)):
+    sh-fail: "reduce in a shader loops over range(n) or range(a b), with whole numbers"
+  when ((hi - lo) > 1024):
+    sh-fail: str("reduce in a shader loops at most 1024 times, not " (hi - lo))
+  =>: vector(lo hi)
+
+# reduce(fn([acc i] body) start range(n)): a WGSL for loop of a fixed
+# count; i is a float. The body's result (or reduced(x), which stops the
+# loop) is the next acc.
+defn sh-reduce(args env):
+  f =: first(args)
+  sig =: when((vector?(f) && (first(f) == "fn")) second(f))
+  when-not ((count(args) == 3) && vector?(sig) && (count(sig) == 3) && string?(get(sig 1)) && string?(get(sig 2))):
+    sh-fail: "reduce in a shader takes fn([acc i] ...), a start value and range(n)"
+  lo hi =: sh-range(get(args 2))
+  start =: sh-compile(get(args 1) env)
+  acc =: sh-fresh(get(sig 1))
+  sh-emit: str("  var " acc " = " start ";")
+  k =: sh-fresh("ys_k")
+  iv =: sh-fresh(get(sig 2))
+  env2 =: assoc(env get(sig 1) acc get(sig 2) iv)
+  body =: vec(cons("do" drop(2 f)))
+  stmts =: sh-block(fn([] sh-tail(body env2 acc)))
+  head =: str("for (var " k " = " lo "i; " k " < " hi "i; " k "++)")
+  sh-emit-block: head vec(cons(str("  let " iv " = f32(" k ");") stmts))
+  =>: acc
+
+# The tail of a loop body: assigns acc; an if or cond there becomes a WGSL
+# if, so only the taken branch runs, and reduced(x) breaks out of the loop.
+defn sh-tail(form env acc):
+  op =: when(vector?(form) first(form))
+  cond:
+    (op == "let"):
+      env2 =: reduce(sh-bind env partition(2 rest(second(form))))
+      sh-tail: vec(cons("do" drop(2 form))) env2 acc
+    (op == "do"):
+      forms =: rest(form)
+      when empty?(forms):
+        sh-fail: "empty body in a shader"
+      _ =: sh-all(butlast(forms) env)
+      sh-tail: last(forms) env acc
+    (op == "if"):
+      when-not (count(form) == 4):
+        sh-fail: "if in a shader needs a then and an else value"
+      t =: sh-compile(get(form 1) env)
+      a =: sh-block(fn([] sh-tail(get(form 2) env acc)))
+      b =: sh-block(fn([] sh-tail(get(form 3) env acc)))
+      sh-emit-block: str("if (" t ")") a
+      =>: sh-emit-block("else" b)
+    (op == "cond"):
+      pairs =: vec(partition-all(2 rest(form)))
+      lst =: last(pairs)
+      when-not ((count(lst) == 2) && sh-else?(first(lst))):
+        sh-fail: "cond in a shader must end with an else branch"
+      sh-tail: reduce(fn([e p] vector("if" first(p) second(p) e)) second(lst) reverse(butlast(pairs))) env acc
+    (op == "reduced"):
+      sh-emit: str("  " acc " = " sh-compile(second(form) env) ";")
+      sh-emit: "  break;"
+    else:
+      sh-emit: str("  " acc " = " sh-compile(form env) ";")
+
+# A call of a defshader-fn helper: its arguments are bound and its body
+# inlined, so it works on any types. Array params pass through by name.
+defn sh-inline(op args env):
+  h =: get(deref(engine-shader-fns) op)
+  when get(h "error"):
+    sh-fail: str("shader fn " op " - " get(h "error"))
+  names =: get(h "args")
+  when-not (count(names) == count(args)):
+    sh-fail: str("shader fn " op " takes " count(names) " argument(s), not " count(args))
+  when contains?(get(deref(sh-state) "calling") op):
+    sh-fail: str("shader fn " op " calls itself; shaders cannot recurse")
+  bind =:
+    fn(e nx):
+      n =: first(nx)
+      x =: second(nx)
+      if (string?(x) && map?(get(env x))):
+        then: assoc(e n get(env x))
+        else:
+          v =: sh-compile(x env)
+          id =: sh-fresh(n)
+          sh-emit: str("  let " id " = " v ";")
+          =>: assoc(e n id)
+  env2 =: reduce(bind assoc(sh-builtins " fn" op) map(vector names args))
+  swap!: sh-state update-in vector("calling") conj op
+  r =: sh-do(get(h "body") env2)
+  swap!: sh-state update-in vector("calling") disj op
+  =>: r
 
 defn sh-op(op a):
   cond:
@@ -208,8 +385,15 @@ defn sh-op(op a):
       reduce(fn([acc x] str(op "(" acc ", " x ")")) a)
     else: sh-generic(op a)
 
+# Every parameter, by name: free names are floats, the rest declared.
+defn sh-param-list(st):
+  floats =: map(fn([n] {"name" n "type" "float" "len" 0}) get(st "params"))
+  typed =: map(fn([kv] assoc(second(kv) "name" first(kv))) get(st "typed"))
+  ps =: sort-by(fn([p] get(p "name")) concat(floats typed))
+  =>: mapv(fn([p] assoc(p "field" str("p_" sh-mangle(get(p "name"))))) ps)
+
 defn sh-build(f):
-  reset!: sh-state {"params" sorted-set() "used" set(vector()) "stmts" vector()}
+  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector()}
   args =: rest(get(f 2))
   when (count(args) > 2):
     sh-fail: "a shader takes at most two arguments: (uv color)"
@@ -219,11 +403,29 @@ defn sh-build(f):
   lines =: map(fn([l] str(l "\n")) get(st "stmts"))
   =>::
     wgsl:: str(apply(str lines) "  return " ret ";\n")
-    params:: mapv(fn([n] {"name" n "field" str("p_" sh-mangle(n))}) get(st "params"))
+    params:: sh-param-list(st)
 
 # Never throws: a broken shader is reported by the engine, not fatal.
 defn shader-info(q):
   =>: (try (sh-build (sh-form q)) (catch Exception e {"error" (or (ex-message e) (str e))}))
+
+defn sh-fn-build(f):
+  args =: vec(rest(get(f 2)))
+  when-not every?(string? args):
+    sh-fail: "destructuring is not supported in shader fns"
+  when empty?(drop(3 f)):
+    sh-fail: "empty body in a shader fn"
+  =>: hash-map("args" args "body" vec(drop(3 f)))
+
+defn shader-fn-info(q):
+  =>: (try (sh-fn-build (sh-form q)) (catch Exception e {"error" (or (ex-message e) (str e))}))
+
+# defshader-fn name(args): body - a helper shaders can call; define it
+# before the shaders that use it.
+defmacro defshader-fn [sig & body]:
+  form =: apply(list quote(defn) quote(f) vec(rest(sig)) body)
+  info =: list(quote(shader-fn-info) list(quote(quote) form))
+  =>: list(quote(swap!) quote(engine-shader-fns) quote(assoc) str(first(sig)) info)
 
 defmacro defshader [sig & body]:
   form =: apply(list quote(defn) quote(fs) vec(rest(sig)) body)

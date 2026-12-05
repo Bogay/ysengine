@@ -53,6 +53,10 @@ struct Frame {
     locale_choice: Option<String>,
 }
 
+/// How many players a game with `seats: open` takes when `max-players`
+/// doesn't say.
+pub const DEFAULT_MAX_PLAYERS: u64 = 8;
+
 /// The most `rollback-window` may say: a second at 60 ticks/s.
 pub const MAX_ROLLBACK_WINDOW: u64 = 60;
 
@@ -103,6 +107,10 @@ pub struct Config {
     /// `rollback-window`: how many ticks a rollback game may run ahead of
     /// the inputs it has (net::ROLLBACK_WINDOW when not set).
     pub rollback_window: Option<u64>,
+    /// `seats: open` (#485): online rooms take players in and let them go
+    /// while the game plays, up to this many (`max-players`, 8 when not
+    /// set). None: fixed seats, the default.
+    pub open_seats: Option<usize>,
     /// `fonts` entries like `{name: mono, fallback: [huninn]}`: the fonts
     /// that draw what a font lacks (src/fonts.rs fallbacks).
     pub font_fallbacks: crate::fonts::Fallbacks,
@@ -152,6 +160,14 @@ impl Config {
                 }
             },
             rollback_window: v.get("rollback-window").and_then(Value::as_u64).map(|w| w.min(MAX_ROLLBACK_WINDOW)),
+            open_seats: match v.get("seats").and_then(Value::as_str) {
+                None | Some("fixed") => None,
+                Some("open") => Some(v.get("max-players").and_then(Value::as_u64).unwrap_or(DEFAULT_MAX_PLAYERS).clamp(1, 16) as usize),
+                Some(n) => {
+                    warn.push(format!("unknown seats {n:?} (use fixed or open)"));
+                    None
+                }
+            },
             font_fallbacks: crate::fonts::fallbacks(v.get("fonts"), warn),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
@@ -486,6 +502,10 @@ pub struct Game {
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
+    /// The game's `source` effects (src/plugin_sources.rs, #490): called
+    /// only when `sources.mode` is live (an interactive run), answered in a
+    /// later input as input.sources.
+    pub sources: crate::plugin_sources::Sources,
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
     /// (src/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
@@ -632,6 +652,7 @@ impl Game {
             fs_requests: Vec::new(),
             load_requests: Vec::new(),
             http,
+            sources: crate::plugin_sources::Sources::new(if mode() == "shot" { crate::plugin_sources::Mode::Off } else { crate::plugin_sources::Mode::Quiet }),
             fs_events: Map::new(),
             assets_written: Vec::new(),
             dialogs: Default::default(),
@@ -776,6 +797,18 @@ impl Game {
                     if self.config_warned.insert(w.clone()) {
                         eprintln!("warning: config: {w}");
                     }
+                }
+                self.sources.allowed = crate::plugin_sources::required(&v);
+                // The game's own plugins/<name>/ of kind: source run as
+                // programs (src/process_source.rs), before a compiled-in
+                // plugin of the same name.
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let procs = crate::process_source::specs(&self.dir, &self.plugins, &manifests);
+                    self.sources.backends = Box::new(move |name| match procs.get(name) {
+                        Some(spec) => Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn ysc_host::plugins::source::SourceBackend>),
+                        None => ysc_host::plugins::source_backend(name),
+                    });
                 }
                 self.raw_config = if v.is_object() { v } else { json!({}) };
             }
@@ -1027,6 +1060,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
+        self.sources.reset();
         let started = self.platform.now();
         let r = self.ys.call("engine-start-env", &[self.env()]);
         self.ys_time = self.platform.now().saturating_sub(started);
@@ -1047,6 +1081,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
+                let fx = self.take_sources(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
@@ -1186,6 +1221,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.fs_requests.clear();
         self.http.settle();
+        self.sources.settle();
         let started = self.platform.now();
         let traced = self.trace_start();
         let r = self.ys.ysc().call_values(name, &args);
@@ -1205,6 +1241,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
+                let fx = self.take_sources(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
@@ -1301,6 +1338,20 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if settled { self.send_online_http(fx) } else { fx }
     }
 
+    /// Take the `source` effects among fx (src/plugin_sources.rs); returns
+    /// the rest. Online games don't call sources (each machine would get its
+    /// own answer at its own tick): they are dropped.
+    fn take_sources(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if self.net.is_null() {
+            return self.sources.take(fx);
+        }
+        let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::plugin_sources::is_effect);
+        if !asks.is_empty() {
+            eprintln!("[source] sources are off in online games: {} dropped", asks.len());
+        }
+        rest
+    }
+
     /// Keep the secrets of the `secret` effects among fx (src/http.rs,
     /// src/secrets.rs); returns the rest. Only an interactive run keeps them:
     /// a replay, `shot` or `test` runs the effects without touching the
@@ -1383,6 +1434,17 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// input keeps its recorded ones).
     pub fn answer_http(&mut self, input: &mut Value) {
         self.http.answer(input);
+    }
+
+    /// Is a `source` answer or stream event waiting for the next input?
+    pub fn sources_waiting(&mut self) -> bool {
+        self.sources.waiting()
+    }
+
+    /// Put the `source` answers and events into input.sources (a replayed
+    /// input keeps its recorded ones).
+    pub fn answer_sources(&mut self, input: &mut Value) {
+        self.sources.answer(input);
     }
 
     /// Are `fs` requests waiting for the next input?
@@ -2024,6 +2086,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.fs_requests.clear();
         self.http.settle();
+        self.sources.settle();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
         }
@@ -2167,6 +2230,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 self.picks = picks;
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx, false);
+                let fx = self.take_sources(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
@@ -2561,13 +2625,7 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 /// by path relative to the game folder) ask for, as packages/<name>/<file>,
 /// for code analysis (the Code tool, `gay-engine lsp`).
 pub fn add_builtin_texts(files: &mut Vec<(String, String)>) {
-    let own: Vec<String> = files.iter().filter_map(|(n, _)| Some(n.strip_prefix("plugins/")?.split('/').next()?.to_string())).collect();
-    let wanted = crate::plugin_manifest::wanted_packages(files.iter().map(|(_, t)| t.as_str()), PACKAGES, &own);
-    for (p, f, t) in PACKAGES {
-        if f.ends_with(".ys") && wanted.iter().any(|w| w == p) {
-            files.push((format!("packages/{p}/{f}"), t.to_string()));
-        }
-    }
+    crate::plugin_manifest::add_builtin_texts(files, PACKAGES);
 }
 
 /// The fonts of the game in `dir` by name: those in its assets/, and its

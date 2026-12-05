@@ -1,0 +1,21 @@
+# Tests for 89-source.ys.
+
+source-test-in =:: {"sources": {"cpu": {"ok": true, "value": {"load": 0.5}}, "keys": {"ok": true, "events": [1, 2]}, "gone": {"ok": false, "error": "port closed", "closed": true}}}
+
+=>: check(
+  expect("source-call" source-call("sysstat" "sample" "cpu") {"source" "sysstat" "call" "sample" "id" "cpu"})
+  expect("source-call args" source-call("t" "echo" "a" {"x" 1}) {"source" "t" "call" "echo" "id" "a" "args" {"x" 1}})
+  expect("source-open" source-open("midi" "input" "keys" {"port" 0}) {"source" "midi" "open" "input" "id" "keys" "args" {"port" 0}})
+  expect("source-close" source-close("keys") {"source" nil "close" "keys"})
+  expect("source-answer" source-answer(source-test-in "gone") {"ok" false "error" "port closed" "closed" true})
+  expect("source-answer none" source-answer({} "cpu") nil)
+  expect("source-ok?" source-ok?(source-test-in "cpu") true)
+  expect("source-ok? failed" source-ok?(source-test-in "gone") false)
+  expect("source-ok? unanswered" source-ok?(source-test-in "x") nil)
+  expect("source-value" source-value(source-test-in "cpu") {"load" 0.5})
+  expect("source-value failed" source-value(source-test-in "gone") nil)
+  expect("source-events" source-events(source-test-in "keys") [1 2])
+  expect("source-events none" source-events(source-test-in "cpu") [])
+  expect("source-events unanswered" source-events({} "keys") [])
+  expect("source-error" source-error(source-test-in "gone") "port closed")
+  expect("source-error none" source-error(source-test-in "cpu") nil))

@@ -1,0 +1,97 @@
+!ys-0
+# The cloud-save package: the requests it makes and what it does with the
+# server's answers (backend/cloud-saves answers these the same way; its
+# e2e.mjs checks the server side).
+
+URL =: "http://localhost:8788"
+SAVES =: "http://localhost:8788/games/mash/saves"
+AUTH =:: {"Authorization": {"secret": "cloud-save"}}
+opts =:: {"url": "http://localhost:8788/", "game": "mash"}
+
+defn step(s in): cloud-save-step(s merge(hash-map("dt" 0.016) in))
+defn ans(id a): hash-map("http" hash-map(id a))
+defn ok(body): hash-map("ok" true "status" 200 "body" body)
+defn names(r): mapv(\(get(_ "name")) r.2)
+
+# Starting: one pull of the synced slots, with the token as a secret.
+s0 =: cloud-save-start({"best" 3} {"saves" {"main" {"best" 3} "other" 1}} opts)
+r0 =: step(s0 {})
+
+# No token kept yet: signed out, until the player signs up.
+NO-SECRET =: 'http: no secret named "cloud-save"'
+out =: step(r0.0 ans("cloud-save/pull" {"ok" false "status" 0 "error" NO-SECRET}))
+up =: step(cloud-save-sign-up(out.0) {})
+signed =: step(up.0 ans("cloud-save/sign-up" {"ok" true "status" 201 "body" {"account" "a_1" "token" "cs_t"}}))
+pull2 =: step(signed.0 {})
+
+# The server has nothing: this machine's slot goes up as a new one (base 0).
+pushed =: step(pull2.0 ans("cloud-save/pull" ok({})))
+synced =: step(pushed.0 ans("cloud-save/put/main" ok({"version" 1 "at" 1000})))
+
+# A save is kept here at once, and sent once it has settled for 3 seconds.
+saved =: step(cloud-save-game(synced.0 {"best" 7}) {})
+early =: step(saved.0 {"dt" 2})
+due =: step(early.0 {"dt" 1.5})
+# Another device saved first: a conflict, which the game settles.
+clash =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 409 "body" {"version" 4 "at" 2000 "data" {"best" 9} "error" "another device saved first"}}))
+keep-cloud =: step(cloud-save-resolve(clash.0 "main" "cloud") {})
+keep-local =: step(cloud-save-resolve(clash.0 "main" "local") {})
+# The server already has this data (a second send of the same save): synced, not a conflict.
+echo =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 409 "body" {"version" 4 "at" 2000 "data" {"best" 7}}}))
+# Signing in again where the server has the same slot: nothing to ask.
+relinked =: step(signed.0 ans("cloud-save/pull" ok({"main" {"version" 5 "at" 9 "data" {"best" 3}}})))
+
+# Offline: tried again 2 seconds later.
+down =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 0 "error" "connection refused"}))
+again =: step(down.0 {"dt" 2.1})
+
+# Starting again with what was synced: the server's newer slot comes here.
+kept-meta =:: {"url": "http://localhost:8788", "game": "mash", "slots": {"main": {"version": 1, "dirty": false}}}
+s1 =: cloud-save-start({} {"saves" {"main" {"best" 3} "_cloud-save" kept-meta}} opts)
+newer =: step(step(s1 {}).0 ans("cloud-save/pull" ok({"main" {"version" 2 "at" 5 "data" {"best" 8}}})))
+same =: step(step(s1 {}).0 ans("cloud-save/pull" ok({"main" {"version" 1 "at" 5 "data" {"best" 3}}})))
+# Changed here while offline, and there too: with "on-conflict" "local", this one wins.
+dirty-meta =: assoc-in(kept-meta ["slots" "main" "dirty"] true)
+s2 =: cloud-save-start({} {"saves" {"main" {"best" 4} "_cloud-save" dirty-meta}} merge(opts {"on-conflict" "local"}))
+mine =: step(step(s2 {}).0 ans("cloud-save/pull" ok({"main" {"version" 2 "at" 5 "data" {"best" 8}}})))
+# Another server or game: what was synced doesn't count.
+s3 =: cloud-save-start({} {"saves" {"main" {"best" 4} "_cloud-save" kept-meta}} merge(opts {"game" "other"}))
+
+# A second device: a code from the first, then signing in with it.
+code =: step(cloud-save-link-code(synced.0) {})
+coded =: step(code.0 ans("cloud-save/code" {"ok" true "status" 201 "body" {"code" "7F3A2-9C01B" "expires" 99}}))
+link =: step(cloud-save-link(r0.0 "7f3a2 9c01b") {})
+# A token the server no longer knows: signed out, and forgotten.
+gone =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 401 "body" {"error" "unknown token"}}))
+left =: step(step(cloud-save-sign-out(synced.0) {}).0 ans("cloud-save/sign-out" ok({"signed-out" true})))
+
+=>: check(
+  expect("start pulls the synced slots" r0.1 [{"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH}])
+  expect("starting" cloud-save-status(r0.0) "starting")
+  expect("no token, signed out" [cloud-save-status(out.0) names(out)] ["signed-out" ["signed-out"]])
+  expect("sign up" up.1 [{"http" "post" "id" "cloud-save/sign-up" "url" str(URL "/accounts") "body" {}}])
+  expect("the token is kept as a secret" signed.1 [{"secret" "set" "name" "cloud-save" "value" "Bearer cs_t"} {"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH} {"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 0 "dirty" true}}} "slot" "_cloud-save"}])
+  expect("signed in" [names(signed) cloud-save-account(signed.0)] [["signed-in"] "a_1"])
+  expect("the token never enters the state" clojure::string/includes?(pr-str(signed.0) "cs_t") false)
+  expect("a new slot goes up with base 0" pushed.1 [{"http" "post" "id" "cloud-save/put/main" "url" str(SAVES "/main") "body" {"data" {"best" 3} "base" 0} "headers" AUTH}])
+  expect("synced" cloud-save-status(synced.0) "synced")
+  expect("the version is kept" synced.1 [{"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 1 "dirty" false}}} "slot" "_cloud-save"}])
+  expect("a save is kept here at once" first(saved.1) {"save" {"best" 7} "slot" "main"})
+  expect("and waits to settle" [early.1 cloud-save-status(early.0)] [[] "syncing"])
+  expect("then goes up on its version" due.1 [{"http" "post" "id" "cloud-save/put/main" "url" str(SAVES "/main") "body" {"data" {"best" 7} "base" 1} "headers" AUTH}])
+  expect("a 409 is a conflict" [names(clash) cloud-save-status(clash.0)] [["conflict"] "conflict"])
+  expect("with both sides" select-keys(first(clash.2) ["local" "cloud"]) {"local" {"best" 7} "cloud" {"best" 9}})
+  expect("the same data is no conflict" [names(echo) cloud-save-status(echo.0) get-in(echo.0 ["cloud-save" "meta" "main"])] [[] "synced" {"version" 4 "dirty" false}])
+  expect("signed in again, same data" [relinked.1 names(relinked) cloud-save-status(relinked.0)] [[{"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 5 "dirty" false}}} "slot" "_cloud-save"}] [] "synced"])
+  expect("keep the cloud's" [first(keep-cloud.1) names(keep-cloud)] [{"save" {"best" 9} "slot" "main"} ["pulled"]])
+  expect("keep this one, sent over version 4" get(first(keep-local.1) "body") {"data" {"best" 7} "base" 4})
+  expect("offline" cloud-save-status(down.0) "offline")
+  expect("tried again" get(first(again.1) "id") "cloud-save/put/main")
+  expect("a newer slot on the server comes here" [first(newer.1) names(newer) get(first(newer.2) "data")] [{"save" {"best" 8} "slot" "main"} ["pulled"] {"best" 8}])
+  expect("the same version, nothing to do" [same.1 cloud-save-status(same.0)] [[] "synced"])
+  expect("on-conflict local sends this one over version 2" get(first(mine.1) "body") {"data" {"best" 4} "base" 2})
+  expect("another game starts over" get-in(s3 ["cloud-save" "meta"]) {})
+  expect("a link code" [cloud-save-code(coded.0) names(coded)] [{"code" "7F3A2-9C01B" "expires" 99} ["code"]])
+  expect("signing in with a code" get(first(link.1) "body") {"code" "7f3a2 9c01b"})
+  expect("a 401 signs out and forgets the token" [first(gone.1) cloud-save-status(gone.0)] [{"secret" "set" "name" "cloud-save" "value" nil} "signed-out"])
+  expect("sign out" [names(left) cloud-save-status(left.0)] [["signed-out"] "signed-out"]))

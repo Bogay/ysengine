@@ -1,0 +1,4 @@
+# Unknown keys are warnings: th
+loop: true
+cues:
+- {e: 0.5, at: 0.1, shake: {px0 3, a1xis: x}}
