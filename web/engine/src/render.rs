@@ -264,6 +264,24 @@ impl Renderer {
         }
     }
 
+    /// The bytes of an `"as" "image"` http response (web/http.js): decoded
+    /// (src/http.rs `image_response`) and drawn by `name` from now on when
+    /// the status is 2xx. Returns the request's answer as JSON.
+    #[wasm_bindgen(js_name = addImage)]
+    pub fn add_image(&mut self, status: u16, name: &str, bytes: Vec<u8>) -> String {
+        let a = crate::engine_http::image_response(status, name, &bytes);
+        if let Some((n, img)) = a.image {
+            self.gpu.add_image(&n, img);
+        }
+        a.value.to_string()
+    }
+
+    /// An `image-drop` effect's name: forget that http image.
+    #[wasm_bindgen(js_name = dropImage)]
+    pub fn drop_image(&mut self, name: &str) {
+        self.gpu.drop_image(name);
+    }
+
     /// Draw the CJK characters a font lacks with `f` (the `font-fallback`
     /// effect, web/fallback-font.js), or as the font's missing glyph (null).
     /// `f(char, emPx)` returns null or `{w, h, x, y, data}`: a w x h RGBA

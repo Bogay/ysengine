@@ -464,7 +464,11 @@ export class Game {
     this.loadRequests = [];   // slots the last update's (or init's) load effects asked for, answered in the next input.load
     this.fsEvents = {};       // watched files that changed, for the next input.fs
     this.lastWatchPoll = 0;
-    this.http = new Http();   // http effects (http.js), answered in a later input
+    // http effects (http.js), answered in a later input; pictures go to the renderer.
+    this.http = new Http(undefined, undefined, (status, name, bytes) => {
+      if (!this.renderer) return JSON.stringify({ ok: false, status: 0, error: 'http: this page draws no images (no renderer)' });
+      return this.renderer.addImage(status, name, bytes);
+    });
   }
 
   async init() {
@@ -1246,6 +1250,7 @@ export class Game {
     // page, or change its clipboard or cursor.
     if (this.headless) return;
     if ('mesh-make' in fx || 'mesh-free' in fx) this.renderer?.meshEffect(JSON.stringify(fx));
+    if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx || '_save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }

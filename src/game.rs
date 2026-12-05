@@ -4758,7 +4758,7 @@ defn view(s): vector()
     /// A transport that only records what it is asked to send.
     struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<crate::http::Request>>>);
     impl crate::http::Transport for Recorder {
-        fn send(&self, req: crate::http::Request, _reply: Box<dyn FnOnce(Value) + Send>) {
+        fn send(&self, req: crate::http::Request, _reply: Box<dyn FnOnce(crate::http::Answer) + Send>) {
             self.0.lock().unwrap().push(req);
         }
     }
