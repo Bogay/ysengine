@@ -371,13 +371,7 @@ pub fn ordinal(locale: &str, n: f64) -> &'static str {
                 "other"
             }
         }
-        "fr" | "ms" | "vi" => {
-            if i == 1 {
-                "one"
-            } else {
-                "other"
-            }
-        }
+        "fr" | "ms" | "vi" if i == 1 => "one",
         _ => "other",
     }
 }
