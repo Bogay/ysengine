@@ -767,6 +767,7 @@ const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8;
 const SHADER_3D: &str = r#"
 // Point lights (mesh::PointLight): pos_range: x y z range, color: linear rgb.
 struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
+// sun_dir: xyz and (w) 1 for an editor's full-bright face shading;
 // eye: the camera's position and (w) how many point lights there are;
 // fog_color: rgb and (w) 1 with fog; fog_range: near, far, and the
 // viewport's cut-y (z) with (w) 1 when it cuts (draw::View3d, editors only).
@@ -805,6 +806,14 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     if (u.fog_range.w > 0.5 && i.world.y > u.fog_range.z) { discard; }
     let n = normalize(i.normal);
     var lit = u.ambient.rgb + u.sun_color.rgb * max(dot(n, -u.sun_dir.xyz), 0.0);
+    if (u.sun_dir.w > 0.5) {
+        // An editor's full bright (draw::View3d): a grey for each way a face
+        // turns (up lightest, then x, z, down), so a box's sides differ, and
+        // lighter higher up, so a box's top stands out from the floor.
+        let s = n * n;
+        let face = s.x * 0.55 + s.z * 0.38 + s.y * select(0.3, 0.88, n.y > 0.0);
+        lit = vec3<f32>(face * clamp(0.75 + 0.15 * i.world.y, 0.5, 1.0));
+    }
     // Point lights: (1 - d / range)^2, times how much the surface faces it.
     let count = u32(u.eye.w);
     for (var k = 0u; k < count; k = k + 1u) {
@@ -2237,6 +2246,9 @@ impl Gpu {
         if let Some(cut) = scene.cut_y {
             (u[38], u[39]) = (cut, 1.0);
         }
+        if scene.face_shade {
+            u[19] = 1.0;
+        }
         for (k, p) in points.iter().enumerate() {
             let at = 40 + k * 8;
             u[at..at + 3].copy_from_slice(&p.pos);
@@ -3601,6 +3613,8 @@ mod tests {
             {"mesh": "plane", "scale": 20, "color": [1, 0, 0, 1]},
             {"mesh": "plane", "pos": [0, 3, 0], "scale": 20, "color": [0, 0, 1, 1], "unlit": true},
             {"mesh": "cube", "pos": [4, 3, 0], "scale": [2, 6, 2], "color": [0, 1, 0, 1], "unlit": true},
+            // A red-tinted crate's top at y 1, top middle.
+            {"mesh": "cube", "pos": [0, 0.5, -3], "scale": [2, 1, 2], "color": [1, 0, 0, 1]},
         ]);
         gpu.hosted = draw::Hosted::from([(
             "g".to_string(),
@@ -3628,6 +3642,8 @@ mod tests {
         assert_eq!(both.get_pixel(28, 16).0, [255; 4], "the wall's lower part through the cut: unlit, its tint white, no fog");
         let floor = both.get_pixel(8, 16).0;
         assert!(floor[0] > 60 && floor[0] == floor[1] && floor[1] == floor[2], "full bright: a plain grey floor {floor:?}");
+        let top = both.get_pixel(16, 6).0;
+        assert!(top[0] > floor[0] + 10 && top[0] == top[1] && top[1] == top[2], "full bright: a crate's top lighter than the floor {top:?} {floor:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

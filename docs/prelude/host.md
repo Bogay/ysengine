@@ -136,8 +136,10 @@ background colour. `opts`:
   picks through the viewport skip meshes wholly above it: an editor's view
   of an indoor level without its ceiling.
 - `"full-bright" true`: the game's 3D in plain light: every `color` tint
-  white (its alpha kept), a plain grey sun (from the default direction) and ambient in place of the game's
-  `light3d`, and no point lights or fog, so a dark level shows.
+  white (its alpha kept), each face shaded grey by which way it turns (up
+  lightest, then x, z, down) and lighter higher up (from y 0 to about y 1.7),
+  in place of the game's `light3d`, and no point lights or fog, so a dark
+  level shows and a box's top stands out from the floor.
   The game itself never sees `cut-y` or `full-bright`; without them the
   pixels are the same as before.
 - `"input" true`: while it plays, it gets your keys and text, and the mouse in
