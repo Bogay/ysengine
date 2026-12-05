@@ -22,6 +22,25 @@ impl Fuzzable for Png {
     }
 }
 
+/// An image fetched over http (`"as" "image"`): a PNG or a JPEG, told
+/// apart by its first bytes, decoded to RGBA pixels within the same limits.
+pub struct NetImage(pub image::RgbaImage);
+
+impl Fuzzable for NetImage {
+    const KINDS: &'static [InputKind] = &[InputKind::Image];
+    type Input<'a> = &'a [u8];
+    fn parse(bytes: &[u8]) -> Result<NetImage, LoadError> {
+        let format = match image::guess_format(bytes) {
+            Ok(f @ (image::ImageFormat::Png | image::ImageFormat::Jpeg)) => f,
+            Ok(f) => return Err(LoadError(format!("{} images aren't drawn (PNG or JPEG)", f.extensions_str().first().unwrap_or(&"these")))),
+            Err(_) => return Err(LoadError("not a PNG or JPEG image".into())),
+        };
+        image::load_from_memory_with_format(bytes, format)
+            .map(|i| NetImage(i.to_rgba8()))
+            .map_err(|e| LoadError(e.to_string()))
+    }
+}
+
 /// A TTF or OTF font.
 pub struct Font(pub ab_glyph::FontArc);
 

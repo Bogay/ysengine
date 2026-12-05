@@ -15,10 +15,10 @@ fn parse(what: &str, text: &str) -> Result<Value, JsError> {
 }
 
 /// The limits the page keeps to while a request is out:
-/// `{"max-in-flight" n "max-response" bytes}`.
+/// `{"max-in-flight" n "max-response" bytes "max-image" bytes}`.
 #[wasm_bindgen(js_name = httpLimits)]
 pub fn http_limits() -> String {
-    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE}).to_string()
+    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE}).to_string()
 }
 
 /// config `http` (JSON text; `null` when it has none): `{"hosts" [..]
@@ -50,6 +50,7 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
             "headers": r.headers,
             "secrets": r.secrets,
             "timeout": r.timeout.as_secs_f64(),
+            "image": r.image,
         }}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
     }
@@ -72,6 +73,7 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
         headers: pairs("headers"),
         secrets: pairs("secrets"),
         timeout: std::time::Duration::ZERO,
+        image: None,
     };
     Ok(match http::fill_secrets(&mut req, &|n| secrets.get(n).cloned()) {
         Ok(()) => {

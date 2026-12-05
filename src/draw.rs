@@ -575,6 +575,18 @@ pub trait Textures {
     fn mesh_bounds(&mut self, _mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         None
     }
+    /// Is canvas `name` (scoped) already drawn at `size` from what `key`
+    /// hashes? Either way it counts as used this frame (`canvas_draw`).
+    fn canvas_fresh(&mut self, _name: &str, _size: (u32, u32), _key: u64) -> bool {
+        true
+    }
+    /// Draw the commands `cmds` (a list) into canvas `name` (scoped) of
+    /// `size` pixels over `background` (linear RGBA), so `sprite(name)` finds
+    /// it, and remember `key` (`canvas_fresh`). Returns what could not be drawn.
+    #[allow(clippy::too_many_arguments)]
+    fn canvas_draw(&mut self, _name: &str, _size: (u32, u32), _background: [f32; 4], _cmds: &Value, _scope: &str, _linear: bool, _key: u64) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Textures for when there are none: sprites, fonts and meshes are unknown,
@@ -897,7 +909,7 @@ pub struct Builder<'a> {
     pub hosted: Hosted,
     /// Inside a viewport: the prefix (`scope_prefix`) that asset and shader
     /// names get, so they come from the hosted game's own folder.
-    scope: String,
+    pub scope: String,
     /// Inside a viewport: ids are not recorded (the hosted game's ids are
     /// picked through the viewport, see `pick_view_with`).
     no_ids: bool,
@@ -1584,6 +1596,9 @@ impl<'a> Builder<'a> {
         if let Some(p) = cmd.get("light2d") {
             return self.light2d(p, cmd);
         }
+        if let Some(c) = cmd.get("canvas") {
+            return self.canvas(c, cmd);
+        }
         if cmd.get("particles").is_some() {
             return self.particles(cmd);
         }
@@ -1630,6 +1645,53 @@ impl<'a> Builder<'a> {
         (self.blend, self.lit, self.normal) = (outer_blend, outer_lit, outer_normal);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
+    }
+
+    /// `{canvas: name, size: [w h], draw: [cmd ...], background: color}`:
+    /// draws its commands into an image of `size` pixels that `sprite`,
+    /// `sprites`, a tilemap `sheet`, a mesh `texture` or a `billboard` can
+    /// name, from here on in this frame. It draws nothing where it stands.
+    /// The image is drawn again only when what it holds changes (its
+    /// commands, size or background): the GPU copy is a cache of the view,
+    /// so a canvas missing from a frame's view is gone.
+    fn canvas<'v, N: Node<'v>>(&mut self, name: N, cmd: N) -> Result<(), String> {
+        let Some(name) = name.as_str().filter(|n| !n.is_empty()) else {
+            return Err(format!("canvas needs a name, not {}", name.to_json()));
+        };
+        let size = match fixed::<N, 2>(cmd.get("size")) {
+            Some([w, h]) if (1.0..=MAX_CANVAS).contains(&w) && (1.0..=MAX_CANVAS).contains(&h) => (w.round() as u32, h.round() as u32),
+            _ => return Err(format!("canvas {name} needs size: [w h], 1 to {MAX_CANVAS} pixels each")),
+        };
+        let draw = match cmd.get("draw").filter(|d| !d.is_null()) {
+            None => None,
+            Some(d) if d.is_list() => Some(d),
+            Some(d) => return Err(format!("canvas {name}: draw needs a list of commands, not {}", d.to_json())),
+        };
+        let background = match cmd.get("background").filter(|c| !c.is_null()) {
+            None => [0.0; 4],
+            Some(c) => parse_color(c).ok_or_else(|| format!("canvas {name}: bad background {}", c.to_json()))?,
+        };
+        if self.ids.is_some() {
+            // Picking draws nothing: the frame's canvases are already there.
+            return Ok(());
+        }
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (size, background.map(f32::to_bits), self.linear).hash(&mut h);
+        if let Some(d) = draw {
+            hash_node(d, &mut h);
+        }
+        let key = h.finish();
+        let scoped = self.sc(name).into_owned();
+        if self.textures.canvas_fresh(&scoped, size, key) {
+            return Ok(());
+        }
+        let cmds = draw.map_or(Value::Array(Vec::new()), N::to_json);
+        let scope = self.scope.clone();
+        match self.textures.canvas_draw(&scoped, size, background, &cmds, &scope, self.linear, key).first() {
+            None => Ok(()),
+            Some(e) => Err(format!("canvas {name}: {e}")),
+        }
     }
 
     /// The boxes (x0 y0 x1 y1, logical pixels) of a `group` with `clip`: the
@@ -3273,6 +3335,38 @@ pub struct HostedView {
 /// Hosted games by id. Shared, so a frame takes a copy cheaply.
 pub type Hosted = HashMap<String, std::sync::Arc<HostedView>>;
 
+/// The largest `canvas` side in pixels (WebGL2 promises at least 2048;
+/// the GPU's own limit is checked when it is drawn).
+pub const MAX_CANVAS: f32 = 4096.0;
+
+/// Feeds a view value into a hasher: what a `canvas` holds, to tell
+/// whether it changed since it was drawn.
+pub fn hash_node<'v, N: Node<'v>>(n: N, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    if let Some(s) = n.as_str() {
+        (1u8, s).hash(h);
+    } else if let Some(f) = n.as_f64() {
+        (2u8, f.to_bits()).hash(h);
+    } else if let Some(b) = n.as_bool() {
+        (3u8, b).hash(h);
+    } else if let Some(items) = n.items() {
+        4u8.hash(h);
+        for i in items {
+            hash_node(i, h);
+        }
+        5u8.hash(h);
+    } else if let Some(entries) = n.entries() {
+        6u8.hash(h);
+        for (k, v) in entries {
+            k.hash(h);
+            hash_node(v, h);
+        }
+        7u8.hash(h);
+    } else {
+        0u8.hash(h);
+    }
+}
+
 /// What a hosted game's asset and shader names start with inside the
 /// renderer, so `gpu::Mounts` reads them from the game's own folder.
 pub fn scope_prefix(id: &str) -> String {
@@ -3631,6 +3725,34 @@ fn pivoted(at: [f32; 2], [w, h]: [f32; 2], [px, py]: [f32; 2], rot: f32) -> [[f3
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn canvas_checks_its_fields_and_hashes_what_it_holds() {
+        let mut t = NoTextures;
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"canvas": "c", "size": [8, 8], "draw": [{"rect": [0, 0, 1, 1]}]})).is_ok());
+        assert!(b.batches.is_empty(), "draws nothing where it stands");
+        for (cmd, want) in [
+            (json!({"canvas": "", "size": [8, 8]}), "canvas needs a name"),
+            (json!({"canvas": "c"}), "canvas c needs size"),
+            (json!({"canvas": "c", "size": [0, 8]}), "canvas c needs size"),
+            (json!({"canvas": "c", "size": [8, 99999]}), "canvas c needs size"),
+            (json!({"canvas": "c", "size": [8, 8], "draw": {"rect": [0, 0, 1, 1]}}), "draw needs a list"),
+            (json!({"canvas": "c", "size": [8, 8], "background": "nope"}), "bad background"),
+        ] {
+            let e = b.command(&cmd).unwrap_err();
+            assert!(e.contains(want), "{e}");
+        }
+        let key = |v: Value| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            hash_node(&v, &mut h);
+            std::hash::Hasher::finish(&h)
+        };
+        assert_eq!(key(json!([{"rect": [0, 0, 1, 1]}])), key(json!([{"rect": [0, 0, 1, 1]}])));
+        assert_ne!(key(json!([{"rect": [0, 0, 1, 1]}])), key(json!([{"rect": [0, 0, 1, 2]}])));
+        assert_ne!(key(json!([[1], 2])), key(json!([[1, 2]])), "lists are delimited");
+        assert_ne!(key(json!(["1"])), key(json!([1])));
+    }
 
     #[test]
     fn colors() {

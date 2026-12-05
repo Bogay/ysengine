@@ -25,6 +25,7 @@ pub const EFFECTS: &[&str] = &[
     "fullscreen",
     "game",
     "http",
+    "image-drop",
     "ime",
     "load",
     "lobby",
