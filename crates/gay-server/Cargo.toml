@@ -1,6 +1,6 @@
 [package]
 name = "gay-server"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Runs YS apps that answer HTTP: ysc isolates behind hyper (docs/server.md)"
 license = "MIT"

@@ -2,6 +2,6 @@
 # `requires: [template]`, a gay-server app with app.yaml `requires: [template]`.
 name: template
 version: "0.1.0"
-engine: "0.2"
+engine: "0.3"
 kind: ys
 description: Text templates with {{ }} tags - values and filters, if/each/with, partials with locals, layouts with blocks, one block alone - and an escaping hook.
