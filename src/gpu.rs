@@ -768,7 +768,8 @@ const SHADER_3D: &str = r#"
 // Point lights (mesh::PointLight): pos_range: x y z range, color: linear rgb.
 struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
 // eye: the camera's position and (w) how many point lights there are;
-// fog_color: rgb and (w) 1 with fog; fog_range: near, far.
+// fog_color: rgb and (w) 1 with fog; fog_range: near, far, and the
+// viewport's cut-y (z) with (w) 1 when it cuts (draw::View3d, editors only).
 struct U3 {
     view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32>,
     eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, points: array<PointLight, 8>,
@@ -800,6 +801,8 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    // An editor's cut-y: nothing above it. Off, no pixel changes.
+    if (u.fog_range.w > 0.5 && i.world.y > u.fog_range.z) { discard; }
     let n = normalize(i.normal);
     var lit = u.ambient.rgb + u.sun_color.rgb * max(dot(n, -u.sun_dir.xyz), 0.0);
     // Point lights: (1 - d / range)^2, times how much the surface faces it.
@@ -2231,6 +2234,9 @@ impl Gpu {
             u[35] = 1.0;
             (u[36], u[37]) = (f.near, f.far);
         }
+        if let Some(cut) = scene.cut_y {
+            (u[38], u[39]) = (cut, 1.0);
+        }
         for (k, p) in points.iter().enumerate() {
             let at = 40 + k * 8;
             u[at..at + 3].copy_from_slice(&p.pos);
@@ -3570,6 +3576,58 @@ mod tests {
         let mid = img.get_pixel(23, 16).0;
         assert!(mid[0] > 120 && mid[0] < 235 && mid[0] == mid[1] && mid[2] == 255, "between: half fog {mid:?}");
         assert_eq!(img.get_pixel(2, 2).0, black, "the background is not fogged");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A viewport's `cut-y` leaves out pixels above it (a wall through the
+    /// cut keeps its lower part) and `full-bright` lights with the default
+    /// sun, white tints and no lamps or fog (draw::View3d).
+    #[test]
+    fn viewport_cut_y_and_full_bright() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-view3d-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        gpu.mount("g", dir.clone());
+        // Seen from above: a dark, foggy, red-tinted floor under a blue ceiling
+        // at y 3 (in front of the fog), and a green wall from y 0 to 6 on the right.
+        let game = serde_json::json!([
+            {"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1], "fog": {"color": "black", "near": 8, "far": 9}},
+            {"light3d": [0, -1, 0], "color": "black", "ambient": "black"},
+            {"light3d": true, "pos": [0, 1, 0], "color": "red"},
+            {"mesh": "plane", "scale": 20, "color": [1, 0, 0, 1]},
+            {"mesh": "plane", "pos": [0, 3, 0], "scale": 20, "color": [0, 0, 1, 1], "unlit": true},
+            {"mesh": "cube", "pos": [4, 3, 0], "scale": [2, 6, 2], "color": [0, 1, 0, 1], "unlit": true},
+        ]);
+        gpu.hosted = draw::Hosted::from([(
+            "g".to_string(),
+            std::sync::Arc::new(draw::HostedView {
+                view: game.as_array().unwrap().clone(),
+                size: (32, 32),
+                scale: "fit".into(),
+                background: serde_json::json!("#000000"),
+                error: None,
+                linear: false,
+            }),
+        )]);
+        let shoot = |gpu: &mut Gpu, extra: serde_json::Value| {
+            let mut port = serde_json::json!({"viewport": "g", "rect": [0, 0, 32, 32]});
+            port.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], &[port], None).unwrap()
+        };
+        let blue = [0, 0, 255, 255];
+        let plain = shoot(&mut gpu, serde_json::json!({}));
+        assert_eq!(plain.get_pixel(8, 16).0, blue, "the ceiling hides the level");
+        assert!(shoot(&mut gpu, serde_json::json!({"cut-y": null, "full-bright": false})) == plain, "off: the same pixels");
+        let cut = shoot(&mut gpu, serde_json::json!({"cut-y": 2}));
+        assert_eq!(cut.get_pixel(8, 16).0, [0, 0, 0, 255], "cut: the dark, foggy floor shows");
+        let both = shoot(&mut gpu, serde_json::json!({"cut-y": 2, "full-bright": true}));
+        assert_eq!(both.get_pixel(28, 16).0, [255; 4], "the wall's lower part through the cut: unlit, its tint white, no fog");
+        let floor = both.get_pixel(8, 16).0;
+        assert!(floor[0] > 60 && floor[0] == floor[1] && floor[1] == floor[2], "full bright: a plain grey floor {floor:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

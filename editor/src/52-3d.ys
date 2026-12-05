@@ -11,11 +11,19 @@
 #   drag the ring turn around y (rot)
 # With Grid on, moves go in steps of half a unit and turns in 15 degrees.
 # In a scene without 3D entities it leaves the view to the editor.
+#
+# For an indoor level, the panel's View row (above the inspector) has
+# Cut above y (hide what is above a height, so the ceiling doesn't hide the
+# level) and Full bright (plain light: no color tints, lamps or fog). They
+# change only the editor's view (the viewport's cut-y and full-bright,
+# draw::View3d) for this session; Play shows the game as it draws itself.
 
 ED-3D-FOV =: 60
 ED-3D-SNAP =: 0.5
 ED-3D-TURN =: clojure::math/PI / 12
 ED-3D-AXES =:: [[[1, 0, 0], '#ff5a5a'], [[0, 1, 0], '#6ee06e'], [[0, 0, 1], '#5a9bff']]
+# Where Cut above y cuts until it is moved: a storey above the grid.
+ED-3D-CUT-Y =: 2
 
 defn ed-pos3?(p): vector?(p) && (count(p) == 3) && every?(number? p)
 
@@ -31,6 +39,28 @@ defn ed-3d-placed(s e):
   if contains?(e "parent"): merge(e select-keys(ed-world(s e) ["pos" "rot" "scale"])) e
 
 defn ed-3d-scene?(s): boolean(seq(ed-3d-entries(s)))
+
+# ---- the view options (Cut above y, Full bright)
+
+# {"cut" bool "cut-y" height "bright" bool}, kept in s.tools.3d whichever
+# tool is on (the view-3d command sets them too).
+defn ed-3d-view(s):
+  st =: get-in(s ["tools" "3d"] {})
+  =>: hash-map("cut" boolean(get(st "cut")) "cut-y" get(st "cut-y" ED-3D-CUT-Y) "bright" boolean(get(st "bright")))
+
+defn ed-3d-view-set(s m): assoc-in(s ["tools" "3d"] merge(get-in(s ["tools" "3d"] {}) m))
+
+# The height things above are cut at, or nil.
+defn ed-3d-cut(s):
+  v =: ed-3d-view(s)
+  when get(v "cut"): get(v "cut-y")
+
+# The entries the view shows: with the cut on, not those above it (no dot,
+# no click).
+defn ed-3d-shown(s):
+  cut =: ed-3d-cut(s)
+  es =: ed-3d-entries(s)
+  if cut: filter(\(get(second(_) "pos").1 <= cut) es) es
 
 # Where the camera starts: looking down at the middle of the entities, far
 # enough back to see them all.
@@ -67,7 +97,39 @@ defn ed-3d-camera?(s): not(ed-3d-scene?(s))
 defn ed-3d-markers?(s): not(ed-3d-scene?(s))
 
 defn ed-3d-viewport(s r):
-  if ((s.mode != "play") && ed-3d-scene?(s)): hash-map("camera3d" ed-3d-cam(s)) {}
+  when ((s.mode != "play") && ed-3d-scene?(s)):
+    cut =: ed-3d-cut(s)
+    bright =: get(ed-3d-view(s) "bright")
+    =>: merge(hash-map("camera3d" ed-3d-cam(s)) if(cut {"cut-y" cut} {}) if(bright {"full-bright" true} {}))
+
+# The right panel: the View row over the inspector (the live one in Play).
+ED-3D-VIEW-H =: 100
+
+defn ed-3d-panel(ui s r):
+  cond:
+    (s.mode == "play"): ed-live-inspector(ui s r)
+    not(ed-3d-scene?(s)): ed-inspector(ui s r)
+    else:
+      parts =: ui-cut(r "top" ED-3D-VIEW-H)
+      ui =: ed-3d-view-panel(ui s parts.0)
+      =>: ed-inspector(ui s parts.1)
+
+defn ed-3d-view-panel(ui s r):
+  v =: ed-3d-view(s)
+  ui =: ui-panel(ui "3d-view-panel" r "View")
+  b =: ui-inset(ui-body(ui "3d-view-panel") 8)
+  ui =: ui-toggle(ui "3d-cut" vector(b.0 b.1 130 28) "Cut above y" get(v "cut"))
+  ui =: ui-tooltip(ui "3d-cut-tip" vector(b.0 b.1 130 28) "Hide what is above this height (a ceiling), in the editor only")
+  ui =: ui-number(ui "3d-cut-y" vector((b.0 + 138) b.1 80 28) get(v "cut-y") {"step" 0.25 "decimals" 2})
+  ui =: ui-toggle(ui "3d-bright" vector(b.0 (b.1 + 34) 130 28) "Full bright" get(v "bright"))
+  =>: ui-tooltip(ui "3d-bright-tip" vector(b.0 (b.1 + 34) 130 28) "Plain light (no color tints, lamps or fog), in the editor only")
+
+# Moving the height turns the cut on.
+defn ed-3d-edits(s ui in lay):
+  s =: if(ui-changed?(ui "3d-cut") ed-3d-view-set(s {"cut" boolean(ui-value(ui "3d-cut" false))}) s)
+  s =: if(ui-changed?(ui "3d-cut-y") ed-3d-view-set(s {"cut" true "cut-y" double(ui-value(ui "3d-cut-y" ED-3D-CUT-Y))}) s)
+  s =: if(ui-changed?(ui "3d-bright") ed-3d-view-set(s {"bright" boolean(ui-value(ui "3d-bright" false))}) s)
+  =>: vector(s [])
 
 # ---- projection: world -> the editor's screen
 
@@ -179,7 +241,7 @@ defn ed-3d-handle-at(s r m):
 defn ed-3d-hit(s r m):
   ray =: ed-3d-ray(s r m)
   hit =: fn([[id e]] when-let([t ray3-box(ray box3(get(e "pos") get(e "scale" 1)))] vector(t id)))
-  =>: second(first(sort-by(first keep(hit ed-3d-entries(s)))))
+  =>: second(first(sort-by(first keep(hit ed-3d-shown(s)))))
 
 # The angle of point h around p, in the turn direction of rot (yaw).
 defn ed-3d-angle(p h): clojure::math/atan2((p.2 - h.2) (h.0 - p.0))
@@ -343,7 +405,7 @@ defn ed-3d-grid(s pr):
   =>: concat(xs zs axes)
 
 defn ed-3d-dots(s pr):
-  keep: \(when-let([p ed-3d-screen(pr get(second(_) "pos"))] hash-map("circle" [p.0 p.1 3] "color" "#ffffffa0"))) ed-3d-entries(s)
+  keep: \(when-let([p ed-3d-screen(pr get(second(_) "pos"))] hash-map("circle" [p.0 p.1 3] "color" "#ffffffa0"))) ed-3d-shown(s)
 
 defn ed-3d-gizmo(s pr):
   sel =: ed-3d-sel(s)

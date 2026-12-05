@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: the 3D tool's Cut above y and Full bright** ([#406](https://github.com/Bogay/ysengine/issues/406)). A
+  View row over the inspector in the 3D tool: Cut above y hides the level's 3D above a height (per pixel,
+  so walls through the cut show their lower part; meshes wholly above it are not picked), so a ceiling no
+  longer hides an indoor level; Full bright draws the scene with `color` tints white, a plain grey sun and
+  no point lights or fog, so a dark game is visible. Editor view only, for the session; also
+  `{cmd: view-3d, cut, cut-y, bright}`. They are the new `cut-y` and `full-bright` options of a host's
+  `viewport` (desktop and browser); games draw the very same pixels.
+
 - **Pad B closes UI popups.** `ui-binds` has a `cancel` action (escape, `pad-b`), and popup menus,
   dropdowns, the colour picker, modals (which emit `"cancel"`), drags and number typing use it
   instead of the escape key alone, so a menu opened with the pad can be closed with it (Steam Deck,
