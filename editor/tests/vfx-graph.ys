@@ -83,6 +83,8 @@ texts =: \(set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq test-view(
   expect("and leaves the scene alone" ed-doc(ctrl-z) ed-doc(off))
   expect("redo does it again" get-in(ed-fx-data(redone id) ["init" 1 "off"]) true)
   expect("nothing to undo, the scene's undo runs" nothing nil)
+  expect("the toolbar's Undo is on for the graph's edits" mapv(\(ed-tool-can-take-back?(_ false)) [off g0]) [true false])
+  expect("and Redo after an undo" ed-tool-can-take-back?(undone true) true)
   expect("a block's name picks it for the side panel" get(vg-state(named) "sel") ["init" 1])
   expect("its row on the canvas becomes one line" mapv(\(get(_ "side")) named-rows) [false true false])
   expect("the side panel shows its card" contains?(texts(named) "init block 2") true)

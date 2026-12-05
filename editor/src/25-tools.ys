@@ -82,6 +82,10 @@ defn ed-tool-call(s part args default):
 
 defn ed-tool-has?(s part): boolean(ed-tool-fn(get(s "tool" "select") part))
 
+# Whether the tool's take-back hook has something to undo (redo true: redo),
+# for the toolbar's Undo and Redo buttons.
+defn ed-tool-can-take-back?(s redo): boolean((s.mode != "play") && ed-tool-call(s "take-back" [s redo] nil))
+
 defn ed-tool-state(s): get-in(s ["tools" get(s "tool" "select")] {})
 
 defn ed-tool-set(s st): assoc-in(s ["tools" get(s "tool" "select")] st)
