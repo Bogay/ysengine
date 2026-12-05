@@ -54,6 +54,25 @@ pub fn memory_used() -> f64 {
     ysc::mem::live() as f64
 }
 
+/// The most the page's runtimes held since the last
+/// [`memory_reset_peak`] (the profile report's `heap-peak-bytes`).
+#[wasm_bindgen]
+pub fn memory_peak() -> f64 {
+    ysc::mem::peak() as f64
+}
+
+/// Start the peak again from now (the profiler turned on).
+#[wasm_bindgen]
+pub fn memory_reset_peak() {
+    ysc::mem::reset_peak();
+}
+
+/// The page's memory limit in bytes.
+#[wasm_bindgen]
+pub fn memory_limit() -> f64 {
+    ysc::mem::limit().map_or(0.0, |b| b as f64)
+}
+
 #[wasm_bindgen]
 pub struct YsInstance {
     inner: ysc_host::Instance,
@@ -236,6 +255,18 @@ impl YsInstance {
     /// last `cap` calls; 0 stops). False when the profiler is off.
     pub fn profile_trace(&mut self, cap: u32) -> bool {
         self.inner.profile_trace(cap as usize)
+    }
+
+    /// Approximate bytes the game's state retains (one walk, no JSON), for
+    /// the memory profiler's samples (src/memprof.rs on the desktop).
+    pub fn state_bytes(&self) -> f64 {
+        self.inner.global_retained_bytes("engine-current") as f64
+    }
+
+    /// The state's size, counts and `top` largest parts as JSON text
+    /// (ysc_host::Instance::state_memory).
+    pub fn state_memory(&self, top: u32, depth: u32) -> String {
+        self.inner.state_memory(top as usize, depth as usize).to_string()
     }
 
     /// Turn the debugger on, change it or turn it off; answers its state as

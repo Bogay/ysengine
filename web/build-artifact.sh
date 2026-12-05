@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 scripts/build-web.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,secrets.js,gpu.js,wasm.js,ys.js,ysc.js,style.css} "$out/"
+cp web/*.js web/style.css "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"

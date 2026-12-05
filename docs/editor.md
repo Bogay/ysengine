@@ -642,8 +642,8 @@ The Profile tab has four views:
   when it fits, and p50, p95, p99 and the slowest tick under it
   ([spikes](performance.md#spikes-each-ticks-time)).
 - **Memory**: the state, heap and history sizes, a growth warning, and the
-  state's largest parts ([memory](performance.md#what-takes-the-memory);
-  desktop only for now).
+  state's largest parts ([memory](performance.md#what-takes-the-memory)). In the
+  browser the heap is the whole page's.
 
 ## Input
 
