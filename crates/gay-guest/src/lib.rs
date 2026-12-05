@@ -59,7 +59,8 @@ fn guest_call(args: &[Value]) -> R<Value> {
     let a = g.call(index, &args[2..])?;
     if TWICE.with(|t| t.get()) {
         let b = g.call(index, &args[2..])?;
-        if a != b {
+        // (Printed too: NaN is not = to itself, but the same NaN twice is pure.)
+        if a != b && ysc::value::pr_str(&a) != ysc::value::pr_str(&b) {
             let name = names.get(index).map_or("?", String::as_str);
             return err(format!(
                 "plugin function {name} gave {} and then {} for the same arguments: plugin functions must not keep \
@@ -165,7 +166,8 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
-    /// Export 0 adds its numbers (plus `bump`), export 1 counts its calls.
+    /// Export 0 adds its numbers (plus `bump`), export 1 counts its calls,
+    /// export 2 gives `[NaN]`.
     struct Fake {
         bump: i64,
         calls: Cell<i64>,
@@ -175,6 +177,7 @@ mod tests {
         fn call(&self, index: usize, args: &[Value]) -> R<Value> {
             match index {
                 0 => Ok(Value::Int(args.iter().map(|a| if let Value::Int(i) = a { *i } else { 0 }).sum::<i64>() + self.bump)),
+                2 => Ok(Value::vec(vec![Value::Float(f64::NAN)])),
                 _ => {
                     self.calls.set(self.calls.get() + 1);
                     Ok(Value::Int(self.calls.get()))
@@ -188,7 +191,7 @@ mod tests {
     }
 
     fn exports() -> Vec<Export> {
-        ["fake-add", "fake-count"].map(|n| Export { name: n.into(), ..Export::default() }).to_vec()
+        ["fake-add", "fake-count", "fake-nan"].map(|n| Export { name: n.into(), ..Export::default() }).to_vec()
     }
 
     #[test]
