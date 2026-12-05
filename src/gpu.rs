@@ -543,8 +543,9 @@ pub struct Gpu {
     /// `spare_canvases`.
     canvases: HashMap<String, Canvas>,
     spare_canvases: Vec<u32>,
-    /// The canvases being drawn now (outermost first): one can't draw itself.
-    drawing_canvases: Vec<String>,
+    /// The canvases being drawn now (outermost first), each with the
+    /// canvases it has drawn from so far: one can't draw itself.
+    drawing_canvases: Vec<(String, Vec<(String, u64)>)>,
     /// While a canvas is drawn: its background, which `draw_batches` clears
     /// the target to (no letterbox, clear stays clear).
     canvas_clear: Option<[f32; 4]>,
@@ -555,12 +556,16 @@ pub struct Gpu {
 }
 
 /// A `canvas` image (`draw::Builder::canvas`): its slot in `Gpu::textures`,
-/// its size, the hash of what it holds, and whether this frame drew it.
+/// its size, the hash of what it holds, whether this frame drew it, which
+/// drawing it holds (`version`), and the canvases (name, version) it drew
+/// from: it is drawn again when one of those changes, too.
 struct Canvas {
     id: u32,
     size: (u32, u32),
     key: u64,
     seen: bool,
+    version: u64,
+    deps: Vec<(String, u64)>,
 }
 
 /// Frame timing on the GPU with timestamp queries. Each render pass of a
@@ -2777,14 +2782,19 @@ impl Textures for Gpu {
         match self.canvases.get_mut(name) {
             Some(c) => {
                 c.seen = true;
-                c.size == size && c.key == key
+                if c.size != size || c.key != key {
+                    return false;
+                }
             }
-            None => false,
+            None => return false,
         }
+        // The canvases it drew from must be drawn this frame, as they were then.
+        let c = &self.canvases[name];
+        c.deps.iter().all(|(d, v)| self.canvases.get(d).is_some_and(|d| d.seen && d.version == *v))
     }
 
     fn canvas_draw(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64) -> Vec<String> {
-        if self.drawing_canvases.iter().any(|d| d == name) {
+        if self.drawing_canvases.iter().any(|d| d.0 == name) {
             return vec!["a canvas can't draw itself".into()];
         }
         let max = self.device.limits().max_texture_dimension_2d;
@@ -2834,9 +2844,9 @@ impl Textures for Gpu {
             }
         };
         // Known (at its new size) before it is drawn, so what it draws sees it.
-        self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true });
         self.canvas_draws += 1;
-        self.drawing_canvases.push(name.to_string());
+        self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new() });
+        self.drawing_canvases.push((name.to_string(), Vec::new()));
         let mut problems = Vec::new();
         let (batches, scenes3d, lights) = {
             let mut b = draw::Builder::new(self);
@@ -2859,9 +2869,10 @@ impl Textures for Gpu {
         (self.scaling, self.canvas_clear) = (Scaling::Stretch, Some(background));
         self.draw_batches(&view, size, size, background, &batches, &lights, &scenes3d);
         (self.scaling, self.canvas_clear) = (saved, saved_clear);
-        self.drawing_canvases.pop();
+        let deps = self.drawing_canvases.pop().map(|d| d.1).unwrap_or_default();
         if let Some(c) = self.canvases.get_mut(name) {
             c.key = key;
+            c.deps = deps;
         }
         problems
     }
@@ -2872,10 +2883,15 @@ impl Textures for Gpu {
         if let Some(c) = self.canvases.get(name).filter(|c| c.seen || !self.in_frame) {
             // A canvas can't draw itself (a texture can't be read and drawn
             // into in one pass).
-            if self.drawing_canvases.iter().any(|d| d == name) {
+            if self.drawing_canvases.iter().any(|d| d.0 == name) {
                 return None;
             }
-            return Some((c.id, c.size.0 as f32, c.size.1 as f32));
+            let found = (c.id, c.size.0 as f32, c.size.1 as f32);
+            // The canvas being drawn now depends on this one.
+            if let Some((_, deps)) = self.drawing_canvases.last_mut() {
+                deps.push((name.to_string(), c.version));
+            }
+            return Some(found);
         }
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
@@ -3516,6 +3532,23 @@ mod tests {
         let big = serde_json::json!([{"canvas": "e", "size": [size, 2]}]);
         draw(&mut gpu, &big);
         assert!(!gpu.canvases.contains_key("e"));
+        // A canvas drawn from another is drawn again when that one changes,
+        // though its own commands are the same.
+        let nested = |color: serde_json::Value| {
+            serde_json::json!([
+                {"canvas": "inner", "size": [2, 2], "background": color},
+                {"canvas": "outer", "size": [4, 4], "draw": [{"sprite": "inner", "x": 0, "y": 0, "w": 4, "h": 4}]},
+                {"sprite": "outer", "x": 0, "y": 0, "w": 32, "h": 32}
+            ])
+        };
+        let img = draw(&mut gpu, &nested(red.clone()));
+        assert_eq!(img.get_pixel(16, 16).0, [255, 0, 0, 255]);
+        let draws = gpu.canvas_draws;
+        draw(&mut gpu, &nested(red.clone()));
+        assert_eq!(gpu.canvas_draws, draws, "nothing changed, nothing drawn");
+        let img = draw(&mut gpu, &nested(serde_json::json!([0, 0, 1, 1])));
+        assert_eq!(gpu.canvas_draws, draws + 2, "inner changed, so both are drawn");
+        assert_eq!(img.get_pixel(16, 16).0, [0, 0, 255, 255], "outer shows the new inner");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
