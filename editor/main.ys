@@ -52,7 +52,7 @@ defn config()::
   wake: [mouse-move]
   background: '#101218'
   fonts: [outfit, mono]
-  engine: "0.2"
+  engine: "0.3"
   requires: [credits]
 
 defn init(env):
