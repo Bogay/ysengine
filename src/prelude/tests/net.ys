@@ -16,6 +16,8 @@ net-test-meta =::
   seed: 1
   net: {me: 0, players: 3, meta: [{name: "  Ann  ", hue: 210}, {}, {name: 7}], accounts: [null, {id: "test:bob", name: Bob}, null]}
 
+net-test-watch-env =:: {"net": {"watching": true, "players": 2}}
+
 net-test-local =:: {"dt": 0.5, "tick": 3, "keys": {"w": true}}
 
 net-test-open-env =:: {"net": {"me": 0, "players": 3, "seats": "open", "seated": [0], "meta": [{"name": "Ann"}]}}
@@ -35,6 +37,8 @@ net-test-open-left =::
 
 =>: check(
   expect("online env" net-online?(net-test-env) true)
+  expect("watching" [net-watching?(net-test-watch-env) net-watching?(net-test-env) net-watching?({})] [true false false])
+  expect("a spectator is online and reads as player 0" [net-online?(net-test-watch-env) net-me(net-test-watch-env)] [true 0])
   expect("open seats - online" net-online?(net-test-open-in) true)
   expect("open seats - open?" [net-open?(net-test-open-env) net-open?(net-test-env)] [true false])
   expect("open seats - here" [net-here?(net-test-open-in 0) net-here?(net-test-open-in 1) net-here?(net-test-local 0)] [true false true])

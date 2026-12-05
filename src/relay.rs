@@ -239,10 +239,17 @@ pub struct Hello {
     /// players in and lets them go while it plays, up to this many seats.
     /// None for fixed seats, the default (and every client from before).
     pub open: Option<usize>,
+    /// A spectator (`watch: true`): they take no seat and send no input,
+    /// and get the room's `start`, its log and every message the players
+    /// get, from any room that plays (`Room::watch`).
+    pub watch: bool,
 }
 
 /// The most seats a room has, fixed or open.
 pub const MAX_SEATS: usize = 16;
+
+/// The most spectators one room takes at once.
+pub const MAX_WATCHERS: usize = 32;
 
 /// Check a client's first message against the relay's protocol version and
 /// gate, at `now` (seconds since 1970). `Err` holds the `error` message to
@@ -290,6 +297,7 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
         netcode: netcode_of(hello),
         packs: s("packs").chars().take(64).collect(),
         open,
+        watch: hello.get("watch").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -462,6 +470,18 @@ pub struct Rejoined {
     /// A new player in a started open room, not one coming back: `back` is
     /// their `joined`, which `Room::seat_logged` stamps with its tick.
     pub joined: bool,
+}
+
+/// A spectator came in (`Room::watch`). The relay sends them `welcome`, and
+/// when the room plays, `start` and the logged messages from `from` on;
+/// after that, everything it sends the players. Nobody else hears of them.
+#[derive(Debug)]
+pub struct Watching {
+    pub welcome: Value,
+    /// The room's `start`, when it plays already (otherwise it comes to
+    /// them with everyone's).
+    pub start: Option<Value>,
+    pub from: u64,
 }
 
 impl Room {
@@ -699,6 +719,65 @@ impl Room {
             start
         });
         Ok(Seated { me, welcome, start, rejoined: None })
+    }
+
+    /// Let a spectator in (`Hello::watch`), with `watchers` already
+    /// watching, or say why not. They may come before the start or at any
+    /// time after it, to a room with fixed or open seats, but only to a room
+    /// somebody opened, and with the game, runtime, netcode, packages, seats
+    /// and password the players need. A spectator of a game already playing
+    /// replays it from the log, so a room whose log grew too big takes none.
+    /// A spectator coming back after a drop (`from` past 0) gets the log
+    /// from there.
+    ///
+    /// Their welcome says `watching: true` and has no player number; when
+    /// the room plays, `resume` says up to which tick the log replays (the
+    /// first one some player's input is not in yet).
+    pub fn watch(&self, name: &str, hello: &Hello, log: &Log, watchers: usize) -> Result<Watching, Value> {
+        if self.is_empty() {
+            return Err(error(format!("room {name} has no game to watch")));
+        }
+        if self.game != hello.game {
+            return Err(error(format!("room {name} is playing {:?}, not {:?}", self.game, hello.game)));
+        }
+        if self.runtime != hello.runtime {
+            return Err(self.other_runtime(name, hello));
+        }
+        if self.netcode != hello.netcode {
+            return Err(self.other_netcode(name, hello));
+        }
+        if self.other_packs(hello) {
+            return Err(self.other_packs_error(name, hello));
+        }
+        if self.open.is_some() != hello.open.is_some() {
+            return Err(self.other_seats(name));
+        }
+        if self.password != hello.password {
+            let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
+            return Err(error(format!("room {name} {why}")));
+        }
+        if watchers >= MAX_WATCHERS {
+            return Err(error(format!("room {name} has as many spectators as it takes ({MAX_WATCHERS})")));
+        }
+        if self.started && log.full {
+            return Err(error(format!("room {name} has played too long for anyone to watch it now")));
+        }
+        let mut welcome = json!({"type": "welcome", "watching": true, "players": self.players, "room": name});
+        if let Some(a) = &hello.account {
+            welcome["account"] = a.to_json();
+        }
+        if !self.started {
+            return Ok(Watching { welcome, start: None, from: 0 });
+        }
+        welcome["resume"] = json!(self.frontier(log));
+        Ok(Watching { welcome, start: Some(self.start_message()), from: hello.from })
+    }
+
+    /// The first tick some seated player's input has not reached the relay
+    /// for: every tick before it is in the log.
+    fn frontier(&self, log: &Log) -> u64 {
+        let seated = (0..self.seats.len()).filter(|&i| self.seats[i].taken());
+        seated.map(|i| log.resume(i, self.delay)).min().unwrap_or_else(|| log.resume(0, self.delay))
     }
 
     /// The refusal for a player whose game has fixed seats in a room with
@@ -1418,7 +1497,7 @@ mod tests {
     #[test]
     fn hellos_are_checked() {
         let h = json!({"type": "hello", "version": VERSION, "token": "a"});
-        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, meta: Map::new(), rejoin: vec![], from: 0, runtime: "libys".into(), netcode: "lockstep".into(), packs: "".into(), open: None };
+        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, meta: Map::new(), rejoin: vec![], from: 0, runtime: "libys".into(), netcode: "lockstep".into(), packs: "".into(), open: None, watch: false };
         assert_eq!(check_hello(&h, &Gate::token(Some("a")), 0).unwrap(), want);
         assert!(check_hello(&json!({"type": "hello", "version": VERSION, "room": LOBBY_PATH}), &Gate::default(), 0).is_err());
         assert!(check_hello(&h, &Gate::token(Some("b")), 0).unwrap_err()["message"].as_str().unwrap().contains("token"));
@@ -1701,6 +1780,49 @@ mod tests {
             h["rejoin"] = json!(r);
         }
         check_hello(&h, &Gate::default(), 0).unwrap()
+    }
+
+    /// A spectator (`watch: true`) takes no seat: before the start they
+    /// wait for it, after it they get the start and where the log ends;
+    /// they need what a player needs, and a room takes `MAX_WATCHERS`.
+    #[test]
+    fn spectators_watch_without_a_seat() {
+        let watcher = |extra: Value| {
+            let mut h = json!({"type": "hello", "room": "r", "game": "G", "version": VERSION, "watch": true});
+            for (k, v) in extra.as_object().unwrap() {
+                h[k.as_str()] = v.clone();
+            }
+            check_hello(&h, &Gate::default(), 0).unwrap()
+        };
+        assert!(watcher(json!({})).watch);
+        assert!(!hello("G").watch);
+        let mut room = Room::new(&hello("G"));
+        let mut log = Log::default();
+        let refused = |r: Result<Watching, Value>| r.unwrap_err()["message"].as_str().unwrap().to_string();
+        assert!(refused(room.watch("r", &watcher(json!({})), &log, 0)).contains("no game to watch"));
+        room.seat("r", &hello("G"), || 7, || "s0".into()).unwrap();
+        let w = room.watch("r", &watcher(json!({})), &log, 0).unwrap();
+        assert_eq!(w.welcome, json!({"type": "welcome", "watching": true, "players": 2, "room": "r"}));
+        assert!(w.start.is_none(), "before the start the spectator waits");
+        assert!(refused(room.watch("r", &watcher(json!({"game": "H"})), &log, 0)).contains("\"H\""));
+        assert!(refused(room.watch("r", &watcher(json!({"netcode": "rollback"})), &log, 0)).contains("netcode"));
+        assert!(refused(room.watch("r", &watcher(json!({"seats": "open"})), &log, 0)).contains("open"));
+        assert!(refused(room.watch("r", &watcher(json!({})), &log, MAX_WATCHERS)).contains("spectators"));
+        let started = room.seat("r", &hello("G"), || 7, || "s1".into()).unwrap();
+        assert!(started.start.is_some());
+        assert_eq!(room.seated(), 2, "spectators take no seat");
+        input(&mut log, 0, 3..40);
+        input(&mut log, 1, 3..35);
+        let w = room.watch("r", &watcher(json!({"from": 20})), &log, 1).unwrap();
+        assert_eq!(w.welcome["resume"], json!(35), "the log reaches the first tick a player's input is missing for");
+        assert_eq!(w.start.unwrap()["seed"], json!(7));
+        assert_eq!(w.from, 20);
+        log.give_up();
+        assert!(refused(room.watch("r", &watcher(json!({})), &log, 0)).contains("too long"));
+        let mut locked = Room::new(&check_hello(&json!({"type": "hello", "room": "r", "game": "G", "version": VERSION, "password": "pw"}), &Gate::default(), 0).unwrap());
+        locked.seat("r", &check_hello(&json!({"type": "hello", "room": "r", "game": "G", "version": VERSION, "password": "pw"}), &Gate::default(), 0).unwrap(), || 1, || "s".into()).unwrap();
+        assert!(refused(locked.watch("r", &watcher(json!({})), &Log::default(), 0)).contains("password"));
+        assert!(locked.watch("r", &watcher(json!({"password": "pw"})), &Log::default(), 0).is_ok());
     }
 
     fn input(log: &mut Log, p: usize, ticks: std::ops::Range<u64>) {

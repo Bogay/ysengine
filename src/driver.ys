@@ -127,12 +127,13 @@ defn engine-drop-frames(ids):
 # mismatch found later can still show what the state was.
 defonce engine-hashed: atom({})
 
-# What the machines must agree on: the state without env.net.me, which games
-# keep as "net" (the net prelude module reads it there) and which is the one
-# thing that differs between the machines.
+# What the machines must agree on: the state without env.net.me (or a
+# spectator's env.net.watching), which games keep as "net" (the net prelude
+# module reads it there) and which is the one thing that differs between
+# the machines.
 defn engine-shared-state(s):
   if (map?(s) && map?(get(s "net"))):
-    then: assoc(s "net" dissoc(get(s "net") "me"))
+    then: assoc(s "net" dissoc(get(s "net") "me" "watching"))
     else: s
 
 defn engine-hash(tick old):

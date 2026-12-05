@@ -1,6 +1,6 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]
+//!   gay-engine run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]
 //!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
@@ -403,6 +403,9 @@ struct NetPlay {
     sync_log: Option<Option<u64>>,
     /// The room has open seats (#485): players come and go while it plays.
     open: bool,
+    /// We only watch (`run --net URL --watch`): no seat, no input, nothing
+    /// sent, and the game runs only ticks every player's input is in for.
+    watching: bool,
 }
 
 impl Drop for NetPlay {
@@ -411,7 +414,7 @@ impl Drop for NetPlay {
     /// back. (In a room with fixed seats the seat is held, so a closed
     /// window or tab can come back to the match.)
     fn drop(&mut self) {
-        if self.open && self.gone.is_none() {
+        if self.open && self.gone.is_none() && !self.watching {
             // The engine may be about to exit: see the message out.
             let client = std::mem::replace(&mut self.client, net::Client::gone());
             client.finish(json!({"type": "leave"}), Duration::from_millis(500));
@@ -569,6 +572,7 @@ impl NetPlay {
         sync.seat(&j.start);
         NetPlay {
             open: j.start.get("seats").and_then(Value::as_str) == Some("open"),
+            watching: j.watching(),
             sync,
             gone: None,
             stalled: None,
@@ -607,9 +611,14 @@ impl NetPlay {
         }
     }
 
-    /// Get our seat back over a new connection (the old one dropped).
+    /// Get our seat back over a new connection (the old one dropped); a
+    /// spectator asks for the log from where they are.
     fn reconnect(&mut self) {
-        let Some(secret) = &self.secret else { return };
+        let hello = match &self.secret {
+            _ if self.watching => net::watch_hello(&self.url, &self.title, self.sync.rejoin_from(), self.sync.rollback(), &Default::default()),
+            Some(secret) => net::rejoin_hello(&self.url, &self.title, secret, self.sync.rejoin_from(), self.sync.rollback()),
+            None => return,
+        };
         let now = Instant::now();
         let since = self.reconnect.map_or(now, |r| r.0);
         if now - since > RECONNECT_FOR {
@@ -621,7 +630,7 @@ impl NetPlay {
         }
         self.reconnect = Some((since, now + Duration::from_secs(1)));
         self.client = net::Client::open(&self.url);
-        self.client.send(net::rejoin_hello(&self.url, &self.title, secret, self.sync.rejoin_from(), self.sync.rollback()));
+        self.client.send(hello);
     }
 
     /// Back in our seat over the new connection: send again the inputs the
@@ -633,6 +642,13 @@ impl NetPlay {
         }
         for (tick, input) in self.sent.iter().filter(|(t, _)| *t >= resume) {
             self.client.send(json!({"type": "input", "tick": tick, "input": input}));
+        }
+    }
+
+    /// Send the desync check's hashes or state (a spectator keeps them).
+    fn send_check(&self, msg: Value) {
+        if self.reconnect.is_none() && !self.watching {
+            self.client.send(msg);
         }
     }
 
@@ -696,14 +712,13 @@ fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
     }
     np.desync = Some(format!("{d}; states saved as desync-tick{}-player*.json", d.tick));
     // Our hashes still waiting go first, so the others find it too.
-    if let Some(msg) = np.hashes.flush()
-        && np.reconnect.is_none() {
-        np.client.send(msg);
+    if let Some(msg) = np.hashes.flush() {
+        np.send_check(msg);
     }
     let msg = json!({"type": "state", "tick": d.tick, "state": state});
     if net::encode(&msg).len() <= net::MAX_STATE_BYTES {
-        np.client.send(msg);
-    } else {
+        np.send_check(msg);
+    } else if !np.watching {
         eprintln!("[net] the state is too big to send to the other players");
     }
 }
@@ -1345,6 +1360,8 @@ impl App {
                         }
                         // Our seat, back over a new connection.
                         Some("welcome") if m["rejoined"] == true => np.reconnected(&m),
+                        // Watching again: the log goes on from where we were.
+                        Some("welcome") if m["watching"] == true && m.get("resume").is_some() && np.reconnect.is_some() => np.reconnected(&m),
                         // A plain welcome while reconnecting: the relay no
                         // longer has our game (it restarted), so it seated us
                         // in a new room of the same name.
@@ -1373,7 +1390,7 @@ impl App {
                     }
                 }
                 net::Event::Closed(why) => {
-                    if np.secret.is_some() && np.gone.is_none() {
+                    if (np.secret.is_some() || np.watching) && np.gone.is_none() {
                         dropped = true;
                     } else {
                         np.end(format!("lost the relay: {why}"));
@@ -1478,9 +1495,7 @@ impl App {
                 && let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
                 // Every tick is hashed, sent HASH_BATCH at a time.
                 for msg in np.hashes.push(t, h, 1, net::HASH_BATCH) {
-                    if np.reconnect.is_none() {
-                        np.client.send(msg);
-                    }
+                    np.send_check(msg);
                 }
                 if let Some(d) = np.check.mine(t, h) {
                     desync_found(np, &self.game, d);
@@ -1502,7 +1517,7 @@ impl App {
         let rate = self.game.config.tick_rate.max(1);
         let dt = 1.0 / rate as f64;
         let Some(np) = self.net.as_mut() else { return };
-        let (catching, gone) = (np.catching_up(), np.gone.is_some());
+        let (catching, gone, watching) = (np.catching_up(), np.gone.is_some(), np.watching);
         let Sync::Roll(rp) = &mut np.sync else { return };
         // GAY_NET_SYNC_LOG=1 prints the overlay's line once a second too
         // (web/net-physics.e2e.mjs reads it).
@@ -1512,7 +1527,7 @@ impl App {
         self.acc += elapsed;
         // Time sync: one that runs ahead of the others lets a tick go by.
         // Measured once per tick due (not per frame: frames may come faster).
-        if !catching && !gone && self.acc >= dt && rp.should_skip(rate) {
+        if !catching && !gone && !watching && self.acc >= dt && rp.should_skip(rate) {
             self.acc = (self.acc - dt).max(0.0);
         }
         let mut steps = 0;
@@ -1643,9 +1658,7 @@ impl App {
                         if let Some(a) = ack {
                             msg["ack"] = json!(a);
                         }
-                        if np.reconnect.is_none() {
-                            np.client.send(msg);
-                        }
+                        np.send_check(msg);
                     }
                     if let Some(d) = np.check.mine(t, h) {
                         desync_found(np, &self.game, d);
@@ -2189,6 +2202,8 @@ struct Args {
     mute: bool,
     /// `run --net URL`: play online through the relay at URL.
     net: Option<String>,
+    /// `run --net URL --watch`: watch the room's game instead of playing.
+    watch: bool,
     players: usize,
     /// `--delay`: None takes the default for the game's netcode.
     delay: Option<u64>,
@@ -2231,7 +2246,7 @@ struct Args {
 }
 
 /// `gay-engine --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
+const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -2241,7 +2256,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
     let usage = USAGE;
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -2298,6 +2313,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--editor" => a.editor = Some(val()?.into()),
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
             "--players" => a.players = val()?.parse()?,
+            "--watch" if a.cmd == "run" => a.watch = true,
             "--delay" => a.delay = Some(val()?.parse()?),
             "--netcode" => a.netcode = Some(match val()?.as_str() {
                 "rollback" => true,
@@ -2336,6 +2352,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             other => bail!("unknown argument {other}\n{usage}"),
         }
     }
+    anyhow::ensure!(!a.watch || a.net.is_some(), "--watch needs --net URL (the room to watch)");
     if replay_flag {
         anyhow::ensure!(a.net.is_none(), "--replay cannot be used with --net");
         a.cmd = "replay".into();
@@ -2475,7 +2492,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -2786,18 +2803,27 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
             0 => 2,
             n => n,
         };
-        let joined = net::join_with(url, &game.config.title, start_with, delay, wants.is_some(), &secrets.all(), &args.meta)?;
-        let rollback = rollback_mode(&game, &joined.start);
+        let joined = match args.watch {
+            true => net::watch_with(url, &game.config.title, wants.is_some(), &args.meta)?,
+            false => net::join_with(url, &game.config.title, start_with, delay, wants.is_some(), &secrets.all(), &args.meta)?,
+        };
+        // A spectator never guesses: it runs the ticks every player's
+        // input is in for (a window of 0 plays lockstep).
+        let rollback = rollback_mode(&game, &joined.start).map(|w| if joined.watching() { 0 } else { w });
         game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(start_with as u64) as usize;
         game.net = net::net_env(joined.me, players, &joined.start);
         let newcomer = joined.welcome["joined"] == true;
-        let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets), rollback);
+        let secrets = (!args.watch).then_some(secrets);
+        let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, secrets, rollback);
         // Back in a match we left: init's settled effects (http) went out the first time.
         game.catching_up = np.catching_up();
         game.start();
         game.catching_up = false;
-        if np.catching_up() {
+        if np.watching {
+            let how = if np.catching_up() { format!("catching up to tick {}", np.catch_up) } else { "from the start".into() };
+            println!("[net] watching {} players, {how}", np.sync.players());
+        } else if np.catching_up() {
             let how = if newcomer { "in" } else { "back" };
             println!("[net] {how} as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
         } else {
@@ -2975,7 +3001,7 @@ impl Headless {
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
     pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
-        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None };
         Headless::open(&a)
     }
 

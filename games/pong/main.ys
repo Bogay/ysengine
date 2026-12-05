@@ -202,13 +202,17 @@ defn paddles(s)::
 defn hud(s):
   online =: net-online?(s)
   me =: net-me(s)
+  # A spectator (run --net URL --watch) plays neither side.
+  watching =: net-watching?(s)
   result =:
     cond:
+      watching: if((s.winner == 0) 'LEFT WINS' 'RIGHT WINS')
       online: if((s.winner == me) 'YOU WIN' 'YOU LOSE')
       s.winner == 0: 'YOU WIN'
       else: 'CPU WINS'
   msg =:
     cond:
+      watching: if((s.mode == 'over') result '')
       s.mode == 'serve': 'PRESS SPACE TO SERVE'
       s.mode == 'over': str(result ' - SPACE TO RESTART')
       else: ''
@@ -221,8 +225,10 @@ defn hud(s):
       hash-map("text" str(s.score.0) "x" ((W / 2) - 80) "y" 30 "size" 4 "color" "#7fdbff")
       hash-map("text" str(s.score.1) "x" ((W / 2) + 50) "y" 30 "size" 4 "color" "#ff7f9f")
       hash-map("text" msg "x" ((W / 2) - (count(msg) * 8)) "y" (H - 60) "size" 2 "color" "#c8d0e0")
-    when online:
+    when online && not(watching):
       vector: hash-map("text" "YOU" "x" (you-x + (PW / 2)) "y" (you-y - 20) "size" 2 "align" "center" "color" "#c8d0e0")
+    when watching:
+      vector: hash-map("text" "WATCHING" "x" (W / 2) "y" 70 "size" 1 "align" "center" "color" "#5a6680")
     when s.lobby:
       hint =: if(s.room str("ROOM " s.room " - ESC FOR LOBBY") "ESC FOR ONLINE LOBBY")
       vector: hash-map("text" hint "x" (W / 2) "y" (H - 30) "size" 1 "align" "center" "color" "#5a6680")

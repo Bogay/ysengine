@@ -39,6 +39,10 @@ defn update(s in):
   inputs (maps with `"keys"`).
 - `net-me(env)` is the player this machine controls, from 0 (0 offline). It also
   reads a state that kept `env.net` under `"net"`.
+- `net-watching?(env)` is true on a [spectator's](../multiplayer.md#spectators)
+  machine, which runs the game but controls nobody (`net-me` reads 0 there, so
+  a view shows player 0's side). Use it in `view`, say to show "watching" or to
+  let the spectator follow another player, never in `update`.
 - `net-name(env p)` is player `p`'s name: their account's name on a relay with
   [accounts](../multiplayer.md#player-accounts) (`env.net.accounts`), else the
   `"name"` in their [meta](../multiplayer.md#player-meta) (trimmed, at most 32

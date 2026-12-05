@@ -15,6 +15,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   tentacle) with FABRIK; `scene-ik(s ids target)` poses parent and child entities with either, so a
   rig from a scene or a prefab reaches for the mouse in one line. Only arithmetic and det trig, so it
   is safe in rollback and lockstep games.
+- **Spectators** ([#485](https://github.com/Bogay/ysengine/issues/485)). `gay-engine run <game> --net URL --watch`
+  (or `play.html?net=URL&watch=1`) watches a room's game without a seat: before it starts or in the
+  middle, in rooms with fixed or open seats, lockstep or rollback. A spectator replays the room's
+  log to catch up, then runs every tick the players run; the players never wait for them or hear
+  of them. On a spectator's machine `env.net` has `watching: true` and no `me`, and
+  `net-watching?(env)` says so. Both relays (`gay-engine serve` and the Cloudflare Worker) take up
+  to 32 per room. A spectator needs a relay this new: an older one says so instead of seating them.
 
 - **Images over HTTP** ([#470](https://github.com/Bogay/ysengine/issues/470)). An `http` GET with
   `"as" "image" "name" n` (prelude `http-image(id url name)`) answers with a picture instead of a body:

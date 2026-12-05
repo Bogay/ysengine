@@ -317,6 +317,9 @@ if [ $full = 1 ]; then
     else
       step web-open-seats env NODE_PATH="$(npm root -g)" node web/open-seats.e2e.mjs
       step web-open-seats-rollback env NODE_PATH="$(npm root -g)" node web/open-seats.e2e.mjs --netcode rollback
+      # Spectators (#485): a desktop and a browser watching a pong match.
+      step web-watch env NODE_PATH="$(npm root -g)" node web/watch.e2e.mjs
+      step web-watch-lockstep env NODE_PATH="$(npm root -g)" node web/watch.e2e.mjs --netcode lockstep
     fi
     # A short mixed desktop/browser physics match (scripts/net-physics.sh
     # runs the long ones, every combination).
