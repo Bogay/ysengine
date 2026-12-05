@@ -57,6 +57,12 @@ repo-paths =:
     filter \(page-name(subs(_ 8))):
       content-paths('content/')
 
+# content/docs, content/README.md and public/docs are symlinks. A checkout
+# without symlinks (Windows with core.symlinks off) has small text files
+# there instead, and the site would have no docs: say so.
+when-not get(set(content-paths('content/')) 'content/docs/getting-started.md'):
+  die: 'backend/website: content/docs is not a link to docs/. On Windows, turn on Developer Mode and clone with git -c core.symlinks=true.'
+
 # --- Links ---------------------------------------------------------------
 
 # "docs/a/../b.md" is "docs/b.md".
