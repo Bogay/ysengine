@@ -13,6 +13,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   since Play into `movies/<scene>-<n>.mp4` in the game's folder, frame by frame with its sound, as
   `gay-engine movie` does, while the game plays on. Games that host games get it as
   `host-movie(id out opts)` and `host-movie-of(in id)`.
+- **A synth plugin: sound from numbers** ([#476](https://github.com/Bogay/ysengine/issues/476)).
+  `requires: [synth]` gives sfxr-style one-shot effects from a few parameters (`synth-sfx`, with
+  `synth-preset("coin" 3)` and kinds laser, explosion, powerup, hit, jump, blip, kick, snare, hat and
+  random, and `synth-mutate` for a cousin of a sound), notes for instruments (`synth-tone`: sine, square,
+  saw, triangle or noise, ADSR envelope, unison and detune, FM, a resonant low-pass filter with an
+  envelope sweep, glide, vibrato; `"A4"` or MIDI numbers), and `synth-mix` and `synth-echo`. Each gives
+  samples for `make-sound`, so they play on the desktop and in the browser like files. The same parameters
+  give the same samples everywhere. `games/sfxlab` shows them, and [docs/synth.md](docs/synth.md) lists
+  every parameter.
 - **`movie --scale` draws sharp.** `gay-engine movie --scale 3` now draws each frame three times as
   big, as `shot --scale` does (text, shapes and 3D at full resolution), instead of stretching the
   game-size picture.
