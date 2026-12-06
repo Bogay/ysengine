@@ -1375,6 +1375,7 @@ impl Gpu {
             Some(id) => {
                 self.meshes[id as usize] = gm;
                 self.rigs.remove(&id);
+                self.forget_poses(id);
                 id
             }
             None => {
@@ -1393,7 +1394,20 @@ impl Gpu {
         if let Some(Ok(id)) = self.mesh_names.remove(name) {
             self.meshes[id as usize] = GpuMesh::empty();
             self.rigs.remove(&id);
+            self.forget_poses(id);
             self.stale_meshes.insert(name.to_string(), id);
+        }
+    }
+
+    /// Free the posed copies of mesh `id`: its file or rig changed (a reload
+    /// keeps the id), so a pose with the same clip and time is stale.
+    fn forget_poses(&mut self, id: u32) {
+        for p in &mut self.posed {
+            if p.base == Some(id) {
+                p.base = None;
+                p.key.clear();
+                self.meshes[p.id as usize] = GpuMesh::empty();
+            }
         }
     }
 
@@ -2950,6 +2964,7 @@ impl Textures for Gpu {
                 Some(rig) => self.rigs.insert(id, Arc::new(rig)),
                 None => self.rigs.remove(&id),
             };
+            self.forget_poses(id);
             id
         });
         if let Err(e) = &r {
@@ -3731,6 +3746,13 @@ mod tests {
         assert!(gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0 }, AnimLayer { clip: "lift", time: 2.0, weight: 1.0 }], false).is_ok());
         let e = gpu.posed_mesh(id, &[AnimLayer { clip: "wave", time: 0.0, weight: 1.0 }], true).unwrap_err();
         assert_eq!(e, "anim: no clip \"wave\" (the mesh has bend, lift)");
+        // A changed file keeps its id; its old poses are not served again.
+        gpu.posed_mesh(id, &bent, false).unwrap();
+        gpu.invalidate_assets(&["assets/arm.glb".into()]);
+        assert_eq!(gpu.mesh("arm").unwrap(), id);
+        assert!(gpu.posed.iter().all(|p| p.base.is_none()), "poses of the old file forgotten");
+        let again = gpu.posed_mesh(id, &bent, false).unwrap();
+        assert!(gpu.meshes[again as usize].count > 0);
         let cube = gpu.mesh("cube").unwrap();
         assert!(gpu.posed_mesh(cube, &bent, true).unwrap_err().contains("no animations"));
         assert_eq!(gpu.mesh_info("arm").unwrap(), serde_json::json!({"anims": {"bend": 1.0, "lift": 2.0}, "bounds": [[0.0, 0.0, 0.0], [1.0, 2.0, 0.0]]}));
