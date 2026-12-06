@@ -1,12 +1,20 @@
 //! `gay-engine movie <dir> --input REC --out DIR|F.gif|F.mp4`: play a recording
 //! headless, as `shot` does, and write its frames as a PNG sequence, a GIF, or
 //! a video through `ffmpeg`. Recordings replay exactly, so every frame is the
-//! one the player saw, whatever the machine's speed. No sound yet.
+//! one the player saw, whatever the machine's speed.
+//!
+//! Sound: the game's `sound` and `music` effects are mixed offline
+//! ([`Audio::offline`]) as game time passes, never in real time, so they line
+//! up with the frames to the sample. A video gets them as its sound track
+//! (ffmpeg muxes a second pass); PNG frames get `audio.wav` beside them (48
+//! kHz stereo, 16-bit). A GIF has no sound, nor does a movie with `--mute` or
+//! from a game that made none.
 
 use crate::Headless;
+use crate::audio::Audio;
 use anyhow::{bail, Context, Result};
 use image::RgbaImage;
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 
@@ -63,11 +71,21 @@ fn gif_delay(k: u64, fps: f64) -> u32 {
 enum Sink {
     Pngs { dir: PathBuf },
     Gif { enc: image::codecs::gif::GifEncoder<std::io::BufWriter<std::fs::File>>, held: Option<(RgbaImage, u32)> },
+    /// `out` is where ffmpeg writes the frames: the movie itself, or (with
+    /// sound) a file the sound is muxed with into the movie.
     Video { out: PathBuf, child: Option<(Child, ChildStdin)> },
 }
 
+/// The file beside `out` that a step of making it goes to (`.<name>.<what>.<ext>`).
+fn side_file(out: &Path, what: &str) -> PathBuf {
+    let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = out.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    out.with_file_name(format!(".{name}.{what}.{ext}"))
+}
+
 impl Sink {
-    fn open(out: &Path) -> Result<Sink> {
+    /// `sound`: the video's frames go to a side file, to be muxed with the sound.
+    fn open(out: &Path, sound: bool) -> Result<Sink> {
         let kind = kind(out)?;
         if kind != Kind::Pngs
             && let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty())
@@ -81,7 +99,7 @@ impl Sink {
                 for e in std::fs::read_dir(out)?.flatten() {
                     let name = e.file_name();
                     let name = name.to_string_lossy();
-                    if name.starts_with("frame-") && name.ends_with(".png") {
+                    if (name.starts_with("frame-") && name.ends_with(".png")) || name == "audio.wav" {
                         std::fs::remove_file(e.path())?;
                     }
                 }
@@ -101,7 +119,7 @@ impl Sink {
                     }
                     Err(e) => bail!("running ffmpeg: {e}"),
                 }
-                Sink::Video { out: out.to_path_buf(), child: None }
+                Sink::Video { out: if sound { side_file(out, "video") } else { out.to_path_buf() }, child: None }
             }
         })
     }
@@ -165,6 +183,117 @@ impl Sink {
     }
 }
 
+/// The soundtrack as it is made: the offline mix from game time 0, written
+/// as a 16-bit WAV from `--from` on.
+struct Track {
+    file: std::io::BufWriter<std::fs::File>,
+    path: PathBuf,
+    rate: u32,
+    channels: u16,
+    /// Frames pulled from the mixer so far, and the first one kept.
+    pulled: u64,
+    first: u64,
+    /// Frames written to the file.
+    written: u64,
+    /// Whether any sample was not silent.
+    heard: bool,
+    buf: Vec<f32>,
+}
+
+/// The 44 bytes before a 16-bit PCM WAV's samples.
+fn wav_header(rate: u32, channels: u16, frames: u64) -> [u8; 44] {
+    let align = u32::from(channels) * 2;
+    let data = (frames * u64::from(align)).min(u64::from(u32::MAX - 36)) as u32;
+    let mut h = [0u8; 44];
+    let parts: [&[u8]; 13] = [
+        b"RIFF",
+        &(36 + data).to_le_bytes(),
+        b"WAVEfmt ",
+        &16u32.to_le_bytes(),
+        &1u16.to_le_bytes(), // PCM
+        &channels.to_le_bytes(),
+        &rate.to_le_bytes(),
+        &(rate * align).to_le_bytes(),
+        &(align as u16).to_le_bytes(),
+        &16u16.to_le_bytes(),
+        b"data",
+        &data.to_le_bytes(),
+        &[],
+    ];
+    let mut i = 0;
+    for p in parts {
+        h[i..i + p.len()].copy_from_slice(p);
+        i += p.len();
+    }
+    h
+}
+
+impl Track {
+    fn open(path: PathBuf, rate: u32, channels: u16, from: f64) -> Result<Track> {
+        let f = std::fs::File::create(&path).with_context(|| format!("writing {}", path.display()))?;
+        let mut file = std::io::BufWriter::new(f);
+        file.write_all(&wav_header(rate, channels, 0))?;
+        let first = (from * f64::from(rate)).round() as u64;
+        Ok(Track { file, path, rate, channels, pulled: 0, first, written: 0, heard: false, buf: Vec::new() })
+    }
+
+    /// Mix up to game time `t`.
+    fn pull_to(&mut self, audio: &mut Audio, t: f64) -> Result<()> {
+        let target = (t * f64::from(self.rate)).round() as u64;
+        if target <= self.pulled {
+            return Ok(());
+        }
+        self.buf.clear();
+        audio.pull((target - self.pulled) as usize, &mut self.buf);
+        let ch = usize::from(self.channels);
+        let skip = self.first.saturating_sub(self.pulled) as usize * ch;
+        for &s in self.buf.iter().skip(skip) {
+            self.heard |= s != 0.0;
+            self.file.write_all(&((s * 32767.0).round() as i16).to_le_bytes())?;
+        }
+        self.written += (self.buf.len().saturating_sub(skip) / ch) as u64;
+        self.pulled = target;
+        Ok(())
+    }
+
+    /// End the file at game time `end` (the movie's end); false, with the
+    /// file removed, when nothing was heard.
+    fn finish(mut self, end: f64) -> Result<bool> {
+        let frames = ((end * f64::from(self.rate)).round() as u64).saturating_sub(self.first);
+        self.file.flush()?;
+        let mut f = self.file.into_inner().map_err(|e| e.into_error())?;
+        if !self.heard {
+            drop(f);
+            std::fs::remove_file(&self.path)?;
+            return Ok(false);
+        }
+        let frames = frames.min(self.written);
+        f.set_len(44 + frames * u64::from(self.channels) * 2)?;
+        f.seek(SeekFrom::Start(0))?;
+        f.write_all(&wav_header(self.rate, self.channels, frames))?;
+        Ok(true)
+    }
+}
+
+/// Mux the frames in `video` with the sound in `wav` into `out`, then remove both.
+fn mux(video: &Path, wav: &Path, out: &Path) -> Result<()> {
+    let st = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(video)
+        .arg("-i")
+        .arg(wav)
+        .args(["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest"])
+        .arg(out)
+        .status()
+        .context("starting ffmpeg")?;
+    if !st.success() {
+        bail!("ffmpeg failed adding the sound to {} ({st})", out.display());
+    }
+    std::fs::remove_file(video)?;
+    std::fs::remove_file(wav)?;
+    Ok(())
+}
+
 fn gif_frame<W: Write>(enc: &mut image::codecs::gif::GifEncoder<W>, img: RgbaImage, cs: u32) -> Result<()> {
     let delay = image::Delay::from_numer_denom_ms(cs * 10, 1);
     enc.encode_frame(image::Frame::from_parts(img, 0, 0, delay))?;
@@ -183,8 +312,10 @@ fn fit(img: RgbaImage, size: (u32, u32)) -> RgbaImage {
 }
 
 /// Run `h` and write the movie to `out`.
-pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result<()> {
-    let gif = kind(out)? == Kind::Gif;
+/// `mute`: leave the sound out.
+pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: bool) -> Result<()> {
+    let kind = kind(out)?;
+    let gif = kind == Kind::Gif;
     let rate = h.game.config.tick_rate;
     let fps = opts.fps.unwrap_or(if rate == 0 { TURN_FPS } else if gif { GIF_FPS } else { rate as f64 });
     anyhow::ensure!(fps > 0.0 && fps.is_finite(), "--fps must be above 0");
@@ -197,7 +328,16 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result
     if !has_input && opts.to.is_none() {
         bail!("movie without --input needs --to SECONDS");
     }
-    let mut sink = Sink::open(out)?;
+    let sound = !gif && !mute;
+    let mut sink = Sink::open(out, sound)?;
+    let mut track = None;
+    if sound {
+        h.audio = Audio::offline(h.game.dir.join("assets"));
+        if let Some((rate, channels)) = h.audio.format() {
+            let path = if kind == Kind::Pngs { out.join("audio.wav") } else { side_file(out, "sound") };
+            track = Some(Track::open(path.with_extension("wav"), rate, channels, from)?);
+        }
+    }
     let mut size = None;
     // Game time: each update adds its tick's length (one frame's for a turn-based game).
     let mut time = 0.0;
@@ -222,20 +362,50 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result
             break;
         }
         let rate = h.game.config.tick_rate;
+        let dt = if rate == 0 { 1.0 / fps } else { 1.0 / rate as f64 };
+        // The sound up to the next update, whose sounds start then, as its frame shows.
+        if let Some(t) = &mut track {
+            t.pull_to(&mut h.audio, time + dt)?;
+        }
         if !h.step() {
             break;
         }
-        time += if rate == 0 { 1.0 / fps } else { 1.0 / rate as f64 };
+        time += dt;
     }
+    let end = k as f64 / fps + from;
+    let video = match &sink {
+        Sink::Video { out, .. } => Some(out.clone()),
+        _ => None,
+    };
     sink.finish()?;
+    let mut heard = false;
+    if let Some(mut t) = track {
+        t.pull_to(&mut h.audio, end)?;
+        let wav = t.path.clone();
+        heard = t.finish(end)?;
+        if let Some(video) = video.filter(|v| v != out) {
+            if heard {
+                mux(&video, &wav, out)?;
+            } else {
+                std::fs::rename(&video, out).with_context(|| format!("writing {}", out.display()))?;
+            }
+        }
+    }
     if let Some(e) = &h.game.error {
         eprintln!("{e}");
     }
     let (w, hh) = size.unwrap_or_default();
     println!(
-        "saved {} ({k} frames, {w}x{hh}, {fps} fps, {:.2} s of game, {} updates in {:.2?})",
+        "saved {} ({k} frames, {w}x{hh}, {fps} fps, {:.2} s of game, {}, {} updates in {:.2?})",
         out.display(),
         k as f64 / fps,
+        match (heard, kind) {
+            (true, Kind::Pngs) => "sound in audio.wav",
+            (true, _) => "with sound",
+            (false, Kind::Gif) => "no sound in a GIF",
+            (false, _) if mute => "muted",
+            (false, _) => "no sound played",
+        },
         h.game.tick,
         started.elapsed()
     );
@@ -260,6 +430,43 @@ mod tests {
         assert_eq!(kind(Path::new("a.webm")).unwrap(), Kind::Video);
         assert!(kind(Path::new("a.png")).unwrap_err().to_string().contains("--out a"));
         assert!(kind(Path::new("a.bmp")).is_err());
+    }
+
+    #[test]
+    fn wav_header_reads_back() {
+        let h = wav_header(48_000, 2, 10);
+        assert_eq!(&h[0..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes(h[4..8].try_into().unwrap()), 36 + 40);
+        assert_eq!(u16::from_le_bytes(h[22..24].try_into().unwrap()), 2);
+        assert_eq!(u32::from_le_bytes(h[24..28].try_into().unwrap()), 48_000);
+        assert_eq!(u32::from_le_bytes(h[28..32].try_into().unwrap()), 192_000);
+        assert_eq!(u32::from_le_bytes(h[40..44].try_into().unwrap()), 40);
+    }
+
+    #[cfg(feature = "audio")]
+    #[test]
+    fn track_keeps_from_from_and_ends_with_the_movie() {
+        let dir = std::env::temp_dir().join(format!("gay-movie-track-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+        a.make(&serde_json::json!({"sound-make": "tone", "rate": 48000, "samples": vec![0.25; 48_000]}));
+        let mut t = Track::open(dir.join("a.wav"), 48_000, 2, 0.5).unwrap();
+        a.sound(&serde_json::json!({"sound": "tone"}));
+        t.pull_to(&mut a, 0.75).unwrap();
+        t.pull_to(&mut a, 2.0).unwrap();
+        assert!(t.finish(1.5).unwrap());
+        let bytes = std::fs::read(dir.join("a.wav")).unwrap();
+        // 1.5 - 0.5 = 1 s kept: 48000 stereo 16-bit frames.
+        assert_eq!(bytes.len(), 44 + 48_000 * 4);
+        assert_eq!(i16::from_le_bytes([bytes[44], bytes[45]]), (0.25f32 * 32767.0).round() as i16);
+        // Nothing heard: no file.
+        let mut quiet = Audio::offline(PathBuf::from("/nonexistent"));
+        let t = Track::open(dir.join("b.wav"), 48_000, 2, 0.0);
+        let mut t = t.unwrap();
+        t.pull_to(&mut quiet, 1.0).unwrap();
+        assert!(!t.finish(1.0).unwrap());
+        assert!(!dir.join("b.wav").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

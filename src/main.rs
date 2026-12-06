@@ -9,7 +9,7 @@
 //!   gay-engine secrets [list] | forget <game-dir|id>   (the secret effect's store; src/secrets.rs)
 //!   gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
 //!   gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
-//!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
+//!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
 //!   gay-engine test <game-dir> [NAME]
 //!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
@@ -2263,7 +2263,7 @@ struct Args {
 }
 
 /// `gay-engine --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
+const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -2549,7 +2549,7 @@ fn main() -> Result<()> {
         "movie" => {
             let out = args.out.clone().context("movie needs --out DIR|FILE.gif|FILE.mp4")?;
             let mut h = Headless::open(&args)?;
-            movie::run(&mut h, &out, &args.movie, args.input.is_some())
+            movie::run(&mut h, &out, &args.movie, args.input.is_some(), args.mute)
         }
         "dump" => dump(args),
         "vfx-strip" => {
@@ -2969,7 +2969,8 @@ pub(crate) struct Headless {
     pub game: Game,
     gpu: gpu::Gpu,
     hosts: host::Hosts,
-    audio: Audio,
+    /// Silent, but `movie` swaps in [`Audio::offline`] for its soundtrack.
+    pub audio: Audio,
     size: (u32, u32),
     inputs: VecDeque<Value>,
     /// Each update's times (no frames: nothing is shown between them).
@@ -3061,6 +3062,10 @@ impl Headless {
         host_after(hosts, game, Some(&mut self.gpu), &input, &fx, &places);
         self.frames.set_rate(game.config.tick_rate);
         self.frames.tick(game.tick, started.elapsed().as_secs_f64() * 1000.0, game.ys_time.as_secs_f64() * 1000.0);
+        // As a window does: a restart stops the voices, and `at` counts from the tick's nominal time.
+        self.audio.game_started(game.starts);
+        let rate = game.config.tick_rate;
+        self.audio.set_tick((rate > 0).then(|| game.tick as f64 / f64::from(rate)));
         apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None, false);
         true
     }

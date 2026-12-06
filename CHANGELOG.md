@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`movie` has sound.** `gay-engine movie` mixes the game's `sound` and `music` effects offline,
+  in step with the frames rather than in real time, so each sound starts on the frame of the update
+  that played it (`at` is exact too). A video (`.mp4`, `.webm`, ...) gets a sound track; PNG frames get
+  `audio.wav` (48 kHz stereo) beside them. A GIF has no sound; `--mute` leaves it out.
 - **WebAssembly plugins** ([#489](https://github.com/Bogay/ysengine/issues/489)). A plugin whose
   plugin.yaml says `kind: wasm` is a WebAssembly module (`<name>.wasm`, or `module:`) whose
   `functions:` YS calls as `<plugin>-<function>` (`_` becomes `-`): `functions: [fbm, grid_near]` in
