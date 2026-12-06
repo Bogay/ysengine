@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`movie` has sound.** `gay-engine movie` mixes the game's `sound` and `music` effects offline,
+  in step with the frames rather than in real time, so each sound starts on the frame of the update
+  that played it (`at` is exact too). A video (`.mp4`, `.webm`, ...) gets a sound track; PNG frames get
+  `audio.wav` (48 kHz stereo) beside them. A GIF has no sound; `--mute` leaves it out.
 - **Animated glTF meshes**. A `mesh` draw with `anim: Walking` and `time: 0.4` poses a glTF file at that
   time of that clip: node channels (translation, rotation, scale; STEP, LINEAR and CUBICSPLINE) and
   skins (`JOINTS_0`/`WEIGHTS_0`). `anim: [[Walking 0.4 0.75] [Running 0.1 0.25]]` blends up to 8 clips by
