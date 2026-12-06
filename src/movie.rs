@@ -312,9 +312,14 @@ fn fit(img: RgbaImage, size: (u32, u32)) -> RgbaImage {
     image::imageops::resize(&img, size.0, size.1, filter)
 }
 
+/// Whether `ffmpeg` runs, for a video.
+pub fn has_ffmpeg() -> bool {
+    Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok()
+}
+
 /// Run `h` and write the movie to `out`.
-/// `mute`: leave the sound out.
-pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: bool) -> Result<()> {
+/// `mute`: leave the sound out. `progress` hears the frames written so far.
+pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: bool, progress: &mut dyn FnMut(u64)) -> Result<()> {
     let kind = kind(out)?;
     let gif = kind == Kind::Gif;
     let rate = h.game.config.tick_rate;
@@ -357,6 +362,7 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: boo
             }
             sink.frame(k, img.as_ref().unwrap(), fps)?;
             k += 1;
+            progress(k);
         }
         if time >= to || (opts.to.is_none() && h.left() == 0) {
             break;

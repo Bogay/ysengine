@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor Movie button.** While the game plays in the editor, **Movie** renders what you played
+  since Play into `movies/<scene>-<n>.mp4` in the game's folder, frame by frame with its sound, as
+  `gay-engine movie` does, while the game plays on. Games that host games get it as
+  `host-movie(id out opts)` and `host-movie-of(in id)`. A movie never overwrites one already there.
 - **A synth plugin: sound from numbers** ([#476](https://github.com/Bogay/ysengine/issues/476)).
   `requires: [synth]` gives sfxr-style one-shot effects from a few parameters (`synth-sfx`, with
   `synth-preset("coin" 3)` and kinds laser, explosion, powerup, hit, jump, blip, kick, snare, hat and
