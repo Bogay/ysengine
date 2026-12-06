@@ -2549,7 +2549,7 @@ fn main() -> Result<()> {
         "movie" => {
             let out = args.out.clone().context("movie needs --out DIR|FILE.gif|FILE.mp4")?;
             let mut h = Headless::open(&args)?;
-            movie::run(&mut h, &out, &args.movie, args.input.is_some(), args.mute)
+            movie::run(&mut h, &out, &args.movie, args.input.is_some(), args.mute, &mut |_| {})
         }
         "dump" => dump(args),
         "vfx-strip" => {
@@ -3003,10 +3003,16 @@ impl Headless {
         if args.prof.trace.is_some() {
             game.profile_trace(true);
         }
-        let instance = gpu::instance();
-        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&args.dir)))?;
         // Pictures to compare draw every particle, whatever the game's config.
-        gpu.vfx_quality = args.vfx_quality.unwrap_or(1.0);
+        Headless::with_game(game, inputs, args.vfx_quality.unwrap_or(1.0))
+    }
+
+    /// `game`, already open, on `inputs`, drawn at `vfx_quality` (a hosted
+    /// game's `movie`: src/host.rs).
+    pub(crate) fn with_game(game: Game, inputs: VecDeque<Value>, vfx_quality: f64) -> Result<Headless> {
+        let instance = gpu::instance();
+        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&game.dir)))?;
+        gpu.vfx_quality = vfx_quality;
         let size = (game.config.width, game.config.height);
         let mut hosts = host::Hosts::new(game.seed);
         hosts.game_dir = Some(game.dir.clone());

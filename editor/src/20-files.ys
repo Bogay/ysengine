@@ -118,6 +118,14 @@ defn ed-play(s):
   s2 =: ed-tl-merge(s {"playing" false "ticking" false})
   =>: vector(merge(s2 {"mode" "play" "drag" nil "msg" "playing - Stop goes back to the scene"}) vec(concat(pre vector(host-play(GAME) {"tick-rate" 60}))))
 
+# Render what was played since Play into movies/<scene>-<n>.mp4 (a folder
+# of PNG frames without ffmpeg), numbered on from the last one this session.
+defn ed-movie(s):
+  n =: get(s "movie-n" 0) + 1
+  out =: str("movies/" (s.scene || "take") "-" n ".mp4")
+  s2 =: merge(s {"movie-n" n "msg" str("rendering " out " - the game plays on meanwhile")})
+  =>: vector(s2 vector(host-movie(GAME out)))
+
 defn ed-stop(s):
   s =: merge(s {"mode" "edit" "msg" "stopped"})
   =>: vector(s vector(host-pause(GAME) host-restart(GAME ed-host-opts(s)) host-step(GAME) {"tick-rate" 0}))

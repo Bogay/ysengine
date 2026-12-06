@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor Movie button.** While the game plays in the editor, **Movie** renders what you played
+  since Play into `movies/<scene>-<n>.mp4` in the game's folder, frame by frame with its sound, as
+  `gay-engine movie` does, while the game plays on. Games that host games get it as
+  `host-movie(id out opts)` and `host-movie-of(in id)`.
 - **`movie --scale` draws sharp.** `gay-engine movie --scale 3` now draws each frame three times as
   big, as `shot --scale` does (text, shapes and 3D at full resolution), instead of stretching the
   game-size picture.

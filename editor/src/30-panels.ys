@@ -41,7 +41,20 @@ defn ed-toolbar-play(ui s x y):
   ui =: ui-button(ui "play-back" [(x + 160) y 28 28] "<" {"disabled" (cur <= lo)})
   ui =: ui-button(ui "play-fwd" [(x + 192) y 28 28] ">")
   ui =: ui-slider(ui "play-scrub" [(x + 228) y 260 28] cur {"min" lo "max" max((lo + 1) hi) "step" 1 "disabled" (hi <= lo)})
-  =>: ui-label(ui str("tick " cur " (" lo ".." hi ")") (x + 496) (y + 6))
+  ui =: ui-label(ui str("tick " cur " (" lo ".." hi ")") (x + 496) (y + 6))
+  # Render what was played so far as a movie (desktop: gay-engine movie).
+  mv =: get(s "play-movie")
+  ui =: ui-button(ui "play-movie" [(x + 640) y 70 28] "Movie" {"disabled" (get(mv "status") == "rendering")})
+  ui =: ui-tooltip(ui "play-movie-tip" [(x + 640) y 70 28] "Render what you played since Play into movies/ in the game's folder, frame by frame, with sound")
+  =>: if(mv ui-label(ui ed-movie-note(mv) (x + 718) (y + 6)) ui)
+
+# What the toolbar says about the last movie.
+defn ed-movie-note(mv):
+  st =: get(mv "status")
+  cond:
+    (st == "rendering"): str("rendering " get(mv "frames" 0) "/" long(get(mv "of" 0)) " frames")
+    (st == "done"): str("saved " get(mv "out" ""))
+    else: str("movie failed - " get(mv "error" ""))
 
 # The toolbar, with the Aa button (zoom and high contrast, 31-prefs.ys) over
 # its right end, so it stays in reach in a narrow (or zoomed) window.
