@@ -95,6 +95,14 @@ pub trait NativePlugin: Sync {
         None
     }
 
+    /// Its source for a game whose folder is `dir` (in the editor, the
+    /// folder being edited), for a source that works on the game's files.
+    /// The engine asks this one; by default it is [`NativePlugin::source`].
+    fn source_in(&self, dir: &std::path::Path) -> Option<Box<dyn source::SourceBackend>> {
+        let _ = dir;
+        self.source()
+    }
+
     /// The operations its source answers, for the docs, `plugin-info` and
     /// the lint (an op it doesn't list is an error there).
     fn source_ops(&self) -> &'static [source::SourceOp] {

@@ -30,6 +30,9 @@ use std::time::{Duration, Instant};
 const MAX_UPDATES: usize = 200;
 /// How long a shot waits for the hosted game to catch up.
 const HOST_WAIT: Duration = Duration::from_secs(60);
+/// How long a command waits for a source's answer (a Blender export may
+/// take minutes: crates/gay-blender's TIMEOUT_SECS, and some).
+const SOURCE_WAIT: Duration = Duration::from_secs(330);
 
 struct Runner {
     game: Game,
@@ -99,6 +102,10 @@ impl Runner {
             // than spend the updates.
             if updates > 0 && self.hosts.any_busy() && started.elapsed() < HOST_WAIT {
                 std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
+            if updates > 0 && self.game.sources.calls_out() && started.elapsed() < SOURCE_WAIT {
+                std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
             updates += 1;
@@ -200,7 +207,9 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     let batch = if cmds == "-" { None } else { Some(parse_commands(&cmds)?) };
     let seed = args.seed.unwrap_or(1);
     args.dir = crate::editor_dir(&args)?;
-    let game = Game::open_edit(&args.dir, &root, seed, Saves::default())?;
+    let mut game = Game::open_edit(&args.dir, &root, seed, Saves::default())?;
+    // Sources answer here as in the window (the Blender import runs Blender).
+    game.sources.mode = crate::plugin_sources::Mode::Live;
     if let Some(e) = &game.error {
         bail!("the editor does not load: {e}");
     }

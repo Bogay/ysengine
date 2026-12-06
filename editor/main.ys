@@ -53,7 +53,8 @@ defn config()::
   background: '#101218'
   fonts: [outfit, mono]
   engine: "0.3"
-  requires: [credits]
+  # blender: the Blender import runs Blender (editor/plugins/blender-import).
+  requires: [credits, blender]
 
 defn init(env):
   prefs =: get-in(env ["saves" "editor"]) || {}

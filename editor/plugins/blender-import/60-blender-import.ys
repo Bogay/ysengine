@@ -1,0 +1,261 @@
+!ys-0
+
+# ---- blender-import: the editor tool (docs/blender.md) ----
+# "blender-import" in the Tool menu: pick a .blend in the folder, see what it
+# holds and where it exports (Check), Import (Blender exports it to a .glb
+# in assets/), and Watch: export again each time Blender saves it. The game
+# reloads the .glb, in Play too.
+#
+# A run is the blender-import command's (91-blender-cmd.ys) with "panel"
+# set: it waits in s.bl-wait, not in the agent's s.cmd-wait, and
+# bl-panel-done takes its result. ed-blender-import-update runs on every
+# update, whichever tool is on, so Watch keeps exporting while another tool
+# is used.
+#
+# State (s.tools.blender-import): files (the .blend files found, nil until
+# listed), listing and found (while looking), blender (the find answer:
+# {"ok" "value" {"path" "version"}} or {"ok" false "error"}), finding, file
+# (the one picked), running ("check" or "import"), result and result-file
+# (the last run's reply and its .blend), watch, watched (the paths watched),
+# again (a run asked for while one was going: "check" or "import").
+
+BL-TEXT =: "#e8ebf5"
+BL-DIM =: "#7a8197"
+BL-ERR =: "#ff8a8a"
+BL-WARN =: "#f5c26b"
+BL-NEW =: "#8fd18f"
+BL-LH =: 18
+BL-FONT =:: {font: outfit, size: 13}
+# How deep below the folder to look for .blend files (assets/models/x.blend
+# is 2).
+BL-DEPTH =: 2
+
+defn bl-st(s): get-in(s ["tools" "blender-import"] {})
+defn bl-set(s st): assoc-in(s ["tools" "blender-import"] st)
+defn bl-merge(s m): bl-set(s merge(bl-st(s) m))
+
+defn bl-count(n word): str(n " " word if((n == 1) "" if(clojure::string/ends-with?(word "sh") "es" "s")))
+
+#---------------------------------------------------------------- .blend files
+
+# Look for .blend files in the folder and its folders, and for Blender.
+defn bl-list(s):
+  st =: bl-st(s)
+  find =: if(get(st "blender") [] vector(source-call("blender" "find" "bl-find")))
+  s =: bl-set(s merge(st {"listing" ["bl-list:"] "found" [] "finding" (seq(find) || get(st "finding"))}))
+  =>: vector(s vec(concat(vector(fs-list("bl-list:" "")) find)))
+
+defn bl-list-path(id): subs(id count("bl-list:"))
+
+defn bl-hidden?(e): clojure::string/starts-with?(str(get(e "name")) ".")
+
+defn bl-depth(dir): if(empty?(dir) 0 (count(filter(\(_ == "/") map(str dir))) + 1))
+
+# One listing's .blend files, and the folders to list next.
+defn bl-list-answer(in id):
+  dir =: bl-list-path(id)
+  es =: remove(bl-hidden? (get(fs-answer(in id) "entries") || []))
+  path =: \(if(empty?(dir) get(_ "name") str(dir "/" get(_ "name"))))
+  files =: map(path filter(\(not(get(_ "dir")) && bl-blend?(get(_ "name"))) es))
+  more =: if((bl-depth(dir) < BL-DEPTH) map(\(str("bl-list:" path(_))) filter(\(get(_ "dir")) es)) [])
+  =>: vector(files more)
+
+defn bl-listed(s in):
+  st =: bl-st(s)
+  ids =: filterv(\(fs-answer(in _)) get(st "listing" []))
+  if empty?(ids):
+    then: vector(s [])
+    else:
+      got =: mapv(partial(bl-list-answer in) ids)
+      found =: vec(concat(get(st "found" []) mapcat(first got)))
+      more =: vec(mapcat(second got))
+      listing =: vec(concat(remove(\(contains?(set(ids) _)) get(st "listing")) more))
+      if seq(listing):
+        then: vector(bl-set(s merge(st {"listing" listing "found" found})) mapv(\(fs-list(_ bl-list-path(_))) more))
+        else: bl-found(bl-set(s dissoc(st "listing" "found")) found)
+
+# The files are known: keep the one picked (or pick the first), and check it.
+defn bl-found(s found):
+  st =: bl-st(s)
+  files =: vec(sort(found))
+  file =: if(some(\(_ == get(st "file")) files) get(st "file") first(files))
+  s =: bl-set(s merge(st {"files" files "file" file}))
+  w =: bl-rewatch(s)
+  r =: bl-run(w.0 file true)
+  =>: vector(r.0 vec(concat(w.1 r.1)))
+
+# The answer to the panel's Blender lookup.
+defn bl-found-blender(s in):
+  a =: source-answer(in "bl-find")
+  if a: vector(bl-merge(s {"blender" a "finding" false}) []) vector(s [])
+
+#---------------------------------------------------------------- runs
+
+defn bl-run(s file dry):
+  st =: bl-st(s)
+  cond:
+    nil?(file): vector(s [])
+    get(s "bl-wait"):
+      again =: if(((get(st "again") == "import") || not(dry)) "import" "check")
+      =>: vector(bl-set(s assoc(st "again" again)) [])
+    else:
+      c =: hash-map("cmd" "blender-import" "file" file "dry-run" dry "panel" true)
+      bl-cmd-begin: bl-set(s assoc(st "running" if(dry "check" "import"))) c
+
+# A panel run ended with reply m. An import says so in the status bar too,
+# since Watch exports while other tools are shown.
+defn bl-panel-done(s c m):
+  st =: bl-st(s)
+  dry =: boolean(get(c "dry-run"))
+  file =: get(c "file")
+  msg =:
+    if get(m "ok"):
+      then: str("exported " file " to " get(m "out") " (" bl-kb(get(m "bytes")) ")")
+      else: str("blender-import - " file " - " get(m "error"))
+  again =: get(st "again")
+  s =: bl-set(s merge(dissoc(st "running" "again") {"result" assoc(m "dry-run" dry) "result-file" file}))
+  s =: if(dry s assoc(s "msg" msg))
+  w =: bl-rewatch(s)
+  r =: if(again bl-run(w.0 get(bl-st(w.0) "file") (again == "check")) vector(w.0 []))
+  =>: vector(r.0 vec(concat(w.1 r.1)))
+
+defn bl-kb(n): if(number?(n) str(max(1 int((n + 512) / 1024)) " KB") "?")
+
+#---------------------------------------------------------------- watch
+
+defn bl-watch-paths(st):
+  file =: get(st "file")
+  if (get(st "watch") && file): vector(file) vector()
+
+defn bl-rewatch(s):
+  st =: bl-st(s)
+  paths =: bl-watch-paths(st)
+  if (paths == get(st "watched" [])):
+    then: vector(s [])
+    else: vector(bl-set(s assoc(st "watched" paths)) vector(fs-watch("bl-watch" paths)))
+
+# Every update, whichever tool is on (25-tools.ys): the panel's run, the
+# listings, Blender's lookup and saves Watch sees.
+defn ed-blender-import-update(s in):
+  a =: bl-step(s in "bl-wait")
+  b =: bl-listed(a.0 in)
+  f =: bl-found-blender(b.0 in)
+  st =: bl-st(f.0)
+  saved =: get(st "watch") && seq(fs-changed(in "bl-watch"))
+  c =: if(saved bl-run(f.0 get(st "file") false) vector(f.0 []))
+  =>: vector(c.0 vec(concat(a.1 b.1 f.1 c.1)))
+
+#---------------------------------------------------------------- the panel
+
+defn ed-blender-import-edits(s ui in lay):
+  st =: bl-st(s)
+  files =: get(st "files")
+  cond:
+    (nil?(files) && nil?(get(st "listing"))): bl-list(s)
+    ui-clicked?(ui "bl-refresh"): bl-list(bl-merge(s {"blender" nil}))
+    ui-changed?(ui "bl-file"):
+      file =: nth(files ui-value(ui "bl-file" 0) nil)
+      w =: bl-rewatch(bl-merge(s {"file" file}))
+      r =: bl-run(w.0 file true)
+      =>: vector(r.0 vec(concat(w.1 r.1)))
+    ui-clicked?(ui "bl-import"): bl-run(s get(st "file") false)
+    ui-clicked?(ui "bl-check"): bl-run(s get(st "file") true)
+    ui-changed?(ui "bl-watch"):
+      on =: boolean(ui-value(ui "bl-watch" false))
+      w =: bl-rewatch(bl-merge(s {"watch" on}))
+      # Turning Watch on exports at once, so the .glb starts in step.
+      r =: if(on bl-run(w.0 get(st "file") false) vector(w.0 []))
+      =>: vector(r.0 vec(concat(w.1 r.1)))
+    else: vector(s [])
+
+defn ed-blender-import-panel(ui s r):
+  st =: bl-st(s)
+  ui =: ui-panel(ui "bl-panel" r "Blender import")
+  b =: ui-inset(ui-body(ui "bl-panel") 8)
+  files =: get(st "files")
+  cond:
+    nil?(files): bl-lines(ui vector(vector("Looking for .blend files..." BL-DIM)) b)
+    empty?(files):
+      ui =: ui-button(ui "bl-refresh" vector(b.0 b.1 96 28) "Refresh")
+      bl-lines: ui vec(concat(bl-blender-lines(st) vector(vector("No .blend file here or in a folder of this one. Save the model from Blender into the game's folder (such as blender/robot.blend), then Refresh. It exports to assets/ as a .glb." BL-DIM)))) vector(b.0 (b.1 + ROWH) b.2 (b.3 - ROWH))
+    else: bl-body(ui st files b)
+
+defn bl-body(ui st files b):
+  x =: b.0
+  file =: get(st "file")
+  idx =: first(keep-indexed(fn([i f] when((f == file) i)) files)) || 0
+  busy =: boolean(get(st "running"))
+  ui =: ui-button(ui "bl-refresh" vector(((x + b.2) - 80) b.1 80 28) "Refresh")
+  y =: b.1 + ROWH
+  ui =: ui-button(ui "bl-import" vector(x y 88 28) "Import" {"disabled" busy})
+  ui =: ui-button(ui "bl-check" vector((x + 96) y 80 28) "Check" {"disabled" busy})
+  ui =: ui-toggle(ui "bl-watch" vector((x + 184) y 90 28) "Watch" boolean(get(st "watch")))
+  ly =: y + (ROWH + 4)
+  ui =: bl-lines(ui bl-report(st) vector(x ly b.2 ((b.1 + b.3) - ly)))
+  # The file list last, so its popup opens over the report.
+  ui-dropdown: ui "bl-file" vector(x b.1 (b.2 - 88) 28) files idx
+
+# What the panel says of Blender: its version, or why there is none.
+defn bl-blender-lines(st):
+  a =: get(st "blender")
+  cond:
+    get(a "ok"): vector(vector(str("Blender " get-in(a ["value" "version"]) " - " get-in(a ["value" "path"])) BL-DIM))
+    a: vector(vector(get(a "error") BL-ERR))
+    get(st "finding"): vector(vector("Looking for Blender..." BL-DIM))
+    else: vector()
+
+# Lines of what the panel says: [text color].
+defn bl-report(st):
+  r =: when((get(st "result-file") == get(st "file")) get(st "result"))
+  running =: get(st "running")
+  status =:
+    cond:
+      (running == "check"): vector(vector("Reading the .blend with Blender..." BL-DIM))
+      (running == "import"): vector(vector("Exporting with Blender..." BL-DIM))
+      else: vector()
+  watch =:
+    if get(st "watch"):
+      then: vector(vector(str("Watching " get(st "file") " - saving it in Blender exports again.") BL-DIM))
+      else: vector()
+  # A failed run says why already; no Blender says so once.
+  bl =: if((r && not(get(r "ok")) && not(get-in(st ["blender" "ok"]))) vector() bl-blender-lines(st))
+  =>: vec(concat(bl status watch if(r bl-result-lines(r) [])))
+
+defn bl-result-lines(r):
+  dry =: get(r "dry-run")
+  out =: get(r "out")
+  if not(get(r "ok")):
+    then: vector(vector(if(dry "Can't read it:" "Export failed:") BL-ERR) vector(str(get(r "error")) BL-ERR))
+    else:
+      anims =: get(r "animations") || get(r "actions" [])
+      warns =: get(r "warnings" [])
+      head =:
+        cond:
+          dry: str("An import would write " out if(get(r "exists") " (replacing it)" " (new)"))
+          else: str("Exported " out " - " bl-kb(get(r "bytes")) " in " get(r "seconds") " s")
+      vec:
+        concat:
+          vector(vector(head if(dry BL-TEXT BL-NEW)))
+          vector(vector(str(bl-count(get(r "meshes" 0) "mesh") ", " bl-count(get(r "armatures" 0) "armature") ", " bl-count(get(r "triangles" 0) "triangle")) BL-DIM))
+          vector(vector(if(seq(anims) str(if(contains?(r "animations") "Animations - " "Actions - ") clojure::string/join(", " anims)) "No animations (actions)") BL-DIM))
+          vector(vector(str("In a scene - mesh" ":" " " get(r "mesh")) BL-DIM))
+          if(seq(warns) vector(vector("Warnings:" BL-WARN)) [])
+          map(\(vector(str("- " _) BL-WARN)) warns)
+
+defn bl-wrapped(w item):
+  map: \(vector(_ second(item))) clojure::string/split-lines(text-wrap(first(item) w BL-FONT))
+
+defn bl-line(r u il):
+  l =: second(il)
+  =>: ui-label(u first(l) r.0 (r.1 + (first(il) * BL-LH)) merge(BL-FONT {"color" second(l)}))
+
+# Draw the lines (wrapped to r's width) down from r's top; what doesn't fit
+# ends in "... n more lines".
+defn bl-lines(ui items r):
+  lines =: vec(mapcat(partial(bl-wrapped r.2) items))
+  room =: max(1 int(r.3 / BL-LH))
+  shown =:
+    if (count(lines) > room):
+      then: conj(vec(take((room - 1) lines)) vector(str("... " (count(lines) - (room - 1)) " more lines") BL-DIM))
+      else: lines
+  =>: reduce(partial(bl-line r) ui map-indexed(vector shown))

@@ -318,6 +318,13 @@ impl Sources {
         self.calls.len()
     }
 
+    /// Are calls out whose answers haven't come in yet? (`edit --cmd`
+    /// waits for them.) Pumps.
+    pub fn calls_out(&mut self) -> bool {
+        self.pump();
+        !self.calls.is_empty() && self.ready.is_empty()
+    }
+
     /// Take the `source` effects out of fx and run them (see [`Mode`]).
     /// Returns the other effects.
     pub fn take(&mut self, fx: Vec<Value>) -> Vec<Value> {

@@ -502,7 +502,9 @@ the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 built-in ones. `editor/plugins/ruler/` is the example (with a manifest): drag
 in the view to measure a distance in game units. The importers are bigger
 ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
-([LDtk](ldtk.md)) and `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)).
+([LDtk](ldtk.md)), `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md))
+and `editor/plugins/blender-import/` ([Blender](blender.md), which runs
+Blender through the `blender` native plugin's source).
 `editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
 view for a node canvas and has its own undo.
 
@@ -683,6 +685,7 @@ This engine has these:
 | `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
 | `table` | `table-csv(text opts)`, `table-of(data)`, `table-query(t q)`, `table-page(t idx from n cols)`, `table-row(t i)`, `table-column(t col idx)`, `table-stats(t col idx)`, `table-group(t idx by opts)`, `table-hist(t col idx opts)`, `table-xy(t idx x y opts)`, `table-csv-out(t idx cols)`, `table-text(v)` | [table.md](table.md) |
 | `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [packages/avg.md](packages/avg.md) |
+| `blender` | none: a source (`find`, `inspect`, `export`) that runs Blender to export `.blend` files to glTF, for the editor's Blender import | [blender.md](blender.md) |
 | `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
 
 A native plugin can come with a built-in package of the same name, its YS half:
