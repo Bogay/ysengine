@@ -13,6 +13,9 @@ use bytemuck::{Pod, Zeroable};
 use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
+#[path = "rig.rs"]
+pub mod rig;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable, PartialEq)]
 pub struct Vertex3 {
@@ -579,19 +582,26 @@ fn dir_of(file: &str) -> &str {
 
 /// Load `file` (.obj, .gltf or .glb), reading it and any files it refers
 /// to (.mtl, .bin) through `read`.
+#[allow(dead_code)] // the fuzz cases and tests
 pub fn load(file: &str, read: Read) -> Result<MeshData, LoadError> {
+    load_rigged(file, read).map(|(m, _)| m)
+}
+
+/// `load`, with the file's rig when it is an animated or skinned glTF.
+pub fn load_rigged(file: &str, read: Read) -> Result<(MeshData, Option<rig::Rig>), LoadError> {
     let bytes = need(read, file)?;
     let ext = file.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).unwrap_or_default();
     let bad = |e: String| LoadError::Bad(format!("assets/{file}: {e}"));
     match ext.as_str() {
         "obj" => {
             let text = String::from_utf8_lossy(&bytes);
-            parse_obj(&text, dir_of(file), read).map_err(|e| match e {
-                LoadError::Bad(e) => bad(e),
-                p => p,
-            })
+            match parse_obj(&text, dir_of(file), read) {
+                Ok(m) => Ok((m, None)),
+                Err(LoadError::Bad(e)) => Err(bad(e)),
+                Err(p) => Err(p),
+            }
         }
-        "gltf" | "glb" => parse_gltf(&bytes, dir_of(file), read).map_err(|e| match e {
+        "gltf" | "glb" => parse_gltf_rigged(&bytes, dir_of(file), read).map_err(|e| match e {
             LoadError::Bad(e) => bad(e),
             p => p,
         }),
@@ -763,6 +773,19 @@ fn base64(s: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// One glTF primitive's triangles in its mesh's space (`Gltf::prim`).
+struct Prim {
+    positions: Vec<[f32; 3]>,
+    normals: Option<Vec<[f32; 3]>>,
+    /// Linear RGBA: the material's base colour times COLOR_0.
+    colors: Vec<[f32; 4]>,
+    uvs: Vec<[f32; 2]>,
+    /// Whole triangles only.
+    indices: Vec<u32>,
+    /// Per vertex: JOINTS_0 and WEIGHTS_0, when the primitive has both.
+    skin: Option<Vec<([u32; 4], [f32; 4])>>,
+}
+
 /// The pieces of a glTF file needed to read its triangles.
 struct Gltf {
     json: Value,
@@ -845,60 +868,90 @@ impl Gltf {
         compose(t, &r, s)
     }
 
+    /// The triangles of primitive `p` in its mesh's own space: positions,
+    /// normals when it has them, colour (material base colour times
+    /// COLOR_0) and uv per vertex, the indices, and JOINTS_0/WEIGHTS_0 when
+    /// skinned. None for points and lines, which are not drawn.
+    fn prim(&self, p: &Value) -> Result<Option<Prim>, String> {
+        if p.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
+            return Ok(None); // points and lines are not drawn
+        }
+        let attr = |k: &str| p.get("attributes").and_then(|a| a.get(k)).and_then(Value::as_u64);
+        let Some(pi) = attr("POSITION") else { return Ok(None) };
+        let positions = self.floats(pi as usize)?;
+        let normals = attr("NORMAL").map(|i| self.floats(i as usize)).transpose()?;
+        let colors = attr("COLOR_0").map(|i| self.floats(i as usize)).transpose()?;
+        let texcoords = attr("TEXCOORD_0").map(|i| self.floats(i as usize)).transpose()?;
+        // Rows must be wide enough, and normals/colours cover every position.
+        let fits = |rows: &Vec<Vec<f32>>| rows.len() >= positions.len() && rows.iter().all(|r| r.len() >= 3);
+        if !fits(&positions) || !normals.as_ref().is_none_or(fits) || !colors.as_ref().is_none_or(fits) {
+            return Err("POSITION/NORMAL/COLOR_0 accessors have the wrong type or count".into());
+        }
+        let base = p
+            .get("material")
+            .and_then(Value::as_u64)
+            .and_then(|m| self.arr("materials").get(m as usize))
+            .and_then(|m| m.get("pbrMetallicRoughness"))
+            .map(|r| nums(r.get("baseColorFactor")))
+            .and_then(|c| <[f32; 4]>::try_from(c).ok())
+            .unwrap_or([1.0; 4]);
+        let indices: Vec<u32> = match p.get("indices").and_then(Value::as_u64) {
+            Some(i) => self.indices(i as usize)?,
+            None => (0..positions.len() as u32).collect(),
+        };
+        if indices.iter().any(|&i| i as usize >= positions.len()) {
+            return Err("index out of range".into());
+        }
+        let n = positions.len();
+        let color = |i: usize| {
+            let c = colors.as_ref().and_then(|c| c.get(i)).map_or([1.0; 4], |r| [r[0], r[1], r[2], *r.get(3).unwrap_or(&1.0)]);
+            [c[0] * base[0], c[1] * base[1], c[2] * base[2], c[3] * base[3]]
+        };
+        let uv = |i: usize| texcoords.as_ref().and_then(|t| t.get(i)).map_or([0.0; 2], |r| [r[0], *r.get(1).unwrap_or(&0.0)]);
+        let four = |k: &str| -> Result<Option<Vec<[f32; 4]>>, String> {
+            let Some(a) = attr(k) else { return Ok(None) };
+            let rows = self.floats(a as usize)?;
+            if rows.len() < n || rows.iter().any(|r| r.len() != 4) {
+                return Err(format!("{k} accessor has the wrong type or count"));
+            }
+            Ok(Some(rows.into_iter().map(|r| [r[0], r[1], r[2], r[3]]).collect()))
+        };
+        let (joints, weights) = (four("JOINTS_0")?, four("WEIGHTS_0")?);
+        let skin = match (joints, weights) {
+            (Some(j), Some(w)) => Some(j.into_iter().zip(w).map(|(j, w)| (j.map(|x| x as u32), w)).collect()),
+            _ => None,
+        };
+        Ok(Some(Prim {
+            positions: positions.iter().map(|r| [r[0], r[1], r[2]]).collect(),
+            normals: normals.map(|ns| ns.iter().map(|r| [r[0], r[1], r[2]]).collect()),
+            colors: (0..n).map(color).collect(),
+            uvs: (0..n).map(uv).collect(),
+            indices: indices[..indices.len() / 3 * 3].to_vec(),
+            skin,
+        }))
+    }
+
     fn add_mesh(&self, mi: usize, xf: &Mat4, out: &mut MeshData) -> Result<(), String> {
         let mesh = self.arr("meshes").get(mi).ok_or(format!("no mesh {mi}"))?;
         let nm = normal_matrix(xf);
         let prims = mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a);
         for p in prims {
-            if p.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
-                continue; // points and lines are not drawn
-            }
-            let attr = |k: &str| p.get("attributes").and_then(|a| a.get(k)).and_then(Value::as_u64);
-            let Some(pi) = attr("POSITION") else { continue };
-            let positions = self.floats(pi as usize)?;
-            let normals = attr("NORMAL").map(|i| self.floats(i as usize)).transpose()?;
-            let colors = attr("COLOR_0").map(|i| self.floats(i as usize)).transpose()?;
-            let texcoords = attr("TEXCOORD_0").map(|i| self.floats(i as usize)).transpose()?;
-            // Rows must be wide enough, and normals/colours cover every position.
-            let fits = |rows: &Vec<Vec<f32>>| rows.len() >= positions.len() && rows.iter().all(|r| r.len() >= 3);
-            if !fits(&positions) || !normals.as_ref().is_none_or(fits) || !colors.as_ref().is_none_or(fits) {
-                return Err("POSITION/NORMAL/COLOR_0 accessors have the wrong type or count".into());
-            }
-            let base = p
-                .get("material")
-                .and_then(Value::as_u64)
-                .and_then(|m| self.arr("materials").get(m as usize))
-                .and_then(|m| m.get("pbrMetallicRoughness"))
-                .map(|r| nums(r.get("baseColorFactor")))
-                .and_then(|c| <[f32; 4]>::try_from(c).ok())
-                .unwrap_or([1.0; 4]);
-            let idx: Vec<u32> = match p.get("indices").and_then(Value::as_u64) {
-                Some(i) => self.indices(i as usize)?,
-                None => (0..positions.len() as u32).collect(),
-            };
-            if idx.iter().any(|&i| i as usize >= positions.len()) {
-                return Err("index out of range".into());
-            }
-            let vert_color = |i: usize| {
-                let c = colors.as_ref().and_then(|c| c.get(i)).map_or([1.0; 4], |r| [r[0], r[1], r[2], *r.get(3).unwrap_or(&1.0)]);
-                [c[0] * base[0], c[1] * base[1], c[2] * base[2], c[3] * base[3]]
-            };
-            let uv_of = |i: usize| texcoords.as_ref().and_then(|t| t.get(i)).map_or([0.0; 2], |r| [r[0], *r.get(1).unwrap_or(&0.0)]);
-            let world = |i: usize| transform_point(xf, [positions[i][0], positions[i][1], positions[i][2]]);
-            match &normals {
+            let Some(p) = self.prim(p)? else { continue };
+            let world = |i: usize| transform_point(xf, p.positions[i]);
+            match &p.normals {
                 Some(ns) => {
                     let at = out.verts.len() as u32;
-                    for i in 0..positions.len() {
-                        let n = &ns[i];
+                    for (i, n) in ns.iter().enumerate().take(p.positions.len()) {
                         let n = normalize([0, 1, 2].map(|k| nm[0][k] * n[0] + nm[1][k] * n[1] + nm[2][k] * n[2]));
-                        out.verts.push(Vertex3 { pos: world(i), normal: n, color: vert_color(i), uv: uv_of(i) });
+                        out.verts.push(Vertex3 { pos: world(i), normal: n, color: p.colors[i], uv: p.uvs[i] });
                     }
-                    out.indices.extend(idx.iter().take(idx.len() / 3 * 3).map(|i| at + i));
+                    out.indices.extend(p.indices.iter().map(|i| at + i));
                 }
                 None => {
-                    let tris: Vec<_> = idx
+                    let tris: Vec<_> = p
+                        .indices
                         .chunks_exact(3)
-                        .map(|t| [0, 1, 2].map(|k| (world(t[k] as usize), vert_color(t[k] as usize), uv_of(t[k] as usize))))
+                        .map(|t| [0, 1, 2].map(|k| (world(t[k] as usize), p.colors[t[k] as usize], p.uvs[t[k] as usize])))
                         .collect();
                     out.push_flat(&tris);
                 }
@@ -929,7 +982,14 @@ impl Gltf {
 /// triangles of the default scene with node transforms applied, coloured by
 /// each material's base colour factor and COLOR_0, with TEXCOORD_0 as uvs.
 /// Material textures are ignored: a draw names its own texture.
+#[allow(dead_code)] // the fuzz cases and tests
 pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadError> {
+    parse_gltf_rigged(bytes, dir, read).map(|(m, _)| m)
+}
+
+/// `parse_gltf`, with the file's rig when it has skins or animations
+/// (src/rig.rs); then the triangles are the rig at rest, skinned.
+pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshData, Option<rig::Rig>), LoadError> {
     let bad = LoadError::Bad;
     let (json, bin): (&[u8], Option<&[u8]>) = if bytes.starts_with(b"glTF") {
         let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
@@ -965,14 +1025,18 @@ pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadE
         buffers.push(data);
     }
     let g = Gltf { json, buffers };
-    let mut out = MeshData::default();
     let scene = g.json.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
-    match g.arr("scenes").get(scene) {
-        Some(s) => {
-            for n in s.get("nodes").and_then(Value::as_array).map_or(&[][..], |a| a) {
-                if let Some(n) = n.as_u64() {
-                    g.add_node(n as usize, &IDENTITY, &mut out, 0).map_err(bad)?;
-                }
+    let roots: Option<Vec<usize>> = g.arr("scenes").get(scene).map(|s| {
+        s.get("nodes").and_then(Value::as_array).map_or(&[][..], |a| a).iter().filter_map(|n| n.as_u64().map(|n| n as usize)).collect()
+    });
+    if let Some(r) = rig::build(&g, roots.as_deref().unwrap_or(&[])).map_err(bad)? {
+        return Ok((r.pose(&[]), Some(r)));
+    }
+    let mut out = MeshData::default();
+    match roots {
+        Some(roots) => {
+            for n in roots {
+                g.add_node(n, &IDENTITY, &mut out, 0).map_err(bad)?;
             }
         }
         None => {
@@ -981,7 +1045,7 @@ pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadE
             }
         }
     }
-    Ok(out)
+    Ok((out, None))
 }
 
 #[cfg(test)]

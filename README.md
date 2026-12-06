@@ -735,6 +735,7 @@ show its own "leave site?" prompt instead.
 | `{"load" "world"}` | read a save slot back while running: the next update's `input.load` is `{"world" data}` (`nil` when empty). Off in online games. See [save](docs/prelude/save.md#loading-while-the-game-runs) |
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
+| `{"pick" "mesh" "mesh" "robot" "tag" "robot"}` | a 3D mesh's animation clips and their lengths in seconds, and its bounds: `input.picks` = `{"robot" {"anims" {name seconds} "bounds" [lo hi]}}`. See [Animated meshes](#animated-meshes) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"update-again" true}` | a turn-based game: one more update straight away, with `input.woke` `"again"` and nothing pressed. For widgets built before this update changed the state (the ui prelude asks for it itself after a frame with ui events). A game that asks every time runs at most about 60 of them a second. Not online |
 | `{"wake-in" 1.0}` | a turn-based game: one more update after that many seconds, with `input.woke` `"timer"`; a later one replaces it, `null` cancels it. An app that changes once a second can stay turn-based. Not online |
@@ -1320,7 +1321,7 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 | `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
 | `light3d: true` with `pos: [x y z]` | a point light at `pos` (moved by enclosing 3D groups): `color` (default white), `range` (default 5; it lights nothing farther), `energy` (default 1, multiplies `color`). Up to 8 per scene, the nearest to the camera. See [Point lights and fog](#point-lights-and-fog). |
 | `group: [cmd ...]` (3D) | moves, turns and scales the meshes and billboards inside it: `pos: [x y z]`, `rot`, `scale` and `matrix` as on a `mesh`. See [3D groups](#3d-groups). |
-| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. |
+| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. `anim: clip` with `time` (seconds) poses an animated glTF file at that time of its clip (`loop: false` stops at the clip's end instead of wrapping), and `anim: [[clip time weight] ...]` blends clips; see [Animated meshes](#animated-meshes). |
 | `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `repeat` and `offset` (as on a `mesh`), `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
 | `meshes: [x y z ...]` | many copies of one `mesh: name` in one command, at the positions in the flat list. Per item, all optional: `rots` (a flat list with a yaw each, or three numbers `[x y z]` each, or four, a quaternion, each), `scales` (a number each, or three each) and `colors`; without them every item takes the command's `rot`, `scale` and `color`. `texture`, `region`, `filter`, `repeat`, `offset`, `unlit` and `id` are shared. No `pos` or `matrix` (a 3D group moves the whole batch). See [Many objects](#many-objects). |
 | `billboards: [x y z ...]` | many billboards of one `billboard: image` in one command, at the positions in the flat list. Per item: `ws`, `hs`, `colors` and `regions`, else the command's `w`, `h`, `color` and `region`. `pivot`, `lock`, `flip-x`, `filter`, `repeat`, `offset` and `unlit` are shared. |
@@ -1333,8 +1334,8 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   (on XZ, facing +Y) and `cylinder` (along Y). These names win over files of the same name.
 - Files: glTF 2.0 (`.glb`, or `.gltf` with embedded data or `.bin` files beside it) draws
   the default scene with its node transforms and each material's base colour and vertex
-  colours; a file's own textures, skins and animations are not drawn (a `mesh` command's
-  `texture` is). Wavefront `.obj` uses `v`/`vt`/`vn`/`f` and the diffuse colour (`Kd`, `d`) from
+  colours; a file's own textures are not drawn (a `mesh` command's `texture` is). Its skins
+  and animations play with `anim` (see [Animated meshes](#animated-meshes)). Wavefront `.obj` uses `v`/`vt`/`vn`/`f` and the diffuse colour (`Kd`, `d`) from
   its `.mtl`. glTF `TEXCOORD_0` and OBJ `vt` are the uvs, with v running down like image rows. `mesh: ship` tries `ship.glb`,
   `ship.gltf`, then `ship.obj`; `mesh: ship.obj` names one file. Faces without normals are
   shaded flat. Both sides of every triangle are drawn.
@@ -1484,6 +1485,44 @@ the engine, instead of a matrix product per part in YS:
   `ambient`, `unlit` and `id` work as on any group.
 - `m4-mul(m4-compose(pos rot scale) part-matrix)` (the [3d module](docs/prelude/3d.md))
   is where such a group draws a part, for when the game needs to know where a part is.
+
+#### Animated meshes
+
+A glTF file with animations (a rigged character, a door with a hinge) is posed by its draw
+command: `anim` names the clip and `time` says where in it, in seconds. The game keeps the
+time in its state and moves it on each update, as with sprite clips, so replays, rewinding
+and `shot` show the same pose.
+
+```yaml
+- mesh: robot                  # assets/robot.glb, with clips Idle, Walking, Running, ...
+  pos: [0, 0, 0]
+  rot: 1.57
+  anim: Walking                # a clip of the file
+  time: 0.4                    # seconds into it; wraps around the clip's length
+- mesh: robot
+  pos: [2, 0, 0]
+  anim: [[Walking, 0.4, 0.75], [Running, 0.1, 0.25]]   # [clip time weight] each: a blend
+  loop: false                  # times stop at each clip's end instead of wrapping
+```
+
+- What plays: node translation, rotation and scale channels (STEP, LINEAR and
+  CUBICSPLINE), so parts hung on bones move with them, and skins (`JOINTS_0`/`WEIGHTS_0`,
+  four joints a vertex). Morph target weights are not played: the base shape is drawn. A
+  file with skins draws its bind pose when there is no `anim`.
+- A blend mixes up to 8 clips by weight (shared out over their sum): crossfade by moving the
+  weight from the old clip to the new over a few tenths of a second. Each clip keeps its own
+  time.
+- `{"pick" "mesh" "mesh" "robot" "tag" "robot"}` asks for the clips: the next update gets
+  `input.picks` = `{"robot" {"anims" {"Idle" 10 "Walking" 1.0833 ...} "bounds" [[x y z] [x y z]]}}`,
+  each clip's length in seconds and the rest pose's bounds. In the browser a mesh file
+  that is still loading answers `{"error" ...}`: ask again a moment later. Without a GPU
+  (`gay-engine test`) the answer is an error too, so tests should not wait for it.
+- The engine skins on the CPU and uploads the posed vertices each frame they change (about
+  0.1 ms for a 7,000-vertex character on the desktop), the same on WebGPU and WebGL2.
+  Draws with the same clip, time and weight share one posed copy. A `meshes` batch does not
+  take `anim`; draw each animated mesh with its own `mesh` command.
+- An unknown clip is an error that names the file's clips; `anim` on a mesh without
+  animations is an error too.
 
 #### Meshes made at run time
 
