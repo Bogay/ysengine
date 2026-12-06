@@ -531,6 +531,11 @@ pub struct Gpu {
     stale_meshes: HashMap<String, u32>,
     /// Names of meshes a game made (`mesh-make`): a file change keeps them.
     made_meshes: std::collections::HashSet<String>,
+    /// The rig of each animated mesh (src/rig.rs), by mesh id.
+    rigs: HashMap<u32, Arc<crate::mesh::rig::Rig>>,
+    /// Meshes posed by `anim` draws (`posed_mesh`), kept a frame so a pose
+    /// drawn again is not skinned again, and their slots reused.
+    posed: Vec<Posed>,
     stale_sprites: HashMap<String, u32>,
     /// Physical pixels per logical pixel in the last frame drawn, so picking
     /// lays out TTF text at the size already cached.
@@ -771,6 +776,18 @@ struct Three {
     depth: Option<(wgpu::TextureView, (u32, u32))>,
 }
 
+/// A mesh slot holding a rig's pose (`Gpu::posed_mesh`).
+struct Posed {
+    /// The animated mesh it poses (None: free) and the pose: per layer the
+    /// clip, and the bits of its time and weight.
+    base: Option<u32>,
+    key: Vec<(usize, u32, u32)>,
+    /// Its slot in `meshes`.
+    id: u32,
+    /// Drawn this frame: not to be posed again until the next.
+    used: bool,
+}
+
 struct GpuMesh {
     /// None for a mesh without triangles.
     buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
@@ -779,6 +796,12 @@ struct GpuMesh {
     bounds: ([f32; 3], [f32; 3]),
     /// A vertex colour has alpha under 1: it blends with what is behind.
     see_through: bool,
+}
+
+impl GpuMesh {
+    fn empty() -> GpuMesh {
+        GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false }
+    }
 }
 
 /// Per-mesh-draw data, read as instance attributes: the model matrix, the
@@ -1170,6 +1193,8 @@ impl Gpu {
             mesh_names: HashMap::new(),
             stale_meshes: HashMap::new(),
             made_meshes: Default::default(),
+            rigs: HashMap::new(),
+            posed: Vec::new(),
             stale_sprites: HashMap::new(),
             last_scale: 1.0,
             timer: None,
@@ -1267,8 +1292,7 @@ impl Gpu {
             .iter()
             .filter_map(|n| match self.mesh_names.get(n) {
                 Some(Ok(id)) => {
-                    let empty = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false };
-                    Some((n.clone(), std::mem::replace(&mut self.meshes[*id as usize], empty)))
+                    Some((n.clone(), std::mem::replace(&mut self.meshes[*id as usize], GpuMesh::empty())))
                 }
                 _ => None,
             })
@@ -1282,6 +1306,8 @@ impl Gpu {
         self.glyphs.clear();
         self.meshes.clear();
         self.mesh_names.clear();
+        self.rigs.clear();
+        self.posed.clear();
         self.stale_meshes.clear();
         self.made_meshes.clear();
         self.stale_sprites.clear();
@@ -1323,7 +1349,8 @@ impl Gpu {
                 self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("mesh"),
                     contents: bytemuck::cast_slice(&m.verts),
-                    usage: wgpu::BufferUsages::VERTEX,
+                    // COPY_DST: a posed mesh's slot is written in place.
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 }),
                 self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("mesh"),
@@ -1347,6 +1374,8 @@ impl Gpu {
         let id = match slot {
             Some(id) => {
                 self.meshes[id as usize] = gm;
+                self.rigs.remove(&id);
+                self.forget_poses(id);
                 id
             }
             None => {
@@ -1363,8 +1392,22 @@ impl Gpu {
     pub fn free_mesh(&mut self, name: &str) {
         self.made_meshes.remove(name);
         if let Some(Ok(id)) = self.mesh_names.remove(name) {
-            self.meshes[id as usize] = GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false };
+            self.meshes[id as usize] = GpuMesh::empty();
+            self.rigs.remove(&id);
+            self.forget_poses(id);
             self.stale_meshes.insert(name.to_string(), id);
+        }
+    }
+
+    /// Free the posed copies of mesh `id`: its file or rig changed (a reload
+    /// keeps the id), so a pose with the same clip and time is stale.
+    fn forget_poses(&mut self, id: u32) {
+        for p in &mut self.posed {
+            if p.base == Some(id) {
+                p.base = None;
+                p.key.clear();
+                self.meshes[p.id as usize] = GpuMesh::empty();
+            }
         }
     }
 
@@ -1504,7 +1547,21 @@ impl Gpu {
             t.end(&self.device, &self.queue);
         }
         self.drop_unseen_canvases();
+        self.end_posed_frame();
         problems
+    }
+
+    /// Free the posed meshes this frame did not draw (their slots stay for
+    /// the next poses); the rest may be posed afresh next frame.
+    fn end_posed_frame(&mut self) {
+        for p in &mut self.posed {
+            if !p.used && p.base.is_some() {
+                p.base = None;
+                p.key.clear();
+                self.meshes[p.id as usize] = GpuMesh::empty();
+            }
+            p.used = false;
+        }
     }
 
     /// Let the image in texture slot `id` go (a 1x1 stand-in takes its
@@ -2783,6 +2840,75 @@ impl Textures for Gpu {
         self.meshes.get(mesh as usize).map(|m| m.bounds)
     }
 
+    fn posed_mesh(&mut self, mesh: u32, layers: &[draw::AnimLayer], looping: bool) -> Result<u32, String> {
+        let Some(rig) = self.rigs.get(&mesh).cloned() else {
+            return Err("anim: this mesh has no animations (a glTF file with animations or skins)".into());
+        };
+        let mut resolved = Vec::with_capacity(layers.len());
+        for l in layers {
+            let Some(clip) = rig.clip(l.clip) else {
+                let names: Vec<&str> = rig.clips.iter().map(|c| c.name.as_str()).collect();
+                return Err(format!("anim: no clip {:?} (the mesh has {})", l.clip, if names.is_empty() { "none".into() } else { names.join(", ") }));
+            };
+            let d = rig.clips[clip].duration;
+            let time = match (d > 0.0, looping) {
+                (false, _) => 0.0,
+                (true, true) => l.time.rem_euclid(d),
+                (true, false) => l.time.clamp(0.0, d),
+            };
+            resolved.push(crate::mesh::rig::Layer { clip, time, weight: l.weight });
+        }
+        let key: Vec<(usize, u32, u32)> = resolved.iter().map(|l| (l.clip, l.time.to_bits(), l.weight.to_bits())).collect();
+        // The same pose drawn again (this frame or the last): nothing to do.
+        if let Some(p) = self.posed.iter_mut().find(|p| p.base == Some(mesh) && p.key == key) {
+            p.used = true;
+            return Ok(p.id);
+        }
+        let m = rig.pose(&resolved);
+        let bytes: &[u8] = bytemuck::cast_slice(&m.verts);
+        // A slot of this mesh not drawn yet this frame: write it in place.
+        let reuse = self.posed.iter().position(|p| {
+            !p.used && p.base == Some(mesh) && self.meshes[p.id as usize].buffers.as_ref().is_some_and(|b| b.0.size() == bytes.len() as u64)
+        });
+        let at = match reuse {
+            Some(i) => {
+                let gm = &mut self.meshes[self.posed[i].id as usize];
+                self.queue.write_buffer(&gm.buffers.as_ref().unwrap().0, 0, bytes);
+                gm.bounds = m.bounds();
+                i
+            }
+            None => {
+                let gm = self.upload_mesh(&m);
+                match self.posed.iter().position(|p| !p.used && p.base.is_none()) {
+                    Some(i) => {
+                        self.meshes[self.posed[i].id as usize] = gm;
+                        i
+                    }
+                    None => {
+                        self.meshes.push(gm);
+                        self.posed.push(Posed { base: None, key: Vec::new(), id: (self.meshes.len() - 1) as u32, used: false });
+                        self.posed.len() - 1
+                    }
+                }
+            }
+        };
+        let p = &mut self.posed[at];
+        (p.base, p.key, p.used) = (Some(mesh), key, true);
+        Ok(p.id)
+    }
+
+    fn mesh_info(&mut self, name: &str) -> Result<serde_json::Value, String> {
+        let id = self.mesh(name)?;
+        let (lo, hi) = self.meshes[id as usize].bounds;
+        let anims: serde_json::Map<String, serde_json::Value> = self
+            .rigs
+            .get(&id)
+            // Seconds to the microsecond, not f32 noise (0.9583333 not 0.95833331346).
+            .map(|r| r.clips.iter().map(|c| (c.name.clone(), serde_json::json!((c.duration as f64 * 1e6).round() / 1e6))).collect())
+            .unwrap_or_default();
+        Ok(serde_json::json!({"anims": anims, "bounds": [lo, hi]}))
+    }
+
     fn mesh(&mut self, name: &str) -> Result<u32, String> {
         use crate::mesh;
         if let Some(r) = self.mesh_names.get(name) {
@@ -2795,7 +2921,7 @@ impl Textures for Gpu {
             None => (String::new(), full),
         };
         let loaded = match mesh::builtin(name) {
-            Some(m) => Ok(m),
+            Some(m) => Ok((m, None)),
             None => {
                 // A name with an extension is that file; else try .glb, .gltf, .obj.
                 let has_ext = ["glb", "gltf", "obj"].iter().any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
@@ -2815,7 +2941,7 @@ impl Textures for Gpu {
                         Err(_) => continue,
                         Ok(Some(_)) => {}
                     }
-                    result = match mesh::load(f, &mut read) {
+                    result = match mesh::load_rigged(f, &mut read) {
                         Ok(m) => Ok(m),
                         Err(mesh::LoadError::Pending(p)) => return Err(format!("assets/{p} is still loading")),
                         Err(mesh::LoadError::Bad(e)) => Err(e),
@@ -2825,7 +2951,7 @@ impl Textures for Gpu {
                 result
             }
         };
-        let r = loaded.map(|m| {
+        let r = loaded.map(|(m, rig)| {
             let gm = self.upload_mesh(&m);
             self.meshes.push(gm);
             let mut id = (self.meshes.len() - 1) as u32;
@@ -2834,6 +2960,11 @@ impl Textures for Gpu {
                 self.meshes.pop();
                 id = old;
             }
+            match rig {
+                Some(rig) => self.rigs.insert(id, Arc::new(rig)),
+                None => self.rigs.remove(&id),
+            };
+            self.forget_poses(id);
             id
         });
         if let Err(e) = &r {
@@ -3568,6 +3699,63 @@ mod tests {
         assert!(gpu.mesh("tri").is_err());
         gpu.mesh_effect(&tri(0.0));
         assert_eq!(gpu.mesh("tri").unwrap(), id, "a freed slot is reused");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn animated_meshes_pose_per_frame_and_reuse_slots() {
+        use draw::{AnimLayer, Textures};
+        let dir = std::env::temp_dir().join(format!("gay-engine-rig-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("arm.glb"), crate::mesh::rig::rigged()).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // The triangle (0 0) (1 0) (0 2) bends at y 1 to (0 0) (1 0) (-1 1):
+        // only then is any of it left of x 0, the middle of the image.
+        let draw = |gpu: &mut Gpu, arm: serde_json::Value| {
+            let view = serde_json::json!([{"camera3d": [0, 0.5, 6], "target": [0, 0.5, 0]}, arm]);
+            let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (0..16).flat_map(|x| (0..32).map(move |y| (x, y))).filter(|&(x, y)| img.get_pixel(x, y).0[1] > 0).count()
+        };
+        let arm = |time: f32, looping: bool| serde_json::json!({"mesh": "arm", "color": [0, 1, 0, 1], "unlit": true, "anim": "bend", "time": time, "loop": looping});
+        assert_eq!(draw(&mut gpu, serde_json::json!({"mesh": "arm", "color": [0, 1, 0, 1], "unlit": true})), 0, "at rest");
+        assert!(draw(&mut gpu, arm(0.9, true)) > 0, "bent");
+        // Times wrap: 3 s into the 1 s clip is its start, the rest pose,
+        // unless it doesn't loop: then it stays at the end.
+        assert_eq!(draw(&mut gpu, arm(3.0, true)), 0, "wrapped");
+        assert!(draw(&mut gpu, arm(3.0, false)) > 0, "held at the end");
+        let id = gpu.mesh("arm").unwrap();
+        let bent = [AnimLayer { clip: "bend", time: 1.0, weight: 1.0 }];
+        let a = gpu.posed_mesh(id, &bent, false).unwrap();
+        assert_eq!(gpu.mesh_bounds(a).map(|(lo, hi)| (lo.map(f32::round), hi.map(f32::round))), Some(([-1.0, 0.0, 0.0], [1.0, 1.0, 0.0])));
+        // The same pose in the same frame is the same mesh; another is a new slot.
+        assert_eq!(gpu.posed_mesh(id, &bent, false).unwrap(), a);
+        let half = [AnimLayer { clip: "bend", time: 0.5, weight: 1.0 }];
+        let b = gpu.posed_mesh(id, &half, true).unwrap();
+        assert_ne!(a, b);
+        let slots = gpu.meshes.len();
+        // Next frame a new pose takes a slot in place; nothing grows.
+        gpu.end_posed_frame();
+        let c = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 0.25, weight: 1.0 }], true).unwrap();
+        assert!(c == a || c == b);
+        assert_eq!(gpu.meshes.len(), slots);
+        // Blends and clamped (not looping) times.
+        assert!(gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0 }, AnimLayer { clip: "lift", time: 2.0, weight: 1.0 }], false).is_ok());
+        let e = gpu.posed_mesh(id, &[AnimLayer { clip: "wave", time: 0.0, weight: 1.0 }], true).unwrap_err();
+        assert_eq!(e, "anim: no clip \"wave\" (the mesh has bend, lift)");
+        // A changed file keeps its id; its old poses are not served again.
+        gpu.posed_mesh(id, &bent, false).unwrap();
+        gpu.invalidate_assets(&["assets/arm.glb".into()]);
+        assert_eq!(gpu.mesh("arm").unwrap(), id);
+        assert!(gpu.posed.iter().all(|p| p.base.is_none()), "poses of the old file forgotten");
+        let again = gpu.posed_mesh(id, &bent, false).unwrap();
+        assert!(gpu.meshes[again as usize].count > 0);
+        let cube = gpu.mesh("cube").unwrap();
+        assert!(gpu.posed_mesh(cube, &bent, true).unwrap_err().contains("no animations"));
+        assert_eq!(gpu.mesh_info("arm").unwrap(), serde_json::json!({"anims": {"bend": 1.0, "lift": 2.0}, "bounds": [[0.0, 0.0, 0.0], [1.0, 2.0, 0.0]]}));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

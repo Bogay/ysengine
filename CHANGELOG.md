@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Animated glTF meshes**. A `mesh` draw with `anim: Walking` and `time: 0.4` poses a glTF file at that
+  time of that clip: node channels (translation, rotation, scale; STEP, LINEAR and CUBICSPLINE) and
+  skins (`JOINTS_0`/`WEIGHTS_0`). `anim: [[Walking 0.4 0.75] [Running 0.1 0.25]]` blends up to 8 clips by
+  weight, and `loop: false` stops times at a clip's end instead of wrapping. `{"pick" "mesh" "mesh" name}`
+  answers the clips' lengths and the mesh's bounds. Skinning runs on the CPU (about 0.1 ms for a
+  7,000-vertex character), the same on the desktop, WebGPU and WebGL2; poses drawn again are not
+  skinned again. A skinned file without `anim` now draws its bind pose (before, the skinned node's own
+  transform moved it, which glTF says to ignore). Morph targets are not played. See
+  [Animated meshes](README.md#animated-meshes).
 - **WebAssembly plugins** ([#489](https://github.com/Bogay/ysengine/issues/489)). A plugin whose
   plugin.yaml says `kind: wasm` is a WebAssembly module (`<name>.wasm`, or `module:`) whose
   `functions:` YS calls as `<plugin>-<function>` (`_` becomes `-`): `functions: [fbm, grid_near]` in
