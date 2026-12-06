@@ -379,16 +379,19 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: boo
     };
     sink.finish()?;
     let mut heard = false;
+    let mut wav = None;
     if let Some(mut t) = track {
         t.pull_to(&mut h.audio, end)?;
-        let wav = t.path.clone();
+        let path = t.path.clone();
         heard = t.finish(end)?;
-        if let Some(video) = video.filter(|v| v != out) {
-            if heard {
-                mux(&video, &wav, out)?;
-            } else {
-                std::fs::rename(&video, out).with_context(|| format!("writing {}", out.display()))?;
-            }
+        wav = heard.then_some(path);
+    }
+    // The frames went to a side file: mux the sound in, or (none heard, or
+    // no mixer at all) just move them into place.
+    if let Some(video) = video.filter(|v| v != out && v.exists()) {
+        match wav {
+            Some(wav) => mux(&video, &wav, out)?,
+            None => std::fs::rename(&video, out).with_context(|| format!("writing {}", out.display()))?,
         }
     }
     if let Some(e) = &h.game.error {
