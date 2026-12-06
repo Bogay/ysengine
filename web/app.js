@@ -79,6 +79,7 @@ const ABOUT = {
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
   maze: 'Tilemaps: arrow keys move, walls stop you, two ghosts chase on one flow field and go around the mud. Click a cell to see the cheapest path.',
   horde: 'Three hundred chasers on one flow field from the pathfinding native plugin. Arrow keys move, point at a cell to see the path there, click to build or knock down a wall.',
+  sfxlab: 'Sound from numbers with the synth native plugin: keys 1-9, 0 and - make a new effect of that kind, space plays it again, M mutates it, T plays a little tune. No sound files.',
   swarm: 'A thousand dots and which of them touch, found each tick by the spatial hash native plugin. Move the mouse to see the dots near it.',
   'avg-tutorial': 'A story built and verified by avgc, played by the avg plugin: space or click goes on, up/down and space pick, the dice lesson rolls with space. R restarts at the end.',
   terminal: 'A terminal-style dashboard drawn with ratatui widgets by the tui native plugin. Up/down pick a job, enter opens its details.',
