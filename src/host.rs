@@ -13,10 +13,11 @@
 //!   {"game" "keep"|"recall" "id" id "as" k}
 //!   {"game" "state" "id" id}, {"game" "set-state" "id" id "state" s}
 //!   {"game" "scene-edit" "id" id "edit" {...}}
+//!   {"game" "movie" "id" id "out" "movies/take.mp4" "fps" n "scale" n "mute" b}
 //!
 //! and tells it about them in the next input, as `input.games` = `{id:
 //! {"status" "paused"|"playing"|"error" "tick" n "config" {...} "error" msg
-//! "state" s}}`. The hosted game's draw commands never reach the hosting
+//! "state" s "movie" {...}}}`. The hosted game's draw commands never reach the hosting
 //! game's YS: the renderer gets them directly (`Hosts::sync`).
 //!
 //! Hosted games advance inside the hosting game's updates, by its `dt`, so
@@ -27,6 +28,17 @@
 //! (`Hosts::wait`: replays, shots, recordings). A plain run doesn't wait: a
 //! request goes out and its answer is taken when it comes, so a game that
 //! is loading, slow or stuck never stalls its host's window.
+//!
+//! `movie` renders the take: every update the hosted game ran since it was
+//! opened or restarted (back to the tick a scrub left it at), replayed from
+//! the start in a fresh copy of the game, with the same files in memory and
+//! scene overrides, by `gay-engine movie`'s code (src/movie.rs) on a thread
+//! of the hosted game's process, so the game plays on meanwhile. `out` is
+//! relative to the game's folder; a video without ffmpeg on the PATH becomes
+//! a folder of PNG frames. Its progress comes back as `movie`: `{"status"
+//! "rendering"|"done"|"error" "frames" k "of" n "out" path "error" msg}`.
+//! A recall or a hot reload of main.ys ends the take (it could not be
+//! replayed from the start); the next restart begins a new one.
 
 use crate::draw::{self, HostedView, Placement};
 use crate::host_input::{gather, has_edge, routed, without_edges};
@@ -153,7 +165,18 @@ struct Child_ {
     files: Overlay<crate::platform::Native>,
     /// How long one update may run (ms), as the open effect said.
     time_limit: f64,
+    /// The files in memory, as the last open or restart gave them.
+    files_given: Value,
+    /// The take: the inputs of the updates since the game started (None
+    /// when it can't be replayed from the start), and the tick it started at.
+    take: Option<Vec<Value>>,
+    take_from: u64,
+    /// The last movie's progress (see `movie`).
+    movie: Option<Arc<std::sync::Mutex<Value>>>,
 }
+
+/// The longest take a movie renders: an hour at 60 updates a second.
+const MAX_TAKE: usize = 60 * 60 * 60;
 
 /// How long a hosted game's update (or a restart's init) may run unless its
 /// open effect gives a `"time-limit"` (ms): a runaway loop of a player's
@@ -184,14 +207,102 @@ impl Child_ {
             next_keep: KEEP_IDS,
             last_reload_check: std::time::Instant::now(),
             frames: Default::default(),
+            files_given: Value::Null,
+            take: None,
+            take_from: 0,
+            movie: None,
         }
+    }
+
+    /// A new take starts from the game as it is now (just started).
+    fn new_take(&mut self) {
+        self.take = Some(Vec::new());
+        self.take_from = self.game.as_ref().map_or(0, |g| g.tick);
+    }
+
+    fn movie_rendering(&self) -> bool {
+        self.movie.as_ref().is_some_and(|m| m.lock().map(|v| v["status"] == "rendering").unwrap_or(false))
+    }
+
+    /// `movie`: render the take into `out` on a thread (see the module's doc).
+    fn start_movie(&mut self, out: &str, req: &Value) -> Result<(), String> {
+        if self.movie_rendering() {
+            return Err("a movie is still rendering".into());
+        }
+        let take = self.take.clone().filter(|t| !t.is_empty()).ok_or("nothing to render yet: play the game first (a recall or a reload of main.ys starts the take over)")?;
+        let rel = Path::new(out);
+        if out.is_empty() || rel.is_absolute() || out.contains(':') || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return Err(format!("movie: out must be a relative path inside the game's folder, not {out:?}"));
+        }
+        let mut path = self.dir.join(rel);
+        let mut shown = out.to_string();
+        let video = path.extension().and_then(|e| e.to_str()).is_some_and(|e| !e.eq_ignore_ascii_case("gif"));
+        if video && !crate::movie::has_ffmpeg() {
+            // No ffmpeg: PNG frames (and audio.wav) in a folder of that name.
+            path = path.with_extension("");
+            shown = Path::new(out).with_extension("").to_string_lossy().into_owned();
+        }
+        // Never over a movie already there (the editor numbers its movies
+        // from 1 again each session): name-2.mp4, name-3.mp4, ...
+        if path.exists() {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+            let free = (2u32..).map(|n| path.with_file_name(format!("{stem}-{n}{ext}"))).find(|p| !p.exists()).expect("a free name");
+            shown = Path::new(&shown).with_file_name(free.file_name().unwrap_or_default()).to_string_lossy().into_owned();
+            path = free;
+        }
+        let num = |k: &str| req.get(k).and_then(Value::as_f64);
+        let opts = crate::movie::Opts { from: num("from"), to: num("to"), fps: num("fps"), scale: num("scale") };
+        let mute = req.get("mute").and_then(Value::as_bool).unwrap_or(false);
+        let g = self.game.as_ref().ok_or("no game")?;
+        let (dir, seed, overrides, files, limit) = (self.dir.clone(), self.seed, g.scene_overrides.clone(), self.files_given.clone(), self.time_limit);
+        let rate = g.config.tick_rate;
+        let of = match (rate, opts.fps) {
+            (0, _) => take.len() as f64 + 1.0,
+            (r, fps) => (take.len() as f64 / r as f64) * fps.unwrap_or(r as f64) + 1.0,
+        };
+        let status = Arc::new(std::sync::Mutex::new(json!({"status": "rendering", "frames": 0, "of": of.round(), "out": shown})));
+        self.movie = Some(status.clone());
+        std::thread::spawn(move || {
+            let made = (|| -> Result<()> {
+                let files_os = Overlay::new(crate::platform::Native, &dir);
+                if !files.is_null() {
+                    files_os.set(&files).map_err(anyhow::Error::msg)?;
+                }
+                let mut game = Game::open_on(Box::new(files_os), &dir, seed, Saves::default(), Value::Null, overrides)?;
+                game.set_time_limit(limit);
+                if let Some(e) = &game.error {
+                    bail!("{e}");
+                }
+                let mut h = crate::Headless::with_game(game, take.into(), 1.0)?;
+                let st = status.clone();
+                crate::movie::run(&mut h, &path, &opts, true, mute, &mut |k| {
+                    if let Ok(mut v) = st.lock() {
+                        v["frames"] = json!(k);
+                    }
+                })
+            })();
+            if let Ok(mut v) = status.lock() {
+                match made {
+                    Ok(()) => v["status"] = json!("done"),
+                    Err(e) => {
+                        v["status"] = json!("error");
+                        v["error"] = json!(format!("{e:#}"));
+                    }
+                }
+            }
+        });
+        Ok(())
     }
 
     /// Open the game (its files in memory laid over its folder) with the
     /// scene `overrides`, replacing the one that runs.
     fn open_game(&mut self, req: &Value, overrides: Value) {
         let given = match req.get("files") {
-            Some(f) if !f.is_null() => self.files.set(f).map(drop),
+            Some(f) if !f.is_null() => {
+                self.files_given = f.clone();
+                self.files.set(f).map(drop)
+            }
             _ => Ok(()),
         };
         if let Some(ms) = time_limit_of(req) {
@@ -216,6 +327,7 @@ impl Child_ {
                 }
                 self.game = Some(g);
                 self.failed = None;
+                self.new_take();
             }
             Err(e) => self.failed = Some(format!("{e:#}")),
         }
@@ -233,7 +345,10 @@ impl Child_ {
                 let mut reopen = false;
                 if let Some(f) = req.get("files").filter(|f| !f.is_null()) {
                     match self.files.set(f) {
-                        Ok(true) => reopen = true,
+                        Ok(true) => {
+                            self.files_given = f.clone();
+                            reopen = true
+                        }
                         Ok(false) => {}
                         Err(e) => {
                             extra.insert("problem".into(), json!(e));
@@ -268,6 +383,7 @@ impl Child_ {
                     if let Some(id) = g.keep() {
                         self.timeline.push_back((g.tick, id));
                     }
+                    self.new_take();
                 }
             }
             "update" => {
@@ -287,6 +403,13 @@ impl Child_ {
                     // A tick-rate effect may change the rate between updates.
                     let dt = if g.config.tick_rate == 0 { 0.0 } else { 1.0 / g.config.tick_rate as f64 };
                     crate::fill_input(&mut input, dt, g.tick);
+                    if let Some(t) = &mut self.take {
+                        if t.len() < MAX_TAKE {
+                            t.push(input.clone());
+                        } else {
+                            self.take = None;
+                        }
+                    }
                     let started = std::time::Instant::now();
                     let fx = g.update(&input);
                     self.frames.set_rate(g.config.tick_rate);
@@ -322,6 +445,13 @@ impl Child_ {
                 {
                     g.restore(kept_id, snap_tick);
                     self.scrubbed_kept = Some(kept_id);
+                    // The take goes on from here, as the history does.
+                    if let Some(t) = &mut self.take {
+                        match snap_tick.checked_sub(self.take_from) {
+                            Some(n) => t.truncate(n as usize),
+                            None => self.take = None,
+                        }
+                    }
                 }
             }
             "keep" => {
@@ -349,6 +479,8 @@ impl Child_ {
                 match self.kept.get(&name) {
                     Some((id, tick, physics)) => {
                         g.recall(*id, *tick, physics.clone());
+                        // A kept state can't be replayed from the start.
+                        self.take = None;
                         g.clear_history();
                         self.timeline.clear();
                         self.scrubbed_kept = None;
@@ -433,6 +565,18 @@ impl Child_ {
                     g.profile(on);
                 }
             }
+            "movie" => {
+                // Without `out`: only the progress, which every reply carries.
+                if let Some(out) = req.get("out").and_then(Value::as_str)
+                    && let Err(e) = self.start_movie(out, req)
+                {
+                    extra.insert("problem".into(), json!(e.clone()));
+                    // A movie still rendering keeps its progress; else this is the news.
+                    if !self.movie_rendering() {
+                        self.movie = Some(Arc::new(std::sync::Mutex::new(json!({"status": "error", "error": e}))));
+                    }
+                }
+            }
             other => {
                 extra.insert("problem".into(), json!(format!("unknown request {other:?}")));
             }
@@ -450,12 +594,17 @@ impl Child_ {
         let Some(g) = &mut self.game else { return };
         if g.poll_reload() {
             g.take_scene_edit();
+            // New code: the take can't be replayed from the start any more.
+            self.take = None;
             self.audio.reload();
             extra.insert("reloaded".into(), json!(true));
         }
     }
 
     fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
+        if let Some(m) = self.movie.as_ref().and_then(|m| m.lock().ok().map(|v| v.clone())) {
+            extra.insert("movie".into(), m);
+        }
         let Some(g) = &mut self.game else {
             extra.insert("error".into(), json!(self.failed.clone().unwrap_or_else(|| "not open".into())));
             extra.insert("tick".into(), json!(0));
@@ -631,6 +780,10 @@ struct Host {
     /// An effect of the hosting game was answered (or the game died) since
     /// the hosting game's last input: a turn-based host updates to see it.
     news: bool,
+    /// Its movie's progress as the last reply gave it, and when that
+    /// progress was last asked for while the game doesn't update.
+    movie: Option<Value>,
+    movie_asked: Option<Instant>,
 }
 
 /// A hosted game's process. Requests go through a writer thread and
@@ -738,6 +891,8 @@ impl Host {
             held: None,
             slow: 0,
             news: false,
+            movie: None,
+            movie_asked: None,
         }
     }
 
@@ -892,6 +1047,9 @@ impl Host {
         if let Some(p) = r.get("particles") {
             self.particles = p.clone();
         }
+        if let Some(m) = r.get("movie") {
+            self.movie = Some(m.clone());
+        }
         self.slow = 0;
         self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
         if let Some(Value::Array(view)) = r.get("view") {
@@ -974,6 +1132,9 @@ impl Host {
         }
         if let Some(f) = self.frames.take() {
             s["frames"] = f;
+        }
+        if let Some(m) = &self.movie {
+            s["movie"] = m.clone();
         }
         if self.profiling
             && let Some(ms) = gpu_ms
@@ -1144,6 +1305,19 @@ impl Hosts {
                 }
                 h.send(req);
             }
+            "movie" => {
+                let mut req = e.clone();
+                if let Value::Object(m) = &mut req {
+                    m.remove("game");
+                    m.remove("id");
+                    m.insert("op".into(), json!("movie"));
+                }
+                // Only a request with `out` starts one (without: the progress).
+                if e.get("out").is_some_and(Value::is_string) {
+                    h.movie = Some(json!({"status": "rendering", "frames": 0}));
+                }
+                h.send(req);
+            }
             "scene-edit" => {
                 let edit = e.get("edit").cloned().unwrap_or(Value::Null);
                 match &mut h.scene_edit {
@@ -1248,6 +1422,17 @@ impl Hosts {
     pub fn advance(&mut self, input: &Value, dt: f64, places: &[Placement], pick: &mut dyn FnMut(&str, &[Value]) -> Value) {
         self.poll();
         for (id, h) in self.games.iter_mut() {
+            // A movie renders on while the game is paused: ask how far it got
+            // (a playing game's updates bring that anyway).
+            if !h.playing
+                && h.proc.is_some()
+                && !h.busy()
+                && h.movie.as_ref().is_some_and(|m| m["status"] == "rendering")
+                && h.movie_asked.is_none_or(|t| t.elapsed() >= Duration::from_millis(250))
+            {
+                h.movie_asked = Some(Instant::now());
+                h.send(json!({"op": "movie"}));
+            }
             if !h.playing || h.proc.is_none() || h.error.is_some() {
                 continue;
             }
@@ -1413,6 +1598,64 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool) -> Result<Proc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A movie of the take renders the updates played, from the files in
+    /// memory (not the folder's), and a scrub back or a recall cuts or ends it.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // reading the test's own PNGs
+    fn a_movie_renders_the_take() {
+        let dir = std::env::temp_dir().join(format!("gay-host-movie-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // On disk: a game that only draws black. In memory: one that goes white each 30th update.
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():: {width: 32, height: 18, tick-rate: 60}\ndefn init(env):: {t: 0}\ndefn update(s in): s\ndefn view(s): []\n").unwrap();
+        let code = "!ys-0\ndefn config():: {width: 32, height: 18, tick-rate: 60, background: '#000000'}\ndefn init(env):: {t: 0}\ndefn update(s in): assoc(s \"t\" (s.t + 1))\ndefn view(s)::\n- rect:: vector(0 0 if(((s.t % 30) == 0) 32 1) 18)\n  color: '#ffffff'\n";
+        let mut c = Child_::new(dir.clone(), 1, true);
+        c.handle(&json!({"op": "open", "files": {"main.ys": code}}));
+        let r = c.handle(&json!({"op": "movie", "out": "movies/none"}));
+        assert!(r["problem"].as_str().unwrap().contains("nothing to render"), "{r}");
+        let inputs: Vec<Value> = (0..30).map(|_| json!({"dt": 1.0 / 60.0})).collect();
+        c.handle(&json!({"op": "update", "inputs": inputs}));
+        assert_eq!(c.take.as_ref().map(Vec::len), Some(30));
+        let r = c.handle(&json!({"op": "movie", "out": "../out"}));
+        assert!(r["problem"].as_str().unwrap().contains("inside the game's folder"), "{r}");
+        let r = c.handle(&json!({"op": "movie", "out": "movies/take"}));
+        assert_eq!(r["movie"]["status"], "rendering", "{r}");
+        // A second one waits for the first, which keeps its progress.
+        let r = c.handle(&json!({"op": "movie", "out": "movies/again"}));
+        assert!(r["problem"].as_str().unwrap().contains("still rendering"), "{r}");
+        let t = Instant::now();
+        let done = loop {
+            let r = c.handle(&json!({"op": "movie"}));
+            if r["movie"]["status"] != "rendering" || t.elapsed() > Duration::from_secs(120) {
+                break r["movie"].clone();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(done["status"], "done", "{done}");
+        assert_eq!(done["frames"], 31);
+        let px = |k: u32| *image::open(dir.join(format!("movies/take/frame-{k:05}.png"))).unwrap().to_rgba8().get_pixel(20, 9);
+        assert_eq!(px(30), image::Rgba([255, 255, 255, 255]), "update 30 goes white, as in memory");
+        assert_eq!(px(29), image::Rgba([0, 0, 0, 255]));
+        // A second movie to the same name keeps the first.
+        c.handle(&json!({"op": "movie", "out": "movies/take"}));
+        let t = Instant::now();
+        let again = loop {
+            let r = c.handle(&json!({"op": "movie"}));
+            if r["movie"]["status"] != "rendering" || t.elapsed() > Duration::from_secs(120) {
+                break r["movie"].clone();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(again["status"], "done", "{again}");
+        assert_eq!(again["out"], "movies/take-2");
+        assert!(dir.join("movies/take/frame-00030.png").exists() && dir.join("movies/take-2/frame-00030.png").exists());
+        // A recall can't be replayed from the start.
+        c.handle(&json!({"op": "keep", "as": "k"}));
+        c.handle(&json!({"op": "recall", "as": "k"}));
+        assert!(c.take.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[cfg(unix)]
     #[test]

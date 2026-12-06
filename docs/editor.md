@@ -118,7 +118,13 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   show as text: edit those in the YAML. The body shows as a summary (the
   physics tool edits it). The panel scrolls when it doesn't fit.
 - **Toolbar**: Play runs the game with your keys and mouse (with the scene as
-  edited, saved or not), and Stop goes back to the scene. While it plays, the
+  edited, saved or not), and Stop goes back to the scene. **Movie** (while it
+  plays) renders what you played since Play into `movies/<scene>-<n>.mp4` in
+  the game's folder: the same updates replayed frame by frame at the game's
+  tick rate, with its sound, as `gay-engine movie` does (a folder of PNG
+  frames and `audio.wav` when ffmpeg is not on the PATH). The game plays on
+  while it renders, and the toolbar shows how far it got; scrubbing back
+  first renders up to there. While it plays, the
   inspector shows the selected entity as the game has it now, read only: its
   position (its body's, when physics moves it), rot, scale, tags and props,
   any data the game added to it, and its body's velocity. Values that differ

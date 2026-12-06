@@ -117,7 +117,7 @@ manifest, but `plugin-info` gives what it says about itself, with `kind: native`
 and `native-plugins()` lists them:
 
 ```yaml
-native-plugins()        # ["avg" "markdown" "nav" "spatial" "table" "tui" "yarn"]
+native-plugins()        # ["avg" "markdown" "nav" "spatial" "synth" "table" "tui" "yarn"]
 plugin-info("spatial")  # {"name" "spatial" "kind" "native" "version" "0.2.0" "license" "MIT"
                         #  "description" "A spatial hash: ..." "functions" ["spatial-grid" ...]}
 ```
@@ -684,6 +684,7 @@ This engine has these:
 | `tui` | `tui(ui opts)`, `tui-hit(r x y)`, `tui-row(r id x y)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
 | `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
 | `table` | `table-csv(text opts)`, `table-of(data)`, `table-query(t q)`, `table-page(t idx from n cols)`, `table-row(t i)`, `table-column(t col idx)`, `table-stats(t col idx)`, `table-group(t idx by opts)`, `table-hist(t col idx opts)`, `table-xy(t idx x y opts)`, `table-csv-out(t idx cols)`, `table-text(v)` | [table.md](table.md) |
+| `synth` | `synth-sfx(params)`, `synth-preset(kind seed)`, `synth-mutate(params amount seed)`, `synth-tone(opts)`, `synth-mix(parts opts)`, `synth-echo(samples opts)`, `synth-freq(note)` | [synth.md](synth.md) |
 | `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [packages/avg.md](packages/avg.md) |
 | `blender` | none: a source (`find`, `inspect`, `export`) that runs Blender to export `.blend` files to glTF, for the editor's Blender import | [blender.md](blender.md) |
 | `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |

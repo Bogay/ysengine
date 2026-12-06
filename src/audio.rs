@@ -53,6 +53,12 @@
 //! use `Audio::silent()`, which only logs. When there is no output device, or
 //! the engine was built without the `audio` feature, `Audio::open` logs once
 //! and falls back to the same silent mode.
+//!
+//! `movie` uses [`Audio::offline`]: the same mixing with no device, pulled
+//! by the caller ([`Audio::pull`]) as game time passes, so the soundtrack is
+//! made frame-exact however fast the frames render. There `at` places a
+//! sound exactly at its tick's nominal time plus `at`, without the latency a
+//! device needs.
 
 pub use crate::audio_rules::{is_one_shot, is_volume_effect};
 use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
@@ -98,6 +104,9 @@ pub struct Audio {
     timeline: Timeline,
     /// The nominal time of the tick whose effects come next (None: turn-based).
     tick: Option<f64>,
+    /// Offline (`movie`): `at` counts from the tick's nominal time on the
+    /// audio clock itself, which the caller keeps in step with game time.
+    exact: bool,
 }
 
 impl Audio {
@@ -115,7 +124,45 @@ impl Audio {
             starts: 0,
             timeline: Timeline::default(),
             tick: None,
+            exact: false,
         }
+    }
+
+    /// Mix with no device, for `movie`: sounds and music go into a mixer the
+    /// caller drains with [`Audio::pull`], whose clock starts at game time 0.
+    /// Falls back to `silent()` with a note when built without `audio`.
+    pub fn offline(assets: PathBuf) -> Audio {
+        let mut a = Audio::silent();
+        match backend::Out::offline() {
+            Ok(out) => {
+                a.out = Some(out);
+                a.exact = true;
+            }
+            Err(e) => eprintln!("[audio] {e:#}; the movie has no sound"),
+        }
+        a.assets = assets;
+        a
+    }
+
+    /// The offline mixer's sample rate and channels (None: no mixer).
+    pub fn format(&self) -> Option<(u32, u16)> {
+        self.out.as_ref().map(backend::Out::rate_channels)
+    }
+
+    /// The offline mixer's next `frames` frames (interleaved), appended to
+    /// `buf`; nothing without an offline mixer.
+    pub fn pull(&mut self, frames: usize, buf: &mut Vec<f32>) {
+        if let Some(o) = &mut self.out {
+            o.pull(frames, buf);
+        }
+    }
+
+    /// Where a sound with `at` starts on the audio clock.
+    fn when(&mut self, at: f32, now: f64) -> f64 {
+        if self.exact {
+            return self.tick.unwrap_or(now).max(now) + f64::from(at);
+        }
+        self.timeline.when(self.tick, at, now)
     }
 
     /// Open the default output device. Falls back to `silent()` with a note.
@@ -189,7 +236,9 @@ impl Audio {
                             }
                         }
                     };
-                    let when = at.map(|at| self.timeline.when(self.tick, at, out.now()));
+                    let now = out.now();
+                    let when = at.map(|at| self.when(at, now));
+                    let Some(out) = &mut self.out else { continue };
                     if let Err(err) = out.play(what, gain, pitch, pan, when) {
                         self.warn(&name, format!("sound {name:?}: {err}"));
                     }
@@ -217,7 +266,9 @@ impl Audio {
                     let started = match src {
                         backend::What::File(path) if music => out.start_music(&path, gain, fade),
                         src => {
-                            let when = at.map(|at| self.timeline.when(self.tick, at, out.now()));
+                            let now = out.now();
+                            let when = at.map(|at| self.when(at, now));
+                            let out = self.out.as_mut().expect("checked above");
                             out.start(src, looping, gain, pitch, pan, fade, when)
                         }
                     };
@@ -343,6 +394,7 @@ mod backend {
     use rodio::source::{Buffered, ChannelVolume, Source, Speed, UniformSourceIterator};
     use crate::audio_rules::SoundMake;
     use rodio::buffer::SamplesBuffer;
+    use rodio::mixer::{Mixer, MixerSource};
     use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Sample, SampleRate};
     use std::collections::HashMap;
     use std::io::Cursor;
@@ -360,8 +412,17 @@ mod backend {
         Made(&'a str),
     }
 
+    /// The offline mixer's format: 48 kHz stereo, what video wants.
+    const OFFLINE_RATE: u32 = 48_000;
+
     pub struct Out {
-        sink: MixerDeviceSink,
+        /// The device playing the mix (None offline, where `offline` is pulled instead).
+        _device: Option<MixerDeviceSink>,
+        mixer: Mixer,
+        /// The mix itself when there is no device (`movie`).
+        offline: Option<MixerSource>,
+        rate: SampleRate,
+        channels: ChannelCount,
         /// Decoded once on first play, then shared by every later play.
         clips: HashMap<PathBuf, Clip>,
         /// The frame the mixer is making, from its [`Clock`].
@@ -379,11 +440,37 @@ mod backend {
         pub fn open() -> Result<Out> {
             let mut sink = DeviceSinkBuilder::open_default_sink().context("no audio output device")?;
             sink.log_on_drop(false);
-            let clock = Arc::new(AtomicU64::new(0));
             let c = sink.config();
             let (channels, rate) = (c.channel_count(), c.sample_rate());
-            sink.mixer().add(Clock { frames: clock.clone(), made: 0, ch: 0, channels, rate });
-            Ok(Out { sink, clips: HashMap::new(), clock, made: HashMap::new() })
+            let mixer = sink.mixer().clone();
+            Ok(Out::with(Some(sink), mixer, None, rate, channels))
+        }
+
+        /// A mixer with no device: [`Out::pull`] makes the sound.
+        pub fn offline() -> Result<Out> {
+            let rate = SampleRate::new(OFFLINE_RATE).expect("not 0");
+            let channels = ChannelCount::new(2).expect("not 0");
+            let (mixer, src) = rodio::mixer::mixer(channels, rate);
+            Ok(Out::with(None, mixer, Some(src), rate, channels))
+        }
+
+        fn with(device: Option<MixerDeviceSink>, mixer: Mixer, offline: Option<MixerSource>, rate: SampleRate, channels: ChannelCount) -> Out {
+            let clock = Arc::new(AtomicU64::new(0));
+            // The clock keeps the mixer going (and pulled) when nothing plays.
+            mixer.add(Clock { frames: clock.clone(), made: 0, ch: 0, channels, rate });
+            Out { _device: device, mixer, offline, rate, channels, clips: HashMap::new(), clock, made: HashMap::new() }
+        }
+
+        pub fn rate_channels(&self) -> (u32, u16) {
+            (self.rate.get(), self.channels.get())
+        }
+
+        /// Offline: the next `frames` frames of the mix, appended to `buf`.
+        pub fn pull(&mut self, frames: usize, buf: &mut Vec<f32>) {
+            if let Some(src) = &mut self.offline {
+                let n = frames * usize::from(self.channels.get());
+                buf.extend(src.by_ref().take(n).map(|s| s.clamp(-1.0, 1.0)));
+            }
         }
 
         pub fn clear_cache(&mut self) {
@@ -428,8 +515,7 @@ mod backend {
 
         /// The mixer's rate and channels.
         fn format(&self) -> (SampleRate, ChannelCount) {
-            let c = self.sink.config();
-            (c.sample_rate(), c.channel_count())
+            (self.rate, self.channels)
         }
 
         /// The audio clock now, in seconds: the frames the mixer has made.
@@ -440,13 +526,13 @@ mod backend {
         /// Mix `src` in, now or (`when`, on the audio clock) later.
         fn mix(&mut self, src: impl Source + Send + 'static, when: Option<f64>) {
             match when {
-                None => self.sink.mixer().add(src),
+                None => self.mixer.add(src),
                 Some(when) => {
                     let (rate, channels) = self.format();
                     let clock = self.clock.clone();
                     let start = (when.max(0.0) * f64::from(rate.get())).round() as u64;
                     let inner = UniformSourceIterator::new(src, channels, rate);
-                    self.sink.mixer().add(Delayed { inner, clock, start, pad: None, channels, rate });
+                    self.mixer.add(Delayed { inner, clock, start, pad: None, channels, rate });
                 }
             }
         }
@@ -489,7 +575,7 @@ mod backend {
             // The length, for the position after the loop: read off the
             // audio thread, since some formats only tell it by decoding.
             let ctl = h.0.clone();
-            std::thread::spawn(move || {
+            let measure = move || {
                 if let Ok(s) = crate::load::load::<crate::load_media::Sound<Bytes>>(bytes) {
                     let d = s.0;
                     let secs = match d.total_duration() {
@@ -501,7 +587,14 @@ mod backend {
                     };
                     put(&ctl.length, secs as f32);
                 }
-            });
+            };
+            // Offline there is time to wait, and the position the game reads
+            // must not depend on a thread's luck.
+            if self.offline.is_some() {
+                measure();
+            } else {
+                std::thread::spawn(measure);
+            }
             Ok(h)
         }
 
@@ -905,6 +998,15 @@ mod backend {
         pub fn open() -> Result<Out> {
             bail!("built without the `audio` feature")
         }
+        pub fn offline() -> Result<Out> {
+            bail!("built without the `audio` feature")
+        }
+        pub fn rate_channels(&self) -> (u32, u16) {
+            match *self {}
+        }
+        pub fn pull(&mut self, _: usize, _: &mut Vec<f32>) {
+            match *self {}
+        }
         pub fn clear_cache(&mut self) {}
         pub fn now(&self) -> f64 {
             match *self {}
@@ -948,6 +1050,36 @@ mod tests {
     use super::*;
     use crate::audio_rules::Levels;
     use serde_json::json;
+
+    /// The first frame of `buf` (interleaved stereo) that is not silent.
+    #[cfg(feature = "audio")]
+    fn first_heard(buf: &[f32]) -> Option<usize> {
+        buf.iter().position(|s| *s != 0.0).map(|i| i / 2)
+    }
+
+    #[cfg(feature = "audio")]
+    #[test]
+    fn offline_mix_places_sounds_on_the_frame() {
+        let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+        assert_eq!(a.format(), Some((48_000, 2)));
+        a.make(&json!({"sound-make": "blip", "rate": 48000, "samples": vec![0.5; 100]}));
+        let mut buf = Vec::new();
+        // Half a second of silence, then a sound with no `at` starts on the next frame...
+        a.pull(24_000, &mut buf);
+        assert_eq!(buf.len(), 48_000);
+        assert_eq!(first_heard(&buf), None);
+        a.set_tick(Some(0.5));
+        a.sound(&json!({"sound": "blip"}));
+        buf.clear();
+        a.pull(4_800, &mut buf);
+        assert_eq!(first_heard(&buf), Some(0));
+        // ...and one with `at` exactly that long after its tick, with no device latency.
+        a.set_tick(Some(0.6));
+        a.sound(&json!({"sound": "blip", "at": 0.01}));
+        buf.clear();
+        a.pull(4_800, &mut buf);
+        assert_eq!(first_heard(&buf), Some(480));
+    }
 
     #[test]
     fn voices_by_id() {

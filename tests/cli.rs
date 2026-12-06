@@ -123,6 +123,19 @@ fn movie_writes_frames_a_gif_and_a_video() {
     let png = std::fs::read(frames.join("frame-00000.png")).unwrap();
     assert_eq!(&png[16..24], &[0, 0, 1, 64, 0, 0, 0, 180], "320x180 PNG header");
 
+    // --scale 2 draws at twice the size, as a window that big would: not
+    // every 2x2 block is one stretched pixel.
+    let sharp = dir.join("sharp");
+    let run = movie(&sharp, &["--from", "1", "--to", "1.05", "--fps", "10", "--scale", "2"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let img = image::open(sharp.join("frame-00000.png")).unwrap().to_rgba8();
+    assert_eq!(img.dimensions(), (1280, 720));
+    let blocky = (0..360).all(|y| (0..640).all(|x| {
+        let p = img.get_pixel(2 * x, 2 * y);
+        [(1, 0), (0, 1), (1, 1)].iter().all(|(dx, dy)| img.get_pixel(2 * x + dx, 2 * y + dy) == p)
+    }));
+    assert!(!blocky, "--scale 2 stretched the picture instead of drawing it at that size");
+
     // A shorter movie into the same folder leaves no old frames behind.
     let run = movie(&frames, &["--to", "0.1", "--fps", "10"]);
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -143,6 +156,67 @@ fn movie_writes_frames_a_gif_and_a_video() {
         let run = movie(&mp4, &["--to", "0.5"]);
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         assert!(std::fs::metadata(&mp4).unwrap().len() > 0);
+    } else {
+        eprintln!("skipping the mp4 part: no ffmpeg on the PATH");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn movie_mixes_the_sound_in() {
+    let dir = tmp("movie-sound");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Pong serves (a "serve" sound) when space is pressed on update 30.
+    let mut rec = String::from("{\"format\": 1, \"seed\": 7}\n");
+    for i in 0..60 {
+        rec += if i == 29 { "{\"dt\": 0.016666666666666666, \"keys\": {\"space\": true}, \"pressed\": {\"space\": true}}\n" } else { "{\"dt\": 0.016666666666666666}\n" };
+    }
+    std::fs::write(dir.join("serve.jsonl"), rec).unwrap();
+    let movie = |out: &Path, more: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+            .current_dir(root())
+            .args(["movie", "games/pong", "--input"])
+            .arg(dir.join("serve.jsonl"))
+            .arg("--out")
+            .arg(out)
+            .args(more)
+            .output()
+            .unwrap()
+    };
+    // From 0.25 s: the serve, played at 0.5 s of game time, sounds 0.25 s into audio.wav.
+    let frames = dir.join("frames");
+    let run = movie(&frames, &["--from", "0.25"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(String::from_utf8_lossy(&run.stdout).contains("sound in audio.wav"));
+    let wav = std::fs::read(frames.join("audio.wav")).unwrap();
+    assert_eq!(&wav[..4], b"RIFF");
+    let samples: Vec<i16> = wav[44..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    // The movie's length (46 frames: 0.25 s to 1 s, both ends shown, at 60 fps) of 48 kHz stereo.
+    assert!(String::from_utf8_lossy(&run.stdout).contains("(46 frames"));
+    assert_eq!(samples.len(), 46 * 800 * 2);
+    let first = samples.iter().position(|s| *s != 0).expect("the serve is heard") / 2;
+    // (The sound file itself may open with a zero sample or two.)
+    assert!((12_000..12_010).contains(&first), "the serve starts on its frame, not at {first}");
+
+    // Muted: no audio.wav.
+    let run = movie(&frames, &["--mute"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(!frames.join("audio.wav").exists());
+
+    if Command::new("ffprobe").arg("-version").output().is_ok() {
+        let mp4 = dir.join("a.mp4");
+        let run = movie(&mp4, &[]);
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let probe = Command::new("ffprobe")
+            .args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"])
+            .arg(&mp4)
+            .output()
+            .unwrap();
+        let kinds = String::from_utf8_lossy(&probe.stdout);
+        assert!(kinds.contains("video") && kinds.contains("audio"), "{kinds}");
+        // The side files are gone.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "serve.jsonl, frames, a.mp4");
     } else {
         eprintln!("skipping the mp4 part: no ffmpeg on the PATH");
     }

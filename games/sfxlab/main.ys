@@ -1,0 +1,127 @@
+!ys-0
+
+# SFXLAB: sound made from numbers, with the synth native plugin
+# (`requires: [synth]`, docs/synth.md). No sound files: every effect and the
+# little tune are rendered in Rust from a few parameters and played with
+# make-sound and play-sound.
+#
+# Keys 1-9, 0 and - make a new effect of that kind (coin, laser, explosion,
+# powerup, hit, jump, blip, kick, snare, hat, random). Space plays it again,
+# M nudges it into a cousin, T starts or stops the tune.
+#
+# Things to try in the browser REPL:
+#   synth-preset("laser" 4)                     the parameters of a laser
+#   count(synth-tone(hash-map("note" "A4" "secs" 0.5)))  samples in a note of A
+#   synth-freq("C#5")                           the frequency of C#5
+
+W =: 720
+H =: 420
+KINDS =:: [coin, laser, explosion, powerup, hit, jump, blip, kick, snare, hat, random]
+KEYS =:: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-']
+# The waveform box.
+BOX =:: {x: 24, y: 262, w: 672, h: 120}
+
+# The tune: 16 eighth notes at 120 beats a minute, two bars.
+STEP =: 0.25
+BASS =:: [A1, A2, A1, A2, F1, F2, F1, F2, C2, C3, C2, C3, G1, G2, G1, G2]
+LEAD =:: [A4, null, C5, E5, null, E5, D5, C5, G4, null, C5, E5, null, D5, B4, G4]
+
+defn config()::
+  title: Sfxlab
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  engine: '0.3'
+  requires: [synth]
+
+# Every note of the tune as a part for synth-mix: a filtered saw bass, a
+# detuned square lead with an echo, and drums from presets.
+defn tune():
+  bass =: for([i range(16)]
+    hash-map("at" (i * STEP)
+      "samples" synth-tone(hash-map("wave" "saw" "note" get(BASS i) "secs" 0.18 "release" 0.05
+        "cutoff" 200 "filter-env" 1600 "resonance" 0.6 "volume" 0.35))))
+  lead =: for([i filter(\(get(LEAD _)) range(16))]
+    hash-map("at" (i * STEP)
+      "samples" synth-tone(hash-map("wave" "square" "duty" 0.3 "note" get(LEAD i) "secs" 0.16 "release" 0.08
+        "voices" 3 "detune" 12 "vibrato" 0.15 "vibrato-rate" 6 "cutoff" 3000 "volume" 0.3))))
+  kick =: synth-sfx(synth-preset("kick" 1))
+  snare =: synth-sfx(synth-preset("snare" 2))
+  hat =: synth-sfx(synth-preset("hat" 3))
+  drums =: concat(
+    for([i [0 4 8 12]] hash-map("samples" kick "at" (i * STEP) "gain" 0.7))
+    for([i [4 12]] hash-map("samples" snare "at" (i * STEP) "gain" 0.7))
+    for([i range(16)] hash-map("samples" hat "at" (i * STEP) "gain" if(even?(i) 0.6 0.3))))
+  # The echo is three steps late, so it falls on the off-beats.
+  echoed =: synth-echo(synth-mix(lead) hash-map("delay" (STEP * 1.5) "feedback" 0.35 "wet" 0.4 "tail" 0))
+  =>: synth-mix(concat(bass drums vector(echoed)))
+
+# The waveform's outline as one polygon: the loudest sample of each column
+# along the top, and back along the bottom.
+defn shape(samples):
+  n =: count(samples)
+  cols =: 168
+  k =: max(1 quot((n + (cols - 1)) cols))
+  peaks =: mapv(\(reduce(max 0 map(abs _))) partition-all(k samples))
+  dx =: BOX.w / max(1 count(peaks))
+  mid =: BOX.y + (BOX.h / 2)
+  half =: BOX.h / 2
+  top =: map-indexed(\(vector((BOX.x + (_1 * dx)) (mid - (_2 * half)))) peaks)
+  bot =: map-indexed(\(vector((BOX.x + (_1 * dx)) (mid + (_2 * half)))) peaks)
+  =>: vec(concat(top reverse(bot)))
+
+# Make the effect from its parameters and play it.
+defn sound(s kind params):
+  samples =: synth-sfx(params)
+  s2 =: merge(s hash-map("kind" kind "params" params "shape" shape(samples) "secs" (count(samples) / 44100)))
+  fx: s2 make-sound("fx" samples) play-sound("fx")
+
+defn init(env):
+  fx: hash-map("n" 0 "kind" nil "params" nil "shape" [] "secs" 0 "tune" false)
+    make-sound("tune" tune())
+
+defn update(s in):
+  hit =: first(filter(\(get(in.pressed get(KEYS _))) range(count(KINDS))))
+  cond:
+    hit:
+      n =: s.n + 1
+      kind =: get(KINDS hit)
+      =>: sound(assoc(s "n" n) kind synth-preset(kind n))
+    get(in.pressed "space") && s.params: sound(s s.kind s.params)
+    get(in.pressed "m") && s.params:
+      n =: s.n + 1
+      =>: sound(assoc(s "n" n) s.kind synth-mutate(s.params 0.15 n))
+    get(in.pressed "t"):
+      if(s.tune
+        fx(assoc(s "tune" false) stop-sound("tune" 0.3))
+        fx(assoc(s "tune" true) play-sound("tune" "loop" true "volume" 0.8)))
+    else: s
+
+defn fmt2(x): format("%.2f" double(x))
+
+defn param-lines(p):
+  =>: if(not(p) vector("press a key to make a sound")
+    vector(
+      str("wave " p.wave "   freq " fmt2(p.freq) " Hz   slide " fmt2(p.slide) " oct/s   seed " p.seed)
+      str("attack " fmt2(p.attack) "   sustain " fmt2(p.sustain) "   decay " fmt2(p.decay) "   punch " fmt2(p.punch))
+      str("lowpass " if(p.lowpass fmt2(p.lowpass) "off") "   highpass " if(p.highpass fmt2(p.highpass) "off"))
+      str("vibrato " fmt2(p.vibrato) "   arp " fmt2(p.arp) "   repeat " fmt2(p.repeat))))
+
+defn view(s):
+  keys =: for([i range(count(KINDS))]
+    hash-map("text" str(get(KEYS i) " " get(KINDS i)) "x" (24 + ((i % 4) * 172)) "y" (60 + (quot(i 4) * 24))
+      "size" 1.4 "color" if((get(KINDS i) == s.kind) "#ffd166" "#c9d1e3")))
+  lines =: map-indexed(\(hash-map("text" _2 "x" 24 "y" (144 + (_1 * 22)) "size" 1.2 "color" "#8a91a3")) param-lines(s.params))
+  wave =: if(seq(s.shape)
+    vector(hash-map("poly" s.shape "color" "#7cc4ff"))
+    vector())
+  =>: concat(
+    vector(
+      hash-map("text" "SFXLAB" "x" 24 "y" 22 "size" 2.2 "color" "#ffffff")
+      hash-map("text" "space again   m mutate   t tune" "x" (W - 24) "y" 28 "size" 1.3 "align" "right" "color" "#8a91a3")
+      hash-map("rect" vector(BOX.x BOX.y BOX.w BOX.h) "color" "#1d2130")
+      hash-map("text" if(s.params str(s.kind "  " fmt2(s.secs) " s") "") "x" 24 "y" (BOX.y - 22) "size" 1.3 "color" "#c9d1e3")
+      hash-map("text" if(s.tune "tune playing" "tune off") "x" (W - 24) "y" (H - 30) "size" 1.3 "align" "right"
+        "color" if(s.tune "#9be38f" "#5b6275")))
+    keys lines wave)

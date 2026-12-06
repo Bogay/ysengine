@@ -77,6 +77,20 @@ defn host-config(in id): get(host-status(in id) "config" {})
 # The state a host-state request asked for (in the input right after it).
 defn host-state-of(in id): get(host-status(in id) "state")
 
+# Render a movie of what it played since it was opened or restarted (back to
+# the tick a scrub left it at): the same updates replayed from the start, as
+# `gay-engine movie` would, into `out` (relative to its folder: a .mp4,
+# .webm, ... video when ffmpeg is on the PATH, else a folder of PNG frames,
+# with the sound beside them; a .gif; or a folder). opts may give "fps",
+# "scale", "from", "to" (seconds of its game time) and "mute". It renders on
+# while the game plays or pauses; host-movie-of tells how far. Desktop only.
+defn host-movie(id out opts={}):
+  merge: opts hash-map("game" "movie" "id" id "out" out)
+
+# The last movie's progress: {"status" "rendering"|"done"|"error" "frames" k
+# "of" n "out" path "error" msg}, or nil before one.
+defn host-movie-of(in id): get(host-status(in id) "movie")
+
 # ---- debugger and profiler (ysc only; docs/prelude/host.md) ----
 
 # Turn its debugger on or change it. opts: "on" (false turns it off),

@@ -77,6 +77,19 @@ Each names the game by an `id` you pick.
 - `host-scene-edit(id edit)` hands it `input.scene-edit` (`{"scenes" {name
   scene-or-nil} "prefabs" {...}}`) on its next update: its `scene-edited`
   hook applies the change while it plays.
+- `host-movie(id out [opts])` renders a movie of what it played since it was
+  opened or restarted (back to the tick a `host-scrub` left it at): the same
+  updates replayed from the start in a fresh copy of the game, with the same
+  files in memory and scene overrides, as `gay-engine movie` renders a
+  recording (frame by frame, with the sound mixed in). `out` is relative to
+  its folder: a `.mp4`/`.webm`/... video when `ffmpeg` is on the PATH (else a
+  folder of PNG frames of that name, with `audio.wav`), a `.gif`, or a
+  folder. `opts` may give `"fps"`, `"scale"`, `"from"`, `"to"` (seconds of
+  its game time) and `"mute"`. It renders on a thread of the game's process,
+  so the game plays on meanwhile; `host-movie-of(in id)` tells how far it
+  got. A `host-recall` or a reload of its main.ys ends the take until the
+  next restart. A movie never overwrites one already there: a name in use
+  gets `-2`, `-3`, ... added. Desktop only. The editor's **Movie** button is this.
 - `host-close(id)` stops it.
 
 The effects are maps (`{"game" "open" "id" ... "dir" ...}` and so on), so you
@@ -93,6 +106,8 @@ st "busy" true}}`, for every open game, from the first game effect on:
 - `host-config(in id)` is what its `config()` returned (`{}` until it loaded).
 - `host-state-of(in id)` is the state (or the parts) a `host-state` request
   asked for, in the first input after it answers.
+- `host-movie-of(in id)` is the last movie's progress: `{"status"
+  "rendering"|"done"|"error" "frames" k "of" n "out" path "error" msg}`.
 - `host-busy?(in id)` is true while it has not answered its last request:
   it is loading, or an update is slow or stuck.
 
