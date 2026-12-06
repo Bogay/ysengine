@@ -361,6 +361,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/horde`**: the [pathfinding](docs/pathfinding.md) native plugin (`requires: [nav]`):
   three hundred chasers on one flow field find their way to you around walls and mud. Point at
   a cell to see the path there, click to build or knock down a wall.
+- **`games/sfxlab`**: the [synth](docs/synth.md) native plugin (`requires: [synth]`): sound
+  effects on the number keys (coin, laser, explosion, ...), each new press a new one of that kind,
+  `m` to nudge it into a cousin, and a little looping tune of synth notes and drums, with no sound files.
 - **`games/terminal`**: a terminal-style dashboard drawn with ratatui's widgets by the
   [tui](docs/tui.md) native plugin (`requires: [tui]`): keys, clicks and the wheel pick a job,
   enter or a double click opens a popup with a note field.
@@ -1773,6 +1776,7 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([doc
 | [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md), [docs/packages/avg.md](docs/packages/avg.md), [docs/packages/template.md](docs/packages/template.md), [docs/packages/html.md](docs/packages/html.md), [docs/packages/sdf.md](docs/packages/sdf.md), [docs/packages/credits.md](docs/packages/credits.md), [docs/packages/cloud-save.md](docs/packages/cloud-save.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue, stories verified by avgc, text templates, HTML as data, signed distance field shapes, a credits screen, cloud saves |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
+| [docs/synth.md](docs/synth.md) | Sound from numbers, a native plugin (`requires: [synth]`): sfxr-style effects, notes with envelopes and filters, mixing and echo, played with `make-sound` |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
 | [docs/table.md](docs/table.md) | Tables, a native plugin (`requires: [table]`): CSV reading, filters, sorting, statistics, grouping and histograms for data tools |
 | [docs/markdown.md](docs/markdown.md) | Markdown with pulldown-cmark, a native plugin (`requires: [markdown]`): blocks of styled spans to draw, search across notes, outline, word counts, HTML export |
