@@ -575,6 +575,18 @@ pub trait Textures {
     fn mesh_bounds(&mut self, _mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         None
     }
+    /// Mesh `mesh` (from `mesh()`) posed at the blend of `layers` of its
+    /// animation clips, as a mesh id for this frame: an `anim` mesh draw.
+    /// With `looping` times wrap around each clip, else they stop at its ends.
+    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool) -> Result<u32, String> {
+        Err("animated meshes need the GPU renderer".into())
+    }
+    /// What a `{"pick" "mesh" "mesh" name}` effect answers: the mesh's
+    /// clips and their lengths in seconds, and its rest bounds,
+    /// `{"anims" {name seconds} "bounds" [[x y z] [x y z]]}`.
+    fn mesh_info(&mut self, _name: &str) -> Result<Value, String> {
+        Err("3D meshes need the GPU renderer".into())
+    }
     /// Is canvas `name` (scoped) already drawn at `size` from what `key`
     /// hashes? Either way it counts as used this frame (`canvas_draw`).
     fn canvas_fresh(&mut self, _name: &str, _size: (u32, u32), _key: u64) -> bool {
@@ -587,6 +599,48 @@ pub trait Textures {
     fn canvas_draw(&mut self, _name: &str, _size: (u32, u32), _background: [f32; 4], _cmds: &Value, _scope: &str, _linear: bool, _key: u64) -> Vec<String> {
         Vec::new()
     }
+}
+
+/// One clip of an animated `mesh` draw (`anim`): its name, the time in it
+/// in seconds, and its share of the pose.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnimLayer<'a> {
+    pub clip: &'a str,
+    pub time: f32,
+    pub weight: f32,
+}
+
+/// The clips of a `mesh` command's `anim`: a clip name played at `time`
+/// (seconds, default 0), or a list of `[name time weight]` to blend (the
+/// weight defaults to 1; weights are shared out over their sum).
+fn anim_layers<'v, N: Node<'v>>(cmd: N, anim: N) -> Result<Vec<AnimLayer<'v>>, String> {
+    let finite = |v: Option<N>, what: &str, d: f64| match v {
+        None => Ok(d as f32),
+        Some(x) => x.as_f64().filter(|x| x.is_finite()).map(|x| x as f32).ok_or(format!("anim {what} must be a number")),
+    };
+    if let Some(name) = anim.as_str() {
+        return Ok(vec![AnimLayer { clip: name, time: finite(cmd.get("time"), "time", 0.0)?, weight: 1.0 }]);
+    }
+    let shape = "anim wants a clip name or a list of [name time weight]";
+    let items = anim.items().ok_or(shape)?;
+    let mut out = Vec::new();
+    for item in items {
+        let mut parts = item.items().ok_or(shape)?;
+        let clip = parts.next().and_then(N::as_str).ok_or(shape)?;
+        let time = finite(parts.next(), "time", 0.0)?;
+        let weight = finite(parts.next(), "weight", 1.0)?;
+        if parts.next().is_some() || weight < 0.0 {
+            return Err(format!("{shape} (weights 0 or more)"));
+        }
+        out.push(AnimLayer { clip, time, weight });
+    }
+    if out.is_empty() || out.iter().all(|l| l.weight == 0.0) {
+        return Err("anim: a blend needs a clip with a weight over 0".into());
+    }
+    if out.len() > 8 {
+        return Err("anim: at most 8 clips in a blend".into());
+    }
+    Ok(out)
 }
 
 /// Textures for when there are none: sprites, fonts and meshes are unknown,
@@ -1798,7 +1852,14 @@ impl<'a> Builder<'a> {
             let model = self.xf3.map_or(model, |g| mesh::mul(&g, &model));
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
-            let id = self.textures.mesh(&self.sc(name))?;
+            let mut id = self.textures.mesh(&self.sc(name))?;
+            if let Some(anim) = cmd.get("anim") {
+                let looping = match cmd.get("loop") {
+                    None => true,
+                    Some(l) => l.as_bool().ok_or("mesh loop must be true or false")?,
+                };
+                id = self.textures.posed_mesh(id, &anim_layers(cmd, anim)?, looping)?;
+            }
             let t = self.texture3d(cmd, "mesh", "texture")?;
             let (scene, pass) = self.scene3d();
             scene.draws.push(Draw3d {
@@ -3525,10 +3586,11 @@ pub fn pick_view_with<'v, N: Node<'v>>(
     picks: &[Value],
     hosted: &Hosted,
 ) -> Value {
-    let (asks, picks): (Vec<&Value>, Vec<&Value>) = picks.iter().partition(|e| is_particle_ask(e));
+    let (asks, picks): (Vec<&Value>, Vec<&Value>) = picks.iter().partition(|e| is_particle_ask(e) || is_mesh_ask(e));
     let mut asked = serde_json::Map::new();
     for e in asks {
-        asked.insert(pick_tag(e), particle_answer(textures, e, hosted));
+        let answer = if is_mesh_ask(e) { mesh_answer(textures, e) } else { particle_answer(textures, e, hosted) };
+        asked.insert(pick_tag(e), answer);
     }
     let (through, plain): (Vec<&Value>, Vec<&Value>) =
         picks.into_iter().partition(|e| e.get("viewport").is_some_and(|v| !v.is_null()));
@@ -3611,6 +3673,22 @@ pub fn pick_hosted_in(textures: &mut dyn Textures, game: &HostedView, id: &str, 
 /// point to pick but a question about a particle system (`host-particles`).
 pub fn is_particle_ask(e: &Value) -> bool {
     e.get("pick").and_then(Value::as_str) == Some("particles")
+}
+
+/// A `{"pick" "mesh" "mesh" name "tag" t}` effect: a question about a 3D
+/// mesh, its animation clips and bounds (`Textures::mesh_info`).
+pub fn is_mesh_ask(e: &Value) -> bool {
+    e.get("pick").and_then(Value::as_str) == Some("mesh")
+}
+
+/// The answer to a mesh question, or `{"error" why}` (also while the file
+/// is still loading in the browser: ask again).
+fn mesh_answer(textures: &mut dyn Textures, e: &Value) -> Value {
+    let r = match e.get("mesh").and_then(Value::as_str) {
+        Some(name) => textures.mesh_info(name),
+        None => Err("pick mesh needs mesh: name".into()),
+    };
+    r.unwrap_or_else(|why| serde_json::json!({"error": why}))
 }
 
 /// The answer to a particle question: `Textures::particle_info` for the
