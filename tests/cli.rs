@@ -123,6 +123,19 @@ fn movie_writes_frames_a_gif_and_a_video() {
     let png = std::fs::read(frames.join("frame-00000.png")).unwrap();
     assert_eq!(&png[16..24], &[0, 0, 1, 64, 0, 0, 0, 180], "320x180 PNG header");
 
+    // --scale 2 draws at twice the size, as a window that big would: not
+    // every 2x2 block is one stretched pixel.
+    let sharp = dir.join("sharp");
+    let run = movie(&sharp, &["--from", "1", "--to", "1.05", "--fps", "10", "--scale", "2"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let img = image::open(sharp.join("frame-00000.png")).unwrap().to_rgba8();
+    assert_eq!(img.dimensions(), (1280, 720));
+    let blocky = (0..360).all(|y| (0..640).all(|x| {
+        let p = img.get_pixel(2 * x, 2 * y);
+        [(1, 0), (0, 1), (1, 1)].iter().all(|(dx, dy)| img.get_pixel(2 * x + dx, 2 * y + dy) == p)
+    }));
+    assert!(!blocky, "--scale 2 stretched the picture instead of drawing it at that size");
+
     // A shorter movie into the same folder leaves no old frames behind.
     let run = movie(&frames, &["--to", "0.1", "--fps", "10"]);
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
