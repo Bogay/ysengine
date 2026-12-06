@@ -242,6 +242,15 @@ impl Child_ {
             path = path.with_extension("");
             shown = Path::new(out).with_extension("").to_string_lossy().into_owned();
         }
+        // Never over a movie already there (the editor numbers its movies
+        // from 1 again each session): name-2.mp4, name-3.mp4, ...
+        if path.exists() {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+            let free = (2u32..).map(|n| path.with_file_name(format!("{stem}-{n}{ext}"))).find(|p| !p.exists()).expect("a free name");
+            shown = Path::new(&shown).with_file_name(free.file_name().unwrap_or_default()).to_string_lossy().into_owned();
+            path = free;
+        }
         let num = |k: &str| req.get(k).and_then(Value::as_f64);
         let opts = crate::movie::Opts { from: num("from"), to: num("to"), fps: num("fps"), scale: num("scale") };
         let mute = req.get("mute").and_then(Value::as_bool).unwrap_or(false);
@@ -1303,7 +1312,10 @@ impl Hosts {
                     m.remove("id");
                     m.insert("op".into(), json!("movie"));
                 }
-                h.movie = Some(json!({"status": "rendering", "frames": 0}));
+                // Only a request with `out` starts one (without: the progress).
+                if e.get("out").is_some_and(Value::is_string) {
+                    h.movie = Some(json!({"status": "rendering", "frames": 0}));
+                }
                 h.send(req);
             }
             "scene-edit" => {
@@ -1625,6 +1637,19 @@ mod tests {
         let px = |k: u32| *image::open(dir.join(format!("movies/take/frame-{k:05}.png"))).unwrap().to_rgba8().get_pixel(20, 9);
         assert_eq!(px(30), image::Rgba([255, 255, 255, 255]), "update 30 goes white, as in memory");
         assert_eq!(px(29), image::Rgba([0, 0, 0, 255]));
+        // A second movie to the same name keeps the first.
+        c.handle(&json!({"op": "movie", "out": "movies/take"}));
+        let t = Instant::now();
+        let again = loop {
+            let r = c.handle(&json!({"op": "movie"}));
+            if r["movie"]["status"] != "rendering" || t.elapsed() > Duration::from_secs(120) {
+                break r["movie"].clone();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(again["status"], "done", "{again}");
+        assert_eq!(again["out"], "movies/take-2");
+        assert!(dir.join("movies/take/frame-00030.png").exists() && dir.join("movies/take-2/frame-00030.png").exists());
         // A recall can't be replayed from the start.
         c.handle(&json!({"op": "keep", "as": "k"}));
         c.handle(&json!({"op": "recall", "as": "k"}));

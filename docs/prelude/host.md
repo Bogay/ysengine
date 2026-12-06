@@ -88,7 +88,8 @@ Each names the game by an `id` you pick.
   its game time) and `"mute"`. It renders on a thread of the game's process,
   so the game plays on meanwhile; `host-movie-of(in id)` tells how far it
   got. A `host-recall` or a reload of its main.ys ends the take until the
-  next restart. Desktop only. The editor's **Movie** button is this.
+  next restart. A movie never overwrites one already there: a name in use
+  gets `-2`, `-3`, ... added. Desktop only. The editor's **Movie** button is this.
 - `host-close(id)` stops it.
 
 The effects are maps (`{"game" "open" "id" ... "dir" ...}` and so on), so you

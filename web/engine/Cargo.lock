@@ -494,6 +494,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-synth"
+version = "0.3.0"
+dependencies = [
+ "gay-plugin",
+ "libm",
+ "ysc",
+]
+
+[[package]]
 name = "gay-table"
 version = "0.3.0"
 dependencies = [
@@ -2101,6 +2110,7 @@ dependencies = [
  "gay-nav",
  "gay-plugin",
  "gay-spatial",
+ "gay-synth",
  "gay-table",
  "gay-tui",
  "gay-wasm",

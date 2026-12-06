@@ -30,6 +30,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_markdown::Markdown,
         #[cfg(feature = "avg")]
         &gay_avg::Avg,
+        #[cfg(feature = "synth")]
+        &gay_synth::Synth,
         #[cfg(feature = "echo")]
         &gay_plugin::source::echo::Echo,
     ]

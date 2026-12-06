@@ -1,0 +1,26 @@
+!ys-0
+
+# Sfxlab with the synth plugin: run with `gay-engine test games/sfxlab`.
+
+dt =: 1 / 60
+defn press(k): hash-map("dt" dt "pressed" hash-map(k true))
+
+s0 =: test-init(1)
+s1 =: test-step(s0 press("2"))
+s2 =: test-step(s1 press("m"))
+s3 =: test-step(s2 press("t"))
+s4 =: test-step(s3 press("t"))
+laser =: synth-sfx(synth-preset("laser" 1))
+
+=>: check(
+  expect("nothing made yet" s0.kind nil)
+  expect("2 makes a laser" s1.kind "laser")
+  expect("from seed 1" s1.params synth-preset("laser" 1))
+  expect("the waveform is drawn" (count(s1.shape) > 100) true)
+  expect("its length in seconds" s1.secs (count(laser) / 44100))
+  expect("m keeps the kind" s2.kind "laser")
+  expect("and changes the sound" (s2.params == s1.params) false)
+  expect("t starts the tune" s3.tune true)
+  expect("and stops it" s4.tune false)
+  expect("a note is as long as it is held and released" count(synth-tone(hash-map("note" "A4" "secs" 0.5 "release" 0.1))) 26460)
+  expect("A4 is 440 Hz" synth-freq("A4") 440.0))
