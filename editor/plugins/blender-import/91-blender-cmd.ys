@@ -1,0 +1,185 @@
+!ys-0
+
+# ---- blender-import: the editor commands (docs/blender.md) ----
+#   {cmd: blender-find}            the Blender program and its version
+#   {cmd: blender-info, file: models/robot.blend}
+#                                  what the .blend holds (objects, meshes,
+#                                  armatures, actions) and where it exports
+#   {cmd: blender-import, file: ..., dry-run: true, out: assets/x.glb,
+#    options: {export_apply: false}}
+#                                  export it to glTF (dry-run: only say what
+#                                  would be written)
+# Blender runs in the `blender` plugin's source (crates/gay-blender), off the
+# editor's thread: a command asks it with a source effect and its answer
+# comes in a later input. The panel (60-blender-import.ys) runs the same
+# steps. The file is numbered 91 to load after the commands it uses.
+
+defn ed-blender-import-cmds():
+  =>: hash-map("blender-find" vector(bl-cmd-begin nil) "blender-info" vector(bl-cmd-begin nil) "blender-import" vector(bl-cmd-begin nil))
+
+#---------------------------------------------------------------- paths
+
+# Where a .blend exports to: beside it when it is in assets/, else in
+# assets/ under the path below its own top folder (blender/robot.blend and
+# robot.blend both export to assets/robot.glb, blender/chars/hero.blend to
+# assets/chars/hero.glb).
+defn bl-out(file):
+  stem =: subs(file 0 (count(file) - 6))
+  cut =: clojure::string/index-of(stem "/")
+  cond:
+    clojure::string/starts-with?(stem "assets/"): str(stem ".glb")
+    cut: str("assets/" subs(stem (cut + 1)) ".glb")
+    else: str("assets/" stem ".glb")
+
+# The name a scene's mesh uses for an export in assets/: assets/chars/hero.glb
+# is mesh chars/hero.
+defn bl-mesh-name(out): subs(out count("assets/") (count(out) - 4))
+
+defn bl-dir(p):
+  i =: clojure::string/last-index-of(p "/")
+  =>: if(i subs(p 0 i) "")
+
+defn bl-base(p):
+  i =: clojure::string/last-index-of(p "/")
+  =>: if(i subs(p (i + 1)) p)
+
+defn bl-blend?(p): clojure::string/ends-with?(clojure::string/lower-case(str(p)) ".blend")
+
+#---------------------------------------------------------------- waiting
+
+# As in the aseprite-import plugin: a run is an agent's command (it waits in
+# s.cmd-wait) or the panel's (c has "panel"; it waits in s.bl-wait and its
+# ids start with "panel/"). bl-ok and bl-fail end a run.
+defn bl-panel?(c): boolean(get(c "panel"))
+defn bl-slot(c): if(bl-panel?(c) "bl-wait" "cmd-wait")
+defn bl-pre(c): if(bl-panel?(c) "panel/" "")
+defn bl-ok(s c m): if(bl-panel?(c) bl-panel-done(s c assoc(m "ok" true)) ed-cmd-ok(s c m))
+defn bl-fail(s c text): if(bl-panel?(c) bl-panel-done(s c hash-map("ok" false "error" text)) ed-cmd-fail(s c text))
+
+# Wait for fx (fs and source effects, each with an id) to be answered, then
+# go on to stage.
+defn bl-wait(s c stage fx):
+  pre =: bl-pre(c)
+  fx =: mapv(\(assoc(_ "id" str(pre get(_ "id")))) fx)
+  w =: hash-map("plugin" "blender-import" "cmd" c "stage" stage "pending" mapv(\(get(_ "id")) fx) "got" hash-map())
+  =>: vector(assoc(s bl-slot(c) w) fx)
+
+defn ed-blender-import-cmd-step(s in): bl-step(s in "cmd-wait")
+
+# An answer to id in this input: a file's or a source's.
+defn bl-answer(in id): fs-answer(in id) || source-answer(in id)
+
+defn bl-step(s in slot):
+  w =: get(s slot)
+  if nil?(w):
+    then: vector(s [])
+    else:
+      n =: count(bl-pre(get(w "cmd")))
+      add =: fn([g id] if(bl-answer(in id) assoc(g subs(id n) bl-answer(in id)) g))
+      got =: reduce(add get(w "got") get(w "pending"))
+      left =: remove(\(contains?(got subs(_ n))) get(w "pending"))
+      if seq(left):
+        then: vector(assoc-in(s [slot "got"] got) vector())
+        else: bl-cmd-next(dissoc(s slot) get(w "cmd") get(w "stage") got)
+
+defn bl-cmd-next(s c stage got):
+  cond:
+    (stage == "find"): bl-cmd-found(s c got)
+    (stage == "info"): bl-cmd-inspected(s c got)
+    (stage == "export"): bl-cmd-exported(s c got)
+    (stage == "move"): bl-cmd-moved(s c got)
+    else: bl-fail(s c str("blender-import - unknown step " stage))
+
+#---------------------------------------------------------------- the steps
+
+# A source answer's value: inspect and export give Blender's findings as
+# JSON text under "result" (crates/gay-blender), the rest as they are.
+defn bl-value(a):
+  v =: get(a "value")
+  r =: get(v "result")
+  =>: if(string?(r) merge(dissoc(v "result") json/load(r)) v)
+
+# The source's args: the file, and Blender's path when the command gives one.
+defn bl-args(c m):
+  b =: get(c "blender")
+  =>: if(string?(b) assoc(m "blender" b) m)
+
+defn bl-cmd-begin(s c):
+  name =: get(c "cmd")
+  file =: get(c "file")
+  out =: get(c "out") || (string?(file) && bl-blend?(file) && bl-out(file))
+  cond:
+    (name == "blender-find"): bl-wait(s c "find" vector(source-call("blender" "find" "bl:find" bl-args(c {}))))
+    not(string?(file)): bl-fail(s c str(name " needs file, a .blend in the game's folder (such as blender/robot.blend)"))
+    not(bl-blend?(file)): bl-fail(s c str(file " is not a .blend file"))
+    not(string?(out) && clojure::string/starts-with?(out "assets/") && clojure::string/ends-with?(clojure::string/lower-case(out) ".glb")): bl-fail(s c str("out must be a .glb in assets/, not " out))
+    ((name == "blender-import") && not(get(c "dry-run"))):
+      args =: bl-args(c hash-map("file" file "out" out "stage" true))
+      args =: if(map?(get(c "options")) assoc(args "options" get(c "options")) args)
+      =>: bl-wait(s assoc(c "out" out) "export" vector(source-call("blender" "export" "bl:export" args)))
+    else:
+      fx =: vector(source-call("blender" "inspect" "bl:inspect" bl-args(c hash-map("file" file))) fs-list("bl:out-dir" bl-dir(out)))
+      =>: bl-wait(s assoc(c "out" out) "info" fx)
+
+defn bl-cmd-found(s c got):
+  a =: get(got "bl:find")
+  if get(a "ok"):
+    then: bl-ok(s c get(a "value"))
+    else: bl-fail(s c get(a "error"))
+
+# What the reply says of a .blend's contents.
+# "actions" are Blender's; "animations" (after an export) are the clips the
+# .glb has, which a game plays by name: the exporter joins an armature's and
+# its shape keys' actions (Walk_Armature, Walk_Head) into one (Walk).
+defn bl-contents(v):
+  acts =: mapv(\(get(_ "name")) get(v "actions" []))
+  m =: hash-map("blender" get(v "blender") "meshes" get(v "meshes") "armatures" get(v "armatures") "triangles" get(v "triangles") "actions" acts "materials" get(v "materials" []) "objects" get(v "objects" []))
+  =>: if(contains?(v "animations") assoc(m "animations" get(v "animations")) m)
+
+# Warnings about what the engine won't show of it.
+defn bl-warnings(v):
+  types =: set(map(\(get(_ "type")) get(v "objects" [])))
+  vec:
+    concat:
+      if((get(v "meshes") == 0) vector("no mesh objects, so the export has nothing to draw") [])
+      if(((get(v "armatures") > 0) && empty?(get(v "actions" []))) vector("an armature but no actions, so the model exports in its rest pose") [])
+      if(some(\(contains?(types _)) ["curve" "surface" "font" "meta"]) vector("curves, text and metaballs are not exported as meshes; convert them to meshes in Blender (Object > Convert > Mesh)") [])
+      if(seq(get(v "ignored-options" [])) vector(str("this Blender's exporter has no " clojure::string/join(", " get(v "ignored-options")))) [])
+
+defn bl-cmd-inspected(s c got):
+  a =: get(got "bl:inspect")
+  out =: get(c "out")
+  entries =: get-in(got ["bl:out-dir" "entries"]) || []
+  there =: some(\(get(_ "name") == bl-base(out)) entries)
+  if not(get(a "ok")):
+    then: bl-fail(s c get(a "error"))
+    else:
+      v =: bl-value(a)
+      m =: merge(bl-contents(v) hash-map("file" get(c "file") "out" out "mesh" bl-mesh-name(out) "exists" boolean(there) "warnings" bl-warnings(v) "sources" vector(get(c "file"))))
+      =>: bl-ok(s c if((get(c "cmd") == "blender-import") assoc(m "dry-run" true "new" if(there [] [out]) "changed" if(there [out] [])) m))
+
+# Blender left the export at its staged name (beside out, hidden): move it
+# onto out with fs effects, so the engine knows the mesh changed and the
+# view (the game in it too) draws the new one. Both go in one batch, which
+# runs in order before the next frame: out goes (it may not be there), then
+# the export takes its place.
+defn bl-cmd-exported(s c got):
+  a =: get(got "bl:export")
+  out =: get(c "out")
+  if not(get(a "ok")):
+    then: bl-fail(s c str("not exported - " get(a "error")))
+    else:
+      v =: bl-value(a)
+      fx =: vector(fs-delete("bl:clear" out) fs-rename("bl:move" get(v "staged") out))
+      =>: bl-wait(s assoc(c "export" v) "move" fx)
+
+defn bl-cmd-moved(s c got):
+  clear =: get-in(got ["bl:clear" "error"])
+  err =: get-in(got ["bl:move" "error"])
+  err =: if((err && clear && not(ed-not-found?(clear))) clear err)
+  v =: get(c "export")
+  out =: get(c "out")
+  if err:
+    then: bl-fail(s c str("not exported - " err))
+    else:
+      bl-ok: s dissoc(c "export") merge(bl-contents(v) hash-map("file" get(c "file") "out" out "mesh" bl-mesh-name(out) "bytes" get(v "bytes") "seconds" get(v "seconds") "written" vector(out) "warnings" bl-warnings(v) "sources" vector(get(c "file"))))

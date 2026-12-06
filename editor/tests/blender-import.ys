@@ -1,0 +1,95 @@
+!ys-0
+# The blender-import plugin (editor/plugins/blender-import/): the
+# blender-find / blender-info / blender-import commands and the panel, with
+# the blender source's answers given by hand (crates/gay-blender runs the
+# real Blender; tests/blender.rs runs it where Blender is installed).
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn ids(fx): set(keep(\(get(_ "id")) fx))
+defn calls(fx): filter(\(get(_ "source")) fx)
+defn ok(v): hash-map("ok" true "value" v)
+
+robot =::
+  blender: 4.0.2
+  objects: [{name: Armature, type: armature}, {name: Body, type: mesh}, {name: Label, type: font}]
+  meshes: 1
+  armatures: 1
+  triangles: 1200
+  actions: [{name: Idle, frames: [1, 40]}, {name: Walk, frames: [1, 24]}]
+  fps: 24
+  materials: [Paint]
+
+listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
+s0 =: test-step(test-init(1) listed)
+
+# Commands.
+find =: test-update(s0 {"cmd" {"cmd" "blender-find"}})
+found =: test-update(find.0 {"sources" {"bl:find" ok({"path" "/usr/bin/blender" "version" "4.0.2"})}})
+nob =: test-update(find.0 {"sources" {"bl:find" {"ok" false "error" "Blender was not found."}}})
+info =: test-update(s0 {"cmd" {"cmd" "blender-info" "file" "blender/robot.blend"}})
+info1 =: test-update(info.0 {"sources" {"bl:inspect" ok(robot)}})
+info2 =: test-update(info1.0 {"fs" {"bl:out-dir" {"entries" [{"name" "robot.glb" "dir" false "size" 9}]}}})
+info-r =: first(replies(info2.1))
+dry =: test-update(s0 {"cmd" {"cmd" "blender-import" "file" "assets/models/crate.blend" "dry-run" true}})
+dry1 =: test-update(dry.0 {"sources" {"bl:inspect" ok(robot)} "fs" {"bl:out-dir" {"error" str("list assets/models" ":" " not found")}}})
+dry-r =: first(replies(dry1.1))
+go =: test-update(s0 {"cmd" {"cmd" "blender-import" "file" "blender/robot.blend" "options" {"export_apply" false} "blender" "/opt/b"}})
+go1 =: test-update(go.0 {"sources" {"bl:export" ok(merge(robot {"bytes" 20480 "seconds" 1.5 "out" "assets/robot.glb" "staged" "assets/.robot.glb.export.glb" "animations" ["Idle" "Walk"]}))}})
+go2 =: test-update(go1.0 {"fs" {"bl:clear" {"error" str("delete assets/robot.glb" ":" " not found")} "bl:move" {"ok" true}}})
+go-r =: first(replies(go2.1))
+held =: test-update(go1.0 {"fs" {"bl:clear" {"error" "assets/robot.glb is read-only"} "bl:move" {"error" "assets/robot.glb is there already"}}})
+bad =: test-update(go.0 {"sources" {"bl:export" {"ok" false "error" "Blender stopped with an error"}}})
+defn err(c): get(first(replies(test-update(s0 {"cmd" c}).1)) "error")
+
+# The panel: find the .blend files and Blender, check one, import, Watch.
+p0 =: assoc(s0 "tool" "blender-import")
+pl =: test-update(p0 {})
+pl1 =: test-update(pl.0 {"fs" {"bl-list:" {"entries" [{"name" "blender" "dir" true "size" 0} {"name" "assets" "dir" true "size" 0} {"name" ".git" "dir" true "size" 0} {"name" "main.ys" "dir" false "size" 9}]}} "sources" {"bl-find" ok({"path" "/usr/bin/blender" "version" "4.0.2"})}})
+pl2 =: test-update(pl1.0 {"fs" {"bl-list:blender" {"entries" [{"name" "robot.blend" "dir" false "size" 9} {"name" "robot.blend1" "dir" false "size" 9}]} "bl-list:assets" {"entries" [{"name" "models" "dir" true "size" 0} {"name" "robot.glb" "dir" false "size" 9}]}}})
+pl3 =: test-update(pl2.0 {"fs" {"bl-list:assets/models" {"entries" [{"name" "deep" "dir" true "size" 0} {"name" "Crate.BLEND" "dir" false "size" 9}]}}})
+pc1 =: test-update(pl3.0 {"sources" {"panel/bl:inspect" ok(robot)} "fs" {"panel/bl:out-dir" {"entries" []}}})
+checked =: bl-st(pc1.0)
+shown =: str(view(pc1.0))
+pi =: test-update(pc1.0 {"ui" {}})
+pw =: bl-rewatch(bl-merge(pc1.0 {"watch" true}))
+saved =: test-update(pw.0 {"fs" {"bl-watch" {"changed" ["assets/models/Crate.BLEND"]}}})
+saved2 =: test-update(saved.0 {"fs" {"bl-watch" {"changed" ["assets/models/Crate.BLEND"]}}})
+done0 =: test-update(saved2.0 {"sources" {"panel/bl:export" ok(merge(robot {"bytes" 20480 "seconds" 1.5 "staged" "assets/models/.Crate.glb.export.glb"}))}})
+done =: test-update(done0.0 {"fs" {"panel/bl:clear" {"ok" true} "panel/bl:move" {"ok" true}}})
+none =: test-update(test-update(pl.0 {"fs" {"bl-list:" {"entries" [{"name" "main.ys" "dir" false "size" 9}]}} "sources" {"bl-find" {"ok" false "error" "Blender was not found. Install it"}}}).0 {})
+
+=>: check(
+  expect("where a .blend exports" mapv(bl-out ["robot.blend" "blender/robot.blend" "blender/chars/hero.blend" "assets/models/crate.blend"]) ["assets/robot.glb" "assets/robot.glb" "assets/chars/hero.glb" "assets/models/crate.glb"])
+  expect("Blender's findings come as JSON text" bl-value(ok({"result" "{\"meshes\":2,\"actions\":[]}" "file" "a.blend"})) {"meshes" 2 "actions" [] "file" "a.blend"})
+  expect("counts" mapv(\(bl-count(_ "mesh")) [1 3]) ["1 mesh" "3 meshes"])
+  expect("and the mesh name a scene uses" bl-mesh-name("assets/chars/hero.glb") "chars/hero")
+  expect("find asks the source" calls(find.1) [{"source" "blender" "call" "find" "id" "bl:find" "args" {}}])
+  expect("and replies with Blender" select-keys(first(replies(found.1)) ["ok" "path" "version"]) {"ok" true "path" "/usr/bin/blender" "version" "4.0.2"})
+  expect("or why there is none" select-keys(first(replies(nob.1)) ["ok" "error"]) {"ok" false "error" "Blender was not found."})
+  expect("info reads the .blend and looks for its export" [calls(info.1) ids(info.1)] [[{"source" "blender" "call" "inspect" "id" "bl:inspect" "args" {"file" "blender/robot.blend"}}] hash-set("bl:inspect" "bl:out-dir")])
+  expect("info's reply" select-keys(info-r ["ok" "out" "mesh" "exists" "actions" "meshes" "armatures" "triangles" "materials"]) {"ok" true "out" "assets/robot.glb" "mesh" "robot" "exists" true "actions" ["Idle" "Walk"] "meshes" 1 "armatures" 1 "triangles" 1200 "materials" ["Paint"]})
+  expect("warns of what doesn't export as a mesh" get(info-r "warnings") ["curves, text and metaballs are not exported as meshes; convert them to meshes in Blender (Object > Convert > Mesh)"])
+  expect("a dry run says what it would write" select-keys(dry-r ["ok" "dry-run" "out" "new" "changed"]) {"ok" true "dry-run" true "out" "assets/models/crate.glb" "new" ["assets/models/crate.glb"] "changed" []})
+  expect("import asks Blender to export, with options and a path" calls(go.1) [{"source" "blender" "call" "export" "id" "bl:export" "args" {"file" "blender/robot.blend" "out" "assets/robot.glb" "stage" true "options" {"export_apply" false} "blender" "/opt/b"}}])
+  expect("then moves it into place with fs effects, in one batch (so the engine reloads the mesh)" go1.1 [{"fs" "delete" "id" "bl:clear" "path" "assets/robot.glb"} {"fs" "rename" "id" "bl:move" "path" "assets/.robot.glb.export.glb" "to" "assets/robot.glb"}])
+  expect("a file that can't go stops it" get(first(replies(held.1)) "error") "not exported - assets/robot.glb is read-only")
+  expect("then replies" select-keys(go-r ["ok" "out" "mesh" "bytes" "written" "animations"]) {"ok" true "out" "assets/robot.glb" "mesh" "robot" "bytes" 20480 "written" ["assets/robot.glb"] "animations" ["Idle" "Walk"]})
+  expect("a failed export" get(first(replies(bad.1)) "error") "not exported - Blender stopped with an error")
+  expect("needs a file" err({"cmd" "blender-info"}) "blender-info needs file, a .blend in the game's folder (such as blender/robot.blend)")
+  expect("a .blend" err({"cmd" "blender-import" "file" "a.fbx"}) "a.fbx is not a .blend file")
+  expect("out in assets/" err({"cmd" "blender-import" "file" "a.blend" "out" "b.glb"}) "out must be a .glb in assets/, not b.glb")
+  expect("the panel lists the folder and finds Blender" [ids(pl.1) calls(pl.1)] [hash-set("bl-list:" "bl-find") [{"source" "blender" "call" "find" "id" "bl-find"}]])
+  expect("then the folders, not hidden ones" ids(pl1.1) hash-set("bl-list:blender" "bl-list:assets"))
+  expect("one more level down, no further" ids(pl2.1) hash-set("bl-list:assets/models"))
+  expect("keeps the .blend files, picks one and checks it" [get(bl-st(pl3.0) "files") get(bl-st(pl3.0) "running") ids(pl3.1)] [["assets/models/Crate.BLEND" "blender/robot.blend"] "check" hash-set("panel/bl:inspect" "panel/bl:out-dir")])
+  expect("an agent's command doesn't wait for the panel" get(first(replies(test-update(pl3.0 {"cmd" {"cmd" "scenes"}}).1)) "ok") true)
+  expect("the check" select-keys(get(checked "result") ["ok" "dry-run" "out" "new"]) {"ok" true "dry-run" true "out" "assets/models/Crate.glb" "new" ["assets/models/Crate.glb"]})
+  expect("no reply to an agent" replies(pc1.1) [])
+  expect("where it goes" mapv(\(clojure::string/includes?(shown _)) ["An import would write assets/models/Crate.glb" "(new)" "In a scene - mesh"]) [true true true])
+  expect("the panel shows it" mapv(\(clojure::string/includes?(shown _)) ["Blender 4.0.2 - /usr/bin/blender" "An import would write" "1 mesh, 1 armature, 1200 triangles" "Actions - Idle, Walk" "Warnings"]) [true true true true true])
+  expect("Watch watches the .blend" pw.1 [{"fs" "watch" "id" "bl-watch" "paths" ["assets/models/Crate.BLEND"]}])
+  expect("a save exports again" [get(bl-st(saved.0) "running") calls(saved.1)] ["import" [{"source" "blender" "call" "export" "id" "panel/bl:export" "args" {"file" "assets/models/Crate.BLEND" "out" "assets/models/Crate.glb" "stage" true}}]])
+  expect("a save during an export waits for it" [get(bl-st(saved2.0) "again") calls(saved2.1)] ["import" []])
+  expect("then exports again, and says so" [get(done.0 "msg") get(bl-st(done.0) "running") count(calls(done.1))] ["exported assets/models/Crate.BLEND to assets/models/Crate.glb (20 KB)" "import" 1])
+  expect("no .blend files, no Blender" [get(bl-st(none.0) "files") mapv(\(clojure::string/includes?(str(view(none.0)) _)) ["No .blend file here" "Blender was not found. Install it"])] [[] [true true]])
+  )

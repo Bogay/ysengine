@@ -30,6 +30,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_markdown::Markdown,
         #[cfg(feature = "avg")]
         &gay_avg::Avg,
+        #[cfg(feature = "blender")]
+        &gay_blender::Blender,
         #[cfg(feature = "synth")]
         &gay_synth::Synth,
         #[cfg(feature = "echo")]
@@ -95,6 +97,12 @@ pub fn info(p: &dyn NativePlugin) -> serde_json::Value {
 /// build has that plugin and it has a source.
 pub fn source_backend(name: &str) -> Option<Box<dyn source::SourceBackend>> {
     all().iter().find(|p| p.name() == name)?.source()
+}
+
+/// The same for a game whose folder is `dir` ([`NativePlugin::source_in`]):
+/// the engine's, which gives a source the folder it may work in.
+pub fn source_backend_in(name: &str, dir: &std::path::Path) -> Option<Box<dyn source::SourceBackend>> {
+    all().iter().find(|p| p.name() == name)?.source_in(dir)
 }
 
 /// The operations of the plugin called `name`'s source: None when this build

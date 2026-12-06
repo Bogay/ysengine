@@ -1,0 +1,11 @@
+[package]
+name = "gay-blender"
+version = "0.3.0"
+edition = "2024"
+description = "GAY Engine's blender plugin, a native plugin with a source: runs Blender in the background to export .blend files to glTF for the editor's Blender import."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+serde_json = { version = "1", features = ["float_roundtrip"] }

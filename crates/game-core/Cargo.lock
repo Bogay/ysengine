@@ -383,6 +383,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-blender"
+version = "0.3.0"
+dependencies = [
+ "gay-plugin",
+ "serde_json",
+]
+
+[[package]]
 name = "gay-extra"
 version = "0.3.0"
 dependencies = [
@@ -463,6 +471,15 @@ name = "gay-spatial"
 version = "0.3.0"
 dependencies = [
  "gay-plugin",
+ "ysc",
+]
+
+[[package]]
+name = "gay-synth"
+version = "0.3.0"
+dependencies = [
+ "gay-plugin",
+ "libm",
  "ysc",
 ]
 
@@ -1830,12 +1847,14 @@ name = "ysc-host"
 version = "0.3.0"
 dependencies = [
  "gay-avg",
+ "gay-blender",
  "gay-extra",
  "gay-guest",
  "gay-markdown",
  "gay-nav",
  "gay-plugin",
  "gay-spatial",
+ "gay-synth",
  "gay-table",
  "gay-tui",
  "gay-wasm",

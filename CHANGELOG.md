@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Blender import**. The editor's new `blender-import` tool exports a `.blend` in the game's folder to
+  glTF (`blender/robot.blend` to `assets/robot.glb`) by running Blender in the background, each action
+  an animation; **Watch** exports again each time Blender saves it, and the view draws the new model.
+  Commands `blender-find`, `blender-info` and `blender-import` do the same for agents. Blender 4.0 or
+  newer is found from `$BLENDER`, `PATH` or where its installers put it; without one the panel says how
+  to get it. It runs through a new native plugin, `blender`, whose source does the work off the
+  editor's thread, inside the edited folder only; the editor now runs its sources (`edit` and
+  `edit --cmd`). A native plugin's source can now be given the game's folder
+  (`NativePlugin::source_in`). See [docs/blender.md](docs/blender.md).
 - **Editor Movie button.** While the game plays in the editor, **Movie** renders what you played
   since Play into `movies/<scene>-<n>.mp4` in the game's folder, frame by frame with its sound, as
   `gay-engine movie` does, while the game plays on. Games that host games get it as

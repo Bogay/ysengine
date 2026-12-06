@@ -2771,6 +2771,11 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         r.check_packs(&game);
         r.check_runtime(&game);
     }
+    // The editor calls its sources too: its Blender import runs Blender
+    // (crates/gay-blender). Its effects aren't recorded.
+    if args.cmd == "edit" {
+        game.sources.mode = plugin_sources::Mode::Live;
+    }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
         // Only a run sends http requests (src/http.rs): replays bring the

@@ -1,0 +1,7 @@
+# The plugin's manifest (docs/plugins.md). The editor's plugins are built
+# into the binary with the rest of the editor.
+name: blender-import
+version: "1.0"
+engine: "0.3"
+kind: ys
+description: Exports .blend files to glTF (.glb) by running Blender in the background, again on each save with Watch.
