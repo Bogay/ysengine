@@ -300,8 +300,9 @@ fn gif_frame<W: Write>(enc: &mut image::codecs::gif::GifEncoder<W>, img: RgbaIma
     Ok(())
 }
 
-/// Resize to `size` (the movie's first frame, scaled): sharp pixels when
-/// growing by a whole number, smoothed otherwise.
+/// Resize to `size` (the movie's first frame), for a resizable game whose
+/// size changed since: sharp pixels when growing by a whole number,
+/// smoothed otherwise.
 fn fit(img: RgbaImage, size: (u32, u32)) -> RgbaImage {
     if img.dimensions() == size {
         return img;
@@ -348,11 +349,10 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: boo
         let mut img: Option<RgbaImage> = None;
         while k as f64 / fps + from <= time + 1e-9 && (k as f64 / fps + from) < to {
             if img.is_none() {
-                let raw = h.render()?;
-                let s = *size.get_or_insert_with(|| {
-                    let (w, hh) = raw.dimensions();
-                    (((w as f64 * scale).round() as u32).max(1), ((hh as f64 * scale).round() as u32).max(1))
-                });
+                // Drawn at the movie's size, as a window that big shows the
+                // game: sharp text, lines and 3D, not a stretched picture.
+                let raw = h.render_scaled(scale)?;
+                let s = *size.get_or_insert_with(|| raw.dimensions());
                 img = Some(fit(raw, s));
             }
             sink.frame(k, img.as_ref().unwrap(), fps)?;

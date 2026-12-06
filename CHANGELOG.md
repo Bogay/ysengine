@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`movie --scale` draws sharp.** `gay-engine movie --scale 3` now draws each frame three times as
+  big, as `shot --scale` does (text, shapes and 3D at full resolution), instead of stretching the
+  game-size picture.
 - **`movie` has sound.** `gay-engine movie` mixes the game's `sound` and `music` effects offline,
   in step with the frames rather than in real time, so each sound starts on the frame of the update
   that played it (`at` is exact too). A video (`.mp4`, `.webm`, ...) gets a sound track; PNG frames get
