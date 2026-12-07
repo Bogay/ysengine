@@ -26,10 +26,11 @@ pub fn prelude() -> &'static str {
         }
         p.push_str(isolate::SERVER_PRELUDE.strip_prefix("!ys-0\n").unwrap_or(isolate::SERVER_PRELUDE));
         p.push('\n');
-        // Isolate::load defines this one natively (the content: folders).
-        // Not `{}`: a flow mapping there is a syntax error that empties the
-        // whole prelude.
+        // Isolate::load defines these natively (the content: folders,
+        // url-encode). Not `{}`: a flow mapping there is a syntax error that
+        // empties the whole prelude.
         p.push_str("app-content =: hash-map()\n");
+        p.push_str("defn url-encode(text): str(text)\n");
         p
     })
 }

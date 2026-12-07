@@ -319,3 +319,68 @@ fn request_cookies() {
     // A value with a space or comma is not a cookie-octet string.
     assert_eq!(req(&[("cookie", "a=x y; b=1,2; c=ok")])["cookies"], json!({"c": "ok"}));
 }
+
+#[test]
+fn passwords() {
+    use gay_server::load::{load, PasswordAlg, PasswordHash};
+    use serde_json::json;
+    use ys_server_core::password::{self, pbkdf2, Own, TEST_COST};
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    // RFC 7914 section 11's PBKDF2-HMAC-SHA256 vectors.
+    assert_eq!(hex(&pbkdf2(b"passwd", b"salt", 1)), "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc");
+    assert_eq!(hex(&pbkdf2(b"Password", b"NaCl", 80000)), "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56");
+    let fill = |b: &mut [u8]| {
+        b.fill(7);
+        Ok(())
+    };
+    let ask = |e: serde_json::Value, own: Own| password::perform(&e, own, TEST_COST, fill).unwrap();
+    for own in [Own::Argon2id, Own::Pbkdf2] {
+        let h = ask(json!({"password-hash": {"password": "correct horse"}}), own);
+        let phc = h["hash"].as_str().unwrap().to_string();
+        let parsed = load::<PasswordHash>(phc.as_str()).unwrap();
+        assert_eq!(parsed.to_phc(), phc);
+        assert_eq!(matches!(parsed.alg, PasswordAlg::Argon2id { .. }), own == Own::Argon2id, "{phc}");
+        let check = |pw: &str, hash: serde_json::Value, own| ask(json!({"password-check": {"password": pw, "hash": hash}}), own);
+        assert_eq!(check("correct horse", json!(phc), own), json!({"ok": true, "match": true, "rehash": false}));
+        assert_eq!(check("wrong horse", json!(phc), own), json!({"ok": true, "match": false, "rehash": false}));
+        assert_eq!(check("correct horse", json!(null), own), json!({"ok": true, "match": false, "rehash": false}));
+        // The other target checks it too, and asks for its own format.
+        let other = if own == Own::Argon2id { Own::Pbkdf2 } else { Own::Argon2id };
+        assert_eq!(check("correct horse", json!(phc), other), json!({"ok": true, "match": true, "rehash": true}));
+    }
+    // NFC: the same text either way it was typed.
+    let h = ask(json!({"password-hash": {"password": "caf\u{e9} au lait"}}), Own::Pbkdf2);
+    let c = ask(json!({"password-check": {"password": "cafe\u{301} au lait", "hash": h["hash"]}}), Own::Pbkdf2);
+    assert_eq!(c["match"], json!(true));
+    // Lengths, and hashes that aren't.
+    assert!(ask(json!({"password-hash": {"password": "short"}}), Own::Pbkdf2)["error"].as_str().unwrap().contains("at least 8"));
+    assert!(ask(json!({"password-check": {"password": "x".repeat(257), "hash": null}}), Own::Pbkdf2)["error"].as_str().unwrap().contains("256 bytes"));
+    for bad in ["$md5$x", "$argon2id$v=19$m=1,t=2,p=1$c2FsdHNhbHQ$AAAAAAAAAAAAAAAAAAAAAA", "$pbkdf2-sha256$i=99999999$c2FsdHNhbHQ$AAAAAAAAAAAAAAAAAAAAAA", "$pbkdf2-sha256$i=010$c2FsdHNhbHQ$AAAAAAAAAAAAAAAAAAAAAA"] {
+        assert_eq!(ask(json!({"password-check": {"password": "pw", "hash": bad}}), Own::Pbkdf2)["ok"], json!(false), "{bad}");
+    }
+    // Rehash when cheaper than the target's cost.
+    let cheap = load::<PasswordHash>("$pbkdf2-sha256$i=1000$c2FsdHNhbHRzYWx0$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
+    assert!(password::rehash(&cheap, Own::Pbkdf2, password::COST) && !password::rehash(&cheap, Own::Pbkdf2, TEST_COST));
+}
+
+#[test]
+fn package_migrations_come_first() {
+    use ys_server_core::packages::{migrations_in, Package};
+    let table = [
+        Package { name: "auth", requires: &["session"], files: &[], migrations: &[("001-accounts.sql", "CREATE TABLE accounts (id INTEGER);")] },
+        Package { name: "session", requires: &[], files: &[], migrations: &[("001.sql", "SELECT 1;")] },
+    ];
+    let m = migrations_in(&table, &["auth".into()]).unwrap();
+    assert_eq!(m.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["auth/001-accounts.sql", "session/001.sql"]);
+    // In a store: package ones run once each, before the app's.
+    let dir = app("pkg-migrations", "routes =:: [[GET, /, home]]\ndefn home(req): 1\n", "");
+    std::fs::create_dir_all(dir.join("migrations")).unwrap();
+    std::fs::write(dir.join("migrations/001-levels.sql"), "CREATE TABLE levels (account INTEGER REFERENCES accounts(id));").unwrap();
+    let mut all = m.clone();
+    all.extend(gay_server::storage::migrations(&dir, &[]).unwrap());
+    let slot = gay_server::storage::Slot::new(dir.join("db.sqlite"), all.clone()).unwrap();
+    let r = slot.perform(&serde_json::json!({"sql": {"query": "SELECT name FROM _migrations ORDER BY rowid", "args": []}}), 0).unwrap();
+    assert_eq!(r["rows"].as_array().unwrap().len(), 3, "{r}");
+    drop(slot);
+    gay_server::storage::Slot::new(dir.join("db.sqlite"), all).unwrap();
+}

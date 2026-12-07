@@ -128,7 +128,7 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     let app = App::read(dir)?;
     // Fail here, not on the first request: the app must load.
     Isolate::load(&app)?;
-    let migs: Vec<_> = migrations(dir)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
+    let migs: Vec<_> = migrations(dir, &app.config.requires)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
     let config_text = match std::fs::read_to_string(dir.join("app.yaml")) {
         Ok(t) => Some(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,

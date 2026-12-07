@@ -162,6 +162,9 @@ input_kinds! {
     ServerRequest = "server-request",
     /// A request's `Cookie` header, as `req.cookies`.
     ServerCookies = "server-cookies",
+    /// A stored password hash (a PHC string, `$argon2id$..` or
+    /// `$pbkdf2-sha256$..`) that `password-check` reads.
+    PasswordHash = "password-hash",
     /// The certificate and key files of `gay-server --tls` (PEM).
     TlsPem = "tls-pem",
     /// An app appended to a gay-server binary (`gay-server build`): its files.
@@ -852,6 +855,117 @@ impl Fuzzable for ServerCookies {
             out.insert(name.to_string(), Value::String(value.to_string()));
         }
         Ok(ServerCookies(out))
+    }
+}
+
+/// A password hash as gay-server stores it, a PHC string:
+/// `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>` or
+/// `$pbkdf2-sha256$i=100000$<salt>$<hash>`, salt and hash in unpadded
+/// standard base64. Read from the app's own database, which a leak or a
+/// bug can fill with anything.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PasswordHash {
+    pub alg: PasswordAlg,
+    pub salt: Vec<u8>,
+    pub hash: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PasswordAlg {
+    /// Memory in KiB, iterations, lanes.
+    Argon2id { m: u32, t: u32, p: u32 },
+    /// Iterations.
+    Pbkdf2Sha256 { i: u32 },
+}
+
+/// The most argon2id memory (KiB) and iterations, and PBKDF2 iterations, a
+/// stored hash may ask for: past these it is refused, not run. 256 MiB
+/// keeps `limits.hashes` checks at once from taking the machine's memory.
+pub const MAX_ARGON2_M: u32 = 1 << 18;
+pub const MAX_ARGON2_T: u32 = 16;
+pub const MAX_PBKDF2_I: u32 = 10_000_000;
+
+impl PasswordHash {
+    /// As a PHC string.
+    pub fn to_phc(&self) -> String {
+        let (salt, hash) = (phc_b64(&self.salt), phc_b64(&self.hash));
+        match self.alg {
+            PasswordAlg::Argon2id { m, t, p } => format!("$argon2id$v=19$m={m},t={t},p={p}${salt}${hash}"),
+            PasswordAlg::Pbkdf2Sha256 { i } => format!("$pbkdf2-sha256$i={i}${salt}${hash}"),
+        }
+    }
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Unpadded standard base64, as PHC strings have it.
+pub fn phc_b64(b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..=c.len() {
+            out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
+        }
+    }
+    out
+}
+
+fn phc_unb64(t: &str) -> Option<Vec<u8>> {
+    if t.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(t.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0);
+    for c in t.bytes() {
+        acc = acc << 6 | B64.iter().position(|x| *x == c)? as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    // Leftover bits must be zero, so each text has one reading.
+    (acc == 0).then_some(out)
+}
+
+impl Fuzzable for PasswordHash {
+    const KINDS: &'static [InputKind] = &[InputKind::PasswordHash];
+    type Input<'a> = &'a str;
+    fn parse(text: &str) -> Result<PasswordHash, LoadError> {
+        let bad = |why: &str| LoadError(format!("not a password hash gay-server makes: {why}"));
+        let parts: Vec<&str> = text.split('$').collect();
+        let num = |v: Option<&str>, what: &str, lo: u32, hi: u32| -> Result<u32, LoadError> {
+            let v = v.ok_or_else(|| bad(&format!("no {what}")))?;
+            if v.is_empty() || v.len() > 10 || !v.bytes().all(|b| b.is_ascii_digit()) || (v.len() > 1 && v.starts_with('0')) {
+                return Err(bad(&format!("{what} is not a number")));
+            }
+            let n: u64 = v.bytes().fold(0, |a, b| a * 10 + (b - b'0') as u64);
+            if n < lo as u64 || n > hi as u64 {
+                return Err(bad(&format!("{what} {n} is outside {lo} to {hi}")));
+            }
+            Ok(n as u32)
+        };
+        let (alg, salt, hash) = match parts.as_slice() {
+            ["", "argon2id", "v=19", params, salt, hash] => {
+                let mut kv = params.split(',').map(|p| p.split_once('='));
+                let (Some(Some(("m", m))), Some(Some(("t", t))), Some(Some(("p", p))), None) = (kv.next(), kv.next(), kv.next(), kv.next()) else {
+                    return Err(bad("argon2id wants m=..,t=..,p=.."));
+                };
+                let p = num(Some(p), "p", 1, 16)?;
+                let m = num(Some(m), "m", 8 * p, MAX_ARGON2_M)?;
+                let t = num(Some(t), "t", 1, MAX_ARGON2_T)?;
+                (PasswordAlg::Argon2id { m, t, p }, salt, hash)
+            }
+            ["", "pbkdf2-sha256", i, salt, hash] => {
+                let i = num(i.strip_prefix("i="), "i", 1, MAX_PBKDF2_I)?;
+                (PasswordAlg::Pbkdf2Sha256 { i }, salt, hash)
+            }
+            _ => return Err(bad("an unknown format")),
+        };
+        let salt = phc_unb64(salt).filter(|s| (8..=64).contains(&s.len())).ok_or_else(|| bad("a bad salt"))?;
+        let hash = phc_unb64(hash).filter(|h| (16..=64).contains(&h.len())).ok_or_else(|| bad("a bad hash"))?;
+        Ok(PasswordHash { alg, salt, hash })
     }
 }
 

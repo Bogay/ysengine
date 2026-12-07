@@ -8,10 +8,16 @@
 //!   `{"ok" false "error" .. "at" i}`.
 //! - `{"kv" {"get" k}}`, `{"kv" {"put" k "value" v "ttl" secs}}`,
 //!   `{"kv" {"delete" k}}`, `{"kv" {"list" prefix "limit" n}}`: values are any
-//!   JSON, kept in the table `_kv`.
+//!   JSON, kept in the table `_kv`. `{"kv" {"add" k "n" n "ttl" secs}}` adds
+//!   the whole number n to a counter in one statement (atomic for every
+//!   isolate and server on the file) and answers `{"ok" true "value" v}`; the
+//!   ttl is set when the key is new (or had expired), a missing key counts
+//!   from 0. [`KV_ADD`] is the statement, the same on D1.
 //!
 //! `migrations/*.sql` run in name order when the server starts (and on a
-//! reload), each once: the table `_migrations` remembers them.
+//! reload), each once: the table `_migrations` remembers them. The
+//! migrations of the packages app.yaml `requires` run first, named
+//! `<package>/<file>`.
 //!
 //! Every call is synchronous; the server runs them on tokio's blocking
 //! threads, `gay-server test --db` directly.
@@ -204,6 +210,23 @@ fn batch(c: &mut Connection, body: &Value) -> Value {
     }
 }
 
+/// `kv add`: ?1 key, ?2 n, ?3 expires (nil: none), ?4 now (seconds). An
+/// expired row starts again from n with the new expiry. The value is kept
+/// as JSON text, as every kv value is.
+pub const KV_ADD: &str = "INSERT INTO _kv (key, value, expires) VALUES (?1, CAST(?2 AS TEXT), ?3) \
+ON CONFLICT (key) DO UPDATE SET \
+value = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN CAST(?2 AS TEXT) ELSE CAST(CAST(_kv.value AS INTEGER) + ?2 AS TEXT) END, \
+expires = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN ?3 ELSE _kv.expires END \
+RETURNING CAST(value AS INTEGER) AS v";
+
+/// kv add's n: a whole number (default 1).
+fn add_n(v: Option<&Value>) -> Result<i64, String> {
+    match v {
+        None | Some(Value::Null) => Ok(1),
+        Some(n) => n.as_i64().or_else(|| n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9e15).map(|f| f as i64)).ok_or_else(|| "kv add wants a whole number n".to_string()),
+    }
+}
+
 fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
     let m = body.as_object().ok_or("kv wants {\"get\" key}, {\"put\" key \"value\" v}, {\"delete\" key} or {\"list\" prefix}")?;
     let now = (now_ms / 1000) as i64;
@@ -226,6 +249,16 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
             .map_err(|e| e.to_string())?;
         return Ok(json!({"ok": true}));
     }
+    if let Some(k) = m.get("add") {
+        let k = k.as_str().ok_or("kv add wants a text key")?;
+        let n = add_n(m.get("n"))?;
+        let expires = match m.get("ttl") {
+            None | Some(Value::Null) => None,
+            Some(t) => Some(now + t.as_f64().filter(|s| *s > 0.0).ok_or("kv ttl wants seconds")?.ceil() as i64),
+        };
+        let v: i64 = c.query_row(KV_ADD, rusqlite::params![k, n, expires, now], |r| r.get(0)).map_err(|e| e.to_string())?;
+        return Ok(json!({"ok": true, "value": v}));
+    }
     if let Some(k) = m.get("delete") {
         let k = k.as_str().ok_or("kv delete wants a text key")?;
         let n = c.execute("DELETE FROM _kv WHERE key = ?1", [k]).map_err(|e| e.to_string())?;
@@ -246,11 +279,18 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
             .collect();
         return Ok(json!({"ok": true, "keys": keys}));
     }
-    Err("kv wants get, put, delete or list".into())
+    Err("kv wants get, put, add, delete or list".into())
 }
 
-/// The migrations in `dir/migrations/*.sql`, by name.
-pub fn migrations(dir: &Path) -> Result<Vec<(String, String)>, String> {
+/// The migrations of the packages `requires` names (`<package>/<file>`),
+/// then the app's own in `dir/migrations/*.sql`, by name.
+pub fn migrations(dir: &Path, requires: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut out = ys_server_core::packages::migrations_for(requires)?;
+    out.extend(app_migrations(dir)?);
+    Ok(out)
+}
+
+fn app_migrations(dir: &Path) -> Result<Vec<(String, String)>, String> {
     let mdir = dir.join("migrations");
     let Ok(rd) = std::fs::read_dir(&mdir) else { return Ok(Vec::new()) };
     let mut out: Vec<(String, String)> = Vec::new();
@@ -284,12 +324,12 @@ impl Slot {
     }
 
     /// For the app in `dir` with its app.yaml `db` (or `over`, from --db).
-    pub fn for_app(dir: &Path, db: &str, over: Option<&Path>) -> Result<Slot, String> {
+    pub fn for_app(dir: &Path, config: &crate::config::AppConfig, over: Option<&Path>) -> Result<Slot, String> {
         let path = match over {
             Some(p) => p.to_path_buf(),
-            None => dir.join(db),
+            None => dir.join(&config.db),
         };
-        Slot::new(path, migrations(dir)?)
+        Slot::new(path, migrations(dir, &config.requires)?)
     }
 
     pub fn get(&self) -> Result<&Store, String> {
@@ -372,5 +412,22 @@ mod tests {
         assert_eq!(s.perform(&json!({"kv": {"get": "user:2"}}), 11_000).unwrap()["value"], Value::Null);
         assert_eq!(s.perform(&json!({"kv": {"delete": "user:1"}}), 0).unwrap()["deleted"], json!(true));
         assert_eq!(s.perform(&json!({"kv": {"list": ""}}), 20_000).unwrap()["keys"], json!(["other"]));
+    }
+
+    #[test]
+    fn kv_add_counts_with_a_window() {
+        let s = store("kv-add", &[]);
+        let add = |k: &str, n: Value, ttl: Value, at: u64| s.perform(&json!({"kv": {"add": k, "n": n, "ttl": ttl}}), at).unwrap();
+        assert_eq!(add("rl", json!(1), json!(60), 0)["value"], json!(1));
+        assert_eq!(add("rl", json!(1), json!(60), 30_000)["value"], json!(2));
+        assert_eq!(add("rl", json!(5), Value::Null, 59_000)["value"], json!(7));
+        // The window ends at 60 s (set when the key was new): it starts again.
+        assert_eq!(add("rl", json!(1), json!(60), 60_000)["value"], json!(1));
+        assert_eq!(s.perform(&json!({"kv": {"get": "rl"}}), 60_000).unwrap()["value"], json!(1));
+        // No n: 1; no ttl: kept for good; it goes down too.
+        assert_eq!(s.perform(&json!({"kv": {"add": "c"}}), 0).unwrap()["value"], json!(1));
+        assert_eq!(add("c", json!(-3), Value::Null, 0)["value"], json!(-2));
+        assert_eq!(add("c", json!(1.5), Value::Null, 0)["ok"], json!(false));
+        assert_eq!(s.perform(&json!({"kv": {"get": "c"}}), 999_999_999).unwrap()["value"], json!(-2));
     }
 }

@@ -1,0 +1,109 @@
+//! The session and rate-limit packages over real HTTP, with cookies kept
+//! from one request to the next (packages/session/test-app; its
+//! test/*.yaml checks what needs no cookie jar).
+
+use gay_server::server::{start, Options, Running};
+use std::path::PathBuf;
+
+#[global_allocator]
+static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+
+fn serve() -> Running {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/session/test-app");
+    let db = std::env::temp_dir().join(format!("gay-session-test-{}.sqlite", std::process::id()));
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{ext}", db.display()));
+    }
+    start(&dir, Options { port: Some(0), isolates: Some(2), quiet: true, db: Some(db), ..Options::default() }).unwrap()
+}
+
+struct Got {
+    status: u16,
+    cookies: Vec<String>,
+    body: String,
+}
+
+/// A request: `sid` as the session cookie, a same-origin browser's
+/// Sec-Fetch-Site, `body` as JSON or (starting with `form:`) form fields.
+fn call(s: &Running, method: &str, path: &str, sid: Option<&str>, headers: &[(&str, &str)], body: Option<&str>) -> Got {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
+    let url = format!("http://{}{path}", s.addr);
+    let mut req = ureq::http::Request::builder().method(method).uri(&url).header("sec-fetch-site", "same-origin");
+    if let Some(sid) = sid {
+        req = req.header("cookie", format!("sid={sid}"));
+    }
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let mut r = match body {
+        Some(b) if b.starts_with("form:") => {
+            agent.run(req.header("content-type", "application/x-www-form-urlencoded").body(b[5..].to_string()).unwrap()).unwrap()
+        }
+        Some(b) => agent.run(req.header("content-type", "application/json").body(b.to_string()).unwrap()).unwrap(),
+        None => agent.run(req.body(()).unwrap()).unwrap(),
+    };
+    let cookies = r.headers().get_all("set-cookie").iter().map(|v| v.to_str().unwrap().to_string()).collect();
+    Got { status: r.status().as_u16(), cookies, body: r.body_mut().read_to_string().unwrap() }
+}
+
+/// The new session id a sign-in set.
+fn sid_of(g: &Got) -> String {
+    assert_eq!(g.status, 303, "{}", g.body);
+    assert_eq!(g.cookies.len(), 1, "{:?}", g.cookies);
+    let c = &g.cookies[0];
+    assert!(c.ends_with("; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax"), "{c}");
+    let sid = c.strip_prefix("sid=").unwrap().split(';').next().unwrap().to_string();
+    assert_eq!(sid.len(), 64);
+    sid
+}
+
+fn me(s: &Running, sid: &str) -> String {
+    call(s, "GET", "/", Some(sid), &[], None).body
+}
+
+#[test]
+fn sessions_and_csrf() {
+    let s = serve();
+    let a = sid_of(&call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "ann"}"#)));
+    assert_eq!(me(&s, &a), r#"{"account":{"id":"ann","name":"ann"}}"#);
+    assert_eq!(call(&s, "GET", "/private", Some(&a), &[], None).body, "secret");
+
+    // The CSRF token: from the form, then as a field or a header.
+    let form = call(&s, "GET", "/form", Some(&a), &[], None).body;
+    let token = form.split("value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    assert_eq!(token.len(), 32, "{form}");
+    let no = call(&s, "POST", "/note", Some(&a), &[], Some("{}"));
+    assert_eq!((no.status, no.body.as_str()), (403, r#"{"error":"refused (no csrf token)"}"#));
+    assert_eq!(call(&s, "POST", "/note", Some(&a), &[("x-csrf-token", &"0".repeat(32))], Some("{}")).status, 403);
+    let ok = call(&s, "POST", "/note", Some(&a), &[], Some(&format!("form:csrf={token}")));
+    assert_eq!((ok.status, ok.body.as_str()), (200, r#"{"saved":true,"by":{"id":"ann","name":"ann"}}"#));
+    assert_eq!(call(&s, "POST", "/note", Some(&a), &[("x-csrf-token", &token)], Some("{}")).status, 200);
+    // From another site, even with the token.
+    assert_eq!(call(&s, "POST", "/note", Some(&a), &[("x-csrf-token", &token), ("sec-fetch-site", "cross-site")], Some("{}")).status, 403);
+
+    // Signing in again makes a new session; the old id is worth nothing.
+    let a2 = sid_of(&call(&s, "POST", "/sign-in", Some(&a), &[("x-csrf-token", &token)], Some(r#"{"name": "ann"}"#)));
+    assert_ne!(a, a2);
+    assert_eq!(me(&s, &a), r#"{"account":null}"#);
+    assert_eq!(me(&s, &a2), r#"{"account":{"id":"ann","name":"ann"}}"#);
+
+    // Sign out: the cookie expires, the session is gone.
+    let t2 = call(&s, "GET", "/form", Some(&a2), &[], None).body.split("value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let out = call(&s, "POST", "/sign-out", Some(&a2), &[("x-csrf-token", &t2)], None);
+    assert_eq!((out.status, out.cookies.clone()), (303, vec!["sid=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax".to_string()]));
+    assert_eq!(me(&s, &a2), r#"{"account":null}"#);
+
+    // Sign out everywhere: two sessions of bo, ended from one of them.
+    let b1 = sid_of(&call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "bo"}"#)));
+    let b2 = sid_of(&call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "bo"}"#)));
+    let t = call(&s, "GET", "/form", Some(&b1), &[], None).body.split("value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    assert_eq!(call(&s, "POST", "/everywhere", Some(&b1), &[("x-csrf-token", &t)], None).status, 303);
+    assert_eq!((me(&s, &b1), me(&s, &b2)), (r#"{"account":null}"#.to_string(), r#"{"account":null}"#.to_string()));
+
+    // Five sign-ins a minute from one address; the sixth waits (within six
+    // more tries, even if the minute turned during this test).
+    let tries = (1..=6).position(|_| call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "cy"}"#)).status == 429);
+    assert!(tries.is_some(), "no 429 in six more sign-ins");
+    let over = call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "cy"}"#));
+    assert_eq!((over.status, over.body.as_str()), (429, r#"{"error":"too many requests; try again later"}"#));
+}

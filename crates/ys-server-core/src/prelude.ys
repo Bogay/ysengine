@@ -80,11 +80,35 @@ defn kv-list:
   (prefix): hash-map("kv" hash-map("list" prefix))
   (prefix limit): hash-map("kv" hash-map("list" prefix "limit" limit))
 
+# Add the whole number n to a counter and answer {"ok" true "value" total},
+# in one step no other request can come between (rate limits, counts). A
+# missing key counts from 0; ttl (seconds) is set when the key is new or
+# had expired, so a counter with a ttl is a fixed window.
+defn kv-add:
+  (key n): hash-map("kv" hash-map("add" key "n" n))
+  (key n ttl): hash-map("kv" hash-map("add" key "n" n "ttl" ttl))
+
 # ---- crypto (done by the server; answers are plain values)
 
-# Hex SHA-256 of text, and HMAC-SHA256 of text with key.
-defn sha256(text): hash-map("hash" hash-map("alg" "sha256" "text" text))
-defn hmac-sha256(key text): hash-map("hmac" hash-map("alg" "sha256" "key" key "text" text))
+# Hex SHA-256 of text, and HMAC-SHA256 of text with key; opts {"out"
+# "base64url"} gives unpadded base64url instead (a PKCE code challenge).
+defn sha256:
+  (text): hash-map("hash" hash-map("alg" "sha256" "text" text))
+  (text opts): hash-map("hash" merge(opts hash-map("alg" "sha256" "text" text)))
+defn hmac-sha256:
+  (key text): hash-map("hmac" hash-map("alg" "sha256" "key" key "text" text))
+  (key text opts): hash-map("hmac" merge(opts hash-map("alg" "sha256" "key" key "text" text)))
+
+# A new password's hash to store: {"ok" true "hash" text}, or {"ok" false
+# "error" ..} (8 characters at least, 256 bytes at most). argon2id natively,
+# PBKDF2-SHA256 on Workers; slow on purpose, done off the isolate.
+defn password-hash(password): hash-map("password-hash" hash-map("password" password))
+
+# Check a password against a stored hash: {"ok" true "match" bool "rehash"
+# bool}. With rehash, store password-hash(password) again (a cheaper or
+# other format). A nil hash (no such account) takes as long and never
+# matches, so timing doesn't tell which names exist.
+defn password-check(password hash): hash-map("password-check" hash-map("password" password "hash" hash))
 
 # true when a and b are the same text, compared in time that doesn't
 # depend on where they differ (for keys and secrets).

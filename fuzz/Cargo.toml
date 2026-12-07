@@ -323,6 +323,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "password-hash"
+path = "fuzz_targets/password-hash.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tls-pem"
 path = "fuzz_targets/tls-pem.rs"
 test = false

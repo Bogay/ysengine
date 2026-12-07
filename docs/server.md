@@ -54,6 +54,10 @@ defn get-user(req):
   param can hold `/` (from `%2F`) or be `..`: check it before using it as a file name or key.
 - **handler**, **middleware**: names of functions in main.ys.
 
+The app's `middleware` wraps each route's own: it runs first (outermost first), so a
+route's middleware sees what it added (`session-load`'s `req.account` for
+`need-account`), and its headers (CORS) reach the replies a route's middleware gives.
+
 Rows are tried in order and the first match wins, so put `/users/me` before `/users/:id`.
 A path that matches only with other methods gets a 405 with an `Allow` header; no match is
 a 404. Define `not-found(req)` or `not-allowed(req)` in main.ys to answer those yourself.
@@ -193,6 +197,12 @@ defn get-user(req):
   `kv-put(key value ttl-seconds)`, `kv-delete(key)`, `kv-list(prefix)` /
   `kv-list(prefix limit)` (`{"ok" true "keys" [..]}`). Values are any data, kept as JSON
   in the table `_kv`.
+- `kv-add(key n)`, `kv-add(key n ttl-seconds)`: adds the whole number n to a counter and
+  answers `{"ok" true "value" total}`, in one statement, so no other request (on any
+  isolate, or on another server sharing the file or D1 database) comes between. A
+  missing key counts from 0; the ttl is set when the key is new or had expired, so a
+  counter with a ttl is a fixed window: `kv-add(str('rl:sign-in:' req.ip) 1 60)` and
+  more than 10 means too many tries this minute.
 
 `backend/server-leaderboard` keeps its scores this way, and `backend/cloud-saves` (the server of the
 [cloud-save](packages/cloud-save.md) package) keeps game saves with a version per slot.
@@ -201,7 +211,9 @@ defn get-user(req):
 
 Done by the server, so secrets are compared and checked the safe way:
 
-- `sha256(text)`, `hmac-sha256(key text)`: hex digests.
+- `sha256(text)`, `hmac-sha256(key text)`: hex digests; `sha256(text {"out"
+  "base64url"})` (and `hmac-sha256(key text opts)`) gives unpadded base64url, as an
+  OAuth PKCE code challenge is.
 - `same-secret(a b)`: true when equal, compared in time that doesn't depend on where they
   differ (use it for keys, not `==`).
 - `random-hex(n)`: n random bytes as hex.
@@ -210,6 +222,24 @@ Done by the server, so secrets are compared and checked the safe way:
   keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
+
+### Passwords
+
+- `password-hash(password)`: `{"ok" true "hash" text}` to store, or `{"ok" false "error" ..}`
+  when the password is under 8 characters or over 256 bytes. Natively an argon2id hash
+  with OWASP's minimum cost (19 MiB, 2 passes), on Workers PBKDF2-SHA256 with 100,000
+  iterations (WebCrypto's limit there): `$argon2id$v=19$m=19456,t=2,p=1$..` or
+  `$pbkdf2-sha256$i=100000$..`.
+- `password-check(password hash)`: `{"ok" true "match" bool "rehash" bool}`. Both formats
+  are checked on both targets, so a database moves between them. `rehash` is true on a
+  match when the stored hash is the other format or cheaper than this target's: store
+  `password-hash(password)` again then. A nil hash (no such account) takes as long as a
+  real check and never matches, so sign-in timing doesn't tell which names exist.
+
+Passwords are compared in Unicode NFC, so the same text typed two ways matches. The hashing
+runs off the isolate's thread, at most `limits.hashes` at once (each holds 19 MiB; default
+one per core); requests past that wait for a turn. In `gay-server test --db` the hashes are
+made with a tiny cost, for speed. Neither the password nor the hash is ever logged.
 
 ### Channels: pub/sub between requests
 
@@ -289,7 +319,8 @@ makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.
 
 `cors` answers preflights and lets any origin call; `cors-with(headers)` sets your own.
 Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
-`append-header(reply name value)`.
+`append-header(reply name value)`, `url-encode(text)` (for a query or form value:
+`a b&c` is `a+b%26c`).
 
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
@@ -302,6 +333,9 @@ does. gay-server has the ones that need no engine:
 | Package | What it does |
 |---|---|
 | [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
+| [session](packages/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
+| [rate-limit](packages/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
+| [auth](packages/auth.md) | accounts: names and passwords, sign in with GitHub (OAuth with state and PKCE; a fake GitHub app for tests), linking, API tokens, link codes for games; its own tables |
 | [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins
@@ -312,6 +346,9 @@ text as text unless `{"raw-html" true}`. `yaml/load(text)` reads the front matte
 any YAML) as data, with the engine's own loader. `/about` in `backend/pages` uses both.
 
 A name gay-server doesn't have is an error when the app loads.
+
+A package may keep tables of its own: its `migrations/*.sql` run before the app's, once
+each, named `<package>/<file>` in `_migrations`, on gay-server and on Workers alike.
 
 ### Content and static files
 
@@ -400,6 +437,7 @@ limits:
   deadline-ms: 30000  # a whole request, reading the body and asks included; then a 408 or 504
   asks: 64            # per request
   drain-ms: 10000     # on SIGTERM, how long requests in flight get to finish
+  hashes: 0           # password hashes at once (19 MiB each); 0: one per core
 ```
 
 A key it doesn't know is an error that lists the ones it does.
@@ -669,6 +707,7 @@ The app runs unchanged, with these differences:
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
 | `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` isn't applied (use a `_headers` file in the folder), and `/docs` redirects with a 307 |
+| passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS

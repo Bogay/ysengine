@@ -56,6 +56,7 @@ pub mod crypto;
 pub mod files;
 pub mod isolate;
 pub mod packages;
+pub mod password;
 pub mod request;
 pub mod router;
 pub mod sql;

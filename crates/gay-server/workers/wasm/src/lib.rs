@@ -20,7 +20,9 @@
 //!   (as below) to do once the reply is sent, answered to no one
 //! - `{"jobs" [{"i" 0 "fetch" {..}} {"i" 1 "sleep" ms} {"i" 2 "sql" ..} {"i" 3 "channel" ..} ..] "k" n "log" [..]}`:
 //!   asks for the Worker, answered with gs_resume(n, ..). Crypto asks and
-//!   bad ones are answered here and never show up as jobs.
+//!   bad ones are answered here and never show up as jobs. Passwords: a
+//!   `{"i" n "pbkdf2" {"password" "salt" hex "iterations"}}` job answers
+//!   `{"derived" hex}` (32 bytes, WebCrypto); checking an argon2id hash runs here.
 //! - `{"error" text "status" 400|500 "log" [..]}`: the request failed.
 //! - `{"stream" {"status" n "headers" [[k v]]} "k" n "log" [..]}`: a reply
 //!   sent in parts; gs_resume(n, []) pulls the first part, which is
@@ -40,6 +42,8 @@ use ys_server_core::config::AppConfig;
 use ys_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Reply, Step};
 use ys_server_core::load::{load, Json as JsonIn};
 use ys_server_core::request::{build, Incoming};
+use ys_server_core::load::{PasswordAlg, PasswordHash};
+use ys_server_core::password::{self, Own};
 use ys_server_core::{crypto, http};
 use ysc::value::Value;
 
@@ -54,8 +58,8 @@ struct Pending {
     k: Value,
     /// One answer per ask (one ask unless `all`); None until it comes.
     answers: Vec<Option<Json>>,
-    /// The fetches among them (their raw answers get [`http::answer`]).
-    fetches: Vec<usize>,
+    /// What each job's raw answer from worker.js becomes (by index).
+    finish: HashMap<usize, Finish>,
     all: bool,
     asks: usize,
     now: u64,
@@ -230,7 +234,10 @@ pub extern "C" fn gs_resume(k: u32, ptr: *mut u8, len: usize) -> u32 {
             let (Some(i), Some(a)) = (pair.get(0).and_then(Json::as_u64), pair.get(1)) else { continue };
             let i = i as usize;
             if i < p.answers.len() {
-                p.answers[i] = Some(if p.fetches.contains(&i) { fetched(a) } else { a.clone() });
+                p.answers[i] = Some(match p.finish.remove(&i) {
+                    Some(f) => f.answer(a),
+                    None => a.clone(),
+                });
             }
         }
         let answers: Vec<Json> = p.answers.into_iter().map(|a| a.unwrap_or_else(|| failed("no answer"))).collect();
@@ -271,8 +278,8 @@ fn error(status: u16, e: &str, st: &mut State) -> Vec<u8> {
 /// One ask as a job for the Worker (`{"i" i "fetch" ..}`, `{"i" i "sleep"
 /// ms}`, `{"i" i "sql" ..}`, `{"i" i "channel" ..}`), or its answer when it
 /// is answered here (crypto, random, a bad ask).
-fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<Json, Json> {
-    Ok(match sort(e, config, config.deadline_ms as f64, now) {
+fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<(Json, Option<Finish>), Json> {
+    Ok((match sort(e, config, config.deadline_ms as f64, now) {
         Sorted::Done(a) => return Err(a),
         Sorted::Random(body) => {
             // SAFETY: gs_random fills exactly b.len() bytes of b.
@@ -281,7 +288,7 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<Json, Json> {
                 Ok(())
             }));
         }
-        Sorted::Fetch(r) => json!({"i": i, "fetch": {
+        Sorted::Fetch(r) => return Ok((json!({"i": i, "fetch": {
             "method": if r.post { "POST" } else { "GET" },
             "url": r.url,
             "headers": r.headers,
@@ -289,7 +296,8 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<Json, Json> {
             "content-type": http::content_type(&r),
             "timeout-ms": r.timeout.as_secs_f64() * 1000.0,
             "user-agent": format!("gay-engine/{}", ys_server_core::version::VERSION),
-        }}),
+        }}), Some(Finish::Fetch))),
+        Sorted::Password(e) => return password_job(&e, i),
         Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
         // worker.js keeps channels in Durable Objects.
         Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
@@ -302,7 +310,64 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<Json, Json> {
             j["i"] = json!(i);
             j
         }
-    })
+    }, None))
+}
+
+/// What a job's raw answer from worker.js becomes.
+enum Finish {
+    /// `{"status" n "text" t}` or `{"error" why}`: [`http::answer`].
+    Fetch,
+    /// `{"derived" hex}` of a new password's PBKDF2: its PHC string.
+    Hash { salt: Vec<u8>, i: u32 },
+    /// `{"derived" hex}` with a stored hash's parameters: does it match.
+    Check { stored: PasswordHash, dummy: bool },
+}
+
+impl Finish {
+    fn answer(self, a: &Json) -> Json {
+        let derived = || -> Result<Vec<u8>, String> {
+            let hex = a.get("derived").and_then(Json::as_str).ok_or_else(|| text(a.get("error")).to_string())?;
+            (0..hex.len() / 2).map(|i| u8::from_str_radix(hex.get(2 * i..2 * i + 2).unwrap_or(""), 16).map_err(|e| e.to_string())).collect()
+        };
+        match self {
+            Finish::Fetch => fetched(a),
+            Finish::Hash { salt, i } => match derived() {
+                Ok(d) => json!({"ok": true, "hash": password::pbkdf2_hash(salt, i, d).to_phc()}),
+                Err(e) => failed(format!("password-hash: {e}")),
+            },
+            Finish::Check { stored, dummy } => match derived() {
+                Ok(d) => password::checked(&stored, &d, dummy, Own::Pbkdf2, password::COST),
+                Err(e) => failed(format!("password-check: {e}")),
+            },
+        }
+    }
+}
+
+/// A password ask on Workers: PBKDF2-SHA256 in WebCrypto (a `pbkdf2` job:
+/// worker.js derives 32 bytes), or an argon2id hash made natively checked
+/// here, in wasm.
+fn password_job(e: &Json, i: usize) -> Result<(Json, Option<Finish>), Json> {
+    let (kind, body) = e.as_object().and_then(|m| m.iter().next()).ok_or_else(|| failed("a password ask"))?;
+    let new = kind == "password-hash";
+    let pw = password::password_of(body, new).map_err(|err| failed(format!("{kind}: {err}")))?;
+    let cost = password::COST;
+    let (salt, i_count, finish) = if new {
+        let mut salt = vec![0u8; 16];
+        // SAFETY: gs_random fills exactly salt.len() bytes of salt.
+        unsafe { gs_random(salt.as_mut_ptr(), salt.len()) };
+        (salt.clone(), cost.pbkdf2_i, Finish::Hash { salt, i: cost.pbkdf2_i })
+    } else {
+        let (stored, dummy) = password::stored(body, Own::Pbkdf2, cost).map_err(|err| failed(format!("{kind}: {err}")))?;
+        match stored.alg {
+            PasswordAlg::Pbkdf2Sha256 { i: n } => (stored.salt.clone(), n, Finish::Check { stored, dummy }),
+            PasswordAlg::Argon2id { .. } => {
+                let d = password::derive(&pw, &stored).map_err(|err| failed(format!("{kind}: {err}")))?;
+                return Err(password::checked(&stored, &d, dummy, Own::Pbkdf2, cost));
+            }
+        }
+    };
+    let salt_hex: String = salt.iter().map(|b| format!("{b:02x}")).collect();
+    Ok((json!({"i": i, "pbkdf2": {"password": pw, "salt": salt_hex, "iterations": i_count}}), Some(finish)))
 }
 
 /// A reply's `later` effects as jobs for the Worker to do after it
@@ -317,7 +382,7 @@ fn later_jobs(r: &Reply, st: &mut State, now: u64) -> Vec<Json> {
     let mut jobs = Vec::new();
     for (i, e) in list.iter().enumerate() {
         match job(e, i, &st.config, now) {
-            Ok(j) => jobs.push(j),
+            Ok((j, _)) => jobs.push(j),
             Err(a) if a.get("ok") == Some(&Json::Bool(false)) => st.later_log.push(format!("later: {}", text(a.get("error")))),
             Err(_) => {}
         }
@@ -339,7 +404,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
     let pull = |st: &mut State, k| {
         let n = st.next;
         st.next += 1;
-        st.pending.insert(n, Pending { k, answers: vec![Some(Json::Null)], fetches: Vec::new(), all: false, asks: 0, now, part: true });
+        st.pending.insert(n, Pending { k, answers: vec![Some(Json::Null)], finish: HashMap::new(), all: false, asks: 0, now, part: true });
         n
     };
     loop {
@@ -386,13 +451,13 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
         };
         let mut answers = Vec::new();
         let mut jobs = Vec::new();
-        let mut fetches = Vec::new();
+        let mut finish = HashMap::new();
         for (i, e) in effects.iter().enumerate() {
             match job(e, i, &st.config, now) {
                 Err(a) => answers.push(Some(a)),
-                Ok(job) => {
-                    if job.get("fetch").is_some() {
-                        fetches.push(i);
+                Ok((job, f)) => {
+                    if let Some(f) = f {
+                        finish.insert(i, f);
                     }
                     answers.push(None);
                     jobs.push(job);
@@ -407,7 +472,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
         }
         let n = st.next;
         st.next += 1;
-        st.pending.insert(n, Pending { k, answers, fetches, all, asks, now, part });
+        st.pending.insert(n, Pending { k, answers, finish, all, asks, now, part });
         return json!({"jobs": jobs, "k": n, "log": st.iso.take_log()}).to_string().into_bytes();
     }
 }

@@ -99,13 +99,14 @@ fi
 # gay-server apps (docs/server.md): each backend/*/ with a test/ folder
 # (storage and crypto asks for real), the website's export (its links), the leaderboard's 42 HTTP checks on
 # backend/server-leaderboard, the cloud-saves flows (backend/cloud-saves/e2e.mjs),
-# channels over real streams (backend/live-board/e2e.mjs),
-# and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
+# channels over real streams (backend/live-board/e2e.mjs), signing in with
+# the fake GitHub (packages/auth/e2e.mjs; backend/level-hub/e2e.mjs in a
+# browser), both targets, and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
 # as a Cloudflare Worker.
 server_apps() {
   cargo build --release --quiet -p gay-server || return 1
   local rc=0
-  for t in backend/*/test; do
+  for t in backend/*/test packages/*/test-app/test packages/auth/fake-github/test; do
     [ -d "$t" ] || continue
     echo "== ${t%/test}"
     target/release/gay-server test "${t%/test}" --db || rc=1
@@ -120,6 +121,10 @@ server_apps() {
     GAY_SERVER=target/release/gay-server node backend/cloud-saves/e2e.mjs || rc=1
     echo "== backend/live-board: e2e.mjs"
     GAY_SERVER=target/release/gay-server node backend/live-board/e2e.mjs || rc=1
+    echo "== packages/auth: e2e.mjs"
+    node packages/auth/e2e.mjs || rc=1
+    echo "== backend/level-hub: e2e.mjs"
+    NODE_PATH="$(npm root -g)" node backend/level-hub/e2e.mjs || rc=1
     echo "== crates/gay-server/workers: e2e.mjs"
     node crates/gay-server/workers/e2e.mjs || rc=1
   fi

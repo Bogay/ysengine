@@ -63,6 +63,15 @@ defn test-idle(s n): test-run(s repeat(n {}))
 # Draw commands for a state.
 defn test-view(s): view(s)
 
+# The answers to the pick effects among fx, against s's view, as the next
+# update's input.picks gets them in a run without a GPU: point picks find
+# ids by shape (meshes by their rest bounds), and mesh picks read assets/
+# for clips, bounds, nodes and joints, as on the GPU.
+#   r =: test-update(s {})
+#   s2 =: test-step(r.0 {"picks" test-picks(r.0 r.1)})
+defn test-picks(s fx):
+  engine-test-picks: test-view(s) vec(filter(\(map?(_) && contains?(_ "pick") && not(contains?(_ "sound"))) fx))
+
 # Online games (see the net prelude module): one tick where each player's
 # input is built from opts as test-input builds it, in player order.
 #   test-net-step(s [{"keys" ["up"]} {}])

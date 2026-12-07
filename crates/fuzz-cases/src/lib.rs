@@ -222,6 +222,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         }
         InputKind::ServerRequest => server_request(data)?,
         InputKind::ServerCookies => server_cookies(data)?,
+        InputKind::PasswordHash => password_hash(data)?,
         InputKind::TlsPem => {
             // Each block read back from its own text gives the same block.
             use base64::Engine;
@@ -470,7 +471,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
-        InputKind::ServerRequest | InputKind::ServerCookies => vec![],
+        InputKind::ServerRequest | InputKind::ServerCookies | InputKind::PasswordHash => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
     });
@@ -589,6 +590,25 @@ fn server_cookies(data: &[u8]) -> Result<(), Finding> {
     let ServerCookies(back) = load::<ServerCookies>(&again.join("; ")).map_err(|e| Finding(e.0))?;
     if back != m {
         return Err(Finding(format!("cookies read back differently: {m:?} then {back:?}")));
+    }
+    Ok(())
+}
+
+/// A stored password hash: one read writes back as the same text, and its
+/// parameters are within the limits (so a check never runs for long).
+fn password_hash(data: &[u8]) -> Result<(), Finding> {
+    use load::{PasswordAlg, PasswordHash, MAX_ARGON2_M, MAX_ARGON2_T, MAX_PBKDF2_I};
+    let Ok(text) = std::str::from_utf8(data) else { return Ok(()) };
+    let Ok(h) = load::<PasswordHash>(text) else { return Ok(()) };
+    let ok = match h.alg {
+        PasswordAlg::Argon2id { m, t, p } => (1..=16).contains(&p) && m >= 8 * p && m <= MAX_ARGON2_M && (1..=MAX_ARGON2_T).contains(&t),
+        PasswordAlg::Pbkdf2Sha256 { i } => (1..=MAX_PBKDF2_I).contains(&i),
+    };
+    if !ok {
+        return Err(Finding(format!("{text:?} read with parameters past the limits: {h:?}")));
+    }
+    if h.to_phc() != text {
+        return Err(Finding(format!("{text:?} writes back as {:?}", h.to_phc())));
     }
     Ok(())
 }
