@@ -222,6 +222,14 @@ Done by the server, so secrets are compared and checked the safe way:
   keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
+- `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})`: an OpenID
+  Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking
+  `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"`
+  (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256
+  (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`.
+  Without keys the signature isn't checked, which OpenID Connect allows only for a token
+  the server got straight from the provider's token endpoint over TLS: never give such a
+  call one a browser or a game sent. The auth package uses it ([docs/packages/auth.md](packages/auth.md#sign-in-with-openid-connect)).
 
 ### Passwords
 
@@ -320,7 +328,7 @@ makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.
 `cors` answers preflights and lets any origin call; `cors-with(headers)` sets your own.
 Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
 `append-header(reply name value)`, `url-encode(text)` (for a query or form value:
-`a b&c` is `a+b%26c`).
+`a b&c` is `a+b%26c`), `base64-encode(text)` (standard base64, for `Authorization: Basic`).
 
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
@@ -335,7 +343,7 @@ does. gay-server has the ones that need no engine:
 | [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
 | [session](packages/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](packages/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
-| [auth](packages/auth.md) | accounts: names and passwords, sign in with GitHub (OAuth with state and PKCE; a fake GitHub app for tests), linking, API tokens, link codes for games; its own tables |
+| [auth](packages/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
 | [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins

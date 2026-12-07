@@ -22,6 +22,10 @@ routes =::
 
 middleware =:: [session-load, csrf]
 
+# A second OpenID Connect provider, as an app adds one (its issuer from
+# CORP_ISSUER).
+AUTH-PROVIDERS =: assoc(AUTH-PROVIDERS 'corp' auth-oidc(nil 'CORP'))   # lint: allow(duplicate-def)
+
 defn whoami(req): json(hash-map('account' req.account))
 
 defn csrf-of(req): json(csrf-token(req))

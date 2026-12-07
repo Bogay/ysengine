@@ -260,6 +260,18 @@ fn url_encode(a: &[Value]) -> ysc::eval::R<Value> {
     Ok(Value::str(&url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>()))
 }
 
+/// Text as standard base64 (with padding), for an `Authorization: Basic`
+/// header: YS has no bytes to do it with.
+fn base64_encode(a: &[Value]) -> ysc::eval::R<Value> {
+    use base64::Engine;
+    let t = match &a[0] {
+        Value::Str(t) => t.to_string(),
+        Value::Nil => String::new(),
+        other => to_json(other).to_string(),
+    };
+    Ok(Value::str(&base64::engine::general_purpose::STANDARD.encode(t.as_bytes())))
+}
+
 impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
@@ -268,6 +280,7 @@ impl Isolate {
         // data files read with the engine's own loader.
         inst.define_native("ys.v0.yaml/load", yaml_load, 1);
         inst.define_native("clojure.core/url-encode", url_encode, 1);
+        inst.define_native("clojure.core/base64-encode", base64_encode, 1);
         // The content: folders, for the prelude's content-file and content-paths.
         let content = app.content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
         inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));

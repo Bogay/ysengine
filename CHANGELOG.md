@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sign in with any OpenID Connect provider.** The auth package's built-in `oidc` provider takes an
+  issuer URL (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`), and `auth-oidc(issuer prefix)` adds
+  more: endpoints from discovery, a nonce, `client_secret_post` or `_basic`, and the user from the ID token,
+  whose claims and signature (RS256, ES256 or EdDSA against the provider's JWKS) the new `id-token` ask
+  checks. New `base64-encode` helper (docs/packages/auth.md).
 - **`static-headers:` in gay-server's app.yaml.** More headers on every static file, such as
   `access-control-allow-origin: "*"` so a browser game on another origin can load the folder's
   pictures with `http-image` (static files are sent before the routes, so `cors` middleware never

@@ -26,6 +26,10 @@ thiserror = "2"
 # Workers), PBKDF2-SHA256 built on hmac + sha2; passwords NFC first.
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 unicode-normalization = "0.1"
+# id-token with a provider's keys (JWKS): RS256 and ES256 signatures, pure
+# Rust so the Workers module has them too.
+rsa = { version = "0.9", default-features = false, features = ["sha2"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
 # src/http.rs sends requests natively with ureq, trusting the system's
 # certificates (rustls-native-certs, as the engine does).
