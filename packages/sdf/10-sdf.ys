@@ -119,12 +119,15 @@ defshader-fn sdf-smin(a b k):
 defshader-fn sdf-smax(a b k): 0 - sdf-smin((- a) (- b) k)
 
 # Colour a distance: fill with color, an outline line wide in line-color,
-# and a glow fading over about glow pixels; edges antialiased.
+# and a glow fading over about glow pixels; edges antialiased. The glow's
+# tail is lowered and rescaled so it reaches 0 at 4 x glow, where sdf-draw's
+# rect ends (0.6 * e^-4 left there shows as a lit box in linear light).
 defshader-fn sdf-shade(d color line line-color glow):
   aa =: max(fwidth(d) 0.0001)
   fill =: 1 - smoothstep((- aa) aa d)
   edge =: if((line > 0) (1 - smoothstep((- aa) aa (abs(d) - (0.5 * line)))) 0)
-  halo =: if((glow > 0) (0.6 * exp((0 - (max(d 0) / glow)))) 0)
+  fade =: exp((0 - (max(d 0) / max(glow 0.0001))))
+  halo =: if((glow > 0) (0.6 * max(((fade - 0.0183156389) / 0.9816843611) 0)) 0)
   ea =: edge * line-color.a
   fa =: max(fill halo) * color.a
   =>: vec4(mix(color.rgb line-color.rgb ea) (ea + (fa * (1 - ea))))
@@ -328,6 +331,7 @@ defn sdf-draw:
       throw: ex-info(str("sdf-draw " name " - the shape's structure " pr-str(sdf-structure(shape)) " is not the one sdf-define made, " pr-str(want)) {})
     line =: get(opts "line" 0)
     glow =: get(opts "glow" 0)
+    # The glow reaches 0 at 4 x glow (see sdf-shade).
     pad =: get(opts "pad" 0) + max(2 line (glow * 4))
     b =: sdf-impl-grow(sdf-bounds(shape) pad)
     w =: b.2 - b.0

@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **SDF glows no longer show a box.** A `glow` in `sdf-draw` (and `sdf-shade`) now fades to 0 at
+  4 x glow, where the drawn rect ends, instead of stopping at about 1% there, which showed as a lit
+  rectangle on dark backgrounds ([#637](https://github.com/Bogay/ysengine/issues/637)). Glows are a
+  touch dimmer in their far tail; no `pad` workaround is needed.
 - **Blender import**. The editor's new `blender-import` tool exports a `.blend` in the game's folder to
   glTF (`blender/robot.blend` to `assets/robot.glb`) by running Blender in the background, each action
   an animation; **Watch** exports again each time Blender saves it, and the view draws the new model.

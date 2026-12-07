@@ -75,7 +75,7 @@ shader for it. opts:
 | `color` | `"#fff"` | the fill (`"#0000"` for none) |
 | `line` | 0 | an outline this many pixels wide, centred on the edge |
 | `line-color` | `"#000"` | its colour |
-| `glow` | 0 | a halo in the fill colour, fading over about this many pixels |
+| `glow` | 0 | a halo in the fill colour, fading over about this many pixels and gone at 4 x glow |
 | `pad` | 0 | more room around the shape (the rect covers its bounds, the line and the glow) |
 
 Any other key goes into the command as it is, such as `blend: add` or `unlit: true`.
