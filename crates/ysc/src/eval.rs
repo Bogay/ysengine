@@ -39,7 +39,7 @@ impl Flow {
         }))
     }
     /// Add the call site an error passed on its way out.
-    fn at(mut self, pos: u32, callee: &Rc<str>) -> Flow {
+    pub(crate) fn at(mut self, pos: u32, callee: &Rc<str>) -> Flow {
         if let Flow::Throw(t) = &mut self {
             if t.trace.len() < MAX_FRAMES {
                 t.trace.push(Frame {
@@ -131,6 +131,8 @@ pub struct Arity {
     /// `STACK_BUDGET`): the deepest nesting of `body`'s expressions.
     pub cost: u32,
     pub body: Expr,
+    /// SPIKE: the body compiled for the VM (`crate::vm`), on first call.
+    pub code: std::cell::OnceCell<crate::vm::Code>,
 }
 
 pub enum Capture {
@@ -963,11 +965,22 @@ thread_local! {
 }
 
 /// Resets the stack budget when a call returns, however it returns.
-struct DepthGuard(u32);
+pub(crate) struct DepthGuard(u32);
 impl Drop for DepthGuard {
     fn drop(&mut self) {
         DEPTH.with(|d| d.set(self.0));
     }
+}
+
+/// SPIKE: take `cost` of the stack budget for a call of `name`.
+#[inline]
+pub(crate) fn depth_enter(cost: u32, name: &Rc<str>) -> R<DepthGuard> {
+    let depth = DEPTH.with(|d| d.get());
+    if depth + cost > STACK_BUDGET {
+        return err(format!("{STACK_OVERFLOW}calls nested too deeply (in {name})"));
+    }
+    DEPTH.with(|d| d.set(depth + cost));
+    Ok(DepthGuard(depth))
 }
 
 /// The deepest nesting of evaluations in `e` (how much native stack running
@@ -1169,6 +1182,12 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
     let hook = hook_enter(&c.proto, args);
+    if crate::vm::enabled() && !HOOKS.with(|h| h.get()) {
+        let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
+        if let Some(r) = crate::vm::invoke(c, me, ar, &mut owned) {
+            return hook.ret(r);
+        }
+    }
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     frame[..ar.nfixed].clone_from_slice(&args[..ar.nfixed]);
     if ar.rest {
@@ -1214,6 +1233,11 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
     let hook = hook_enter(&c.proto, args);
+    if crate::vm::enabled() && !HOOKS.with(|h| h.get())
+        && let Some(r) = crate::vm::invoke(c, me, ar, args)
+    {
+        return hook.ret(r);
+    }
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     for i in 0..ar.nfixed {
         frame[i] = std::mem::replace(&mut args[i], Value::Nil);
@@ -1242,6 +1266,12 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
 }
 
 // ---------------------------------------------------------------- eval
+
+/// The error for a call of an unbound var.
+pub(crate) fn env_unbound(v: &Rc<Var>, pos: u32) -> Flow {
+    Flow::throw(ex_info(&format!("unknown symbol: {}", v.name), Value::Nil)).at(pos, &v.name)
+}
+
 
 pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
     match e {
@@ -1981,6 +2011,7 @@ impl Compiler {
                 self_slot,
                 cost: CALL_COST + nesting(&body),
                 body,
+                code: std::cell::OnceCell::new(),
             });
         }
         let sc = self.scopes.pop().unwrap();
@@ -2275,7 +2306,7 @@ fn in_place<'a>(e: &'a Expr, frame: &'a [Value], up: &'a [Value]) -> Option<&'a 
 /// for every error (overflow, divide by zero, NaN in a compare), so the
 /// native answers those as before.
 #[inline(always)]
-fn prim_fast(op: Prim, a: &Value, b: &Value) -> Option<Value> {
+pub(crate) fn prim_fast(op: Prim, a: &Value, b: &Value) -> Option<Value> {
     use Value::{Bool, Float, Int};
     match op {
         Prim::GetSym => {
