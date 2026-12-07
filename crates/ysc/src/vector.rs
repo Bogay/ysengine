@@ -22,7 +22,7 @@ pub const SMALL: usize = 32;
 #[derive(Clone)]
 pub enum Vector {
     Small(Rc<Vec<Value>>),
-    Big(imbl::Vector<Value>),
+    Big(Box<imbl::Vector<Value>>),
 }
 
 impl Default for Vector {
@@ -54,7 +54,7 @@ impl Vector {
             items.shrink_to_fit();
             Vector::Small(Rc::new(items))
         } else {
-            Vector::Big(items.into_iter().collect())
+            Vector::Big(Box::new(items.into_iter().collect()))
         }
     }
 
@@ -109,7 +109,7 @@ impl Vector {
             Vector::Small(v) => {
                 let mut big: imbl::Vector<Value> = v.iter().cloned().collect();
                 big.push_back(x);
-                *self = Vector::Big(big);
+                *self = Vector::Big(Box::new(big));
             }
             Vector::Big(v) => v.push_back(x),
         }
@@ -144,7 +144,7 @@ impl Vector {
                 if range.len() <= SMALL {
                     Vector::Small(Rc::new(range.map(|i| v[i].clone()).collect()))
                 } else {
-                    Vector::Big(v.clone().slice(range))
+                    Vector::Big(Box::new((**v).clone().slice(range)))
                 }
             }
         }
@@ -153,7 +153,7 @@ impl Vector {
     /// Adds all of `other`'s items at the end.
     pub fn append(&mut self, other: Vector) {
         match (&mut *self, other) {
-            (Vector::Big(a), Vector::Big(b)) => a.append(b),
+            (Vector::Big(a), Vector::Big(b)) => a.append(*b),
             (_, other) => self.extend(other),
         }
     }
@@ -197,7 +197,7 @@ impl FromIterator<Value> for Vector {
             if items.len() > SMALL {
                 let mut big: imbl::Vector<Value> = items.into_iter().collect();
                 big.extend(it);
-                return Vector::Big(big);
+                return Vector::Big(Box::new(big));
             }
         }
         Vector::from_vec(items)
@@ -289,7 +289,7 @@ impl IntoIterator for Vector {
                     .unwrap_or_else(|v| (*v).clone())
                     .into_iter(),
             ),
-            Vector::Big(v) => IntoIter::Big(v.into_iter()),
+            Vector::Big(v) => IntoIter::Big((*v).into_iter()),
         }
     }
 }

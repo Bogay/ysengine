@@ -141,6 +141,23 @@ impl Map {
         }
     }
 
+    /// SPIKE: `get+ m 'k` for a small map in one pass: a symbol key wins,
+    /// then a string key, then a keyword (as get+ does). None: ask get+.
+    pub fn get_sym_fast(&self, k: &str) -> Option<Value> {
+        let Repr::Small(v) = &self.repr else { return None };
+        let mut s_hit = None;
+        let mut kw_hit = None;
+        for (x, val) in v {
+            match x {
+                Value::Str(s) if s_hit.is_none() && &**s == k => s_hit = Some(val),
+                Value::Sym(s) if &**s == k => return Some(val.clone()),
+                Value::Kw(s) if kw_hit.is_none() && &**s == k => kw_hit = Some(val),
+                _ => {}
+            }
+        }
+        Some(s_hit.or(kw_hit).cloned().unwrap_or(Value::Nil))
+    }
+
     pub fn get_mut(&mut self, k: &Value) -> Option<&mut Value> {
         self.hash.set(None);
         match &mut self.repr {

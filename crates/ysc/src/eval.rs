@@ -153,6 +153,9 @@ pub enum Expr {
     /// A call, with its position (an index into the runtime's positions).
     Call(Box<Expr>, Vec<Expr>, u32),
     CallGlobal(Rc<Var>, Vec<Expr>, u32),
+    /// SPIKE: a call of a core arithmetic/compare/get+ native with a fast
+    /// path for numbers (and symbol-keyed get+ with a per-site cache).
+    Prim(Prim, Rc<Var>, Vec<Expr>, u32),
     Def(Rc<Var>, Box<Expr>),
     DefOnce(Rc<Var>, Box<Expr>),
     Throw(Box<Expr>),
@@ -569,7 +572,7 @@ pub fn find_var_references(names: &[&str]) -> Vec<(String, String)> {
                 Expr::Const(v) => self.walk_value(v),
                 Expr::Local(_) | Expr::MoveLocal(_) | Expr::Up(_) => {}
                 Expr::Global(v, _) => self.check_var(v),
-                Expr::CallGlobal(v, args, _) => {
+                Expr::CallGlobal(v, args, _) | Expr::Prim(_, v, args, _) => {
                     self.check_var(v);
                     for a in args {
                         self.walk_expr(a);
@@ -978,7 +981,7 @@ fn nesting(e: &Expr) -> u32 {
         Expr::Let(bs, body) | Expr::Loop(bs, body) => {
             max(&mut bs.iter().map(|(_, x)| x)).max(nesting(body))
         }
-        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) => max(&mut args.iter()),
+        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) | Expr::Prim(_, _, args, _) => max(&mut args.iter()),
         Expr::Call(f, args, _) => nesting(f).max(max(&mut args.iter())),
         Expr::Def(_, x) | Expr::DefOnce(_, x) | Expr::Throw(x) => nesting(x),
         Expr::Try(body, catch, finally) => nesting(body)
@@ -1280,7 +1283,10 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }
         }
         Expr::Recur(slots, args) => {
-            let vals: Vec<Value> = args.iter().map(|a| eval(a, frame, up)).collect::<R<_>>()?;
+            let mut vals: smallvec::SmallVec<[Value; 4]> = smallvec::SmallVec::new();
+            for a in args {
+                vals.push(eval(a, frame, up)?);
+            }
             for (s, v) in slots.iter().zip(vals) {
                 frame[*s as usize] = v;
             }
@@ -1300,6 +1306,47 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }))))
         }
         Expr::CallGlobal(v, args, pos) => {
+            let debugging = debug_here(*pos, frame, up);
+            let mut a: smallvec_like::Args = smallvec_like::Args::new();
+            for x in args {
+                a.push(eval(x, frame, up)?);
+            }
+            if !v.bound.get() {
+                return Err(Flow::throw(ex_info(
+                    &format!("unknown symbol: {}", v.name),
+                    Value::Nil,
+                ))
+                .at(*pos, &v.name));
+            }
+            let f = v.value.borrow().clone();
+            debug_call_pos(debugging, *pos);
+            call_mut(&f, a.as_mut_slice()).map_err(|e| e.at(*pos, &v.name))
+        }
+        Expr::Prim(op, v, args, pos) => {
+            if *PRIMS_ON && !DEBUG.with(|d| d.get()) && v.bound.get() {
+                // SPIKE: read locals and constants in place (no clone) when
+                // the fast path can answer from them.
+                if *BORROW_ON {
+                    let ra = match &args[0] { Expr::Local(i) => Some(&frame[*i as usize]), Expr::Const(v) => Some(v), Expr::Up(i) => Some(&up[*i as usize]), _ => None };
+                    let rb = match &args[1] { Expr::Local(i) => Some(&frame[*i as usize]), Expr::Const(v) => Some(v), Expr::Up(i) => Some(&up[*i as usize]), _ => None };
+                    match (ra, rb) {
+                        (Some(a), Some(b)) => {
+                            if let Some(r) = prim_fast(op, a, b) {
+                                return Ok(r);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let a = eval(&args[0], frame, up)?;
+                let b = eval(&args[1], frame, up)?;
+                if let Some(r) = prim_fast(op, &a, &b) {
+                    return Ok(r);
+                }
+                let f = v.value.borrow().clone();
+                let mut xs = [a, b];
+                return call_mut(&f, &mut xs).map_err(|e| e.at(*pos, &v.name));
+            }
             let debugging = debug_here(*pos, frame, up);
             let mut a: smallvec_like::Args = smallvec_like::Args::new();
             for x in args {
@@ -1787,11 +1834,13 @@ impl Compiler {
                 .iter()
                 .map(|x| self.compile(x))
                 .collect::<CR<Vec<_>>>()?;
-            return Ok(Expr::CallGlobal(
-                resolve_var(raw_head),
-                args,
-                self.call_pos(),
-            ));
+            let var = resolve_var(raw_head);
+            if args.len() == 2
+                && let Some(op) = prim_of(&var)
+            {
+                return Ok(Expr::Prim(op, var, args, self.call_pos()));
+            }
+            return Ok(Expr::CallGlobal(var, args, self.call_pos()));
         }
         let fe = self.compile(head)?;
         let args = f[1..]
@@ -2052,7 +2101,7 @@ fn mark_moves(e: &mut Expr, used_after: &mut u128, protected_up_to: u32) {
                 mark_moves(init, used_after, protected_up_to);
             }
         }
-        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) => {
+        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) | Expr::Prim(_, _, args, _) => {
             for x in args.iter_mut().rev() {
                 mark_moves(x, used_after, protected_up_to);
             }
@@ -2126,4 +2175,108 @@ fn interop_error(sym: &str) -> Option<String> {
         return Some(format!("host interop ({sym}) is not supported"));
     }
     None
+}
+
+
+// ---------------------------------------------------------------- SPIKE: prims
+
+/// SPIKE: GAY_YSC_BORROW=0 turns off reading prim args in place.
+pub static BORROW_ON: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("GAY_YSC_BORROW").map_or(true, |v| v != "0"));
+/// SPIKE: GAY_YSC_PRIMS=0 turns the fast paths off (for A/B timing).
+pub static PRIMS_ON: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("GAY_YSC_PRIMS").map_or(true, |v| v != "0"));
+
+#[derive(Clone, Copy, Debug)]
+pub enum Prim {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    GetSym,
+}
+
+/// The prim for a call of `var`, when it is core's own native (the game
+/// hasn't defined its own of that name).
+fn prim_of(var: &Rc<Var>) -> Option<Prim> {
+    let e = env();
+    let core = e.core.borrow();
+    let name: &str = &var.name;
+    let cv = core.get(name)?;
+    if !Rc::ptr_eq(cv, var) {
+        return None;
+    }
+    Some(match name {
+        "add+" | "+" | "add" => Prim::Add,
+        "sub+" | "-" | "sub" => Prim::Sub,
+        "mul+" | "*" | "mul" => Prim::Mul,
+        "div+" | "div" => Prim::Div,
+        "lt" | "<" => Prim::Lt,
+        "gt" | ">" => Prim::Gt,
+        "le" | "<=" => Prim::Le,
+        "ge" | ">=" => Prim::Ge,
+        "get+" => Prim::GetSym,
+        _ => return None,
+    })
+}
+
+#[inline(always)]
+fn prim_fast(op: &Prim, a: &Value, b: &Value) -> Option<Value> {
+    use Value::{Float, Int};
+    match op {
+        Prim::GetSym => {
+            let (Value::Map(m), Value::Sym(k)) = (a, b) else { return None };
+            return m.get_sym_fast(k);
+        }
+        Prim::Div => {
+            return match (a, b) {
+                (Int(x), Int(y)) if *y != 0 => Some(if x % y == 0 { Int(x / y) } else { Float(*x as f64 / *y as f64) }),
+                (Float(x), Float(y)) if *y != 0.0 => Some(Float(x / y)),
+                (Float(x), Int(y)) if *y != 0 => Some(Float(x / *y as f64)),
+                (Int(x), Float(y)) if *y != 0.0 => Some(Float(*x as f64 / y)),
+                _ => None,
+            };
+        }
+        _ => {}
+    }
+    match (a, b) {
+        (Int(x), Int(y)) => Some(match op {
+            Prim::Add => Int(x.checked_add(*y)?),
+            Prim::Sub => Int(x.checked_sub(*y)?),
+            Prim::Mul => Int(x.checked_mul(*y)?),
+            Prim::Lt => Value::Bool(x < y),
+            Prim::Gt => Value::Bool(x > y),
+            Prim::Le => Value::Bool(x <= y),
+            Prim::Ge => Value::Bool(x >= y),
+            _ => return None,
+        }),
+        (Int(_) | Float(_), Int(_) | Float(_)) => {
+            let x = match a { Int(i) => *i as f64, Float(f) => *f, _ => unreachable!() };
+            let y = match b { Int(i) => *i as f64, Float(f) => *f, _ => unreachable!() };
+            Some(match op {
+                Prim::Add => Float(x + y),
+                Prim::Sub => Float(x - y),
+                Prim::Mul => Float(x * y),
+                // NaN: let the native decide.
+                Prim::Lt if !x.is_nan() && !y.is_nan() => Value::Bool(x < y),
+                Prim::Gt if !x.is_nan() && !y.is_nan() => Value::Bool(x > y),
+                Prim::Le if !x.is_nan() && !y.is_nan() => Value::Bool(x <= y),
+                Prim::Ge if !x.is_nan() && !y.is_nan() => Value::Bool(x >= y),
+                _ => return None,
+            })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod spike_sizes {
+    #[test]
+    fn sizes() {
+        eprintln!("Value {} Expr {} R<Value> {}", std::mem::size_of::<crate::value::Value>(), std::mem::size_of::<super::Expr>(), std::mem::size_of::<super::R<crate::value::Value>>());
+    }
 }
