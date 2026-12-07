@@ -43,11 +43,25 @@ pub mod load_media {
 #[path = "../../../src/auth.rs"]
 #[allow(dead_code)]
 pub mod auth;
-/// For the fetch ask's user agent (src/http.rs natively; the Workers module
-/// hands it to worker.js).
-pub mod version {
-    pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-}
+/// The engine's version and format checks: the fetch ask's user agent
+/// (src/http.rs natively; the Workers module hands it to worker.js), and a
+/// package's `engine` for the `package-check` ask.
+#[path = "../../../src/version.rs"]
+#[allow(dead_code)]
+pub mod version;
+/// What the `package-check` ask needs to read a `.gay` as `gay-engine pkg`
+/// does: its archive, its manifest and its hash (src/package.rs).
+#[path = "../../../src/load_archive.rs"]
+pub mod load_archive;
+#[path = "../../../src/pack_exports.rs"]
+#[allow(dead_code)]
+pub mod pack_exports;
+#[path = "../../../src/plugin_manifest.rs"]
+#[allow(dead_code)]
+pub mod plugin_manifest;
+#[path = "../../../src/package.rs"]
+#[allow(dead_code)]
+pub mod package;
 
 pub mod asks;
 pub mod blobs;
@@ -59,6 +73,7 @@ pub mod files;
 pub mod isolate;
 pub mod oidc;
 pub mod packages;
+pub mod gaypkg;
 pub mod password;
 pub mod request;
 pub mod router;

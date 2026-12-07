@@ -1,3 +1,6 @@
 # ysc recurses deeply: give the module an 8 MB stack (Rust's wasm default is 1 MB).
+# zip (package-check) pulls getrandom 0.4, which on wasm32 would bring
+# wasm-bindgen's imports into a module that has no wasm-bindgen glue; zip
+# never asks for randomness when it reads, so that getrandom has no source.
 [target.wasm32-unknown-unknown]
-rustflags = ["-C", "link-arg=-zstack-size=8388608"]
+rustflags = ["-C", "link-arg=-zstack-size=8388608", "--cfg", "getrandom_backend=\"unsupported\""]

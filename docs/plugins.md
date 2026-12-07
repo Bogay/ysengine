@@ -233,7 +233,8 @@ Rules worth knowing:
 
 A registry lists packages by name and version, so a game can ask for
 `reg:trail@^1.2` instead of a URL. There is no official one: a registry is
-a server you run (a gay-server app for it, `backend/registry`, is planned) or a
+a server you run (`backend/registry` is one, a gay-server app built on the
+[registry package](packages/registry.md)) or a
 folder with the same layout, for a team share or tests, which any static host
 can serve read-only.
 

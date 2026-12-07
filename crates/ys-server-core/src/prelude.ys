@@ -127,6 +127,11 @@ defn upload-read:
   (handle): hash-map("blob" hash-map("read-upload" handle))
   (handle start end): hash-map("blob" hash-map("read-upload" handle "start" start "end" end))
 
+# What the .gay package uploaded as handle holds, checked in the host as
+# gay-engine pkg does: {"ok" true "name" "version" "hash" "kind"
+# "description" "engine" "requires" "files" "size"}, or {"ok" false "error"}.
+defn package-check(handle): hash-map("blob" hash-map("package" handle))
+
 # Send a stored file: content-type, ETag (its sha256), Range (206) and
 # If-None-Match (304) are the server's. headers: more of them, like
 # cache-control (no-cache unless given). A missing key is a 404.

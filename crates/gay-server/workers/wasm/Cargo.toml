@@ -21,6 +21,8 @@ ysc = { path = "../../../ysc", default-features = false, features = ["json-order
 # RSA and P-256 (id-token's signature checks) pull in getrandom 0.2, which
 # has no source on plain wasm32: it gets the Worker's, through gs_random.
 getrandom = { version = "0.2", features = ["custom"] }
+# package-check: the upload comes back from worker.js as base64.
+base64 = "0.22"
 
 [profile.release]
 opt-level = "s"

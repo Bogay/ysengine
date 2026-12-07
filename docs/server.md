@@ -271,6 +271,12 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
 - `blob-read(key start end)`: bytes `start..end` (end exclusive, at most `limits.body-kb`
   of them; `blob-read(key)` from the start) as base64: `{"ok" true "bytes" b64 "start" s
   "end" e "size" whole}`. `upload-read(handle start end)` does the same for an upload.
+- `package-check(handle)`: what a `.gay` package (`gay-engine pkg pack`) uploaded as `handle`
+  holds, read in the host as `gay-engine pkg` reads it: `{"ok" true "name" "version" "hash"
+  "kind" "description" "engine" "requires" "files" "size"}`, where `hash` is the files'
+  `sha256-...` that `plugins.lock` keeps. It refuses (`{"ok" false "error" ..}`) a file that
+  isn't a `.gay`, files that don't match the package's index, and a `plugin.yaml` without a
+  name and a whole version (`1.2.0`). The registry package uses it (packages/registry).
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
 - `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
   `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
@@ -425,6 +431,7 @@ does. gay-server has the ones that need no engine:
 | [session](packages/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](packages/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
 | [auth](packages/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
+| [registry](packages/registry.md) | a package registry for `gay-engine pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `backend/registry` is an app on it |
 | [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins
