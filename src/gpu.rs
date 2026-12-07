@@ -2844,20 +2844,7 @@ impl Textures for Gpu {
         let Some(rig) = self.rigs.get(&mesh).cloned() else {
             return Err("anim: this mesh has no animations (a glTF file with animations or skins)".into());
         };
-        let mut resolved = Vec::with_capacity(layers.len());
-        for l in layers {
-            let Some(clip) = rig.clip(l.clip) else {
-                let names: Vec<&str> = rig.clips.iter().map(|c| c.name.as_str()).collect();
-                return Err(format!("anim: no clip {:?} (the mesh has {})", l.clip, if names.is_empty() { "none".into() } else { names.join(", ") }));
-            };
-            let d = rig.clips[clip].duration;
-            let time = match (d > 0.0, looping) {
-                (false, _) => 0.0,
-                (true, true) => l.time.rem_euclid(d),
-                (true, false) => l.time.clamp(0.0, d),
-            };
-            resolved.push(crate::mesh::rig::Layer { clip, time, weight: l.weight });
-        }
+        let resolved = draw::rig_layers(&rig, layers, looping)?;
         let key: Vec<(usize, u32, u32)> = resolved.iter().map(|l| (l.clip, l.time.to_bits(), l.weight.to_bits())).collect();
         // The same pose drawn again (this frame or the last): nothing to do.
         if let Some(p) = self.posed.iter_mut().find(|p| p.base == Some(mesh) && p.key == key) {
@@ -2897,16 +2884,19 @@ impl Textures for Gpu {
         Ok(p.id)
     }
 
-    fn mesh_info(&mut self, name: &str) -> Result<serde_json::Value, String> {
+    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[draw::AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+        let Some(rig) = self.rigs.get(&mesh).cloned() else {
+            return Err("attach: this mesh has no nodes to attach to (a glTF file with animations or skins)".into());
+        };
+        draw::mesh_node_matrices(&rig, layers, looping, names)
+    }
+
+    fn mesh_info(&mut self, ask: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let name = ask.get("mesh").and_then(serde_json::Value::as_str).ok_or("pick mesh needs mesh: name")?;
         let id = self.mesh(name)?;
         let (lo, hi) = self.meshes[id as usize].bounds;
-        let anims: serde_json::Map<String, serde_json::Value> = self
-            .rigs
-            .get(&id)
-            // Seconds to the microsecond, not f32 noise (0.9583333 not 0.95833331346).
-            .map(|r| r.clips.iter().map(|c| (c.name.clone(), serde_json::json!((c.duration as f64 * 1e6).round() / 1e6))).collect())
-            .unwrap_or_default();
-        Ok(serde_json::json!({"anims": anims, "bounds": [lo, hi]}))
+        let rig = self.rigs.get(&id).cloned();
+        draw::mesh_info_of(rig.as_deref(), (lo, hi), ask)
     }
 
     fn mesh(&mut self, name: &str) -> Result<u32, String> {
@@ -3755,7 +3745,18 @@ mod tests {
         assert!(gpu.meshes[again as usize].count > 0);
         let cube = gpu.mesh("cube").unwrap();
         assert!(gpu.posed_mesh(cube, &bent, true).unwrap_err().contains("no animations"));
-        assert_eq!(gpu.mesh_info("arm").unwrap(), serde_json::json!({"anims": {"bend": 1.0, "lift": 2.0}, "bounds": [[0.0, 0.0, 0.0], [1.0, 2.0, 0.0]]}));
+        let ask = |extra: serde_json::Value| {
+            let mut a = serde_json::json!({"pick": "mesh", "mesh": "arm"});
+            a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            a
+        };
+        let nodes = ["node-0", "node-1", "node-2"];
+        assert_eq!(gpu.mesh_info(&ask(serde_json::json!({}))).unwrap(), serde_json::json!({"anims": {"bend": 1.0, "lift": 2.0}, "bounds": [[0.0, 0.0, 0.0], [1.0, 2.0, 0.0]], "nodes": nodes}));
+        // Joints at a pose: lifted at 2 s, joint 1 is 3 up.
+        let j = gpu.mesh_info(&ask(serde_json::json!({"joints": ["node-1"], "anim": "lift", "time": 2.0, "loop": false}))).unwrap();
+        assert_eq!(j["joints"]["node-1"].as_array().unwrap()[12..15], [serde_json::json!(0.0), serde_json::json!(3.0), serde_json::json!(0.0)]);
+        let e = gpu.mesh_info(&ask(serde_json::json!({"joints": ["hand"]}))).unwrap_err();
+        assert!(e.contains("no node \"hand\" (nodes: node-0, node-1, node-2)"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

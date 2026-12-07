@@ -178,6 +178,8 @@ pub struct Layer {
 /// The parts of a glTF file that move its triangles.
 #[derive(Debug)]
 pub struct Rig {
+    /// Each node's name (`node-<index>` when it has none).
+    pub names: Vec<String>,
     parents: Vec<Option<usize>>,
     rest: Vec<Rest>,
     /// Every node once, each after its parent.
@@ -196,11 +198,15 @@ impl Rig {
         self.clips.iter().position(|c| c.name == name)
     }
 
-    /// The triangles at the blend of `layers`, or at rest (each node's own
-    /// transform) without any. A layer's channels set the nodes they name;
-    /// the rest keep their rest transform. Layers mix by weight: positions
-    /// and scales as a weighted mean, rotations as a normalized weighted sum.
-    pub fn pose(&self, layers: &[Layer]) -> MeshData {
+    /// The index of the node named `name` (the first, if several share it).
+    pub fn node(&self, name: &str) -> Option<usize> {
+        self.names.iter().position(|n| n == name)
+    }
+
+    /// Every node's matrix in the file's space (where `pose` puts the
+    /// triangles) at the blend of `layers`, or at rest without any: what a
+    /// thing held in a hand (`attach`) or a hitbox on a bone follows.
+    pub fn globals(&self, layers: &[Layer]) -> Vec<Mat4> {
         let locals = self.locals(layers);
         let mut global = vec![IDENTITY; self.parents.len()];
         for &n in &self.order {
@@ -209,6 +215,15 @@ impl Rig {
                 None => locals[n],
             };
         }
+        global
+    }
+
+    /// The triangles at the blend of `layers`, or at rest (each node's own
+    /// transform) without any. A layer's channels set the nodes they name;
+    /// the rest keep their rest transform. Layers mix by weight: positions
+    /// and scales as a weighted mean, rotations as a normalized weighted sum.
+    pub fn pose(&self, layers: &[Layer]) -> MeshData {
+        let global = self.globals(layers);
         let normals: Vec<_> = global.iter().map(normal_matrix).collect();
         let joints: Vec<Vec<(Mat4, [[f32; 3]; 3])>> = self
             .skins
@@ -413,7 +428,8 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
         let name = a.get("name").and_then(Value::as_str).map_or_else(|| format!("anim-{ai}"), str::to_string);
         clips.push(Clip { name, duration, channels });
     }
-    let mut rig = Rig { parents, rest, order, skins, clips, verts: Vec::new(), binds: Vec::new(), indices: Vec::new() };
+    let names = nodes.iter().enumerate().map(|(i, n)| n.get("name").and_then(Value::as_str).map_or_else(|| format!("node-{i}"), str::to_string)).collect();
+    let mut rig = Rig { names, parents, rest, order, skins, clips, verts: Vec::new(), binds: Vec::new(), indices: Vec::new() };
     let mut seen = vec![false; nodes.len()];
     let mut stack: Vec<usize> = roots.iter().rev().copied().collect();
     while let Some(n) = stack.pop() {
@@ -600,6 +616,23 @@ mod tests {
         assert!(close(p[2], [-h, 2.0 + h, 0.0]), "{:?}", p[2]);
         // Normals follow: the triangle faces +z throughout.
         assert!(r.pose(&[Layer { clip: bend, time: 1.0, weight: 1.0 }]).verts.iter().all(|v| close(v.normal, [0.0, 0.0, 1.0]) || v.normal == [0.0; 3]));
+    }
+
+    #[test]
+    fn node_matrices_follow_the_pose() {
+        let (_, r) = rig();
+        assert_eq!(r.names, ["node-0", "node-1", "node-2"]);
+        let j1 = r.node("node-1").unwrap();
+        let at = |m: &Mat4| [m[12], m[13], m[14]];
+        // At rest joint 1 sits one unit up; lifted, three.
+        assert!(close(at(&r.globals(&[])[j1]), [0.0, 1.0, 0.0]));
+        let lift = r.clip("lift").unwrap();
+        assert!(close(at(&r.globals(&[Layer { clip: lift, time: 2.0, weight: 1.0 }])[j1]), [0.0, 3.0, 0.0]));
+        // Bent a quarter turn: its x axis now points along +y.
+        let bend = r.clip("bend").unwrap();
+        let m = r.globals(&[Layer { clip: bend, time: 1.0, weight: 1.0 }])[j1];
+        assert!(close([m[0], m[1], m[2]], [0.0, 1.0, 0.0]), "{m:?}");
+        assert!(r.node("hand").is_none());
     }
 
     #[test]
