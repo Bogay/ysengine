@@ -175,6 +175,9 @@ input_kinds! {
     /// A stored password hash (a PHC string, `$argon2id$..` or
     /// `$pbkdf2-sha256$..`) that `password-check` reads.
     PasswordHash = "password-hash",
+    /// An OpenID Connect provider's signing keys (a JWK Set, from its
+    /// `jwks_uri`), that `id-token` checks ID tokens against.
+    Jwks = "jwks",
     /// The certificate and key files of `gay-server --tls` (PEM).
     TlsPem = "tls-pem",
     /// An app appended to a gay-server binary (`gay-server build`): its files.
@@ -976,6 +979,84 @@ impl Fuzzable for PasswordHash {
         let salt = phc_unb64(salt).filter(|s| (8..=64).contains(&s.len())).ok_or_else(|| bad("a bad salt"))?;
         let hash = phc_unb64(hash).filter(|h| (16..=64).contains(&h.len())).ok_or_else(|| bad("a bad hash"))?;
         Ok(PasswordHash { alg, salt, hash })
+    }
+}
+
+/// Most keys read from one JWK Set, and the RSA modulus sizes taken (2048
+/// to 4096 bits: smaller is weak, larger only makes checks slow).
+pub const MAX_JWKS: usize = 64;
+pub const RSA_MIN_BYTES: usize = 256;
+pub const RSA_MAX_BYTES: usize = 512;
+
+/// A provider's signing keys (a JWK Set, RFC 7517): the ones gay-server can
+/// check ID tokens with. A key for another use (`"use"` other than `sig`),
+/// of another type or curve, or malformed, is left out, not an error: a
+/// provider's set may hold keys for others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Jwks(pub Vec<Jwk>);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Jwk {
+    pub kid: Option<String>,
+    /// The `alg` the key says it is for, if it says.
+    pub alg: Option<String>,
+    pub key: JwkKey,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum JwkKey {
+    /// RS256: the modulus and exponent, big-endian, no leading zeros.
+    Rsa { n: Vec<u8>, e: Vec<u8> },
+    /// ES256: the P-256 point.
+    P256 { x: [u8; 32], y: [u8; 32] },
+    /// EdDSA with Ed25519.
+    Ed25519 { x: [u8; 32] },
+}
+
+/// Unpadded base64url (JOSE's encoding), strict: one reading per text.
+pub fn b64url_decode(t: &str) -> Option<Vec<u8>> {
+    if t.bytes().any(|b| b == b'+' || b == b'/' || b == b'=') {
+        return None;
+    }
+    phc_unb64(&t.replace('-', "+").replace('_', "/"))
+}
+
+impl Jwk {
+    fn read(v: &Value) -> Option<Jwk> {
+        let s = |k: &str| v.get(k).and_then(Value::as_str);
+        if s("use").is_some_and(|u| u != "sig") {
+            return None;
+        }
+        let bytes = |k: &str| s(k).and_then(b64url_decode);
+        let arr32 = |k: &str| bytes(k).and_then(|b| <[u8; 32]>::try_from(b).ok());
+        let key = match (s("kty")?, s("crv")) {
+            ("RSA", _) => {
+                let n = bytes("n")?;
+                let e = bytes("e")?;
+                let lead = |b: &[u8]| b.first() == Some(&0);
+                if !(RSA_MIN_BYTES..=RSA_MAX_BYTES).contains(&n.len()) || lead(&n) || e.is_empty() || e.len() > 8 || lead(&e) {
+                    return None;
+                }
+                JwkKey::Rsa { n, e }
+            }
+            ("EC", Some("P-256")) => JwkKey::P256 { x: arr32("x")?, y: arr32("y")? },
+            ("OKP", Some("Ed25519")) => JwkKey::Ed25519 { x: arr32("x")? },
+            _ => return None,
+        };
+        let short = |t: &str| (t.len() <= 256 && !t.chars().any(char::is_control)).then(|| t.to_string());
+        Some(Jwk { kid: s("kid").and_then(short), alg: s("alg").and_then(short), key })
+    }
+}
+
+impl Fuzzable for Jwks {
+    const KINDS: &'static [InputKind] = &[InputKind::Jwks];
+    type Input<'a> = &'a str;
+    fn parse(text: &str) -> Result<Jwks, LoadError> {
+        let v: Value = serde_json::from_str(text).map_err(bad)?;
+        let Some(keys) = v.get("keys").and_then(Value::as_array) else {
+            return Err(LoadError("a JWK Set is {\"keys\": [..]}".into()));
+        };
+        Ok(Jwks(keys.iter().take(MAX_JWKS).filter_map(Jwk::read).collect()))
     }
 }
 

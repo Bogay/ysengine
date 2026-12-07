@@ -53,6 +53,15 @@ unsafe extern "C" {
     fn gs_random(ptr: *mut u8, len: usize);
 }
 
+/// getrandom 0.2's source on this target (crates that id-token's RSA and
+/// P-256 checks bring in want one, though checking needs no randomness).
+fn worker_random(buf: &mut [u8]) -> Result<(), getrandom::Error> {
+    // SAFETY: gs_random fills exactly buf.len() bytes of buf.
+    unsafe { gs_random(buf.as_mut_ptr(), buf.len()) };
+    Ok(())
+}
+getrandom::register_custom_getrandom!(worker_random);
+
 /// An ask waiting for the Worker.
 struct Pending {
     k: Value,

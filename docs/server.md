@@ -222,12 +222,14 @@ Done by the server, so secrets are compared and checked the safe way:
   keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
-- `id-token(token {"issuer" i "audience" client-id "nonce" n})`: an OpenID Connect ID
-  token's claims, `{"ok" true "claims" {..}}`, after checking `iss`, `aud` (and `azp`),
-  `exp`, `iat`, `nonce` and that `sub` is there. It doesn't check the signature, which
-  OpenID Connect allows only for a token the server got straight from the provider's
-  token endpoint over TLS: never give it one a browser or a game sent. The auth package
-  uses it ([docs/packages/auth.md](packages/auth.md#sign-in-with-openid-connect)).
+- `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})`: an OpenID
+  Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking
+  `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"`
+  (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256
+  (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`.
+  Without keys the signature isn't checked, which OpenID Connect allows only for a token
+  the server got straight from the provider's token endpoint over TLS: never give such a
+  call one a browser or a game sent. The auth package uses it ([docs/packages/auth.md](packages/auth.md#sign-in-with-openid-connect)).
 
 ### Passwords
 

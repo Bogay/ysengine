@@ -23,6 +23,8 @@ routes =::
 # The ID token signing key, a test key (never use it for anything real),
 # and its public half as a JWK.
 OIDC-KEY =: 'ed25519-secret:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA'
+# Mallory's ID tokens are signed with a key /oidc/jwks doesn't have.
+OTHER-KEY =: 'ed25519-secret:ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A'
 OIDC-JWK =: hash-map('kty' 'OKP' 'crv' 'Ed25519' 'alg' 'EdDSA' 'use' 'sig' 'x' 'ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ')
 
 # The users anyone can be (id: GitHub's numeric id, which never changes).
@@ -30,6 +32,7 @@ USERS =::
   '1': {id: 1, login: octocat, name: The Octocat}
   '2': {id: 2, login: mona, name: Mona Lisa}
   '3': {id: 3, login: x, name: Too short a login}
+  '4': {id: 4, login: mallory, name: Signed with another key}
 
 defn client-id(req): str(get(req.env 'FAKE_CLIENT_ID'))
 
@@ -175,6 +178,7 @@ defn oidc-grant(req entry):
   claims =: hash-map('iss' issuer(req) 'sub' str('user-' get(user 'id')) 'aud' client-id(req) 'iat' now 'exp' (now + 300)
     'nonce' get(entry 'nonce') 'preferred_username' get(user 'login') 'name' get(user 'name')
     'email' str(get(user 'login') '@example.com'))
-  ask-all [random-hex(20) sign-jwt(OIDC-KEY claims)]:
+  key =: if((get(user 'login') == 'mallory') OTHER-KEY OIDC-KEY)
+  ask-all [random-hex(20) sign-jwt(key claims)]:
     fn(r):
       json: hash-map('access_token' str('ory_' first(r)) 'token_type' 'Bearer' 'expires_in' 300 'id_token' get(second(r) 'token'))
