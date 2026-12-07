@@ -21,7 +21,8 @@ Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶
 - `src/macros.rs`: the clojure.core macros YS output uses (`defn`, `let`
   destructuring, `cond`, `case`, `for` ...), written in Rust.
 - `src/eval.rs`: the compiler, the evaluator and the runtime's namespaces.
-- `src/vm.rs`: the register VM (`GAY_YSC_VM=1`, off by default): function
+- `src/vm.rs`: the register VM (the default; `GAY_YSC_VM=0` runs `eval.rs`'s tree
+  evaluator instead, for one release): function
   bodies compiled to register ops on their first call (docs/performance.md).
 - `src/core.rs`: about 330 natives from clojure.core, clojure.string,
   clojure.math and ys.std.

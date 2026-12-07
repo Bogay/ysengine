@@ -1,6 +1,7 @@
 //! The register VM: a faster way to run function bodies (design:
-//! "A faster YS interpreter core", phase 1). Off by default; `GAY_YSC_VM=1`
-//! turns it on, and [`set_enabled`] does for the current thread.
+//! "A faster YS interpreter core"). On by default since PR 5; `GAY_YSC_VM=0`
+//! runs the tree evaluator instead (for one release), and [`set_enabled`]
+//! picks a core for the current thread.
 //!
 //! Each arity's `Expr` tree compiles, on its first call, to a flat list of
 //! [`Op`]s over numbered registers: the frame's slots first, then
@@ -46,7 +47,9 @@ pub fn enabled() -> bool {
     ON.with(|o| match o.get() {
         Some(on) => on,
         None => {
-            let on = std::env::var("GAY_YSC_VM").is_ok_and(|v| v == "1");
+            // On unless GAY_YSC_VM=0 asks for the tree evaluator (wasm has no
+            // environment, so pages are on unless they ask: web/ys.js).
+            let on = !std::env::var("GAY_YSC_VM").is_ok_and(|v| v == "0");
             o.set(Some(on));
             on
         }

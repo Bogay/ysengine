@@ -67,7 +67,7 @@ release *args:
 perf *args:
     scripts/perf.sh {{args}}
 
-# The register VM (GAY_YSC_VM=1) against the tree evaluator: tests, pictures and states of every game
+# The register VM (the default) against the tree evaluator (GAY_YSC_VM=0): tests, pictures and states of every game
 vm-parity *args:
     scripts/vm-parity.sh {{args}}
 
