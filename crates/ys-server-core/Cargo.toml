@@ -22,6 +22,10 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std", "f
 hmac = "0.12"
 sha2 = "0.10"
 thiserror = "2"
+# password-hash / password-check: argon2id natively (and verifying it on
+# Workers), PBKDF2-SHA256 built on hmac + sha2; passwords NFC first.
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+unicode-normalization = "0.1"
 
 # src/http.rs sends requests natively with ureq, trusting the system's
 # certificates (rustls-native-certs, as the engine does).

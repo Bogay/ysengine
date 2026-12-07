@@ -14,6 +14,9 @@
 //   class below, bound as CHANNELS); each subscribed request holds a
 //   WebSocket to each of its channels' objects while it lasts
 //
+// - pbkdf2: a password's PBKDF2-SHA256 in WebCrypto, for password-hash and
+//   password-check (the module makes and compares the hashes)
+//
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
 //
 // app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
@@ -303,6 +306,7 @@ async function job(j, env, deadline, req) {
   try {
     if (j.fetch) return [i, await doFetch(j.fetch)];
     if (j.channel) return [i, await channel(j.channel, env, deadline, req)];
+    if (j.pbkdf2) return [i, await pbkdf2(j.pbkdf2)];
     if ('sleep' in j) {
       await new Promise((ok) => setTimeout(ok, Math.min(j.sleep, Math.max(0, deadline - Date.now()))));
       return [i, null];
@@ -316,6 +320,21 @@ async function job(j, env, deadline, req) {
     return [i, failed(`not an ask the Worker does: ${JSON.stringify(j)}`)];
   } catch (e) {
     return [i, failed(e)];
+  }
+}
+
+const fromHex = (h) => new Uint8Array(h.match(/../g)?.map((x) => parseInt(x, 16)) || []);
+const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** A password's PBKDF2-SHA256 (32 bytes) in WebCrypto: {derived: hex}. The
+ * module builds or checks the hash from it (crates/ys-server-core/src/password.rs). */
+async function pbkdf2(p) {
+  try {
+    const key = await crypto.subtle.importKey('raw', enc.encode(p.password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(p.salt), iterations: p.iterations }, key, 256);
+    return { derived: toHex(bits) };
+  } catch (e) {
+    return { error: e && e.message ? e.message : String(e) };
   }
 }
 
@@ -426,6 +445,14 @@ async function sqlBatch(db, list) {
   }
 }
 
+// crates/gay-server/src/storage.rs KV_ADD: one statement, so a counter is
+// atomic on D1 as on SQLite. Keep the two the same.
+const KV_ADD = 'INSERT INTO _kv (key, value, expires) VALUES (?1, CAST(?2 AS TEXT), ?3) '
+  + 'ON CONFLICT (key) DO UPDATE SET '
+  + 'value = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN CAST(?2 AS TEXT) ELSE CAST(CAST(_kv.value AS INTEGER) + ?2 AS TEXT) END, '
+  + 'expires = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN ?3 ELSE _kv.expires END '
+  + 'RETURNING CAST(value AS INTEGER) AS v';
+
 async function kv(db, m) {
   const now = Math.floor(Date.now() / 1000);
   const live = '(expires IS NULL OR expires > ?2)';
@@ -450,6 +477,17 @@ async function kv(db, m) {
     await db.prepare('INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)').bind(text(m.put, 'put'), value, expires).run();
     return { ok: true };
   }
+  if ('add' in m) {
+    let expires = null;
+    if (m.ttl !== undefined && m.ttl !== null) {
+      if (!(typeof m.ttl === 'number' && m.ttl > 0)) return failed('kv ttl wants seconds');
+      expires = now + Math.ceil(m.ttl);
+    }
+    const n = m.n === undefined || m.n === null ? 1 : m.n;
+    if (!Number.isSafeInteger(n)) return failed('kv add wants a whole number n');
+    const v = await db.prepare(KV_ADD).bind(text(m.add, 'add'), n, expires, now).first('v');
+    return { ok: true, value: v };
+  }
   if ('delete' in m) {
     const r = await db.prepare('DELETE FROM _kv WHERE key = ?1').bind(text(m.delete, 'delete')).run();
     return { ok: true, deleted: r.meta.changes > 0 };
@@ -463,7 +501,7 @@ async function kv(db, m) {
       .all();
     return { ok: true, keys: r.results.map((x) => x.key) };
   }
-  return failed('kv wants get, put, delete or list');
+  return failed('kv wants get, put, add, delete or list');
 }
 
 // ---- channels (docs/server.md, "Channels"): the same asks and answers as

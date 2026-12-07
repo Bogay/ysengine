@@ -65,7 +65,7 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
         let slot = match &db_file {
             Some(p) => {
                 remove(p);
-                Some(Slot::new(p.clone(), migrations(dir)?).map_err(|e| format!("{shown}: {e}"))?)
+                Some(Slot::new(p.clone(), migrations(dir, &app.config.requires)?).map_err(|e| format!("{shown}: {e}"))?)
             }
             None => None,
         };

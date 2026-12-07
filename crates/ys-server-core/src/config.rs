@@ -36,6 +36,8 @@ pub struct AppConfig {
     pub memory_mb: usize,
     /// On SIGTERM or Ctrl-C, how long requests in flight get to finish.
     pub drain_ms: u64,
+    /// Password hashes (19 MiB each) computed at once; 0: one per core.
+    pub hashes: usize,
     /// Serve HTTPS with this certificate chain and key (PEM files, relative to the app).
     pub tls: Option<(String, String)>,
     /// Where to serve Prometheus metrics (`127.0.0.1:9090`); none by default.
@@ -69,6 +71,7 @@ impl Default for AppConfig {
             db: ".data/app.sqlite".into(),
             memory_mb: 128,
             drain_ms: 10_000,
+            hashes: 0,
             tls: None,
             metrics: None,
             cron: Vec::new(),
@@ -82,7 +85,7 @@ impl Default for AppConfig {
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
 pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires", "content", "static", "static-cache"];
-const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms"];
+const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
 
 fn unknown(what: &str, k: &str, known: &[&str]) -> String {
     format!("{what}: unknown key {k:?} (known: {})", known.join(", "))
@@ -150,6 +153,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                         "asks" => c.asks = whole(v, "limits.asks", 0, 100_000)? as usize,
                         "memory-mb" => c.memory_mb = whole(v, "limits.memory-mb", 1, 1 << 20)? as usize,
                         "drain-ms" => c.drain_ms = whole(v, "limits.drain-ms", 0, 3_600_000)?,
+                        "hashes" => c.hashes = whole(v, "limits.hashes", 0, 1024)? as usize,
                         k => return Err(unknown("app.yaml limits", k, LIMIT_KEYS)),
                     }
                 }

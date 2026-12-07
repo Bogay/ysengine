@@ -4,7 +4,9 @@
 //! every isolate has the native plugins already, so it loads nothing and
 //! only says the app uses it. Each one's `.ys` files are built in, as the engine
 //! builds them into games (build/prelude.rs), so a one-file build and the
-//! Workers module have them too.
+//! Workers module have them too. A package may ship SQL migrations
+//! (`packages/<name>/migrations/*.sql`) for its own tables: they run before
+//! the app's, once each, named `<name>/<file>`.
 
 /// A built-in package: its name, the packages its plugin.yaml `requires`,
 /// and its top-level `.ys` files.
@@ -12,6 +14,8 @@ pub struct Package {
     pub name: &'static str,
     pub requires: &'static [&'static str],
     pub files: &'static [(&'static str, &'static str)],
+    /// Its `migrations/*.sql`, in name order: (file, SQL).
+    pub migrations: &'static [(&'static str, &'static str)],
 }
 
 pub const PACKAGES: &[Package] = &[
@@ -19,36 +23,57 @@ pub const PACKAGES: &[Package] = &[
         name: "template",
         requires: &[],
         files: &[("05-template.ys", include_str!("../../../packages/template/05-template.ys"))],
+        migrations: &[],
     },
     Package {
         name: "html",
         requires: &["template"],
         files: &[("10-html.ys", include_str!("../../../packages/html/10-html.ys"))],
+        migrations: &[],
     },
 ];
 
 /// The packages `names` ask for and the ones they require, each once:
 /// their files in load order (by file name, as a game loads them).
 pub fn files_for(names: &[String]) -> Result<Vec<(&'static str, &'static str)>, String> {
+    let seen = resolve(PACKAGES, names)?;
+    let mut files: Vec<(&str, &str)> = seen.iter().flat_map(|p| p.files.iter().copied()).collect();
+    files.sort_by_key(|f| f.0);
+    Ok(files)
+}
+
+/// The packages of `table` that `names` ask for and the ones they require, each once.
+fn resolve<'a>(table: &'a [Package], names: &[String]) -> Result<Vec<&'a Package>, String> {
     let mut seen: Vec<&Package> = Vec::new();
     let mut todo: Vec<String> = names.to_vec();
     while let Some(n) = todo.pop() {
         if seen.iter().any(|p| p.name == n) {
             continue;
         }
-        let Some(p) = PACKAGES.iter().find(|p| p.name == n) else {
+        let Some(p) = table.iter().find(|p| p.name == n) else {
             if ysc_host::plugins::names().contains(&n.as_str()) {
                 continue;
             }
-            let known: Vec<&str> = PACKAGES.iter().map(|p| p.name).chain(ysc_host::plugins::names()).collect();
+            let known: Vec<&str> = table.iter().map(|p| p.name).chain(ysc_host::plugins::names()).collect();
             return Err(format!("app.yaml: requires names {n:?}, which gay-server doesn't have (it has: {})", known.join(", ")));
         };
         todo.extend(p.requires.iter().map(|r| r.to_string()));
         seen.push(p);
     }
-    let mut files: Vec<(&str, &str)> = seen.iter().flat_map(|p| p.files.iter().copied()).collect();
-    files.sort_by_key(|f| f.0);
-    Ok(files)
+    Ok(seen)
+}
+
+/// The migrations of the packages `names` ask for (and the ones they
+/// require), as (`<package>/<file>`, SQL): by package name, then file name.
+pub fn migrations_for(names: &[String]) -> Result<Vec<(String, String)>, String> {
+    migrations_in(PACKAGES, names)
+}
+
+/// [`migrations_for`] from another table (for tests).
+pub fn migrations_in(table: &[Package], names: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut seen = resolve(table, names)?;
+    seen.sort_by_key(|p| p.name);
+    Ok(seen.iter().flat_map(|p| p.migrations.iter().map(move |(f, sql)| (format!("{}/{f}", p.name), sql.to_string()))).collect())
 }
 
 /// A package file as YS code. Like plugin files, they have no `!ys-0` line;

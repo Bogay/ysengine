@@ -165,6 +165,33 @@ async function seams(base, where, echo) {
   }]);
 }
 
+// A hash made on the other target, to check on this one (each checks both formats).
+const otherHash = {};
+
+async function pr2(base, where) {
+  check(`${where}: kv-add counts in one step`, await getJson(base, '/kv-add'), [200, [1, 3, 2]]);
+  const verifier = 'dBjftJeZ4CVP-mJ0EHftaYhDr0JxXvmcExs0GqAlKJGg';
+  const { createHash, pbkdf2Sync, randomBytes } = await import('node:crypto');
+  check(`${where}: sha256 as base64url (PKCE)`, await getJson(base, `/sha-b64?v=${verifier}`), [200, createHash('sha256').update(verifier).digest('base64url')]);
+  const own = where === 'Worker' ? 'pbkdf2-sha256' : 'argon2id';
+  check(`${where}: password-hash then check right, wrong, and with no hash`, await getJson(base, '/password'), [200, {
+    prefix: own,
+    checks: [{ ok: true, match: true, rehash: false }, { ok: true, match: false, rehash: false }, { ok: true, match: false, rehash: false }],
+  }]);
+  const post = (body) => getJson(base, '/password-check', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  check(`${where}: a hash that isn't one`, (await post({ password: 'x', hash: '$md5$abc' }))[1].ok, false);
+  // A PBKDF2 hash as the Worker makes them, made here; the argon2id one is gay-server's.
+  const salt = randomBytes(16);
+  const b64 = (b) => b.toString('base64').replace(/=+$/, '');
+  otherHash['pbkdf2-sha256'] ??= ['', 'pbkdf2-sha256', 'i=1000', b64(salt), b64(pbkdf2Sync('correct horse', salt, 1000, 32, 'sha256'))].join('$');
+  const [, made] = await getJson(base, '/password-hash');
+  if (own === 'argon2id') otherHash.argon2id = made.hash;
+  for (const [fmt, hash] of Object.entries(otherHash)) {
+    if (fmt === own) continue;
+    check(`${where}: checks a ${fmt} hash, and asks to rehash it`, await post({ password: 'correct horse', hash }), [200, { ok: true, match: true, rehash: true }]);
+  }
+}
+
 async function hmacHex(key, text) {
   const { createHmac } = await import('node:crypto');
   return createHmac('sha256', key).update(text).digest('hex');
@@ -189,6 +216,7 @@ try {
     { base: `http://127.0.0.1:${port}` }, async (b) => {
       await checks(b, 'gay-server');
       await seams(b, 'gay-server', echo);
+      await pr2(b, 'gay-server');
     });
 
   const wrangler = findWrangler();
@@ -205,6 +233,7 @@ try {
       async (b) => {
         await checks(b, 'Worker');
         await seams(b, 'Worker', echo);
+        await pr2(b, 'Worker');
       });
   }
 } finally {
