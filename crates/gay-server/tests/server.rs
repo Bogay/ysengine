@@ -428,3 +428,31 @@ fn id_tokens() {
     assert_eq!(ask("eyJhbGciOiJIUzI1NiJ9.WzFd.x"), "the ID token is not a JWT");
     assert_eq!(ask(""), "no ID token");
 }
+
+/// id-token with the provider's keys: RS256, ES256 and EdDSA signatures
+/// (tests/oidc/tokens.json, made with Python's cryptography package).
+#[test]
+fn id_token_signatures() {
+    use serde_json::{json, Value};
+    let f: Value = serde_json::from_str(include_str!("oidc/tokens.json")).unwrap();
+    let ask = |name: &str, jwks: &Value| {
+        let token = f["tokens"][name].as_str().unwrap();
+        let a = ys_server_core::crypto::perform(
+            &json!({"id-token": {"token": token, "issuer": "https://id.example", "audience": "cid", "nonce": "n1", "now": 1_800_000_100u64, "jwks": jwks}}),
+            0,
+        )
+        .unwrap();
+        a["error"].as_str().map(str::to_string).unwrap_or_else(|| format!("ok signed {}", a["signed"]))
+    };
+    let keys = &f["jwks"];
+    for name in ["rs256", "es256", "eddsa", "eddsa-no-kid"] {
+        assert_eq!(ask(name, keys), "ok signed true", "{name}");
+    }
+    assert_eq!(ask("rs256", &Value::Null), "ok signed false");
+    assert_eq!(ask("rs256-other-key", keys), "the ID token's signature is not the provider's");
+    assert_eq!(ask("rs256-unknown-kid", keys), "the provider has no key \"r9\"");
+    assert_eq!(ask("es256-as-rs256", keys), "the ID token's signature is not the provider's");
+    assert_eq!(ask("hs256", keys), "the ID token is signed with HS256; RS256, ES256 and EdDSA are checked");
+    assert_eq!(ask("rs256", &json!({"keys": []})), "the provider has no key \"r1\"");
+    assert_eq!(ask("rs256", &json!([])), "the provider's keys: a JWK Set is {\"keys\": [..]}");
+}

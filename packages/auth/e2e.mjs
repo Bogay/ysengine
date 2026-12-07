@@ -206,7 +206,7 @@ async function oidc(app, fake, where) {
   check(`${where}: OIDC start uses the discovered endpoint, with a nonce`, [loc.origin + loc.pathname, q.response_type, q.scope, /^[0-9a-f]{32}$/.test(q.nonce), q.code_challenge_method],
     [`${fake}/login/oauth/authorize`, 'code', 'openid profile email', true, 'S256']);
   if (first.callback.status !== 303) console.log(first.callback.text);
-  check(`${where}: OIDC sign-in (client_secret_basic, ID token checked)`, [first.callback.status, first.callback.location, b.cookie(host, 'sid')?.length], [303, '/after', 64]);
+  check(`${where}: OIDC sign-in (client_secret_basic, ID token and its EdDSA signature checked)`, [first.callback.status, first.callback.location, b.cookie(host, 'sid')?.length], [303, '/after', 64]);
   const me = (await b.go(`${app}/`)).json?.account;
   check(`${where}: a new account; octocat is taken, so a suffix`, /^octocat-[0-9a-f]{4}$/.test(me?.name), true);
   const again = new Browser();
@@ -219,6 +219,9 @@ async function oidc(app, fake, where) {
   const x = new Browser();
   await github(x, app, 'x', '', 'oidc');
   check(`${where}: a login that isn't a name: <provider>-<sub>`, (await x.go(`${app}/`)).json?.account?.name, 'oidc-user-3');
+  const mallory = new Browser();
+  const m = await github(mallory, app, 'mallory', '', 'oidc');
+  check(`${where}: an ID token signed with a key the provider doesn't list`, [m.callback.status, m.callback.json?.error], [400, "oidc sign-in failed (the ID token's signature is not the provider's)"]);
   const corp = new Browser();
   const c = await github(corp, app, 'mona', '', 'corp');
   check(`${where}: a provider the app added`, [c.callback.status, /^mona-[0-9a-f]{4}$/.test((await corp.go(`${app}/`)).json?.account?.name)], [303, true]);

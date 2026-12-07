@@ -223,6 +223,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::ServerRequest => server_request(data)?,
         InputKind::ServerCookies => server_cookies(data)?,
         InputKind::PasswordHash => password_hash(data)?,
+        InputKind::Jwks => jwks(data)?,
         InputKind::TlsPem => {
             // Each block read back from its own text gives the same block.
             use base64::Engine;
@@ -472,6 +473,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
         InputKind::ServerRequest | InputKind::ServerCookies | InputKind::PasswordHash => vec![],
+        InputKind::Jwks => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
     });
@@ -609,6 +611,25 @@ fn password_hash(data: &[u8]) -> Result<(), Finding> {
     }
     if h.to_phc() != text {
         return Err(Finding(format!("{text:?} writes back as {:?}", h.to_phc())));
+    }
+    Ok(())
+}
+
+/// A provider's JWK Set: at most MAX_JWKS keys, each within its sizes (an
+/// RSA modulus 2048 to 4096 bits with no leading zero), and an id token
+/// check against it never panics.
+fn jwks(data: &[u8]) -> Result<(), Finding> {
+    use load::{JwkKey, Jwks, MAX_JWKS, RSA_MAX_BYTES, RSA_MIN_BYTES};
+    let Ok(text) = std::str::from_utf8(data) else { return Ok(()) };
+    let Ok(Jwks(keys)) = load::<Jwks>(text) else { return Ok(()) };
+    if keys.len() > MAX_JWKS {
+        return Err(Finding(format!("{} keys read", keys.len())));
+    }
+    for k in &keys {
+        if let JwkKey::Rsa { n, e } = &k.key
+            && (!(RSA_MIN_BYTES..=RSA_MAX_BYTES).contains(&n.len()) || n[0] == 0 || e.is_empty() || e.len() > 8) {
+            return Err(Finding(format!("an RSA key past the limits: {} byte modulus, {} byte exponent", n.len(), e.len())));
+        }
     }
     Ok(())
 }

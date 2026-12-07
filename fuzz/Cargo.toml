@@ -330,6 +330,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "jwks"
+path = "fuzz_targets/jwks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tls-pem"
 path = "fuzz_targets/tls-pem.rs"
 test = false

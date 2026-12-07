@@ -226,7 +226,7 @@ defn auth-oidc-discover(issuer key k):
       methods =: get(d 'token_endpoint_auth_methods_supported')
       post =: vector?(methods) && some?(some(\(_ == 'client_secret_post') methods))
       ends =: hash-map('authorize' get(d 'authorization_endpoint') 'token' get(d 'token_endpoint')
-        'issuer' issuer 'auth' if(post 'post' 'basic'))
+        'jwks' get(d 'jwks_uri') 'issuer' issuer 'auth' if(post 'post' 'basic'))
       cond:
         not(res.ok && d): auth-fail(k str('could not read ' url))
         get(d 'issuer') != issuer: auth-fail(k str(url ' names another issuer'))
@@ -339,17 +339,64 @@ defn auth-oauth-user(req provider p entry tok done):
         auth-oauth-identity(req provider entry str(subject) str(get(user get(p 'login'))) done)
         auth-fail(done str('could not read the ' provider ' account'))
 
-# The user from the ID token that came with the access token: checked for
-# this issuer, this client and this sign-in's nonce.
+# The user from the ID token that came with the access token: signed by
+# one of the provider's keys (its jwks_uri, kept on kv for an hour and read
+# again once when no key fits, as after a key rotation), for this issuer,
+# this client and this sign-in's nonce.
 defn auth-oidc-user(req provider p id entry token done):
-  opts =: hash-map('issuer' get(get(entry 'ends') 'issuer') 'audience' id 'nonce' get(entry 'nonce'))
-  ask id-token(token opts):
+  ends =: get(entry 'ends')
+  opts =: hash-map('issuer' get(ends 'issuer') 'audience' id 'nonce' get(entry 'nonce'))
+  if string?(get(ends 'jwks')):
+    auth-oidc-keys(ends false \(auth-oidc-signed(req provider p entry token opts _1 _2 done)))
+    auth-oidc-claims(req provider p entry token opts done)
+
+defn auth-oidc-signed(req provider p entry token opts keys cached done):
+  cond:
+    nil?(keys): auth-fail(done str('could not read the ' provider ' keys'))
+    cached: auth-oidc-retry(req provider p entry token opts keys done)
+    else: auth-oidc-claims(req provider p entry token assoc(opts 'jwks' keys) done)
+
+# With keys from kv: when no key fits, read them again once.
+defn auth-oidc-retry(req provider p entry token opts keys done):
+  ask id-token(token assoc(opts 'jwks' keys)):
     fn(r):
-      claims =: get(r 'claims')
-      login =: some(\(get(claims _)) get(p 'login' ['preferred_username']))
-      if get(r 'ok'):
-        auth-oauth-identity(req provider entry str(get(claims 'sub')) str(login) done)
-        auth-fail(done str(provider ' sign-in failed (' get(r 'error') ')'))
+      if (get(r 'keys') == false):
+        auth-oidc-keys(get(entry 'ends') true \(auth-oidc-signed(req provider p entry token opts _1 false done)))
+        auth-oidc-answer(req provider p entry r done)
+
+# k(keys cached): the provider's JWK Set, from kv unless fresh, or nil.
+defn auth-oidc-keys(ends fresh k):
+  key =: str('oidc-jwks:' get(ends 'issuer'))
+  if fresh:
+    auth-oidc-fetch-keys(ends key k)
+    auth-oidc-kept-keys(ends key k)
+
+defn auth-oidc-kept-keys(ends key k):
+  ask kv-get(key):
+    fn(r):
+      if map?(r.value):
+        k(r.value true)
+        auth-oidc-fetch-keys(ends key k)
+
+defn auth-oidc-fetch-keys(ends key k):
+  ask fetch(get(ends 'jwks')):
+    fn(res):
+      good =: res.ok && map?(res.body) && vector?(get(res.body 'keys'))
+      keys =: when(good res.body)
+      if keys:
+        later(k(keys false) kv-put(key keys 3600))
+        k(nil false)
+
+defn auth-oidc-claims(req provider p entry token opts done):
+  ask id-token(token opts):
+    \(auth-oidc-answer(req provider p entry _ done))
+
+defn auth-oidc-answer(req provider p entry r done):
+  claims =: get(r 'claims')
+  login =: some(\(get(claims _)) get(p 'login' ['preferred_username']))
+  if get(r 'ok'):
+    auth-oauth-identity(req provider entry str(get(claims 'sub')) str(login) done)
+    auth-fail(done str(provider ' sign-in failed (' get(r 'error') ')'))
 
 defn auth-oauth-identity(req provider entry subject login done):
   q =: 'SELECT a.id, a.name FROM identities i JOIN accounts a ON a.id = i.account WHERE i.provider = ? AND i.subject = ?'

@@ -150,7 +150,7 @@ works by its issuer URL. The built-in provider `oidc` reads it from env:
 ```yaml
 # app.yaml
 env: [PUBLIC_URL, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET]
-fetch: [accounts.google.com, oauth2.googleapis.com]   # the issuer's and its endpoints' hosts
+fetch: [accounts.google.com, oauth2.googleapis.com, www.googleapis.com]   # the issuer, token endpoint and keys hosts
 ```
 
 `/auth/oidc` and `/auth/oidc/callback` then work like GitHub's (same routes, same `k`).
@@ -177,14 +177,18 @@ What it does on top of the GitHub flow:
   `nickname`, `name` and `email` (its local part) that makes a good name, else
   `<provider>-<sub>`, with a suffix when taken. The access token is dropped.
 
-The ID token's signature isn't checked yet. OpenID Connect allows that for a token the
-server got straight from the provider's token endpoint over TLS (Core 1.0, 3.1.3.7),
-which is the only way this package gets one. Use `https` issuers outside tests.
+- **The signature**: checked against the provider's keys (the discovery document's
+  `jwks_uri`, kept on kv for an hour): RS256, ES256 or EdDSA, with the key the token's
+  `kid` names. When no key fits, the keys are read again once, which follows a provider's
+  key rotation; then the sign-in fails. A provider without a `jwks_uri` gets no signature
+  check, which OpenID Connect allows for a token taken straight from the token endpoint
+  over TLS (Core 1.0, 3.1.3.7). Use `https` issuers outside tests.
 
 The fake GitHub doubles as an OpenID Connect provider for tests: with `FAKE_ISSUER` set
 to its own address it serves a discovery document, the same authorize page (the nonce
 kept), a token endpoint that wants `client_secret_basic` and answers an EdDSA-signed ID
-token, and its key at `/oidc/jwks`. `packages/auth/e2e.mjs` signs in through it on both
+token, and its key at `/oidc/jwks` (user `mallory`'s tokens are signed with another key,
+to see that refused). `packages/auth/e2e.mjs` signs in through it on both
 targets with the built-in `oidc` provider and with one the test app adds.
 
 ## API tokens
