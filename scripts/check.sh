@@ -74,11 +74,17 @@ fi
 # first time); the tests take as long as in release.
 test_profile=(--release)
 [ $full = 1 ] && test_profile=(--profile checked)
-step rust-tests cargo test "${test_profile[@]}"
+# Every package in the workspace (the engine and crates/*) in one cargo call:
+# one build with the features of all of them together, so the engine's tests
+# also run with gay-server's (json-order, serde_json's preserve_order), which
+# the engine's own build doesn't have (#714): tests must not lean on key order.
+# ysc runs with its `cli` feature, as its tests always have. --no-fail-fast, so one failing test binary doesn't hide the rest.
+step rust-tests cargo test "${test_profile[@]}" --workspace --features ysc/cli --no-fail-fast
 
-# The other crates in the workspace (crates/*), such as the YS front end.
-# ysc runs with its `cli` feature, as its tests always have; one package per
-# cargo call, so no crate's features leak into another's build.
+# With --full, the crates (crates/*) once more, one package per cargo call, so
+# no crate's features leak into another's build: a crate that only builds or
+# passes with another's features fails here. About 10 minutes of building,
+# so only in the full (nightly) run.
 # crate_tests PROFILE_FLAG: --release, or --profile checked.
 crate_tests() {
   local rc=0
@@ -92,7 +98,7 @@ crate_tests() {
   done
   return $rc
 }
-if ls crates/*/Cargo.toml >/dev/null 2>&1; then
+if [ $full = 1 ] && ls crates/*/Cargo.toml >/dev/null 2>&1; then
   step crate-tests crate_tests "${test_profile[@]}"
 fi
 
@@ -181,7 +187,7 @@ if [ $full = 1 ]; then
   step parse-guard parse_guard
 fi
 
-# --- ysc, the Rust YS runtime (crates/ysc; crate-tests above runs its tests) ---
+# --- ysc, the Rust YS runtime (crates/ysc; rust-tests above runs its tests) ---
 if [ $full = 1 ]; then
   step ysc-clippy cargo clippy --release --quiet -p ysc --features cli -- -D warnings
 fi

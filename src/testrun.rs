@@ -259,15 +259,33 @@ mod tests {
         let mut dirs: Vec<_> = std::fs::read_dir(root.join("games")).unwrap().map(|e| e.unwrap().path()).collect();
         dirs.push(root.join("editor"));
         dirs.sort();
-        let mut failures = Vec::new();
-        let mut ran = 0;
-        for dir in dirs.iter().filter(|d| d.join("tests").is_dir()) {
-            for f in test_files(dir, None).unwrap() {
-                let r = run_file(dir, &f).unwrap();
-                ran += 1;
-                failures.extend(r.failures.iter().map(|m| format!("{}/{}: {m}", dir.display(), r.name)));
-            }
-        }
+        let files: Vec<(PathBuf, PathBuf)> = dirs
+            .iter()
+            .filter(|d| d.join("tests").is_dir())
+            .flat_map(|d| test_files(d, None).unwrap().into_iter().map(move |f| (d.clone(), f)))
+            .collect();
+        let ran = files.len();
+        // The files run on several threads (each file has its own game and
+        // runtime, and the test state is per thread): one at a time, this
+        // test alone took about two minutes of `cargo test`.
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let mut failures: Vec<String> = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut failures = Vec::new();
+                        while let Some((dir, f)) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            let r = run_file(dir, f).unwrap();
+                            failures.extend(r.failures.iter().map(|m| format!("{}/{}: {m}", dir.display(), r.name)));
+                        }
+                        failures
+                    })
+                })
+                .collect();
+            workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+        });
+        failures.sort();
         assert!(ran >= 14, "only {ran} test files ran");
         assert!(failures.is_empty(), "game test failures:\n{}", failures.join("\n"));
     }
