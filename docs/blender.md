@@ -65,6 +65,25 @@ The export goes to a hidden file beside the `.glb`
 game never reads half a file. An export may take up to 5 minutes before it is
 stopped.
 
+## Characters that came from a glTF file
+
+A skinned character that was made elsewhere, imported into Blender as glTF
+and exported again, can come out sunk under the floor or lying down, at rest
+and in every clip. The engine draws it where the file says: three.js puts the
+re-exported file in the same place.
+
+It comes from Blender's glTF importer. With **Guess Original Bind Pose** on
+(its default), the importer makes the skin's bind pose (the pose the mesh was skinned
+in) the armature's rest pose, and when that is not the rest pose of the
+original file, the export moves the root bone. Three.js's RobotExpressive, for
+one, ends up 2.4 units down.
+
+Turn that option off when you import the glTF (File > Import > glTF 2.0; it
+is in the dialog's options, under Bones & Skin in newer Blenders), then save
+the `.blend`. From a script:
+`bpy.ops.import_scene.gltf(filepath=..., guess_original_bind_pose=False)`.
+Characters made in Blender aren't affected.
+
 ## Finding Blender
 
 Blender 4.0 or newer. The editor looks for it in this order:
