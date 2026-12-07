@@ -14,6 +14,8 @@
 //!   `"keys" false` when the keys themselves can't be used).
 //! - `{"sign-jwt" {"key" text "claims" {..}}}`: a token signed with an
 //!   `hs256:` or `ed25519-secret:` key: `{"ok" true "token" t}`.
+//! - `{"id-token" {..}}`: an OpenID Connect ID token's claims, checked
+//!   ([`crate::oidc`]).
 
 use crate::auth::{issue, parse_keys, Verifier};
 use hmac::{Hmac, Mac};
@@ -122,6 +124,7 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
                 Err(e) => failed(e),
             }
         }
+        "id-token" => crate::oidc::check(body, now_ms),
         _ => return None,
     })
 }

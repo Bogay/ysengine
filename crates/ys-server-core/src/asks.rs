@@ -6,7 +6,7 @@
 //! - `{"fetch" {..}}` (src/http.rs's allow-list), `{"sleep" ms}`
 //! - `{"sql" ..}`, `{"sql-batch" ..}`, `{"kv" ..}`: the host's database
 //! - `{"hash" ..}`, `{"hmac" ..}`, `{"same" ..}`, `{"jwt" ..}`,
-//!   `{"sign-jwt" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness
+//!   `{"sign-jwt" ..}`, `{"id-token" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness
 //! - `{"channel" ..}`: pub/sub channels ([`crate::channels`]), kept by the host
 //! - `{"password-hash" ..}`, `{"password-check" ..}`: [`crate::password`],
 //!   slow on purpose, so the host runs them off the isolate's thread
@@ -16,7 +16,7 @@ use crate::{channels, crypto, http};
 use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "channel", "password-hash", "password-check"];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})

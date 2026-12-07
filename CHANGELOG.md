@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sign in with any OpenID Connect provider.** The auth package's built-in `oidc` provider takes an
+  issuer URL (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`), and `auth-oidc(issuer prefix)` adds
+  more: endpoints from discovery, a nonce, `client_secret_post` or `_basic`, and the user from the ID token,
+  whose claims the new `id-token` ask checks. New `base64-encode` helper (docs/packages/auth.md).
 - **Per-clip `loop` in mesh blends.** An `anim` blend item takes a fourth value, `true` or `false`:
   `[[Walking, t, 0.7], [Punch, t2, 0.3, false]]` wraps the walk and holds the punch's last frame.
   Items without it take the command's `loop`.

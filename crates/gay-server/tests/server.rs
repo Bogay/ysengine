@@ -384,3 +384,47 @@ fn package_migrations_come_first() {
     drop(slot);
     gay_server::storage::Slot::new(dir.join("db.sqlite"), all).unwrap();
 }
+
+/// The id-token ask: every claim OpenID Connect says to check.
+#[test]
+fn id_tokens() {
+    use serde_json::{json, Value};
+    use ys_server_core::auth::{issue, Key};
+    let key = Key::parse("hs256:0123456789abcdef0123456789abcdef").unwrap();
+    let now = 1_800_000_000u64;
+    let good = json!({"iss": "https://id.example", "sub": "u1", "aud": "cid", "iat": now, "exp": now + 300, "nonce": "n1"});
+    let with = |change: Value| {
+        let mut c = good.clone();
+        for (k, v) in change.as_object().unwrap() {
+            if v.is_null() { c.as_object_mut().unwrap().remove(k); } else { c[k] = v.clone(); }
+        }
+        issue(&key, &c).unwrap()
+    };
+    let ask = |token: &str| {
+        let a = ys_server_core::crypto::perform(&json!({"id-token": {"token": token, "issuer": "https://id.example", "audience": "cid", "nonce": "n1", "now": now}}), 0).unwrap();
+        a["error"].as_str().map(str::to_string).unwrap_or_else(|| format!("ok {}", a["claims"]["sub"]))
+    };
+    assert_eq!(ask(&with(json!({}))), "ok \"u1\"");
+    assert_eq!(ask(&with(json!({"aud": ["cid"]}))), "ok \"u1\"");
+    assert_eq!(ask(&with(json!({"aud": ["cid", "other"], "azp": "cid"}))), "ok \"u1\"");
+    assert_eq!(ask(&with(json!({"aud": ["cid", "other"]}))), "the ID token is for another client");
+    assert_eq!(ask(&with(json!({"aud": "other"}))), "the ID token is for another client");
+    assert_eq!(ask(&with(json!({"azp": "other"}))), "the ID token is for another client");
+    assert_eq!(ask(&with(json!({"iss": "https://evil.example"}))), "the ID token's issuer is not https://id.example");
+    assert_eq!(ask(&with(json!({"exp": now - 61}))), "the ID token has expired");
+    assert_eq!(ask(&with(json!({"exp": null}))), "the ID token has no expiry");
+    assert_eq!(ask(&with(json!({"iat": null}))), "the ID token has no issue time");
+    assert_eq!(ask(&with(json!({"nbf": now + 3600}))), "the ID token is not valid yet");
+    assert_eq!(ask(&with(json!({"nonce": "n2"}))), "the ID token's nonce is not this sign-in's");
+    assert_eq!(ask(&with(json!({"nonce": null}))), "the ID token's nonce is not this sign-in's");
+    assert_eq!(ask(&with(json!({"sub": ""}))), "the ID token names no user");
+    assert_eq!(ask(&with(json!({"sub": "x".repeat(256)}))), "the ID token names no user");
+    // alg none, and things that aren't JWTs.
+    let claims = with(json!({})).split('.').nth(1).unwrap().to_string();
+    // {"alg":"none"}
+    assert_eq!(ask(&format!("eyJhbGciOiJub25lIn0.{claims}.")), "the ID token is not signed");
+    assert_eq!(ask("a.b"), "the ID token is not a JWT");
+    // {"alg":"HS256"} with claims [1]
+    assert_eq!(ask("eyJhbGciOiJIUzI1NiJ9.WzFd.x"), "the ID token is not a JWT");
+    assert_eq!(ask(""), "no ID token");
+}

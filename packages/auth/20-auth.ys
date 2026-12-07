@@ -136,7 +136,16 @@ defn auth-take(key k):
         k(nil)
         ask(kv-delete(key) \(k(when(get(_ 'deleted') r.value))))
 
-# ---- OAuth providers (data; base URLs from env so tests reach a fake one)
+# ---- OAuth and OpenID Connect providers (data; URLs from env so tests
+# reach a fake one)
+#
+# Two kinds. "oauth" (GitHub's way): fixed paths under `base` and `api`,
+# and the user read from an API with the token. "oidc": an issuer whose
+# discovery document gives the endpoints, and the user from the ID token's
+# claims (`sub`, and the first of `login` for a name). An app adds its own
+# with assoc in main.ys:
+#
+#   AUTH-PROVIDERS =: assoc(AUTH-PROVIDERS 'google' auth-oidc('https://accounts.google.com' 'GOOGLE'))   # lint: allow(duplicate-def)
 
 AUTH-PROVIDERS =::
   github:
@@ -150,6 +159,21 @@ AUTH-PROVIDERS =::
     api: [GITHUB_API, 'https://api.github.com']
     client-id: GITHUB_CLIENT_ID
     client-secret: GITHUB_CLIENT_SECRET
+  oidc:
+    kind: oidc
+    issuer: [OIDC_ISSUER, '']
+    scope: openid profile email
+    login: [preferred_username, nickname, name, email]
+    client-id: OIDC_CLIENT_ID
+    client-secret: OIDC_CLIENT_SECRET
+
+# An OpenID Connect provider: issuer (a URL, or nil to read <PREFIX>_ISSUER
+# from env), its client id and secret in <PREFIX>_CLIENT_ID and
+# <PREFIX>_CLIENT_SECRET (list them in app.yaml env).
+defn auth-oidc(issuer prefix):
+  =>: hash-map('kind' 'oidc' 'issuer' vector(str(prefix '_ISSUER') str(issuer))
+    'scope' 'openid profile email' 'login' ['preferred_username' 'nickname' 'name' 'email']
+    'client-id' str(prefix '_CLIENT_ID') 'client-secret' str(prefix '_CLIENT_SECRET'))
 
 defn auth-env(req name default):
   v =: get(req.env name)
@@ -166,42 +190,92 @@ defn auth-redirect-uri(req provider): str(auth-public-url(req) '/auth/' provider
 defn auth-query(pairs):
   clojure::string/join('&' map(\(str(first(_) '=' url-encode(second(_)))) pairs))
 
+defn auth-client-id(req p): str(get(req.env get(p 'client-id')))
+
+defn auth-client-secret(req p): str(get(req.env get(p 'client-secret')))
+
+# Where an "oauth" provider's steps are: {"authorize" "token" "user" url
+# "auth" "post"}.
+defn auth-oauth-ends(req p):
+  base =: auth-base(req p 'base')
+  =>: hash-map('authorize' str(base get(p 'authorize')) 'token' str(base get(p 'token'))
+    'user' str(auth-base(req p 'api') get(p 'user')) 'auth' 'post')
+
+# k gets an "oidc" provider's steps from its discovery document (kept on kv
+# for an hour): {"ok" true "ends" {"authorize" "token" "issuer" "auth"}}, or
+# a failure. The document must name the issuer it was fetched for.
+defn auth-oidc-ends(req p k):
+  issuer =: auth-base(req p 'issuer')
+  key =: str('oidc-config:' issuer)
+  if empty?(str(issuer)):
+    auth-fail(k 'no issuer is set for this provider')
+    auth-oidc-cached(issuer key k)
+
+defn auth-oidc-cached(issuer key k):
+  ask kv-get(key):
+    fn(r):
+      if map?(r.value):
+        k(hash-map('ok' true 'ends' r.value))
+        auth-oidc-discover(issuer key k)
+
+defn auth-oidc-discover(issuer key k):
+  url =: str(clojure::string/replace(issuer /\/+$/ '') '/.well-known/openid-configuration')
+  ask fetch(url):
+    fn(res):
+      d =: when(map?(res.body) res.body)
+      methods =: get(d 'token_endpoint_auth_methods_supported')
+      post =: vector?(methods) && some?(some(\(_ == 'client_secret_post') methods))
+      ends =: hash-map('authorize' get(d 'authorization_endpoint') 'token' get(d 'token_endpoint')
+        'issuer' issuer 'auth' if(post 'post' 'basic'))
+      cond:
+        not(res.ok && d): auth-fail(k str('could not read ' url))
+        get(d 'issuer') != issuer: auth-fail(k str(url ' names another issuer'))
+        not(string?(get(ends 'authorize')) && string?(get(ends 'token'))): auth-fail(k str(url ' names no endpoints'))
+        else: later(k(hash-map('ok' true 'ends' ends)) kv-put(key ends 3600))
+
 # The answer to GET /auth/<provider>: off to the provider's sign-in page,
 # with a one-use state (kv, 10 minutes, and a cookie that binds it to this
-# browser) and a PKCE verifier. Signed in, it links the provider to
-# req.account instead. next: where to go after (safe-next applies).
+# browser), a PKCE verifier, and for OpenID Connect a nonce. Signed in, it
+# links the provider to req.account instead. next: where to go after
+# (safe-next applies).
 defn auth-oauth-start(req provider next):
   p =: get(AUTH-PROVIDERS provider)
-  if nil?(p):
-    json(404 hash-map('error' str('no provider ' provider)))
-    auth-oauth-go(req provider p next)
+  cond:
+    nil?(p): json(404 hash-map('error' str('no provider ' provider)))
+    get(p 'kind') == 'oidc':
+      auth-oidc-ends req p:
+        fn(r):
+          if get(r 'ok'):
+            auth-oauth-go(req provider p get(r 'ends') next)
+            json(502 hash-map('error' get(r 'error')))
+    else: auth-oauth-go(req provider p auth-oauth-ends(req p) next)
 
-defn auth-oauth-go(req provider p next):
-  ask-all [random-hex(16) random-hex(32)]:
+defn auth-oauth-go(req provider p ends next):
+  ask-all [random-hex(16) random-hex(32) random-hex(16)]:
     fn(r):
       state =: first(r)
       verifier =: second(r)
+      nonce =: when(get(ends 'issuer') nth(r 2))
       ask-all [sha256(state) sha256(verifier hash-map('out' 'base64url'))]:
         fn(h):
-          entry =: hash-map('provider' provider 'verifier' verifier 'next' safe-next(next) 'link' get(req.account 'id'))
+          entry =: hash-map('provider' provider 'verifier' verifier 'nonce' nonce 'ends' ends
+            'next' safe-next(next) 'link' get(req.account 'id'))
           ask kv-put(str('oauth:' first(h)) entry 600):
             fn(_):
-              url =: str(auth-base(req p 'base') get(p 'authorize') '?'
-                auth-query([['client_id' str(get(req.env get(p 'client-id')))]
-                            ['redirect_uri' auth-redirect-uri(req provider)]
-                            ['scope' get(p 'scope')]
-                            ['state' state]
-                            ['code_challenge' second(h)]
-                            ['code_challenge_method' 'S256']]))
+              pairs =: vector(vector('client_id' auth-client-id(req p)) vector('redirect_uri' auth-redirect-uri(req provider))
+                vector('response_type' 'code') vector('scope' get(p 'scope')) vector('state' state)
+                vector('code_challenge' second(h)) vector('code_challenge_method' 'S256'))
+              more =: if(nonce conj(pairs vector('nonce' nonce)) pairs)
+              url =: str(get(ends 'authorize') '?' auth-query(more))
               set-cookie redirect(303 url) 'oauth_state' state:
                 hash-map('max-age' 600 'secure' session-secure?(req))
 
 # GET /auth/<provider>/callback: checks the state (cookie and kv, one use),
-# trades the code for a token (with the PKCE verifier), reads the user, and
-# signs in, links, or makes an account named after the login. k gets
-# {"ok" true "account" a "created" bool "linked" bool "next" path} or a
-# failure; the state cookie goes either way. The provider's token is
-# dropped: nothing here calls its API again.
+# trades the code for a token (with the PKCE verifier), reads the user (the
+# API, or the ID token's claims), and signs in, links, or makes an account
+# named after the login. k gets {"ok" true "account" a "created" bool
+# "linked" bool "next" path} or a failure; the state cookie goes either way.
+# The provider's tokens are dropped: nothing here calls its API again.
 defn auth-oauth-callback(req provider k):
   done =: \(set-cookie(k(_) 'oauth_state' '' hash-map('max-age' 0 'secure' session-secure?(req))))
   p =: get(AUTH-PROVIDERS provider)
@@ -228,30 +302,54 @@ defn auth-oauth-take(req provider p state done):
             auth-oauth-token(req provider p entry done)
             auth-fail(done 'the sign-in expired; try again')
 
+# The code for tokens, with the client secret in the form or (as an
+# OpenID Connect provider that doesn't list client_secret_post wants) in
+# an Authorization: Basic header.
 defn auth-oauth-token(req provider p entry done):
+  ends =: get(entry 'ends')
+  basic =: get(ends 'auth') == 'basic'
+  id =: auth-client-id(req p)
+  secret =: auth-client-secret(req p)
   form =::
-    client_id:: str(get(req.env get(p 'client-id')))
-    client_secret:: str(get(req.env get(p 'client-secret')))
+    grant_type: authorization_code
+    client_id:: id
     code:: str(get(req.query 'code'))
     redirect_uri:: auth-redirect-uri(req provider)
     code_verifier:: get(entry 'verifier')
-  url =: str(auth-base(req p 'base') get(p 'token'))
-  ask fetch(url hash-map('method' 'post' 'form' form 'headers' hash-map('accept' 'application/json'))):
+  headers =: hash-map('accept' 'application/json')
+  creds =: base64-encode(str(url-encode(id) ':' url-encode(secret)))
+  opts =: hash-map('method' 'post'
+    'form' if(basic form assoc(form 'client_secret' secret))
+    'headers' if(basic assoc(headers 'authorization' str('Basic ' creds)) headers))
+  ask fetch(get(ends 'token') opts):
     fn(res):
-      tok =: when(map?(res.body) get(res.body 'access_token'))
-      if (res.ok && string?(tok)):
-        auth-oauth-user(req provider p entry tok done)
-        auth-fail(done str(provider ' refused the sign-in'))
+      b =: when(map?(res.body) res.body)
+      tok =: get(b 'access_token')
+      cond:
+        not(res.ok && string?(tok)): auth-fail(done str(provider ' refused the sign-in'))
+        get(ends 'issuer'): auth-oidc-user(req provider p id entry get(b 'id_token') done)
+        else: auth-oauth-user(req provider p entry tok done)
 
 defn auth-oauth-user(req provider p entry tok done):
-  url =: str(auth-base(req p 'api') get(p 'user'))
-  ask fetch(url hash-map('headers' hash-map('authorization' str('Bearer ' tok)))):
+  ask fetch(get(get(entry 'ends') 'user') hash-map('headers' hash-map('authorization' str('Bearer ' tok)))):
     fn(res):
       user =: res.body
       subject =: when(map?(user) get(user get(p 'subject')))
       if (res.ok && some?(subject)):
         auth-oauth-identity(req provider entry str(subject) str(get(user get(p 'login'))) done)
         auth-fail(done str('could not read the ' provider ' account'))
+
+# The user from the ID token that came with the access token: checked for
+# this issuer, this client and this sign-in's nonce.
+defn auth-oidc-user(req provider p id entry token done):
+  opts =: hash-map('issuer' get(get(entry 'ends') 'issuer') 'audience' id 'nonce' get(entry 'nonce'))
+  ask id-token(token opts):
+    fn(r):
+      claims =: get(r 'claims')
+      login =: some(\(get(claims _)) get(p 'login' ['preferred_username']))
+      if get(r 'ok'):
+        auth-oauth-identity(req provider entry str(get(claims 'sub')) str(login) done)
+        auth-fail(done str(provider ' sign-in failed (' get(r 'error') ')'))
 
 defn auth-oauth-identity(req provider entry subject login done):
   q =: 'SELECT a.id, a.name FROM identities i JOIN accounts a ON a.id = i.account WHERE i.provider = ? AND i.subject = ?'
@@ -276,15 +374,25 @@ defn auth-oauth-link(req provider subject login link next done):
         auth-oauth-insert(req provider subject login auth-account(row) next done)
         auth-fail(done 'no such account')
 
-# A new account named after the login, or the login with a suffix when
-# that name is taken.
+# A login made a name: the characters a name may not have become -, and
+# an e-mail address gives its local part. nil when nothing is left.
+defn auth-login-name(login):
+  t =: first(clojure::string/split(str(login) /@/))
+  n =: clojure::string/replace(clojure::string/replace(str(t) /[^A-Za-z0-9_-]+/ '-') /^[-_]+|-+$/ '')
+  m =: subs(n 0 min(32 count(n)))
+  =>: when(auth-name-ok?(m) m)
+
+# A new account named after the login (or <provider>-<subject>, or
+# <provider>-user), with a suffix when that name is taken.
 defn auth-oauth-new(req provider subject login next done):
-  name =: if(auth-name-ok?(login) login str(provider '-' subject))
+  own =: str(provider '-' subject)
+  name =: or(auth-login-name(login) when(auth-name-ok?(own) own) str(provider '-user'))
   ask sql('SELECT 1 FROM accounts WHERE name = ?' name):
     fn(r):
       taken =: not(empty?(get(r 'rows' [])))
+      base =: subs(name 0 min(27 count(name)))
       if taken:
-        ask(random-hex(2) \(auth-oauth-create(req provider subject login str(name '-' _) next done)))
+        ask(random-hex(2) \(auth-oauth-create(req provider subject login str(base '-' _) next done)))
         auth-oauth-create(req provider subject login name next done)
 
 defn auth-oauth-create(req provider subject login name next done):
