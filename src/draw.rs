@@ -581,10 +581,18 @@ pub trait Textures {
     fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool) -> Result<u32, String> {
         Err("animated meshes need the GPU renderer".into())
     }
-    /// What a `{"pick" "mesh" "mesh" name}` effect answers: the mesh's
-    /// clips and their lengths in seconds, and its rest bounds,
-    /// `{"anims" {name seconds} "bounds" [[x y z] [x y z]]}`.
-    fn mesh_info(&mut self, _name: &str) -> Result<Value, String> {
+    /// The matrices of the nodes `names` of mesh `mesh` (from `mesh()`),
+    /// posed as `posed_mesh` poses it (at rest without `layers`), in the
+    /// mesh's own space: where `attach` hangs things.
+    fn mesh_nodes(&mut self, _mesh: u32, _layers: Option<&[AnimLayer]>, _looping: bool, _names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+        Err("3D meshes need the GPU renderer".into())
+    }
+    /// What a `{"pick" "mesh" "mesh" name}` effect (`ask`) answers: the
+    /// mesh's clips and their lengths in seconds, its rest bounds and its
+    /// node names, `{"anims" {name seconds} "bounds" [[x y z] [x y z]]
+    /// "nodes" [name ...]}`, and with `"joints" [name ...]` (and `anim`,
+    /// `time`, `loop` as on a draw) those nodes' matrices then.
+    fn mesh_info(&mut self, _ask: &Value) -> Result<Value, String> {
         Err("3D meshes need the GPU renderer".into())
     }
     /// Is canvas `name` (scoped) already drawn at `size` from what `key`
@@ -610,10 +618,18 @@ pub struct AnimLayer<'a> {
     pub weight: f32,
 }
 
+/// A `mesh` command's (or mesh pick's) `loop`: true unless it says false.
+pub fn mesh_looping<'v, N: Node<'v>>(cmd: N) -> Result<bool, String> {
+    match cmd.get("loop") {
+        None => Ok(true),
+        Some(l) => l.as_bool().ok_or_else(|| "mesh loop must be true or false".to_string()),
+    }
+}
+
 /// The clips of a `mesh` command's `anim`: a clip name played at `time`
 /// (seconds, default 0), or a list of `[name time weight]` to blend (the
 /// weight defaults to 1; weights are shared out over their sum).
-fn anim_layers<'v, N: Node<'v>>(cmd: N, anim: N) -> Result<Vec<AnimLayer<'v>>, String> {
+pub fn anim_layers<'v, N: Node<'v>>(cmd: N, anim: N) -> Result<Vec<AnimLayer<'v>>, String> {
     let finite = |v: Option<N>, what: &str, d: f64| match v {
         None => Ok(d as f32),
         Some(x) => x.as_f64().filter(|x| x.is_finite()).map(|x| x as f32).ok_or(format!("anim {what} must be a number")),
@@ -639,6 +655,81 @@ fn anim_layers<'v, N: Node<'v>>(cmd: N, anim: N) -> Result<Vec<AnimLayer<'v>>, S
     }
     if out.len() > 8 {
         return Err("anim: at most 8 clips in a blend".into());
+    }
+    Ok(out)
+}
+
+/// `layers` as the rig's own: clips by index, times wrapped around each
+/// clip (or, not `looping`, held at its ends).
+pub fn rig_layers(rig: &crate::mesh::rig::Rig, layers: &[AnimLayer], looping: bool) -> Result<Vec<crate::mesh::rig::Layer>, String> {
+    let mut resolved = Vec::with_capacity(layers.len());
+    for l in layers {
+        let Some(clip) = rig.clip(l.clip) else {
+            let names: Vec<&str> = rig.clips.iter().map(|c| c.name.as_str()).collect();
+            return Err(format!("anim: no clip {:?} (the mesh has {})", l.clip, if names.is_empty() { "none".into() } else { names.join(", ") }));
+        };
+        let d = rig.clips[clip].duration;
+        let time = match (d > 0.0, looping) {
+            (false, _) => 0.0,
+            (true, true) => l.time.rem_euclid(d),
+            (true, false) => l.time.clamp(0.0, d),
+        };
+        resolved.push(crate::mesh::rig::Layer { clip, time, weight: l.weight });
+    }
+    Ok(resolved)
+}
+
+/// The matrices of nodes `names` of `rig` posed at `layers` (rest without).
+pub fn mesh_node_matrices(rig: &crate::mesh::rig::Rig, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+    let resolved = match layers {
+        Some(l) => rig_layers(rig, l, looping)?,
+        None => Vec::new(),
+    };
+    let global = rig.globals(&resolved);
+    names
+        .iter()
+        .map(|n| match rig.node(n) {
+            Some(i) => Ok(unscaled(global[i])),
+            None => {
+                let mut known: Vec<&str> = rig.names.iter().map(String::as_str).collect();
+                known.truncate(40);
+                Err(format!("attach: no node {n:?} (nodes: {}{})", known.join(", "), if rig.names.len() > 40 { ", ..." } else { "" }))
+            }
+        })
+        .collect()
+}
+
+/// `m` without its scale (each axis made unit length): where a node is and
+/// how it is turned. Rigs exported from Blender often scale the armature by
+/// 100 (or 0.01) and their bones inherit it; a sword in a hand shouldn't.
+fn unscaled(mut m: crate::mesh::Mat4) -> crate::mesh::Mat4 {
+    for c in 0..3 {
+        let len = (m[c * 4] * m[c * 4] + m[c * 4 + 1] * m[c * 4 + 1] + m[c * 4 + 2] * m[c * 4 + 2]).sqrt();
+        if len > 1e-12 {
+            for r in 0..3 {
+                m[c * 4 + r] /= len;
+            }
+        }
+    }
+    m
+}
+
+/// The answer to a mesh pick (`Textures::mesh_info`) for a mesh with rest
+/// `bounds` and, when animated, `rig`.
+pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32; 3]), ask: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    // Seconds to the microsecond, not f32 noise (0.9583333 not 0.95833331346).
+    let round = |x: f32| (x as f64 * 1e6).round() / 1e6;
+    let anims: serde_json::Map<String, Value> = rig.map(|r| r.clips.iter().map(|c| (c.name.clone(), json!(round(c.duration)))).collect()).unwrap_or_default();
+    let nodes: Vec<&str> = rig.map(|r| r.names.iter().map(String::as_str).collect()).unwrap_or_default();
+    let mut out = json!({"anims": anims, "bounds": [bounds.0, bounds.1], "nodes": nodes});
+    if let Some(want) = ask.get("joints") {
+        let names: Vec<&str> = want.as_array().and_then(|a| a.iter().map(Value::as_str).collect()).ok_or("pick mesh joints wants a list of node names")?;
+        let rig = rig.ok_or("pick mesh joints: this mesh has no nodes (a glTF file with animations or skins)")?;
+        let layers = ask.get("anim").map(|a| anim_layers(ask, a)).transpose()?;
+        let ms = mesh_node_matrices(rig, layers.as_deref(), mesh_looping(ask)?, &names)?;
+        let joints: serde_json::Map<String, Value> = names.iter().zip(ms).map(|(n, m)| (n.to_string(), json!(m.map(round)))).collect();
+        out["joints"] = Value::Object(joints);
     }
     Ok(out)
 }
@@ -1852,13 +1943,12 @@ impl<'a> Builder<'a> {
             let model = self.xf3.map_or(model, |g| mesh::mul(&g, &model));
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
-            let mut id = self.textures.mesh(&self.sc(name))?;
-            if let Some(anim) = cmd.get("anim") {
-                let looping = match cmd.get("loop") {
-                    None => true,
-                    Some(l) => l.as_bool().ok_or("mesh loop must be true or false")?,
-                };
-                id = self.textures.posed_mesh(id, &anim_layers(cmd, anim)?, looping)?;
+            let base = self.textures.mesh(&self.sc(name))?;
+            let mut id = base;
+            let looping = mesh_looping(cmd)?;
+            let layers = cmd.get("anim").map(|a| anim_layers(cmd, a)).transpose()?;
+            if let Some(layers) = &layers {
+                id = self.textures.posed_mesh(id, layers, looping)?;
             }
             let t = self.texture3d(cmd, "mesh", "texture")?;
             let (scene, pass) = self.scene3d();
@@ -1880,6 +1970,9 @@ impl<'a> Builder<'a> {
                 self.id_meshes.push((ids.len(), id, model, pass));
                 let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
                 ids.push(IdRecord { shape, layer, depth: 0.0 });
+            }
+            if let Some(attach) = cmd.get("attach") {
+                self.attach(attach, base, layers.as_deref(), looping, model)?;
             }
             return t.problem.map_or(Ok(()), Err);
         } else if cmd.get("billboard").is_some() {
@@ -1910,6 +2003,33 @@ impl<'a> Builder<'a> {
             return t.problem.map_or(Ok(()), Err);
         }
         Ok(())
+    }
+
+    /// A mesh's `attach` {node [commands]}: each node's commands drawn as
+    /// in a 3D group whose matrix is where that node of the posed mesh is
+    /// (`model` times the node's matrix), so a sword follows a hand.
+    fn attach<'v, N: Node<'v>>(&mut self, attach: N, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, model: crate::mesh::Mat4) -> Result<(), String> {
+        let shape = "mesh attach wants a map of node name to a list of commands";
+        let entries: Vec<(std::borrow::Cow<'v, str>, N)> = attach.entries().ok_or(shape)?.collect();
+        let names: Vec<&str> = entries.iter().map(|(k, _)| k.as_ref()).collect();
+        let at = self.textures.mesh_nodes(mesh, layers, looping, &names)?;
+        let outer = self.xf3;
+        let mut problem = Ok(());
+        for ((_, cmds), m) in entries.iter().zip(at) {
+            let Some(cmds) = cmds.items() else {
+                problem = problem.and(Err(shape.to_string()));
+                continue;
+            };
+            self.xf3 = Some(crate::mesh::mul(&model, &m));
+            for c in cmds {
+                if let Err(e) = self.command(c)
+                    && problem.is_ok() {
+                    problem = Err(e);
+                }
+            }
+        }
+        self.xf3 = outer;
+        problem
     }
 
     /// A billboard at `pos`, `size` big, inside the enclosing 3D groups: its
@@ -3685,7 +3805,7 @@ pub fn is_mesh_ask(e: &Value) -> bool {
 /// is still loading in the browser: ask again).
 fn mesh_answer(textures: &mut dyn Textures, e: &Value) -> Value {
     let r = match e.get("mesh").and_then(Value::as_str) {
-        Some(name) => textures.mesh_info(name),
+        Some(_) => textures.mesh_info(e),
         None => Err("pick mesh needs mesh: name".into()),
     };
     r.unwrap_or_else(|why| serde_json::json!({"error": why}))
@@ -4953,6 +5073,68 @@ mod tests {
         fn mesh_bounds(&mut self, _: u32) -> Option<([f32; 3], [f32; 3])> {
             Some(([-0.5; 3], [0.5; 3]))
         }
+    }
+
+    /// A mesh whose node "hand" sits 2 up at rest and, with any clip, 2 up
+    /// and turned a quarter about y; it records the layers it was asked for.
+    struct Armed(Vec<String>);
+    impl Textures for Armed {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            None
+        }
+        fn mesh(&mut self, name: &str) -> Result<u32, String> {
+            Ok(if name == "bot" { 7 } else { 0 })
+        }
+        fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool) -> Result<u32, String> {
+            Ok(mesh + 100)
+        }
+        fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+            assert_eq!(mesh, 7, "nodes of the file's mesh, not the posed copy");
+            self.0.push(format!("{:?} {looping}", layers.map(|l| l.iter().map(|l| (l.clip, l.time)).collect::<Vec<_>>())));
+            names
+                .iter()
+                .map(|n| match *n {
+                    "hand" => {
+                        let mut m = if layers.is_some() { crate::mesh::compose([0.0; 3], &crate::mesh::quat_matrix([0.0, std::f32::consts::FRAC_1_SQRT_2, 0.0, std::f32::consts::FRAC_1_SQRT_2]), [1.0; 3]) } else { crate::mesh::IDENTITY };
+                        m[13] = 2.0;
+                        Ok(m)
+                    }
+                    _ => Err(format!("attach: no node {n:?}")),
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn attach_hangs_commands_on_mesh_nodes() {
+        let mut t = Armed(Vec::new());
+        let sword = json!({"mesh": "sword", "pos": [1, 0, 0], "id": "sword"});
+        let view = json!([{"mesh": "bot", "pos": [10, 0, 0], "attach": {"hand": [sword]}}]);
+        let (d, r) = draws3d(&mut t, view);
+        r.unwrap();
+        assert_eq!(d.len(), 2);
+        // The sword: bot at x 10, hand 2 up, then the sword's own 1 along x.
+        let at = |m: &crate::mesh::Mat4| [m[12], m[13], m[14]];
+        assert_eq!(at(&d[1].model), [11.0, 2.0, 0.0]);
+        // With a clip the hand is turned, so the sword's x goes to -z.
+        let view = json!([{"mesh": "bot", "pos": [10, 0, 0], "anim": "Wave", "time": 0.5, "loop": false, "attach": {"hand": [sword]}}]);
+        let (d, r) = draws3d(&mut t, view);
+        r.unwrap();
+        assert_eq!(d[0].mesh, 107);
+        let p = at(&d[1].model);
+        assert!((p[0] - 10.0).abs() < 1e-5 && (p[1] - 2.0).abs() < 1e-5 && (p[2] + 1.0).abs() < 1e-5, "{p:?}");
+        assert_eq!(t.0, ["None true", "Some([(\"Wave\", 0.5)]) false"]);
+        // Inside a 3D group the group moves the bot and what it holds.
+        let view = json!([{"group": [{"mesh": "bot", "attach": {"hand": [sword]}}], "pos": [0, 0, 5]}]);
+        assert_eq!(at(&draws3d(&mut t, view).0[1].model), [1.0, 2.0, 5.0]);
+        // Unknown nodes and wrong shapes are errors; the bot still draws.
+        let (d, r) = draws3d(&mut t, json!([{"mesh": "bot", "attach": {"foot": [sword]}}]));
+        assert_eq!((d.len(), r.unwrap_err()), (1, "attach: no node \"foot\"".to_string()));
+        let (_, r) = draws3d(&mut t, json!([{"mesh": "bot", "attach": [sword]}]));
+        assert!(r.unwrap_err().contains("map of node name"));
+        // Without a renderer that knows nodes: an error, not a crash.
+        let (_, r) = draws3d(&mut CubeAndImage, json!([{"mesh": "bot", "attach": {"hand": [sword]}}]));
+        assert!(r.is_err());
     }
 
     /// `Sheet`'s image and regions, and a cube.
