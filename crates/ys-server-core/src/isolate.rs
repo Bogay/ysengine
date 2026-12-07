@@ -61,7 +61,7 @@ impl App {
         let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
         let content = read_content(dir, &config.content).map_err(|e| format!("app.yaml content: {e}"))?;
         let statics = match &config.static_dir {
-            Some(f) => Statics::read(dir, f, config.static_cache.as_deref()).map_err(|e| format!("app.yaml static: {e}"))?,
+            Some(f) => Statics { headers: config.static_headers.clone(), ..Statics::read(dir, f, config.static_cache.as_deref()).map_err(|e| format!("app.yaml static: {e}"))? },
             None => Statics::default(),
         };
         Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src, content: content.into(), statics: statics.into() })
@@ -260,6 +260,18 @@ fn url_encode(a: &[Value]) -> ysc::eval::R<Value> {
     Ok(Value::str(&url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>()))
 }
 
+/// Text as standard base64 (with padding), for an `Authorization: Basic`
+/// header: YS has no bytes to do it with.
+fn base64_encode(a: &[Value]) -> ysc::eval::R<Value> {
+    use base64::Engine;
+    let t = match &a[0] {
+        Value::Str(t) => t.to_string(),
+        Value::Nil => String::new(),
+        other => to_json(other).to_string(),
+    };
+    Ok(Value::str(&base64::engine::general_purpose::STANDARD.encode(t.as_bytes())))
+}
+
 impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
@@ -268,6 +280,7 @@ impl Isolate {
         // data files read with the engine's own loader.
         inst.define_native("ys.v0.yaml/load", yaml_load, 1);
         inst.define_native("clojure.core/url-encode", url_encode, 1);
+        inst.define_native("clojure.core/base64-encode", base64_encode, 1);
         // The content: folders, for the prelude's content-file and content-paths.
         let content = app.content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
         inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));

@@ -222,6 +222,14 @@ Done by the server, so secrets are compared and checked the safe way:
   keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
+- `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})`: an OpenID
+  Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking
+  `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"`
+  (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256
+  (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`.
+  Without keys the signature isn't checked, which OpenID Connect allows only for a token
+  the server got straight from the provider's token endpoint over TLS: never give such a
+  call one a browser or a game sent. The auth package uses it ([docs/packages/auth.md](packages/auth.md#sign-in-with-openid-connect)).
 
 ### Passwords
 
@@ -320,7 +328,7 @@ makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.
 `cors` answers preflights and lets any origin call; `cors-with(headers)` sets your own.
 Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
 `append-header(reply name value)`, `url-encode(text)` (for a query or form value:
-`a b&c` is `a+b%26c`).
+`a b&c` is `a+b%26c`), `base64-encode(text)` (standard base64, for `Authorization: Basic`).
 
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
@@ -335,7 +343,7 @@ does. gay-server has the ones that need no engine:
 | [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
 | [session](packages/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](packages/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
-| [auth](packages/auth.md) | accounts: names and passwords, sign in with GitHub (OAuth with state and PKCE; a fake GitHub app for tests), linking, API tokens, link codes for games; its own tables |
+| [auth](packages/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
 | [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins
@@ -359,6 +367,8 @@ An app can't read files while it runs, but it can name folders to read when it l
 content: [content, views]   # text the app reads as data
 static: public              # files sent as they are, before the routes
 static-cache: "public, max-age=3600"   # optional; the default asks each time
+static-headers:                          # optional; more headers on every static file
+  access-control-allow-origin: "*"       # pages on other origins may load them
 ```
 
 - **`content:`** folders hold text: Markdown pages, templates, YAML. `content-file(path)`
@@ -373,6 +383,11 @@ static-cache: "public, max-age=3600"   # optional; the default asks each time
   `content-type` (by extension), an `etag`, and `cache-control` (`static-cache`, by default
   `public, max-age=0, must-revalidate`: browsers keep the file but check it is the same,
   and get a 304 when it is). A path the folder doesn't have goes to the routes as usual.
+- **`static-headers:`** adds headers to every static reply. Static files are sent before the
+  routes, so middleware such as `cors` never sees them: a game's browser build on another
+  origin that draws `http-image`s from the folder needs
+  `access-control-allow-origin: "*"` here. It can't set `content-type`, `etag` or
+  `cache-control` (that is `static-cache`).
 
 Hidden files (`.git`, `.DS_Store`) are left out of both, except a `.well-known/` folder. Links
 are followed, so `content/docs` may link to a folder elsewhere; `gay-server build --target workers`
@@ -430,6 +445,7 @@ requires: [template]  # built-in packages to load (see "Built-in packages")
 content: [content]    # folders of text read at load (see "Content and static files")
 static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
+static-headers: {access-control-allow-origin: "*"}  # more headers on the static files
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
@@ -706,7 +722,7 @@ The app runs unchanged, with these differences:
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
-| `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` isn't applied (use a `_headers` file in the folder), and `/docs` redirects with a 307 |
+| `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` and `static-headers` go into `public/_headers` for every file (before the folder's own `_headers`, if it has one; Cloudflare joins a header that both set with a comma, so set each in one place), and `/docs` redirects with a 307 |
 | passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 

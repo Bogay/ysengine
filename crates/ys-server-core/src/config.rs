@@ -52,6 +52,9 @@ pub struct AppConfig {
     pub static_dir: Option<String>,
     /// `cache-control` for the static files (files.rs `DEFAULT_CACHE` when none).
     pub static_cache: Option<String>,
+    /// More headers sent with every static file (`static-headers`), such as
+    /// `access-control-allow-origin` so a page on another origin may load them.
+    pub static_headers: Vec<(String, String)>,
 }
 
 impl Default for AppConfig {
@@ -79,13 +82,49 @@ impl Default for AppConfig {
             content: Vec::new(),
             static_dir: None,
             static_cache: None,
+            static_headers: Vec::new(),
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires", "content", "static", "static-cache"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
+
+/// The headers the static files get, set by the server itself, which
+/// `static-headers` may not change.
+const OWN_STATIC_HEADERS: &[&str] = &["content-type", "content-length", "etag", "cache-control", "location", "transfer-encoding", "connection"];
+
+/// `static-headers: {access-control-allow-origin: "*"}`: names in lower case.
+fn static_headers(v: &Value) -> Result<Vec<(String, String)>, String> {
+    let wants = "app.yaml: static-headers wants a map of header to text, like {access-control-allow-origin: \"*\"}";
+    let m = match v {
+        Value::Null => return Ok(Vec::new()),
+        Value::Object(m) => m,
+        _ => return Err(format!("{wants}, not {v}")),
+    };
+    let mut out = Vec::new();
+    for (k, v) in m {
+        let name = k.trim().to_ascii_lowercase();
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)) {
+            return Err(format!("app.yaml: static-headers: {k:?} isn't a header name"));
+        }
+        if OWN_STATIC_HEADERS.contains(&name.as_str()) {
+            let hint = if name == "cache-control" { " (use static-cache)" } else { "" };
+            return Err(format!("app.yaml: static-headers can't set {name}: gay-server sets it{hint}"));
+        }
+        let value = match v {
+            Value::String(t) => t.trim().to_string(),
+            Value::Number(n) => n.to_string(),
+            _ => return Err(format!("app.yaml: static-headers: {name} wants text, not {v}")),
+        };
+        if value.contains(['\r', '\n', '\0']) {
+            return Err(format!("app.yaml: static-headers: {name} can't hold a line break"));
+        }
+        out.push((name, value));
+    }
+    Ok(out)
+}
 
 fn unknown(what: &str, k: &str, known: &[&str]) -> String {
     format!("{what}: unknown key {k:?} (known: {})", known.join(", "))
@@ -180,6 +219,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                     _ => return Err(format!("app.yaml: static-cache wants a cache-control value, like \"public, max-age=3600\", not {v}")),
                 }
             }
+            "static-headers" => c.static_headers = static_headers(v)?,
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {
                 let file = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
@@ -581,7 +621,9 @@ mod tests {
         assert!(check_config(&json!({"metrics": "localhost"})).is_err());
         let c = check_config(&json!({"content": ["content/", "views"], "static": "public", "static-cache": "public, max-age=60"})).unwrap();
         assert_eq!((c.content, c.static_dir, c.static_cache), (vec!["content".into(), "views".into()], Some("public".into()), Some("public, max-age=60".into())));
-        for bad in [json!({"content": "../x"}), json!({"content": "/etc"}), json!({"static": "a/../b"}), json!({"static": ["a", "b"]}), json!({"static": "C:x"}), json!({"static": "."}), json!({"static-cache": "x\ny"})] {
+        let c = check_config(&json!({"static-headers": {"Access-Control-Allow-Origin": "*", "x-n": 1}})).unwrap();
+        assert_eq!(c.static_headers, [("access-control-allow-origin".to_string(), "*".to_string()), ("x-n".to_string(), "1".to_string())]);
+        for bad in [json!({"content": "../x"}), json!({"content": "/etc"}), json!({"static": "a/../b"}), json!({"static": ["a", "b"]}), json!({"static": "C:x"}), json!({"static": "."}), json!({"static-cache": "x\ny"}), json!({"static-headers": ["x"]}), json!({"static-headers": {"cache-control": "x"}}), json!({"static-headers": {"a b": "x"}}), json!({"static-headers": {"x-a": "1\n2"}}), json!({"static-headers": {"x-a": [1]}})] {
             assert!(check_config(&bad).is_err(), "{bad}");
         }
     }

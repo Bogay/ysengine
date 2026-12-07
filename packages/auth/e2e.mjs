@@ -1,5 +1,6 @@
 // node packages/auth/e2e.mjs: the auth package's test-app signing in with
-// the fake GitHub (packages/auth/fake-github), over real HTTP with cookies:
+// the fake GitHub (packages/auth/fake-github), and with the same fake as an
+// OpenID Connect provider, over real HTTP with cookies:
 // on gay-server, and as a Cloudflare Worker under `wrangler dev`. The fake
 // always runs on gay-server; --fetch-also (GAY_FETCH_ALSO on the Worker)
 // lets the app reach it.
@@ -98,10 +99,10 @@ class Browser {
   cookie(host, name) { return this.jar.get(host)?.get(name); }
 }
 
-// Sign in (or link) with the fake GitHub as `login`: the app's start, the
-// fake's page and approve link, and the callback. The callback's answer.
-async function github(b, app, login, next = '') {
-  const start = await b.go(`${app}/auth/github${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+// Sign in (or link) with the fake as `login`: the app's start, the fake's
+// page and approve link, and the callback. The callback's answer.
+async function github(b, app, login, next = '', provider = 'github') {
+  const start = await b.go(`${app}/auth/${provider}${next ? `?next=${encodeURIComponent(next)}` : ''}`);
   if (start.status !== 303) return { start };
   const page = await b.go(start.location);
   const href = page.text.match(new RegExp(`id="as-${login}" href="([^"]+)"`))?.[1];
@@ -194,23 +195,60 @@ async function checks(app, fake, where) {
   })()), { ok: false, error: 'sign-in was cancelled' });
 }
 
+// OpenID Connect against the same fake (FAKE_ISSUER): the built-in `oidc`
+// provider, and `corp`, one the test app adds.
+async function oidc(app, fake, where) {
+  const host = new URL(app).host;
+  const b = new Browser();
+  const first = await github(b, app, 'octocat', '/after', 'oidc');
+  const loc = new URL(first.start.location);
+  const q = Object.fromEntries(loc.searchParams);
+  check(`${where}: OIDC start uses the discovered endpoint, with a nonce`, [loc.origin + loc.pathname, q.response_type, q.scope, /^[0-9a-f]{32}$/.test(q.nonce), q.code_challenge_method],
+    [`${fake}/login/oauth/authorize`, 'code', 'openid profile email', true, 'S256']);
+  if (first.callback.status !== 303) console.log(first.callback.text);
+  check(`${where}: OIDC sign-in (client_secret_basic, ID token and its EdDSA signature checked)`, [first.callback.status, first.callback.location, b.cookie(host, 'sid')?.length], [303, '/after', 64]);
+  const me = (await b.go(`${app}/`)).json?.account;
+  check(`${where}: a new account; octocat is taken, so a suffix`, /^octocat-[0-9a-f]{4}$/.test(me?.name), true);
+  const again = new Browser();
+  await github(again, app, 'octocat', '', 'oidc');
+  check(`${where}: the same sub signs in to the same account`, (await again.go(`${app}/`)).json?.account, me);
+  check(`${where}: ways in`, (await b.go(`${app}/ways`)).json?.identities, [{ provider: 'oidc', login: 'octocat' }]);
+  const replay = new Browser();
+  replay.jar.set(host, new Map([['oauth_state', new URL(first.approve.location).searchParams.get('state')]]));
+  check(`${where}: an OIDC callback works once`, (await replay.go(first.approve.location)).json?.error, 'the sign-in expired; try again');
+  const x = new Browser();
+  await github(x, app, 'x', '', 'oidc');
+  check(`${where}: a login that isn't a name: <provider>-<sub>`, (await x.go(`${app}/`)).json?.account?.name, 'oidc-user-3');
+  const mallory = new Browser();
+  const m = await github(mallory, app, 'mallory', '', 'oidc');
+  check(`${where}: an ID token signed with a key the provider doesn't list`, [m.callback.status, m.callback.json?.error], [400, "oidc sign-in failed (the ID token's signature is not the provider's)"]);
+  const corp = new Browser();
+  const c = await github(corp, app, 'mona', '', 'corp');
+  check(`${where}: a provider the app added`, [c.callback.status, /^mona-[0-9a-f]{4}$/.test((await corp.go(`${app}/`)).json?.account?.name)], [303, true]);
+  const link = await github(b, app, 'mona', '', 'corp');
+  check(`${where}: a corp user linked elsewhere can't be linked here`, [link.callback.status, link.callback.json?.error], [400, 'that corp account is linked to another account']);
+  const link2 = await github(b, app, 'octocat', '', 'corp');
+  check(`${where}: link a second provider while signed in`, [link2.callback.status, (await b.go(`${app}/ways`)).json?.identities?.map((i) => i.provider)], [303, ['corp', 'oidc']]);
+}
+
 const state = mkdtempSync(join(tmpdir(), 'gay-auth-e2e-'));
-const secrets = { GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'sec' };
+const secrets = { GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'sec', OIDC_CLIENT_ID: 'cid', OIDC_CLIENT_SECRET: 'sec', CORP_CLIENT_ID: 'cid', CORP_CLIENT_SECRET: 'sec' };
 let stopFake;
 try {
   const fport = await freePort();
   const fakeHost = `127.0.0.1:${fport}`;
   const fake = `http://${fakeHost}`;
   stopFake = await start('fake GitHub', gayServer, ['run', fakeDir, '--port', String(fport), '--db', join(state, 'fake.sqlite'), '--quiet'],
-    { base: fake, env: { ...process.env, FAKE_CLIENT_ID: 'cid', FAKE_CLIENT_SECRET: 'sec' } });
+    { base: fake, env: { ...process.env, FAKE_CLIENT_ID: 'cid', FAKE_CLIENT_SECRET: 'sec', FAKE_ISSUER: fake } });
 
   const port = await freePort();
   const app = `http://127.0.0.1:${port}`;
-  const env = { ...secrets, PUBLIC_URL: app, GITHUB_BASE: fake, GITHUB_API: fake };
+  const env = { ...secrets, PUBLIC_URL: app, GITHUB_BASE: fake, GITHUB_API: fake, OIDC_ISSUER: fake, CORP_ISSUER: fake };
   const stop = await start('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'app.sqlite'), '--quiet', '--fetch-also', fakeHost],
     { base: app, env: { ...process.env, ...env } });
   try {
     await checks(app, fake, 'gay-server');
+    await oidc(app, fake, 'gay-server');
   } finally {
     await stop();
   }
@@ -223,13 +261,14 @@ try {
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     const wport = await freePort();
     const wapp = `http://127.0.0.1:${wport}`;
-    const vars = { ...secrets, PUBLIC_URL: wapp, GITHUB_BASE: fake, GITHUB_API: fake, GAY_FETCH_ALSO: fakeHost };
+    const vars = { ...secrets, PUBLIC_URL: wapp, GITHUB_BASE: fake, GITHUB_API: fake, OIDC_ISSUER: fake, CORP_ISSUER: fake, GAY_FETCH_ALSO: fakeHost };
     const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false',
       ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`])];
     const wstop = await start('Worker (wrangler dev)', wrangler, args,
       { cwd: dist, base: wapp, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
     try {
       await checks(wapp, fake, 'Worker');
+      await oidc(wapp, fake, 'Worker');
     } finally {
       await wstop();
     }

@@ -4,18 +4,35 @@
 # token trade (client id and secret, redirect_uri and the PKCE verifier
 # checked as GitHub does), and GET /user with the token. Codes and tokens
 # live in kv for 10 minutes and an hour.
+#
+# It is a fake OpenID Connect provider too, with FAKE_ISSUER set to its own
+# address: /.well-known/openid-configuration, the same authorize page (the
+# nonce kept), /oidc/token (the client in an Authorization: Basic header,
+# as a provider that lists only client_secret_basic wants) answering an ID
+# token signed with OIDC-KEY (EdDSA), and its public key at /oidc/jwks.
 
 routes =::
 - [GET,  /login/oauth/authorize,    authorize]
 - [GET,  /login/oauth/approve,      approve]
 - [POST, /login/oauth/access_token, access-token]
 - [GET,  /user,                     user]
+- [GET,  /.well-known/openid-configuration, oidc-config]
+- [POST, /oidc/token,               oidc-token]
+- [GET,  /oidc/jwks,                oidc-jwks]
+
+# The ID token signing key, a test key (never use it for anything real),
+# and its public half as a JWK.
+OIDC-KEY =: 'ed25519-secret:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA'
+# Mallory's ID tokens are signed with a key /oidc/jwks doesn't have.
+OTHER-KEY =: 'ed25519-secret:ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A'
+OIDC-JWK =: hash-map('kty' 'OKP' 'crv' 'Ed25519' 'alg' 'EdDSA' 'use' 'sig' 'x' 'ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ')
 
 # The users anyone can be (id: GitHub's numeric id, which never changes).
 USERS =::
   '1': {id: 1, login: octocat, name: The Octocat}
   '2': {id: 2, login: mona, name: Mona Lisa}
   '3': {id: 3, login: x, name: Too short a login}
+  '4': {id: 4, login: mallory, name: Signed with another key}
 
 defn client-id(req): str(get(req.env 'FAKE_CLIENT_ID'))
 
@@ -34,7 +51,7 @@ defn authorize(req):
     get(q 'code_challenge_method') != 'S256': text(400 'this fake wants PKCE with S256')
     not(string?(get(q 'redirect_uri'))): text(400 'no redirect_uri')
     else:
-      keep =: map(\(vector(_ str(get(q _)))) ['redirect_uri' 'state' 'code_challenge'])
+      keep =: map(\(vector(_ str(get(q _)))) ['redirect_uri' 'state' 'code_challenge' 'nonce'])
       link =: \(str('<li><a id="as-' get(_ 'login') '" href="/login/oauth/approve?'
         query(conj(keep ['user' str(get(_ 'id'))])) '">Sign in as ' get(_ 'login') '</a></li>'))
       deny =: str('<a id="deny" href="' get(q 'redirect_uri') '?' query([['error' 'access_denied'] ['state' str(get(q 'state'))]]) '">Cancel</a>')
@@ -50,7 +67,7 @@ defn approve(req):
 defn approve-code(q user):
   ask random-hex(10):
     fn(code):
-      entry =: hash-map('user' get(user 'id') 'redirect' get(q 'redirect_uri') 'challenge' get(q 'code_challenge'))
+      entry =: hash-map('user' get(user 'id') 'redirect' get(q 'redirect_uri') 'challenge' get(q 'code_challenge') 'nonce' get(q 'nonce'))
       ask kv-put(str('code:' code) entry 600):
         \(back(get(q 'redirect_uri') [['code' code] ['state' str(get(q 'state'))]]))
 
@@ -104,3 +121,64 @@ defn user-of(t):
     fn(r):
       u =: get(USERS str(r.value))
       =>: if(u json(u) json(401 hash-map('message' 'Bad credentials')))
+
+# ---- OpenID Connect
+
+defn issuer(req): str(get(req.env 'FAKE_ISSUER'))
+
+defn oidc-config(req):
+  i =: issuer(req)
+  json:
+    hash-map('issuer' i 'authorization_endpoint' str(i '/login/oauth/authorize') 'token_endpoint' str(i '/oidc/token')
+      'jwks_uri' str(i '/oidc/jwks') 'response_types_supported' ['code'] 'subject_types_supported' ['public']
+      'id_token_signing_alg_values_supported' ['EdDSA'] 'token_endpoint_auth_methods_supported' ['client_secret_basic']
+      'code_challenge_methods_supported' ['S256'])
+
+defn oidc-jwks(req): json(hash-map('keys' [OIDC-JWK]))
+
+# The client as client_secret_basic sends it: base64 of id:secret, each
+# form-encoded first.
+defn basic-ok?(req):
+  want =: base64-encode(str(url-encode(client-id(req)) ':' url-encode(str(get(req.env 'FAKE_CLIENT_SECRET')))))
+  =>: header(req 'authorization') == str('Basic ' want)
+
+defn oidc-token(req):
+  f =: req.body
+  cond:
+    not(map?(f)): refused('not a form')
+    get(f 'grant_type') != 'authorization_code': refused('grant_type is not authorization_code')
+    some?(get(f 'client_secret')): refused('the secret goes in the Authorization header (client_secret_basic)')
+    not(basic-ok?(req)): refused('wrong client (in the Basic header)')
+    else: oidc-code(req f)
+
+defn oidc-code(req f):
+  key =: str('code:' get(f 'code'))
+  ask kv-get(key):
+    fn(r):
+      ask kv-delete(key):
+        fn(d):
+          entry =: when(get(d 'deleted') r.value)
+          cond:
+            not(map?(entry)): refused('no such code (or used)')
+            get(entry 'redirect') != get(f 'redirect_uri'): refused('redirect_uri differs')
+            else: oidc-verify(req f entry)
+
+defn oidc-verify(req f entry):
+  ask sha256(str(get(f 'code_verifier')) hash-map('out' 'base64url')):
+    fn(h):
+      if h == get(entry 'challenge'):
+        oidc-grant(req entry)
+        refused('code_verifier does not match')
+
+# An ID token for the user; sub is not the GitHub id, to show it is only
+# an opaque name.
+defn oidc-grant(req entry):
+  user =: get(USERS str(get(entry 'user')))
+  now =: quot(req.now 1000)
+  claims =: hash-map('iss' issuer(req) 'sub' str('user-' get(user 'id')) 'aud' client-id(req) 'iat' now 'exp' (now + 300)
+    'nonce' get(entry 'nonce') 'preferred_username' get(user 'login') 'name' get(user 'name')
+    'email' str(get(user 'login') '@example.com'))
+  key =: if((get(user 'login') == 'mallory') OTHER-KEY OIDC-KEY)
+  ask-all [random-hex(20) sign-jwt(key claims)]:
+    fn(r):
+      json: hash-map('access_token' str('ory_' first(r)) 'token_type' 'Bearer' 'expires_in' 300 'id_token' get(second(r) 'token'))
