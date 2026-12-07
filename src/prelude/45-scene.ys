@@ -1531,7 +1531,8 @@ defn scene-impl-animate-one(clips lengths dt acc id):
       t0 =: get(player "t")
       t1 =: (t0 || 0) + (dt * get(player "speed" 1))
       mesh =: scene-impl-mesh-once(clips lengths e)
-      fired =: if(mesh scene-impl-mesh-end(id mesh t0 t1) scene-impl-step-events(id name get(clips name) t0 t1))
+      # A timeline clip on the player keeps its own events (and its end).
+      fired =: if((mesh && not(contains?(clips name))) scene-impl-mesh-end(id mesh t0 t1) scene-impl-step-events(id name get(clips name) t0 t1))
       player =: assoc(player "t" t1)
       player =: if(some(vfx-look? scene-impl-looks(e)) assoc(player "vfx-t" (get(player "vfx-t" 0) + (dt * get(player "speed" 1)))) player)
       =>: vector(assoc-in(ents [id "anim"] player) into(evs fired))
