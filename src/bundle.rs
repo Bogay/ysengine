@@ -310,7 +310,7 @@ impl Engine {
             if v > RELEASE_GLIBC {
                 notes.push(format!(
                     "  engine: newer than the release build's glibc {}.{}: Linux systems with an older glibc can't \
-                     start it; bundle with --engine and the release binary to reach them (README, Sharing a game)",
+                     start it; bundle with --engine and the release binary to reach them (docs/sharing.md)",
                     RELEASE_GLIBC.0, RELEASE_GLIBC.1
                 ));
             }

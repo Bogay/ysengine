@@ -1,4 +1,4 @@
-//! The engine's effects, by the key that names each (README.md, "update"),
+//! The engine's effects, by the key that names each (docs/game-api.md, "update"),
 //! and the `unknown-effect` rule (crates/ysc-host/src/rules.rs): a literal
 //! map handed to `fx` that has none of these keys. The engine skips such an
 //! effect when the game runs (with "unknown effect" on the console), so a
@@ -14,7 +14,7 @@ use std::rc::Rc;
 use ysc::value::Value;
 
 /// Each effect's key: an effect is a map with one of these. A test in the
-/// engine (src/lint.rs) checks the list against the README's table.
+/// engine (src/lint.rs) checks the list against docs/game-api.md's table.
 pub const EFFECTS: &[&str] = &[
     "ask-close",
     "content-scale",

@@ -291,7 +291,7 @@ pub const RULES: &[Rule] = &[
         kind: "engine",
         level: None,
         summary: "a map handed to `fx` with no key the engine reads as an effect",
-        explain: "`fx(s {\"soudn\" \"hit\"})` does nothing when the game runs (the console says \"unknown effect\"). The lint names the nearest effect key (`sound`). Only maps written out in the `fx` call are checked; effects made by functions such as `play-sound` are not. The effect keys are README.md's table under `update`.",
+        explain: "`fx(s {\"soudn\" \"hit\"})` does nothing when the game runs (the console says \"unknown effect\"). The lint names the nearest effect key (`sound`). Only maps written out in the `fx` call are checked; effects made by functions such as `play-sound` are not. The effect keys are docs/game-api.md's table under `update`.",
     },
     Rule {
         id: "bool-if",

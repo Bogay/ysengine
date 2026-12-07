@@ -5,11 +5,11 @@
 //! keys it doesn't know (with "did you mean" for near names), values of the
 //! wrong type, and keys newer than the game's `engine:`. Warnings never stop
 //! a game: a game made for a newer engine may use keys this one doesn't
-//! know, and the README promises old engines ignore them.
+//! know, and docs/stability.md promises old engines ignore them.
 //!
 //! Adding a key: add a row with [`UNRELEASED`] as its version
 //! (scripts/release.sh writes the version in at the next release), read it in
-//! `game::Config::read` or wherever it is used, and list it in the README's
+//! `game::Config::read` or wherever it is used, and list it in docs/game-api.md's
 //! config block (a test checks both ways). The browser's reader is
 //! `web/engine.js` until web-unify moves it into Rust; a test checks it reads
 //! only keys listed here.
@@ -98,7 +98,7 @@ pub struct Key {
     /// (not just look different), so a game using it should say `engine:`
     /// even when it says nothing else.
     pub needs_engine: bool,
-    /// One line on what it does (for tools; the README says more).
+    /// One line on what it does (for tools; docs/game-api.md says more).
     #[allow(dead_code)]
     pub doc: &'static str,
 }
@@ -111,7 +111,7 @@ const fn start_only(k: Key) -> Key {
     Key { start_only: true, ..k }
 }
 
-/// Every key, in the README's order.
+/// Every key, in docs/game-api.md's order.
 pub const KEYS: &[Key] = &[
     key("title", Type::Text, "0.1.0", "the window title; online, players of the same title meet"),
     key("width", Type::Whole, "0.1.0", "logical canvas width (800)"),
@@ -142,7 +142,7 @@ pub const KEYS: &[Key] = &[
     key("plugins", Type::Map, "0.2.0", "each plugin's settings, read with plugin-config (docs/plugins.md)"),
     // Not start-only: a fixed list on hot reload lets a refused game start.
     // needs_engine: an older engine ignores it and starts a game it can't run.
-    Key { needs_engine: true, ..key("requires", Type::Names, "0.2.0", "capabilities the game can't run without (README config section)") },
+    Key { needs_engine: true, ..key("requires", Type::Names, "0.2.0", "capabilities the game can't run without (docs/game-api.md, config)") },
 ];
 
 #[cfg(test)]
@@ -399,11 +399,11 @@ mod tests {
         }
     }
 
-    /// README's config block lists every key, and nothing else.
+    /// docs/game-api.md's config block lists every key, and nothing else.
     #[test]
     fn readme_lists_every_key() {
-        let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).unwrap();
-        let start = readme.find("### `config()` (optional)").expect("README config section");
+        let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/game-api.md")).unwrap();
+        let start = readme.find("## `config()` (optional)").expect("docs/game-api.md config section");
         let block = &readme[start..];
         let block = &block[block.find("```yaml").unwrap()..];
         let block = &block[..block[7..].find("```").unwrap() + 7];
@@ -413,10 +413,10 @@ mod tests {
             .filter_map(|l| l.trim().split(':').next())
             .collect();
         for k in KEYS {
-            assert!(listed.contains(&k.name), "README's config block doesn't list {}", k.name);
+            assert!(listed.contains(&k.name), "docs/game-api.md's config block doesn't list {}", k.name);
         }
         for n in &listed {
-            assert!(find(n).is_some(), "README's config block lists {n}, which config_keys.rs doesn't know");
+            assert!(find(n).is_some(), "docs/game-api.md's config block lists {n}, which config_keys.rs doesn't know");
         }
     }
 

@@ -9,7 +9,7 @@ a map is built or loaded (or a live edit changes it), never per frame.
 Terrains live in **tileset** files, `tilesets/<name>.yaml`. `init` gets them as
 `env.tilesets` (`{name: tileset}`); they live-reload while `run` is going
 (`input.scene-edit` under `"tilesets"`), ship in bundles and work in the
-browser, like the other scene files (see the README, "Scene files"). A scene
+browser, like the other scene files (see [Scene files](../game-api.md#scene-files)). A scene
 tilemap layer uses one with `tileset: <name>` (see
 [scene](scene.md#tilemap-layers-with-a-tileset)); a grid in code uses
 `terrain-resolve` directly.

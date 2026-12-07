@@ -1,0 +1,129 @@
+# Commands and dev tools
+
+Everything the `gay-engine` binary does, the dev tools in a game's window, playing online and in a
+browser, and what happens when a game fails. The game API itself is in [game-api.md](game-api.md).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `gay-engine --version` | Print the engine version and the file formats it reads. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--history N] [--profile-out F.json] [--flame F.svg] [--trace F.json] [--vfx-quality Q]` | Play. `--history N` keeps N states for F2 time travel (default 600, `0` turns it off; the game's `history` config key sets the same). `--vfx-quality 0.5` draws half the [particle file](prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](performance.md#which-functions-take-the-time---profile) and [what takes the memory](performance.md#what-takes-the-memory) when the window closes; `--flame` writes a flame graph, `--trace` a timeline for Perfetto and `--profile-out` a JSON report ([docs](performance.md#where-the-time-goes-call-by-call---flame-and---trace)). |
+| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback] [--name N] [--meta JSON] [--watch]` (or `wss://`) | Play online with the other players in ROOM, or with `--watch`, [watch](multiplayer.md#spectators) their game without a seat. `--netcode` overrides the game's [netcode](multiplayer.md#rollback). `--name` and `--meta` tell the others who you are ([player meta](multiplayer.md#player-meta); they work with `--relay` too). See [Online multiplayer](#online-multiplayer). |
+| `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](multiplayer.md#the-lobby). |
+| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](multiplayer.md#testing-on-a-slow-network). |
+| `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
+| `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
+| `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
+| `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
+| `gay-engine bundle <dir> --out DIR\|F.zip [--web] [--engine FILE]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](sharing.md#sharing-a-game). |
+| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--scale N] [--profile] [--profile-out F.json] [--flame F.svg] [--trace F.json]` | Headless: run the game on recorded input and save PNG frames and the final state. The frames are the game's size; `--scale 3` draws them three times as big, as a window that size shows the game (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`). `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](performance.md#which-functions-take-the-time---profile) and [the memory](performance.md#what-takes-the-memory); `--flame`, `--trace` and `--profile-out` write it to files, as with `run`. |
+| `gay-engine movie <dir> --input FILE --out DIR\|F.gif\|F.mp4 [--from S] [--to S] [--fps N] [--scale N] [--mute]` | Headless: play a recording and save it as a movie: PNG frames in DIR (`frame-00000.png`, ...), an animated GIF, or, when `ffmpeg` is on the PATH, a video (`.mp4`, `.webm`, `.mov`, `.mkv`). The replay is exact, in the recording's languages (or `--locale`), so every frame is what the player saw. `--from`/`--to` cut it to that span of game time, in seconds (`--to` is needed without `--input`); `--fps` defaults to the tick rate (30 for a GIF; 2 for a turn-based game, GIF or not, where each update is a frame); `--scale 2` draws it twice as big and `0.5` half as big, as a window that size shows the game, as `shot --scale` does (shapes, TTF text and 3D at full resolution, sprites scaled with the game's `filter`), so a 1080p or 4K trailer of a small game stays sharp. Sound and music are mixed offline in step with the frames (to the sample, however slow the render): a video gets them as its sound track, PNG frames get `audio.wav` (48 kHz stereo) beside them; a GIF has none, and `--mute` leaves them out. Desktop only. |
+| `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [testing.md](testing.md). |
+| `gay-engine fmt <dir\|file.ys>... [--check]` | Lay out a game's YS (`main.ys`, `src/`, `plugins/`, `tests/`) or the named files without changing what it means: remove trailing whitespace (not inside `\|`/`>` text blocks), turn CRLF into LF, end each file with one newline. A change is kept only when the file compiles to the same code. `--check` changes nothing and exits 1 when a file would change. See [lsp.md](lsp.md#gay-engine-fmt). |
+| `gay-engine lint <dir>... [-D\|-W\|-A RULE] [--max-line N] [--no-layout] [--strict] [--json]` | Check games' YS without running them, with the same checks as the editor and `lsp` plus layout ones (trailing whitespace, line ends, the final newline, lines over `--max-line`), at the levels in the game's `lint.yaml`. One line per problem; exits 1 on an error (on any problem with `--strict`), for CI. `--rules` lists the rules, `--explain RULE` describes one. See [lint.md](lint.md). |
+| `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [lsp.md](lsp.md). |
+| `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [doc-comments.md](doc-comments.md). |
+| `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline-ysc.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [performance.md](performance.md#regression-check). |
+| `gay-engine bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
+| `gay-engine licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](notices.md#third-party-notices). |
+
+While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
+On ysc, when `init` changed, the keys a fresh `init(env)` returns that the state lacks are added to it,
+so a new field starts with its init value; only a changed macro starts the game over.
+A YS error pauses the game and shows an error overlay until the file is fixed.
+
+## Dev tools: overlay and time travel
+
+In a `run` or `replay` window:
+
+- **F1** shows an overlay with FPS, update time, the time spent inside YS, the GPU time
+  per frame (where the GPU has timestamp queries; see docs/performance.md), updates per
+  second, the draw-command count, a graph of the last 600 ticks' times (a line at one
+  tick's budget, spikes in red; see docs/performance.md) and the current state,
+  pretty-printed (PgUp/PgDn scroll it).
+- **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
+  or 600 turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back and forward through them (Shift: 10 at
+  a time, Home/End: oldest and newest, `[`/`]`: the previous/next spike, marked red on the
+  timeline) and Up/Down scroll the state view. F2 again resumes
+  from the state on screen; the states after it are dropped. Pausing, editing `main.ys`
+  and resuming is a good way to try a fix on the moment that went wrong.
+
+Recordings stay replayable: with `--record`, resuming from an earlier state cuts the file back
+to that state, and in `replay` the inputs after it are played again. Save slots are not rewound.
+
+## Online multiplayer
+
+```bash
+gay-engine serve                                         # the relay, on port 7878
+gay-engine run games/pong --net ws://localhost:7878/pong # on each player's machine
+# or in a browser: web/play.html?net=ws://localhost:7878/pong#pong
+gay-engine run games/pong --relay ws://localhost:7878     # or pick a room in the lobby
+# in a browser: web/play.html?relay=ws://localhost:7878#pong
+```
+
+Every machine runs the same game on the same inputs (lockstep): `update` gets
+`input.players`, every player's input in player order, and `init` gets `env.net`
+(`{"me" 0 "players" 2}`). The relay only forwards inputs; it never runs a game.
+Messages are YAML documents. Native and browser players can share a room.
+The [net](prelude/net.md) prelude module reads it all, and the same game
+still runs alone. With `--relay` (or `relay:` in `config()`), the game starts in
+the relay's lobby instead: the [lobby](prelude/lobby.md) prelude module has a
+ready-made room browser built with the ui widgets, and `games/pong` uses it.
+A player who drops out mid-match (lost network, closed window or tab) has 30
+seconds to come back: the engine reconnects by itself, and starting it again
+with the same `--net` URL (or reloading the page) takes the seat back and
+replays the match up to now. See [Rejoining](multiplayer.md#rejoining).
+See [multiplayer.md](multiplayer.md), and
+[cloudflare.md](cloudflare.md) to run the relay on Cloudflare Workers
+and host the game on Cloudflare Pages.
+
+## In a browser
+
+```bash
+scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/#pong
+```
+
+The browser engine runs the same games, on ysc built to wasm, in any current browser: it
+draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither
+gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
+online with desktop players. Three pages: `web/index.html` (an editor with hot reload and
+a REPL into the running game), `web/play.html` (the player alone, what `bundle --web`
+ships) and `web/edit.html` (the [scene editor](editor.md)).
+
+`scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc and the wgpu renderer
+in one, which every page needs) and the physics (name one, as in `scripts/build-web.sh
+engine`, to build only that), installing
+the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. The
+first run takes a few minutes; later runs only rebuild what changed.
+
+Open the pages through `serve.py` or another web server, not as `file://`. See
+[web/README.md](../web/README.md) for the REPL and how the pages work.
+
+## When something goes wrong
+
+- **A YS error** pauses the game with the error on screen, and fixing the code (or the
+  scene file) and saving picks it up again. In a desktop bundle, which players run, the
+  screen speaks to the player instead ("THE GAME STOPPED", Esc quits) and the error goes
+  to `crash.log` next to its saves in the player's data folder (the path is on the
+  screen). The web player page shows a crash screen with
+  **Save crash log**.
+- **A crash in the engine** (a Rust panic) doesn't close the window: it shows a crash
+  screen, and `crash.log` (message, place, backtrace, engine and OS) goes next to a
+  bundle's saves in the player's data folder, else in the game's folder (for `edit`, the
+  folder being edited), or the temp folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N,
+  to try it. Errors before the game runs, like no display or no usable GPU, say what to
+  do and are logged the same way.
+- **Games can't quit the engine.** `System/exit` and YS's `exit` stop the game with an
+  error instead (they would close the editor or a host too); quit with `{"quit" true}`.
+- **An endless loop** stops the game after 5 s (20 s for a load or a hot reload) with
+  "stopped after 5 s: this kept running (an endless loop?)", instead of freezing the window
+  or the browser tab. Very deep recursion stops with a "stack overflow" error.
+- **A runaway allocation** stops the game the same way once its memory goes past the
+  limit, 1024 MB unless `config` sets `memory-limit` (in MB): "stopped: the game's memory
+  went over its limit of 1024 MB (a runaway allocation?)", instead of the operating system
+  killing the engine (or the editor, with unsaved work) or the browser crashing the tab.
+  In the browser the page's game and the games it hosts share one limit.
+
+[troubleshooting.md](troubleshooting.md) covers problems before the game runs:
+building, no window, no GPU, no sound, and the browser.

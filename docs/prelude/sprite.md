@@ -1,7 +1,7 @@
 # sprite (`src/prelude/70-sprite.ys`)
 
 Frame animation over the named regions of a sprite sheet. The sheet and its
-atlas file are described in the README under "Sprite sheets"; this module only
+atlas file are described in [Sprite sheets](../drawing.md#sprite-sheets); this module only
 picks which region to draw, so it stays pure.
 
 ## Animations
@@ -62,7 +62,7 @@ same folder, with `tracks` in place of `frames`). New keys this module reads
 will be optional, with defaults that keep today's behaviour.
 
 While `run` is going, a saved clip file reaches the game in
-`input.scene-edit` under `"animations"` (see the README, "Scene files"), and
+`input.scene-edit` under `"animations"` (see [Scene files](../game-api.md#scene-files)), and
 the scene module's default `scene-edited` refreshes `s["animations"]` and the
 clips its spawned files use, so the change shows at once. The browser reads
 the same files.

@@ -1,0 +1,45 @@
+# Licenses and third-party notices
+
+GAY Engine is released under the [MIT License](../LICENSE). The four Rust crates (`gay-engine`,
+`web/physics`, `web/engine`, `relay/cloudflare`) declare `license = "MIT"` in their `Cargo.toml`.
+
+Third-party code keeps its own license:
+
+- `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
+- Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
+  except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
+  file-level copyleft: it does not affect this crate's license, but a shipped binary must say
+  where the Symphonia source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
+  which asks for their notices to travel with binaries.
+
+## Third-party notices
+
+The engine carries its own notices, in `notices.yaml` at the repo root: one entry per crate or
+asset with its name, version, SPDX license, repository and the license files the crate ships (each
+text once, in `texts`). Crates that ship no license file get the standard text from `licenses/`.
+The `native` list is the binary's crates and the editor's fonts; the `web` list is a web
+export's: the `web/engine` and `web/physics` wasm crates and js-yaml. The file is
+generated at release time (`scripts/notices.sh`, run by `scripts/release.sh`; `--check` fails when it
+is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
+from it (`build/notices.rs`).
+
+The native plugins compiled in are listed too, under `plugins:` (and "Native plugins compiled in"
+in the text), each with its version, SPDX licence and any notice it ships (`NativePlugin`'s
+`version`, `license` and `notice`). An engine built with an app's own native plugins
+(`GAY_PLUGINS`, [plugins.md](plugins.md#a-plugin-of-your-own)) makes its notices again
+while it builds, from the lockfile it builds with, so the app's plugin crates and everything they
+pull in are listed with the rest; so does the browser module (`scripts/build-web.sh`).
+
+- `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
+  and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
+  web export's part).
+- `gay-engine bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
+  in every bundle, desktop or web.
+- A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
+  `run`, bundles and the browser (see [fs](prelude/fs.md#the-engines-own-files-engine)).
+  The [credits package](packages/credits.md) shows it as a credits screen in one call,
+  and the editor's Aa menu has the same view (**Third-party notices**).
+
+A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games
+credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `games/ldtk-demo`, LDtk's
+sample level and tileset (MIT, `games/ldtk-demo/assets/LDtk-LICENSE.txt`).

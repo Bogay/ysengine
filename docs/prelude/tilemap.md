@@ -4,7 +4,7 @@ Tile grids: read them from text, look up and change cells, convert between
 world pixels and cells, collide a moving rect with solid tiles, and find
 paths with A* (with costs per tile), flow fields for many chasers, paths
 on any grid or waypoint graph, and move along a path. Draw a grid with the
-`tilemap` draw command (see the README), which `tilemap-view` builds for you.
+`tilemap` draw command (see [Tilemaps](../drawing.md#tilemaps)), which `tilemap-view` builds for you.
 For edge and corner tiles picked from a cell's neighbours (autotiling), see
 [terrain](terrain.md).
 

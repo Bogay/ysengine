@@ -24,7 +24,7 @@
 ED-INPUT-PATH =: "input.yaml"
 ED-INPUT-NEW =:: {format: 1, actions: {}}
 
-# The key names the engine sends (README "Key names", "Mouse", "Gamepads",
+# The key names the engine sends (docs/game-api.md "Key names", "Mouse", "Gamepads",
 # "Touch").
 ED-INPUT-KEY-NAMES =: "[a-z0-9]|left|right|up|down|space|enter|escape|tab|backspace|delete|home|end|shift|ctrl|alt|meta"
 ED-INPUT-KEY-MOUSE =: "|mouse-(left|right|middle|back|forward)|wheel-(up|down|left|right)"

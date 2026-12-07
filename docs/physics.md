@@ -1,0 +1,31 @@
+# Physics
+
+Rigid bodies with [Rapier](https://rapier.rs), in 2D or 3D: boxes, balls, capsules, polygons
+and line terrain, joints (hinges, sliders, ropes, springs, welds), ray casts, area queries and
+a character mover for platformers. The world lives in the engine, keyed by ids you choose;
+`physics` effects change it, and each `update` gets what moved as `input.physics`:
+
+```yaml
+defn init(env):
+  world =: phys-world({"gravity" [0 900] "unit" 32})
+  floor =: phys-add("floor" {"type" "fixed" "pos" [320 340] "shape" "box" "size" [640 20]})
+  ball =: phys-add("ball" {"pos" [320 0] "shape" "ball" "radius" 12 "density" 0.002})
+  =>: fx({"seed" env.seed} world floor ball)
+
+defn update(s in):
+  s =: phys-sync(s in)                  # input.physics into the state
+  =>: if(in.pressed.space fx(s phys-impulse("ball" [0 -400])) s)
+
+defn view(s):
+  b =: phys-body(s "ball")              # {"x" "y" "rot" "vx" "vy" "spin"}
+  =>: if(b vector(phys-circle(b 12)) [])
+```
+
+- The engine applies a call's `physics` effects right after it, then steps the world by
+  `input.dt` before the next `update`. Queries (rays, areas) are answered in that next update.
+- The world is a deterministic function of the effects and the `dt`s (Rapier's
+  enhanced-determinism), so recordings, `shot` and the browser give the same bodies, and F2
+  time travel restores the world with the state.
+- The [physics](prelude/physics.md) prelude module has the helpers and every option.
+  `games/tumble` (2D) and `games/dominoes` (3D) use them.
+- In the browser the same Rust code runs as wasm: build it with `scripts/build-web.sh physics`.

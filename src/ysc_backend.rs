@@ -3,7 +3,7 @@
 //! gets its own instance, so games (and the games an editor hosts) never see
 //! each other's names.
 //!
-//! See the project's `ys-compiler/design.md`, and `--runtime` in the README.
+//! See the project's `ys-compiler/design.md`, and docs/yamlscript.md.
 
 use crate::ys::YsError;
 use serde_json::Value;

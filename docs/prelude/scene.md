@@ -89,7 +89,7 @@ layers:
   tile: 16
   rows: ["####", "#..#"]   # text rows (or lists of cells), mapped by the legend
   legend: {"#": wall, ".": null}
-  filter: linear           # optional: draw this layer smooth (see the README's sprite filtering)
+  filter: linear           # optional: draw this layer smooth (see docs/drawing.md, Sprite sheets)
 entities:
 - id: crate1
   prefab: crate            # defaults from prefabs/crate.yaml
@@ -193,7 +193,7 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
     look: {sprite: items, anim: spin, w: 32, h: 32}
   ```
 - **Animated mesh looks.** A look `{mesh: robot, anim: Idle}` plays a clip
-  of the glTF file itself (see [Animated meshes](../../README.md#animated-meshes)), not one from
+  of the glTF file itself (see [Animated meshes](../3d.md#animated-meshes)), not one from
   `animations/`: it draws the `mesh` command with `anim` and `time`, the
   entity's `anim` player time, which `scene-animate` moves as for sprites.
   `scene-anim-play(s id "Walking")` switches the clip (a player clip that is
@@ -203,7 +203,7 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   passes through to the mesh, and so does an `anim` that is already a blend
   list `[[clip time weight] ...]`, `morph` (morph target weights by name,
   such as a face's `{Angry: 1}`), and `attach` (things held on the mesh's
-  bones; see the README; child entities hang on bones with `bone:`, see
+  bones; see [Animated meshes](../3d.md#animated-meshes); child entities hang on bones with `bone:`, see
   "Parent and child entities"). The engine checks the clip names when it
   draws, so a wrong one is an error then. A mesh look with `loop: false` sends
   an `end` event (`{"id" id "name" "end" "clip" name}`, like a timeline's)
@@ -293,7 +293,7 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
     look: [{circle: 10}, {particles: glint}]
   ```
 - **Light looks.** A look `{light: radius}` is a 2D light at the entity:
-  a `light2d` command (README, "2D lights") with `color`, `energy`, `cone`
+  a `light2d` command ([2D lights](../drawing.md#2d-lights)) with `color`, `energy`, `cone`
   and `soft` passed through, moved by `at: [dx dy]` in the entity's space,
   its radius scaled with the entity and a cone pointing along the entity's
   `rot` plus the look's own `rot`. See "Lights" below.
@@ -315,8 +315,8 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   or use `scene-path(s layer-name from to opts)`, which does it for you (see
   [tilemap](tilemap.md#paths-over-a-scenes-tilemap-layer)).
 - **Flipped tiles.** In list rows, a cell `[col row flip]` or
-  `{region: name, flip: n}` draws mirrored (1 in X, 2 in Y, 3 both; see the
-  README's Tilemaps section). The grid keeps the cell as written, so
+  `{region: name, flip: n}` draws mirrored (1 in X, 2 in Y, 3 both; see
+  [Tilemaps](../drawing.md#tilemaps)). The grid keeps the cell as written, so
   `tile-at` returns the list or map.
 - **Camera.** A top-level `camera:` describes how the game's camera follows,
   stops at the level's edges and shakes; see [camera](camera.md#scene-camera).
@@ -681,7 +681,7 @@ entities:
   `z` and `hidden` work as for them. It is not in `scene-tilemaps`.
 - `repeat: x` (or `y`, or `true` for both) makes the image endless along
   that axis: `scene-camera-view` draws it (with the sprite's `repeat` and
-  `offset`, see the README's "Nine-slice and repeating sprites") across the
+  `offset`, see [Nine-slice and repeating sprites](../drawing.md#nine-slice-and-repeating-sprites)) across the
   whole view and around it, anchored at the layer's `x` `y` plus its `offset`.
   `scene-draw` alone covers the scene's `size`.
 - A gameplay layer (walls for `tilemap-move`, paths) should keep parallax
@@ -723,12 +723,12 @@ entities:
   flicker or pulse (`games/lantern` flickers its torches and sweeps its
   searchlight by turning the entity). `s["scene-files"][name]["ambient"]` is
   the ambient `scene-draw` uses: change it there for day and night.
-- Normal maps ([README](../../README.md#normal-maps)): `normal: name` on a
+- Normal maps ([drawing.md](../drawing.md#normal-maps)): `normal: name` on a
   sprite look, an image layer or a tilemap layer gives it one, and `height`
   on a light look says how far above the scene the light is (default a
   quarter of its radius; it grows with the entity's scale like the radius).
   `games/relief` has a normal-mapped wall and shields.
-- Shadows ([README](../../README.md#shadows)): `occluder: true` on a rect,
+- Shadows ([drawing.md](../drawing.md#shadows)): `occluder: true` on a rect,
   circle, poly, polyline, line or sprite look, or on a tilemap layer, makes
   it block the scene's lights (its shadow starts at its far side; its own
   body stays lit). `shadows: false` on a light look ignores occluders, and
