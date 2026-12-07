@@ -29,12 +29,15 @@ defn make-sound(name samples rate=44100):
   hash-map("sound-make" name "rate" rate "samples" samples)
 
 # Stop a voice (its id, or the name of a loop without one), fading out over
-# fade seconds. With no id it stops every voice.
-#   stop-sound("car" 0.3)   stop-sound()
-defn stop-sound(id=nil fade=0):
-  if (fade > 0):
-    then: hash-map("sound-stop" id "fade" fade)
-    else: hash-map("sound-stop" id)
+# fade seconds. With no id it stops every voice. at, like play-sound's
+# "at", begins the stop that many seconds after its tick's nominal time,
+# on the same clock as the sounds it started.
+#   stop-sound("car" 0.3)   stop-sound()   stop-sound("note" 0.05 0.0125)
+defn stop-sound(id=nil fade=0 at=nil):
+  m =: if((fade > 0) hash-map("sound-stop" id "fade" fade) hash-map("sound-stop" id))
+  if at:
+    then: assoc(m "at" at)
+    else: m
 
 # Loop a music track. Returning it again with the same track only changes the
 # volume, so it is safe to return every update. A fade (seconds) crossfades
