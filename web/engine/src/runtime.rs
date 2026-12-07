@@ -33,7 +33,32 @@ fn clock() -> f64 {
 /// Counts the wasm memory in use, for the memory limit (`ysc::mem`): a
 /// runaway allocation stops the game instead of crashing the tab.
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+static GLOBAL: ysc::mem::Counting<Talc> = ysc::mem::Counting(Talc(talc::wasm::new_wasm_dynamic_allocator()));
+
+/// The page's allocator, talc: much faster than Rust's default wasm one
+/// (dlmalloc). Called, not inlined at every allocation, which would add
+/// about 1.3 MB to the module.
+struct Talc(talc::wasm::WasmDynamicTalc);
+
+// SAFETY: every call goes to talc unchanged.
+unsafe impl std::alloc::GlobalAlloc for Talc {
+    #[inline(never)]
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        unsafe { self.0.alloc(layout) }
+    }
+    #[inline(never)]
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        unsafe { self.0.dealloc(ptr, layout) }
+    }
+    #[inline(never)]
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        unsafe { self.0.alloc_zeroed(layout) }
+    }
+    #[inline(never)]
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
+        unsafe { self.0.realloc(ptr, layout, new_size) }
+    }
+}
 
 /// The memory limit for game code on this page, in MB, as on the desktop:
 /// every runtime of the page (the editor and its hosted games) shares the

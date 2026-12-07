@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Faster in the browser: a new allocator.** The web build allocates with talc instead of Rust's default
+  wasm allocator: busy games' ticks are 8% to 13% faster in the browser. The module is about 150 KB bigger
+  gzipped.
 - **YS runs faster: operators in place, smaller values.** `a + b`, `- * /`, the comparisons and `p.x`
   are answered in place for numbers (and small maps), and each value is 24 bytes instead of 64. The
   example games' stress tests tick 16% to 31% faster on desktop and 30% to 40% faster in the browser, with

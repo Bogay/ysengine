@@ -226,7 +226,11 @@ process, so none of the costs above apply in the same way:
   was about a fifth of a tick in a profile. The desktop binary uses mimalloc; in a
   back-to-back run of the swarm probe (1000 moving entities) that took the tick from
   about 3.1 ms to 2.6 ms, and the games' ticks from 5% to 25% (maze 1.05 to 0.78 ms).
-  The browser build keeps Rust's default wasm allocator.
+  The browser build uses talc (web/engine/src/runtime.rs) instead of Rust's default wasm
+  allocator (dlmalloc): in headless Chromium (WebGL2, mean ms per update over each stress
+  run, 2 runs each) Nightglow went from 9.9 to 8.7 ms and Bramblekeep from 8.3 to 7.6;
+  Tidecairn, which allocates less per tick, stayed within noise. The module is about
+  150 KB bigger gzipped (4.48 to 4.61 MB).
 
 Milliseconds per tick in a cloud container (libys: perf/baseline.json and the swarm
 probe; ysc: this change, median of 5 runs):
