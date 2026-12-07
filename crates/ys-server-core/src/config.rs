@@ -400,6 +400,15 @@ impl Cron {
     }
 }
 
+/// Unix time in ms as an RFC 3339 UTC time to the millisecond
+/// (`2026-12-07T09:30:00.123Z`), for JSON log lines.
+pub fn utc_time(ms: u64) -> String {
+    let s = ms / 1000;
+    let (y, mo, d) = civil(s / 86_400);
+    let t = s % 86_400;
+    format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", t / 3600, t / 60 % 60, t % 60, ms % 1000)
+}
+
 /// Days since 1970-01-01 as (year, month 1-12, day 1-31) (Howard Hinnant's
 /// civil_from_days).
 fn civil(days: u64) -> (u64, u64, u64) {
@@ -795,6 +804,8 @@ mod tests {
         // 2026-12-02 (a Wednesday) 09:07 UTC.
         let wed = 1_796_202_420;
         assert_eq!(civil(wed / 86400), (2026, 12, 2));
+        assert_eq!(utc_time(wed * 1000 + 7), "2026-12-02T00:00:00.007Z");
+        assert_eq!(utc_time(0), "1970-01-01T00:00:00.000Z");
         let c = |e: &str| Cron::parse(e).unwrap();
         assert!(c("* * * * *").matches(wed));
         assert!(c("*/7 9 * * *").matches(wed));

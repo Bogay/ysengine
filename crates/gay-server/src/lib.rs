@@ -23,6 +23,7 @@ pub mod bundle;
 pub mod channels;
 pub mod export;
 pub mod lint;
+pub mod log;
 pub mod metrics;
 pub mod server;
 pub mod storage;

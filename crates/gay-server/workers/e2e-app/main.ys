@@ -12,6 +12,7 @@ routes =::
 - [GET,  /sleep,  nap]
 - [GET,  /fetch,  refused]
 - [GET,  /boom,   boom]
+- [GET,  /logged, logged]
 - [POST, /echo,   echo]
 - [GET,  /stream, streamed]
 - [GET,  /last-cron, last-cron]
@@ -107,6 +108,11 @@ defn refused(req):
     fn(res): json(hash-map('ok' res.ok 'error' res.error))
 
 defn boom(req): die('boom')
+
+# A log line and an ask, for the JSON log's request line.
+defn logged(req):
+  say: str('hello ' req.query.who)
+  ask sleep(1): \(text('logged'))
 
 defn echo(req): json(hash-map('body' req.body 'ip' string?(req.ip)))
 

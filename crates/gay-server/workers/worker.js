@@ -147,18 +147,49 @@ function plainEnv(env) {
   return out;
 }
 
+/** GAY_LOG = "json": a request's log lines go in its one log object
+ * (as `gay-server run --log json`); null otherwise (printed as they come). */
+const newInfo = (env) => ({ log: env.GAY_LOG === 'json' ? [] : null, asks: 0 });
+
+/** An error about request `id`: in its log object, or printed. */
+function logError(info, id, msg) {
+  if (info?.log) info.log.push(`error: ${msg}`);
+  else console.error(`[${app.main}] request ${id}: ${msg}`);
+}
+
+/** The bytes a reply sends (none for a streamed one). */
+async function bytesOf(reply, info, head) {
+  if (info.stream) return undefined;
+  if (head || reply.body === null) return 0;
+  if (info.bytes !== undefined) return info.bytes;
+  const len = reply.headers.get('content-length');
+  return len !== null ? Number(len) : (await reply.clone().arrayBuffer()).byteLength;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const t0 = Date.now();
+    const info = newInfo(env);
     let reply;
     try {
-      reply = await handle(request, env, ctx);
+      reply = await handle(request, env, ctx, info);
     } catch (e) {
-      console.error(e);
+      if (info.log) info.log.push(`error: ${e && e.stack ? e.stack : e}`);
+      else console.error(e);
       reply = jsonReply(500, { error: 'internal error' });
     }
-    if (request.method === 'HEAD') reply = new Response(null, reply);
-    if (env.GAY_LOG === '1') console.log(`${request.method} ${new URL(request.url).pathname} ${reply.status} ${Date.now() - t0} ms`);
+    const head = request.method === 'HEAD';
+    if (head) reply = new Response(null, reply);
+    if (info.log) {
+      // One object per request, which Workers Logs indexes field by field.
+      const line = { time: new Date(t0).toISOString(), id: info.id, method: request.method, path: new URL(request.url).pathname, status: reply.status, ms: Date.now() - t0, asks: info.asks };
+      const bytes = await bytesOf(reply, info, head);
+      if (bytes !== undefined) line.bytes = bytes;
+      line.log = info.log;
+      console.log(line);
+      // A streamed reply's later parts log on their own.
+      info.log = [];
+    } else if (env.GAY_LOG === '1') console.log(`${request.method} ${new URL(request.url).pathname} ${reply.status} ${Date.now() - t0} ms`);
     return reply;
   },
 
@@ -172,16 +203,22 @@ async function runScheduled(controller, env) {
   const t0 = Date.now();
   const id = `cron-${Date.now().toString(16)}-${(nextId++).toString(16)}`;
   const event = { cron: controller.cron, time: controller.scheduledTime, now: Date.now(), env: plainEnv(env), id };
-  const req = {};
+  const info = newInfo(env);
+  const req = { info };
   core.fetchAlso(env.GAY_FETCH_ALSO);
   const out = await settle(core.scheduled(event), env, Date.now() + core.settings['deadline-ms'], id, req);
   req.sub?.close();
-  await later(out, env, id);
+  await later(out, env, id, info);
   const status = out.reply ? out.reply.status : out.stream ? out.stream.status : 500;
   if (out.stream) core.drop(out.k, out.generation);
-  if (out.late) console.error(`[${app.main}] cron ${controller.cron} (${id}): no answer in ${core.settings['deadline-ms']} ms`);
-  else if (!out.reply && !out.stream) console.error(`[${app.main}] cron ${controller.cron} (${id}): ${out.error}`);
-  if (env.GAY_LOG === '1' || status >= 500) console.log(`cron ${controller.cron} ${status} ${Date.now() - t0} ms`);
+  const why = out.late ? `no answer in ${core.settings['deadline-ms']} ms` : !out.reply && !out.stream ? out.error : null;
+  if (info.log) {
+    if (why !== null) info.log.push(`error: ${why}`);
+    console.log({ time: new Date(t0).toISOString(), id, cron: controller.cron, status, ms: Date.now() - t0, asks: info.asks, log: info.log });
+  } else {
+    if (why !== null) console.error(`[${app.main}] cron ${controller.cron} (${id}): ${why}`);
+    if (env.GAY_LOG === '1' || status >= 500) console.log(`cron ${controller.cron} ${status} ${Date.now() - t0} ms`);
+  }
   // A failed run throws, so the Workers dashboard counts it as failed.
   if (status >= 500) throw new Error(`cron ${controller.cron}: ${out.error || 'failed'}`);
 }
@@ -194,7 +231,7 @@ async function readBody(request, limit) {
   return buf.length > limit ? null : buf;
 }
 
-async function handle(request, env, ctx) {
+async function handle(request, env, ctx, info) {
   core.fetchAlso(env.GAY_FETCH_ALSO);
   const s = core.settings;
   // Text bodies may be up to limits.body-kb, uploads up to limits.upload-mb:
@@ -207,6 +244,7 @@ async function handle(request, env, ctx) {
   // As gay-server: the last X-Forwarded-For address is the one the proxy added.
   const ip = request.headers.get('cf-connecting-ip') || (forwarded ? forwarded.split(',').pop().trim() : '') || '127.0.0.1';
   const id = request.headers.get('cf-ray') || `${Date.now().toString(16)}-${(nextId++).toString(16)}`;
+  info.id = id;
   const meta = {
     method: request.method,
     target: url.pathname + url.search,
@@ -218,14 +256,14 @@ async function handle(request, env, ctx) {
   };
   const deadline = Date.now() + s['deadline-ms'];
   // The body stays here for blob asks that keep or read an upload.
-  const req = { body };
+  const req = { body, info };
   // The client went away (compatibility flag enable_request_signal): a
   // channel receive waiting for it answers "gone" at once, rather than at
   // the next part the stream sends.
   request.signal?.addEventListener('abort', () => req.sub?.close(true));
   let out = await settle(core.begin(meta, body), env, deadline, id, req);
   // What the reply left for later runs once it is sent (as gay-server does).
-  if (out.later?.length) ctx?.waitUntil(later(out, env, id));
+  if (out.later?.length) ctx?.waitUntil(later(out, env, id, info));
   // A streamed reply keeps its subscriptions until the stream ends.
   if (!out.stream) req.sub?.close();
   if (out.late) return jsonReply(504, { error: `no answer in ${s['deadline-ms']} ms (app.yaml limits.deadline-ms)`, id });
@@ -234,11 +272,15 @@ async function handle(request, env, ctx) {
   if (out.reply?.blob) return blobReply(out.reply, request, env, own);
   if (out.reply) {
     const empty = [101, 204, 205, 304].includes(out.reply.status);
+    info.bytes = empty ? 0 : out.body.length;
     return new Response(empty ? null : out.body, { status: out.reply.status, headers: own(out.reply.headers) });
   }
-  if (out.stream) return new Response(parts(out, env, id, req), { status: out.stream.status, headers: own(out.stream.headers) });
+  if (out.stream) {
+    info.stream = true;
+    return new Response(parts(out, env, id, req), { status: out.stream.status, headers: own(out.stream.headers) });
+  }
   if (out.status >= 400 && out.status < 500) return jsonReply(out.status, { error: out.error });
-  console.error(`[${app.main}] request ${id}: ${out.error}`);
+  logError(info, id, out.error);
   return jsonReply(500, env.GAY_DEV === '1' ? { error: out.error, id } : { error: 'internal error', id });
 }
 
@@ -246,13 +288,16 @@ async function handle(request, env, ctx) {
  * streamed reply's head, a chunk, the end, an error, or {late} after the
  * deadline. */
 async function settle(out, env, deadline, id, req) {
+  const info = req.info;
   for (;;) {
-    for (const line of out.log || []) console.log(`[${app.main}] ${line}`);
+    if (info?.log) info.log.push(...(out.log || []));
+    else for (const line of out.log || []) console.log(`[${app.main}] ${line}`);
     if (!out.jobs) {
       if (out.error !== undefined && out.status !== 400) out.id = id;
       return out;
     }
     const { k, generation } = out;
+    if (info) info.asks++;
     let timer;
     const late = new Promise((ok) => { timer = setTimeout(() => ok(null), Math.max(0, deadline - Date.now())); });
     const answers = await Promise.race([Promise.all(out.jobs.map((j) => job(j, env, deadline, req))), late]);
@@ -285,10 +330,13 @@ function parts(head, env, id, req) {
         req.sub?.close();
       } else {
         const why = out.late ? 'no part before the deadline' : out.error;
-        console.error(`[${app.main}] request ${id}: ${why}`);
+        logError(req.info, id, why);
         controller.error(new Error(why));
         req.sub?.close();
       }
+      // JSON log: a part's lines go on their own, with the request's id.
+      const info = req.info;
+      if (info?.log?.length) console.log({ time: new Date().toISOString(), id, log: info.log.splice(0) });
     },
     cancel() {
       // The client went away: a receive waiting now answers "gone".
@@ -300,14 +348,15 @@ function parts(head, env, id, req) {
 
 /** A reply's `later` jobs: all at once, with a request's deadline; a
  * failed one is logged, and nothing waits for the answers. */
-async function later(out, env, id) {
+async function later(out, env, id, info) {
   if (!out.later?.length) return;
   const deadline = Date.now() + core.settings['deadline-ms'];
   const answers = await Promise.all(out.later.map((j) => job(j, env, deadline, {})));
   answers.forEach(([, a], n) => {
     if (a && a.error !== undefined && a.ok !== true) {
       const kind = Object.keys(out.later[n]).find((k) => k !== 'i');
-      console.error(`[${app.main}] request ${id}: later ${kind}: ${a.error}`);
+      if (info?.log) console.log({ time: new Date().toISOString(), id, log: [`error: later ${kind}: ${a.error}`] });
+      else console.error(`[${app.main}] request ${id}: later ${kind}: ${a.error}`);
     }
   });
 }

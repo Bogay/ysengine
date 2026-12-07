@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **gay-server backups and JSON logs.** `gay-server db backup <app> out.sqlite` copies an app's
+  database consistently while the server runs; `gay-server db restore <app> in.sqlite` checks a copy
+  and puts it in place (keeping the old one as `<db>.old`), and refuses while a server has the
+  database open. `gay-server run --log json` writes one JSON object per request (time, id, method,
+  path, status, ms, asks, bytes, and the app's log lines for it); on Workers, `GAY_LOG = "json"`
+  logs the same object for Workers Logs.
 - **Files in gay-server: blobs.** `blob-put(key handle)` keeps an upload (`blob-put-text` keeps text),
   `blob-head`, `blob-list` (pages), `blob-delete`, `blob-text`, and `blob-read(key start end)` /
   `upload-read(handle start end)` read a byte range as base64 without the whole file entering YS.
