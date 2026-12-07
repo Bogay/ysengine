@@ -1526,6 +1526,9 @@ and `shot` show the same pose.
   take `anim`; draw each animated mesh with its own `mesh` command.
 - An unknown clip is an error that names the file's clips; `anim` on a mesh without
   animations is an error too.
+- In scene files a look `{mesh: robot, anim: Idle, fade: 0.2}` plays the clip on the
+  entity's `anim` player, and `scene-anim-play` crossfades to another (see
+  [scene](docs/prelude/scene.md), "Animated mesh looks").
 
 #### Meshes made at run time
 

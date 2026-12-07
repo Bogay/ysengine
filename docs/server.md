@@ -69,6 +69,7 @@ A handler gets one map:
 | `params` | from the route: `{"id" "a b"}` |
 | `query` | decoded; a key given twice is a list: `{"tag" ["a" "b"]}` |
 | `headers` | names lowercased; a header sent twice is joined with `", "` |
+| `cookies` | the `Cookie` header as a map: `{"sid" "4f2a.."}`. Values as sent (no percent decoding, surrounding quotes taken off); a pair with a bad name or value is left out, and a name sent twice keeps its first value |
 | `body` | the JSON for `application/json`, the fields for a form, else nil |
 | `text` | the body as text, when it isn't JSON or a form |
 | `body-error` | why a JSON body didn't parse (then `body` is nil) |
@@ -87,6 +88,26 @@ reply(204)       reply(status headers)   redirect(url)   redirect(301 url)
 ```
 
 A plain value works too: a string is text, nil is a 204, any other value is JSON.
+
+A header whose value is a list is sent once per item, which is how a reply sets two
+cookies: `reply(303 hash-map("location" "/" "set-cookie" ["a=1; Path=/" "b=2; Path=/"]))`.
+`append-header(reply name value)` adds one more value to a header (middleware adding a
+cookie to a reply that may already set one).
+
+### Work after the reply
+
+`later(answer effect)` sends `answer` and then does `effect` (any ask: `kv-put`, `sql`,
+`fetch`, `publish`), so the client doesn't wait for work it doesn't need to see, such as
+refreshing a session's last-seen time or counting a visit. Nothing gets its answer; a
+failed one is logged (and counted in metrics). Several `later`s do their effects all at
+once; at most `limits.asks` of them. A graceful stop (SIGTERM) waits for them within
+`drain-ms`, as for requests; on Workers they run under `ctx.waitUntil`. `answer` may still
+ask (as with `after`).
+
+```yaml
+defn page(req):
+  later: html(render(req)) kv-put(str('seen:' req.ip) req.now 86400)
+```
 
 ### Replies in parts
 
@@ -132,8 +153,11 @@ defn weather(req):
 - `fetch(url)`, `fetch(url {"method" "post" "body" data "headers" {..} "timeout" secs})`:
   answers `{"ok" "status" "body"}` (the body parsed as JSON, or nil with `"text"`), or
   `{"ok" false "status" 0 "error" ..}`. Only hosts listed in `app.yaml` `fetch:` can be
-  reached, redirects are not followed, and GET and POST with JSON bodies are what it sends
-  for now (it is the engine's `http` effect client).
+  reached (and in `dev`/`run`, hosts given with `--fetch-also HOST`, such as a fake OAuth
+  provider on localhost; `GAY_FETCH_ALSO = "host,host"` on a Worker), redirects are not
+  followed, and it sends GET, and POST with a JSON body or, with `"form" {name value}` in
+  place of `"body"`, form fields (`application/x-www-form-urlencoded`, which OAuth token
+  endpoints want). It is the engine's `http` effect client, so games can send forms too.
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers.
 - Storage and crypto: see below.
@@ -264,7 +288,8 @@ To change the reply, wrap with `after`, which also waits through any asks the ha
 makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.
 
 `cors` answers preflights and lets any origin call; `cors-with(headers)` sets your own.
-Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`.
+Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
+`append-header(reply name value)`.
 
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
@@ -575,15 +600,17 @@ A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`;
 
 - `request`: `method` (GET), `path` (with the query), `headers`, `body` (a map or list is
   sent as JSON, a string as text), `now`.
-- `reply`: `status`, `headers` (the ones listed), and `json`, `text` or `html`. A `json`
-  map must match exactly.
+- `reply`: `status`, `headers` (the ones listed; one of a header's values is enough), and
+  `json`, `text` or `html`. A `json` map must match exactly. `later` checks the effects the
+  reply left for after it (a list; each matches with the keys it lists, as `answers`' `ask` does).
 - Each test runs in a fresh isolate. `scripts/check.sh` runs the tests of every
   `backend/*/` app.
 
 With `--db`, storage and crypto asks run for real instead of taking scripted answers:
 each test file gets a fresh database (with the migrations), and its tests share it in
 order, so one test can post what the next reads. `answers` then lists only the other
-asks (fetch, sleep).
+asks (fetch, sleep). A reply's `later` effects are done too (storage and crypto ones),
+before the next test.
 
 ## Lint
 

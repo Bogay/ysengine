@@ -160,6 +160,8 @@ input_kinds! {
     /// An HTTP request's target (path and query) and body, as the app sees
     /// them.
     ServerRequest = "server-request",
+    /// A request's `Cookie` header, as `req.cookies`.
+    ServerCookies = "server-cookies",
     /// The certificate and key files of `gay-server --tls` (PEM).
     TlsPem = "tls-pem",
     /// An app appended to a gay-server binary (`gay-server build`): its files.
@@ -805,6 +807,51 @@ impl Fuzzable for ServerRequest {
             out.insert("text".into(), text());
         }
         Ok(ServerRequest(Value::Object(out)))
+    }
+}
+
+/// The most cookies a request may carry; the rest are left out.
+pub const MAX_COOKIES: usize = 64;
+
+/// A request's `Cookie` header (`a=1; b="two"`) as gay-server hands it to
+/// an app in `req.cookies`: name to value. Values stay as sent (no percent
+/// decoding), without the quotes RFC 6265 allows around them. A pair with
+/// no `=`, an empty or bad name, or a bad value is left out; a name sent
+/// twice keeps its first value (browsers send the most specific first).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerCookies(pub Map<String, Value>);
+
+/// A cookie name: an HTTP token (RFC 6265 section 4.1.1).
+pub fn cookie_name_ok(n: &str) -> bool {
+    !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+/// A cookie value's characters (RFC 6265 cookie-octet): no controls,
+/// spaces, quotes, commas, semicolons or backslashes.
+pub fn cookie_value_ok(v: &str) -> bool {
+    v.bytes().all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
+}
+
+impl Fuzzable for ServerCookies {
+    const KINDS: &'static [InputKind] = &[InputKind::ServerCookies];
+    type Input<'a> = &'a str;
+    fn parse(header: &str) -> Result<ServerCookies, LoadError> {
+        let mut out = Map::new();
+        for pair in header.split(';') {
+            if out.len() >= MAX_COOKIES {
+                break;
+            }
+            let Some((name, value)) = pair.split_once('=') else { continue };
+            let (name, mut value) = (name.trim(), value.trim());
+            if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+                value = &value[1..value.len() - 1];
+            }
+            if !cookie_name_ok(name) || !cookie_value_ok(value) || out.contains_key(name) {
+                continue;
+            }
+            out.insert(name.to_string(), Value::String(value.to_string()));
+        }
+        Ok(ServerCookies(out))
     }
 }
 

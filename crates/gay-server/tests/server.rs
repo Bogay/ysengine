@@ -270,3 +270,52 @@ fn scheduled_runs() {
     let e = start(&dir, Options { port: Some(0), ..Options::default() }).err().expect("refused");
     assert!(e.contains("no scheduled(event)"), "{e}");
 }
+
+#[test]
+fn later_runs_after_the_reply_and_a_stop_waits_for_it() {
+    let main = "routes =::\n- [GET, /, home]\n\
+                defn home(req): later(text('sent') sleep(500))\n";
+    let dir = app("later", main, "limits: {drain-ms: 5000}\n");
+    let s = serve(&dir, 1);
+    let t = Instant::now();
+    assert_eq!(get(&s, "/"), (200, "sent".into()));
+    assert!(t.elapsed() < Duration::from_millis(400), "the reply didn't wait: {:?}", t.elapsed());
+    let t = Instant::now();
+    assert!(s.shutdown(), "the later work finished");
+    assert!(t.elapsed() >= Duration::from_millis(250), "the stop waited for it: {:?}", t.elapsed());
+}
+
+#[test]
+fn test_db_does_later_work() {
+    let main = "routes =::\n- [GET, /put, put]\n- [GET, /seen, seen]\n\
+                defn put(req): later(text('sent') kv-put('k' 1))\n\
+                defn seen(req): ask(kv-get('k') \\(json(_.value)))\n";
+    let dir = app("later-test", main, "");
+    std::fs::create_dir_all(dir.join("test")).unwrap();
+    std::fs::write(
+        dir.join("test/later.yaml"),
+        "- name: put\n  request: {path: /put}\n  reply: {text: sent, later: [{kv: {put: k}}]}\n\
+         - name: seen\n  request: {path: /seen}\n  reply: {json: 1}\n",
+    )
+    .unwrap();
+    let out = gay_server::testrun::run(&dir, None, true).unwrap();
+    assert_eq!((out.passed, out.failed.len()), (2, 0), "{:?}", out.failed);
+}
+
+#[test]
+fn request_cookies() {
+    use gay_server::request::{build, Incoming};
+    use serde_json::json;
+    let req = |headers: &[(&str, &str)]| {
+        let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let env = serde_json::Map::new();
+        build(&Incoming { method: "get", target: "/", headers: &headers, body: &[], ip: "1.2.3.4".into(), id: "t".into(), now: 0, env: &env }).unwrap()
+    };
+    let r = req(&[("cookie", "sid=abc; theme=\"dark\"; sid=late; bad name=1; empty=; noeq")]);
+    assert_eq!(r["cookies"], json!({"sid": "abc", "theme": "dark", "empty": ""}));
+    // Several Cookie fields (HTTP/2) are one list.
+    assert_eq!(req(&[("cookie", "a=1"), ("cookie", "b=2")])["cookies"], json!({"a": "1", "b": "2"}));
+    assert_eq!(req(&[])["cookies"], json!({}));
+    // A value with a space or comma is not a cookie-octet string.
+    assert_eq!(req(&[("cookie", "a=x y; b=1,2; c=ok")])["cookies"], json!({"c": "ok"}));
+}

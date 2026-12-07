@@ -104,8 +104,10 @@ pub struct Request {
     pub id: String,
     pub post: bool,
     pub url: String,
-    /// The JSON body of a POST.
+    /// The body of a POST: JSON, or form fields when `form`.
     pub body: Option<String>,
+    /// The body is `"form"` fields (application/x-www-form-urlencoded), not JSON.
+    pub form: bool,
     pub headers: Vec<(String, String)>,
     /// Headers whose value is a stored secret, by the secret's name: filled
     /// into `headers` when the request goes out ([`fill_secrets`]).
@@ -316,8 +318,18 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         let at = url.port().map(|p| format!("{host}:{p}")).unwrap_or_else(|| host.to_string());
         return Err(failed(format!("{at} is not in config() http")));
     }
+    let form = e.get("form").filter(|f| !f.is_null());
     let body = match (post, e.get("body")) {
         (false, Some(b)) if !b.is_null() => return Err(failed("a get has no body (use post)")),
+        (false, _) if form.is_some() => return Err(failed("a get has no form (use post)")),
+        (true, Some(b)) if form.is_some() && !b.is_null() => return Err(failed("a post has a body or a form, not both")),
+        (true, _) if form.is_some() => {
+            let text = form_body(form.unwrap_or(&Value::Null))?;
+            if text.len() > MAX_REQUEST {
+                return Err(failed(format!("the form is {} KB, more than {} KB", text.len() >> 10, MAX_REQUEST >> 10)));
+            }
+            Some(text)
+        }
         (true, b) => {
             let text = b.unwrap_or(&Value::Null).to_string();
             if text.len() > MAX_REQUEST {
@@ -369,7 +381,39 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         },
         Some(other) => return Err(failed(format!("\"as\" is \"image\" or \"body\", not {other}"))),
     };
-    Ok(Request { id, post, url: url.to_string(), body, headers, secrets, timeout: Duration::from_secs_f64(secs), image })
+    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image })
+}
+
+/// `"form" {name value}` as an application/x-www-form-urlencoded body, in
+/// the map's order: values are text, numbers or true/false (a list sends
+/// the name once per item); nil leaves the field out.
+fn form_body(form: &Value) -> Result<String, Value> {
+    let Value::Object(m) = form else { return Err(failed("form wants a map of fields")) };
+    let mut out = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in m {
+        let list = match v {
+            Value::Array(items) => items.as_slice(),
+            one => std::slice::from_ref(one),
+        };
+        for v in list {
+            match v {
+                Value::Null => {}
+                Value::String(t) => {
+                    out.append_pair(k, t);
+                }
+                Value::Number(_) | Value::Bool(_) => {
+                    out.append_pair(k, &v.to_string());
+                }
+                _ => return Err(failed(format!("form field {k:?} wants text, a number or true/false"))),
+            }
+        }
+    }
+    Ok(out.finish())
+}
+
+/// The content type of a checked POST's body.
+pub fn content_type(req: &Request) -> &'static str {
+    if req.form { "application/x-www-form-urlencoded" } else { "application/json" }
 }
 
 /// The answer for an image that came back and decoded: its name and size.
@@ -464,7 +508,7 @@ pub fn send(req: &Request) -> Answer {
         .build()
         .into();
     let result = if req.post {
-        let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", "application/json");
+        let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", content_type(req));
         for (k, v) in &req.headers {
             r = r.header(k, v);
         }
@@ -772,6 +816,20 @@ mod tests {
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert!(input["http"]["b"]["error"].as_str().unwrap().contains("no secret named \"gone\""), "{input}");
         assert_eq!(input["http"]["a"], json!({"ok": true}));
+    }
+
+    #[test]
+    fn form_bodies() {
+        let r = ok(json!({"http": "post", "url": "https://h.dev/t", "form": {"code": "a b&c", "n": 2, "skip": null, "s": ["x", "y"]}}), &["h.dev"]);
+        assert!(r.form);
+        assert_eq!(r.body.as_deref(), Some("code=a+b%26c&n=2&s=x&s=y"));
+        assert_eq!(content_type(&r), "application/x-www-form-urlencoded");
+        let j = ok(json!({"http": "post", "url": "https://h.dev/t", "body": {"a": 1}}), &["h.dev"]);
+        assert_eq!((j.form, content_type(&j)), (false, "application/json"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/t", "form": {"a": "1"}}), &["h.dev"]).contains("a get has no form"));
+        assert!(err(json!({"http": "post", "url": "https://h.dev/t", "form": {"a": "1"}, "body": 1}), &["h.dev"]).contains("not both"));
+        assert!(err(json!({"http": "post", "url": "https://h.dev/t", "form": {"a": {"b": 1}}}), &["h.dev"]).contains("form field \"a\""));
+        assert!(err(json!({"http": "post", "url": "https://h.dev/t", "form": "a=1"}), &["h.dev"]).contains("form wants a map"));
     }
 
     #[test]

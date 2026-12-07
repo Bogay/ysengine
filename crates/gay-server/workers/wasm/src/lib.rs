@@ -9,13 +9,15 @@
 //!   gs_scheduled(event) -> 0 | 1          {"cron" "time" "id" "now" "env"}: main.ys's scheduled(event)
 //!   gs_resume(k, answers) -> 0 | 1         [[i answer] ..] for the jobs of ask k
 //!   gs_drop(k)                             forget ask k (its request timed out)
+//!   gs_fetch_also(hosts) -> 0              more hosts to fetch, comma-separated (GAY_FETCH_ALSO)
 //!   gs_out_ptr(), gs_out_len()             the last answer; the error's text on 1
 //!
 //! A step's answer is one line of JSON, then (for a reply) a newline and the
 //! body's bytes:
 //!
-//! - `{"reply" {"status" n "headers" [[k v]]} "log" [..]}` `\n` body (for a
-//!   scheduled run, what it ended with, as a reply)
+//! - `{"reply" {"status" n "headers" [[k v]]} "later" [jobs] "log" [..]}` `\n`
+//!   body (for a scheduled run, what it ended with, as a reply); `later`: jobs
+//!   (as below) to do once the reply is sent, answered to no one
 //! - `{"jobs" [{"i" 0 "fetch" {..}} {"i" 1 "sleep" ms} {"i" 2 "sql" ..} {"i" 3 "channel" ..} ..] "k" n "log" [..]}`:
 //!   asks for the Worker, answered with gs_resume(n, ..). Crypto asks and
 //!   bad ones are answered here and never show up as jobs.
@@ -35,7 +37,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use ys_server_core::asks::{failed, reword, sort, Sorted};
 use ys_server_core::config::AppConfig;
-use ys_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Step};
+use ys_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Reply, Step};
 use ys_server_core::load::{load, Json as JsonIn};
 use ys_server_core::request::{build, Incoming};
 use ys_server_core::{crypto, http};
@@ -66,6 +68,8 @@ struct State {
     config: AppConfig,
     pending: HashMap<u64, Pending>,
     next: u64,
+    /// What `later` said, for the step's log.
+    later_log: Vec<String>,
 }
 
 thread_local! {
@@ -137,9 +141,25 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
             "trust-proxy": config.trust_proxy,
             "cron": config.cron.iter().map(|c| c.expr.clone()).collect::<Vec<_>>(),
         });
-        ST.with(|s| *s.borrow_mut() = Some(State { iso, config, pending: HashMap::new(), next: 0 }));
+        ST.with(|s| *s.borrow_mut() = Some(State { iso, config, pending: HashMap::new(), next: 0, later_log: Vec::new() }));
         Ok(out.to_string().into_bytes())
     })())
+}
+
+/// More hosts the app may fetch (`GAY_FETCH_ALSO`, comma-separated: a fake
+/// OAuth provider in tests), as `gay-server dev --fetch-also` adds them.
+#[unsafe(no_mangle)]
+pub extern "C" fn gs_fetch_also(ptr: *mut u8, len: usize) -> u32 {
+    let input = take(ptr, len);
+    put(with_state(|st| {
+        let hosts = String::from_utf8_lossy(&input);
+        for h in hosts.split(',').map(str::trim).filter(|h| !h.is_empty()) {
+            if !st.config.fetch.iter().any(|f| f == h) {
+                st.config.fetch.push(h.to_string());
+            }
+        }
+        Ok(Vec::new())
+    }))
 }
 
 fn text(v: Option<&Json>) -> &str {
@@ -248,6 +268,70 @@ fn error(status: u16, e: &str, st: &mut State) -> Vec<u8> {
     json!({"error": e, "status": status, "log": st.iso.take_log()}).to_string().into_bytes()
 }
 
+/// One ask as a job for the Worker (`{"i" i "fetch" ..}`, `{"i" i "sleep"
+/// ms}`, `{"i" i "sql" ..}`, `{"i" i "channel" ..}`), or its answer when it
+/// is answered here (crypto, random, a bad ask).
+fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<Json, Json> {
+    Ok(match sort(e, config, config.deadline_ms as f64, now) {
+        Sorted::Done(a) => return Err(a),
+        Sorted::Random(body) => {
+            // SAFETY: gs_random fills exactly b.len() bytes of b.
+            return Err(crypto::random(&body, |b| {
+                unsafe { gs_random(b.as_mut_ptr(), b.len()) };
+                Ok(())
+            }));
+        }
+        Sorted::Fetch(r) => json!({"i": i, "fetch": {
+            "method": if r.post { "POST" } else { "GET" },
+            "url": r.url,
+            "headers": r.headers,
+            "body": r.body,
+            "content-type": http::content_type(&r),
+            "timeout-ms": r.timeout.as_secs_f64() * 1000.0,
+            "user-agent": format!("gay-engine/{}", ys_server_core::version::VERSION),
+        }}),
+        Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
+        // worker.js keeps channels in Durable Objects.
+        Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
+        Sorted::Store(e) => {
+            // D1 would run a second statement; SQLite refuses it.
+            if let Some(a) = ys_server_core::sql::more_than_one(&e) {
+                return Err(a);
+            }
+            let mut j = e;
+            j["i"] = json!(i);
+            j
+        }
+    })
+}
+
+/// A reply's `later` effects as jobs for the Worker to do after it
+/// answers (ctx.waitUntil); ones answered here are done already. Too many
+/// (app.yaml limits.asks): none, and a line in the log.
+fn later_jobs(r: &Reply, st: &mut State, now: u64) -> Vec<Json> {
+    let list = r.later();
+    if list.len() > st.config.asks {
+        st.later_log.push(format!("later: more than {} effects (app.yaml limits.asks); none done", st.config.asks));
+        return Vec::new();
+    }
+    let mut jobs = Vec::new();
+    for (i, e) in list.iter().enumerate() {
+        match job(e, i, &st.config, now) {
+            Ok(j) => jobs.push(j),
+            Err(a) if a.get("ok") == Some(&Json::Bool(false)) => st.later_log.push(format!("later: {}", text(a.get("error")))),
+            Err(_) => {}
+        }
+    }
+    jobs
+}
+
+/// The log lines since the last step, with what `later` said.
+fn log(st: &mut State) -> Vec<String> {
+    let mut l = st.iso.take_log();
+    l.append(&mut st.later_log);
+    l
+}
+
 /// Answer what the app gave: a reply, jobs for the Worker, or (with every
 /// ask answered here) straight on into the app again.
 fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u64, part: bool) -> Vec<u8> {
@@ -263,7 +347,8 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
             Err(e) => return error(500, &e, st),
             Ok(Step::Stream { reply, k }) if !part => {
                 let n = pull(st, k);
-                let head = json!({"stream": {"status": reply.status, "headers": reply.headers}, "k": n, "log": st.iso.take_log()});
+                let later = later_jobs(&reply, st, now);
+                let head = json!({"stream": {"status": reply.status, "headers": reply.headers}, "k": n, "later": later, "log": log(st)});
                 return head.to_string().into_bytes();
             }
             Ok(Step::Chunk { text, k }) if part => {
@@ -277,7 +362,8 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
             Ok(Step::Stream { .. } | Step::Chunk { .. } | Step::End) => return error(500, "a streamed reply's part out of place", st),
             Ok(Step::Reply(_)) if part => return error(500, "a reply in the middle of a streamed one", st),
             Ok(Step::Reply(r)) => {
-                let head = json!({"reply": {"status": r.status, "headers": r.headers}, "log": st.iso.take_log()});
+                let later = later_jobs(&r, st, now);
+                let head = json!({"reply": {"status": r.status, "headers": r.headers}, "later": later, "log": log(st)});
                 let mut out = head.to_string().into_bytes();
                 out.push(b'\n');
                 out.extend_from_slice(&r.body);
@@ -298,51 +384,20 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
                 continue;
             }
         };
-        let left = st.config.deadline_ms as f64;
         let mut answers = Vec::new();
         let mut jobs = Vec::new();
         let mut fetches = Vec::new();
         for (i, e) in effects.iter().enumerate() {
-            let job = match sort(e, &st.config, left, now) {
-                Sorted::Done(a) => {
-                    answers.push(Some(a));
-                    continue;
-                }
-                Sorted::Random(body) => {
-                    // SAFETY: gs_random fills exactly b.len() bytes of b.
-                    answers.push(Some(crypto::random(&body, |b| {
-                        unsafe { gs_random(b.as_mut_ptr(), b.len()) };
-                        Ok(())
-                    })));
-                    continue;
-                }
-                Sorted::Fetch(r) => {
-                    fetches.push(i);
-                    json!({"i": i, "fetch": {
-                        "method": if r.post { "POST" } else { "GET" },
-                        "url": r.url,
-                        "headers": r.headers,
-                        "body": r.body,
-                        "timeout-ms": r.timeout.as_secs_f64() * 1000.0,
-                        "user-agent": format!("gay-engine/{}", ys_server_core::version::VERSION),
-                    }})
-                }
-                Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
-                // worker.js keeps channels in Durable Objects.
-                Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
-                Sorted::Store(e) => {
-                    // D1 would run a second statement; SQLite refuses it.
-                    if let Some(a) = ys_server_core::sql::more_than_one(&e) {
-                        answers.push(Some(a));
-                        continue;
+            match job(e, i, &st.config, now) {
+                Err(a) => answers.push(Some(a)),
+                Ok(job) => {
+                    if job.get("fetch").is_some() {
+                        fetches.push(i);
                     }
-                    let mut j = e;
-                    j["i"] = json!(i);
-                    j
+                    answers.push(None);
+                    jobs.push(job);
                 }
-            };
-            answers.push(None);
-            jobs.push(job);
+            }
         }
         if jobs.is_empty() {
             let answers: Vec<Json> = answers.into_iter().map(Option::unwrap_or_default).collect();

@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Scene mesh looks play their glTF clips.** A look `{mesh: robot, anim: Idle}` now draws the mesh
+  posed by its file's clip at the entity's `anim` player time (`scene-animate` moves it), instead of
+  looking the clip up in `animations/`. `scene-anim-play(s id "Walking")` switches it, and with
+  `fade: 0.2` on the look the switch blends from the old clip over 0.2 s. `loop: false` and blend lists
+  pass through to the `mesh` command. A non-looping mesh clip sends no `end` event (the prelude does
+  not know its length; ask with `{"pick" "mesh"}`).
 - **SDF glows no longer show a box.** A `glow` in `sdf-draw` (and `sdf-shade`) now fades to 0 at
   4 x glow, where the drawn rect ends, instead of stopping at about 1% there, which showed as a lit
   rectangle on dark backgrounds ([#637](https://github.com/Bogay/ysengine/issues/637)). Glows are a
