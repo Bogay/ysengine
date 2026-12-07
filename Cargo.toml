@@ -58,6 +58,8 @@ wgpu = "30"
 # The engine's own YS runtime (ysc): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/ysc/README.md).
 ysc-host = { path = "crates/ysc-host" }
+# gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
+ys-server-core = { path = "crates/ys-server-core" }
 # Cosmetic particles worked out in closed form at draw time (src/draw.rs).
 gay-particles = { path = "crates/gay-particles" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
@@ -148,4 +150,4 @@ debug-assertions = true
 overflow-checks = true
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)", "cfg(server_core)"] }

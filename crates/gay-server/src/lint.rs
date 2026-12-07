@@ -1,13 +1,13 @@
 //! `gay-server lint <app>...`: the engine's lint (crates/ysc-host/src/code.rs,
 //! the same rules and lint.yaml as `gay-engine lint`) for a server app. It
-//! knows what an isolate loads before the app (ys-server-core isolate.rs):
+//! knows what an isolate loads before the app (ys-server-core code.rs):
 //! the server prelude, and the built-in packages app.yaml `requires:`, in
 //! place of the game prelude, so `html`, `redirect` or `content-file` are
 //! not "unknown". Only the app's own program is reported on.
 
 use serde_json::{Value, json};
 use std::path::Path;
-use ys_server_core::{config::AppConfig, isolate, packages};
+use ys_server_core::{code, config::AppConfig, isolate};
 use ysc_host::rules;
 
 pub const USAGE: &str = "usage: gay-server lint <app>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json]
@@ -21,10 +21,6 @@ pub const USAGE: &str = "usage: gay-server lint <app>... [-D|-W|-A RULE-OR-GROUP
   --strict       warnings fail too
   --json         one JSON object per app ({dir, problems}) instead
   Exits 1 when an error is found (any problem with --strict), else 0.";
-
-/// The server prelude's answers an app may define for itself
-/// (isolate.rs `Isolate::load`).
-const HOOKS: &[&str] = &["not-found", "not-allowed"];
 
 /// The options after `lint`.
 #[derive(Default)]
@@ -73,22 +69,6 @@ pub fn parse(args: &[String]) -> Result<(Vec<std::path::PathBuf>, Options), Stri
     Ok((dirs, o))
 }
 
-/// What an isolate has loaded when the app's program runs, as one YS file:
-/// the prelude files, the server prelude, and the names it defines natively.
-fn prelude() -> String {
-    let mut p = String::from("!ys-0\n");
-    for (_, src) in isolate::PRELUDE {
-        p.push_str(src);
-        p.push('\n');
-    }
-    p.push_str(isolate::SERVER_PRELUDE.strip_prefix("!ys-0\n").unwrap_or(isolate::SERVER_PRELUDE));
-    p.push('\n');
-    // Isolate::load defines these natively (the content: folders, url-encode).
-    p.push_str("app-content =: hash-map()\n");
-    p.push_str("defn url-encode(text): str(text)\n");
-    p
-}
-
 /// The problems in the app in dir, each with `file` named as in the app
 /// folder.
 pub fn check(dir: &Path, o: &Options) -> Result<Vec<Value>, String> {
@@ -99,14 +79,7 @@ pub fn check(dir: &Path, o: &Options) -> Result<Vec<Value>, String> {
     };
     let main = dir.join(&config.main);
     let src = std::fs::read_to_string(&main).map_err(|e| format!("{}: {e}", main.display()))?;
-    // The lint reads a folder as a game's: the program is main.ys, and the
-    // packages come before it as packages/<name>/<file>.
-    let mut disk = vec![("main.ys".to_string(), src)];
-    for (file, text) in packages::files_for(&config.requires)? {
-        let name = packages::PACKAGES.iter().find(|p| p.files.iter().any(|f| f.0 == file)).map_or("package", |p| p.name);
-        disk.push((format!("packages/{name}/{file}"), packages::as_ys(text)));
-    }
-    let mut req = json!({"op": "lint", "only": ["main.ys"], "layout": !o.no_layout});
+    let mut req = json!({"op": "lint", "only": [config.main], "layout": !o.no_layout});
     if let Some(n) = o.max_line {
         req["max-line"] = json!(n);
     }
@@ -116,18 +89,8 @@ pub fn check(dir: &Path, o: &Options) -> Result<Vec<Value>, String> {
     if let Ok(text) = std::fs::read_to_string(dir.join(ysc_host::code::LINT_FILE)) {
         req["config"] = ys_server_core::load::lint_config(&text);
     }
-    let a = ysc_host::code::answer(&req, &disk, &prelude()).map_err(|e| e.to_string())?;
-    let mut problems = a["problems"].as_array().cloned().unwrap_or_default();
-    // The prelude's not-found and not-allowed are there to be replaced
-    // (docs/server.md), so defining them is not shadowing.
-    problems.retain(|p| !(p["rule"] == "shadow-prelude" && HOOKS.iter().any(|h| p["msg"].as_str().is_some_and(|m| m.starts_with(&format!("{h} replaces "))))));
-    if config.main != "main.ys" {
-        for p in &mut problems {
-            if p["file"] == "main.ys" {
-                p["file"] = json!(config.main);
-            }
-        }
-    }
+    let a = code::answer(&req, &config, Some(&src))?;
+    let problems = a["problems"].as_array().cloned().unwrap_or_default();
     Ok(problems)
 }
 

@@ -110,15 +110,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 
 /// The problems in the game in dir.
 fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: &serde_json::Map<String, Value>) -> Result<Vec<Value>> {
-    // A gay-server app has the server prelude, not the game's: every server
-    // name would be "unknown" here (#640).
-    if dir.join("app.yaml").is_file() {
-        bail!("{}: app.yaml here, so it is a gay-server app; lint it with `gay-server lint {}`", dir.display(), dir.display());
-    }
-    if !dir.join("main.ys").is_file() {
-        bail!("{}: no main.ys here, so it is not a game folder", dir.display());
-    }
-    let mut req = json!({"fs": "code", "op": "lint", "only": crate::files::code_paths(dir), "layout": layout});
+    // A gay-server app (app.yaml here) is checked as `gay-server lint` does:
+    // its program, against the server prelude (src/files.rs `code`).
+    let only = match crate::files::server_app(dir) {
+        Some(app) if dir.join(&app.main).is_file() => vec![app.main],
+        Some(app) => bail!("{}: no {} here, the program app.yaml names", dir.display(), app.main),
+        None if dir.join("main.ys").is_file() => crate::files::code_paths(dir),
+        None => bail!("{}: no main.ys here, so it is not a game folder", dir.display()),
+    };
+    let mut req = json!({"fs": "code", "op": "lint", "only": only, "layout": layout});
     if let Some(n) = max_line {
         req["max-line"] = json!(n);
     }

@@ -86,6 +86,7 @@ defn ed-code-on-save(st in):
 defn ed-code-reload(s):
   cond:
     (s.mode == "play"): vector()
+    get(s "server-app"): vector()
     else: vector(host-restart(GAME ed-host-opts(s)) host-step(GAME))
 
 defn ed-code-save(st):
