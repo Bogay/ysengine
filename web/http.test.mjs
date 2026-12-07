@@ -30,7 +30,10 @@ await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm
 // The module's side, as the page sees it.
 const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { body: '{"name":"ann","score":3}', headers: [['Authorization', 'Bearer x']], id: 'send', image: null, post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
+  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
+// A "form" post (#682): urlencoded fields, sent with that content type.
+const form = checked({ http: 'post', id: 'f', url: 'https://h.dev/t', form: { code: 'a b&c', n: 2 } }, ['h.dev']).request;
+check('form request', [form.form, form.body], [true, 'code=a+b%26c&n=2']);
 check('refused', checked({ http: 'get', id: 7, url: 'https://x.dev/' }, ['h.dev']),
   { answer: { error: 'http: x.dev is not in config() http', ok: false, status: 0 }, id: '7' });
 check('config hosts', JSON.parse(m.httpHosts(JSON.stringify(['a.dev', ' b.dev:80 ', 3]))).hosts, ['a.dev', 'b.dev:80']);
@@ -49,6 +52,8 @@ check('send answer', sent, { body: { rank: 3 }, ok: true, status: 201 });
 check('send request', asked[0], { url: 'https://h.dev/s', method: 'POST',
   headers: { accept: 'application/json', 'X-Key': 'k', 'content-type': 'application/json' }, body: '{"score":7}',
   credentials: 'omit', redirect: 'error', cache: 'no-store' });
+await send(m, { ...form, timeout: 1 }, fakeFetch({ status: 200, text: '1' }));
+check('form content type', [asked.at(-1).headers['content-type'], asked.at(-1).body], ['application/x-www-form-urlencoded', 'code=a+b%26c&n=2']);
 has('send refused', (await send(m, { id: 'x', post: false, url: 'https://h.dev/', headers: [], timeout: 1 }, fakeFetch(new TypeError('Failed to fetch')))).error, 'CORS');
 
 // "as" "image": the bytes go to the renderer's addImage, which answers.
