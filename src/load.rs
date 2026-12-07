@@ -123,6 +123,10 @@ input_kinds! {
     /// A package's `.zip` or `.tgz` as `gay-engine pkg` downloads it
     /// (src/load_archive.rs).
     PackageArchive = "package-archive",
+    /// A package registry's answers to `gay-engine pkg` (`index/<name>.json`,
+    /// search, publish) and a game's `plugins.yaml` naming its registry
+    /// (src/package.rs `reg_index_from`, src/registry.rs).
+    Registry = "registry",
 
     // ---- What the player and the world hand a running game
     /// Save slots, `saves/<slot>.json` and the player's data folder, and
@@ -286,6 +290,7 @@ impl Fuzzable for Yaml {
         InputKind::PluginManifest,
         InputKind::LintConfig,
         InputKind::PackageLock,
+        InputKind::Registry,
         InputKind::Fs,
         InputKind::ServerConfig,
         InputKind::ServerTest,
@@ -487,6 +492,7 @@ impl Fuzzable for Json {
         InputKind::RejoinSeats,
         InputKind::Ldtk,
         InputKind::Aseprite,
+        InputKind::Registry,
     ];
     type Input<'a> = &'a [u8];
     fn parse(bytes: &[u8]) -> Result<Json, LoadError> {

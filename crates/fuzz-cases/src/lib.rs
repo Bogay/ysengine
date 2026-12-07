@@ -202,6 +202,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::PluginManifest => plugin(data)?,
         InputKind::PackageLock => package_lock(data)?,
         InputKind::PackageArchive => package_archive(data)?,
+        InputKind::Registry => registry(data)?,
         InputKind::ServerConfig => {
             let Some(d) = yaml(data) else { return Ok(()) };
             if let Ok(c) = server_config::check_config(&d) {
@@ -459,6 +460,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::LintConfig => glob(&["games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
         InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
         InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
+        InputKind::Registry => vec![],
         InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json", "yaml", "yml"]),
         InputKind::Save => glob(&["games/*/saves"], &["json"]),
         InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
@@ -1161,6 +1163,30 @@ fn package_lock(data: &[u8]) -> Result<(), Finding> {
     for e in lock.packages.values() {
         let _ = package::parse_source(&e.source);
         let _ = package::parse_source(&e.resolved);
+    }
+    Ok(())
+}
+
+/// A registry's index: the version picked for a range fits it, is the
+/// newest that does, and is never yanked; every range reads back as written.
+fn registry(data: &[u8]) -> Result<(), Finding> {
+    let Ok(load::Json(v)) = load::<load::Json>(data) else { return Ok(()) };
+    let Ok(index) = package::reg_index_from(&v) else { return Ok(()) };
+    let mut ranges = vec![String::new(), "*".into()];
+    for p in &index.versions {
+        let v = p.version.to_string();
+        ranges.extend([format!("^{v}"), format!("~{v}"), format!(">={v}"), v.clone(), format!("={v}")]);
+    }
+    for text in ranges {
+        let range = package::Range::parse(&text).map_err(|e| Finding(format!("the range {text:?} doesn't read: {e}")))?;
+        if let Ok(p) = index.pick(&range) {
+            if p.yanked || !range.matches(&p.version) {
+                return Err(Finding(format!("{text:?} picked {} (yanked: {})", p.version, p.yanked)));
+            }
+            if let Some(newer) = index.versions.iter().find(|q| !q.yanked && range.matches(&q.version) && q.version > p.version && q.engine == p.engine) {
+                return Err(Finding(format!("{text:?} picked {}, but {} fits too", p.version, newer.version)));
+            }
+        }
     }
     Ok(())
 }

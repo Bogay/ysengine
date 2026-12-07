@@ -42,6 +42,11 @@ pub enum Source {
     /// A folder or archive file on this machine, as written (relative to
     /// the game's folder).
     Path { path: String },
+    /// A package by name from a registry (`reg:trail@^1.2`): the newest
+    /// version that fits `range` ("" for any). Which registry is not part of
+    /// the source: `--registry`, `GAY_REGISTRY` or the game's plugins.yaml
+    /// says, and the lock keeps it beside the entry.
+    Registry { name: String, range: String },
 }
 
 /// Read a source as written in the lock or given to `pkg add`. A bare path
@@ -67,6 +72,14 @@ pub fn parse_source(s: &str) -> Result<Source, String> {
     }
     if s.starts_with("https://") || s.starts_with("http://") {
         return Ok(Source::Archive { url: s.to_string() });
+    }
+    if let Some(r) = s.strip_prefix("reg:") {
+        let (name, range) = r.split_once('@').unwrap_or((r, ""));
+        if !valid_name(name) {
+            return Err(format!("{s}: a registry source is reg:<name> or reg:<name>@<range>, such as reg:trail@^1.2"));
+        }
+        Range::parse(range).map_err(|e| format!("{s}: {e}"))?;
+        return Ok(Source::Registry { name: name.to_string(), range: range.trim().to_string() });
     }
     if let Some(p) = s.strip_prefix("path:") {
         if p.is_empty() {
@@ -102,6 +115,8 @@ impl Source {
             Source::Git { url, rev: None } => format!("git+{url}"),
             Source::Archive { url } => url.clone(),
             Source::Path { path } => format!("path:{path}"),
+            Source::Registry { name, range } if range.is_empty() => format!("reg:{name}"),
+            Source::Registry { name, range } => format!("reg:{name}@{range}"),
         }
     }
 }
@@ -120,6 +135,7 @@ pub fn valid_name(name: &str) -> bool {
 /// extension or a trailing `-1.2.0` / `-v1.2`.
 pub fn name_from_source(src: &Source) -> Option<String> {
     let s = match src {
+        Source::Registry { name, .. } => return Some(name.clone()),
         Source::Git { url, .. } => url.as_str(),
         Source::Archive { url } => url.split(['?', '#']).next().unwrap_or(url),
         Source::Path { path } => path.as_str(),
@@ -140,6 +156,191 @@ pub fn name_from_source(src: &Source) -> Option<String> {
         n = head;
     }
     valid_name(n).then(|| n.to_string())
+}
+
+//------------------------------------------------------------- versions
+
+/// A package version in a registry: `major.minor.patch`, maybe with a
+/// pre-release (`1.2.0-beta.1`). `1.2` reads as 1.2.0, `1` as 1.0.0. A pre-release sorts
+/// before its release; two pre-releases sort as text.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    /// Sorts before any pre-release text: a release is newer.
+    release: bool,
+    pub pre: String,
+}
+
+impl Version {
+    pub fn parse(v: &str) -> Option<Version> {
+        let v = v.trim();
+        let v = v.strip_prefix('v').unwrap_or(v);
+        let (nums, pre) = match v.split_once('-') {
+            Some((n, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') => (n, p),
+            Some(_) => return None,
+            None => (v, ""),
+        };
+        let mut it = nums.split('.');
+        let num = |p: Option<&str>| -> Option<u64> {
+            let p = p?;
+            // No leading zeros or signs: "01" is not a version part.
+            if p.is_empty() || p.len() > 1 && p.starts_with('0') || !p.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            p.parse().ok()
+        };
+        let major = num(it.next())?;
+        let minor = match it.next() {
+            Some(p) => num(Some(p))?,
+            None => 0,
+        };
+        let patch = match it.next() {
+            Some(p) => num(Some(p))?,
+            None => 0,
+        };
+        if it.next().is_some() {
+            return None;
+        }
+        Some(Version { major, minor, patch, release: pre.is_empty(), pre: pre.to_string() })
+    }
+
+    /// Exactly `major.minor.patch[-pre]`, as a registry keeps versions.
+    pub fn parse_full(v: &str) -> Option<Version> {
+        let p = Version::parse(v)?;
+        (p.to_string() == v).then_some(p)
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if !self.pre.is_empty() {
+            write!(f, "-{}", self.pre)?;
+        }
+        Ok(())
+    }
+}
+
+/// Which versions a `reg:` source takes (Cargo's caret and tilde): `^1.2`
+/// is 1.2.0 up to 2.0.0, `^0.2` 0.2.x, `^0.0.3` only 0.0.3, `~1.2` 1.2.x,
+/// `>=1.2` that or newer, `1.2.3` or `=1.2.3` exactly that (`1.2` any
+/// 1.2.x, `1` any 1.x), and nothing (or `*`) any. A pre-release is only taken when the range names it
+/// exactly.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Range {
+    Any,
+    /// Below the first, at least the second.
+    Between(Version, Version),
+    AtLeast(Version),
+    Exact(Version),
+}
+
+impl Range {
+    pub fn parse(r: &str) -> Result<Range, String> {
+        let r = r.trim();
+        if r.is_empty() || r == "*" {
+            return Ok(Range::Any);
+        }
+        let bad = || format!("{r:?} is not a version range: use ^1.2, ~1.2.3, >=1.2, 1.2.3 or nothing for any");
+        let (op, v) = [">=", "^", "~", "="].iter().find_map(|op| r.strip_prefix(op).map(|v| (*op, v))).unwrap_or(("", r));
+        let v = v.trim();
+        let parts = v.split('-').next().unwrap_or("").split('.').count();
+        let low = Version::parse(v).ok_or_else(bad)?;
+        let below = |major: u64, minor: u64| Version { major, minor, patch: 0, release: true, pre: String::new() };
+        Ok(match op {
+            ">=" => Range::AtLeast(low),
+            _ if parts > 3 || !low.pre.is_empty() && parts < 3 => return Err(bad()),
+            "^" if low.major > 0 || parts == 1 => Range::Between(below(low.major + 1, 0), low),
+            "^" if low.minor > 0 || parts == 2 => Range::Between(below(0, low.minor + 1), low),
+            "^" => Range::Exact(low),
+            "~" | "" | "=" if parts == 1 => Range::Between(below(low.major + 1, 0), low),
+            "~" | "" | "=" if parts == 2 || op == "~" => Range::Between(below(low.major, low.minor + 1), low),
+            _ => Range::Exact(low),
+        })
+    }
+
+    pub fn matches(&self, v: &Version) -> bool {
+        match self {
+            Range::Exact(e) => v == e,
+            _ if !v.pre.is_empty() => false,
+            Range::Any => true,
+            Range::AtLeast(lo) => v >= lo,
+            Range::Between(hi, lo) => v >= lo && v < hi,
+        }
+    }
+}
+
+//------------------------------------------------------------- registries
+
+/// One version of a package in a registry's index.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Published {
+    pub version: Version,
+    /// Where its `.gay` is: a URL, or a path from the registry's top.
+    pub file: String,
+    /// [`tree_hash`] of its files.
+    pub hash: String,
+    /// The plugins it requires: name, and the oldest version it needs.
+    pub requires: Vec<(String, Option<String>)>,
+    /// The GAY Engine it needs (its plugin.yaml `engine`).
+    pub engine: Option<String>,
+    /// Taken back by its owner: never picked for a new add, but a lock
+    /// that names it still installs it.
+    pub yanked: bool,
+}
+
+/// A registry's `index/<name>.json`: `{"name" "description"? "versions"
+/// [{"version" "file" "hash" "requires"? "engine"? "yanked"?}]}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegIndex {
+    pub name: String,
+    pub description: Option<String>,
+    pub versions: Vec<Published>,
+}
+
+/// Check a registry index (InputKind::Registry, read with load::Json).
+pub fn reg_index_from(v: &Value) -> Result<RegIndex, String> {
+    let m = v.as_object().ok_or("a registry index should be a map with name and versions")?;
+    let name = m.get("name").and_then(Value::as_str).filter(|n| valid_name(n)).ok_or("a registry index needs the package's name")?.to_string();
+    let description = m.get("description").and_then(Value::as_str).map(str::to_string);
+    let mut versions = Vec::new();
+    for e in m.get("versions").and_then(Value::as_array).ok_or_else(|| format!("{name}: the index has no versions list"))? {
+        let at = |k: &str| format!("{name}: a version's {k} is missing or wrong");
+        let text = |k: &str| e.get(k).and_then(Value::as_str);
+        let version = text("version").and_then(Version::parse_full).ok_or_else(|| at("version"))?;
+        let file = text("file").filter(|f| !f.is_empty()).ok_or_else(|| at("file"))?.to_string();
+        let hash = text("hash").filter(|h| h.starts_with("sha256-")).ok_or_else(|| at("hash"))?.to_string();
+        let requires = crate::plugin_manifest::requires_of(&format!("{name} {version}"), e.get("requires"))?;
+        let engine = text("engine").map(str::to_string);
+        let yanked = e.get("yanked").and_then(Value::as_bool).unwrap_or(false);
+        versions.push(Published { version, file, hash, requires, engine, yanked });
+    }
+    Ok(RegIndex { name, description, versions })
+}
+
+impl RegIndex {
+    /// The newest version that fits `range`, isn't yanked and runs on this
+    /// engine, or why there is none.
+    pub fn pick(&self, range: &Range) -> Result<&Published, String> {
+        let fits: Vec<&Published> = self.versions.iter().filter(|p| range.matches(&p.version) && !p.yanked).collect();
+        let runs = |p: &&&Published| crate::version::check_engine_for(p.engine.as_ref().map(|e| json!(e)).as_ref(), "", "").is_ok();
+        if let Some(p) = fits.iter().filter(runs).max_by(|a, b| a.version.cmp(&b.version)) {
+            return Ok(p);
+        }
+        if let Some(p) = fits.iter().max_by(|a, b| a.version.cmp(&b.version)) {
+            return Err(format!(
+                "{} {} needs GAY Engine {}, newer than this one ({}): update the engine",
+                self.name,
+                p.version,
+                p.engine.as_deref().unwrap_or("?"),
+                crate::version::VERSION
+            ));
+        }
+        let all: Vec<String> = self.versions.iter().filter(|p| !p.yanked).map(|p| p.version.to_string()).collect();
+        Err(if all.is_empty() { format!("{} has no versions to install", self.name) } else { format!("no version of {} fits that range (it has {})", self.name, all.join(", ")) })
+    }
 }
 
 /// A package's files: `/`-separated paths and bytes.
@@ -547,5 +748,53 @@ mod tests {
         assert_eq!(lock("path:../ui", "sha256-a").id().unwrap(), id);
         assert_ne!(lock("path:../ui", "sha256-b").id().unwrap(), id);
         assert_eq!(Lock::default().id(), None);
+    }
+
+    #[test]
+    fn versions_and_ranges() {
+        let v = |s: &str| Version::parse(s).unwrap();
+        assert!(v("1.2.0") < v("1.10.0") && v("1.2.0-beta.1") < v("1.2.0") && v("1.2") == v("1.2.0"));
+        assert_eq!(v("v1.2.3-rc.1").to_string(), "1.2.3-rc.1");
+        assert!(Version::parse_full("1.2").is_none() && Version::parse_full("1.2.0").is_some());
+        for bad in ["01.2.0", "1.2.3.4", "1.x", "", "1.2.0-", "1.2.0-a b", "-1.0.0"] {
+            assert!(Version::parse(bad).is_none(), "{bad}");
+        }
+        let fits = |r: &str, s: &str| Range::parse(r).unwrap().matches(&v(s));
+        assert!(fits("^1.2", "1.9.9") && !fits("^1.2", "2.0.0") && !fits("^1.2", "1.1.9"));
+        assert!(fits("^1", "1.0.0") && fits("^1", "1.99.0") && !fits("^1", "2.0.0"));
+        assert!(fits("^0.2.3", "0.2.9") && !fits("^0.2.3", "0.3.0") && fits("^0.0.3", "0.0.3") && !fits("^0.0.3", "0.0.4"));
+        assert!(fits("~1.2.3", "1.2.9") && !fits("~1.2.3", "1.3.0") && fits("~1", "1.9.0"));
+        assert!(fits(">=1.2", "7.0.0") && !fits(">=1.2", "1.1.0"));
+        assert!(fits("1.2.3", "1.2.3") && !fits("1.2.3", "1.2.4") && fits("1.2", "1.2.7") && !fits("1.2", "1.3.0") && fits("=1", "1.4.0"));
+        assert!(fits("", "3.0.0") && fits("*", "0.0.1"));
+        // A pre-release only when named.
+        assert!(!fits("^1", "1.5.0-beta.1") && !fits("", "1.0.0-rc.1") && fits("1.5.0-beta.1", "1.5.0-beta.1"));
+        for bad in ["^", "^x", ">1.0", "1.2.3.4", "~1-beta"] {
+            assert!(Range::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_registry_index_picks_the_newest_that_fits() {
+        let i = reg_index_from(&json!({"name": "trail", "versions": [
+            {"version": "1.0.0", "file": "f/1.gay", "hash": "sha256-a"},
+            {"version": "1.4.0", "file": "f/4.gay", "hash": "sha256-b", "requires": ["geom", {"name": "ui", "version": "2.1"}]},
+            {"version": "1.5.0", "file": "f/5.gay", "hash": "sha256-c", "yanked": true},
+            {"version": "1.6.0", "file": "f/6.gay", "hash": "sha256-d", "engine": "99.0"},
+        ]})).unwrap();
+        let pick = |r: &str| i.pick(&Range::parse(r).unwrap()).map(|p| p.version.to_string());
+        assert_eq!(pick("^1").unwrap(), "1.4.0", "1.5.0 is yanked, 1.6.0 needs a newer engine");
+        assert_eq!(i.versions[1].requires, vec![("geom".to_string(), None), ("ui".to_string(), Some("2.1".to_string()))]);
+        assert!(pick("~1.6").unwrap_err().contains("newer"));
+        assert!(pick("~1.5").unwrap_err().contains("no version"));
+        assert_eq!(pick("1.0.0").unwrap(), "1.0.0");
+        for bad in [json!([]), json!({"name": "../x", "versions": []}), json!({"name": "t"}), json!({"name": "t", "versions": [{"version": "1.2", "file": "f", "hash": "sha256-a"}]}),
+            json!({"name": "t", "versions": [{"version": "1.2.0", "file": "f", "hash": "md5-a"}]}), json!({"name": "t", "versions": [{"version": "1.2.0", "hash": "sha256-a"}]})] {
+            assert!(reg_index_from(&bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse_source("reg:trail@^1.2").unwrap(), Source::Registry { name: "trail".into(), range: "^1.2".into() });
+        assert_eq!(parse_source("reg:trail").unwrap().text(), "reg:trail");
+        assert!(parse_source("reg:trail@^x").is_err() && parse_source("reg:../t").is_err());
+        assert_eq!(name_from_source(&parse_source("reg:trail@1").unwrap()).as_deref(), Some("trail"));
     }
 }

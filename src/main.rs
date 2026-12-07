@@ -70,6 +70,7 @@ mod pack_override;
 mod packs;
 mod package;
 mod pkg;
+mod registry;
 mod netcode;
 mod particles_gpu;
 mod relay;
