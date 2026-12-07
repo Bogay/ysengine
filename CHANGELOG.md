@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **SDF glows no longer show a box.** A `glow` in `sdf-draw` (and `sdf-shade`) now fades to 0 at
+  4 x glow, where the drawn rect ends, instead of stopping at about 1% there, which showed as a lit
+  rectangle on dark backgrounds ([#637](https://github.com/Bogay/ysengine/issues/637)). Glows are a
+  touch dimmer in their far tail; no `pad` workaround is needed.
 - **`gay-server lint <app>`** checks a server app's YS with `gay-engine lint`'s rules against the server
   prelude and the packages `app.yaml` requires, so server names such as `html`, `redirect` and
   `content-file` are no longer "unknown". `gay-engine lint` refuses a folder with an `app.yaml` and
