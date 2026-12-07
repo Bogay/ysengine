@@ -37,8 +37,6 @@ tar = { version = "0.4", default-features = false }
 flate2 = "1"
 anyhow = "1"
 
-# src/http.rs sends requests natively with ureq, trusting the system's
-# certificates (rustls-native-certs, as the engine does).
 [features]
 # JSON objects keep the order YS built them in (ysc's json-order, which is
 # serde_json's preserve_order), as gay-server answers. On by default; the
@@ -48,6 +46,8 @@ anyhow = "1"
 default = ["json-order"]
 json-order = ["ysc/json-order"]
 
+# src/http.rs sends requests natively with ureq, trusting the system's
+# certificates (rustls-native-certs, as the engine does).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 rustls-native-certs = "0.8"
