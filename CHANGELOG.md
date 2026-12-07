@@ -22,6 +22,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   pictures with `http-image` (static files are sent before the routes, so `cors` middleware never
   ran for them). `gay-server build --target workers` writes it, and `static-cache`, to
   `public/_headers`.
+- **Save a canvas as a PNG.** An fs `write` or `save-as` takes `"canvas" name` in place of text:
+  the canvas's pixels, as last drawn, read back from the GPU and written as a PNG (desktop and browser).
+  Helpers `fs-write-canvas(id path canvas)` and `fs-save-canvas(id name canvas)`; Easel saves its
+  picture with `s`.
 - **Per-clip `loop` in mesh blends.** An `anim` blend item takes a fourth value, `true` or `false`:
   `[[Walking, t, 0.7], [Punch, t2, 0.3, false]]` wraps the walk and holds the punch's last frame.
   Items without it take the command's `loop`.

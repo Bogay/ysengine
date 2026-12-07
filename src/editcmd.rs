@@ -50,7 +50,7 @@ impl Runner {
         input["screen"] = json!({"width": self.size.0, "height": self.size.1});
         let places = host_before(&mut self.hosts, &mut self.game, self.gpu.as_mut(), &mut input);
         answer_picks(&self.game, self.gpu.as_mut(), self.size, &mut input, &mut self.hosts);
-        self.game.answer_fs(&mut input);
+        crate::answer_fs(&mut self.game, self.gpu.as_mut(), &mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
         self.game.answer_sources(&mut input);

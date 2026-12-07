@@ -8,6 +8,7 @@
 #   mouse    paint on the big picture (left button)
 #   1-6      pick a colour
 #   c        clear
+#   s        save the picture as a PNG (the canvas, read back from the GPU)
 
 W =: 640
 H =: 360
@@ -48,11 +49,20 @@ defn pick-ink(s in):
   hit =: first(filter(fn([c] get(in.pressed str(inc(c)))) range(count(PALETTE))))
   =>: if(nil?(hit) s assoc(s "ink" hit))
 
+# What the last save said: the file's name, or why not.
+defn save-note(in):
+  cond:
+    fs-cancelled?(in "save"): nil
+    fs-ok?(in "save"): str("saved " get(fs-answer(in "save") "name"))
+    else: str("not saved (" fs-error(in "save") ")")
+
 defn update(s in):
   s2 =: pick-ink(assoc(s "t" (s.t + in.dt)) in)
   k =: in.mouse.down && cell-at(in.mouse.x in.mouse.y)
   s3 =: if(k assoc-in(s2 ["cells" k] s2.ink) s2)
-  =>: if(get(in.pressed "c") assoc(s3 "cells" vec(repeat((N * N) 0))) s3)
+  s4 =: if(get(in.pressed "c") assoc(s3 "cells" vec(repeat((N * N) 0))) s3)
+  s5 =: if(fs-answer(in "save") assoc(s4 "saved" save-note(in)) s4)
+  =>: if(get(in.pressed "s") fx(s5 fs-save-canvas("save" "easel.png" "art")) s5)
 
 # One 1x1 rect per cell, row by row.
 RECTS =: vec(mapcat(fn([k] vector(rem(k N) quot(k N) 1 1)) range(N * N)))
@@ -101,7 +111,7 @@ defn labels()::
   y: 10
   size: 2
   color: '#ffffff'
-- text: 1-6 colour   c clear
+- text: 1-6 ink  c clear  s save
   x: 236
   y: 338
   size: 2
@@ -109,5 +119,9 @@ defn labels()::
 
 # The canvas first, then what shows it: a big sprite to paint on, a
 # tilemap (each 8x8 quarter of it is a tile) and a turning cube's texture.
+defn note(s):
+  when s.saved:
+    vector: hash-map("text" s.saved "x" 140 "y" 14 "size" 1 "color" '#c8ccd8')
+
 defn view(s):
-  vec: concat(vector(art(s) picture() tiles()) scene3d() vector(cube(s)) labels() swatches(s))
+  vec: concat(vector(art(s) picture() tiles()) scene3d() vector(cube(s)) labels() swatches(s) note(s))

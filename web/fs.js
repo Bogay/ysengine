@@ -53,6 +53,17 @@ export class Folder {
     return out;
   }
 
+  /** Canvas name as PNG bytes, through the engine's canvasPng; errors
+   *  start with what (the request). */
+  async canvasBytes(name, what) {
+    try {
+      if (!this.canvasPng) throw new Error('no renderer here, so no canvas is drawn');
+      return await this.canvasPng(name);
+    } catch (e) {
+      throw new Error(`${what}: ${e.message ?? e}`);
+    }
+  }
+
   /** Carry out a checked request (fsCheck's answer) in the folder its path
    *  is in. */
   async run(m, req, r) {
@@ -118,6 +129,12 @@ export class Folder {
           if (old != null) text = m.fsRewrite(JSON.stringify(r), old) ?? text;
         }
         await io('write', () => f.write(parts, text));
+        return { ok: true };
+      }
+      case 'write-canvas': {
+        // A canvas's pixels as a PNG (#688): the renderer reads it back (web/engine.js sets canvasPng).
+        const png = await this.canvasBytes(req.canvas, `write ${req.shown}`);
+        await io('write', () => f.write(parts, png));
         return { ok: true };
       }
       case 'rename':
@@ -226,6 +243,8 @@ export async function fileDialog(m, folder, req, win = globalThis) {
       const notFound = e instanceof NotFound || e?.name === 'NotFoundError';
       throw new Error(m.fsIoError('offer', req.shown, notFound, e.message ?? String(e)));
     }
+  } else if (req.canvas != null) {
+    bytes = await folder.canvasBytes(req.canvas, 'save-as');
   } else {
     bytes = new TextEncoder().encode(req.text);
   }

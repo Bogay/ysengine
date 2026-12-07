@@ -96,6 +96,7 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
+| `{"fs" "write" "id" i "path" "user://board.png" "canvas" c}` | `{"ok" true}`: canvas `c` as a PNG (see [Saving a canvas](#saving-a-canvas)) |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "copy" "id" i "path" p "to" q}` | `{"ok" true}`: a file's bytes as they are (an image, a sound), to a new path |
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
@@ -103,6 +104,7 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
 | `{"fs" "code" "id" i "op" o ...}` | the game's YS checked without running it (see below) |
 | `{"fs" "save-as" "id" i "name" "board.yaml" "yaml" d}` (or `"text"`, `"json"`) | once the player chose: `{"ok" true "name" n}` or `{"cancelled" true}` (see [The player's own files](#the-players-own-files)) |
+| `{"fs" "save-as" "id" i "name" "board.png" "canvas" c}` | the same, for canvas `c` as a PNG |
 | `{"fs" "offer" "id" i "path" "user://exports/a.svg" ["name" n]}` | the same, for a file the game wrote |
 | `{"fs" "open-file" "id" i "accept" [".yaml"] "as" "yaml"}` | once the player chose: what a read answers, with `"name"`, or `{"cancelled" true}` |
 
@@ -168,6 +170,21 @@ gets an update for it. `fs-changed(in id)` reads the list.
 
 The scene editor watches `scenes/`, `prefabs/`, `main.ys` and `src/` this way
 (docs/editor.md).
+
+## Saving a canvas
+
+A `canvas` view command (docs/drawing.md) draws into an image that lives on the GPU. `"canvas" name` in place
+of `"text"`, `"yaml"` or `"json"` in a `write` or `save-as` saves that image as a PNG, as it was last drawn
+(the GPU's pixels, read back): a drawing app's "export as image" needs no second renderer of its own.
+
+```yaml
+fx(s fs-save-canvas("export" "board.png" "board"))       # ask the player where
+fx(s fs-write-canvas("snap" "user://snaps/1.png" "board"))   # or into the game's own files
+```
+
+The canvas must be in the view the frame before (a canvas lives while the view draws it); otherwise, and where
+there is no renderer (`gay-engine test`, `edit --cmd` without a GPU), the answer is `{"error" ...}`. In the
+browser the PNG comes from the page's renderer (WebGPU or WebGL2) the same way.
 
 ## The player's own files
 
@@ -238,7 +255,7 @@ order (a JSON file's own order is not kept).
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-read-ordered(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
   `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
-  `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
+  `fs-write-canvas(id path canvas)`, `fs-save-canvas(id name canvas)`, `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.

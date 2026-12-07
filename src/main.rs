@@ -269,6 +269,15 @@ fn apply_effects(
     keep
 }
 
+/// Answer the game's fs requests as input.fs, reading canvases back from
+/// the renderer for a `write` or `save-as` of one (#688).
+pub(crate) fn answer_fs(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &mut Value) {
+    match gpu {
+        Some(g) => game.answer_fs_with(input, &mut |name| g.canvas_png(name)),
+        None => game.answer_fs(input),
+    }
+}
+
 /// Answer the last update's `pick` effects (see draw::pick_view) as
 /// input.picks, against the view as drawn at `logical` size. An input that
 /// already has picks (a replay) keeps them. Online games (and their
@@ -903,7 +912,7 @@ impl App {
         let logical = self.logical();
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
-        self.game.answer_fs(&mut input);
+        answer_fs(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
         answer_images(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &input);
@@ -3063,7 +3072,7 @@ impl Headless {
         }
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
-        game.answer_fs(&mut input);
+        answer_fs(game, Some(&mut self.gpu), &mut input);
         game.answer_load(&mut input);
         game.answer_http(&mut input);
         answer_images(game, Some(&mut self.gpu), &input);
