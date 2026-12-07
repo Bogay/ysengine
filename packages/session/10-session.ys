@@ -80,7 +80,14 @@ defn session-find(next req plain sid):
 defn session-loaded(next req s hash):
   answer =: next(assoc(req 'session' s 'account' get(s 'account') 'session-hash' hash))
   stale =: (req.now - get(s 'seen' 0)) > 86400000
-  =>: if(stale later(answer kv-put(session-key(hash) assoc(s 'seen' req.now) session-ttl())) answer)
+  =>: if(stale session-slide(answer s hash req.now) answer)
+
+# answer, then the session and its entry in the account's index live
+# another SESSION-DAYS (so session-end-all still finds a slid session).
+defn session-slide(answer s hash now):
+  ttl =: session-ttl()
+  kept =: later(answer kv-put(session-key(hash) assoc(s 'seen' now) ttl))
+  =>: later(kept kv-put(session-index-key(get(s 'account') hash) true ttl))
 
 # Middleware: the handler only for a signed-in request; others go to
 # /sign-in?next=<this page> (303).
