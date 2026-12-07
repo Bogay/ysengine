@@ -44,6 +44,16 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// Reads a canvas back for a `write` or `save-as` of one (`"canvas"
+/// name`): its pixels as a PNG, or why not (src/gpu.rs `canvas_png`).
+pub type CanvasPng<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
+
+/// Where there is no renderer (`gay-engine test`, the editor's `--cmd`
+/// without a GPU), no canvas is drawn.
+pub fn no_canvases(name: &str) -> Result<Vec<u8>, String> {
+    Err(format!("canvas {name:?}: no renderer here, so no canvas is drawn"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     /// Reads and writes (`run`, `edit`).
@@ -92,12 +102,20 @@ impl Files {
     }
 
     /// Answer requests, as the value of input.fs: `{id: answer}`. A later
-    /// request with the same id wins, as they run in order.
+    /// request with the same id wins, as they run in order. With no
+    /// renderer, a write of a canvas fails (see `answer_with`).
+    #[cfg(test)]
     pub fn answer(&mut self, requests: &[Value]) -> Value {
+        self.answer_with(requests, &mut no_canvases)
+    }
+
+    /// `answer`, reading canvases for `write`s of a canvas with `canvases`
+    /// (a canvas's name to its pixels as a PNG, or why not).
+    pub fn answer_with(&mut self, requests: &[Value], canvases: &mut CanvasPng<'_>) -> Value {
         let mut out = Map::new();
         let mut wrote = Vec::new();
         for r in requests {
-            let a = self.run(r);
+            let a = self.run(r, canvases);
             if a.is_ok() {
                 wrote.extend(written_paths(r));
             }
@@ -195,13 +213,14 @@ impl Files {
     /// What a `save-as`, `offer` or `open-file` asks the player for, with
     /// an offered file's bytes read now. The game opens the dialog
     /// (src/dialogs.rs); only a live run may (`Access::Write`).
-    pub fn dialog_job(&self, r: &Value) -> Result<crate::dialogs::Job, String> {
+    pub fn dialog_job(&self, r: &Value, canvases: &mut CanvasPng<'_>) -> Result<crate::dialogs::Job, String> {
         let req = fs_check::check(r, &self.rules())?;
         if self.access == Access::Read {
             return Err(format!("{}: no dialogs here (replay, shot or test)", req_op(r)));
         }
         Ok(match req.op.clone() {
             Op::SaveAs { name, text } => crate::dialogs::Job::Save { name, bytes: text.into_bytes() },
+            Op::SaveCanvas { name, canvas } => crate::dialogs::Job::Save { name, bytes: canvases(&canvas).map_err(|e| format!("save-as: {e}"))? },
             Op::Offer { name } => {
                 let at = self.place(&req.path, &req.at)?;
                 let bytes = std::fs::read(&at).map_err(|e| req.io_error("offer", e.kind() == std::io::ErrorKind::NotFound, &e.to_string()))?;
@@ -217,7 +236,7 @@ impl Files {
         self.place(p, &fs_check::target(p, &self.rules())?)
     }
 
-    fn run(&mut self, r: &Value) -> Result<Value, String> {
+    fn run(&mut self, r: &Value, canvases: &mut CanvasPng<'_>) -> Result<Value, String> {
         let req = fs_check::check(r, &self.rules())?;
         let path = req.path.as_str();
         let at = match &req.op {
@@ -270,6 +289,11 @@ impl Files {
                 write_atomic(&at, text.as_bytes()).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
             }
+            Op::WriteCanvas { canvas } => {
+                let png = canvases(canvas).map_err(|e| format!("write {}: {e}", req.shown))?;
+                write_atomic(&at, &png).map_err(|e| io("write", e))?;
+                Ok(json!({ "ok": true }))
+            }
             Op::Rename { to, clash } => {
                 let to_path = r.get("to").and_then(Value::as_str).unwrap_or_default();
                 let dest = self.place(to_path, to)?;
@@ -319,7 +343,7 @@ impl Files {
                 Ok(json!({ "ok": true }))
             }
             Op::Code | Op::Pkg | Op::Watch { .. } | Op::Engine { .. } => unreachable!("answered above"),
-            Op::SaveAs { .. } | Op::Offer { .. } | Op::OpenFile { .. } => {
+            Op::SaveAs { .. } | Op::SaveCanvas { .. } | Op::Offer { .. } | Op::OpenFile { .. } => {
                 Err(format!("{}: the game opens dialogs (Game::answer_fs), not the folder", req_op(r)))
             }
         }

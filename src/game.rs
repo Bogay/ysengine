@@ -1512,6 +1512,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// has fs (a replay) keeps its recorded answers: replays never touch
     /// the files again.
     pub fn answer_fs(&mut self, input: &mut Value) {
+        self.answer_fs_with(input, &mut crate::files::no_canvases)
+    }
+
+    /// `answer_fs`, reading canvases back with `canvases` for a `write` or
+    /// `save-as` of a canvas (src/gpu.rs `canvas_png`).
+    pub fn answer_fs_with(&mut self, input: &mut Value, canvases: &mut crate::files::CanvasPng<'_>) {
         if (self.fs_requests.is_empty() && self.fs_events.is_empty()) || !input.is_object() {
             return;
         }
@@ -1531,14 +1537,14 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     }
                     continue;
                 }
-                match self.files.dialog_job(&r) {
+                match self.files.dialog_job(&r, canvases) {
                     Ok(job) => self.dialogs.start(id, job),
                     Err(e) => {
                         failed.insert(id, json!({ "error": e }));
                     }
                 }
             }
-            let mut fs = match self.files.answer(&reqs) {
+            let mut fs = match self.files.answer_with(&reqs, canvases) {
                 Value::Object(m) => m,
                 _ => Map::new(),
             };

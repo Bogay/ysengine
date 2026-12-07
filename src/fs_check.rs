@@ -175,6 +175,9 @@ pub enum Op {
     Engine { as_: Option<String> },
     /// The text to write, header and all.
     Write { text: String },
+    /// A `write` of a canvas's pixels as a PNG (`"canvas" name`): the
+    /// caller reads the canvas back from the renderer.
+    WriteCanvas { canvas: String },
     /// Fails with `clash` when `to` exists (the caller looks).
     Rename { to: Target, clash: String },
     /// Copy a file's bytes to `to`, in the same folder (both under
@@ -191,6 +194,8 @@ pub enum Op {
     /// `save-as`: ask the player where to save `text`, offering `name`.
     /// The answer (`dialog_answer`) comes in a later input.
     SaveAs { name: String, text: String },
+    /// `save-as` of a canvas's pixels as a PNG (`"canvas" name`).
+    SaveCanvas { name: String, canvas: String },
     /// `offer`: hand the player the file at the request's path (save it
     /// where they choose), offering `name`.
     Offer { name: String },
@@ -236,6 +241,19 @@ fn accept_list(v: Option<&Value>) -> Result<Vec<String>, String> {
             _ => Err(format!("open-file: accept takes extensions like \".yaml\", not {x}")),
         })
         .collect()
+}
+
+/// The canvas a `write` or `save-as` saves as a PNG (`"canvas" name`), or
+/// None when it writes text.
+fn canvas_of(r: &Value, what: &str) -> Result<Option<String>, String> {
+    let Some(c) = r.get("canvas") else { return Ok(None) };
+    if ["text", "yaml", "json"].iter().any(|k| r.get(*k).is_some()) {
+        return Err(format!("{what}: canvas or text, yaml, json, not both"));
+    }
+    match c.as_str() {
+        Some(n) if !n.is_empty() => Ok(Some(n.to_string())),
+        _ => Err(format!("{what}: canvas wants a canvas's name, not {c}")),
+    }
 }
 
 /// The text a `write` or `save-as` puts down: `text`, or `yaml` (after its
@@ -355,11 +373,15 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         }
         "write" => {
             writable(path, rules)?;
-            let text = content(r, "write")?;
+            let canvas = canvas_of(r, "write")?;
+            let text = if canvas.is_some() { String::new() } else { content(r, "write")? };
             if at.is_root() {
                 return Err("write needs a path".into());
             }
-            Op::Write { text }
+            match canvas {
+                Some(canvas) => Op::WriteCanvas { canvas },
+                None => Op::Write { text },
+            }
         }
         "rename" => {
             writable(path, rules)?;
@@ -410,8 +432,11 @@ fn dialog(op: &str, path: &str, r: &Value, rules: &Rules) -> Result<Request, Str
     match op {
         "save-as" => {
             let name = file_name(r.get("name").ok_or("save-as needs a name to offer, like \"level.yaml\"")?, "save-as")?;
-            let text = content(r, "save-as")?;
-            Ok(Request { op: Op::SaveAs { name, text }, path: String::new(), at: root, shown: ".".into() })
+            let op = match canvas_of(r, "save-as")? {
+                Some(canvas) => Op::SaveCanvas { name, canvas },
+                None => Op::SaveAs { name, text: content(r, "save-as")? },
+            };
+            Ok(Request { op, path: String::new(), at: root, shown: ".".into() })
         }
         "offer" => {
             if path.starts_with(ENGINE) {
@@ -778,6 +803,13 @@ mod tests {
         assert_eq!(err(json!({"fs": "write", "path": "a", "yaml": {}, "header": 3}), &ALL), "write: header must be a string");
         assert_eq!(err(json!({"fs": "write", "path": "", "text": "x"}), &ALL), "write needs a path");
         assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml or json");
+        // A canvas's pixels, as a PNG (#688): the renderer reads it back.
+        assert_eq!(check(&json!({"fs": "write", "path": "user://b.png", "canvas": "board"}), &ALL).unwrap().op, Op::WriteCanvas { canvas: "board".into() });
+        assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": "board", "text": "x"}), &ALL), "write: canvas or text, yaml, json, not both");
+        assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": 3}), &ALL), "write: canvas wants a canvas's name, not 3");
+        assert!(err(json!({"fs": "write", "path": "b.png", "canvas": "board"}), &Rules { read_only: true, ..ALL }).contains("read-only"));
+        let save = check(&json!({"fs": "save-as", "name": "board.png", "canvas": "board"}), &ALL).unwrap();
+        assert_eq!(save.op, Op::SaveCanvas { name: "board.png".into(), canvas: "board".into() });
     }
 
     #[test]
@@ -866,7 +898,7 @@ mod tests {
             prop_assert!(plain(&req.at));
             prop_assert_eq!(req.at.user, p.starts_with(USER) && !matches!(req.op, Op::Watch { .. }));
             prop_assert!(user || !req.at.user);
-            let writes = matches!(req.op, Op::Write { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Delete | Op::Mkdir);
+            let writes = matches!(req.op, Op::Write { .. } | Op::WriteCanvas { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Delete | Op::Mkdir);
             prop_assert!(!(writes && ro));
             prop_assert!(!(writes && bundle && !req.at.user));
             if let Op::Rename { to: dest, .. } | Op::Copy { to: dest, .. } = &req.op {

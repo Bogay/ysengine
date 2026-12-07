@@ -19,7 +19,7 @@ fn target(t: &Target) -> Value {
 /// Check one request (`has_user`: the page has a user:// folder) before any
 /// IO. Answers `{"id", "error"}`, or what to do:
 /// `{"id", "op", "user", "parts", "shown"}` plus `as` (read), `text`
-/// (write), `to` {user parts} and `clash` (rename), `paths` (watch),
+/// (write), `canvas` (write-canvas, and save-as of a canvas), `to` {user parts} and `clash` (rename), `paths` (watch),
 /// `emptyIfMissing` (list), `name` and `text` (save-as), `name` (offer) and
 /// `accept` and `as` (open-file).
 #[wasm_bindgen(js_name = fsCheck)]
@@ -37,6 +37,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::Read { as_, ordered } => ("read", json!({ "as": as_, "ordered": ordered })),
         Op::Engine { as_ } => ("engine", json!({ "as": as_ })),
         Op::Write { text } => ("write", json!({ "text": text })),
+        Op::WriteCanvas { canvas } => ("write-canvas", json!({ "canvas": canvas })),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
         Op::Copy { to, clash } => ("copy", json!({ "to": target(to), "clash": clash })),
         Op::Delete => ("delete", json!({})),
@@ -45,6 +46,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::Code => ("code", json!({})),
         Op::Pkg => ("pkg", json!({})),
         Op::SaveAs { name, text } => ("save-as", json!({ "name": name, "text": text })),
+        Op::SaveCanvas { name, canvas } => ("save-as", json!({ "name": name, "canvas": canvas })),
         Op::Offer { name } => ("offer", json!({ "name": name })),
         Op::OpenFile { accept, as_ } => ("open-file", json!({ "accept": accept, "as": as_ })),
     };

@@ -96,7 +96,7 @@ const ABOUT = {
   pixels: 'Window options: a 160x90 scene at integer zoom with a CRT post shader. Arrows move, C toggles the CRT.',
   cubes: 'Real 3D: meshes, a camera and lights. Arrows/WASD walk, Q/E turn the camera, click a gem to zap it.',
   'mesh-terrain': 'A 3D mesh made at run time with the mesh-make effect: space raises a hill, which makes the same mesh again.',
-  easel: 'A canvas: paint with the mouse (1-6 pick a colour, C clears); the picture shows as a sprite, a tilemap and a cube\'s texture.',
+  easel: 'A canvas: paint with the mouse (1-6 pick a colour, C clears, S saves it as a PNG); the picture shows as a sprite, a tilemap and a cube\'s texture.',
   lamps: '3D point lights and fog: a dark hall lit by flickering lamps and a drone with its own. Left/right turn, F fog, L lamps.',
   picking: 'Draw ids and the pick effect: move the mouse to see which ids are under it, topmost first; click to select.',
   lines: 'Concave polygons and thick polylines with joints, caps and a color per point. Hover a shape: picking follows the shape, not its hull.',
