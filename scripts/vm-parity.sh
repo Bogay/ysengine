@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The register VM (crates/ysc/src/vm.rs, GAY_YSC_VM=1) against the tree
-# evaluator: the same results, errors, pictures and states.
+# The register VM (crates/ysc/src/vm.rs, the default) against the tree
+# evaluator (GAY_YSC_VM=0, kept for one release): the same results, errors,
+# pictures and states.
 #
 #   scripts/vm-parity.sh [--ticks N] [--no-tests] [DIR[:INPUT.jsonl] ...]
 #
-# 1. ysc's own tests with the VM on.
-# 2. Every game, editor and plugin test suite (gay-engine test) with the VM on.
+# 1. ysc's own tests on the tree evaluator (cargo test runs them on the VM).
+# 2. Every game, editor and plugin test suite (gay-engine test) on the tree
+#    evaluator.
 # 3. Each game (DIR, default games/*) run headless for N ticks (default 300)
 #    on both cores: the final picture and state must match byte for byte.
 #    The input is INPUT, else the game's bench.jsonl or demo.jsonl, else none.
@@ -20,7 +22,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ticks) ticks=$2; shift 2 ;;
     --no-tests) tests=0; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) dirs+=("$1"); shift ;;
   esac
 done
@@ -33,16 +35,16 @@ bin=target/release/gay-engine
 cargo build --release --quiet || exit 1
 
 if [ $tests = 1 ]; then
-  echo "== ysc tests on the VM"
-  if ! GAY_YSC_VM=1 cargo test --release --quiet -p ysc --features cli >"$out/ysc-tests.log" 2>&1; then
+  echo "== ysc tests on the tree evaluator"
+  if ! GAY_YSC_VM=0 cargo test --release --quiet -p ysc --features cli >"$out/ysc-tests.log" 2>&1; then
     echo "FAIL ysc tests (see $out/ysc-tests.log)"; rc=1
   fi
-  echo "== game, editor and plugin tests on the VM"
+  echo "== game, editor and plugin tests on the tree evaluator"
   for d in games/*/ editor/ plugins/*/; do
     [ -d "$d/tests" ] || continue
     d=${d%/}
     log="$out/test-$(echo "$d" | tr / -).log"
-    if ! GAY_YSC_VM=1 "$bin" test "$d" >"$log" 2>&1; then
+    if ! GAY_YSC_VM=0 "$bin" test "$d" >"$log" 2>&1; then
       echo "FAIL $d (see $log)"; rc=1
     fi
   done

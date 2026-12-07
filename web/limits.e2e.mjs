@@ -1,7 +1,8 @@
 // node web/limits.e2e.mjs: ysc's limits hold in Chromium, on both cores (the
-// tree walker and, with ?vm=1, the register VM). It starts web/serve.py on a
-// free port and checks, in Playwright's Chromium (NODE_PATH=$(npm root -g)):
-//   - ?vm=1 turns the VM on and the page runs on it;
+// register VM, the default, and with ?vm=0 the tree walker). It starts
+// web/serve.py on a free port and checks, in Playwright's Chromium
+// (NODE_PATH=$(npm root -g)):
+//   - pages run on the VM, and ?vm=0 puts them on the tree walker;
 //   - recursion far too deep stops with ysc's catchable "stack overflow"
 //     (STACK_BUDGET) before the page's ~1 MB native stack runs out, and the
 //     page runs on (#709 once put a frame between `eval` and `call_mut`, and
@@ -41,7 +42,7 @@ try {
   }
   const browser = await chromium.launch();
   try {
-    for (const [core, q] of [['tree walker', ''], ['VM', '?vm=1']]) {
+    for (const [core, q] of [['VM', ''], ['tree walker', '?vm=0']]) {
       const p = await browser.newPage();
       await p.goto(`${base}play.html${q}#pong`);
       await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
@@ -54,7 +55,7 @@ try {
           if (mb) await ys.setMemoryLimit(0);
         }
       }, [src, mb]);
-      check(`${core}: the VM is ${q ? 'on' : 'off'}`, await p.evaluate(() => window.game.ys.mod.vm_enabled()) === !!q);
+      check(`${core}: the VM is ${q ? 'off' : 'on'}`, await p.evaluate(() => window.game.ys.mod.vm_enabled()) === !q);
       check(`${core}: 1,000 deep runs`, (await run(`${F}=>: f(1000)`)).data === 1000);
       let r = await run(`${F}=>: f(5000)`);
       check(`${core}: 5,000 deep is a stack overflow`, /^ys:\S+ stack overflow: calls nested too deeply/.test(r.error ?? ''), JSON.stringify(r));

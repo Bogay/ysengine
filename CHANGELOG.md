@@ -9,11 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-- **A faster way to run YS, to try: `GAY_YSC_VM=1`.** ysc can run functions on a register VM
-  instead of walking their expression tree. It is off by default while it is built; with it on,
-  the example games' stress tests update 15% to 40% faster with the same results
-  (docs/performance.md, "The register VM"). Browser pages turn it on with `?vm=1`: there the
-  stress tests update 13% to 27% faster. On the VM a field read (`p.x`) remembers where it found
+- **YS runs on a register VM: games update about a quarter faster.** ysc compiles each function
+  to register ops on its first call instead of walking its expression tree. The example games'
+  stress tests update 15% to 40% faster on the desktop and 13% to 27% faster in the browser, with
+  the same pictures and states (docs/performance.md, "The register VM"). The tree evaluator stays
+  for this release: `GAY_YSC_VM=0`, or `?vm=0` on a browser page, runs it, if a game behaves
+  differently on the VM (please file an issue). On the VM a field read (`p.x`) remembers where it found
   the field last, so reads over many entities skip the key search.
 - **Faster in the browser: a new allocator.** The web build allocates with talc instead of Rust's default
   wasm allocator: busy games' ticks are 8% to 13% faster in the browser. The module is about 150 KB bigger
