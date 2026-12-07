@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Uploads in gay-server.** A body that isn't text (`image/png`, `application/octet-stream`, ...), or
+  any body on a route marked `{upload: true}` (`[PUT, /files/:name, save, {upload: true}]`), reaches
+  the app as `req.upload`: `{size type sha256 handle}`, never the bytes. `multipart/form-data` forms
+  give their text fields as `req.body` and their files as `req.files`. New `limits.upload-mb` (10);
+  `body-kb` stays the limit for text. Test files send uploads with `upload: {file: fixtures/a.png}`
+  (or `base64:`/`text:`) and forms with `files:`. Native and Workers. **Breaking**: a binary body
+  used to arrive as `req.text`; send it as `text/plain` to keep that.
 - **A lobby to watch games in.** `lobby-new({"watch" "only"})`: choosing any room, open seats or not,
   watches it, the name field's button is Watch, and rooms can't be opened from it. The net-me docs
   now say it reads 0 on a spectator (check `net-watching?` first).

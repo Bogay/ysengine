@@ -232,7 +232,8 @@ fn main() {
             });
             for r in iso.rows() {
                 let mw = if r.middleware.is_empty() { String::new() } else { format!("  [{}]", r.middleware.join(" ")) };
-                println!("{:<7} {:<30} {}{mw}", r.method, r.path, r.handler);
+                let up = if r.upload { "  {upload: true}" } else { "" };
+                println!("{:<7} {:<30} {}{mw}{up}", r.method, r.path, r.handler);
             }
         }
         _ => die(USAGE),

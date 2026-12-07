@@ -46,13 +46,16 @@ defn get-user(req):
 
 ### Routes
 
-`routes` is a list of rows: `[method path handler]` or `[method path handler [middleware ..]]`.
+`routes` is a list of rows: `[method path handler]`, then optionally `[middleware ..]`,
+then optionally an options map: `[PUT, /files/:name, save, [need-account], {upload: true}]`.
 
 - **method**: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, ... or `ANY`. A `GET` route answers `HEAD`.
 - **path**: parts between slashes. `:name` matches one part and puts it in `req.params`;
   `*` at the end matches the rest (`req.params["*"]`). Parts are percent-decoded, so a
   param can hold `/` (from `%2F`) or be `..`: check it before using it as a file name or key.
 - **handler**, **middleware**: names of functions in main.ys.
+- **options**: `{upload: true}` makes any body on the route an upload (`req.upload`), even
+  JSON or text, up to `limits.upload-mb` (see "Uploads").
 
 The app's `middleware` wraps each route's own: it runs first (outermost first), so a
 route's middleware sees what it added (`session-load`'s `req.account` for
@@ -74,13 +77,41 @@ A handler gets one map:
 | `query` | decoded; a key given twice is a list: `{"tag" ["a" "b"]}` |
 | `headers` | names lowercased; a header sent twice is joined with `", "` |
 | `cookies` | the `Cookie` header as a map: `{"sid" "4f2a.."}`. Values as sent (no percent decoding, surrounding quotes taken off); a pair with a bad name or value is left out, and a name sent twice keeps its first value |
-| `body` | the JSON for `application/json`, the fields for a form, else nil |
-| `text` | the body as text, when it isn't JSON or a form |
+| `body` | the JSON for `application/json`, the fields for a form (`multipart/form-data` too), else nil |
+| `text` | the body as text, when it isn't JSON, a form or an upload |
+| `upload` | an upload: `{"size" n "type" "image/png" "sha256" hex "handle" "upload-0"}` (see "Uploads") |
+| `files` | a `multipart/form-data` body's files, in order: each an upload with `name` (the form field) and `filename` |
 | `body-error` | why a JSON body didn't parse (then `body` is nil) |
 | `ip` | the client's address; with `trust-proxy: true`, the last `X-Forwarded-For` address (the one your proxy added) |
 | `id` | the request's id, also in the log and in error replies |
 | `now` | milliseconds since 1970, the same for the whole request |
 | `env` | the environment variables `app.yaml` lists under `env:` |
+
+### Uploads
+
+A body that isn't text, or any body on a route marked `{upload: true}`, is an upload: the
+app gets `req.upload`, never the bytes. Text is JSON, forms, `text/*`, XML, YAML,
+JavaScript, GraphQL and a body that names no content type; anything else (`image/png`,
+`application/octet-stream`, `application/zip`, ...) is an upload.
+
+```yaml
+req.upload   # {"size" 48213 "type" "image/png" "sha256" "9f86d0.." "handle" "upload-0"}
+```
+
+A `multipart/form-data` body (an HTML form with a file input, or `FormData` in a page)
+gives its text fields as `req.body`, as a plain form does (a name given twice is a list),
+and its files as `req.files`, each an upload with the form field's `name` and the
+`filename` the client gave (its last path part only). A file input left empty is left
+out. A broken multipart body is a 400.
+
+`size` is in bytes, `type` is the content type the client sent
+(`application/octet-stream` when it sent none), and `sha256` is the bytes' hash in hex. The
+`handle` names the bytes for the rest of the request: the `blob` asks that keep them, or
+read a byte range of them, are coming in the next step (phase 3 of the server roadmap).
+
+Uploads may be up to `limits.upload-mb` (10 MB); the request gets a 413 past that, before
+the app sees it. Other bodies keep `limits.body-kb` (1 MB), and a form's text fields count
+against it too.
 
 ### Answers
 
@@ -449,7 +480,8 @@ static-headers: {access-control-allow-origin: "*"}  # more headers on the static
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
-  body-kb: 1024       # larger bodies get a 413
+  body-kb: 1024       # larger bodies (JSON, forms, text) get a 413
+  upload-mb: 10       # larger uploads (see "Uploads") get a 413
   deadline-ms: 30000  # a whole request, reading the body and asks included; then a 408 or 504
   asks: 64            # per request
   drain-ms: 10000     # on SIGTERM, how long requests in flight get to finish
@@ -653,7 +685,26 @@ A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`;
 ```
 
 - `request`: `method` (GET), `path` (with the query), `headers`, `body` (a map or list is
-  sent as JSON, a string as text), `now`.
+  sent as JSON, a string as text), `now`, and for uploads `upload` or `files`:
+
+  ```yaml
+  - name: a picture
+    request:
+      method: PUT
+      path: /pictures/cat
+      headers: {content-type: image/png}        # application/octet-stream if left out
+      upload: {file: fixtures/cat.png}         # a file of the app folder; or base64: .. or text: ..
+    reply: {status: 201}
+
+  - name: a form with a file
+    request:
+      method: POST
+      path: /posts
+      body: {title: A cat}                     # the form's text fields
+      files:
+      - {name: picture, filename: cat.png, type: image/png, file: fixtures/cat.png}
+    reply: {status: 201}
+  ```
 - `reply`: `status`, `headers` (the ones listed; one of a header's values is enough), and
   `json`, `text` or `html`. A `json` map must match exactly. `later` checks the effects the
   reply left for after it (a list; each matches with the keys it lists, as `answers`' `ask` does).
@@ -724,6 +775,7 @@ The app runs unchanged, with these differences:
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
 | `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` and `static-headers` go into `public/_headers` for every file (before the folder's own `_headers`, if it has one; Cloudflare joins a header that both set with a comma, so set each in one place), and `/docs` redirects with a 307 |
 | passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
+| uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS
@@ -734,5 +786,5 @@ leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
 ## Not yet
 
-Request bodies arrive whole (up to `body-kb`); only replies stream. WebSockets wait for
+Request bodies arrive whole (up to `body-kb`, or `upload-mb` for uploads); only replies stream. WebSockets wait for
 issue #248.
