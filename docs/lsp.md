@@ -29,6 +29,11 @@ files from disk (`main.ys`, `src/*.ys`, `plugins/<name>/*.ys`, in the order the 
 and puts the unsaved text of the files open in your editor over them. Problems are reported for
 the open files. A `.ys` file in no game is checked on its own, as if it were a `main.ys`.
 
+A folder with an `app.yaml` is a [gay-server app](server.md): its program (`app.yaml` `main`,
+`main.ys` by default) is checked against the server prelude and the built-in packages `app.yaml`
+requires, as `gay-server lint` does, so `redirect` and `html` are known and `draw-rect` is not.
+Its prelude definitions go to a copy of the server prelude (`server-prelude-<hash>/prelude.ys`).
+
 The prelude is built into the engine. To go to a prelude definition the server writes a read-only
 copy of it to the cache folder (`prelude-<hash>/prelude.ys` under `GAY_ENGINE_CACHE`,
 `$XDG_CACHE_HOME/gay-engine` or `~/.cache/gay-engine`, as for the [compiled prelude](performance.md)).
@@ -60,7 +65,7 @@ vim.filetype.add({ extension = { ys = 'ys' } })
 vim.api.nvim_create_autocmd('FileType', {
   pattern = 'ys',
   callback = function(args)
-    local main = vim.fs.find('main.ys', { upward = true, path = vim.api.nvim_buf_get_name(args.buf) })[1]
+    local main = vim.fs.find({ 'app.yaml', 'main.ys' }, { upward = true, path = vim.api.nvim_buf_get_name(args.buf) })[1]
     vim.lsp.start({ name = 'gay-engine', cmd = { 'gay-engine', 'lsp' }, root_dir = main and vim.fs.dirname(main) })
   end,
 })
@@ -79,7 +84,7 @@ args = ["lsp"]
 name = "ys"
 scope = "source.ys"
 file-types = ["ys"]
-roots = ["main.ys"]
+roots = ["main.ys", "app.yaml"]
 comment-token = "#"
 grammar = "yaml"
 language-servers = ["gay-engine"]
@@ -88,7 +93,8 @@ language-servers = ["gay-engine"]
 ## Zed and others
 
 Any client that starts a command and talks to it over stdio works: run `gay-engine lsp` for files
-ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
+ending in `.ys`, with the game folder (the one with `main.ys`, or `app.yaml` for a server app)
+as the root.
 
 ## `gay-engine lint`
 

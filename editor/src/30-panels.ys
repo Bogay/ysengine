@@ -65,7 +65,8 @@ defn ed-toolbar-items(ui s r):
   x =: r.0 + 8
   y =: r.1 + 6
   dirty =: s.hist && undo-dirty?(s.hist)
-  ui =: ui-button(ui "play" [x y 70 28] if((s.mode == "play") "Stop" "Play"))
+  # A gay-server app has no game to play here (gay-server dev runs it).
+  ui =: ui-button(ui "play" [x y 70 28] if((s.mode == "play") "Stop" "Play") {"disabled" boolean(get(s "server-app"))})
   if (s.mode == "play"):
     then: ed-toolbar-play(ui s x y)
     else:
@@ -455,7 +456,12 @@ defn ed-status(ui s r in):
   err =: host-error(in GAME)
   to =: ui-impl-text-opts(ui {})
   game =: if(err str("game error - " first(clojure::string/split-lines(str(err)))) str("game " get(st "status" "starting") ", tick " get(st "tick" 0)))
-  game =: ed-fit(if(get(s "no-game") "no game here yet" game) (r.2 * 0.45) to)
+  game =:
+    cond:
+      get(s "server-app"): "no game here (a gay-server app)"
+      get(s "no-game"): "no game here yet"
+      else: game
+  game =: ed-fit(game (r.2 * 0.45) to)
   mode =: str("mode " s.mode)
   n =: count(ed-sels(s))
   scene =: str("scene " (s.scene || "-") if((n > 1) str("   " n " selected") ""))

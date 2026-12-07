@@ -873,6 +873,7 @@ mod tests {
     }
 
     /// A PNG of w x h pixels, red.
+    #[cfg(not(server_core))]
     fn png(w: u32, h: u32) -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(w, h, image::Rgba([255, 0, 0, 255]));
         let mut out = std::io::Cursor::new(Vec::new());
@@ -880,6 +881,8 @@ mod tests {
         out.into_inner()
     }
 
+    // ys-server-core includes this file too; the server decodes no pictures.
+    #[cfg(not(server_core))]
     #[test]
     fn image_requests_are_checked_and_decoded() {
         let get = |extra: Value| {
@@ -914,6 +917,7 @@ mod tests {
         assert!(a.value["error"].as_str().unwrap().contains("a side"), "{}", a.value);
     }
 
+    #[cfg(not(server_core))]
     #[test]
     fn a_live_image_comes_with_its_answer() {
         let body = png(2, 2);

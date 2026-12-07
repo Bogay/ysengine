@@ -9,6 +9,12 @@
 //! copy of it in the cache folder (`prelude-<hash>/prelude.ys`). A .ys file
 //! outside any game is checked alone, as if it were a main.ys.
 //!
+//! A folder with an app.yaml is a gay-server app (docs/server.md): its
+//! program (app.yaml `main`, main.ys by default) is checked against the
+//! server prelude and the packages app.yaml requires, as `gay-server lint`
+//! does (ys-server-core code.rs), and its definitions point at a copy of
+//! that prelude (`server-prelude-<hash>/prelude.ys`).
+//!
 //! Positions: the analysis counts lines and columns from 1 in characters;
 //! LSP counts from 0 in UTF-16 units. `to_lsp` and `from_lsp` convert.
 
@@ -17,7 +23,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use ysc_host::code::{self, CodeError};
+use ysc_host::code;
 
 const USAGE: &str = "usage: gay-engine lsp [--stdio]
 
@@ -39,7 +45,8 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             other => bail!("lsp: unknown argument {other}\n{USAGE}"),
         }
     }
-    let mut server = Server::new(prelude_copy());
+    let mut server = Server::new(prelude_copy("prelude", crate::game::PRELUDE));
+    server.server_prelude = prelude_copy("server-prelude", ys_server_core::code::prelude());
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let stdout = std::io::stdout();
@@ -65,19 +72,20 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
 }
 
-/// Write the prelude to the cache folder (once per prelude) so editors can
-/// open it; None when there is nowhere to write.
-fn prelude_copy() -> Option<PathBuf> {
+/// Write a prelude (the game's, or gay-server's) to the cache folder (once
+/// per prelude, in `<name>-<hash>/`) so editors can open it; None when there
+/// is nowhere to write.
+fn prelude_copy(name: &str, text: &str) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    crate::game::PRELUDE.hash(&mut h);
+    text.hash(&mut h);
     let base = crate::cache::dir().filter(|_| !crate::cache::disabled()).unwrap_or_else(std::env::temp_dir);
-    let dir = base.join(format!("prelude-{:016x}", h.finish()));
+    let dir = base.join(format!("{name}-{:016x}", h.finish()));
     let file = dir.join(code::PRELUDE_FILE);
-    if std::fs::read_to_string(&file).ok().as_deref() != Some(crate::game::PRELUDE) {
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text) {
         std::fs::create_dir_all(&dir).ok()?;
         let _ = std::fs::remove_file(&file);
-        std::fs::write(&file, crate::game::PRELUDE).ok()?;
+        std::fs::write(&file, text).ok()?;
         if let Ok(m) = std::fs::metadata(&file) {
             let mut p = m.permissions();
             p.set_readonly(true);
@@ -111,6 +119,8 @@ struct Place {
     root: Option<PathBuf>,
     /// The file's path in the game ("main.ys", "src/a.ys", or "prelude.ys").
     rel: String,
+    /// A gay-server app's program, or the server prelude.
+    app: bool,
 }
 
 struct Doc {
@@ -122,12 +132,14 @@ pub struct Server {
     /// Open files by path.
     docs: HashMap<PathBuf, Doc>,
     prelude: Option<PathBuf>,
+    /// gay-server's prelude, as [`prelude_copy`] wrote it.
+    pub server_prelude: Option<PathBuf>,
     shut_down: bool,
 }
 
 impl Server {
     pub fn new(prelude: Option<PathBuf>) -> Server {
-        Server { docs: HashMap::new(), prelude, shut_down: false }
+        Server { docs: HashMap::new(), prelude, server_prelude: None, shut_down: false }
     }
 
     /// Handle one message from the client, pushing what to send back to out.
@@ -232,25 +244,39 @@ impl Server {
 
     fn place(&self, path: &Path) -> Place {
         if self.prelude.as_deref() == Some(path) {
-            return Place { root: None, rel: code::PRELUDE_FILE.to_string() };
+            return Place { root: None, rel: code::PRELUDE_FILE.to_string(), app: false };
+        }
+        if self.server_prelude.as_deref() == Some(path) {
+            return Place { root: None, rel: code::PRELUDE_FILE.to_string(), app: true };
         }
         for dir in path.ancestors().skip(1) {
+            // A server app's folder: its program is the app's; any other
+            // .ys there is in no game (an app loads only its program).
+            if let Some(config) = crate::files::server_app(dir) {
+                if let Ok(rel) = path.strip_prefix(dir) {
+                    let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+                    if rel == config.main {
+                        return Place { root: Some(dir.to_path_buf()), rel, app: true };
+                    }
+                }
+                break;
+            }
             if dir.join("main.ys").is_file()
                 && let Ok(rel) = path.strip_prefix(dir)
             {
                 let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
                 if code::load_order(std::slice::from_ref(&rel)).len() == 1 {
-                    return Place { root: Some(dir.to_path_buf()), rel };
+                    return Place { root: Some(dir.to_path_buf()), rel, app: false };
                 }
             }
         }
-        Place { root: None, rel: "main.ys".to_string() }
+        Place { root: None, rel: "main.ys".to_string(), app: false }
     }
 
     /// The file a place's `rel` names, seen from the file at path.
     fn path_of(&self, from: &Path, place: &Place, rel: &str) -> Option<PathBuf> {
         if rel == code::PRELUDE_FILE {
-            return self.prelude.clone();
+            return if place.app { self.server_prelude.clone() } else { self.prelude.clone() };
         }
         match &place.root {
             Some(root) => Some(root.join(rel)),
@@ -268,12 +294,26 @@ impl Server {
         if self.prelude.as_deref() == Some(path) {
             return Some(crate::game::PRELUDE.to_string());
         }
+        if self.server_prelude.as_deref() == Some(path) {
+            return Some(ys_server_core::code::prelude().to_string());
+        }
         std::fs::read_to_string(path).ok()
     }
 
-    /// Ask the analysis about the game the file at path is in.
-    fn ask(&self, path: &Path, mut req: Value) -> Result<Value, CodeError> {
+    /// Ask the analysis about the game (or server app) the file at path is in.
+    fn ask(&self, path: &Path, mut req: Value) -> Result<Value, String> {
         let place = self.place(path);
+        if place.app {
+            let config = place.root.as_deref().and_then(crate::files::server_app).unwrap_or_default();
+            let main = place.root.as_ref().and_then(|r| std::fs::read_to_string(r.join(&config.main)).ok());
+            if let Some(root) = &place.root {
+                if let Some(d) = self.docs.get(path) {
+                    req["files"] = json!({place.rel.clone(): d.text});
+                }
+                req = crate::files::with_lint_config(&req, root);
+            }
+            return ys_server_core::code::answer(&req, &config, main.as_deref());
+        }
         let mut disk = Vec::new();
         let mut files = serde_json::Map::new();
         match &place.root {
@@ -301,7 +341,7 @@ impl Server {
             req = crate::files::with_lint_config(&req, root);
             req = crate::files::with_addresses(&req, root, &disk);
         }
-        code::answer(&req, &disk, crate::game::PRELUDE)
+        code::answer(&req, &disk, crate::game::PRELUDE).map_err(|e| e.to_string())
     }
 
     // ---- problems
@@ -431,7 +471,7 @@ impl Server {
     /// that can't be formatted safely is a failed request with the reason.
     fn formatting(&self, p: &Value) -> Result<Value, (i64, String)> {
         let Some(path) = p.pointer("/textDocument/uri").and_then(Value::as_str).map(uri_to_path) else { return Ok(Value::Null) };
-        if self.prelude.as_deref() == Some(path.as_path()) {
+        if self.prelude.as_deref() == Some(path.as_path()) || self.server_prelude.as_deref() == Some(path.as_path()) {
             return Ok(json!([]));
         }
         let Some(text) = self.text_of(&path) else { return Ok(Value::Null) };
@@ -835,6 +875,34 @@ mod tests {
         assert_eq!(c("  n =: 3"), None);
         assert_eq!(c("  # clamp("), None);
         assert_eq!(params_of("clamp(x lo hi)"), vec![(6, 7, "x".into()), (8, 10, "lo".into()), (11, 13, "hi".into())]);
+    }
+
+    /// A folder with an app.yaml is a gay-server app: its program sees the
+    /// server prelude and required packages, not the game's, and goes to
+    /// definitions in a copy of the server prelude.
+    #[test]
+    fn answers_an_editor_about_a_server_app() {
+        let d = tmp("app");
+        std::fs::write(d.join("app.yaml"), "main: app.ys\nrequires: [html]\n").unwrap();
+        let text = "!ys-0\ndefn home(req): redirect(\"/\")\ndefn page(req): html(html-string([\"p\" \"hi\"]))\ndefn bad(req): draw-rect(0 0 1 1)\nroutes =:: [[GET, /, home]]\n";
+        std::fs::write(d.join("app.ys"), text).unwrap();
+        let sp = d.join("cache/server-prelude.ys");
+        std::fs::create_dir_all(sp.parent().unwrap()).unwrap();
+        std::fs::write(&sp, ys_server_core::code::prelude()).unwrap();
+        let mut s = Server::new(None);
+        s.server_prelude = Some(sp.clone());
+        let app = path_to_uri(&d.join("app.ys"));
+        let out = send(&mut s, &[open(&app, text), at(2, "textDocument/definition", &app, 1, 18), at(3, "textDocument/completion", &app, 1, 21)]);
+        let diags = out.iter().find(|m| m["method"] == "textDocument/publishDiagnostics").unwrap();
+        let ds = diags["params"]["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.iter().map(|d| (d["code"].as_str().unwrap(), d["range"]["start"]["line"].as_u64().unwrap())).collect::<Vec<_>>(), vec![("unknown-name", 3)], "{ds:?}");
+        let def = result(&out, 2);
+        assert_eq!(def["uri"], path_to_uri(&sp), "{def}");
+        let line = def["range"]["start"]["line"].as_u64().unwrap() as usize;
+        assert!(line_of(ys_server_core::code::prelude(), line).contains("redirect"), "{def}");
+        assert!(result(&out, 3).to_string().contains("\"redirect\""));
+        // Another .ys in the app folder belongs to no game or app.
+        assert_eq!(s.place(&d.join("other.ys")), Place { root: None, rel: "main.ys".into(), app: false });
     }
 
     #[test]

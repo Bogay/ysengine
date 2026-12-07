@@ -599,7 +599,10 @@ gay-server lint backend/docs-site            # one line per problem; exit 1 on a
 gay-server lint backend/docs-site --strict   # warnings fail too
 ```
 
-`gay-engine lint` refuses a folder with an `app.yaml` and points here.
+`gay-engine lint`, `gay-engine lsp` and the editor's Code tool (`gay-engine edit backend/hello`)
+check a folder with an `app.yaml` the same way: problems, completion, hover and go to definition
+see the server prelude, not the game's. The editor shows only the Code tool for an app; run it
+with `gay-server dev`.
 
 ## Speed
 
