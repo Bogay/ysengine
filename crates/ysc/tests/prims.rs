@@ -110,3 +110,32 @@ fn edge_cases() {
         assert_eq!(answer(&mut rt, code), want, "{code}");
     }
 }
+
+/// `hash-map` and `%` with constant keys are built without key lookups
+/// (`Expr::MapOf`); they must make the same map as the native, in the same
+/// order, and leave the native to cases with repeated or computed keys.
+#[test]
+fn map_literals_with_constant_keys_answer_as_the_native() {
+    let mut rt = ysc::Runtime::new();
+    for (args, vals) in [
+        ("\"x\" a \"y\" b", "1 2.5"),
+        (":k a 1 b", "\"s\" nil"),
+        ("\"x\" a \"x\" b", "1 2"),
+        ("\"x\" a :x b 'x a", "[1] {}"),
+        ("(str \"x\") a \"y\" b", "1 2"),
+        ("\"a\" a \"b\" b \"c\" a \"d\" b \"e\" a", "0 -0.0"),
+    ] {
+        for f in ["hash-map", "%"] {
+            let fast = answer(&mut rt, &format!("(let [[a b] [{vals}]] ({f} {args}))"));
+            let native = answer(&mut rt, &format!("(let [[a b] [{vals}]] (apply {f} [{args}]))"));
+            assert_eq!(fast, native, "({f} {args}) with {vals}");
+            let keys = answer(&mut rt, &format!("(let [[a b] [{vals}]] (vec (keys ({f} {args}))))"));
+            let keys_native = answer(&mut rt, &format!("(let [[a b] [{vals}]] (vec (keys (apply {f} [{args}]))))"));
+            assert_eq!(keys, keys_native, "keys of ({f} {args})");
+        }
+    }
+    // A big one (past a small map's 32 keys) goes to the native.
+    let pairs: Vec<String> = (0..40).map(|i| format!("\"k{i}\" {i}")).collect();
+    let big = answer(&mut rt, &format!("(count (hash-map {}))", pairs.join(" ")));
+    assert_eq!(big, "int 40");
+}

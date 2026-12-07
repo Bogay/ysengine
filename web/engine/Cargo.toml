@@ -48,6 +48,8 @@ ysc-host = { path = "../../crates/ysc-host" }
 # particles and the YAML writer would then see maps in another order than
 # the desktop's (web/packed.test.mjs catches it).
 ysc = { path = "../../crates/ysc", default-features = false }
+# The page's allocator: much faster than Rust's default wasm one (dlmalloc).
+talc = "5.2"
 
 # ysc runs every tick, so the module is built for speed (as web/ysc was);
 # the renderer's big dependencies, which run once a frame, for size (as

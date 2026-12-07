@@ -226,7 +226,11 @@ process, so none of the costs above apply in the same way:
   was about a fifth of a tick in a profile. The desktop binary uses mimalloc; in a
   back-to-back run of the swarm probe (1000 moving entities) that took the tick from
   about 3.1 ms to 2.6 ms, and the games' ticks from 5% to 25% (maze 1.05 to 0.78 ms).
-  The browser build keeps Rust's default wasm allocator.
+  The browser build uses talc (web/engine/src/runtime.rs) instead of Rust's default wasm
+  allocator (dlmalloc): in headless Chromium (WebGL2, mean ms per update over each stress
+  run, 2 runs each) Nightglow went from 9.9 to 8.7 ms and Bramblekeep from 8.3 to 7.6;
+  Tidecairn, which allocates less per tick, stayed within noise. The module is about
+  150 KB bigger gzipped (4.48 to 4.61 MB).
 
 Milliseconds per tick in a cloud container (libys: perf/baseline.json and the swarm
 probe; ysc: this change, median of 5 runs):
@@ -262,6 +266,12 @@ each, back to back; the same frames were drawn):
 | Nightglow, about 1,300 gloom | 12.9 | 9.0 |
 | Bramblekeep, about 1,300 bugs | 11.5 | 8.2 |
 | Tidecairn, chunk streaming | 7.4 | 6.2 |
+
+A `hash-map(...)` or `%` (a YAML mapping) whose keys are constants (`hash-map("x" x "y"
+y)`, or a mapping block with fixed keys) is built from its pairs as they stand, without looking each key up first, so
+per-entity maps cost about half: Nightglow's stress tick went from 9.6 to 8.9 ms and
+Tidecairn's from 6.3 to 5.5 (5 runs each). Keys computed at run time, repeated keys and maps
+past 32 keys still go through `hash-map` itself.
 
 In headless Chromium the same games got 30% to 40% faster (Nightglow 12.7 to 8.2 ms on
 WebGL2), and every game in `gay-engine bench` was as fast or faster. The operator advice

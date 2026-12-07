@@ -153,6 +153,8 @@ mod tests {
 
     /// The built-in editor's config names this engine's release line, so
     /// `gay-engine edit` warns only about the game (#646; scripts/release.sh bumps it).
+    // Reads the engine's files: not where ys-server-core includes this file.
+    #[cfg(not(server_core))]
     #[test]
     fn the_editor_names_this_engine() {
         let ys = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/editor/main.ys")).unwrap();
@@ -163,6 +165,8 @@ mod tests {
 
     /// The browser's module has the same version (its VERSION is its own
     /// crate's), and the scene prelude the same format.
+    // Reads the engine's files: not where ys-server-core includes this file.
+    #[cfg(not(server_core))]
     #[test]
     fn web_engine_matches() {
         let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/engine/Cargo.toml")).unwrap();

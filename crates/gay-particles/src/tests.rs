@@ -289,7 +289,20 @@ fn the_pinned_command_draws_the_pinned_particles() {
     let pin: Value = serde_json::from_str(include_str!("../tests/pinned.json")).unwrap();
     let mut lib = Library::new();
     lib.set(&pin["systems"]);
-    let out = Value::Array(lib.expand(&pin["command"], pin["quality"].as_f64().unwrap()).unwrap()).to_string();
+    // Keys sorted, so the text is the same with serde_json's preserve_order (a
+    // workspace-wide `cargo test` turns it on through gay-server).
+    fn sorted(v: &Value) -> Value {
+        match v {
+            Value::Object(m) => {
+                let mut keys: Vec<_> = m.keys().collect();
+                keys.sort();
+                Value::Object(keys.into_iter().map(|k| (k.clone(), sorted(&m[k]))).collect())
+            }
+            Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
+            v => v.clone(),
+        }
+    }
+    let out = sorted(&Value::Array(lib.expand(&pin["command"], pin["quality"].as_f64().unwrap()).unwrap())).to_string();
     assert!(out.len() > 1000, "{out}");
     assert_eq!(format!("{:016x}", math::name_hash(&out)), pin["fnv"].as_str().unwrap(), "the pinned particles changed");
 }
