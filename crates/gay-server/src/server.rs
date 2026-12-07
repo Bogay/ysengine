@@ -50,8 +50,10 @@ pub struct Options {
     pub port: Option<u16>,
     pub host: Option<String>,
     pub isolates: Option<usize>,
-    /// Print one line per request.
+    /// No line per request (lines with the app's log or a 5xx stay, in JSON).
     pub quiet: bool,
+    /// Log one JSON object per line (`--log json`), not plain text.
+    pub log_json: bool,
     /// The database file, instead of app.yaml `db`.
     pub db: Option<PathBuf>,
     /// HTTPS with this certificate chain and key, instead of app.yaml `tls`.
@@ -93,11 +95,16 @@ pub type Part = Result<Bytes, std::io::Error>;
 pub struct Answer {
     pub reply: Reply,
     pub parts: Option<tokio::sync::mpsc::Receiver<Part>>,
+    /// The lines the app logged while answering (JSON log only: in text
+    /// they are printed as they come).
+    pub log: Vec<String>,
+    /// How many asks it made.
+    pub asks: usize,
 }
 
 impl From<Reply> for Answer {
     fn from(reply: Reply) -> Answer {
-        Answer { reply, parts: None }
+        Answer { reply, parts: None, log: Vec::new(), asks: 0 }
     }
 }
 
@@ -116,13 +123,27 @@ impl Out {
         }
     }
 
-    /// The request failed: a 500, or a streamed body broken off.
-    fn fail(self, dev: bool, id: &str, e: &str, rt: &tokio::runtime::Handle) {
+    /// Send the reply, with what the request logged and how many asks it
+    /// made.
+    fn reply(self, a: Answer, log: Vec<String>, asks: usize, app: &str, id: &str) {
         match self {
             Out::Reply(r) => {
-                let _ = r.send(fail(dev, id, e).into());
+                let _ = r.send(Answer { log, asks, ..a });
+            }
+            Out::Stream(_) => crate::log::lines(app, id, log),
+        }
+    }
+
+    /// The request failed: a 500, or a streamed body broken off. `log` is
+    /// what it logged (JSON log), with the error.
+    #[allow(clippy::too_many_arguments)]
+    fn fail(self, dev: bool, id: &str, e: &str, rt: &tokio::runtime::Handle, log: Vec<String>, asks: usize, app: &str) {
+        match self {
+            Out::Reply(r) => {
+                let _ = r.send(Answer { log, asks, ..fail(dev, id, e).into() });
             }
             Out::Stream(s) => {
+                crate::log::lines(app, id, log);
                 // Waits behind parts not yet sent: dropping the sender
                 // without the error would end the body as if complete.
                 let e = std::io::Error::other(e.to_string());
@@ -252,6 +273,23 @@ fn worker(
     drop(ready);
     let config = &ctx.config;
     let mut pending: HashMap<u64, Pending> = HashMap::new();
+    // JSON log: each request's lines until its reply (or streamed head) goes.
+    let json = crate::log::json();
+    let mut logs: HashMap<String, Vec<String>> = HashMap::new();
+    let name = app.main_name.clone();
+    // A request's lines so far, and the error it ended with: in text the
+    // error is printed now (the app's lines already were).
+    let ended = |logs: &mut HashMap<String, Vec<String>>, id: &str, e: Option<&str>| -> Vec<String> {
+        let mut l = logs.remove(id).unwrap_or_default();
+        if let Some(e) = e {
+            if json {
+                l.push(format!("error: {e}"));
+            } else {
+                eprintln!("[{name}] request {id}: {e}");
+            }
+        }
+        l
+    };
     let mut next = 0u64;
     let mut stopping = false;
     let done = |load: &AtomicUsize| {
@@ -290,8 +328,19 @@ fn worker(
                 (step, p.out, p.asks, p.deadline, p.id, p.sub, p.up)
             }
         };
-        for line in iso.take_log() {
-            eprintln!("[{}] {line}", app.main_name);
+        let lines = iso.take_log();
+        if json {
+            // A streamed reply's head went with its line: later parts' lines
+            // go on their own.
+            if matches!(out, Out::Stream(_)) {
+                crate::log::lines(&app.main_name, &id, lines);
+            } else if !lines.is_empty() {
+                logs.entry(id.clone()).or_default().extend(lines);
+            }
+        } else {
+            for line in lines {
+                eprintln!("[{}] {line}", app.main_name);
+            }
         }
         // Wait for `k` again: as the answer to an ask, or to pull a part.
         let mut wait = |k, out, asks, deadline, id, sub, up| {
@@ -304,29 +353,28 @@ fn worker(
             Ok(Ok(Step::Reply(r))) => {
                 later(&r, &ctx, &rt, &app.main_name, &id);
                 match out {
-                    Out::Reply(tx) => {
-                        let _ = tx.send(r.into());
-                    }
-                    out @ Out::Stream(_) => out.fail(dev, &id, "a reply in the middle of a streamed one", &rt),
+                    out @ Out::Reply(_) => out.reply(r.into(), ended(&mut logs, &id, None), asks, &app.main_name, &id),
+                    out @ Out::Stream(_) => out.fail(dev, &id, "a reply in the middle of a streamed one", &rt, ended(&mut logs, &id, None), asks, &app.main_name),
                 }
                 done(&load);
             }
             Ok(Ok(Step::Stream { reply, k })) => {
                 let Out::Reply(tx) = out else {
-                    out.fail(dev, &id, "a streamed reply in the middle of a streamed one", &rt);
+                    out.fail(dev, &id, "a streamed reply in the middle of a streamed one", &rt, Vec::new(), asks, &app.main_name);
                     done(&load);
                     continue;
                 };
                 later(&reply, &ctx, &rt, &app.main_name, &id);
                 let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
-                let _ = tx.send(Answer { reply, parts: Some(prx) });
+                let _ = tx.send(Answer { reply, parts: Some(prx), log: ended(&mut logs, &id, None), asks });
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
                 let n = wait(k, Out::Stream(ptx), 0, deadline, id, sub, up);
                 let _ = self_tx.send(Job::Answer { id: n, answer: Json::Null });
             }
             Ok(Ok(Step::Chunk { text, k })) => {
                 let Out::Stream(ptx) = out else {
-                    out.fail(dev, &id, "a chunk without a streamed reply", &rt);
+                    let log = ended(&mut logs, &id, Some("a chunk without a streamed reply"));
+                    out.fail(dev, &id, "a chunk without a streamed reply", &rt, log, asks, &app.main_name);
                     done(&load);
                     continue;
                 };
@@ -355,7 +403,9 @@ fn worker(
             Ok(Ok(Step::Ask { effect, all, k })) => {
                 ctx.metrics.asked(&effect, all);
                 if asks >= config.asks {
-                    out.fail(dev, &id, &format!("more than {} asks in one request (app.yaml limits.asks)", config.asks), &rt);
+                    let e = format!("more than {} asks in one request (app.yaml limits.asks)", config.asks);
+                    let log = ended(&mut logs, &id, Some(&e));
+                    out.fail(dev, &id, &e, &rt, log, asks, &app.main_name);
                     done(&load);
                     continue;
                 }
@@ -382,25 +432,26 @@ fn worker(
                 });
             }
             Ok(Err(e)) => {
-                eprintln!("[{}] request {id}: {e}", app.main_name);
-                out.fail(dev, &id, &e, &rt);
+                let log = ended(&mut logs, &id, Some(&e));
+                out.fail(dev, &id, &e, &rt, log, asks, &app.main_name);
                 done(&load);
             }
             Err(_) => {
                 // A panic inside ysc: its runtime may be in any state, so
                 // the requests waiting on it fail and a fresh one loads.
-                eprintln!("[{}] request {id}: the runtime panicked; reloading this isolate", app.main_name);
+                let log = ended(&mut logs, &id, Some("the runtime panicked; reloading this isolate"));
                 ctx.metrics.isolate_restarted();
-                out.fail(dev, &id, "the runtime panicked", &rt);
+                out.fail(dev, &id, "the runtime panicked", &rt, log, asks, &app.main_name);
                 done(&load);
                 for (_, p) in pending.drain() {
-                    p.out.fail(dev, &p.id, "the runtime panicked", &rt);
+                    let log = ended(&mut logs, &p.id, Some("the runtime panicked"));
+                    p.out.fail(dev, &p.id, "the runtime panicked", &rt, log, p.asks, &app.main_name);
                     done(&load);
                 }
                 match catch_unwind(|| Isolate::load(&app)) {
                     Ok(Ok(i)) => iso = i,
                     _ => {
-                        eprintln!("[{}] reloading the isolate failed; this worker stops", app.main_name);
+                        crate::log::server(&format!("{}: reloading the isolate failed; this worker stops", app.main_name));
                         return;
                     }
                 }
@@ -418,7 +469,7 @@ fn later(reply: &Reply, ctx: &Arc<Ctx>, rt: &tokio::runtime::Handle, app: &str, 
         return;
     }
     if list.len() > ctx.config.asks {
-        eprintln!("[{app}] request {id}: later: more than {} effects (app.yaml limits.asks); none done", ctx.config.asks);
+        crate::log::error(app, id, &format!("later: more than {} effects (app.yaml limits.asks); none done", ctx.config.asks));
         return;
     }
     ctx.metrics.asked(&Json::Array(list.clone()), true);
@@ -432,7 +483,7 @@ fn later(reply: &Reply, ctx: &Arc<Ctx>, rt: &tokio::runtime::Handle, app: &str, 
             if a.get("ok") == Some(&Json::Bool(false)) {
                 ctx.metrics.later_failed();
                 let kind = e.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default();
-                eprintln!("[{app}] request {id}: later {kind}: {}", a.get("error").and_then(Json::as_str).unwrap_or("failed"));
+                crate::log::error(&app, &id, &format!("later {kind}: {}", a.get("error").and_then(Json::as_str).unwrap_or("failed")));
             }
         }
     });
@@ -492,9 +543,9 @@ impl Running {
             #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
         });
-        eprintln!("[gay-server] stopping: no new connections; waiting for requests in flight");
+        crate::log::server("stopping: no new connections; waiting for requests in flight");
         if !self.shutdown() {
-            eprintln!("[gay-server] some requests didn't finish within limits.drain-ms");
+            crate::log::server("some requests didn't finish within limits.drain-ms");
         }
     }
 
@@ -529,6 +580,9 @@ fn isolates(config: &AppConfig, opts: &Options) -> usize {
 
 /// Load the app in `dir` and serve it.
 pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
+    if opts.log_json {
+        crate::log::set_json(true);
+    }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
     let metrics = Arc::new(Metrics::default());
     let hub = Hub::new();
@@ -547,7 +601,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         Err(e) => return Err(e),
     };
     if let Some(e) = &broken {
-        eprintln!("[gay-server] the app doesn't load yet (fix it and save):\n{e}");
+        crate::log::server(&format!("the app doesn't load yet (fix it and save):\n{e}"));
     }
     let host = opts.host.clone().unwrap_or(config.host.clone());
     let port = opts.port.unwrap_or(config.port);
@@ -586,7 +640,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
                     Ok(c) => c,
                     Err(e) => {
                         // Out of file descriptors, say: wait rather than spin.
-                        eprintln!("[gay-server] accept: {e}");
+                        crate::log::server(&format!("accept: {e}"));
                         tokio::time::sleep(Duration::from_millis(50)).await;
                         continue;
                     }
@@ -639,14 +693,14 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
                 use tokio::signal::unix::{signal, SignalKind};
                 let Ok(mut hup) = signal(SignalKind::hangup()) else { return };
                 while hup.recv().await.is_some() {
-                    eprintln!("[gay-server] SIGHUP: reloading");
+                    crate::log::server("SIGHUP: reloading");
                     reload(&st, &dir, handle.clone()).await;
                 }
             });
         }
     }
     if let Some(m) = metrics_addr {
-        eprintln!("[gay-server] metrics on http://{m}/metrics");
+        crate::log::server(&format!("metrics on http://{m}/metrics"));
     }
     let https = tls_files.is_some();
     Ok(Running { addr, metrics_addr, https, rt: Some(rt), stop, drained: Some(drained) })
@@ -686,8 +740,8 @@ async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
     let id = format!("{:x}-{n:x}", st.started);
     let pool = st.pool.read().unwrap().clone();
     let deadline_ms = st.config.read().unwrap().deadline_ms;
-    let reply = match pool {
-        None => Reply::error(500, json!({"error": "the app doesn't load", "id": id})),
+    let a: Answer = match pool {
+        None => Reply::error(500, json!({"error": "the app doesn't load", "id": id})).into(),
         Some(pool) => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
             let env = st.env.read().unwrap().clone();
@@ -695,17 +749,15 @@ async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
             drop(pool);
             match tokio::time::timeout(Duration::from_millis(deadline_ms), rx).await {
                 // A streamed reply's parts are never pulled: dropping them ends it.
-                Ok(Ok(a)) => a.reply,
-                Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})),
-                Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})),
+                Ok(Ok(a)) => a,
+                Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})).into(),
+                Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})).into(),
             }
         }
     };
-    st.metrics.ran_scheduled(reply.status);
-    if !st.opts.quiet || reply.status >= 500 {
-        eprintln!("cron {cron:?} {} {:.1} ms (id {id})", reply.status, t0.elapsed().as_secs_f64() * 1000.0);
-    }
-    reply
+    st.metrics.ran_scheduled(a.reply.status);
+    crate::log::scheduled(&id, cron, a.reply.status, t0.elapsed().as_secs_f64() * 1000.0, a.asks, a.log, st.opts.quiet);
+    a.reply
 }
 
 /// `GET /__scheduled?cron=..` (dev, or --test-scheduled): a scheduled run
@@ -747,10 +799,10 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
             *st.pool.write().unwrap() = Some(Arc::new(pool));
             *st.broken.write().unwrap() = None;
             st.metrics.reloaded(true);
-            eprintln!("[gay-server] reloaded in {} ms", started.elapsed().as_millis());
+            crate::log::server(&format!("reloaded in {} ms", started.elapsed().as_millis()));
         }
         Err(e) => {
-            eprintln!("[gay-server] reload failed, still serving the last version:\n{e}");
+            crate::log::server(&format!("reload failed, still serving the last version:\n{e}"));
             st.metrics.reloaded(false);
             if st.pool.read().unwrap().is_none() {
                 *st.broken.write().unwrap() = Some(e);
@@ -877,17 +929,23 @@ async fn handle(req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Re
     let method = req.method().as_str().to_string();
     let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
     let in_flight = st.metrics.started();
-    let a = answer(req, &st, peer).await;
+    let n = st.next_id.fetch_add(1, Ordering::Relaxed);
+    let id = format!("{:x}-{n:x}", st.started);
+    let mut a = answer(req, &st, peer, &id).await;
     st.metrics.finished(a.reply.status, t0.elapsed());
     drop(in_flight);
-    if !st.opts.quiet {
-        let streamed = if a.parts.is_some() { " (streaming)" } else { "" };
-        eprintln!("{method} {target} {}{streamed} {:.1} ms", a.reply.status, t0.elapsed().as_secs_f64() * 1000.0);
-    }
-    Ok(respond(a, method == "HEAD"))
+    let head = method == "HEAD";
+    let bytes = match a.parts {
+        Some(_) => None,
+        None if head => Some(0),
+        None => Some(a.reply.body.len()),
+    };
+    let done = crate::log::Done { id: &id, method: &method, target: &target, status: a.reply.status, ms: t0.elapsed().as_secs_f64() * 1000.0, asks: a.asks, bytes, log: std::mem::take(&mut a.log) };
+    crate::log::request(done, st.opts.quiet);
+    Ok(respond(a, head))
 }
 
-async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> Answer {
+async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: &str) -> Answer {
     let (deadline_ms, trust_proxy) = {
         let c = st.config.read().unwrap();
         (c.deadline_ms, c.trust_proxy)
@@ -931,8 +989,7 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
         Some((_, v)) if trust_proxy => v.rsplit(',').next().unwrap_or("").trim().to_string(),
         _ => peer.ip().to_string(),
     };
-    let n = st.next_id.fetch_add(1, Ordering::Relaxed);
-    let id = format!("{:x}-{n:x}", st.started);
+    let id = id.to_string();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
     let env = st.env.read().unwrap().clone();
@@ -951,7 +1008,7 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
     let ctx = pool.ctx.clone();
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {
-        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => blob_reply(a.reply, &ctx, &headers).await.into(),
+        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => Answer { reply: blob_reply(a.reply, &ctx, &headers).await, ..a },
         Ok(Ok(a)) => a,
         Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})).into(),
         Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})).into(),

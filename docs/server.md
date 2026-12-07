@@ -677,6 +677,28 @@ the log with the request's id), and:
   at `/metrics` on an address of its own, away from the app's: requests by status class,
   in flight, a latency histogram, asks by kind, reloads, isolate restarts, channels and
   their subscribers, and the memory the process holds.
+- **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`) and
+  the app's own lines (`say`) as they come. `--log json` writes one JSON object per line
+  instead, for a log pipeline (Loki, Datadog, CloudWatch, `jq`):
+
+  ```json
+  {"time":"2026-12-07T13:40:55.759Z","id":"6b16b765-0","method":"GET","path":"/hi","status":200,"ms":0.4,"asks":1,"bytes":3,"log":["hello ann"]}
+  ```
+
+  `log` has the lines the app logged while answering, and an `error: ..` line when it
+  failed, so a request's whole story is one line. `path` leaves out the query (it may hold
+  a token). A streamed reply has no `bytes`, and lines its later parts log come as
+  `{"time" "id" "log"}`, as do `later` effects that failed. A scheduled run is `{"time" "id"
+  "cron" "status" "ms" "asks" "log"}`, and the server's own messages (start, reload, stop)
+  are `{"time" "msg"}`. With `--quiet`, only lines that have a log or a 5xx are written.
+- **Backups:** `gay-server db backup <app> backup.sqlite` copies the app's database (app.yaml
+  `db`, or `--db FILE`) in one read transaction, so the copy is consistent and taking it is
+  safe while the server runs and writes. `gay-server db restore <app> backup.sqlite` checks
+  the copy, then puts it in place, keeping the database it replaces as `<db>.old`; it
+  refuses while a server has the database open (a server holds a lock on `<db>.lock`), so
+  stop the server first. Blobs are files named by their hash, never changed in place:
+  copy the `blobs:` folder after the database backup (rsync without `--delete` keeps a
+  file deleted in between).
 
 ### One file, and Docker
 
@@ -832,7 +854,10 @@ The app runs unchanged, with these differences:
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS
 then), and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a
-line per request. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
+line per request; `GAY_LOG = "json"` logs one object per request with the same fields as
+`run --log json` (`ms` in whole ms, `id` the `cf-ray`), which Workers Logs indexes field
+by field, and the app's lines go in its `log`. For backups D1 has Time Travel (restore to
+any minute of the last 30 days) and `wrangler d1 export`; R2 keeps the blobs. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
 gay-server and, with wrangler, on the Worker, and `backend/server-leaderboard` passes the
 leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 

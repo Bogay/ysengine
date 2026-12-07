@@ -69,7 +69,7 @@ async function serve(name, cmd, args, opts, body) {
       }
     }
     console.log(`# ${name}`);
-    await body(base);
+    await body(base, () => log);
   } finally {
     child.kill('SIGINT');
     await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
@@ -249,6 +249,20 @@ async function blobs(base, where) {
   check(`${where}: gone`, (await fetch(base + '/files/pics/cat.png')).status, 404);
 }
 
+/** The JSON log (gay-server run --log json, GAY_LOG = "json"): a request's
+ * one line with its log and asks. wrangler dev prints the logged object as
+ * Node does, so both are compared without quotes and spaces. */
+async function logs(base, where, output) {
+  await fetch(base + '/logged?who=ann');
+  await fetch(base + '/boom');
+  const flat = () => output().replace(/[\s"']/g, '');
+  const line = /time:\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z,id:[^,]+,method:GET,path:\/logged,status:200,ms:[\d.]+,asks:1,bytes:6,log:\[helloann\]/;
+  const boom = /path:\/boom,status:500,ms:[\d.]+,asks:0,bytes:\d+,log:\[error:[^\]]*boom/;
+  for (let i = 0; i < 20 && !(line.test(flat()) && boom.test(flat())); i++) await new Promise((ok) => setTimeout(ok, 100));
+  check(`${where}: JSON log line`, line.test(flat()), true);
+  check(`${where}: JSON log line of an error`, boom.test(flat()), true);
+}
+
 async function hmacHex(key, text) {
   const { createHmac } = await import('node:crypto');
   return createHmac('sha256', key).update(text).digest('hex');
@@ -269,13 +283,14 @@ const echoHost = `127.0.0.1:${echoServer.address().port}`;
 const echo = `http://${echoHost}`;
 try {
   const port = await freePort();
-  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--test-scheduled', '--quiet', '--fetch-also', echoHost],
-    { base: `http://127.0.0.1:${port}` }, async (b) => {
+  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--test-scheduled', '--log', 'json', '--fetch-also', echoHost],
+    { base: `http://127.0.0.1:${port}` }, async (b, output) => {
       await checks(b, 'gay-server');
       await seams(b, 'gay-server', echo);
       await pr2(b, 'gay-server');
       await uploads(b, 'gay-server');
       await blobs(b, 'gay-server');
+      await logs(b, 'gay-server', output);
     });
 
   const wrangler = findWrangler();
@@ -286,15 +301,16 @@ try {
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     const wport = await freePort();
     const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false', '--test-scheduled',
-      '--var', `GAY_FETCH_ALSO:${echoHost}`];
+      '--var', `GAY_FETCH_ALSO:${echoHost}`, '--var', 'GAY_LOG:json'];
     await serve('Worker (wrangler dev)', wrangler, args,
       { cwd: dist, base: `http://127.0.0.1:${wport}`, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } },
-      async (b) => {
+      async (b, output) => {
         await checks(b, 'Worker');
         await seams(b, 'Worker', echo);
         await pr2(b, 'Worker');
         await uploads(b, 'Worker');
         await blobs(b, 'Worker');
+        await logs(b, 'Worker', output);
       });
   }
 } finally {

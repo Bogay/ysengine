@@ -39,6 +39,21 @@ pub struct Store {
     path: PathBuf,
     /// Idle connections; a call takes one (or opens one) and puts it back.
     idle: Mutex<Vec<Connection>>,
+    /// A shared lock on `<db>.lock` while the store is open, so `gay-server
+    /// db restore` can tell that a server holds the file.
+    _lock: std::fs::File,
+}
+
+/// The lock file beside a database: `app.sqlite` has `app.sqlite.lock`.
+fn lock_path(db: &Path) -> PathBuf {
+    let mut p = db.as_os_str().to_owned();
+    p.push(".lock");
+    PathBuf::from(p)
+}
+
+fn lock_file(db: &Path) -> Result<std::fs::File, String> {
+    let p = lock_path(db);
+    std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 fn failed(msg: impl std::fmt::Display) -> Value {
@@ -54,7 +69,14 @@ impl Store {
         {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        let store = Store { path: path.to_path_buf(), idle: Mutex::new(Vec::new()) };
+        let lock = lock_file(path)?;
+        if let Err(e) = lock.try_lock_shared() {
+            return Err(match e {
+                std::fs::TryLockError::WouldBlock => format!("{}: a restore (gay-server db restore) is replacing it", path.display()),
+                std::fs::TryLockError::Error(e) => format!("{}: {e}", lock_path(path).display()),
+            });
+        }
+        let store = Store { path: path.to_path_buf(), idle: Mutex::new(Vec::new()), _lock: lock };
         let mut c = store.connect()?;
         c.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL);
@@ -78,7 +100,7 @@ impl Store {
             tx.execute("INSERT INTO _migrations (name, at) VALUES (?1, strftime('%s','now'))", [name])
                 .map_err(|e| e.to_string())?;
             tx.commit().map_err(|e| format!("migrations/{name}: {e}"))?;
-            eprintln!("[gay-server] ran migrations/{name}");
+            crate::log::server(&format!("ran migrations/{name}"));
         }
         store.idle.lock().unwrap().push(c);
         Ok(store)
@@ -120,6 +142,75 @@ impl Store {
         };
         Some(r.unwrap_or_else(failed))
     }
+}
+
+/// `gay-server db backup`: a copy of the database at `db` in `out`, taken
+/// in one read transaction (`VACUUM INTO`), so it is consistent and safe
+/// while a server writes to it. Written beside `out` then renamed over it.
+/// Its size in bytes.
+pub fn backup(db: &Path, out: &Path) -> Result<u64, String> {
+    if !db.is_file() {
+        return Err(format!("{}: no such database", db.display()));
+    }
+    let c = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| format!("{}: {e}", db.display()))?;
+    c.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    copy_into(&c, out)
+}
+
+/// `VACUUM INTO` a file beside `out`, then rename it over `out`.
+fn copy_into(c: &Connection, out: &Path) -> Result<u64, String> {
+    let mut part = out.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let _ = std::fs::remove_file(&part);
+    let text = part.to_str().ok_or_else(|| format!("{}: not a UTF-8 path", part.display()))?;
+    if let Err(e) = c.execute("VACUUM INTO ?1", [text]) {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("{}: {e}", out.display()));
+    }
+    std::fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(std::fs::metadata(out).map(|m| m.len()).unwrap_or(0))
+}
+
+/// `gay-server db restore`: replace the database at `db` with the copy in
+/// `from` (checked first). Refused while a server has `db` open (its lock
+/// file is held). The database it replaces, if any, is kept as
+/// `<db>.old`.
+pub fn restore(db: &Path, from: &Path) -> Result<(), String> {
+    let src = Connection::open_with_flags(from, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| format!("{}: {e}", from.display()))?;
+    let check: String = src.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|e| format!("{}: not a database ({e})", from.display()))?;
+    if check != "ok" {
+        return Err(format!("{}: the copy is damaged: {check}", from.display()));
+    }
+    if let Some(dir) = db.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let lock = lock_file(db)?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(format!("{}: a server has it open; stop the server first", db.display())),
+        Err(std::fs::TryLockError::Error(e)) => return Err(format!("{}: {e}", lock_path(db).display())),
+    }
+    let side = |ext: &str| {
+        let mut p = db.as_os_str().to_owned();
+        p.push(ext);
+        PathBuf::from(p)
+    };
+    if db.is_file() {
+        // Fold the write-ahead log into the file, so `.old` is whole.
+        let c = Connection::open(db).map_err(|e| format!("{}: {e}", db.display()))?;
+        c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(|e| format!("{}: {e}", db.display()))?;
+        drop(c);
+        std::fs::rename(db, side(".old")).map_err(|e| format!("{}: {e}", db.display()))?;
+    }
+    for ext in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(side(ext));
+    }
+    copy_into(&src, db)?;
+    drop(lock);
+    Ok(())
 }
 
 /// `{"query" q "args" [..]}`, or the query alone.

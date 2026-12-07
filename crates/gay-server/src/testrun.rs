@@ -60,7 +60,7 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
         let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("{shown}: {e}"))?;
         let db_file = db.then(|| std::env::temp_dir().join(format!("gay-server-test-{}-{}.sqlite", std::process::id(), out.passed + out.failed.len())));
         let remove = |p: &Path| {
-            for ext in ["", "-wal", "-shm"] {
+            for ext in ["", "-wal", "-shm", ".lock"] {
                 let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
             }
             // Blobs, kept beside the test's database.
