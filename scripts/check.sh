@@ -321,6 +321,8 @@ if [ $full = 1 ]; then
     step web-e2e env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs
     # The pages without WebGPU and WebGL2 say so; with them, wgpu draws.
     step web-no-renderer env NODE_PATH="$(npm root -g)" node web/no-renderer.e2e.mjs
+    # ysc's stack and memory limits hold in Chromium, on the tree walker and the VM.
+    step web-limits env NODE_PATH="$(npm root -g)" node web/limits.e2e.mjs
     # The http effect through fetch, against the mock leaderboard (port 8787).
     step web-http env NODE_PATH="$(npm root -g)" node web/http.e2e.mjs
     # The secret effect: sealed in page storage, the key in IndexedDB (port 8787).

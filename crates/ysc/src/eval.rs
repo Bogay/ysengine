@@ -1186,8 +1186,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     let _restore = DepthGuard(depth);
     let hook = hook_enter(&c.proto, args);
     if crate::vm::enabled() {
-        let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
-        return hook.ret(crate::vm::invoke(c, me, ar, &mut owned));
+        return hook.ret(invoke_cloned(c, me, ar, args));
     }
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     frame[..ar.nfixed].clone_from_slice(&args[..ar.nfixed]);
@@ -1207,6 +1206,14 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
             other => return hook.ret(other),
         }
     }
+}
+
+/// `vm::invoke` on a copy of borrowed arguments (out of line, so the copy
+/// isn't in every tree-walker call frame).
+#[inline(never)]
+fn invoke_cloned(c: &Closure, me: &Rc<Function>, ar: &Arity, args: &[Value]) -> R<Value> {
+    let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
+    crate::vm::invoke(c, me, ar, &mut owned)
 }
 
 fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Value> {
@@ -1349,38 +1356,10 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }))))
         }
         Expr::CallGlobal(v, args, pos) => call_global(v, args, *pos, frame, up),
-        Expr::Prim(op, v, args, pos) => {
-            if DEBUG.with(|d| d.get()) || !v.bound.get() {
-                // The debugger steps through it as any other call.
-                return call_global(v, args, *pos, frame, up);
-            }
-            // Locals and constants are read in place, without a clone.
-            if let (Some(a), Some(b)) = (in_place(&args[0], frame, up), in_place(&args[1], frame, up))
-                && let Some(r) = prim_fast(*op, a, b)
-            {
-                return Ok(r);
-            }
-            let a = eval(&args[0], frame, up)?;
-            let b = eval(&args[1], frame, up)?;
-            if let Some(r) = prim_fast(*op, &a, &b) {
-                return Ok(r);
-            }
-            let f = v.value.borrow().clone();
-            call_mut(&f, &mut [a, b]).map_err(|e| e.at(*pos, &v.name))
-        }
-        Expr::MapOf(v, args, pos) => {
-            if DEBUG.with(|d| d.get()) || !v.bound.get() {
-                return call_global(v, args, *pos, frame, up);
-            }
-            let mut pairs = Vec::with_capacity(args.len() / 2);
-            for kv in args.chunks_exact(2) {
-                let Expr::Const(k) = &kv[0] else {
-                    unreachable!("map_of checked the keys")
-                };
-                pairs.push((k.clone(), eval(&kv[1], frame, up)?));
-            }
-            Ok(Value::map(Map::from_distinct_small(pairs)))
-        }
+        // Out of line, so their locals don't grow every `eval` frame: in the
+        // browser a call nests a few of those on the engine's ~1 MB stack.
+        Expr::Prim(op, v, args, pos) => eval_prim(*op, v, args, *pos, frame, up),
+        Expr::MapOf(v, args, pos) => eval_map_of(v, args, *pos, frame, up),
         Expr::Call(f, args, pos) => {
             let debugging = debug_here(*pos, frame, up);
             let f = eval(f, frame, up)?;
@@ -1452,9 +1431,48 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
     }
 }
 
+/// `Expr::Prim`: a core operator on two arguments, numbers in place.
+#[inline(never)]
+fn eval_prim(op: Prim, v: &Rc<Var>, args: &[Expr], pos: u32, frame: &mut [Value], up: &[Value]) -> R<Value> {
+    if DEBUG.with(|d| d.get()) || !v.bound.get() {
+        // The debugger steps through it as any other call.
+        return call_global(v, args, pos, frame, up);
+    }
+    // Locals and constants are read in place, without a clone.
+    if let (Some(a), Some(b)) = (in_place(&args[0], frame, up), in_place(&args[1], frame, up))
+        && let Some(r) = prim_fast(op, a, b)
+    {
+        return Ok(r);
+    }
+    let a = eval(&args[0], frame, up)?;
+    let b = eval(&args[1], frame, up)?;
+    if let Some(r) = prim_fast(op, &a, &b) {
+        return Ok(r);
+    }
+    let f = v.value.borrow().clone();
+    call_mut(&f, &mut [a, b]).map_err(|e| e.at(pos, &v.name))
+}
+
+/// `Expr::MapOf`: a map literal with constant keys.
+#[inline(never)]
+fn eval_map_of(v: &Rc<Var>, args: &[Expr], pos: u32, frame: &mut [Value], up: &[Value]) -> R<Value> {
+    if DEBUG.with(|d| d.get()) || !v.bound.get() {
+        return call_global(v, args, pos, frame, up);
+    }
+    let mut pairs = Vec::with_capacity(args.len() / 2);
+    for kv in args.chunks_exact(2) {
+        let Expr::Const(k) = &kv[0] else {
+            unreachable!("map_of checked the keys")
+        };
+        pairs.push((k.clone(), eval(&kv[1], frame, up)?));
+    }
+    Ok(Value::map(Map::from_distinct_small(pairs)))
+}
+
 /// A call of a global function: `CallGlobal`, and `Prim` when it takes the
-/// slow road.
-#[inline]
+/// slow road. Inlined: a frame of its own between `eval` and `call_mut`
+/// costs the browser's ~1 MB stack about a tenth of the calls deep.
+#[inline(always)]
 fn call_global(v: &Rc<Var>, args: &[Expr], pos: u32, frame: &mut [Value], up: &[Value]) -> R<Value> {
     let debugging = debug_here(pos, frame, up);
     let mut a: smallvec_like::Args = smallvec_like::Args::new();

@@ -179,6 +179,13 @@ export class Ysc {
     });
   }
 
+  /** Run function bodies on ysc's register VM (true) or the tree walker.
+   *  Like the memory limit, the setting is the page's: every runtime on it
+   *  shares the one wasm module. */
+  setVm(on) {
+    return this.ready.then(() => this.mod.set_vm(!!on));
+  }
+
   /** End the instance: every call after this answers with an error. */
   stop(why = 'ys runtime closed') {
     this.dead ??= why;

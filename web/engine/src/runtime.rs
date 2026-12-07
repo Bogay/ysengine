@@ -73,6 +73,20 @@ pub fn set_memory_limit(mb: u32) {
     ysc::mem::set_limit(Some(mb << 20));
 }
 
+/// Run function bodies on ysc's register VM (on) or the tree walker (off,
+/// the default). Pages turn it on with `?vm=1` or `<meta name="ysweb-vm"
+/// content="1">` (web/ys.js); the setting is the page's, like the memory limit.
+#[wasm_bindgen]
+pub fn set_vm(on: bool) {
+    ysc::vm::set_enabled(on);
+}
+
+/// Is the register VM on (`set_vm`)?
+#[wasm_bindgen]
+pub fn vm_enabled() -> bool {
+    ysc::vm::enabled()
+}
+
 /// Bytes of the page's wasm memory the runtimes hold now.
 #[wasm_bindgen]
 pub fn memory_used() -> f64 {

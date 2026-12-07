@@ -281,7 +281,8 @@ for libys above doesn't apply on ysc: write `a + b` and `p.x`.
 
 ysc can run function bodies on a register VM instead of walking their expression tree
 (design: "A faster YS interpreter core"). It is off by default while it is built; set
-`GAY_YSC_VM=1` to try it. Each function compiles on its first call to a flat list of
+`GAY_YSC_VM=1` to try it, or open a browser page with `?vm=1` (or give it
+`<meta name="ysweb-vm" content="1">`). Each function compiles on its first call to a flat list of
 operations over numbered registers; operators and compares work on registers in place,
 calls pass their arguments as a slice of registers, and frames live on one stack of
 register windows instead of a vector per call. `try` and `defonce` still run on the tree
@@ -297,6 +298,21 @@ the same pictures and states on both):
 | Nightglow | 7.5 | 5.7 |
 | Bramblekeep | 4.4 | 3.8 |
 | Tidecairn | 7.8 | 4.8 |
+
+In the browser (Chromium, WebGL2, mean ms per update over the same replays; `?vm=1`
+against no option, the same page and build):
+
+| stress test | tree evaluator | VM |
+|---|---:|---:|
+| Nightglow | 9.3 | 6.9 |
+| Bramblekeep | 7.1 | 6.2 |
+| Tidecairn | 9.1 | 6.6 |
+
+Every browser e2e test passes with the VM on in all its pages: run one with
+`NODE_OPTIONS="--require ./web/vm-e2e.cjs" node web/render.e2e.mjs` (add `GAY_YSC_VM=1` for
+the desktop peers of the network tests). `web/limits.e2e.mjs` (in `scripts/check.sh --full`)
+checks on both cores that recursion far too deep stops with the catchable "stack overflow"
+before the page's ~1 MB native stack runs out, and that the memory limit stops a call.
 
 `scripts/vm-parity.sh` checks it against the tree evaluator: ysc's tests and every game
 test suite on the VM, then each game run headless on both, comparing the final picture,
