@@ -12,6 +12,7 @@
 //! - [`testrun`]: `gay-server test`, requests with scripted answers.
 //! - [`workers`]: `gay-server build --target workers`.
 //! - [`export`]: `gay-server export`, the app as a static site.
+//! - [`lint`]: `gay-server lint`, the engine's lint with the server prelude.
 
 pub use ys_server_core::{auth, config, crypto, http, isolate, load, request, router};
 
@@ -19,6 +20,7 @@ pub mod asks;
 pub mod bundle;
 pub mod channels;
 pub mod export;
+pub mod lint;
 pub mod metrics;
 pub mod server;
 pub mod storage;

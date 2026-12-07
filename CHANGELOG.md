@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-server lint <app>`** checks a server app's YS with `gay-engine lint`'s rules against the server
+  prelude and the packages `app.yaml` requires, so server names such as `html`, `redirect` and
+  `content-file` are no longer "unknown". `gay-engine lint` refuses a folder with an `app.yaml` and
+  points there (#640).
 - A `pick` effect returned from `init` is now answered in the first update's `input.picks`, on the
   desktop, in `shot` and in the browser; it was dropped before ([#670](https://github.com/Bogay/ysengine/issues/670)).
 - **`at` on sound-stop and voice steers** ([#641](https://github.com/Bogay/ysengine/issues/641)). `"at"`
