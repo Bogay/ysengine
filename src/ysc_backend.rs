@@ -23,6 +23,7 @@ impl Ysc {
     pub fn new() -> Ysc {
         let mut ys = on_big_stack(ysc_host::Instance::new);
         crate::yaml_fns::install(&mut ys);
+        crate::testrun::install(&mut ys);
         Ysc { rt: RefCell::new(ys) }
     }
 

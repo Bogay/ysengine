@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Per-clip `loop` in mesh blends.** An `anim` blend item takes a fourth value, `true` or `false`:
+  `[[Walking, t, 0.7], [Punch, t2, 0.3, false]]` wraps the walk and holds the punch's last frame.
+  Items without it take the command's `loop`.
+- **Mesh picks without a GPU.** `{"pick" "mesh"}` is answered by reading the file when there is no
+  GPU, the same answer the renderer gives (it was an error), and the new `test-picks(s effects)`
+  test helper answers a step's pick effects (mesh and point picks) for the next `test-input`.
 - **Attach things to bones.** A `mesh` command takes `attach: {node: [commands]}`: the commands draw
   where that node of the posed glTF file is, so a sword or a hat follows the hand or head through
   every clip and blend (scene mesh looks pass it through too). `{"pick" "mesh"}` now answers the
