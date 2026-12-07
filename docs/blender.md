@@ -23,7 +23,7 @@ last one. The game only knows the `.glb`, so it runs everywhere meshes do
 4. **Import**, and turn on **Watch**: from then on, saving in Blender exports
    again, and the editor's view (and the game in Play) draws the new model.
 5. Use it in a scene or a view: `mesh: robot`, with `anim:` and `time:` for
-   its animations ([Animated meshes](../README.md#animated-meshes)).
+   its animations ([Animated meshes](3d.md#animated-meshes)).
 6. Commit the `.glb` with the `.blend`, so the game runs without Blender
    (bundles, the browser, CI, other people's machines).
 

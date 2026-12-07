@@ -35,11 +35,11 @@ defn view(name data):
 # --- Which repo file is which page ---------------------------------------
 
 # A repo path's page name: "docs/packages/hex.md" is "packages/hex",
-# "docs/prelude/README.md" is "prelude" and README.md is "reference".
+# "docs/prelude/README.md" is "prelude" and README.md is "overview".
 # Nil for a file that isn't a page.
 defn page-name(repo-path):
   cond:
-    repo-path == 'README.md': 'reference'
+    repo-path == 'README.md': 'overview'
     not(clojure::string/starts-with?(repo-path 'docs/')): nil
     not(clojure::string/ends-with?(repo-path '.md')): nil
     else:
@@ -116,7 +116,7 @@ defn fix-links(from html):
 # --- Pages ---------------------------------------------------------------
 
 TITLES =::
-  reference: Reference
+  overview: Overview
 
 # Every page by name: {name url repo title summary html outline}.
 pages =:
@@ -134,9 +134,10 @@ pages =:
 # group names land in "More", so a new doc shows up without a change here.
 GROUPS =::
 - title: Start here
-  pages: [getting-started, troubleshooting, reference]
+  pages: [getting-started, troubleshooting, overview, known-limits]
 - title: Making games
-  pages: [editor, animation, vfx, accessibility, testing, performance, prelude]
+  pages: [game-api, drawing, 3d, physics, prelude, editor, animation, vfx, accessibility,
+          testing, performance, yamlscript, games]
 - title: Online
   pages: [multiplayer, cloudflare, leaderboard, server]
 - title: Plugins
@@ -145,7 +146,7 @@ GROUPS =::
   pages: [packages/hex, packages/procgen, packages/yarn, packages/avg, packages/template,
           packages/html, packages/sdf, packages/credits, packages/cloud-save]
 - title: Tools
-  pages: [lsp, lint, doc-comments, stability]
+  pages: [commands, sharing, lsp, lint, doc-comments, stability, notices]
 
 groups =:
   named =: set(mapcat(\(_.pages) GROUPS))

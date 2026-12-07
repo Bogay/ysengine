@@ -17,7 +17,7 @@ defn update(s in):
 ## Bindings
 
 - A binding map gives each action a list of key names, using the same names as
-  `input.keys` (see "Key names" in the README). Mouse buttons (`mouse-left`,
+  `input.keys` (see "Key names" in [the game API](../game-api.md#updatestate-input)). Mouse buttons (`mouse-left`,
   `mouse-right`, `mouse-middle`), gamepad buttons (`pad-a`, `pad-start`, the d-pad
   as `pad-up` ..., a stick pushed past halfway as `pad-lstick-left` ...) and the
   wheel (`wheel-up`, `wheel-down`, which are only ever pressed) are key names too:
@@ -208,7 +208,7 @@ defn update(s in):
 
 ## Gamepad sticks and triggers
 
-`input.pads` lists the connected gamepads (see "Gamepads" in the README). Their
+`input.pads` lists the connected gamepads (see "Gamepads" in [the game API](../game-api.md#updatestate-input)). Their
 buttons already work through bindings; these read the analog values from
 whichever pad is in use.
 
@@ -326,7 +326,7 @@ can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.
 
 ## Touch
 
-`input.touches` lists the fingers on the screen (see "Touch" in the README):
+`input.touches` lists the fingers on the screen (see "Touch" in [the game API](../game-api.md#updatestate-input)):
 `{"id" "x" "y" "pressed" "released"}` in canvas pixels, sorted by id, with a
 finger that came up showing once more with `released`. Read the list directly
 for gestures of your own:

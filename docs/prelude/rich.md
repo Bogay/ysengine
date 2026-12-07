@@ -46,7 +46,7 @@ YS code put markup with `: ` or ` #` in it in double quotes on its own (see
 `"bold-italic-font"` when the call names them (put `outfit-bold.ttf` in
 `assets/` for real bold). Without them, and in the bitmap font, the engine fakes
 them: `bold: true` on a text command draws each glyph twice, a little apart, and
-`italic: true` slants it about 11 degrees (see [Text and fonts](../../README.md#text-and-fonts)).
+`italic: true` slants it about 11 degrees (see [Text and fonts](../drawing.md#text-and-fonts)).
 Faking doesn't change any widths.
 
 ## Parsing rules

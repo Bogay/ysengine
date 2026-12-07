@@ -319,9 +319,9 @@ mod tests {
     }
 
     #[test]
-    fn effect_keys_match_the_readme() {
-        // The README's table under `update`: each row's first key names an effect.
-        let readme = include_str!("../README.md");
+    fn effect_keys_match_the_docs() {
+        // docs/game-api.md's table under `update`: each row's first key names an effect.
+        let readme = include_str!("../docs/game-api.md");
         let table = readme.split("| Effect | Meaning |").nth(1).expect("the effects table");
         let mut listed: Vec<&str> = table
             .lines()
@@ -333,11 +333,11 @@ mod tests {
         listed.dedup();
         let known = ysc_host::effects::EFFECTS;
         for k in &listed {
-            assert!(known.contains(k), "README lists the {k} effect, which crates/ysc-host/src/effects.rs doesn't know");
+            assert!(known.contains(k), "docs/game-api.md lists the {k} effect, which crates/ysc-host/src/effects.rs doesn't know");
         }
         // Documented elsewhere: mesh-free beside mesh-make, locale in docs/prelude/lang.md.
         for k in known {
-            assert!(listed.contains(k) || ["mesh-free", "locale"].contains(k), "effects.rs knows {k}, which README's table doesn't list");
+            assert!(listed.contains(k) || ["mesh-free", "locale"].contains(k), "effects.rs knows {k}, which docs/game-api.md's table doesn't list");
         }
     }
 

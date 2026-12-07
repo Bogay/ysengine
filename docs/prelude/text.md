@@ -1,7 +1,7 @@
 # text (`src/prelude/75-text.ys`)
 
 Measure and wrap text the way the engine draws it, for the built-in 8px font
-and for TTF fonts (see [Text and fonts](../../README.md#text-and-fonts)).
+and for TTF fonts (see [Text and fonts](../drawing.md#text-and-fonts)).
 
 Each helper takes an optional `opts` map with the same `"font"` and `"size"`
 as the `text` draw command, so a draw command map works too:
@@ -43,7 +43,7 @@ the engine lays the text out. Every character the font has measures its own
 advance, in big fonts (CJK, say) too. A character the font lacks measures as
 in the first of the font's fallback fonts that has it (config `fonts` entries
 like `{name: mono, fallback: [huninn]}`, see
-[Text and fonts](../../README.md#text-and-fonts)), which is also what the engine
+[Text and fonts](../drawing.md#text-and-fonts)), which is also what the engine
 draws. Without one, it measures as the font's missing glyph, which is also what
 the engine draws. A CJK character none of them has
 (Han, kana, Hangul, CJK punctuation, fullwidth forms) measures one

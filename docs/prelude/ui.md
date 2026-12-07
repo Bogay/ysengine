@@ -179,7 +179,7 @@ For accessibility (see [docs/accessibility.md](../accessibility.md)):
 Panels and buttons can be drawn from art instead of flat colors: set
 `"panel-sprite"` (a panel's body, see [ui layout](ui-layout.md)) and
 `"button-sprite"` to a sprite command, usually an atlas region with a
-[`slice`](../../README.md#nine-slice-and-repeating-sprites) so its corners stay sharp at any
+[`slice`](../drawing.md#nine-slice-and-repeating-sprites) so its corners stay sharp at any
 size. The ui adds `x y w h`. For buttons, `"hover"`, `"press"` and `"off"` name the
 region to show in that state (the sprite's `"region"` otherwise). A widget's own
 `"color"` option still draws a plain rect.

@@ -2,7 +2,7 @@
 
 # Sprite sheet slicing, part of the Assets tool (53-assets.ys): cut a PNG in
 # assets/ into named regions and save them as assets/<name>.atlas.json, the
-# file `region:` and tilemaps read (README "Sprite sheets").
+# file `region:` and tilemaps read (docs/drawing.md, "Sprite sheets").
 #
 # Select an image (or one of its regions) in the Files tab and press Slice.
 # The view then shows the sheet instead of the game:
@@ -46,7 +46,7 @@ defn ed-slice-atlas-data(atlas regions):
   base =: if(map?(atlas) atlas {})
   =>: assoc(base "regions" into({} map(\(vector(key(_) ed-slice-region-out(val(_)))) regions)))
 
-# The atlas as text, one region a line, the way the README writes one:
+# The atlas as text, one region a line, the way docs/drawing.md writes one:
 #   {"regions": {
 #     "idle": {"rect": [0, 0, 16, 16], "pivot": [0.5, 1]},
 #     "coin-1": [0, 16, 16, 16]

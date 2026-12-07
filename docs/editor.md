@@ -5,7 +5,7 @@ gay-engine edit games/tumble
 ```
 
 opens the scene editor on a game folder. It edits the game's
-[scene files](../README.md#scene-files) (`scenes/*.yaml`, with the prefabs in
+[scene files](game-api.md#scene-files) (`scenes/*.yaml`, with the prefabs in
 `prefabs/*.yaml`) while the game itself runs in the middle of the window.
 
 The editor is a GAY Engine game too, written in YAMLScript like any other
@@ -106,8 +106,8 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   field, a number field or a list with the focus keeps the arrows.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
   scale and tags; its look's shape (none, rect, circle or light), size and colour
-  (a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](../README.md#normal-maps), typed and set with Enter;
-  **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](../README.md#shadows));
+  (a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](drawing.md#normal-maps), typed and set with Enter;
+  **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](drawing.md#shadows));
   and its `props`. Dragging a number or the colour is one undo step. Enter
   keeps a new id, tag list or prop value; renaming an entity fixes the joints
   that name it. A value the entity gets from its prefab shows grey; editing it
@@ -384,7 +384,7 @@ them:
   **Centre** and **Feet** set the pivot to `[0.5, 0.5]` and `[0.5, 1]`,
   **None** removes it, **Delete** (or the delete key) removes the region.
 - **Save** writes `assets/<name>.atlas.json`, one region a line as in the
-  [README](../README.md#sprite-sheets) (anything else the file holds is
+  [Sprite sheets](drawing.md#sprite-sheets) (anything else the file holds is
   kept). The game's sprites and the thumbnails pick the new regions up at
   once, on the desktop and in the browser. **Revert** goes back to the
   file; **Close** (after Save or Revert) goes back to the browser.

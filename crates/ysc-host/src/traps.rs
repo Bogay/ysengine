@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn each_trap_from_its_issue() {
-        // README: no precedence, so a vector.
+        // docs/yamlscript.md: no precedence, so a vector.
         assert_eq!(rules("x =: 1 + 2 * 3"), ["mixed-operators"]);
         assert_eq!(rules("x =: vector(a + b * c)"), ["mixed-operators"]);
         assert_eq!(rules("defn f(a b c): a + b * c"), ["mixed-operators"]);
@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(rules("x =: \\(filterv(\\(get(_1 \"t\") == _2) us))"), ["nested-fn-literal"]);
         assert_eq!(rules("x =: map(\\(if(a b c) d) xs)"), ["fn-literal-many-forms"]);
         assert_eq!(rules("x =: clojure.string/join(\", \" xs)"), ["namespace-slash"]);
-        // README: % in \(.
+        // docs/yamlscript.md: % in \(.
         assert_eq!(rules("x =: map(\\(+ % 2) xs)"), ["percent-in-fn-literal"]);
         assert_eq!(rules("x =: map(\\(inc(%)) xs)"), ["percent-in-fn-literal"]);
         assert_eq!(rules("x =: count(iterate(inc 0))"), ["unbounded-iterate"]);

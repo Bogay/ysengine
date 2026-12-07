@@ -21,7 +21,7 @@ ED-NEW-MAIN =: |
   # A new GAY Engine game, made by the editor. The level is
   # scenes/@scene@.yaml: edit it in the editor (gay-engine edit <this folder>)
   # and the game shows the change. Arrows or A/D run, space or up jumps, R
-  # starts over. The game API is in the engine's README, the scene and
+  # starts over. The game API is in the engine's docs/game-api.md, the scene and
   # physics helpers in docs/prelude/scene.md and docs/prelude/physics.md.
 
   SCENE =: "@scene@"

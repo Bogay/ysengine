@@ -150,7 +150,7 @@ defn ed-shape(look):
 # light's is its radius).
 ED-EDIT-SHAPES =:: [rect, circle, light]
 
-# The look shapes that can block lights (`occluder: true`, README "Shadows").
+# The look shapes that can block lights (`occluder: true`, docs/drawing.md, "Shadows").
 ED-OCCLUDER-SHAPES =:: [rect, circle, poly, polyline, line, sprite]
 
 defn ed-shape-size(shape look):

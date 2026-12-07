@@ -6,7 +6,7 @@ signed distance field gives, for any point, how far it is from a shape's edge:
 negative inside, positive outside. That makes shapes that melt into each other,
 outlines and glows of any width, and hit tests that agree with the pixels. It is
 plain YS in [`packages/sdf/`](../../packages/sdf/), built on `defshader`'s
-[helper functions and loops](../../README.md#helper-functions-and-loops).
+[helper functions and loops](../drawing.md#helper-functions-and-loops).
 
 ## Using it
 

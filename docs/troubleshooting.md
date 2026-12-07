@@ -85,7 +85,7 @@ GPU.
 
 The window opens at the game's `width` and `height` times `zoom` from `config()`, in
 logical pixels, so the OS's display scaling applies. `scale` in `config()` picks how the
-canvas fills the window (`fit`, `integer` or `stretch`); see [`config()`](../README.md#config-optional).
+canvas fills the window (`fit`, `integer` or `stretch`); see [`config()`](game-api.md#config-optional).
 
 ## No sound
 
@@ -200,7 +200,7 @@ Use `reduce`, `loop`/`recur` or a sequence function instead.
 
 **`Invalid symbol`, `unknown symbol` or an odd error on a correct-looking line**
 
-YS has a few traps; the [YAMLScript tips](../README.md#yamlscript-tips-things-that-bit-me-while-writing-the-samples)
+YS has a few traps; the [YAMLScript tips](yamlscript.md#yamlscript-tips-things-that-bit-me-while-writing-the-samples)
 list them. The usual ones: no operator precedence (write `(a * 2) + 1`), `_` instead of
 `%` in `\(...)`, `!=`/`not(...)` instead of `!x`, and a function body that ends with a
 bare expression (use `=>: expr`).
