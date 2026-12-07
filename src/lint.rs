@@ -110,13 +110,13 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 
 /// The problems in the game in dir.
 fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: &serde_json::Map<String, Value>) -> Result<Vec<Value>> {
-    if !dir.join("main.ys").is_file() {
-        bail!("{}: no main.ys here, so it is not a game folder", dir.display());
-    }
     // A gay-server app has the server prelude, not the game's: every server
     // name would be "unknown" here (#640).
     if dir.join("app.yaml").is_file() {
         bail!("{}: app.yaml here, so it is a gay-server app; lint it with `gay-server lint {}`", dir.display(), dir.display());
+    }
+    if !dir.join("main.ys").is_file() {
+        bail!("{}: no main.ys here, so it is not a game folder", dir.display());
     }
     let mut req = json!({"fs": "code", "op": "lint", "only": crate::files::code_paths(dir), "layout": layout});
     if let Some(n) = max_line {
