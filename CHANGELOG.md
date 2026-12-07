@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- A `pick` effect returned from `init` is now answered in the first update's `input.picks`, on the
+  desktop, in `shot` and in the browser; it was dropped before ([#670](https://github.com/Bogay/ysengine/issues/670)).
 - **Blender import**. The editor's new `blender-import` tool exports a `.blend` in the game's folder to
   glTF (`blender/robot.blend` to `assets/robot.glb`) by running Blender in the background, each action
   an animation; **Watch** exports again each time Blender saves it, and the view draws the new model.
