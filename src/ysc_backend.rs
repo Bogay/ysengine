@@ -23,8 +23,13 @@ impl Ysc {
     pub fn new() -> Ysc {
         let mut ys = on_big_stack(ysc_host::Instance::new);
         crate::yaml_fns::install(&mut ys);
-        crate::testrun::install(&mut ys);
         Ysc { rt: RefCell::new(ys) }
+    }
+
+    /// Define a native function under its full name, for a host that adds
+    /// its own (`gay-engine test`'s `engine-test-picks`).
+    pub fn define_native(&self, name: &'static str, f: ysc_host::ysc::eval::NativeFn, min_args: u8) {
+        self.rt.borrow_mut().define_native(name, f, min_args);
     }
 
     /// `ysc <crate version>`: part of compiled-code keys and the online

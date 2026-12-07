@@ -1955,6 +1955,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.ys.eval(src)
     }
 
+    /// Define a native function in the game's runtime (see
+    /// `Ysc::define_native`).
+    pub fn define_native(&self, name: &'static str, f: ysc_host::ysc::eval::NativeFn, min_args: u8) {
+        self.ys.ysc().define_native(name, f, min_args);
+    }
+
     /// `eval` of a whole program under its own file name (ysc only: its
     /// error places name it, and the game's own places stay as they are).
     pub fn eval_named(&self, name: &str, src: &str) -> Result<Value, YsError> {
