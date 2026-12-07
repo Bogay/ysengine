@@ -290,14 +290,14 @@ defn scene-anim-play(s id name):
     then:
       player =: scene-impl-player(e)
       same =: (scene-impl-player-clip(player) == name)
-      assoc-in: s ["entities" id "anim"] if(same player scene-impl-fresh(player name))
+      assoc-in: s ["entities" id "anim"] if(same player scene-impl-switch(scene-clips(s) e name))
     else: s
 
 # scene-anim-play, but always from the start, even when name is playing.
 defn scene-anim-restart(s id name):
   e =: scene-entity(s id)
   if e:
-    then: assoc-in(s ["entities" id "anim"] scene-impl-fresh(scene-impl-player(e) name))
+    then: assoc-in(s ["entities" id "anim"] scene-impl-switch(scene-clips(s) e name))
     else: s
 
 # Entity id as scene-draw draws it: where its body is, then posed by the
@@ -642,12 +642,28 @@ defn scene-impl-check-clip(where anims clip-name):
   =>: clip
 
 defn scene-impl-check-anim(file anims e look):
-  clip-name =: map?(look) && get(look "anim")
+  when (map?(look) && some?(get(look "mesh"))):
+    scene-impl-check-mesh-look: scene-impl-where(file e) look
+  clip-name =: map?(look) && not(some?(get(look "mesh"))) && get(look "anim")
   when clip-name:
     where =: scene-impl-where(file e)
     clip =: scene-impl-check-clip(where anims clip-name)
     when tl-clip?(clip):
       throw: ex-info(str(where " has a look that plays timeline clip " pr-str(clip-name) "; a look's anim takes frame clips, so name timeline clips in the entity's anim clip") {})
+
+# A mesh look's anim names a clip of its glTF file (or is a blend list),
+# which the engine checks when it draws; fade is seconds.
+defn scene-impl-check-mesh-look(where look):
+  a =: get(look "anim")
+  f =: get(look "fade")
+  when (some?(a) && not(string?(a) || sequential?(a))):
+    throw: ex-info(str(where " has a mesh look whose anim is not a clip name or a blend list") {})
+  when (some?(f) && not(number?(f) && (f >= 0))):
+    throw: ex-info(str(where " has a mesh look whose fade is not seconds (a number, 0 or more)") {})
+
+# Does entity e draw a mesh (so its player can name the mesh file's clips)?
+defn scene-impl-mesh-entity?(e):
+  boolean: some(\(map?(_) && some?(get(_ "mesh"))) scene-impl-looks(e))
 
 # The entity's own player: anim {clip, t, speed, paused}, every key optional.
 defn scene-impl-check-player(file anims e):
@@ -665,7 +681,7 @@ defn scene-impl-check-player(file anims e):
   when bad:
     throw: ex-info(str(where " has a wrong anim (" bad ")") {})
   name =: map?(a) && scene-impl-player-clip(a)
-  when name:
+  when (name && (contains?(anims name) || not(scene-impl-mesh-entity?(e)))):
     scene-impl-check-clip: where anims name
 
 # Format 2 merge (docs/prelude/scene.md, "Prefabs"): maps merge key by key;
@@ -1318,12 +1334,12 @@ defn scene-impl-player-clip(player):
   get(player "clip") || get(player "name")
 
 defn scene-impl-fresh(player name):
-  assoc: dissoc(player "name" "t") "clip" name
+  assoc: dissoc(player "name" "t" "from") "clip" name
 
 # The timeline clip the entity's player plays, or nil.
 defn scene-impl-timeline(clips e):
   name =: scene-impl-player-clip(scene-impl-player(e))
-  clip =: name && anim-clip(clips name)
+  clip =: name && (contains?(clips name) || not(scene-impl-mesh-entity?(e))) && anim-clip(clips name)
   when tl-clip?(clip): clip
 
 # The entity where its body is, posed by its timeline clip, then by the
@@ -1407,7 +1423,13 @@ defn scene-impl-animated?(e):
 # An animated look as the sprite it shows now: the clip's frame as its
 # region, the clip's sheet when the look names no sprite. A player playing
 # a frame clip replaces the look's clip; one playing a timeline doesn't.
+# A mesh look plays a clip of its glTF file instead (scene-impl-mesh-anim).
 defn scene-impl-anim-look(clips e look):
+  cond:
+    (map?(look) && some?(get(look "mesh"))): scene-impl-mesh-anim(clips e look)
+    else: scene-impl-sprite-anim(clips e look)
+
+defn scene-impl-sprite-anim(clips e look):
   if (map?(look) && some?(get(look "anim"))):
     then:
       player =: scene-impl-player(e)
@@ -1421,6 +1443,46 @@ defn scene-impl-anim-look(clips e look):
         throw: ex-info(str("entity " pr-str(get(e "id")) " plays a clip with no sheet; give the look a sprite or the clip a sheet") {})
       =>: merge(dissoc(look "anim") hash-map("sprite" sheet "region" anim-frame(clip get(player "t" 0))))
     else: look
+
+# ---- mesh looks: {mesh: robot, anim: Idle, fade: 0.2} play the glTF file's clips
+
+# The glTF clip a mesh look plays: the player's clip when it is not a clip
+# of animations/ (so scene-anim-play switches it), else the look's "anim".
+defn scene-impl-mesh-clip(clips e look):
+  own =: scene-impl-player-clip(scene-impl-player(e))
+  if (string?(own) && not(contains?(clips own))): own get(look "anim")
+
+# A mesh look as the mesh command it draws: "anim" the clip it plays and
+# "time" the entity's player time. With "fade": seconds, a clip switched to
+# by scene-anim-play blends in from the one before (the player's "from")
+# over that time. An "anim" that is a blend list goes to the engine as it is.
+defn scene-impl-mesh-anim(clips e look):
+  name =: scene-impl-mesh-clip(clips e look)
+  base =: dissoc(look "fade")
+  if string?(name):
+    then:
+      player =: scene-impl-player(e)
+      t =: get(player "t" 0)
+      fade =: get(look "fade" 0)
+      from =: get(player "from")
+      if (map?(from) && number?(fade) && (fade > 0) && (t < fade)):
+        then:
+          w =: t / fade
+          old =: vector(get(from "clip") (get(from "t" 0) + t) (1 - w))
+          assoc: dissoc(base "time") "anim" vector(old vector(name t w))
+        else: assoc(base "anim" name "time" t)
+    else: base
+
+# The player for a switch to clip name: fresh, and, for an entity with a
+# mesh look that fades, carrying "from", the clip it drew and its time.
+defn scene-impl-switch(clips e name):
+  player =: scene-impl-player(e)
+  fresh =: scene-impl-fresh(player name)
+  look =: some(\(when((map?(_) && some?(get(_ "mesh")) && number?(get(_ "fade"))) _)) scene-impl-looks(e))
+  prev =: look && scene-impl-mesh-clip(clips e look)
+  if string?(prev):
+    assoc(fresh "from" hash-map("clip" prev "t" get(player "t" 0)))
+    fresh
 
 defn scene-impl-scale2(scale):
   if number?(scale): vector(scale scale) vector(nth(scale 0) nth(scale 1))
