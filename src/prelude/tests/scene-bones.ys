@@ -1,0 +1,81 @@
+# Tests for children on bones ("bone": node) in 45-scene.ys.
+
+sb-half =: 1.5707963267948966
+
+sb-env =::
+  seed: 1
+  scenes:
+    yard:
+      entities:
+      - id: robot
+        pos: [10, 0, 0]
+        rot:: sb-half
+        tint: red
+        look: {mesh: robot, anim: Idle, attach: {Head: [{mesh: visor}]}}
+      - id: sword
+        parent: robot
+        bone: Palm2.R
+        pos: [0, 0.1, 0]
+        look: {mesh: sword}
+      - id: gem
+        parent: sword
+        pos: [0, 1, 0]
+        look: {mesh: gem}
+      - id: hat
+        parent: robot
+        bone: Head
+        look: {mesh: hat}
+      - id: crate
+        parent: robot
+        pos: [1, 0, 0]
+        look: {mesh: crate}
+      - id: cloak
+        parent: robot
+        bone: Spine
+        hidden: true
+        look: {mesh: cloak}
+    nobone:
+      entities:
+      - {id: a, bone: Head, look: {mesh: hat}}
+    badbone:
+      entities:
+      - {id: a, look: {mesh: robot}}
+      - {id: b, parent: a, bone: 3}
+
+sb-s =: engine-split(scene-spawn({"seed" 1} scene-file(sb-env "yard"))).0
+sb-near =: \(every?(fn([d] (abs(d) < 0.000001)) map(- _1 _2)))
+sb-by-id =: \(first(filter(fn([c] (_2 == get(c "id"))) _1)))
+sb-draw =: scene-draw(sb-s)
+sb-robot =: sb-by-id(sb-draw "robot")
+sb-att =: get(sb-robot "attach")
+
+# A hand bone 1 2 3 from the mesh's origin, turned a quarter about x.
+sb-hand =: m4-compose([1 2 3] quat-axis-angle([1 0 0] sb-half))
+sb-picked =: scene-take-picks(sb-s {"scene-bones:robot" {"joints" {"Palm2.R" sb-hand}} "other" {"x" 1} "scene-bones:gone" {"joints" {}}})
+sb-err =: scene-take-picks(sb-s {"scene-bones:robot" {"error" "still loading"}})
+
+sb-plain =: engine-split(scene-spawn({"seed" 1} scene-file({"scenes" {"one" {"entities" [{"id" "p" "look" {"rect" [0 0 1 1]}} {"id" "k" "parent" "p" "bone" "Head" "look" {"mesh" "hat"}}]}}} "one"))).0
+
+defn sb-errmsg(f):
+  try(do(f() "no error") catch(Exception e ex-message(e)))
+
+=>: check(
+  expect("children on bones draw only inside the parent's mesh" sort(map(\(get(_ "id")) sb-draw)) ["crate" "robot"])
+  expect("the look's own attach comes first, then children on that bone" map(\(get(_ "mesh")) get(sb-att "Head")) ["visor" "hat"])
+  expect("a child and its subtree draw in the bone's space" map(\(get(_ "id")) get(sb-att "Palm2.R")) ["sword" "gem"])
+  truthy("at their pose relative to the bone" \(sb-near(_ [0 1.1 0])) get(second(get(sb-att "Palm2.R")) "pos"))
+  expect("they take the parent's tint" get(first(get(sb-att "Palm2.R")) "color") get(sb-robot "color"))
+  expect("a hidden child on a bone draws nothing" contains?(sb-att "Spine") false)
+  truthy("logic without bone poses puts it at the parent's origin" \(sb-near(_ [10 0.1 0])) get(scene-posed(sb-s "sword") "pos"))
+  expect("scene-mesh-picks asks for the bones in use, at the clip and time drawn" scene-mesh-picks(sb-s) [{"pick" "mesh" "mesh" "robot" "tag" "scene-bones:robot" "joints" ["Head" "Palm2.R" "Spine"] "anim" "Idle" "time" 0}])
+  expect("scene-take-picks keeps the joints" keys(get(scene-entity(sb-picked "robot") "bones")) ["Palm2.R"])
+  expect("and leaves error answers alone" scene-entity(sb-err "robot") scene-entity(sb-s "robot"))
+  truthy("then a child's world pose goes through its bone" \(sb-near(_ [13.1 2 -1])) get(scene-posed(sb-picked "sword") "pos"))
+  truthy("and so does its subtree's" \(sb-near(_ [14.1 2 -1])) get(scene-posed(sb-picked "gem") "pos"))
+  truthy("scene-world-all agrees" \(sb-near(_ [14.1 2 -1])) get(get(scene-world-all(sb-picked) "gem") "pos"))
+  truthy("scene-set-world works in the bone's space" \(sb-near(_ [0 0 0])) get(scene-entity(scene-set-world(sb-picked "sword" {"pos" [13 2 -1]}) "sword") "pos"))
+  truthy("a bone pose round-trips" \(sb-near(_ [1 2 3])) get(scene-impl-m4-pose(sb-hand) "pos"))
+  truthy("with its turn" \(sb-near(_ quat-axis-angle([1 0 0] sb-half))) get(scene-impl-m4-pose(sb-hand) "rot"))
+  expect("a bone needs a parent" first(lines(sb-errmsg(\(scene-file(sb-env "nobone"))))) "scene \"nobone\" entity \"a\" has bone \"Head\" but no parent (the bone is a node of the parent's mesh)")
+  expect("a bone is a node name" first(lines(sb-errmsg(\(scene-file(sb-env "badbone"))))) "scene \"badbone\" entity \"b\" has a bone that is not a node name")
+  expect("a parent without a mesh look can't hold it" first(lines(sb-errmsg(\(scene-draw(sb-plain))))) "entity \"k\" hangs on bone \"Head\" of \"p\", which has no mesh look"))
