@@ -74,6 +74,26 @@ tag = \"channels-v1\"
 new_sqlite_classes = [\"Channel\"]
 ",
     );
+    // Files (blob asks): an R2 bucket. Bound when main.ys uses blobs; a
+    // binding to a bucket that doesn't exist yet would stop a deploy.
+    let r2 = format!(
+        "
+# Files (blob asks): an R2 bucket. Make it once with
+#   npx wrangler r2 bucket create {name}-blobs
+# `wrangler dev` uses a local one either way.
+[[r2_buckets]]
+binding = \"BLOBS\"
+bucket_name = \"{name}-blobs\"
+"
+    );
+    if app.main_src.contains("blob") {
+        t.push_str(&r2);
+    } else {
+        t.push_str("\n# For blob asks, bind an R2 bucket as BLOBS:\n");
+        for line in r2.lines().skip(1).filter(|l| l.starts_with('[') || l.contains(" = ")) {
+            t.push_str(&format!("# {line}\n"));
+        }
+    }
     if app.config.static_dir.is_some() {
         t.push_str(
             "\n# app.yaml static: the folder's files, copied to public/ by gay-server build.\n# Cloudflare serves them before the Worker runs; static-cache and static-headers\n# go into public/_headers.\n[assets]\ndirectory = \"./public\"\n",

@@ -18,8 +18,10 @@ pub struct AppConfig {
     pub main: String,
     /// CPU time one call into YS may take (the handler, or one continuation).
     pub cpu_ms: f64,
-    /// The largest request body.
+    /// The largest request body of text (JSON, form fields, text).
     pub body_kb: usize,
+    /// The largest upload (a body that isn't text, or multipart), in MB.
+    pub upload_mb: usize,
     /// Wall time a whole request may take, asks included.
     pub deadline_ms: u64,
     /// The most asks one request may make.
@@ -32,6 +34,8 @@ pub struct AppConfig {
     pub trust_proxy: bool,
     /// The SQLite file of the `sql` and `kv` asks, relative to the app.
     pub db: String,
+    /// The folder of the `blob` asks' files, relative to the app.
+    pub blobs: String,
     /// How much one call into YS may allocate and keep (a runaway stops there).
     pub memory_mb: usize,
     /// On SIGTERM or Ctrl-C, how long requests in flight get to finish.
@@ -66,12 +70,14 @@ impl Default for AppConfig {
             main: "main.ys".into(),
             cpu_ms: 100.0,
             body_kb: 1024,
+            upload_mb: 10,
             deadline_ms: 30_000,
             asks: 64,
             fetch: Vec::new(),
             env: Vec::new(),
             trust_proxy: false,
             db: ".data/app.sqlite".into(),
+            blobs: ".data/blobs".into(),
             memory_mb: 128,
             drain_ms: 10_000,
             hashes: 0,
@@ -88,8 +94,8 @@ impl Default for AppConfig {
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers"];
-const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers"];
+const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "upload-mb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
 
 /// The headers the static files get, set by the server itself, which
 /// `static-headers` may not change.
@@ -188,6 +194,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                     match k.as_str() {
                         "cpu-ms" => c.cpu_ms = whole(v, "limits.cpu-ms", 1, 60_000)? as f64,
                         "body-kb" => c.body_kb = whole(v, "limits.body-kb", 0, 1 << 20)? as usize,
+                        "upload-mb" => c.upload_mb = whole(v, "limits.upload-mb", 0, 4096)? as usize,
                         "deadline-ms" => c.deadline_ms = whole(v, "limits.deadline-ms", 1, 3_600_000)?,
                         "asks" => c.asks = whole(v, "limits.asks", 0, 100_000)? as usize,
                         "memory-mb" => c.memory_mb = whole(v, "limits.memory-mb", 1, 1 << 20)? as usize,
@@ -220,6 +227,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                 }
             }
             "static-headers" => c.static_headers = static_headers(v)?,
+            "blobs" => c.blobs = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: blobs wants a folder, like .data/blobs")?.into(),
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {
                 let file = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
@@ -392,6 +400,15 @@ impl Cron {
     }
 }
 
+/// Unix time in ms as an RFC 3339 UTC time to the millisecond
+/// (`2026-12-07T09:30:00.123Z`), for JSON log lines.
+pub fn utc_time(ms: u64) -> String {
+    let s = ms / 1000;
+    let (y, mo, d) = civil(s / 86_400);
+    let t = s % 86_400;
+    format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", t / 3600, t / 60 % 60, t % 60, ms % 1000)
+}
+
 /// Days since 1970-01-01 as (year, month 1-12, day 1-31) (Howard Hinnant's
 /// civil_from_days).
 fn civil(days: u64) -> (u64, u64, u64) {
@@ -417,7 +434,14 @@ pub struct TestCase {
     /// Lowercased names.
     pub headers: Vec<(String, String)>,
     pub content_type: Option<String>,
+    /// The body, unless it is an upload or multipart ([`TestCase::body_bytes`]).
     pub body: Vec<u8>,
+    /// `upload:` the whole body, sent as an upload.
+    pub upload: Option<TestBytes>,
+    /// `files:` sent as `multipart/form-data`, with `body`'s text fields.
+    pub files: Vec<TestFile>,
+    /// The text fields of a multipart body.
+    pub fields: Vec<(String, String)>,
     /// What the request's `env` is (only these names).
     pub env: Map<String, Value>,
     /// The request's `now` (ms).
@@ -435,8 +459,94 @@ pub struct TestCase {
 
 const TEST_KEYS: &[&str] = &["name", "request", "scheduled", "env", "answers", "reply"];
 const SCHEDULED_KEYS: &[&str] = &["cron", "time"];
-const REQUEST_KEYS: &[&str] = &["method", "path", "headers", "body", "now"];
-const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html", "later"];
+const REQUEST_KEYS: &[&str] = &["method", "path", "headers", "body", "upload", "files", "now"];
+const FILE_KEYS: &[&str] = &["name", "filename", "type", "file", "base64", "text"];
+
+/// The boundary of a test's multipart body.
+pub const TEST_BOUNDARY: &str = "gay-server-test-boundary-7MA4YWxkTrZu0gW";
+
+/// Bytes a test sends: given in the test, or a file of the app folder,
+/// read when the test runs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TestBytes {
+    Inline(Vec<u8>),
+    File(String),
+}
+
+/// One file of a test's multipart body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TestFile {
+    pub name: String,
+    pub filename: String,
+    pub content_type: String,
+    pub bytes: TestBytes,
+}
+
+impl TestBytes {
+    /// `{file: fixtures/a.png}`, `{base64: ..}` or `{text: ..}` (and, in
+    /// `files`, the part's other keys, checked by the caller).
+    fn from_map(at: &str, m: &Map<String, Value>) -> Result<TestBytes, String> {
+        use base64::Engine;
+        let given: Vec<&str> = ["file", "base64", "text"].into_iter().filter(|k| m.contains_key(*k)).collect();
+        if given.len() != 1 {
+            return Err(format!("{at}: wants one of file: (a path in the app folder), base64: or text:"));
+        }
+        let Some(v) = m[given[0]].as_str() else { return Err(format!("{at}: {} wants text", given[0])) };
+        Ok(match given[0] {
+            "file" => {
+                if v.is_empty() || v.starts_with('/') || v.split(['/', '\\']).any(|p| p == "..") {
+                    return Err(format!("{at}: file wants a path inside the app folder, not {v:?}"));
+                }
+                TestBytes::File(v.to_string())
+            }
+            "base64" => TestBytes::Inline(
+                base64::engine::general_purpose::STANDARD.decode(v.split_whitespace().collect::<String>()).map_err(|e| format!("{at}: base64: {e}"))?,
+            ),
+            _ => TestBytes::Inline(v.as_bytes().to_vec()),
+        })
+    }
+
+    fn read(&self, dir: &std::path::Path) -> Result<Vec<u8>, String> {
+        match self {
+            TestBytes::Inline(b) => Ok(b.clone()),
+            TestBytes::File(f) => std::fs::read(dir.join(f)).map_err(|e| format!("{f}: {e}")),
+        }
+    }
+}
+
+impl TestCase {
+    /// The request's body: `body`, or the upload, or a multipart body of
+    /// `fields` and `files` (files read from the app folder `dir`).
+    pub fn body_bytes(&self, dir: &std::path::Path) -> Result<Vec<u8>, String> {
+        if let Some(u) = &self.upload {
+            return u.read(dir);
+        }
+        if self.files.is_empty() {
+            return Ok(self.body.clone());
+        }
+        let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let mut out = Vec::new();
+        for (k, v) in &self.fields {
+            out.extend_from_slice(format!("--{TEST_BOUNDARY}\r\ncontent-disposition: form-data; name=\"{}\"\r\n\r\n{v}\r\n", quote(k)).as_bytes());
+        }
+        for f in &self.files {
+            out.extend_from_slice(
+                format!(
+                    "--{TEST_BOUNDARY}\r\ncontent-disposition: form-data; name=\"{}\"; filename=\"{}\"\r\ncontent-type: {}\r\n\r\n",
+                    quote(&f.name),
+                    quote(&f.filename),
+                    f.content_type
+                )
+                .as_bytes(),
+            );
+            out.extend_from_slice(&f.bytes.read(dir)?);
+            out.extend_from_slice(b"\r\n");
+        }
+        out.extend_from_slice(format!("--{TEST_BOUNDARY}--\r\n").as_bytes());
+        Ok(out)
+    }
+}
+const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html", "later", "blob"];
 
 /// Check a test file: a list of tests.
 pub fn check_tests(file: &str, v: &Value) -> Result<Vec<TestCase>, String> {
@@ -499,6 +609,9 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
             headers: Vec::new(),
             content_type: None,
             body: Vec::new(),
+            upload: None,
+            files: Vec::new(),
+            fields: Vec::new(),
             env,
             now,
             answers: test_answers(&at, m.get("answers"))?,
@@ -530,11 +643,69 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         Some(other) => return Err(format!("{at}: request headers wants a map, not {other}")),
     }
     let given_ct = headers.iter().find(|(k, _)| k == "content-type").map(|(_, v)| v.clone());
-    let (content_type, body) = match req.get("body") {
-        None | Some(Value::Null) => (given_ct, Vec::new()),
-        Some(Value::String(s)) => (given_ct.or(Some("text/plain".into())), s.clone().into_bytes()),
-        Some(v) => (given_ct.or(Some("application/json".into())), v.to_string().into_bytes()),
+    let (mut upload, mut files, mut fields) = (None, Vec::new(), Vec::new());
+    let (content_type, body) = match (req.get("upload"), req.get("files")) {
+        (Some(_), Some(_)) => return Err(format!("{at}: a request has upload or files, not both")),
+        (Some(u), None) => {
+            if req.get("body").is_some_and(|b| !b.is_null()) {
+                return Err(format!("{at}: an upload is the whole body: leave body out"));
+            }
+            let Value::Object(u) = u else { return Err(format!("{at}: upload wants {{file: fixtures/a.png}}, {{base64: ..}} or {{text: ..}}")) };
+            if let Some(k) = u.keys().find(|k| !["file", "base64", "text"].contains(&k.as_str())) {
+                return Err(unknown(&format!("{at} upload"), k, &["file", "base64", "text"]));
+            }
+            upload = Some(TestBytes::from_map(&format!("{at} upload"), u)?);
+            (given_ct.or(Some("application/octet-stream".into())), Vec::new())
+        }
+        (None, Some(fs)) => {
+            let Value::Array(list) = fs else { return Err(format!("{at}: files wants a list of {{name, filename, type, file}}")) };
+            for (j, f) in list.iter().enumerate() {
+                let fat = format!("{at} file {}", j + 1);
+                let Value::Object(f) = f else { return Err(format!("{fat}: wants a map")) };
+                if let Some(k) = f.keys().find(|k| !FILE_KEYS.contains(&k.as_str())) {
+                    return Err(unknown(&fat, k, FILE_KEYS));
+                }
+                let text = |k: &str, or: &str| match f.get(k) {
+                    None => Ok(or.to_string()),
+                    Some(Value::String(s)) if !s.contains(['\r', '\n']) => Ok(s.clone()),
+                    Some(other) => Err(format!("{fat}: {k} wants text on one line, not {other}")),
+                };
+                let name = text("name", "")?;
+                if name.is_empty() {
+                    return Err(format!("{fat}: wants a name (the form field's)"));
+                }
+                let filename = text("filename", "file")?;
+                let content_type = text("type", "application/octet-stream")?;
+                files.push(TestFile { name, filename, content_type, bytes: TestBytes::from_map(&fat, f)? });
+            }
+            match req.get("body") {
+                None | Some(Value::Null) => {}
+                Some(Value::Object(b)) => {
+                    for (k, v) in b {
+                        let vs = match v {
+                            Value::Array(a) => a.clone(),
+                            v => vec![v.clone()],
+                        };
+                        for v in vs {
+                            let Value::String(v) = v else { return Err(format!("{at}: with files, body is a map of text fields; {k} is not text")) };
+                            fields.push((k.clone(), v));
+                        }
+                    }
+                }
+                Some(other) => return Err(format!("{at}: with files, body is a map of text fields, not {other}")),
+            }
+            (Some(format!("multipart/form-data; boundary={TEST_BOUNDARY}")), Vec::new())
+        }
+        (None, None) => match req.get("body") {
+            None | Some(Value::Null) => (given_ct, Vec::new()),
+            Some(Value::String(s)) => (given_ct.or(Some("text/plain".into())), s.clone().into_bytes()),
+            Some(v) => (given_ct.or(Some("application/json".into())), v.to_string().into_bytes()),
+        },
     };
+    // A multipart body's content type names its boundary: the test's wins.
+    if !files.is_empty() {
+        headers.retain(|(k, _)| k != "content-type");
+    }
     if !headers.iter().any(|(k, _)| k == "content-type")
         && let Some(ct) = &content_type
     {
@@ -557,7 +728,7 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
     if let Some(k) = reply.keys().find(|k| !REPLY_KEYS.contains(&k.as_str())) {
         return Err(unknown(&format!("{at} reply"), k, REPLY_KEYS));
     }
-    Ok(TestCase { name, method, target, headers, content_type, body, env, now, answers, reply, scheduled: None })
+    Ok(TestCase { name, method, target, headers, content_type, body, upload, files, fields, env, now, answers, reply, scheduled: None })
 }
 
 type Answers = Vec<(Option<Value>, Value)>;
@@ -633,6 +804,8 @@ mod tests {
         // 2026-12-02 (a Wednesday) 09:07 UTC.
         let wed = 1_796_202_420;
         assert_eq!(civil(wed / 86400), (2026, 12, 2));
+        assert_eq!(utc_time(wed * 1000 + 7), "2026-12-02T00:00:00.007Z");
+        assert_eq!(utc_time(0), "1970-01-01T00:00:00.000Z");
         let c = |e: &str| Cron::parse(e).unwrap();
         assert!(c("* * * * *").matches(wed));
         assert!(c("*/7 9 * * *").matches(wed));

@@ -30,18 +30,24 @@
 //!   pull the next (null: that was the last), or jobs as above, or
 //! - `{"end" true "log" [..]}`: the streamed reply is complete.
 //!
-//! The asks limit (app.yaml `limits.asks`) is kept here; the deadline and
-//! body limit in worker.js. ysc's CPU limit needs a clock, which a Worker
+//! The asks limit (app.yaml `limits.asks`) is kept here; the deadline in
+//! worker.js. worker.js reads a body up to the larger of `limits.body-kb`
+//! and `limits.upload-mb`; gs_begin answers 413 when it is past the one
+//! that holds for its route and content type. ysc's CPU limit needs a clock, which a Worker
 //! doesn't advance while code runs: Workers' own CPU limit applies instead.
 
 use serde_json::{json, Map, Value as Json};
 use std::cell::RefCell;
+use std::rc::Rc;
+use ys_server_core::blobs::{self, Ask as BlobAsk, Source};
+use ys_server_core::request::Upload;
 use std::collections::HashMap;
 use ys_server_core::asks::{failed, reword, sort, Sorted};
 use ys_server_core::config::AppConfig;
 use ys_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Reply, Step};
 use ys_server_core::load::{load, Json as JsonIn};
 use ys_server_core::request::{build, Incoming};
+use ys_server_core::router::is_upload;
 use ys_server_core::load::{PasswordAlg, PasswordHash};
 use ys_server_core::password::{self, Own};
 use ys_server_core::{crypto, http};
@@ -74,6 +80,8 @@ struct Pending {
     now: u64,
     /// Part of a streamed reply ([`Isolate::part`] rather than resume).
     part: bool,
+    /// The request's uploads (where they are in the body worker.js keeps).
+    uploads: Rc<[Upload]>,
 }
 
 struct State {
@@ -150,6 +158,7 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
         let out = json!({
             "env": config.env,
             "body-kb": config.body_kb,
+            "upload-mb": config.upload_mb,
             "deadline-ms": config.deadline_ms,
             "trust-proxy": config.trust_proxy,
             "cron": config.cron.iter().map(|c| c.expr.clone()).collect::<Vec<_>>(),
@@ -208,13 +217,17 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             id: text(m.get("id")).to_string(),
             now,
             env: &env,
+            upload: is_upload(st.iso.routes(), text(m.get("method")), text(m.get("target")).split('?').next().unwrap_or("/")),
+            config: &st.config,
         };
-        let req = match build(&incoming) {
-            Ok(r) => r,
-            Err(e) => return Ok(error(400, &e, st)),
+        // worker.js read up to the larger of the two limits; which one holds
+        // is decided here, where the routes are.
+        let (req, uploads) = match build(&incoming) {
+            Ok(b) => (b.req, Rc::from(b.uploads)),
+            Err((status, e)) => return Ok(error(status, &e, st)),
         };
         let step = st.iso.begin(req);
-        Ok(next(st, step, 0, now, false))
+        Ok(next(st, step, 0, now, false, uploads))
     }))
 }
 
@@ -229,7 +242,7 @@ pub extern "C" fn gs_scheduled(ptr: *mut u8, len: usize) -> u32 {
         let time = m.get("time").and_then(Json::as_u64).unwrap_or(now);
         let event = scheduled_event(text(m.get("cron")), time, now, &env, text(m.get("id")));
         let step = st.iso.scheduled(event);
-        Ok(next(st, step, 0, now, false))
+        Ok(next(st, step, 0, now, false, Rc::from([])))
     }))
 }
 
@@ -252,8 +265,35 @@ pub extern "C" fn gs_resume(k: u32, ptr: *mut u8, len: usize) -> u32 {
         let answers: Vec<Json> = p.answers.into_iter().map(|a| a.unwrap_or_else(|| failed("no answer"))).collect();
         let answer = if p.all { Json::Array(answers) } else { answers.into_iter().next().unwrap_or(Json::Null) };
         let step = if p.part { st.iso.part(p.k, &answer) } else { st.iso.resume(p.k, &answer) };
-        Ok(next(st, step, p.asks, p.now, p.part))
+        Ok(next(st, step, p.asks, p.now, p.part, p.uploads))
     }))
+}
+
+/// A `blob-reply`'s status, headers and byte range, from the stored file's
+/// `{"size" "type" "sha256"}` (R2's head), the request's headers and the
+/// reply's own: `{"meta" .. "headers" [[k v]] "status" n "own" [[k v]]}`
+/// answers `{"status" n "headers" [[k v]] "range" [start end]|null}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn gs_blob_head(ptr: *mut u8, len: usize) -> u32 {
+    let input = take(ptr, len);
+    put((|| {
+        let v = json_in(&input, "the blob reply")?;
+        let pairs = |k: &str| -> Vec<(String, String)> {
+            v.get(k)
+                .and_then(Json::as_array)
+                .map(|hs| hs.iter().filter_map(|h| Some((h.get(0)?.as_str()?.to_ascii_lowercase(), h.get(1)?.as_str()?.to_string()))).collect())
+                .unwrap_or_default()
+        };
+        let m = v.get("meta").ok_or("no meta")?;
+        let meta = blobs::Meta {
+            size: m.get("size").and_then(Json::as_u64).unwrap_or(0),
+            content_type: text(m.get("type")).to_string(),
+            sha256: text(m.get("sha256")).to_string(),
+        };
+        let status = v.get("status").and_then(Json::as_u64).unwrap_or(200) as u16;
+        let h = blobs::reply_head(&meta, &pairs("headers"), status, &pairs("own"));
+        Ok(json!({"status": h.status, "headers": h.headers, "range": h.range.map(|(a, b)| vec![a, b])}).to_string().into_bytes())
+    })())
 }
 
 #[unsafe(no_mangle)]
@@ -287,7 +327,7 @@ fn error(status: u16, e: &str, st: &mut State) -> Vec<u8> {
 /// One ask as a job for the Worker (`{"i" i "fetch" ..}`, `{"i" i "sleep"
 /// ms}`, `{"i" i "sql" ..}`, `{"i" i "channel" ..}`), or its answer when it
 /// is answered here (crypto, random, a bad ask).
-fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<(Json, Option<Finish>), Json> {
+fn job(e: &Json, i: usize, config: &AppConfig, now: u64, uploads: &[Upload]) -> Result<(Json, Option<Finish>), Json> {
     Ok((match sort(e, config, config.deadline_ms as f64, now) {
         Sorted::Done(a) => return Err(a),
         Sorted::Random(body) => {
@@ -308,6 +348,7 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<(Json, Option
         }}), Some(Finish::Fetch))),
         Sorted::Password(e) => return password_job(&e, i),
         Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
+        Sorted::Blob(a) => return blob_job(a, i, config, uploads),
         // worker.js keeps channels in Durable Objects.
         Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
         Sorted::Store(e) => {
@@ -322,8 +363,43 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64) -> Result<(Json, Option
     }, None))
 }
 
+/// A blob ask as a job for worker.js, which keeps the files in R2 (bound as
+/// BLOBS) and the request's body: `{"i" i "blob" {"op" .. "key" ..}}`.
+/// Upload handles become where the bytes are in the body (`start`, `end`).
+fn blob_job(a: BlobAsk, i: usize, config: &AppConfig, uploads: &[Upload]) -> Result<(Json, Option<Finish>), Json> {
+    let cap = config.body_kb << 10;
+    let b = match a {
+        BlobAsk::Put { key, from: Source::Upload(h), content_type } => {
+            let u = blobs::upload(uploads, &h)?;
+            json!({"op": "put", "key": key, "start": u.start, "end": u.end, "type": content_type.unwrap_or_else(|| u.content_type.clone()), "sha256": u.sha256})
+        }
+        BlobAsk::Put { key, from: Source::Text(t), content_type } => {
+            if t.len() > cap {
+                return Err(failed(format!("blob put: the text is more than {} KB (limits.body-kb)", config.body_kb)));
+            }
+            let sha = crypto::sha256_hex(t.as_bytes());
+            json!({"op": "put", "key": key, "text": t, "type": content_type.unwrap_or_else(|| "text/plain; charset=utf-8".into()), "sha256": sha})
+        }
+        BlobAsk::Head(key) => json!({"op": "head", "key": key}),
+        BlobAsk::List { prefix, after, limit } => json!({"op": "list", "prefix": prefix, "after": after, "limit": limit}),
+        BlobAsk::Delete(key) => json!({"op": "delete", "key": key}),
+        BlobAsk::Text(key) => json!({"op": "text", "key": key, "cap": cap}),
+        BlobAsk::Read { key, start, end } => json!({"op": "read", "key": key, "start": start, "end": end, "cap": cap}),
+        BlobAsk::ReadUpload { handle, start, end } => {
+            let u = blobs::upload(uploads, &handle)?;
+            let size = (u.end - u.start) as u64;
+            let (s, e) = blobs::read_span(start, end, size, cap);
+            let job = json!({"i": i, "blob": {"op": "slice", "start": u.start as u64 + s, "end": u.start as u64 + e}});
+            return Ok((job, Some(Finish::Slice { start: s, end: e, size })));
+        }
+    };
+    Ok((json!({"i": i, "blob": b}), None))
+}
+
 /// What a job's raw answer from worker.js becomes.
 enum Finish {
+    /// `{"bytes" b64}` of a slice of the body: a read-upload's answer.
+    Slice { start: u64, end: u64, size: u64 },
     /// `{"status" n "text" t}` or `{"error" why}`: [`http::answer`].
     Fetch,
     /// `{"derived" hex}` of a new password's PBKDF2: its PHC string.
@@ -340,6 +416,10 @@ impl Finish {
         };
         match self {
             Finish::Fetch => fetched(a),
+            Finish::Slice { start, end, size } => match a.get("bytes").and_then(Json::as_str) {
+                Some(b) => json!({"ok": true, "bytes": b, "start": start, "end": end, "size": size}),
+                None => failed(format!("blob read-upload: {}", text(a.get("error")))),
+            },
             Finish::Hash { salt, i } => match derived() {
                 Ok(d) => json!({"ok": true, "hash": password::pbkdf2_hash(salt, i, d).to_phc()}),
                 Err(e) => failed(format!("password-hash: {e}")),
@@ -390,7 +470,7 @@ fn later_jobs(r: &Reply, st: &mut State, now: u64) -> Vec<Json> {
     }
     let mut jobs = Vec::new();
     for (i, e) in list.iter().enumerate() {
-        match job(e, i, &st.config, now) {
+        match job(e, i, &st.config, now, &[]) {
             Ok((j, _)) => jobs.push(j),
             Err(a) if a.get("ok") == Some(&Json::Bool(false)) => st.later_log.push(format!("later: {}", text(a.get("error")))),
             Err(_) => {}
@@ -408,25 +488,25 @@ fn log(st: &mut State) -> Vec<String> {
 
 /// Answer what the app gave: a reply, jobs for the Worker, or (with every
 /// ask answered here) straight on into the app again.
-fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u64, part: bool) -> Vec<u8> {
+fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u64, part: bool, uploads: Rc<[Upload]>) -> Vec<u8> {
     // Wait for k with nothing to answer but nil: pulling a part.
-    let pull = |st: &mut State, k| {
+    let pull = |st: &mut State, k, uploads: &Rc<[Upload]>| {
         let n = st.next;
         st.next += 1;
-        st.pending.insert(n, Pending { k, answers: vec![Some(Json::Null)], finish: HashMap::new(), all: false, asks: 0, now, part: true });
+        st.pending.insert(n, Pending { k, answers: vec![Some(Json::Null)], finish: HashMap::new(), all: false, asks: 0, now, part: true, uploads: uploads.clone() });
         n
     };
     loop {
         let (effect, all, k) = match step {
             Err(e) => return error(500, &e, st),
             Ok(Step::Stream { reply, k }) if !part => {
-                let n = pull(st, k);
+                let n = pull(st, k, &uploads);
                 let later = later_jobs(&reply, st, now);
                 let head = json!({"stream": {"status": reply.status, "headers": reply.headers}, "k": n, "later": later, "log": log(st)});
                 return head.to_string().into_bytes();
             }
             Ok(Step::Chunk { text, k }) if part => {
-                let n = k.map(|k| pull(st, k));
+                let n = k.map(|k| pull(st, k, &uploads));
                 let mut out = json!({"chunk": true, "k": n, "log": st.iso.take_log()}).to_string().into_bytes();
                 out.push(b'\n');
                 out.extend_from_slice(text.as_bytes());
@@ -437,7 +517,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
             Ok(Step::Reply(_)) if part => return error(500, "a reply in the middle of a streamed one", st),
             Ok(Step::Reply(r)) => {
                 let later = later_jobs(&r, st, now);
-                let head = json!({"reply": {"status": r.status, "headers": r.headers}, "later": later, "log": log(st)});
+                let head = json!({"reply": {"status": r.status, "headers": r.headers, "blob": r.blob()}, "later": later, "log": log(st)});
                 let mut out = head.to_string().into_bytes();
                 out.push(b'\n');
                 out.extend_from_slice(&r.body);
@@ -462,7 +542,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
         let mut jobs = Vec::new();
         let mut finish = HashMap::new();
         for (i, e) in effects.iter().enumerate() {
-            match job(e, i, &st.config, now) {
+            match job(e, i, &st.config, now, &uploads) {
                 Err(a) => answers.push(Some(a)),
                 Ok((job, f)) => {
                     if let Some(f) = f {
@@ -481,7 +561,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
         }
         let n = st.next;
         st.next += 1;
-        st.pending.insert(n, Pending { k, answers, finish, all, asks, now, part });
+        st.pending.insert(n, Pending { k, answers, finish, all, asks, now, part, uploads });
         return json!({"jobs": jobs, "k": n, "log": st.iso.take_log()}).to_string().into_bytes();
     }
 }

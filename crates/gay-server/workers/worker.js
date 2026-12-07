@@ -17,6 +17,11 @@
 // - pbkdf2: a password's PBKDF2-SHA256 in WebCrypto, for password-hash and
 //   password-check (the module makes and compares the hashes)
 //
+// - blob: files in the R2 bucket bound as BLOBS (key = the blob's key, its
+//   sha256 in customMetadata); an upload's bytes come from this request's
+//   body, which this file keeps while the request lasts. A blob-reply's
+//   status, headers and range come from the module (gs_blob_head).
+//
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
 //
 // app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
@@ -112,6 +117,11 @@ class Core {
     return this.step((x) => x.gs_resume(k, ...this.put(JSON.stringify(answers))));
   }
 
+  /** A blob-reply's {status, headers, range}: crates/ys-server-core/src/blobs.rs reply_head. */
+  blobHead(input) {
+    return JSON.parse(this.out(this.x.gs_blob_head(...this.put(JSON.stringify(input))), 'a blob reply'));
+  }
+
   drop(k, generation) {
     if (generation === this.generation) this.x.gs_drop(k);
   }
@@ -137,18 +147,49 @@ function plainEnv(env) {
   return out;
 }
 
+/** GAY_LOG = "json": a request's log lines go in its one log object
+ * (as `gay-server run --log json`); null otherwise (printed as they come). */
+const newInfo = (env) => ({ log: env.GAY_LOG === 'json' ? [] : null, asks: 0 });
+
+/** An error about request `id`: in its log object, or printed. */
+function logError(info, id, msg) {
+  if (info?.log) info.log.push(`error: ${msg}`);
+  else console.error(`[${app.main}] request ${id}: ${msg}`);
+}
+
+/** The bytes a reply sends (none for a streamed one). */
+async function bytesOf(reply, info, head) {
+  if (info.stream) return undefined;
+  if (head || reply.body === null) return 0;
+  if (info.bytes !== undefined) return info.bytes;
+  const len = reply.headers.get('content-length');
+  return len !== null ? Number(len) : (await reply.clone().arrayBuffer()).byteLength;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const t0 = Date.now();
+    const info = newInfo(env);
     let reply;
     try {
-      reply = await handle(request, env, ctx);
+      reply = await handle(request, env, ctx, info);
     } catch (e) {
-      console.error(e);
+      if (info.log) info.log.push(`error: ${e && e.stack ? e.stack : e}`);
+      else console.error(e);
       reply = jsonReply(500, { error: 'internal error' });
     }
-    if (request.method === 'HEAD') reply = new Response(null, reply);
-    if (env.GAY_LOG === '1') console.log(`${request.method} ${new URL(request.url).pathname} ${reply.status} ${Date.now() - t0} ms`);
+    const head = request.method === 'HEAD';
+    if (head) reply = new Response(null, reply);
+    if (info.log) {
+      // One object per request, which Workers Logs indexes field by field.
+      const line = { time: new Date(t0).toISOString(), id: info.id, method: request.method, path: new URL(request.url).pathname, status: reply.status, ms: Date.now() - t0, asks: info.asks };
+      const bytes = await bytesOf(reply, info, head);
+      if (bytes !== undefined) line.bytes = bytes;
+      line.log = info.log;
+      console.log(line);
+      // A streamed reply's later parts log on their own.
+      info.log = [];
+    } else if (env.GAY_LOG === '1') console.log(`${request.method} ${new URL(request.url).pathname} ${reply.status} ${Date.now() - t0} ms`);
     return reply;
   },
 
@@ -162,16 +203,22 @@ async function runScheduled(controller, env) {
   const t0 = Date.now();
   const id = `cron-${Date.now().toString(16)}-${(nextId++).toString(16)}`;
   const event = { cron: controller.cron, time: controller.scheduledTime, now: Date.now(), env: plainEnv(env), id };
-  const req = {};
+  const info = newInfo(env);
+  const req = { info };
   core.fetchAlso(env.GAY_FETCH_ALSO);
   const out = await settle(core.scheduled(event), env, Date.now() + core.settings['deadline-ms'], id, req);
   req.sub?.close();
-  await later(out, env, id);
+  await later(out, env, id, info);
   const status = out.reply ? out.reply.status : out.stream ? out.stream.status : 500;
   if (out.stream) core.drop(out.k, out.generation);
-  if (out.late) console.error(`[${app.main}] cron ${controller.cron} (${id}): no answer in ${core.settings['deadline-ms']} ms`);
-  else if (!out.reply && !out.stream) console.error(`[${app.main}] cron ${controller.cron} (${id}): ${out.error}`);
-  if (env.GAY_LOG === '1' || status >= 500) console.log(`cron ${controller.cron} ${status} ${Date.now() - t0} ms`);
+  const why = out.late ? `no answer in ${core.settings['deadline-ms']} ms` : !out.reply && !out.stream ? out.error : null;
+  if (info.log) {
+    if (why !== null) info.log.push(`error: ${why}`);
+    console.log({ time: new Date(t0).toISOString(), id, cron: controller.cron, status, ms: Date.now() - t0, asks: info.asks, log: info.log });
+  } else {
+    if (why !== null) console.error(`[${app.main}] cron ${controller.cron} (${id}): ${why}`);
+    if (env.GAY_LOG === '1' || status >= 500) console.log(`cron ${controller.cron} ${status} ${Date.now() - t0} ms`);
+  }
   // A failed run throws, so the Workers dashboard counts it as failed.
   if (status >= 500) throw new Error(`cron ${controller.cron}: ${out.error || 'failed'}`);
 }
@@ -184,17 +231,20 @@ async function readBody(request, limit) {
   return buf.length > limit ? null : buf;
 }
 
-async function handle(request, env, ctx) {
+async function handle(request, env, ctx, info) {
   core.fetchAlso(env.GAY_FETCH_ALSO);
   const s = core.settings;
-  const kb = s['body-kb'];
-  const body = await readBody(request, kb * 1024);
-  if (body === null) return jsonReply(413, { error: `the body is more than ${kb} KB` });
+  // Text bodies may be up to limits.body-kb, uploads up to limits.upload-mb:
+  // which holds depends on the route, so the module checks it (413).
+  const limit = Math.max(s['body-kb'] * 1024, s['upload-mb'] * 1024 * 1024);
+  const body = await readBody(request, limit);
+  if (body === null) return jsonReply(413, { error: `the body is more than ${s['upload-mb']} MB (app.yaml limits.upload-mb)` });
   const url = new URL(request.url);
   const forwarded = s['trust-proxy'] && request.headers.get('x-forwarded-for');
   // As gay-server: the last X-Forwarded-For address is the one the proxy added.
   const ip = request.headers.get('cf-connecting-ip') || (forwarded ? forwarded.split(',').pop().trim() : '') || '127.0.0.1';
   const id = request.headers.get('cf-ray') || `${Date.now().toString(16)}-${(nextId++).toString(16)}`;
+  info.id = id;
   const meta = {
     method: request.method,
     target: url.pathname + url.search,
@@ -205,26 +255,32 @@ async function handle(request, env, ctx) {
     env: plainEnv(env),
   };
   const deadline = Date.now() + s['deadline-ms'];
-  const req = {};
+  // The body stays here for blob asks that keep or read an upload.
+  const req = { body, info };
   // The client went away (compatibility flag enable_request_signal): a
   // channel receive waiting for it answers "gone" at once, rather than at
   // the next part the stream sends.
   request.signal?.addEventListener('abort', () => req.sub?.close(true));
   let out = await settle(core.begin(meta, body), env, deadline, id, req);
   // What the reply left for later runs once it is sent (as gay-server does).
-  if (out.later?.length) ctx?.waitUntil(later(out, env, id));
+  if (out.later?.length) ctx?.waitUntil(later(out, env, id, info));
   // A streamed reply keeps its subscriptions until the stream ends.
   if (!out.stream) req.sub?.close();
   if (out.late) return jsonReply(504, { error: `no answer in ${s['deadline-ms']} ms (app.yaml limits.deadline-ms)`, id });
   // The runtime frames the body itself, as gay-server does: the app's own values go.
   const own = (headers) => headers.filter(([k]) => !FRAMING.includes(k));
+  if (out.reply?.blob) return blobReply(out.reply, request, env, own);
   if (out.reply) {
     const empty = [101, 204, 205, 304].includes(out.reply.status);
+    info.bytes = empty ? 0 : out.body.length;
     return new Response(empty ? null : out.body, { status: out.reply.status, headers: own(out.reply.headers) });
   }
-  if (out.stream) return new Response(parts(out, env, id, req), { status: out.stream.status, headers: own(out.stream.headers) });
-  if (out.status === 400) return jsonReply(400, { error: out.error });
-  console.error(`[${app.main}] request ${id}: ${out.error}`);
+  if (out.stream) {
+    info.stream = true;
+    return new Response(parts(out, env, id, req), { status: out.stream.status, headers: own(out.stream.headers) });
+  }
+  if (out.status >= 400 && out.status < 500) return jsonReply(out.status, { error: out.error });
+  logError(info, id, out.error);
   return jsonReply(500, env.GAY_DEV === '1' ? { error: out.error, id } : { error: 'internal error', id });
 }
 
@@ -232,13 +288,16 @@ async function handle(request, env, ctx) {
  * streamed reply's head, a chunk, the end, an error, or {late} after the
  * deadline. */
 async function settle(out, env, deadline, id, req) {
+  const info = req.info;
   for (;;) {
-    for (const line of out.log || []) console.log(`[${app.main}] ${line}`);
+    if (info?.log) info.log.push(...(out.log || []));
+    else for (const line of out.log || []) console.log(`[${app.main}] ${line}`);
     if (!out.jobs) {
       if (out.error !== undefined && out.status !== 400) out.id = id;
       return out;
     }
     const { k, generation } = out;
+    if (info) info.asks++;
     let timer;
     const late = new Promise((ok) => { timer = setTimeout(() => ok(null), Math.max(0, deadline - Date.now())); });
     const answers = await Promise.race([Promise.all(out.jobs.map((j) => job(j, env, deadline, req))), late]);
@@ -271,10 +330,13 @@ function parts(head, env, id, req) {
         req.sub?.close();
       } else {
         const why = out.late ? 'no part before the deadline' : out.error;
-        console.error(`[${app.main}] request ${id}: ${why}`);
+        logError(req.info, id, why);
         controller.error(new Error(why));
         req.sub?.close();
       }
+      // JSON log: a part's lines go on their own, with the request's id.
+      const info = req.info;
+      if (info?.log?.length) console.log({ time: new Date().toISOString(), id, log: info.log.splice(0) });
     },
     cancel() {
       // The client went away: a receive waiting now answers "gone".
@@ -286,14 +348,15 @@ function parts(head, env, id, req) {
 
 /** A reply's `later` jobs: all at once, with a request's deadline; a
  * failed one is logged, and nothing waits for the answers. */
-async function later(out, env, id) {
+async function later(out, env, id, info) {
   if (!out.later?.length) return;
   const deadline = Date.now() + core.settings['deadline-ms'];
   const answers = await Promise.all(out.later.map((j) => job(j, env, deadline, {})));
   answers.forEach(([, a], n) => {
     if (a && a.error !== undefined && a.ok !== true) {
       const kind = Object.keys(out.later[n]).find((k) => k !== 'i');
-      console.error(`[${app.main}] request ${id}: later ${kind}: ${a.error}`);
+      if (info?.log) console.log({ time: new Date().toISOString(), id, log: [`error: later ${kind}: ${a.error}`] });
+      else console.error(`[${app.main}] request ${id}: later ${kind}: ${a.error}`);
     }
   });
 }
@@ -307,6 +370,7 @@ async function job(j, env, deadline, req) {
     if (j.fetch) return [i, await doFetch(j.fetch)];
     if (j.channel) return [i, await channel(j.channel, env, deadline, req)];
     if (j.pbkdf2) return [i, await pbkdf2(j.pbkdf2)];
+    if (j.blob) return [i, await blob(j.blob, env, req)];
     if ('sleep' in j) {
       await new Promise((ok) => setTimeout(ok, Math.min(j.sleep, Math.max(0, deadline - Date.now()))));
       return [i, null];
@@ -320,6 +384,90 @@ async function job(j, env, deadline, req) {
     return [i, failed(`not an ask the Worker does: ${JSON.stringify(j)}`)];
   } catch (e) {
     return [i, failed(e)];
+  }
+}
+
+/** A stored file, sent: R2's head, then the module's status and headers
+ * (ETag = its sha256, 304, 206 or 416), then the bytes of its range. */
+async function blobReply(reply, request, env, own) {
+  if (!env.BLOBS) return jsonReply(500, { error: 'no files: bind an R2 bucket as BLOBS in wrangler.toml' });
+  const o = await env.BLOBS.head(reply.blob);
+  if (!o) return jsonReply(404, { error: `no blob ${JSON.stringify(reply.blob)}` });
+  const meta = { size: o.size, type: o.httpMetadata?.contentType || 'application/octet-stream', sha256: o.customMetadata?.sha256 || '' };
+  const h = core.blobHead({ meta, headers: [...request.headers], status: reply.status, own: reply.headers });
+  let body = null;
+  if (h.range && h.range[1] > h.range[0] && request.method !== 'HEAD') {
+    const g = await env.BLOBS.get(reply.blob, { range: { offset: h.range[0], length: h.range[1] - h.range[0] } });
+    if (!g) return jsonReply(404, { error: `no blob ${JSON.stringify(reply.blob)}` });
+    body = g.body;
+  }
+  const headers = own(h.headers);
+  if (h.range) headers.push(['content-length', String(h.range[1] - h.range[0])]);
+  return new Response(body, { status: h.status, headers });
+}
+
+const missing = (key) => ({ ok: false, missing: true, error: `no blob ${JSON.stringify(key)}` });
+
+function base64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** A blob job (crates/gay-server/workers/wasm blob_job): the same answers
+ * as gay-server's folder (crates/gay-server/src/blobs.rs). */
+async function blob(b, env, req) {
+  if (b.op === 'slice') return { bytes: base64(req.body.subarray(b.start, b.end)) };
+  const r2 = env.BLOBS;
+  if (!r2) return failed('no files: bind an R2 bucket as BLOBS in wrangler.toml');
+  switch (b.op) {
+    case 'put': {
+      const bytes = 'text' in b ? enc.encode(b.text) : req.body.subarray(b.start, b.end);
+      await r2.put(b.key, bytes, { httpMetadata: { contentType: b.type }, customMetadata: { sha256: b.sha256 }, sha256: b.sha256 });
+      return { ok: true, key: b.key, size: bytes.length, sha256: b.sha256 };
+    }
+    case 'head': {
+      const o = await r2.head(b.key);
+      if (!o) return missing(b.key);
+      return { ok: true, size: o.size, type: o.httpMetadata?.contentType || 'application/octet-stream', sha256: o.customMetadata?.sha256 || '', updated: o.uploaded.getTime() };
+    }
+    case 'list': {
+      const l = await r2.list({ prefix: b.prefix, startAfter: b.after || undefined, limit: b.limit });
+      const keys = l.objects.map((o) => o.key);
+      return { ok: true, keys, next: l.truncated && keys.length ? keys[keys.length - 1] : null };
+    }
+    case 'delete': {
+      const had = await r2.head(b.key);
+      if (had) await r2.delete(b.key);
+      return { ok: true, deleted: !!had };
+    }
+    case 'text': {
+      const o = await r2.head(b.key);
+      if (!o) return missing(b.key);
+      if (o.size > b.cap) return failed(`blob text: ${JSON.stringify(b.key)} is more than ${b.cap >> 10} KB (limits.body-kb); read it in parts`);
+      const g = await r2.get(b.key);
+      if (!g) return missing(b.key);
+      try {
+        return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(await g.arrayBuffer()) };
+      } catch {
+        return failed(`blob text: ${JSON.stringify(b.key)} is not UTF-8`);
+      }
+    }
+    case 'read': {
+      const o = await r2.head(b.key);
+      if (!o) return missing(b.key);
+      const start = Math.min(b.start, o.size);
+      const end = Math.min(b.end ?? o.size, o.size, start + b.cap);
+      let bytes = new Uint8Array();
+      if (end > start) {
+        const g = await r2.get(b.key, { range: { offset: start, length: end - start } });
+        if (!g) return missing(b.key);
+        bytes = new Uint8Array(await g.arrayBuffer());
+      }
+      return { ok: true, bytes: base64(bytes), start, end: start + bytes.length, size: o.size };
+    }
+    default:
+      return failed(`blob: no op ${b.op}`);
   }
 }
 

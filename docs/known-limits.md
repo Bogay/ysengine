@@ -1,9 +1,9 @@
 # Known limits
 
-- **Platforms.** Developed and tested on Linux x86_64 (X11 and Wayland). winit and wgpu
-  also support macOS and Windows, so the engine should build there, but nobody checks it
-  yet and there are no prebuilt binaries. `bundle` makes a desktop bundle for the platform
-  you run it on. The browser build needs only WebAssembly and WebGL2 or WebGPU, so it
+- **Platforms.** Developed and tested on Linux x86_64 (X11 and Wayland). Each release has
+  prebuilt binaries for Linux x86_64, macOS (Apple silicon) and Windows x86_64, built by the
+  release workflow, but only Linux is played and tested day to day. `bundle` makes a
+  desktop bundle for the platform you run it on. The browser build needs only WebAssembly and WebGL2 or WebGPU, so it
   should work in any current browser; it is tested in Chromium.
 - **How many things move at once.** Each tick runs your `update` and `view` in the YS
   runtime. In a cloud container (no GPU), 1000 moving entities take about 2.5 ms per tick
@@ -26,5 +26,6 @@
   Wayland and macOS take the icon from the desktop file or app bundle, so it doesn't show
   there) and the browser page's favicon. The desktop bundle's binary keeps the generic icon
   in file managers.
-- **Text.** The bitmap font is ASCII. TTF fonts draw any script, but `text-width` only
-  measures Latin text exactly, so wrapping and centring CJK text is off.
+- **Text.** The bitmap font is ASCII. TTF fonts draw any script, and `text-width` measures
+  them by the font's own advances (CJK too), but without kerning or shaping, so scripts
+  that need shaping (Arabic, Devanagari, ...) don't lay out right.

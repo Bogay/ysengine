@@ -9,6 +9,32 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **gay-server backups and JSON logs.** `gay-server db backup <app> out.sqlite` copies an app's
+  database consistently while the server runs; `gay-server db restore <app> in.sqlite` checks a copy
+  and puts it in place (keeping the old one as `<db>.old`), and refuses while a server has the
+  database open. `gay-server run --log json` writes one JSON object per request (time, id, method,
+  path, status, ms, asks, bytes, and the app's log lines for it); on Workers, `GAY_LOG = "json"`
+  logs the same object for Workers Logs.
+- **Files in gay-server: blobs.** `blob-put(key handle)` keeps an upload (`blob-put-text` keeps text),
+  `blob-head`, `blob-list` (pages), `blob-delete`, `blob-text`, and `blob-read(key start end)` /
+  `upload-read(handle start end)` read a byte range as base64 without the whole file entering YS.
+  `blob-reply(key)` sends a stored file with an ETag (its sha256), 304s and Range requests (206/416).
+  Natively a folder (`blobs:` in app.yaml, `.data/blobs` by default) plus a `_blobs` table; on Workers
+  an R2 bucket bound as `BLOBS`. Works in `gay-server test --db`.
+- **glTF morph targets.** Animated meshes play their clips' morph target weights, and a `mesh`
+  command's `morph: {Angry: 1}` sets targets by name (with or without `anim`), so RobotExpressive's
+  face can frown. The mesh pick answers `morphs`, the target names. Scene mesh looks pass `morph` on.
+- **`end` events for mesh clips played once.** A scene mesh look with `loop: false` now sends
+  `{"id" id "name" "end" "clip" name}` from `scene-animate` when its glTF clip finishes, as timeline
+  clips do. The lengths come from the engine: return `scene-mesh-picks(s)` from update and call
+  `scene-take-picks(s in.picks)` (each mesh file is asked once).
+- **Uploads in gay-server.** A body that isn't text (`image/png`, `application/octet-stream`, ...), or
+  any body on a route marked `{upload: true}` (`[PUT, /files/:name, save, {upload: true}]`), reaches
+  the app as `req.upload`: `{size type sha256 handle}`, never the bytes. `multipart/form-data` forms
+  give their text fields as `req.body` and their files as `req.files`. New `limits.upload-mb` (10);
+  `body-kb` stays the limit for text. Test files send uploads with `upload: {file: fixtures/a.png}`
+  (or `base64:`/`text:`) and forms with `files:`. Native and Workers. **Breaking**: a binary body
+  used to arrive as `req.text`; send it as `text/plain` to keep that.
 - **Scene children on bones.** `bone: Palm2.R` on a child entity hangs it (and its subtree) on that
   node of its parent's mesh look: it draws in the mesh's `attach`, so a sword or a hat follows every
   clip and blend. For game logic, `scene-mesh-picks(s)` asks the engine where the bones are and

@@ -225,6 +225,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         }
         InputKind::ServerRequest => server_request(data)?,
         InputKind::ServerCookies => server_cookies(data)?,
+        InputKind::ServerMultipart => server_multipart(data)?,
+        InputKind::ServerRange => server_range(data)?,
         InputKind::PasswordHash => password_hash(data)?,
         InputKind::Jwks => jwks(data)?,
         InputKind::TlsPem => {
@@ -478,7 +480,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
-        InputKind::ServerRequest | InputKind::ServerCookies | InputKind::PasswordHash => vec![],
+        InputKind::ServerRequest | InputKind::ServerCookies | InputKind::ServerMultipart | InputKind::ServerRange | InputKind::PasswordHash => vec![],
         InputKind::Jwks => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
@@ -552,15 +554,30 @@ fn game_env(folder: &str, d: Value) -> Value {
 /// target (path and query) up to a newline, then the body. Read as an app
 /// sees it, and routed through a small table.
 fn server_request(data: &[u8]) -> Result<(), Finding> {
-    use load::{RequestInput, ServerRequest};
+    use load::{BodyKind, RequestInput, ServerRequest};
     let Some((&k, rest)) = data.split_first() else { return Ok(()) };
-    let content_type = [Some("application/json"), Some("application/x-www-form-urlencoded"), Some("text/plain"), None][k as usize % 4];
+    let content_type = [
+        Some("application/json"),
+        Some("application/x-www-form-urlencoded"),
+        Some("text/plain"),
+        None,
+        Some("image/png"),
+        Some("multipart/form-data; boundary=b"),
+    ][(k & 0x7f) as usize % 6];
+    let upload = k & 0x80 != 0;
     let cut = rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
     let Ok(target) = std::str::from_utf8(&rest[..cut]) else { return Ok(()) };
     let body = rest.get(cut + 1..).unwrap_or(&[]);
-    let Ok(ServerRequest(req)) = load::<ServerRequest>(RequestInput { target, content_type, body }) else {
+    let Ok(ServerRequest { req, kind }) = load::<ServerRequest>(RequestInput { target, content_type, body, upload }) else {
         return Ok(());
     };
+    match &kind {
+        BodyKind::Upload if body.is_empty() => return Err(Finding("an empty body read as an upload".into())),
+        BodyKind::Files(files) if files.iter().any(|f| f.start > f.end || f.end > body.len()) => {
+            return Err(Finding(format!("a file outside the body: {files:?}")));
+        }
+        _ => {}
+    }
     for key in ["path", "query", "body"] {
         if req.get(key).is_none() {
             return Err(Finding(format!("a request without {key}: {req}")));
@@ -600,6 +617,86 @@ fn server_cookies(data: &[u8]) -> Result<(), Finding> {
         return Err(Finding(format!("cookies read back differently: {m:?} then {back:?}")));
     }
     Ok(())
+}
+
+/// A multipart/form-data body (boundary `b`, or the first line when the
+/// first byte is odd): its files lie inside the body, in order, without
+/// overlapping; there are at most MAX_PARTS parts; and written back with
+/// the same boundary, fields and files read back the same.
+fn server_multipart(data: &[u8]) -> Result<(), Finding> {
+    use load::{MultipartInput, ServerMultipart, MAX_PARTS, MAX_PART_HEAD};
+    let Some((&k, rest)) = data.split_first() else { return Ok(()) };
+    let (boundary, body) = if k & 1 == 1 {
+        let cut = rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
+        let Ok(b) = std::str::from_utf8(&rest[..cut]) else { return Ok(()) };
+        (b.to_string(), rest.get(cut + 1..).unwrap_or(&[]))
+    } else {
+        ("b".to_string(), rest)
+    };
+    let Ok(m) = load::<ServerMultipart>(MultipartInput { boundary: &boundary, body }) else { return Ok(()) };
+    if m.fields.len() + m.files.len() > MAX_PARTS {
+        return Err(Finding(format!("{} parts, more than {MAX_PARTS}", m.fields.len() + m.files.len())));
+    }
+    let mut last = 0;
+    for f in &m.files {
+        if f.start < last || f.start > f.end || f.end > body.len() {
+            return Err(Finding(format!("file {:?} at {}..{} is outside the body or overlaps", f.name, f.start, f.end)));
+        }
+        if f.name.is_empty() {
+            return Err(Finding("a file without a field name".into()));
+        }
+        last = f.end;
+    }
+    // Written back: names and file names quoted with backslash escapes;
+    // contents can't hold the delimiter, or they would have ended there.
+    let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let ok_name = |s: &str| !s.contains(['\r', '\n']);
+    if m.fields.iter().any(|(k, _)| !ok_name(k)) || m.files.iter().any(|f| !ok_name(&f.name) || !ok_name(&f.filename) || !ok_name(&f.content_type)) {
+        return Ok(());
+    }
+    // Quoted, a header written back can be longer than the one read: past
+    // MAX_PART_HEAD it would fail for that reason alone.
+    let long = |n: &str, f: &str, t: &str| quote(n).len() + quote(f).len() + t.len() + 128 > MAX_PART_HEAD;
+    if m.fields.iter().any(|(k, _)| long(k, "", "")) || m.files.iter().any(|f| long(&f.name, &f.filename, &f.content_type)) {
+        return Ok(());
+    }
+    let mut again = Vec::new();
+    for (name, v) in &m.fields {
+        again.extend_from_slice(format!("--{boundary}\r\ncontent-disposition: form-data; name=\"{}\"\r\n\r\n{v}\r\n", quote(name)).as_bytes());
+    }
+    for f in &m.files {
+        again.extend_from_slice(
+            format!("--{boundary}\r\ncontent-disposition: form-data; name=\"{}\"; filename=\"{}\"\r\ncontent-type: {}\r\n\r\n", quote(&f.name), quote(&f.filename), f.content_type).as_bytes(),
+        );
+        again.extend_from_slice(&body[f.start..f.end]);
+        again.extend_from_slice(b"\r\n");
+    }
+    again.extend_from_slice(format!("--{boundary}--").as_bytes());
+    let back = load::<ServerMultipart>(MultipartInput { boundary: &boundary, body: &again }).map_err(|e| Finding(format!("written back, it fails to read: {}", e.0)))?;
+    let same_fields = back.fields == m.fields;
+    let same_files = back.files.len() == m.files.len()
+        && back.files.iter().zip(&m.files).all(|(a, b)| a.name == b.name && a.filename == b.filename && a.content_type == b.content_type && again[a.start..a.end] == body[b.start..b.end]);
+    if !same_fields || !same_files {
+        return Err(Finding(format!("read back differently: {m:?} then {back:?}")));
+    }
+    Ok(())
+}
+
+/// A Range header against a file size (the first 8 bytes, little-endian;
+/// small ones mostly): a part lies inside the file and isn't empty.
+fn server_range(data: &[u8]) -> Result<(), Finding> {
+    use load::{RangeInput, ServerRange};
+    if data.len() < 8 {
+        return Ok(());
+    }
+    let (n, rest) = data.split_at(8);
+    let raw = u64::from_le_bytes(n.try_into().expect("8 bytes"));
+    let size = if raw & 1 == 0 { raw % 1000 } else { raw >> 1 };
+    let Ok(header) = std::str::from_utf8(rest) else { return Ok(()) };
+    match load::<ServerRange>(RangeInput { header: Some(header), size }).map_err(|e| Finding(e.0))? {
+        ServerRange::Part { start, end } if start >= end || end > size => Err(Finding(format!("{header:?} on {size} bytes gave {start}..{end}"))),
+        _ => Ok(()),
+    }
 }
 
 /// A stored password hash: one read writes back as the same text, and its
