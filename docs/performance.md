@@ -285,8 +285,9 @@ ysc can run function bodies on a register VM instead of walking their expression
 operations over numbered registers; operators and compares work on registers in place,
 calls pass their arguments as a slice of registers, and frames live on one stack of
 register windows instead of a vector per call. `try` and `defonce` still run on the tree
-evaluator, and the debugger and the profiler turn the VM off (`run --profile` and `shot
---profile` time the tree evaluator, so time the VM by the `ms/update` line `shot` prints).
+evaluator. The profiler (`--profile`, `--flame`, `--trace`) counts the same calls on the VM,
+and the debugger stops at the same places and shows the same locals: with it on, functions
+run a debug build of their code that stops before each call, as the tree evaluator does.
 
 Median ms per update over 600 ticks of the stress tests (headless desktop, 3 runs each,
 the same pictures and states on both):

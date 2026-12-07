@@ -133,6 +133,9 @@ pub struct Arity {
     pub body: Expr,
     /// The body compiled for the VM (`crate::vm`), on its first call there.
     pub code: std::cell::OnceCell<crate::vm::Code>,
+    /// The same with the debugger's stops at each call (`crate::vm`), on its
+    /// first call with the debugger on.
+    pub debug_code: std::cell::OnceCell<crate::vm::Code>,
 }
 
 pub enum Capture {
@@ -320,7 +323,7 @@ pub(crate) fn profile_now() -> f64 {
 }
 
 /// Tells the hooks a closure call ended, however it ended.
-struct HookGuard(bool);
+pub(crate) struct HookGuard(bool);
 impl Drop for HookGuard {
     fn drop(&mut self) {
         if self.0 {
@@ -332,7 +335,7 @@ impl Drop for HookGuard {
 impl HookGuard {
     /// The call returns `r`: the debugger records what it returned.
     #[inline]
-    fn ret(&self, r: R<Value>) -> R<Value> {
+    pub(crate) fn ret(&self, r: R<Value>) -> R<Value> {
         if self.0
             && let Ok(v) = &r
         {
@@ -343,7 +346,7 @@ impl HookGuard {
 }
 
 #[inline]
-fn hook_enter(proto: &Rc<FnProto>, args: &[Value]) -> HookGuard {
+pub(crate) fn hook_enter(proto: &Rc<FnProto>, args: &[Value]) -> HookGuard {
     if !HOOKS.with(|h| h.get()) {
         return HookGuard(false);
     }
@@ -387,7 +390,7 @@ fn hook_exit() {
 /// The call at `pos` is being made (its arguments ran, and may have made
 /// calls of their own), for the debugger's call stack.
 #[inline]
-fn debug_call_pos(debugging: bool, pos: u32) {
+pub(crate) fn debug_call_pos(debugging: bool, pos: u32) {
     if debugging {
         CALL_POS.with(|c| c.set(pos));
     }
@@ -398,7 +401,7 @@ fn debug_call_pos(debugging: bool, pos: u32) {
 /// Answers whether the debugger is on (for `debug_call_pos`), so a call
 /// expression reads the flag once.
 #[inline]
-fn debug_here(pos: u32, frame: &[Value], up: &[Value]) -> bool {
+pub(crate) fn debug_here(pos: u32, frame: &[Value], up: &[Value]) -> bool {
     let on = DEBUG.with(|d| d.get());
     if on {
         debug_here_slow(pos, frame, up);
@@ -1182,7 +1185,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
     let hook = hook_enter(&c.proto, args);
-    if crate::vm::enabled() && !HOOKS.with(|h| h.get()) {
+    if crate::vm::enabled() {
         let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
         return hook.ret(crate::vm::invoke(c, me, ar, &mut owned));
     }
@@ -1231,7 +1234,7 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
     let hook = hook_enter(&c.proto, args);
-    if crate::vm::enabled() && !HOOKS.with(|h| h.get()) {
+    if crate::vm::enabled() {
         return hook.ret(crate::vm::invoke(c, me, ar, args));
     }
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
@@ -1263,10 +1266,10 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
 
 // ---------------------------------------------------------------- eval
 
-/// Is the profiler or the debugger on (calls must go through the hooks)?
+/// Is the debugger on (each call expression tells it where the code is)?
 #[inline]
-pub(crate) fn hooked() -> bool {
-    HOOKS.with(|h| h.get())
+pub(crate) fn debugging() -> bool {
+    DEBUG.with(|d| d.get())
 }
 
 /// The error for a call of an unbound var.
@@ -2014,6 +2017,7 @@ impl Compiler {
                 cost: CALL_COST + nesting(&body),
                 body,
                 code: std::cell::OnceCell::new(),
+                debug_code: std::cell::OnceCell::new(),
             });
         }
         let sc = self.scopes.pop().unwrap();

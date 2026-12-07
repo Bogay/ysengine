@@ -11,8 +11,15 @@
 //! ([`invoke`]), not in a vector per call.
 //!
 //! `try` and `defonce` run through the tree evaluator (`eval::eval`) on the
-//! same registers ([`Op::Tree`]). The VM is not used while the debugger or
-//! the profiler is on: those see every call through the tree evaluator.
+//! same registers ([`Op::Tree`]).
+//!
+//! The profiler sees each closure call as it does on the tree evaluator
+//! (`hook_enter` in [`vcall`] and `call_closure`). With the debugger on, a
+//! function runs its debug code (`Arity::debug_code`): the same body with a
+//! [`Op::DebugHere`] before each call's arguments and a [`Op::DebugCallPos`]
+//! before the call, operators compiled as plain calls and arguments read in
+//! order, so it stops where the tree evaluator stops and sees the same
+//! locals.
 //!
 //! Results, errors, error positions, the time limit (fuel per call and per
 //! `recur`) and the stack budget are the same as the tree evaluator's;
@@ -95,6 +102,10 @@ pub enum Op {
     /// out of it goes to `head`.
     Tree { dst: u32, i: u32, head: u32 },
     Ret(Src),
+    /// The debugger: a call expression at `pos` is about to run its arguments.
+    DebugHere(u32),
+    /// The debugger: the call at `pos` is being made.
+    DebugCallPos(u32),
 }
 
 /// A function body compiled for the VM (`Arity::code`).
@@ -133,10 +144,12 @@ struct C {
     top: u32,
     /// Where `recur` goes: the innermost loop's head, or the body's start.
     heads: Vec<u32>,
+    /// Debug code: stops at each call (see the module's notes).
+    debug: bool,
 }
 
-/// Compile an arity's body.
-pub fn compile(ar: &Arity, name: &str) -> Code {
+/// Compile an arity's body (`debug`: its debug code).
+pub fn compile(ar: &Arity, name: &str, debug: bool) -> Code {
     let mut c = C {
         code: Code {
             ops: Vec::new(),
@@ -151,13 +164,15 @@ pub fn compile(ar: &Arity, name: &str) -> Code {
         },
         top: ar.nslots as u32,
         heads: vec![0],
+        debug,
     };
     let r = c.alloc();
     c.expr(&ar.body, r);
     c.emit(Op::Ret(Src::R(r)));
     c.code.self_used = ar.self_slot.is_some_and(|s| c.reads(s));
     if std::env::var("GAY_YSC_VM_DUMP").is_ok() {
-        eprintln!("-- {name}/{} ({} registers)\n{}", ar.nfixed, c.code.nregs, c.code.listing());
+        let what = if debug { ", debug" } else { "" };
+        eprintln!("-- {name}/{} ({} registers{what})\n{}", ar.nfixed, c.code.nregs, c.code.listing());
     }
     c.code
 }
@@ -199,7 +214,7 @@ impl C {
     fn reads(&self, s: u32) -> bool {
         let r = |x: &Src| *x == Src::R(s);
         self.code.ops.iter().any(|op| match op {
-            Op::Tree { .. } | Op::MakeFn { .. } => true,
+            Op::Tree { .. } | Op::MakeFn { .. } | Op::DebugHere(_) => true,
             Op::Take { r: x, .. } => *x == s,
             Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) => r(src),
             Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } => r(a) || r(b),
@@ -248,7 +263,9 @@ impl C {
         let start = self.alloc_n(args.len());
         let mut late = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            if let Expr::Local(slot) | Expr::MoveLocal(slot) = a {
+            if !self.debug
+                && let Expr::Local(slot) | Expr::MoveLocal(slot) = a
+            {
                 let mut moved = matches!(a, Expr::MoveLocal(_));
                 let mut ok = true;
                 for (j, b) in args.iter().enumerate() {
@@ -309,6 +326,18 @@ impl C {
         self.code.ops[jend as usize] = Op::Jump(end);
     }
 
+    fn call_global(&mut self, v: &Rc<Var>, args: &[Expr], pos: u32, dst: u32) {
+        if self.debug {
+            self.emit(Op::DebugHere(pos));
+        }
+        let start = self.args(args);
+        let var = self.var(v);
+        if self.debug {
+            self.emit(Op::DebugCallPos(pos));
+        }
+        self.emit(Op::CallG { dst, var, start, n: args.len() as u32, pos });
+    }
+
     /// Compile `e` so that its value ends up in register `dst`.
     fn expr(&mut self, e: &Expr, dst: u32) {
         let mark = self.top;
@@ -333,7 +362,9 @@ impl C {
                 self.emit(Op::Global { dst, var, pos: *pos });
             }
             Expr::If(c, t, f) => {
-                let j = if let Expr::Prim(op @ (Prim::Lt | Prim::Gt | Prim::Le | Prim::Ge), v, args, pos) = &**c {
+                let j = if !self.debug
+                    && let Expr::Prim(op @ (Prim::Lt | Prim::Gt | Prim::Le | Prim::Ge), v, args, pos) = &**c
+                {
                     let (a, b) = self.src2(&args[0], &args[1]);
                     let var = self.var(v);
                     let j = self.pc();
@@ -399,10 +430,11 @@ impl C {
                 let p = (self.code.protos.len() - 1) as u32;
                 self.emit(Op::MakeFn { dst, proto: p });
             }
-            Expr::CallGlobal(v, args, pos) => {
-                let start = self.args(args);
-                let var = self.var(v);
-                self.emit(Op::CallG { dst, var, start, n: args.len() as u32, pos: *pos });
+            Expr::CallGlobal(v, args, pos) => self.call_global(v, args, *pos, dst),
+            // The debugger steps through operators and map literals as the
+            // calls they are.
+            Expr::Prim(_, v, args, pos) | Expr::MapOf(v, args, pos) if self.debug => {
+                self.call_global(v, args, *pos, dst)
             }
             Expr::Prim(op, v, args, pos) => {
                 let (a, b) = self.src2(&args[0], &args[1]);
@@ -424,9 +456,15 @@ impl C {
                 self.emit(Op::MapOf { dst, keys: kl, start, n: vals.len() as u32 });
             }
             Expr::Call(f, args, pos) => {
+                if self.debug {
+                    self.emit(Op::DebugHere(*pos));
+                }
                 let fr = self.alloc();
                 self.expr(f, fr);
                 let start = self.args(args);
+                if self.debug {
+                    self.emit(Op::DebugCallPos(*pos));
+                }
                 self.emit(Op::Call { dst, f: fr, start, n: args.len() as u32, pos: *pos });
             }
             Expr::Def(v, x) => {
@@ -726,6 +764,10 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                     Err(x) => return Err(x),
                 }
             }
+            Op::DebugHere(pos) => {
+                crate::eval::debug_here(*pos, regs, up);
+            }
+            Op::DebugCallPos(pos) => crate::eval::debug_call_pos(true, *pos),
             Op::Ret(s) => {
                 return Ok(match s {
                     Src::R(i) => take(&mut regs[*i as usize]),
@@ -737,15 +779,15 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
     }
 }
 
-/// A call made by VM code: natives directly, closures onto the VM (unless
-/// the profiler or debugger came on meanwhile: `call_mut` then sees it).
+/// A call made by VM code: natives directly, closures onto the VM, telling
+/// the hooks (profiler, debugger) as `call_closure` does.
 #[inline]
 fn vcall(f: &Value, args: &mut [Value]) -> R<Value> {
     if let Value::Fn(func) = f {
         match &**func {
             Function::Native(_, nf, min) if args.len() >= *min as usize => return nf(args),
             Function::NativeMut(_, nf, min) if args.len() >= *min as usize => return nf(args),
-            Function::Closure(c) if !crate::eval::hooked() => {
+            Function::Closure(c) => {
                 let n = args.len();
                 let ar = c
                     .proto
@@ -756,7 +798,8 @@ fn vcall(f: &Value, args: &mut [Value]) -> R<Value> {
                 if let Some(ar) = ar {
                     spend()?;
                     let _depth = depth_enter(ar.cost, &c.proto.name)?;
-                    return invoke(c, func, ar, args);
+                    let hook = crate::eval::hook_enter(&c.proto, args);
+                    return hook.ret(invoke(c, func, ar, args));
                 }
             }
             _ => {}
@@ -856,7 +899,11 @@ impl Drop for Window {
 /// Call closure `c` (`me` is its function), arity `ar`, on the VM. The
 /// caller has spent the call's fuel and taken its stack budget.
 pub fn invoke(c: &Closure, me: &Rc<Function>, ar: &Arity, args: &mut [Value]) -> R<Value> {
-    let code = ar.code.get_or_init(|| compile(ar, &c.proto.name));
+    let code = if crate::eval::debugging() {
+        ar.debug_code.get_or_init(|| compile(ar, &c.proto.name, true))
+    } else {
+        ar.code.get_or_init(|| compile(ar, &c.proto.name, false))
+    };
     let n = args.len();
     let (p, was) = STACK.with(|s| s.borrow_mut().push(code.nregs));
     let window = Window { p, n: code.nregs, was };
