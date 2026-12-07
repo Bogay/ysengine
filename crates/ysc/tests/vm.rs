@@ -98,6 +98,38 @@ fn literals_defs_and_throw() {
     );
 }
 
+/// `m.x` (`get+` with a symbol) goes through a cache per read on the VM:
+/// one read site sees maps of one layout, others with `x` at another slot,
+/// keys of every kind (a symbol beats a string, a string beats a keyword),
+/// strings made at run time, a big map, missing keys and non-maps.
+#[test]
+fn field_reads_answer_the_same_through_the_cache() {
+    let big: String = (0..40).map(|i| format!("\"k{i}\" {i} ")).collect();
+    same(
+        &format!(
+            "(defn fx [m] (get+ m 'x))
+             (defn mk [a b] {{\"x\" a \"y\" b}})
+             (defn mk2 [a] {{\"y\" 0 \"x\" a}})
+             (def big (assoc (hash-map {big}) \"x\" :big))
+             (defn reads [ms] (mapv fx ms))
+             (defn sum-x [n] (loop [i 0 acc 0] (if (< i n) (recur (inc i) (+ acc (fx (mk i 1)))) acc)))"
+        ),
+        &[
+            "(reads [(mk 1 2) (mk 3 4) (mk2 5) (mk 6 7) (mk2 8)])",
+            "(reads [{\"x\" 1} {'x 2 \"x\" 3} {\"x\" 4 'x 5} {\"x\" 6} {:x 7 \"x\" 8} {:x 9} {\"x\" 10 :x 11} {:x 12}])",
+            "(reads [{(str \"x\") 1} {(str \"x\") 2} (assoc (mk 1 2) \"x\" :new) (dissoc (mk 1 2) \"x\") (mk 3 4)])",
+            "(reads [(mk 1 2) big (mk 3 4) big {} {\"y\" 1} (mk 5 6)])",
+            "(reads [(mk 1 2) nil (mk 3 4)])",
+            "(reads [(mk 1 2) [1 2] (mk 3 4)])",
+            "(reads [(mk 1 2) \"str\" (mk 3 4)])",
+            // The same key string at the cached slot, with a key that wins added.
+            "(let [b {\"x\" 1}] (reads [b (assoc b 'x 2) (assoc b :x 3) b]))",
+            "(let [k {:x 1}] (reads [k (assoc k \"x\" 2) k (assoc k 'x 3) k]))",
+            "(sum-x 1000)",
+        ],
+    );
+}
+
 #[test]
 fn errors_name_the_same_places() {
     same(

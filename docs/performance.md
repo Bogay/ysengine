@@ -290,14 +290,23 @@ evaluator. The profiler (`--profile`, `--flame`, `--trace`) counts the same call
 and the debugger stops at the same places and shows the same locals: with it on, functions
 run a debug build of their code that stops before each call, as the tree evaluator does.
 
+A field read (`p.x`, `get+` with a symbol) remembers, per place in the code, the slot where
+it found the key and the key's string. The next read there, on a small map whose key at
+that slot is the very same string, takes the value without comparing keys. Maps made at the
+same place in a game (an entity's `{x: .. y: ..}` and the `assoc`s on it) share their key
+strings, so a read over many entities hits: 99.8% of Nightglow's field reads and 93% of
+Bramblekeep's. A map with a key `get+` would prefer (a symbol `x` over the string `"x"`, a
+string over a keyword) falls back to the search, so the answer is always the search's. On
+its own the cache takes 3% to 5% off Nightglow's and Bramblekeep's updates.
+
 Median ms per update over 600 ticks of the stress tests (headless desktop, 3 runs each,
 the same pictures and states on both):
 
 | stress test | tree evaluator | VM |
 |---|---:|---:|
-| Nightglow | 7.5 | 5.7 |
-| Bramblekeep | 4.4 | 3.8 |
-| Tidecairn | 7.8 | 4.8 |
+| Nightglow | 7.8 | 5.9 |
+| Bramblekeep | 5.0 | 4.0 |
+| Tidecairn | 8.0 | 5.0 |
 
 In the browser (Chromium, WebGL2, mean ms per update over the same replays; `?vm=1`
 against no option, the same page and build):
@@ -318,6 +327,10 @@ before the page's ~1 MB native stack runs out, and that the memory limit stops a
 test suite on the VM, then each game run headless on both, comparing the final picture,
 state, exit code and output byte for byte (`scripts/vm-parity.sh --ticks 600 DIR:INPUT.jsonl`
 for other games). `crates/ysc/tests/vm.rs` compares values and errors program by program.
+Before the VM becomes the default, the run is clean on all 76 games (the repo's and the
+example games, 600 ticks, the stress replays for Nightglow, Bramblekeep and Tidecairn), and
+`gay-engine bench` with `GAY_YSC_VM=1` is no slower than without on any game: ticks are 24%
+faster at the median, and load times are the same within noise.
 
 ### Small vectors
 
