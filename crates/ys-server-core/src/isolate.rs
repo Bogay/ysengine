@@ -201,6 +201,22 @@ pub struct RouteRow {
     pub path: String,
     pub handler: String,
     pub middleware: Vec<String>,
+    /// Marked `upload: true`.
+    pub upload: bool,
+}
+
+/// A route row's options map: `{upload: true}`. Gives `upload`.
+fn route_options(v: &Json) -> Result<bool, String> {
+    let Json::Object(m) = v else { unreachable!("a map") };
+    let mut upload = false;
+    for (k, v) in m {
+        match (k.as_str(), v) {
+            ("upload", Json::Bool(b)) => upload = *b,
+            ("upload", other) => return Err(format!("upload is true or false, not {other}")),
+            (k, _) => return Err(format!("no route option {k:?}: the one there is upload")),
+        }
+    }
+    Ok(upload)
 }
 
 pub struct Isolate {
@@ -324,19 +340,28 @@ impl Isolate {
         };
         for (i, row) in rows.iter().enumerate() {
             let at = format!("{m}: route {}", i + 1);
-            let cells = items(row).filter(|c| (3..=4).contains(&c.len())).ok_or(format!(
-                "{at} wants [method path handler] or [method path handler [middleware ..]], not {}",
+            let cells = items(row).filter(|c| (3..=5).contains(&c.len())).ok_or(format!(
+                "{at} wants [method path handler], then maybe [middleware ..] and {{upload: true}}, not {}",
                 to_json(row)
             ))?;
             let (Value::Str(method), Value::Str(path)) = (&cells[0], &cells[1]) else {
                 return Err(format!("{at}: method and path are text"));
             };
-            let route = Route::new(method, path).map_err(|e| format!("{at}: {e}"))?;
+            let mut route = Route::new(method, path).map_err(|e| format!("{at}: {e}"))?;
             let (handler, label) = resolve(&iso.inst, &cells[2], "handler").map_err(|e| format!("{at}: {e}"))?;
-            let own_mw = match cells.get(3) {
-                None => Vec::new(),
-                Some(v) => items(v).ok_or(format!("{at}: middleware wants a list"))?,
-            };
+            let mut own_mw = Vec::new();
+            for (n, cell) in cells[3..].iter().enumerate() {
+                match cell {
+                    Value::Map(_) => {
+                        if n + 4 != cells.len() {
+                            return Err(format!("{at}: the options map ({{upload: true}}) comes last"));
+                        }
+                        route.upload = route_options(&to_json(cell)).map_err(|e| format!("{at}: {e}"))?;
+                    }
+                    v if n == 0 => own_mw = items(v).ok_or(format!("{at}: middleware wants a list"))?,
+                    v => return Err(format!("{at}: after the middleware comes an options map like {{upload: true}}, not {}", to_json(v))),
+                }
+            }
             let own_mw: Vec<(Value, String)> =
                 own_mw.iter().map(|v| resolve(&iso.inst, v, "middleware")).collect::<Result<_, _>>().map_err(|e| format!("{at}: {e}"))?;
             let chain = iso.wrap(handler, global_mw.iter().chain(&own_mw)).map_err(|e| format!("{at}: {e}"))?;
@@ -345,6 +370,7 @@ impl Isolate {
                 path: route.path.clone(),
                 handler: label,
                 middleware: global_mw.iter().chain(&own_mw).map(|(_, n)| n.clone()).collect(),
+                upload: route.upload,
             });
             iso.routes.push(route);
             iso.chains.push(chain);
@@ -407,6 +433,12 @@ impl Isolate {
 
     pub fn rows(&self) -> &[RouteRow] {
         &self.rows
+    }
+
+    /// The route table, for the host to see which routes take uploads
+    /// before it reads a body ([`crate::router::is_upload`]).
+    pub fn routes(&self) -> &[Route] {
+        &self.routes
     }
 
     /// Start a request: `req` has method, path, query, headers, body, ...;

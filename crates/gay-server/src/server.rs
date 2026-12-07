@@ -21,7 +21,8 @@ use crate::metrics::Metrics;
 use crate::storage::Slot;
 use crate::config::AppConfig;
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
-use crate::request::{build, Incoming};
+use crate::request::{body_limit, build, too_big, Incoming};
+use crate::router::{is_upload, Route};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming as Incoming_;
@@ -144,6 +145,9 @@ pub struct Pool {
     workers: Vec<Worker>,
     pub app: Arc<App>,
     ctx: Arc<Ctx>,
+    /// The app's route table, to see if a request's route takes uploads
+    /// before its body is read.
+    routes: Vec<Route>,
 }
 
 impl Drop for Pool {
@@ -175,10 +179,10 @@ impl Pool {
             workers.push(Worker { tx, load });
         }
         drop(ready_tx);
-        let pool = Pool { workers, app, ctx };
+        let mut pool = Pool { workers, app, ctx, routes: Vec::new() };
         for _ in 0..pool.workers.len() {
             match ready_rx.recv() {
-                Ok(Ok(())) => {}
+                Ok(Ok(routes)) => pool.routes = routes,
                 Ok(Err(e)) => return Err(e),
                 Err(_) => return Err("a worker stopped while loading".into()),
             }
@@ -229,7 +233,7 @@ fn worker(
     self_tx: mpsc::Sender<Job>,
     load: Arc<AtomicUsize>,
     rt: tokio::runtime::Handle,
-    ready: mpsc::Sender<Result<(), String>>,
+    ready: mpsc::Sender<Result<Vec<Route>, String>>,
     dev: bool,
 ) {
     let mut iso = match catch_unwind(|| Isolate::load(&app)).unwrap_or_else(|_| Err("loading the app panicked".into())) {
@@ -239,7 +243,7 @@ fn worker(
             return;
         }
     };
-    let _ = ready.send(Ok(()));
+    let _ = ready.send(Ok(iso.routes().to_vec()));
     drop(ready);
     let config = &ctx.config;
     let mut pending: HashMap<u64, Pending> = HashMap::new();
@@ -879,9 +883,9 @@ async fn handle(req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Re
 }
 
 async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> Answer {
-    let (body_kb, deadline_ms, trust_proxy) = {
+    let (deadline_ms, trust_proxy) = {
         let c = st.config.read().unwrap();
-        (c.body_kb, c.deadline_ms, c.trust_proxy)
+        (c.deadline_ms, c.trust_proxy)
     };
     let pool = st.pool.read().unwrap().clone();
     let Some(pool) = pool else {
@@ -899,13 +903,19 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
     if let Some(r) = pool.app.statics.serve(parts.method.as_str(), target, &headers) {
         return r.into();
     }
+    // An upload (a body that isn't text, or any body on an `upload: true`
+    // route) may be up to limits.upload-mb; other bodies, limits.body-kb.
+    let content_type = headers.iter().find(|(k, _)| k == "content-type").map(|(_, v)| v.as_str());
+    let path = target.split('?').next().unwrap_or("/");
+    let upload = is_upload(&pool.routes, parts.method.as_str(), path);
+    let limit = body_limit(&pool.app.config, content_type, upload);
     // The deadline covers reading the body too, so a slow sender can't hold
     // a connection open for ever.
     let deadline = Instant::now() + Duration::from_millis(deadline_ms);
-    let body = match tokio::time::timeout_at(deadline.into(), Limited::new(body, body_kb << 10).collect()).await {
+    let body = match tokio::time::timeout_at(deadline.into(), Limited::new(body, limit).collect()).await {
         Ok(Ok(b)) => b.to_bytes(),
         Ok(Err(e)) if e.downcast_ref::<http_body_util::LengthLimitError>().is_some() => {
-            return Reply::error(413, json!({"error": format!("the body is more than {body_kb} KB")})).into();
+            return Reply::error(413, json!({"error": too_big(&pool.app.config, content_type, upload)})).into();
         }
         Ok(Err(e)) => return Reply::error(400, json!({"error": format!("reading the body: {e}")})).into(),
         Err(_) => return Reply::error(408, json!({"error": format!("the body didn't arrive in {deadline_ms} ms (app.yaml limits.deadline-ms)")})).into(),
@@ -921,10 +931,11 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
     let env = st.env.read().unwrap().clone();
-    let incoming = Incoming { method: parts.method.as_str(), target, headers: &headers, body: &body, ip, id: id.clone(), now, env: &env };
+    let incoming = Incoming { method: parts.method.as_str(), target, headers: &headers, body: &body, ip, id: id.clone(), now, env: &env, upload, config: &pool.app.config };
+    // The uploads' bytes stay in `body`; asks that use them come with blobs.
     let req = match build(&incoming) {
-        Ok(r) => r,
-        Err(e) => return Reply::error(400, json!({"error": e})).into(),
+        Ok(b) => b.req,
+        Err((status, e)) => return Reply::error(status, json!({"error": e})).into(),
     };
     if (st.opts.dev || st.opts.test_scheduled) && req.get("path").and_then(Json::as_str) == Some("/__scheduled") {
         drop(pool);
@@ -966,10 +977,11 @@ impl Local {
         }
         let n = self.next.fetch_add(1, Ordering::Relaxed);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-        let incoming = Incoming { method: "GET", target, headers: &headers, body: &[], ip: "127.0.0.1".into(), id: format!("export-{n:x}"), now, env: &self.env };
+        let config = &self.pool.app.config;
+        let incoming = Incoming { method: "GET", target, headers: &headers, body: &[], ip: "127.0.0.1".into(), id: format!("export-{n:x}"), now, env: &self.env, upload: false, config };
         let req = match build(&incoming) {
-            Ok(r) => r,
-            Err(e) => return Reply::error(400, json!({"error": e})),
+            Ok(b) => b.req,
+            Err((status, e)) => return Reply::error(status, json!({"error": e})),
         };
         let deadline = Duration::from_millis(self.pool.ctx.config.deadline_ms);
         let rx = self.pool.dispatch(req);

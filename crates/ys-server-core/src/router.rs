@@ -28,6 +28,9 @@ pub struct Route {
     pub method: Option<String>,
     pub path: String,
     parts: Vec<Part>,
+    /// Marked `upload: true`: any body but multipart reaches the handler
+    /// as `req.upload` (request.rs), up to `limits.upload-mb`.
+    pub upload: bool,
 }
 
 /// What a request found.
@@ -71,7 +74,7 @@ impl Route {
             };
             parts.push(part);
         }
-        Ok(Route { method, path: path.to_string(), parts })
+        Ok(Route { method, path: path.to_string(), parts, upload: false })
     }
 
     fn method_ok(&self, method: &str) -> bool {
@@ -136,6 +139,12 @@ pub fn find(routes: &[Route], method: &str, path: &str) -> Found {
         }
         Found::WrongMethod(allowed)
     }
+}
+
+/// Is the route `method` and `path` find (as sent) one marked `upload: true`?
+/// The host asks before it reads the body, to know its limit.
+pub fn is_upload(routes: &[Route], method: &str, path: &str) -> bool {
+    matches!(find(routes, method, path), Found::Route(i, _) if routes[i].upload)
 }
 
 #[cfg(test)]

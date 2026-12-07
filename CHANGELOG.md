@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Uploads in gay-server.** A body that isn't text (`image/png`, `application/octet-stream`, ...), or
+  any body on a route marked `{upload: true}` (`[PUT, /files/:name, save, {upload: true}]`), reaches
+  the app as `req.upload`: `{size type sha256 handle}`, never the bytes. `multipart/form-data` forms
+  give their text fields as `req.body` and their files as `req.files`. New `limits.upload-mb` (10);
+  `body-kb` stays the limit for text. Test files send uploads with `upload: {file: fixtures/a.png}`
+  (or `base64:`/`text:`) and forms with `files:`. Native and Workers. **Breaking**: a binary body
+  used to arrive as `req.text`; send it as `text/plain` to keep that.
 - **Scene children on bones.** `bone: Palm2.R` on a child entity hangs it (and its subtree) on that
   node of its parent's mesh look: it draws in the mesh's `attach`, so a sword or a hat follows every
   clip and blend. For game logic, `scene-mesh-picks(s)` asks the engine where the bones are and

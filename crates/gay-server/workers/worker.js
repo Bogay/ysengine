@@ -187,9 +187,11 @@ async function readBody(request, limit) {
 async function handle(request, env, ctx) {
   core.fetchAlso(env.GAY_FETCH_ALSO);
   const s = core.settings;
-  const kb = s['body-kb'];
-  const body = await readBody(request, kb * 1024);
-  if (body === null) return jsonReply(413, { error: `the body is more than ${kb} KB` });
+  // Text bodies may be up to limits.body-kb, uploads up to limits.upload-mb:
+  // which holds depends on the route, so the module checks it (413).
+  const limit = Math.max(s['body-kb'] * 1024, s['upload-mb'] * 1024 * 1024);
+  const body = await readBody(request, limit);
+  if (body === null) return jsonReply(413, { error: `the body is more than ${s['upload-mb']} MB (app.yaml limits.upload-mb)` });
   const url = new URL(request.url);
   const forwarded = s['trust-proxy'] && request.headers.get('x-forwarded-for');
   // As gay-server: the last X-Forwarded-For address is the one the proxy added.
@@ -223,7 +225,7 @@ async function handle(request, env, ctx) {
     return new Response(empty ? null : out.body, { status: out.reply.status, headers: own(out.reply.headers) });
   }
   if (out.stream) return new Response(parts(out, env, id, req), { status: out.stream.status, headers: own(out.stream.headers) });
-  if (out.status === 400) return jsonReply(400, { error: out.error });
+  if (out.status >= 400 && out.status < 500) return jsonReply(out.status, { error: out.error });
   console.error(`[${app.main}] request ${id}: ${out.error}`);
   return jsonReply(500, env.GAY_DEV === '1' ? { error: out.error, id } : { error: 'internal error', id });
 }

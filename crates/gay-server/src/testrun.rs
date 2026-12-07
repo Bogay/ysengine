@@ -24,6 +24,7 @@ use crate::storage::{migrations, Slot};
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::load::{load, Yaml};
 use crate::request::{build, Incoming};
+use crate::router::is_upload;
 use serde_json::Value;
 use std::path::Path;
 
@@ -106,17 +107,25 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     let mut step = match &case.scheduled {
         Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, "test")),
         None => {
+            let body = case.body_bytes(&app.dir)?;
+            let path = case.target.split('?').next().unwrap_or("/");
             let incoming = Incoming {
                 method: &case.method,
                 target: &case.target,
                 headers: &case.headers,
-                body: &case.body,
+                body: &body,
                 ip: "127.0.0.1".into(),
                 id: "test".into(),
                 now: case.now,
                 env: &case.env,
+                upload: is_upload(iso.routes(), &case.method, path),
+                config: &app.config,
             };
-            iso.begin(build(&incoming).map_err(|e| format!("the request: {e}"))?)
+            match build(&incoming) {
+                Ok(b) => iso.begin(b.req),
+                // A 400 or 413, as the server sends it.
+                Err((status, e)) => return check_reply(&case.reply, &Reply::error(status, serde_json::json!({"error": e}))),
+            }
         }
     };
     let mut answers = case.answers.iter();

@@ -29,6 +29,8 @@ routes =::
 - [GET,  /password, passwords]
 - [POST, /password-check, password-check-it]
 - [GET,  /password-hash, password-hash-it]
+- [POST, /upload, uploaded]
+- [PUT,  /upload-any, uploaded, {upload: true}]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -98,6 +100,9 @@ defn refused(req):
 defn boom(req): die('boom')
 
 defn echo(req): json(hash-map('body' req.body 'ip' string?(req.ip)))
+
+# What an upload or a form's files look like to the app.
+defn uploaded(req): json(hash-map('body' req.body 'upload' req.upload 'files' req.files))
 
 # A reply in parts, with an ask between them.
 defn streamed(req):

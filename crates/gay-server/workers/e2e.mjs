@@ -2,8 +2,9 @@
 // Cloudflare Worker under `wrangler dev`, with the same checks on each:
 // every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch, channels), errors,
 // 404/405, HEAD, the body limit, a streamed reply, a scheduled run, content: and static: files,
-// req.cookies, a header sent twice, `later` work, and a form POST to a local echo server
-// that --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach.
+// req.cookies, a header sent twice, `later` work, a form POST to a local echo server
+// that --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach, and uploads
+// (a binary body, an `upload: true` route, multipart files, limits.upload-mb).
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
@@ -192,6 +193,29 @@ async function pr2(base, where) {
   }
 }
 
+async function uploads(base, where) {
+  const { createHash } = await import('node:crypto');
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const png = new Uint8Array(3000).map((_, i) => (i * 7) & 255);
+  check(`${where}: a binary body past body-kb is an upload`, await getJson(base, '/upload', { method: 'POST', body: png, headers: { 'content-type': 'image/png' } }), [200, {
+    body: null, upload: { size: 3000, type: 'image/png', sha256: sha(png), handle: 'upload-0' }, files: null,
+  }]);
+  const json = '{"a": 1}';
+  check(`${where}: JSON on an upload: true route is an upload`, (await getJson(base, '/upload-any', { method: 'PUT', body: json, headers: { 'content-type': 'application/json' } }))[1].upload,
+    { size: json.length, type: 'application/json', sha256: sha(json), handle: 'upload-0' });
+  const form = new FormData();
+  form.append('title', 'a cat');
+  form.append('pic', new Blob([png], { type: 'image/png' }), 'cat.png');
+  check(`${where}: a form's fields and files`, await getJson(base, '/upload', { method: 'POST', body: form }), [200, {
+    body: { title: 'a cat' }, upload: null,
+    files: [{ size: 3000, type: 'image/png', sha256: sha(png), handle: 'upload-0', name: 'pic', filename: 'cat.png' }],
+  }]);
+  const big = new Uint8Array((1 << 20) + 10);
+  check(`${where}: an upload past upload-mb`, (await getJson(base, '/upload', { method: 'POST', body: big, headers: { 'content-type': 'application/octet-stream' } }))[0], 413);
+  check(`${where}: text past body-kb on an upload: true route is fine`, (await getJson(base, '/upload-any', { method: 'PUT', body: 'x'.repeat(2000), headers: { 'content-type': 'text/plain' } }))[1].upload.size, 2000);
+  check(`${where}: a broken form`, (await getJson(base, '/upload', { method: 'POST', body: '--zz\r\nnope', headers: { 'content-type': 'multipart/form-data; boundary=zz' } }))[0], 400);
+}
+
 async function hmacHex(key, text) {
   const { createHmac } = await import('node:crypto');
   return createHmac('sha256', key).update(text).digest('hex');
@@ -217,6 +241,7 @@ try {
       await checks(b, 'gay-server');
       await seams(b, 'gay-server', echo);
       await pr2(b, 'gay-server');
+      await uploads(b, 'gay-server');
     });
 
   const wrangler = findWrangler();
@@ -234,6 +259,7 @@ try {
         await checks(b, 'Worker');
         await seams(b, 'Worker', echo);
         await pr2(b, 'Worker');
+        await uploads(b, 'Worker');
       });
   }
 } finally {
