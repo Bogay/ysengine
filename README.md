@@ -1516,16 +1516,36 @@ and `shot` show the same pose.
   weight from the old clip to the new over a few tenths of a second. Each clip keeps its own
   time.
 - `{"pick" "mesh" "mesh" "robot" "tag" "robot"}` asks for the clips: the next update gets
-  `input.picks` = `{"robot" {"anims" {"Idle" 10 "Walking" 1.0833 ...} "bounds" [[x y z] [x y z]]}}`,
-  each clip's length in seconds and the rest pose's bounds. In the browser a mesh file
+  `input.picks` = `{"robot" {"anims" {"Idle" 10 "Walking" 1.0833 ...} "bounds" [[x y z] [x y z]] "nodes" ["Root" "Hand.R" ...]}}`,
+  each clip's length in seconds, the rest pose's bounds and the node names. Add `"joints"
+  ["Hand.R"]` with `"anim"`, `"time"` (and `"loop"`) as on a draw, and the answer has
+  `"joints" {"Hand.R" [16 numbers]}`, each node's matrix (column major, without scale, as
+  `attach` uses it) in the mesh's own space at that pose: `m4-mul(m4-compose(pos rot scale) matrix)` puts it in the world, for a hitbox
+  on a fist. In the browser a mesh file
   that is still loading answers `{"error" ...}`: ask again a moment later. Without a GPU
   (`gay-engine test`) the answer is an error too, so tests should not wait for it.
 - The engine skins on the CPU and uploads the posed vertices each frame they change (about
   0.1 ms for a 7,000-vertex character on the desktop), the same on WebGPU and WebGL2.
+  `attach` costs one more walk of the node tree, not another skinning.
   Draws with the same clip, time and weight share one posed copy. A `meshes` batch does not
   take `anim`; draw each animated mesh with its own `mesh` command.
 - An unknown clip is an error that names the file's clips; `anim` on a mesh without
   animations is an error too.
+- `attach: {node: [commands]}` hangs draw commands on nodes (bones) of the posed mesh: each
+  list draws as in a 3D group placed where that node is now, so a sword follows the hand
+  through every clip and blend. It takes the node's place and turn but not its scale
+  (Blender rigs often scale the armature by 100), so the commands keep their own size.
+  Node names are the file's (`nodes` in the pick answer below;
+  `node-<index>` for unnamed ones). Only animated or skinned glTF files have nodes to attach
+  to; an unknown node is an error that lists them.
+
+  ```yaml
+  - mesh: robot
+    anim: Punch
+    time: 0.3
+    attach:
+      Hand.R: [{mesh: sword, pos: [0, 0.1, 0], rot: [1.57, 0, 0], scale: 0.4}]
+  ```
 - In scene files a look `{mesh: robot, anim: Idle, fade: 0.2}` plays the clip on the
   entity's `anim` player, and `scene-anim-play` crossfades to another (see
   [scene](docs/prelude/scene.md), "Animated mesh looks").
