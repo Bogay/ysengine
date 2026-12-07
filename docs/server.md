@@ -585,6 +585,22 @@ each test file gets a fresh database (with the migrations), and its tests share 
 order, so one test can post what the next reads. `answers` then lists only the other
 asks (fetch, sleep).
 
+## Lint
+
+`gay-server lint <app>...` checks an app's program without running it, with the rules of
+[`gay-engine lint`](lint.md) (its `-D`/`-W`/`-A`, `--strict` and `--json`, `lint.yaml`, `# lint: allow`). It knows
+what an isolate has loaded before the app: the server prelude and the built-in packages
+`app.yaml` requires, so `html`, `redirect` or `content-file` are not unknown names, while a
+typo, a name only games have (`draw-rect`) or a YAML slip such as `page: "post" req` still
+is. Defining `not-found` or `not-allowed` is not reported as shadowing the prelude.
+
+```bash
+gay-server lint backend/docs-site            # one line per problem; exit 1 on an error
+gay-server lint backend/docs-site --strict   # warnings fail too
+```
+
+`gay-engine lint` refuses a folder with an `app.yaml` and points here.
+
 ## Speed
 
 `backend/hello` on a 4-core cloud container, `wrk -t2 -c32` on the same machine, 4

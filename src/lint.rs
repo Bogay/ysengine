@@ -113,6 +113,11 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
     if !dir.join("main.ys").is_file() {
         bail!("{}: no main.ys here, so it is not a game folder", dir.display());
     }
+    // A gay-server app has the server prelude, not the game's: every server
+    // name would be "unknown" here (#640).
+    if dir.join("app.yaml").is_file() {
+        bail!("{}: app.yaml here, so it is a gay-server app; lint it with `gay-server lint {}`", dir.display(), dir.display());
+    }
     let mut req = json!({"fs": "code", "op": "lint", "only": crate::files::code_paths(dir), "layout": layout});
     if let Some(n) = max_line {
         req["max-line"] = json!(n);

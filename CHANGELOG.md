@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-server lint <app>`** checks a server app's YS with `gay-engine lint`'s rules against the server
+  prelude and the packages `app.yaml` requires, so server names such as `html`, `redirect` and
+  `content-file` are no longer "unknown". `gay-engine lint` refuses a folder with an `app.yaml` and
+  points there (#640).
 - **Blender import**. The editor's new `blender-import` tool exports a `.blend` in the game's folder to
   glTF (`blender/robot.blend` to `assets/robot.glb`) by running Blender in the background, each action
   an animation; **Watch** exports again each time Blender saves it, and the view draws the new model.
