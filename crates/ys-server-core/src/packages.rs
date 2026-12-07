@@ -49,6 +49,12 @@ pub const PACKAGES: &[Package] = &[
         files: &[("20-auth.ys", include_str!("../../../packages/auth/20-auth.ys"))],
         migrations: &[("001-accounts.sql", include_str!("../../../packages/auth/migrations/001-accounts.sql"))],
     },
+    Package {
+        name: "registry",
+        requires: &["auth"],
+        files: &[("30-registry.ys", include_str!("../../../packages/registry/30-registry.ys"))],
+        migrations: &[("001-registry.sql", include_str!("../../../packages/registry/migrations/001-registry.sql"))],
+    },
 ];
 
 /// The packages `names` ask for and the ones they require, each once:

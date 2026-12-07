@@ -1,0 +1,5 @@
+name: trail
+version: "1.0.0"
+engine: "0.3"
+kind: ys
+description: A test package for the registry's tests (dotted trails).

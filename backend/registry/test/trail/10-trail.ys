@@ -1,0 +1,4 @@
+!ys-0
+
+# trail: points that fade, for the registry's tests.
+defn trail-add(t p): vec(take-last(8 conj(vec(t) p)))

@@ -1,0 +1,45 @@
+# gay-server test backend/registry --db: a fresh database per file. A new
+# account's token is random, so publishing, yanking and owners are in
+# e2e.mjs (gay-engine pkg against gay-server and wrangler dev).
+- name: the home page
+  request: {path: /}
+  reply: {status: 200}
+
+- name: no such package
+  request: {path: /index/trail.json}
+  reply: {status: 404, json: {ok: false, error: no package trail}}
+
+- name: an index file has to be .json
+  request: {path: /index/trail}
+  reply: {status: 404}
+
+- name: nothing to find yet
+  request: {path: /search?q=trail}
+  reply: {status: 200, json: {packages: []}}
+
+- name: no such file
+  request: {path: /files/trail/1.0.0.gay}
+  reply: {status: 404}
+
+- name: publishing takes a token
+  request:
+    method: PUT
+    path: /packages/trail
+    upload: {file: test/trail-1.0.0.gay}
+  reply: {status: 401}
+
+- name: an account and its token
+  request: {method: POST, path: /api/accounts, body: {name: ann, password: correct horse}}
+  reply: {status: 201}
+
+- name: a wrong password gets no token
+  request: {method: POST, path: /api/tokens, body: {name: ann, password: wrong horse}}
+  reply: {status: 400}
+
+- name: the right one does
+  request: {method: POST, path: /api/tokens, body: {name: ann, password: correct horse, label: laptop}}
+  reply: {status: 200}
+
+- name: no owners yet
+  request: {path: /packages/trail/owners}
+  reply: {status: 404}

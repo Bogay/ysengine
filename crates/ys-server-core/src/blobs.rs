@@ -15,6 +15,9 @@
 //!   handle "start" s "end" e}}`: bytes `s..e` (end exclusive; at most
 //!   `limits.body-kb` of them) as base64: `{"ok" true "bytes" b64 "start" s
 //!   "end" e "size" whole}`
+//! - `{"blob" {"package" handle}}`: what the `.gay` uploaded as `handle`
+//!   holds, checked as `gay-engine pkg` does ([`crate::gaypkg`]): `{"ok"
+//!   true "name" "version" "hash" ..}` (`package-check` in the prelude)
 //!
 //! A missing blob answers `{"ok" false "missing" true "error" ..}`.
 
@@ -44,6 +47,8 @@ pub enum Ask {
     Text(String),
     Read { key: String, start: u64, end: Option<u64> },
     ReadUpload { handle: String, start: u64, end: Option<u64> },
+    /// Check the `.gay` uploaded as this handle ([`crate::gaypkg`]).
+    Package(String),
 }
 
 /// A key: 1 to 512 bytes, parts between `/` not empty, `.` or `..`, no
@@ -82,7 +87,7 @@ fn whole(m: &serde_json::Map<String, Value>, k: &str) -> Result<Option<u64>, Str
 
 /// Check a `blob` ask's body.
 pub fn parse(v: &Value) -> Result<Ask, String> {
-    let wants = "blob wants {\"put\" key \"from\" handle}, {\"head\" key}, {\"list\" prefix}, {\"delete\" key}, {\"text\" key}, {\"read\" key} or {\"read-upload\" handle}";
+    let wants = "blob wants {\"put\" key \"from\" handle}, {\"head\" key}, {\"list\" prefix}, {\"delete\" key}, {\"text\" key}, {\"read\" key}, {\"read-upload\" handle} or {\"package\" handle}";
     let Value::Object(m) = v else { return Err(wants.into()) };
     let key = |k: &str| -> Result<String, String> {
         let s = text_of(m, k)?.ok_or(format!("blob {k} wants a key"))?;
@@ -126,6 +131,10 @@ pub fn parse(v: &Value) -> Result<Ask, String> {
         let handle = text_of(m, "read-upload")?.ok_or("blob read-upload wants an upload's handle")?.to_string();
         let (start, end) = range()?;
         return Ok(Ask::ReadUpload { handle, start, end });
+    }
+    if m.contains_key("package") {
+        let handle = text_of(m, "package")?.ok_or("blob package wants an upload's handle")?.to_string();
+        return Ok(Ask::Package(handle));
     }
     if m.contains_key("list") {
         let prefix = text_of(m, "list")?.unwrap_or("").to_string();
