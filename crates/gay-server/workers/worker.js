@@ -46,6 +46,14 @@ class Core {
     x = this.x = new WebAssembly.Instance(wasm, { env }).exports;
     this.generation = (this.generation || 0) + 1;
     this.settings = JSON.parse(this.out(x.gs_load(...this.put(JSON.stringify(app))), 'loading the app'));
+    if (this.hosts) this.out(x.gs_fetch_also(...this.put(this.hosts)), 'GAY_FETCH_ALSO');
+  }
+
+  /** More hosts the app may fetch (the GAY_FETCH_ALSO variable, comma-separated). */
+  fetchAlso(hosts) {
+    if (!hosts || hosts === this.hosts) return;
+    this.hosts = hosts;
+    this.out(this.x.gs_fetch_also(...this.put(hosts)), 'GAY_FETCH_ALSO');
   }
 
   put(data) {
@@ -127,11 +135,11 @@ function plainEnv(env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const t0 = Date.now();
     let reply;
     try {
-      reply = await handle(request, env);
+      reply = await handle(request, env, ctx);
     } catch (e) {
       console.error(e);
       reply = jsonReply(500, { error: 'internal error' });
@@ -152,8 +160,10 @@ async function runScheduled(controller, env) {
   const id = `cron-${Date.now().toString(16)}-${(nextId++).toString(16)}`;
   const event = { cron: controller.cron, time: controller.scheduledTime, now: Date.now(), env: plainEnv(env), id };
   const req = {};
+  core.fetchAlso(env.GAY_FETCH_ALSO);
   const out = await settle(core.scheduled(event), env, Date.now() + core.settings['deadline-ms'], id, req);
   req.sub?.close();
+  await later(out, env, id);
   const status = out.reply ? out.reply.status : out.stream ? out.stream.status : 500;
   if (out.stream) core.drop(out.k, out.generation);
   if (out.late) console.error(`[${app.main}] cron ${controller.cron} (${id}): no answer in ${core.settings['deadline-ms']} ms`);
@@ -171,7 +181,8 @@ async function readBody(request, limit) {
   return buf.length > limit ? null : buf;
 }
 
-async function handle(request, env) {
+async function handle(request, env, ctx) {
+  core.fetchAlso(env.GAY_FETCH_ALSO);
   const s = core.settings;
   const kb = s['body-kb'];
   const body = await readBody(request, kb * 1024);
@@ -197,6 +208,8 @@ async function handle(request, env) {
   // the next part the stream sends.
   request.signal?.addEventListener('abort', () => req.sub?.close(true));
   let out = await settle(core.begin(meta, body), env, deadline, id, req);
+  // What the reply left for later runs once it is sent (as gay-server does).
+  if (out.later?.length) ctx?.waitUntil(later(out, env, id));
   // A streamed reply keeps its subscriptions until the stream ends.
   if (!out.stream) req.sub?.close();
   if (out.late) return jsonReply(504, { error: `no answer in ${s['deadline-ms']} ms (app.yaml limits.deadline-ms)`, id });
@@ -268,6 +281,20 @@ function parts(head, env, id, req) {
   });
 }
 
+/** A reply's `later` jobs: all at once, with a request's deadline; a
+ * failed one is logged, and nothing waits for the answers. */
+async function later(out, env, id) {
+  if (!out.later?.length) return;
+  const deadline = Date.now() + core.settings['deadline-ms'];
+  const answers = await Promise.all(out.later.map((j) => job(j, env, deadline, {})));
+  answers.forEach(([, a], n) => {
+    if (a && a.error !== undefined && a.ok !== true) {
+      const kind = Object.keys(out.later[n]).find((k) => k !== 'i');
+      console.error(`[${app.main}] request ${id}: later ${kind}: ${a.error}`);
+    }
+  });
+}
+
 const failed = (error) => ({ ok: false, error: String(error && error.message ? error.message : error) });
 
 /** Do one job: [i, its answer]. */
@@ -295,7 +322,7 @@ async function job(j, env, deadline, req) {
 /** A checked request: {status, text}, or {error}. */
 async function doFetch(f) {
   const headers = { accept: 'application/json', 'user-agent': f['user-agent'] };
-  if (f.method === 'POST') headers['content-type'] = 'application/json';
+  if (f.method === 'POST') headers['content-type'] = f['content-type'] || 'application/json';
   for (const [k, v] of f.headers) headers[k] = v;
   try {
     const r = await fetch(f.url, {

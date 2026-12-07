@@ -392,7 +392,7 @@ pub struct TestCase {
 const TEST_KEYS: &[&str] = &["name", "request", "scheduled", "env", "answers", "reply"];
 const SCHEDULED_KEYS: &[&str] = &["cron", "time"];
 const REQUEST_KEYS: &[&str] = &["method", "path", "headers", "body", "now"];
-const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html"];
+const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html", "later"];
 
 /// Check a test file: a list of tests.
 pub fn check_tests(file: &str, v: &Value) -> Result<Vec<TestCase>, String> {

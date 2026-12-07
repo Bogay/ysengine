@@ -117,12 +117,19 @@ impl Reply {
             None | Some(Json::Null) => {}
             Some(Json::Object(h)) => {
                 for (k, v) in h {
-                    let v = match v {
-                        Json::String(s) => s.clone(),
-                        Json::Null => continue,
-                        other => other.to_string(),
+                    // A list sends the header once per item (several set-cookie).
+                    let list = match v {
+                        Json::Array(items) => items.as_slice(),
+                        one => std::slice::from_ref(one),
                     };
-                    headers.push((k.to_ascii_lowercase(), v));
+                    for v in list {
+                        let v = match v {
+                            Json::String(s) => s.clone(),
+                            Json::Null => continue,
+                            other => other.to_string(),
+                        };
+                        headers.push((k.to_ascii_lowercase(), v));
+                    }
                 }
             }
             Some(other) => return Err(format!("a reply's headers are a map, not {other}")),
@@ -140,6 +147,16 @@ impl Reply {
             headers.push(("content-type".into(), ct.into()));
         }
         Ok(Reply { status, headers, body, data })
+    }
+
+    /// The effects main.ys asked to do once this reply is sent (`later`),
+    /// whose answers nothing waits for.
+    pub fn later(&self) -> Vec<Json> {
+        match self.data.get("later") {
+            Some(Json::Array(l)) => l.clone(),
+            None | Some(Json::Null) => Vec::new(),
+            Some(one) => vec![one.clone()],
+        }
     }
 
     /// A JSON error answer, as the server sends it.
