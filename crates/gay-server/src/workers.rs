@@ -76,7 +76,7 @@ new_sqlite_classes = [\"Channel\"]
     );
     if app.config.static_dir.is_some() {
         t.push_str(
-            "\n# app.yaml static: the folder's files, copied to public/ by gay-server build.\n# Cloudflare serves them before the Worker runs (static-cache isn't applied:\n# use a _headers file in the static folder for that).\n[assets]\ndirectory = \"./public\"\n",
+            "\n# app.yaml static: the folder's files, copied to public/ by gay-server build.\n# Cloudflare serves them before the Worker runs; static-cache and static-headers\n# go into public/_headers.\n[assets]\ndirectory = \"./public\"\n",
         );
     }
     if !app.config.cron.is_empty() {
@@ -93,6 +93,25 @@ new_sqlite_classes = [\"Channel\"]
         }
     }
     t
+}
+
+/// Cloudflare's `_headers` file for the static assets: app.yaml's
+/// `static-cache` and `static-headers` for every file, then the static
+/// folder's own `_headers` (Cloudflare joins the rules that match), or None
+/// when there is nothing to say.
+fn assets_headers(app: &App) -> Option<String> {
+    let own = app.statics.files.get("/_headers").map(|f| String::from_utf8_lossy(&f.body).into_owned());
+    let cache = app.config.static_cache.as_ref().map(|c| ("cache-control".to_string(), c.clone()));
+    let lines: Vec<String> = cache.iter().chain(&app.config.static_headers).map(|(k, v)| format!("  {k}: {v}\n")).collect();
+    if lines.is_empty() {
+        return own;
+    }
+    let mut t = format!("# Written by gay-server build from app.yaml static-cache and static-headers.\n/*\n{}", lines.concat());
+    if let Some(own) = own {
+        t.push_str("\n# The static folder's own _headers:\n");
+        t.push_str(&own);
+    }
+    Some(t)
 }
 
 /// A Worker's (or a one-file build's) name from the app folder's: lower case, letters, digits and dashes.
@@ -160,6 +179,11 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
                 std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
             }
             std::fs::write(&p, &f.body).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        if let Some(h) = assets_headers(&app) {
+            let p = assets.join("_headers");
+            std::fs::create_dir_all(&assets).map_err(|e| format!("{}: {e}", assets.display()))?;
+            std::fs::write(&p, h).map_err(|e| format!("{}: {e}", p.display()))?;
         }
     }
     write(

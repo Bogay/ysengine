@@ -121,6 +121,8 @@ pub struct Statics {
     pub files: BTreeMap<String, StaticFile>,
     /// The `cache-control` sent with each file.
     pub cache: String,
+    /// More headers for every reply (app.yaml `static-headers`).
+    pub headers: Vec<(String, String)>,
 }
 
 /// What `cache-control` says by default: a browser keeps the file, but asks
@@ -137,7 +139,7 @@ impl Statics {
             let url = path[prefix..].to_string();
             files.insert(url, StaticFile::new(&path, body));
         }
-        Ok(Statics { files, cache: cache.unwrap_or(DEFAULT_CACHE).to_string() })
+        Ok(Statics { files, cache: cache.unwrap_or(DEFAULT_CACHE).to_string(), headers: Vec::new() })
     }
 
     /// The reply for a GET or HEAD of `target` (path and query, as sent),
@@ -176,7 +178,9 @@ impl Statics {
                 Some(q) => format!("{raw}/?{q}"),
                 None => format!("{raw}/"),
             };
-            return Some(redirect(&to));
+            let mut r = redirect(&to);
+            r.headers.extend(self.headers.iter().cloned());
+            return Some(r);
         } else {
             self.files.get(&format!("{path}.html"))
         }?;
@@ -190,6 +194,7 @@ impl Statics {
             ("etag".to_string(), found.etag.clone()),
             ("cache-control".to_string(), self.cache.clone()),
         ];
+        h.extend(self.headers.iter().cloned());
         if not_modified {
             h.remove(0);
             return Some(Reply { status: 304, headers: h, body: Vec::new(), data: json!({"status": 304}) });
@@ -268,7 +273,18 @@ mod tests {
         for (p, b) in [("/index.html", "home"), ("/css/site.css", "body{}"), ("/docs/index.html", "docs"), ("/about.html", "about"), ("/a b.txt", "sp")] {
             files.insert(p.to_string(), StaticFile::new(p, b.as_bytes().to_vec()));
         }
-        Statics { files, cache: DEFAULT_CACHE.into() }
+        Statics { files, cache: DEFAULT_CACHE.into(), headers: Vec::new() }
+    }
+
+    #[test]
+    fn extra_headers() {
+        let s = Statics { headers: vec![("access-control-allow-origin".into(), "*".into())], ..statics() };
+        let cors = |r: Reply| r.headers.iter().any(|(k, v)| k == "access-control-allow-origin" && v == "*");
+        assert!(cors(s.serve("GET", "/css/site.css", &[]).unwrap()));
+        assert!(cors(s.serve("GET", "/docs", &[]).unwrap()));
+        let tag = s.files["/index.html"].etag.clone();
+        assert!(cors(s.serve("GET", "/", &[("if-none-match".into(), tag)]).unwrap()));
+        assert!(!cors(statics().serve("GET", "/", &[]).unwrap()));
     }
 
     fn body(r: Option<Reply>) -> (u16, String) {
