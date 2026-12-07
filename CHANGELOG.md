@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Scene children on bones.** `bone: Palm2.R` on a child entity hangs it (and its subtree) on that
+  node of its parent's mesh look: it draws in the mesh's `attach`, so a sword or a hat follows every
+  clip and blend. For game logic, `scene-mesh-picks(s)` asks the engine where the bones are and
+  `scene-take-picks(s in.picks)` keeps the answers, so `scene-posed`, `scene-world-all` and
+  `scene-follow-bodies` put those children on their bones too.
 - **A lobby to watch games in.** `lobby-new({"watch" "only"})`: choosing any room, open seats or not,
   watches it, the name field's button is Watch, and rooms can't be opened from it. The net-me docs
   now say it reads 0 on a spectator (check `net-watching?` first).

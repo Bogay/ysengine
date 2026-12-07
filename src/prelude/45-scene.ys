@@ -363,8 +363,8 @@ defn scene-to-local(s id p):
 # (a map with any of "pos", "rot" and "scale"; the others stay).
 defn scene-set-world(s id world):
   pid =: scene-parent(s id)
-  pw =: pid && scene-posed(s pid)
   e =: scene-entity(s id)
+  pw =: pid && scene-posed(s pid) && scene-impl-parent-at(scene-posed(s pid) e)
   local =: if(pw scene-impl-uncompose(pw e world) select-keys(world ["pos" "rot" "scale"]))
   assoc-in: s ["entities" id] merge(e local)
 
@@ -410,7 +410,8 @@ defn scene-follow-bodies(s):
         e =: get(ents id)
         p =: get(e "parent")
         when (p && contains?(ents p) && (get(get(e "body") "type") == "kinematic")):
-          w =: scene-impl-compose(scene-impl-world(s clips get(ents p) 0) e)
+          pw =: scene-impl-world(s clips get(ents p) 0)
+          w =: scene-impl-compose(scene-impl-parent-at(pw e) e)
           phys-set: id select-keys(w ["pos" "rot"])
 
 # Problems with the live tree, as strings: entities whose parent is gone,
@@ -587,6 +588,16 @@ defn scene-impl-check-parents(file):
           throw: ex-info(str(scene-impl-where(file e) " has parent " pr-str(p) ", which is not an entity of this file") {})
         when scene-impl-in-cycle?(live get(e "id")):
           throw: ex-info(str(scene-impl-where(file e) " is in a parent cycle") {})
+        scene-impl-check-bone: scene-impl-where(file e) e
+
+# A "bone" is a node name, on an entity with a parent.
+defn scene-impl-check-bone(where e):
+  b =: get(e "bone")
+  when some?(b):
+    when-not string?(b):
+      throw: ex-info(str(where " has a bone that is not a node name") {})
+    when-not some?(get(e "parent")):
+      throw: ex-info(str(where " has bone " pr-str(b) " but no parent (the bone is a node of the parent's mesh)") {})
 
 defn scene-impl-check-looks(file anims e):
   scene-impl-check-player: file anims e
@@ -961,7 +972,7 @@ defn scene-impl-world-place(s e):
   p =: get(e "parent")
   pe =: p && scene-entity(s p)
   if pe:
-    then: select-keys(scene-impl-compose(scene-impl-world(s scene-clips(s) pe 0) e) ["pos" "rot"])
+    then: select-keys(scene-impl-compose(scene-impl-parent-at(scene-impl-world(s scene-clips(s) pe 0) e) e) ["pos" "rot"])
     else: scene-impl-place(e)
 
 defn scene-impl-has-parent?(live e):
@@ -992,12 +1003,97 @@ defn scene-impl-walk(s clips kids csf drawing pw pz e):
   when-not (drawing && get(e "hidden")):
     id =: get(e "id")
     local =: scene-impl-posed(s clips e)
-    w0 =: scene-impl-tint-under(pw if((pw && not(phys-body(s id))) scene-impl-compose(pw local) local))
+    w0 =: scene-impl-tint-under(pw if((pw && not(phys-body(s id))) scene-impl-compose(scene-impl-parent-at(pw local) local) local))
     w1 =: if(drawing scene-impl-carry-parallax(pw w0) w0)
     ks =: get(kids id)
-    w =: if(ks assoc(w1 "rot-cs" scene-impl-own-cs(csf pw w1)) w1)
+    w2 =: if(ks assoc(w1 "rot-cs" scene-impl-own-cs(csf pw w1)) w1)
     z =: pz + scene-impl-z(e)
-    cons: vector(w z) mapcat(partial(scene-impl-walk s clips kids csf drawing w z) ks)
+    on-bones =: if(drawing filter(\(some?(get(_ "bone"))) ks) [])
+    w =: if(seq(on-bones) scene-impl-bone-kids(s clips kids csf w2 on-bones) w2)
+    rest =: if(seq(on-bones) remove(\(some?(get(_ "bone"))) ks) ks)
+    cons: vector(w z) mapcat(partial(scene-impl-walk s clips kids csf drawing w z) rest)
+
+# ---- children on bones: an entity with "parent": p and "bone": node hangs
+# on that node of p's mesh look (drawn in the mesh's `attach`, so it
+# follows every clip and blend). For drawing, its subtree is walked in the
+# bone's space and kept on p's world pose as "bone-kids" {node [[w z] ...]};
+# scene-impl-world-draws puts their commands in the mesh command's attach.
+defn scene-impl-bone-kids(s clips kids csf w on-bones):
+  when-not some(\(map?(_) && some?(get(_ "mesh"))) scene-impl-looks(w)):
+    throw: ex-info(str("entity " pr-str(get(first(on-bones) "id")) " hangs on bone " pr-str(get(first(on-bones) "bone")) " of " pr-str(get(w "id")) ", which has no mesh look") {})
+  root =: if(some?(get(w "tint")) hash-map("tint" get(w "tint")) nil)
+  by-bone =: reduce(partial(scene-impl-bone-walk s clips kids csf root) {} on-bones)
+  assoc: w "bone-kids" by-bone
+
+defn scene-impl-bone-walk(s clips kids csf root m k):
+  items =: scene-impl-walk(s clips kids csf true root 0 k)
+  if seq(items): update(m get(k "bone") \(into(vec(_) items))) m
+
+# The pose a child takes as its parent's: the parent's world pose pw, moved
+# to the bone the child hangs on when pw carries that bone's matrix
+# ("bones" {node matrix}, kept by scene-take-picks from scene-mesh-picks).
+# Without one, game logic places the child at the parent's origin.
+defn scene-impl-parent-at(pw e):
+  b =: get(e "bone")
+  m =: b && get(get(pw "bones") b)
+  if m:
+    then: merge(dissoc(pw "rot-cs" "bones") scene-impl-compose-3d(pw scene-impl-m4-pose(m)))
+    else: pw
+
+# A node matrix (16 numbers, column major, without scale, as a mesh pick's
+# "joints" gives it) as {"pos" [x y z] "rot" [x y z w]}.
+defn scene-impl-m4-pose(m):
+  r00 r10 r20 _ r01 r11 r21 _ r02 r12 r22 =: m
+  tr =: r00 + r11 + r22
+  q =:
+    cond:
+      (tr > 0):
+        k =: clojure::math/sqrt(tr + 1) * 2
+        =>: vector(((r21 - r12) / k) ((r02 - r20) / k) ((r10 - r01) / k) (0.25 * k))
+      ((r00 > r11) && (r00 > r22)):
+        k =: clojure::math/sqrt((1 + r00) - r11 - r22) * 2
+        =>: vector((0.25 * k) ((r01 + r10) / k) ((r02 + r20) / k) ((r21 - r12) / k))
+      (r11 > r22):
+        k =: clojure::math/sqrt((1 + r11) - r00 - r22) * 2
+        =>: vector(((r01 + r10) / k) (0.25 * k) ((r12 + r21) / k) ((r02 - r20) / k))
+      else:
+        k =: clojure::math/sqrt((1 + r22) - r00 - r11) * 2
+        =>: vector(((r02 + r20) / k) ((r12 + r21) / k) (0.25 * k) ((r10 - r01) / k))
+  =>: hash-map("pos" vector(nth(m 12) nth(m 13) nth(m 14)) "rot" q)
+
+# Mesh pick effects for the bones game logic reads: one for each entity
+# whose children hang on its bones, asking where those bones are at the
+# clip and time its mesh look draws now (tag "scene-bones:<id>"). Return
+# them from update; the next update's scene-take-picks(s input.picks)
+# keeps the answers, so scene-posed, scene-world-all and
+# scene-follow-bodies put those children on the bones (a tick behind).
+defn scene-mesh-picks(s):
+  ents =: get(s "entities" {})
+  clips =: scene-clips(s)
+  by-parent =: group-by(\(get(_ "parent")) filter(\(some?(get(_ "bone"))) vals(ents)))
+  vec:
+    keep _ sort(keys(by-parent)):
+      fn(pid):
+        e =: get(ents pid)
+        look =: e && some(\(when((map?(_) && some?(get(_ "mesh"))) _)) scene-impl-looks(e))
+        when look:
+          cmd =: scene-impl-mesh-anim(clips e look)
+          bones =: vec(sort(distinct(map(\(get(_ "bone")) get(by-parent pid)))))
+          merge: select-keys(cmd ["anim" "time" "loop"]) hash-map("pick" "mesh" "mesh" get(look "mesh") "tag" str("scene-bones:" pid) "joints" bones)
+
+# Keeps the answers to scene-mesh-picks found in picks (input.picks): each
+# entity's bone matrices as its "bones". Other picks and error answers (a
+# mesh file still loading in the browser) are left alone.
+defn scene-take-picks(s picks):
+  answers =: picks || {}
+  reduce _ s answers:
+    fn(acc kv):
+      tag =: str(key(kv))
+      ans =: val(kv)
+      id =: when(clojure::string/starts-with?(tag "scene-bones:") subs(tag 12))
+      if (id && map?(ans) && map?(get(ans "joints")) && scene-entity(acc id)):
+        then: assoc-in(acc ["entities" id "bones"] get(ans "joints"))
+        else: acc
 
 # A child scrolls with its parent: the parent's parallax (its own, or its
 # first look's) replaces the child's.
@@ -1033,7 +1129,7 @@ defn scene-impl-world(s clips e depth):
     (depth > 1000): throw(ex-info(str("entity " pr-str(get(e "id")) " is in a parent cycle") {}))
     else:
       pw =: scene-impl-world(s clips pe inc(depth))
-      w =: if(some?(phys-body(s get(e "id"))) local scene-impl-compose(pw local))
+      w =: if(some?(phys-body(s get(e "id"))) local scene-impl-compose(scene-impl-parent-at(pw local) local))
       scene-impl-tint-under: pw w
 
 # ---- tint: an entity's "tint" multiplies the colours of its looks and of
@@ -1311,7 +1407,8 @@ defn scene-impl-look-draws(s clips e):
 # effect store (vfx-impl-of) effect looks draw from; without one they draw
 # nothing.
 defn scene-impl-world-draws(clips p v=nil):
-  looks =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
+  looks0 =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
+  looks =: if(contains?(p "bone-kids") scene-impl-attach-kids(clips p v looks0) looks0)
   px =: get(p "parallax-from-parent")
   pl =: if(some?(px) \(assoc(_1 "parallax" px)) identity)
   t =: scene-impl-tint-vec(p)
@@ -1322,6 +1419,16 @@ defn scene-impl-world-draws(clips p v=nil):
       if vfx-look?(look):
         then: if(v map(comp(partial(scene-impl-parallax-of lk) tf) vfx-look-draws(v look p)) [])
         else: vector(scene-impl-parallax-of(lk tf(scene-impl-cmd(lk get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id")))))
+
+# The looks with the commands of p's children on bones added to the first
+# mesh look's attach (after the look's own for the same node).
+defn scene-impl-attach-kids(clips p v looks):
+  kid-cmds =: into({} map(fn([kv] vector(key(kv) vec(mapcat(\(scene-impl-world-draws(clips first(_) v)) sort-by(second val(kv)))))) get(p "bone-kids")))
+  i =: first(keep-indexed(fn([i l] when((map?(l) && some?(get(l "mesh"))) i)) looks))
+  lk =: nth(looks i)
+  own =: get(lk "attach" {})
+  attach =: reduce(fn([m kv] update(m key(kv) \(into(vec(_) val(kv))))) own kid-cmds)
+  assoc: vec(looks) i assoc(lk "attach" attach)
 
 # ---- players: entity "anim" {"clip" name "t" seconds "speed" k "paused" b}
 

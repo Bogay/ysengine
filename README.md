@@ -1540,7 +1540,8 @@ and `shot` show the same pose.
   (Blender rigs often scale the armature by 100), so the commands keep their own size.
   Node names are the file's (`nodes` in the pick answer below;
   `node-<index>` for unnamed ones). Only animated or skinned glTF files have nodes to attach
-  to; an unknown node is an error that lists them.
+  to; an unknown node is an error that lists them. In scene files a child entity hangs on a
+  bone with `bone: <node>` ([scene](docs/prelude/scene.md), "Parent and child entities").
 
   ```yaml
   - mesh: robot

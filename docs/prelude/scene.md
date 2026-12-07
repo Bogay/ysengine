@@ -202,7 +202,8 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   (the player keeps the old clip and its time in `from`). `loop: false`
   passes through to the mesh, and so does an `anim` that is already a blend
   list `[[clip time weight] ...]`, and `attach` (things held on the mesh's
-  bones; see the README). The engine checks the clip names when it
+  bones; see the README; child entities hang on bones with `bone:`, see
+  "Parent and child entities"). The engine checks the clip names when it
   draws, so a wrong one is an error then. A non-looping mesh clip sends no
   `end` event: the prelude does not know its length (`{"pick" "mesh"}` does).
   A timeline clip on the same entity still poses it, as on any entity.
@@ -440,6 +441,35 @@ defn update(s in):
   the parent's space. `scene-to-world`, `scene-to-local`, `scene-attach`,
   `scene-set-world` and kinematic bodies (`scene-follow-bodies`) work in 3D
   too.
+- **On bones.** `bone: <node>` on a child hangs it on that node (bone) of
+  its parent's mesh look, so a sword in a hand or a hat on a head follows
+  every clip and blend. Its `pos`, `rot` and `scale` are relative to the
+  bone (which, as for `attach`, gives its place and turn but not its
+  scale), and it draws with its whole subtree inside the parent's mesh
+  command's `attach`, after the look's own attach for that node. The
+  parent's tint carries down; `z` doesn't matter there (3D draws by
+  depth). A parent without a mesh look is an error when drawn.
+
+  ```yaml
+  - id: robot
+    pos: [0, 0, 0]
+    look: {mesh: robot, anim: Idle, fade: 0.2}
+  - id: sword
+    parent: robot
+    bone: Palm2.R              # a node of robot.glb (the mesh pick's "nodes")
+    pos: [0, 0.1, 0]
+    look: {mesh: sword, scale: 0.4}
+  ```
+
+  Game logic (`scene-posed`, `scene-world-all`, `scene-set-world`,
+  `scene-follow-bodies`) only knows a bone's pose once the engine has said
+  where it is: return `scene-mesh-picks(s)` among the effects of each
+  update, and call `s =: scene-take-picks(s in.picks)` at the start of the
+  next one. Until an answer comes (and in the browser while the mesh file
+  loads) a child on a bone is placed at its parent's origin; after that it
+  is a tick behind the drawing. Bone poses come from the engine's float
+  maths, so lockstep and rollback games should draw with them, not decide
+  with them.
 - **Reaching for a point** (an arm at the mouse, a leg on the ground, a
   tail): `scene-ik(s ["shoulder" "forearm" "hand"] target)` turns a chain
   of children so the last one reaches `target`. See [ik](ik.md).
@@ -471,7 +501,8 @@ defn update(s in):
   A child with a `kinematic` body follows its parent when the game calls
   `scene-follow-bodies(s)` each update, after `phys-sync`:
   `apply(fx s scene-follow-bodies(s))`.
-- **In files**, a parent must be an entity of the same file, and a cycle is
+- **In files**, a parent must be an entity of the same file, a `bone` needs
+  a parent and must be a name, and a cycle is
   an error, both named by `scene-file`. At run time a parent can come from
   any spawned file. An entity whose parent is gone draws as a root;
   `scene-check(s)` lists such orphans and cycles made in code.
@@ -490,6 +521,8 @@ defn update(s in):
 | `scene-detach(s id)` | Makes it a root again, keeping where it is. |
 | `scene-remove(s id)` | Removes it and its subtree, with `phys-remove` for their bodies: `fx(s ...)`. |
 | `scene-follow-bodies(s)` | `phys-set` effects that put each kinematic child body where its parent has it. |
+| `scene-mesh-picks(s)` | Mesh pick effects asking where the bones that children hang on (`bone:`) are now, one per parent (tag `"scene-bones:<id>"`). |
+| `scene-take-picks(s picks)` | Keeps the answers to `scene-mesh-picks` from `input.picks` as each parent's `"bones"`, so game logic puts children on their bones. Other picks and error answers are left alone. |
 | `scene-check(s)` | Problems with the live tree, as strings: orphans, cycles, and timeline targets that aren't below the entity playing the clip. |
 
 Picking up and dropping, with a [tween](tween.md) to snap into the hand:
