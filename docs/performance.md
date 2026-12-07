@@ -263,6 +263,12 @@ each, back to back; the same frames were drawn):
 | Bramblekeep, about 1,300 bugs | 11.5 | 8.2 |
 | Tidecairn, chunk streaming | 7.4 | 6.2 |
 
+A `hash-map(...)` or `%` (a YAML mapping) whose keys are constants (`hash-map("x" x "y"
+y)`, or a mapping block with fixed keys) is built from its pairs as they stand, without looking each key up first, so
+per-entity maps cost about half: Nightglow's stress tick went from 9.6 to 8.9 ms and
+Tidecairn's from 6.3 to 5.5 (5 runs each). Keys computed at run time, repeated keys and maps
+past 32 keys still go through `hash-map` itself.
+
 In headless Chromium the same games got 30% to 40% faster (Nightglow 12.7 to 8.2 ms on
 WebGL2), and every game in `gay-engine bench` was as fast or faster. The operator advice
 for libys above doesn't apply on ysc: write `a + b` and `p.x`.
