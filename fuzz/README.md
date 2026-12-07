@@ -28,7 +28,17 @@ crash):
   `rich-plain(rich-escape(s))` is `s`;
 - reading an `fs` or `http` answer in YS never throws;
 - a relay message comes back the same through `encode` and `decode`, as every
-  machine's own input does.
+  machine's own input does;
+- bytes a wasm plugin hands back (`wasm-answer`) that decode encode back to the
+  same bytes, and become a YS value and back.
+
+Plugins have three cases: `plugin-call` chains calls to the native plugins'
+functions (each a name, a 0 byte and its arguments in gay-guest-abi bytes; `:$`
+is the previous answer, `:$0`..`:$7` an earlier one), `wasm-module` loads any
+module as a `kind: wasm` plugin and calls what it exports, and `wasm-answer`
+reads the bytes such a module answers with. Each call has a 250 ms limit, as a
+game's update does. `scripts/fuzz-seeds-plugin-call.py` writes the
+`plugin-call` and `wasm-answer` seeds.
 
 ## Running
 
