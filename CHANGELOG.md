@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Faster in the browser: a new allocator.** The web build allocates with talc instead of Rust's default
+  wasm allocator: busy games' ticks are 8% to 13% faster in the browser. The module is about 150 KB bigger
+  gzipped.
 - **Map literals with constant keys are built faster.** `hash-map("x" x "y" y)` and YAML mappings with
   fixed keys skip the per-key lookups: Nightglow's stress tick is 7% faster, Tidecairn's 12%.
 - **YS runs faster: operators in place, smaller values.** `a + b`, `- * /`, the comparisons and `p.x`
