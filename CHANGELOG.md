@@ -13,6 +13,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   issuer URL (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`), and `auth-oidc(issuer prefix)` adds
   more: endpoints from discovery, a nonce, `client_secret_post` or `_basic`, and the user from the ID token,
   whose claims the new `id-token` ask checks. New `base64-encode` helper (docs/packages/auth.md).
+- **Per-clip `loop` in mesh blends.** An `anim` blend item takes a fourth value, `true` or `false`:
+  `[[Walking, t, 0.7], [Punch, t2, 0.3, false]]` wraps the walk and holds the punch's last frame.
+  Items without it take the command's `loop`.
+- **Mesh picks without a GPU.** `{"pick" "mesh"}` is answered by reading the file when there is no
+  GPU, the same answer the renderer gives (it was an error), and the new `test-picks(s effects)`
+  test helper answers a step's pick effects (mesh and point picks) for the next `test-input`.
 - **Accounts for gay-server apps.** New server packages `session` (sessions on kv behind an HttpOnly
   cookie, `need-account`, sign out everywhere, CSRF middleware), `rate-limit` (fixed windows on the new
   atomic `kv-add`) and `auth` (names and passwords, sign in with GitHub using OAuth state and PKCE,

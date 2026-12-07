@@ -195,6 +195,9 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::Yarn => yarn(data),
         InputKind::Story => story(data),
         InputKind::Markdown => markdown(data),
+        InputKind::PluginCall => plugin_call(data),
+        InputKind::WasmModule => wasm_module(data),
+        InputKind::WasmAnswer => wasm_answer(data)?,
         InputKind::Csv => csv(data),
         InputKind::PluginManifest => plugin(data)?,
         InputKind::PackageLock => package_lock(data)?,
@@ -467,6 +470,9 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Http | InputKind::SourceLine => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
         InputKind::Markdown => glob(&["docs", "docs/prelude", "crates/gay-markdown/tests/seeds"], &["md"]),
+        // fuzz/seeds/plugin-call/ and wasm-answer/ (scripts/fuzz-seeds-plugin-call.py writes them).
+        InputKind::PluginCall | InputKind::WasmAnswer => vec![],
+        InputKind::WasmModule => glob(&["games/*/plugins/terra"], &["wasm"]),
         InputKind::Recording => glob(&["games/*/"], &["jsonl"]),
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
@@ -842,6 +848,131 @@ fn csv(data: &[u8]) {
             "a table written with table-csv-out reads back differently"
         );
     }
+}
+
+/// The longest a plugin call in these cases may take, as a game's update
+/// may (ysc's time limit; wasm modules look at it between fuel slices).
+const PLUGIN_CALL_MS: f64 = 250.0;
+
+/// Native plugin functions called with any arguments: up to 8 calls, each
+/// a function's name, a 0 byte and its arguments as one gay-guest-abi
+/// vector, where the keyword `:$` stands for the previous call's answer and
+/// `:$0` to `:$7` for that call's (so `nav-path` gets a real grid from
+/// `nav-grid`, `table-page` a table and its query). Errors are fine; a panic
+/// or a hang is not. The engine doesn't catch a plugin's panic: a game's bad
+/// arguments would end the game.
+fn plugin_call(data: &[u8]) {
+    use gay_guest_abi::Val;
+    use ysc_host::ysc::value::Value as V;
+    fn with_answers(v: Val, answers: &[V]) -> V {
+        match v {
+            Val::Kw(k) if k == "$" => answers.last().cloned().unwrap_or(V::Nil),
+            Val::Kw(k) if k.len() == 2 && k.starts_with('$') => {
+                k[1..].parse::<usize>().ok().and_then(|i| answers.get(i)).cloned().unwrap_or(V::Nil)
+            }
+            Val::Vec(xs) => V::vec(xs.into_iter().map(|x| with_answers(x, answers)).collect()),
+            other => gay_guest::from_val(other),
+        }
+    }
+    let mut rest = data;
+    let mut answers: Vec<V> = Vec::new();
+    for _ in 0..8 {
+        let Some(at) = rest.iter().position(|&b| b == 0) else { return };
+        let Ok(name) = std::str::from_utf8(&rest[..at]) else { return };
+        let Some((args, after)) = gay_guest_abi::decode(&rest[at + 1..]) else { return };
+        rest = after;
+        // Only the native plugins' own functions, and only with what they
+        // take at least (fewer is refused before the function runs).
+        let Some(f) = ysc_host::plugins::all().iter().flat_map(|p| p.functions()).find(|f| f.name == name) else { return };
+        let args: Vec<V> = match args {
+            Val::Vec(xs) => xs.into_iter().map(|x| with_answers(x, &answers)).collect(),
+            one => vec![with_answers(one, &answers)],
+        };
+        if args.len() < f.min_args as usize {
+            return;
+        }
+        let answer = with_ys(|ys| {
+            let keep = ys.call_limit();
+            ys.set_call_limit(PLUGIN_CALL_MS);
+            let r = big_stack(|| ys.call_values(f.name, &args));
+            ys.set_call_limit(keep);
+            r
+        });
+        if std::env::var_os("FUZZ_CASES_VERBOSE").is_some() {
+            let shown = match &answer {
+                Ok(v) => ysc_host::ysc::value::pr_str(v),
+                Err(e) => format!("ERROR {e}"),
+            };
+            eprintln!("{name}: {}", shown.chars().take(160).collect::<String>());
+        }
+        let answer = answer.unwrap_or(V::Nil);
+        answers.push(answer);
+    }
+}
+
+/// A `kind: wasm` plugin's module, loaded as the engine loads one (ysc-host
+/// `load_wasm`: no imports, capped memory and tables, fuel), and each
+/// function it exports called with a few kinds of arguments.
+fn wasm_module(data: &[u8]) {
+    use ysc_host::ysc::value::Value as V;
+    thread_local! {
+        // One runtime for every module, as a game keeps one through hot
+        // reloads: each load takes the last one's place (never dropped, as YS).
+        static WASM_YS: RefCell<Option<std::mem::ManuallyDrop<ysc_host::Instance>>> = const { RefCell::new(None) };
+    }
+    // Its exports, from an engine of its own: a wasmi engine keeps the code
+    // of every module it compiled (a few KB each), and this one is dropped.
+    // ysc-host's engine (load_wasm) keeps them, as it does over a game's hot
+    // reloads, so a long run here grows by that much per input.
+    let engine = gay_wasm::engine();
+    let Ok(module) = big_stack(|| wasmi::Module::new(&engine, data)) else { return };
+    let fns: Vec<ysc_host::WasmFunction> = module
+        .exports()
+        .filter(|e| e.ty().func().is_some())
+        .take(8)
+        .enumerate()
+        .map(|(i, e)| ysc_host::WasmFunction { export: e.name().to_string(), name: format!("fuzz-wasm-{i}"), ..Default::default() })
+        .collect();
+    drop(module);
+    drop(engine);
+    WASM_YS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let ys = slot.get_or_insert_with(|| std::mem::ManuallyDrop::new(ysc_host::Instance::new()));
+        ys.set_call_limit(PLUGIN_CALL_MS);
+        if big_stack(|| ys.load_wasm("fuzz", data, &fns)).is_err() {
+            return;
+        }
+        let arg_sets = [
+            vec![],
+            vec![V::Int(3), V::Float(-1.5), V::Int(i64::MIN)],
+            vec![V::str("text"), V::vec(vec![V::Int(1), V::Float(f64::NAN)]), V::kw("k"), V::Nil, V::Bool(true)],
+        ];
+        for f in &fns {
+            for args in &arg_sets {
+                let _ = big_stack(|| ys.call_values(&f.name, args));
+            }
+        }
+    });
+}
+
+/// Bytes a wasm plugin hands back: whatever they are, reading them gives a
+/// value or None (never a panic, never deeper than MAX_DEPTH), a value
+/// reads back the same once written again, and it becomes a YS value and
+/// back.
+fn wasm_answer(data: &[u8]) -> Result<(), Finding> {
+    if let Some(v) = gay_guest_abi::decode_all(data) {
+        let mut again = Vec::new();
+        gay_guest_abi::encode(&v, &mut again);
+        if again != data {
+            return Err(Finding(format!("decode then encode changed the bytes: {} -> {}", data.len(), again.len())));
+        }
+        let y = gay_guest::from_val(v);
+        if gay_guest::to_val(&y).is_err() {
+            return Err(Finding("a value from a plugin can't go back to one".into()));
+        }
+    }
+    let _ = gay_guest_abi::decode_answer(data);
+    Ok(())
 }
 
 /// Markdown through the markdown plugin's natives, as a notes app calls

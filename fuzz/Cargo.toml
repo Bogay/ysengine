@@ -225,6 +225,27 @@ doc = false
 bench = false
 
 [[bin]]
+name = "plugin-call"
+path = "fuzz_targets/plugin-call.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wasm-module"
+path = "fuzz_targets/wasm-module.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wasm-answer"
+path = "fuzz_targets/wasm-answer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "aseprite"
 path = "fuzz_targets/aseprite.rs"
 test = false
