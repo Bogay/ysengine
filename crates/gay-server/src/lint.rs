@@ -83,8 +83,9 @@ fn prelude() -> String {
     }
     p.push_str(isolate::SERVER_PRELUDE.strip_prefix("!ys-0\n").unwrap_or(isolate::SERVER_PRELUDE));
     p.push('\n');
-    // Isolate::load defines this one natively (the content: folders).
+    // Isolate::load defines these natively (the content: folders, url-encode).
     p.push_str("app-content =: hash-map()\n");
+    p.push_str("defn url-encode(text): str(text)\n");
     p
 }
 
