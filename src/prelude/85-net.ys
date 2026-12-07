@@ -32,7 +32,8 @@ defn net-online?(x):
 # The player this machine controls, counting from 0: env.net.me (0 offline).
 # Keep it in the state from init; view uses it to say which side is "you".
 # It is the only thing that differs between the machines, so never let it
-# change what update does.
+# change what update does. On a spectator's machine it reads 0 too (no
+# seat): ask net-watching? first before treating player 0 as "me".
 defn net-me(env):
   get-in: env ["net" "me"] 0
 

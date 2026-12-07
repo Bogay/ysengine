@@ -38,7 +38,9 @@ defn update(s in):
   `"players"` key is not taken for online input: that needs `"tick"` and a vector of
   inputs (maps with `"keys"`).
 - `net-me(env)` is the player this machine controls, from 0 (0 offline). It also
-  reads a state that kept `env.net` under `"net"`.
+  reads a state that kept `env.net` under `"net"`. A spectator controls nobody but
+  reads 0 too: check `net-watching?` before treating player 0 as "me" (say, to
+  pick "my" seat's colour or cursor).
 - `net-watching?(env)` is true on a [spectator's](../multiplayer.md#spectators)
   machine, which runs the game but controls nobody (`net-me` reads 0 there, so
   a view shows player 0's side). Use it in `view`, say to show "watching" or to

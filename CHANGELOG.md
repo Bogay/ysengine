@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A lobby to watch games in.** `lobby-new({"watch" "only"})`: choosing any room, open seats or not,
+  watches it, the name field's button is Watch, and rooms can't be opened from it. The net-me docs
+  now say it reads 0 on a spectator (check `net-watching?` first).
 - **Sign in with any OpenID Connect provider.** The auth package's built-in `oidc` provider takes an
   issuer URL (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`), and `auth-oidc(issuer prefix)` adds
   more: endpoints from discovery, a nonce, `client_secret_post` or `_basic`, and the user from the ID token,

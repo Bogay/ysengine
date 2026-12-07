@@ -64,7 +64,8 @@ defn lobby-leave:
 # it fills, at least 480 x 400), "players", "delay", "title", "ui" (ui-new
 # opts, such as a "theme"), "meta" (sent with every join, see lobby-join),
 # "watch" (false: list only rooms to join; true by default, and choosing a
-# room nobody can sit in now watches it).
+# room nobody can sit in now watches it; "only": a lobby to watch games in,
+# where choosing any room, or naming one, watches it and no room is opened).
 
 lobby-every =: 2
 
@@ -111,17 +112,25 @@ defn lobby-update(lb in):
   effects =:
     concat:
       when(relist [if(get(lb "watch") lobby-list({"watch" true}) lobby-list())])
-      when(room [lobby-impl-choose(room merge(me if(get(room "locked") {"password" password} {})))])
-      when(join-named [lobby-join(lobby-clean-name(name) merge(me {"password" password}))])
+      when(room [lobby-impl-choose(lb room merge(me if(get(room "locked") {"password" password} {})))])
+      when(join-named [lobby-impl-go(lb lobby-clean-name(name) merge(me {"password" password}))])
       when(ui-clicked?(ui "lobby-create") [lobby-create(opened)])
       when(ui-clicked?(ui "lobby-cancel") [lobby-leave()])
   merge lb:
     hash-map("ui" ui "seen" seen "t" t "name" name "password" password "private" private
       "next" if(relist (t + lobby-every) get(lb "next" 0)) "fx" vec(effects) "back" ui-clicked?(ui "lobby-back"))
 
-# Choosing a room from the list: watch one nobody can sit in now, else join.
-defn lobby-impl-choose(room how):
-  if get(room "full"): lobby-watch(get(room "room") how) lobby-join(get(room "room") how)
+# Is this a lobby to watch games in (lobby-new "watch" "only")?
+defn lobby-impl-watch-only?(lb): (get(lb "watch") == "only")
+
+# Choosing a room from the list: watch one nobody can sit in now (any, in a
+# watch-only lobby), else join.
+defn lobby-impl-choose(lb room how):
+  if (get(room "full") || lobby-impl-watch-only?(lb)): lobby-watch(get(room "room") how) lobby-join(get(room "room") how)
+
+# A room named in the name field: watch it in a watch-only lobby, else join.
+defn lobby-impl-go(lb room how):
+  if lobby-impl-watch-only?(lb): lobby-watch(room how) lobby-join(room how)
 
 # A room name as the relay takes it: letters, digits, - and _.
 defn lobby-clean-name(name):
@@ -131,6 +140,9 @@ defn lobby-clean-name(name):
 defn lobby-impl-room-line(r):
   size =: if(get(r "open") get(r "max") get(r "players"))
   str: get(r "room") "   " get(r "seated") "/" size if(get(r "started") "   playing" "") if(get(r "full") "   watch" "") if(get(r "locked") "   locked" "")
+
+# In a watch-only lobby every room is watched, so none says so.
+defn lobby-impl-watch-line(r): lobby-impl-room-line(dissoc(r "full"))
 
 defn lobby-impl-head(lb ui seen):
   r =: get(lb "rect")
@@ -150,22 +162,23 @@ defn lobby-impl-browse(lb ui seen rooms):
   w =: r.2
   y =: r.1 + 48
   ui =: lobby-impl-head(lb ui seen)
+  only =: lobby-impl-watch-only?(lb)
   shown =: vec(take(7 rooms))
   ui =:
     cond:
       nil?(get(seen "rooms")): ui-label(ui "Looking for rooms..." x (y + 8) {"color" ui-impl-color(ui "dim")})
-      empty?(shown): ui-label(ui "No open rooms yet. Open one below." x (y + 8) {"color" ui-impl-color(ui "dim")})
-      else: ui-menu(ui "lobby-rooms" vector(x y w (count(shown) * 30)) mapv(lobby-impl-room-line shown))
+      empty?(shown): ui-label(ui if(only "No games to watch yet." "No open rooms yet. Open one below.") x (y + 8) {"color" ui-impl-color(ui "dim")})
+      else: ui-menu(ui "lobby-rooms" vector(x y w (count(shown) * 30)) mapv(if(only lobby-impl-watch-line lobby-impl-room-line) shown))
   y1 =: y + 230
   half =: (w * 0.45)
   col =: x + (w * 0.48)
   third =: (w * 0.24) - 6
   ui =: ui-text-field(ui "lobby-name" vector(x y1 half 34) get(lb "name") {"max" 30 "placeholder" "room name"})
-  ui =: ui-button(ui "lobby-join" vector(col y1 third 34) "Join")
-  ui =: ui-toggle(ui "lobby-private" vector((col + third + 12) y1 third 34) "Private" get(lb "private"))
+  ui =: ui-button(ui "lobby-join" vector(col y1 third 34) if(only "Watch" "Join"))
+  ui =: if(only ui ui-toggle(ui "lobby-private" vector((col + third + 12) y1 third 34) "Private" get(lb "private")))
   y2 =: y1 + 46
   ui =: ui-text-field(ui "lobby-password" vector(x y2 half 34) get(lb "password") {"max" 30 "placeholder" "password"})
-  ui =: ui-button(ui "lobby-create" vector(col y2 ((w * 0.52) - 6) 34) "Open a new room")
+  ui =: if(only ui ui-button(ui "lobby-create" vector(col y2 ((w * 0.52) - 6) 34) "Open a new room"))
   y3 =: y2 + 46
   ui =: ui-button(ui "lobby-refresh" vector(x y3 (w * 0.3) 34) "Refresh")
   ui =: ui-button(ui "lobby-back" vector(((x + w) - (w * 0.3)) y3 (w * 0.3) 34) "Back")
@@ -184,7 +197,7 @@ defn lobby-impl-waiting(lb ui seen):
   ui =: ui-label(ui room x (y + 40) {"color" ui-impl-color(ui "accent")})
   who =: if(watching "You will watch it." str("You are player " (get(seen "me" 0) + 1) " of " get(seen "players") "."))
   ui =: if(waiting ui-label(ui who x (y + 76) dim) ui)
-  ui =: ui-label(ui "It starts when the room is full." x (y + 100) dim)
-  ui =: ui-label(ui "Others join it by its name." x (y + 124) dim)
+  ui =: ui-label(ui if(watching "It shows when the game plays." "It starts when the room is full.") x (y + 100) dim)
+  ui =: if(watching ui ui-label(ui "Others join it by its name." x (y + 124) dim))
   ui =: ui-button(ui "lobby-cancel" vector(x (y + 170) 160 34) "Cancel")
   ui-focus: ui "lobby-cancel"

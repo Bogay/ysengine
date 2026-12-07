@@ -65,7 +65,10 @@ one to join; a locked room gets the password field's text), a room name with
 and **Back**. It lists again every 2 seconds. While you sit in a room it shows the
 room and your seat, with **Cancel**. Full rooms and rooms already playing are
 listed too, marked `watch`: choosing one watches it (`lobby-new` option
-`"watch"`, true by default; false lists only rooms to join). Errors (a full room, a wrong password) and
+`"watch"`, true by default; false lists only rooms to join). With `"watch" "only"`
+it is a lobby to watch games in: choosing any room watches it, open seats or not,
+the name field's button says **Watch**, and there is no **Private** or **Open a new
+room** (a game's own "Watch" button opens this one). Errors (a full room, a wrong password) and
 the reason the last game ended are shown under it.
 
 ```yaml

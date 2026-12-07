@@ -30,6 +30,12 @@ m-opened =: lobby-update(assoc(m1 "name" "my room!") {"dt" 0 "mouse" {"x" 500 "y
 watched =: lobby-update(lobby-update(down {"dt" 0 "pressed" {"down" true} "lobby" lobby-test-seen}) {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-seen})
 # Without "watch", the screen lists only rooms to join.
 nw =: lobby-update(lobby-new({"watch" false}) {"dt" 0.5 "lobby" lobby-test-seen})
+# A watch-only lobby: choosing a room with a free seat watches it too, the
+# name field's button watches, and there is no Open a new room.
+wo1 =: lobby-update(lobby-new({"watch" "only"}) {"dt" 0.5 "lobby" lobby-test-seen})
+wo-chose =: lobby-update(wo1 {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-seen})
+wo-named =: lobby-update(assoc(wo1 "name" "b") {"dt" 0 "mouse" {"x" 400 "y" 330 "pressed" true "released" true} "lobby" lobby-test-seen})
+wo-create =: lobby-update(wo1 {"dt" 0 "mouse" {"x" 500 "y" 380 "pressed" true "released" true} "lobby" lobby-test-seen})
 lobby-test-watching =:: {"relay": "ws://relay", "status": "waiting", "room": "c", "players": 2, "watching": true, "rooms": []}
 watching =: lobby-update(f1 {"dt" 0 "lobby" lobby-test-watching})
 # Waiting: Cancel has the focus, and enter stands up again.
@@ -49,6 +55,11 @@ cancel =: lobby-update(waiting {"dt" 0 "pressed" {"enter" true} "lobby" lobby-te
   expect("choosing a room that plays watches it" lobby-fx(watched) [{"lobby" "watch" "room" "c"}])
   expect("without watch, lists rooms to join" lobby-fx(nw) [{"lobby" "list"}])
   truthy("a spectator waits to watch" pos? count(lobby-view(watching)))
+  expect("watch-only lists rooms to watch" lobby-fx(wo1) [{"lobby" "list" "watch" true}])
+  expect("watch-only, choosing an open room watches it" lobby-fx(wo-chose) [{"lobby" "watch" "room" "a"}])
+  expect("watch-only, naming a room watches it" lobby-fx(wo-named) [{"lobby" "watch" "room" "b" "password" ""}])
+  expect("watch-only has no Open a new room" lobby-fx(wo-create) [])
+  expect("watch-only lines don't say watch" lobby-impl-watch-line({"room" "c" "seated" 2 "players" 2 "started" true "full" true}) "c   2/2   playing")
   expect("join" lobby-join("r" {"password" "p"}) {"lobby" "join" "room" "r" "password" "p"})
   expect("create" lobby-create({"players" 4}) {"lobby" "join" "players" 4})
   expect("leave" lobby-leave() {"lobby" "leave"})
