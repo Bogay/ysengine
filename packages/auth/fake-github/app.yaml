@@ -1,0 +1,5 @@
+# A stand-in for GitHub's OAuth endpoints and /user, for the auth package's
+# tests (docs/packages/auth.md): run it on 127.0.0.1:9771 and point an app's
+# GITHUB_BASE and GITHUB_API at it. Never deploy it: anyone can be anyone.
+env: [FAKE_CLIENT_ID, FAKE_CLIENT_SECRET]
+db: .data/fake-github.sqlite

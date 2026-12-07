@@ -1324,7 +1324,7 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 | `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
 | `light3d: true` with `pos: [x y z]` | a point light at `pos` (moved by enclosing 3D groups): `color` (default white), `range` (default 5; it lights nothing farther), `energy` (default 1, multiplies `color`). Up to 8 per scene, the nearest to the camera. See [Point lights and fog](#point-lights-and-fog). |
 | `group: [cmd ...]` (3D) | moves, turns and scales the meshes and billboards inside it: `pos: [x y z]`, `rot`, `scale` and `matrix` as on a `mesh`. See [3D groups](#3d-groups). |
-| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. `anim: clip` with `time` (seconds) poses an animated glTF file at that time of its clip (`loop: false` stops at the clip's end instead of wrapping), and `anim: [[clip time weight] ...]` blends clips; see [Animated meshes](#animated-meshes). |
+| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. `texture: image` draws an image (named like a sprite's) over the mesh's uvs, with `region` (an atlas region) and `filter` (`nearest` or `linear`) as on a sprite, and `repeat: true \| x \| y` (uvs outside 0..1 wrap around the image, so it tiles) and `offset: [u v]` (image pixels added to the uvs: a growing offset scrolls the image), spelled as on a sprite. `anim: clip` with `time` (seconds) poses an animated glTF file at that time of its clip (`loop: false` stops at the clip's end instead of wrapping), `anim: [[clip time weight loop] ...]` blends clips (`loop` optional, per clip), and `attach: {node: [commands]}` draws commands on its nodes (bones); see [Animated meshes](#animated-meshes). |
 | `billboard: image` | a sprite in 3D that faces the camera: `pos: [x y z]`, `w` and `h` in world units (default `w` 1, `h` from the image's shape), `region`, `color`, `unlit: true`, `flip-x`, `filter`, `repeat` and `offset` (as on a `mesh`), `pivot: [px py]` (the part of the image at `pos`, from its top left; default `[0.5 0.5]`, `[0.5 1]` stands it on the ground), `lock: y` (turn about the vertical only, so it stays upright). |
 | `meshes: [x y z ...]` | many copies of one `mesh: name` in one command, at the positions in the flat list. Per item, all optional: `rots` (a flat list with a yaw each, or three numbers `[x y z]` each, or four, a quaternion, each), `scales` (a number each, or three each) and `colors`; without them every item takes the command's `rot`, `scale` and `color`. `texture`, `region`, `filter`, `repeat`, `offset`, `unlit` and `id` are shared. No `pos` or `matrix` (a 3D group moves the whole batch). See [Many objects](#many-objects). |
 | `billboards: [x y z ...]` | many billboards of one `billboard: image` in one command, at the positions in the flat list. Per item: `ws`, `hs`, `colors` and `regions`, else the command's `w`, `h`, `color` and `region`. `pivot`, `lock`, `flip-x`, `filter`, `repeat`, `offset` and `unlit` are shared. |
@@ -1504,8 +1504,8 @@ and `shot` show the same pose.
   time: 0.4                    # seconds into it; wraps around the clip's length
 - mesh: robot
   pos: [2, 0, 0]
-  anim: [[Walking, 0.4, 0.75], [Running, 0.1, 0.25]]   # [clip time weight] each: a blend
-  loop: false                  # times stop at each clip's end instead of wrapping
+  anim: [[Walking, 0.4, 0.75], [Punch, 0.1, 0.25, false]]   # [clip time weight loop?] each: a blend
+  loop: true                   # the default; false stops times at each clip's end instead of wrapping
 ```
 
 - What plays: node translation, rotation and scale channels (STEP, LINEAR and
@@ -1514,18 +1514,44 @@ and `shot` show the same pose.
   file with skins draws its bind pose when there is no `anim`.
 - A blend mixes up to 8 clips by weight (shared out over their sum): crossfade by moving the
   weight from the old clip to the new over a few tenths of a second. Each clip keeps its own
-  time.
+  time, and a fourth item, `true` or `false`, gives it its own `loop`: a walk that wraps
+  under a punch that holds its last frame.
 - `{"pick" "mesh" "mesh" "robot" "tag" "robot"}` asks for the clips: the next update gets
-  `input.picks` = `{"robot" {"anims" {"Idle" 10 "Walking" 1.0833 ...} "bounds" [[x y z] [x y z]]}}`,
-  each clip's length in seconds and the rest pose's bounds. In the browser a mesh file
-  that is still loading answers `{"error" ...}`: ask again a moment later. Without a GPU
-  (`gay-engine test`) the answer is an error too, so tests should not wait for it.
+  `input.picks` = `{"robot" {"anims" {"Idle" 10 "Walking" 1.0833 ...} "bounds" [[x y z] [x y z]] "nodes" ["Root" "Hand.R" ...]}}`,
+  each clip's length in seconds, the rest pose's bounds and the node names. Add `"joints"
+  ["Hand.R"]` with `"anim"`, `"time"` (and `"loop"`) as on a draw, and the answer has
+  `"joints" {"Hand.R" [16 numbers]}`, each node's matrix (column major, without scale, as
+  `attach` uses it) in the mesh's own space at that pose: `m4-mul(m4-compose(pos rot scale) matrix)` puts it in the world, for a hitbox
+  on a fist. In the browser a mesh file
+  that is still loading answers `{"error" ...}`: ask again a moment later. Without a GPU the
+  engine reads the file itself and answers the same, and in `gay-engine test`
+  `test-picks(s effects)` gives the answers for the next `test-input` (see
+  [testing](docs/testing.md)).
 - The engine skins on the CPU and uploads the posed vertices each frame they change (about
   0.1 ms for a 7,000-vertex character on the desktop), the same on WebGPU and WebGL2.
+  `attach` costs one more walk of the node tree, not another skinning.
   Draws with the same clip, time and weight share one posed copy. A `meshes` batch does not
   take `anim`; draw each animated mesh with its own `mesh` command.
 - An unknown clip is an error that names the file's clips; `anim` on a mesh without
   animations is an error too.
+- `attach: {node: [commands]}` hangs draw commands on nodes (bones) of the posed mesh: each
+  list draws as in a 3D group placed where that node is now, so a sword follows the hand
+  through every clip and blend. It takes the node's place and turn but not its scale
+  (Blender rigs often scale the armature by 100), so the commands keep their own size.
+  Node names are the file's (`nodes` in the pick answer below;
+  `node-<index>` for unnamed ones). Only animated or skinned glTF files have nodes to attach
+  to; an unknown node is an error that lists them.
+
+  ```yaml
+  - mesh: robot
+    anim: Punch
+    time: 0.3
+    attach:
+      Hand.R: [{mesh: sword, pos: [0, 0.1, 0], rot: [1.57, 0, 0], scale: 0.4}]
+  ```
+- In scene files a look `{mesh: robot, anim: Idle, fade: 0.2}` plays the clip on the
+  entity's `anim` player, and `scene-anim-play` crossfades to another (see
+  [scene](docs/prelude/scene.md), "Animated mesh looks").
 
 #### Meshes made at run time
 

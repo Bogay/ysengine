@@ -117,23 +117,13 @@ defn issue-token(req account):
 
 # ---- accounts
 
-# How many tries this address made this minute (new accounts and codes
-# share it), counted in one transaction: true while under PER_MINUTE.
+# New accounts and code tries share one limit per address and minute
+# (PER_MINUTE), kept by the rate-limit package.
 defn count-try(req k):
-  limit =: setting(req.env 'PER_MINUTE' 10)
-  now =: req.now
-  steps =:
-    vector:
-      vector('DELETE FROM tries WHERE start <= ?' (now - 60000))
-      vector('INSERT INTO tries (ip, start, n) VALUES (?, ?, 0) ON CONFLICT (ip) DO NOTHING' req.ip now)
-      vector('UPDATE tries SET n = n + 1 WHERE ip = ? AND n < ?' req.ip limit)
-  ask sql-batch(steps):
-    fn(r):
-      cond:
-        not(r.ok): oops()
-        get(nth(r.results 2) 'changes') == 0:
-          json(429 hash-map('error' 'too many tries; wait a minute') merge(JSON-HEADERS hash-map('Retry-After' '60')))
-        else: k()
+  rate-check(req 'tries' setting(req.env 'PER_MINUTE' 10) 60 req.ip k too-many)
+
+defn too-many(req retry):
+  json: 429 hash-map('error' 'too many tries; wait a minute') merge(JSON-HEADERS hash-map('Retry-After' str(retry)))
 
 # POST /accounts: {"code" c} links this device to the account that made the
 # code; otherwise a new account (with SIGNUP_KEY set, only for its holders).

@@ -58,6 +58,9 @@ pub struct Options {
     /// Run main.ys's `scheduled(event)` on `GET /__scheduled?cron=..` (as
     /// `wrangler dev --test-scheduled`); always on in dev.
     pub test_scheduled: bool,
+    /// More hosts the app may fetch, besides app.yaml `fetch:` (for a fake
+    /// OAuth provider on localhost in dev and tests).
+    pub fetch_also: Vec<String>,
 }
 
 /// How long a client may take to send a request's headers (slowloris).
@@ -156,7 +159,7 @@ impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
     #[allow(clippy::too_many_arguments)]
     pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Result<Pool, String> {
-        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics, hub, retired: tokio::sync::watch::Sender::new(false) });
+        let ctx = Arc::new(Ctx::new(app.config.clone(), Slot::for_app(&app.dir, &app.config, db)?, metrics, hub));
         let app = Arc::new(app);
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut workers = Vec::new();
@@ -290,6 +293,7 @@ fn worker(
         };
         match step {
             Ok(Ok(Step::Reply(r))) => {
+                later(&r, &ctx, &rt, &app.main_name, &id);
                 match out {
                     Out::Reply(tx) => {
                         let _ = tx.send(r.into());
@@ -304,6 +308,7 @@ fn worker(
                     done(&load);
                     continue;
                 };
+                later(&reply, &ctx, &rt, &app.main_name, &id);
                 let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
                 let _ = tx.send(Answer { reply, parts: Some(prx) });
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
@@ -393,6 +398,35 @@ fn worker(
             }
         }
     }
+}
+
+/// Start the effects a reply asked for with `later`: all at once, once the
+/// reply is on its way, with a request's deadline. Nothing waits for their
+/// answers; a failed one is logged. A graceful stop waits for them.
+fn later(reply: &Reply, ctx: &Arc<Ctx>, rt: &tokio::runtime::Handle, app: &str, id: &str) {
+    let list = reply.later();
+    if list.is_empty() {
+        return;
+    }
+    if list.len() > ctx.config.asks {
+        eprintln!("[{app}] request {id}: later: more than {} effects (app.yaml limits.asks); none done", ctx.config.asks);
+        return;
+    }
+    ctx.metrics.asked(&Json::Array(list.clone()), true);
+    let guard = ctx.metrics.later_started();
+    let (ctx, app, id) = (ctx.clone(), app.to_string(), id.to_string());
+    rt.spawn(async move {
+        let _running = guard;
+        let deadline = Instant::now() + Duration::from_millis(ctx.config.deadline_ms);
+        let answers = perform_all(Json::Array(list.clone()), ctx.clone(), deadline, None).await;
+        for (e, a) in list.iter().zip(answers.as_array().into_iter().flatten()) {
+            if a.get("ok") == Some(&Json::Bool(false)) {
+                ctx.metrics.later_failed();
+                let kind = e.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default();
+                eprintln!("[{app}] request {id}: later {kind}: {}", a.get("error").and_then(Json::as_str).unwrap_or("failed"));
+            }
+        }
+    });
 }
 
 /// The 500 for an error in the app: the whole error in dev, an id to find
@@ -490,7 +524,8 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let metrics = Arc::new(Metrics::default());
     let hub = Hub::new();
     let (pool, broken, config) = match App::read(dir) {
-        Ok(app) => {
+        Ok(mut app) => {
+            app.config.fetch.extend(opts.fetch_also.iter().cloned());
             let config = app.config.clone();
             let n = isolates(&config, &opts);
             match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref(), metrics.clone(), hub.clone()) {
@@ -570,7 +605,13 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         // Streams waiting on a channel get `"closing" true` and can end.
         st.hub.close();
         let drain = Duration::from_millis(st.config.read().unwrap().drain_ms);
-        let all = tokio::time::timeout(drain, graceful.shutdown()).await.is_ok();
+        // Requests in flight, then the work they left with `later`.
+        let all = tokio::time::timeout(drain, async {
+            graceful.shutdown().await;
+            st.metrics.later_done().await;
+        })
+        .await
+        .is_ok();
         let _ = drained_tx.send(all);
     });
     {
@@ -682,7 +723,8 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
     let (dir2, opts, dev, metrics, hub) = (dir.to_path_buf(), st.opts.clone(), st.opts.dev, st.metrics.clone(), st.hub.clone());
     let started = Instant::now();
     let r = tokio::task::spawn_blocking(move || {
-        let app = App::read(&dir2)?;
+        let mut app = App::read(&dir2)?;
+        app.config.fetch.extend(opts.fetch_also.iter().cloned());
         let config = app.config.clone();
         let n = isolates(&config, &opts);
         Pool::start(app, n, rt, dev, opts.db.as_deref(), metrics, hub).map(|p| (p, config))

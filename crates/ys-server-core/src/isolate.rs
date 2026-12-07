@@ -117,12 +117,19 @@ impl Reply {
             None | Some(Json::Null) => {}
             Some(Json::Object(h)) => {
                 for (k, v) in h {
-                    let v = match v {
-                        Json::String(s) => s.clone(),
-                        Json::Null => continue,
-                        other => other.to_string(),
+                    // A list sends the header once per item (several set-cookie).
+                    let list = match v {
+                        Json::Array(items) => items.as_slice(),
+                        one => std::slice::from_ref(one),
                     };
-                    headers.push((k.to_ascii_lowercase(), v));
+                    for v in list {
+                        let v = match v {
+                            Json::String(s) => s.clone(),
+                            Json::Null => continue,
+                            other => other.to_string(),
+                        };
+                        headers.push((k.to_ascii_lowercase(), v));
+                    }
                 }
             }
             Some(other) => return Err(format!("a reply's headers are a map, not {other}")),
@@ -140,6 +147,16 @@ impl Reply {
             headers.push(("content-type".into(), ct.into()));
         }
         Ok(Reply { status, headers, body, data })
+    }
+
+    /// The effects main.ys asked to do once this reply is sent (`later`),
+    /// whose answers nothing waits for.
+    pub fn later(&self) -> Vec<Json> {
+        match self.data.get("later") {
+            Some(Json::Array(l)) => l.clone(),
+            None | Some(Json::Null) => Vec::new(),
+            Some(one) => vec![one.clone()],
+        }
     }
 
     /// A JSON error answer, as the server sends it.
@@ -232,6 +249,17 @@ fn yaml_load(a: &[Value]) -> ysc::eval::R<Value> {
     }
 }
 
+/// Text percent-encoded for a URL's query or a form (`a b&c` is `a+b%26c`):
+/// what YS can't do itself, as it has no bytes.
+fn url_encode(a: &[Value]) -> ysc::eval::R<Value> {
+    let t = match &a[0] {
+        Value::Str(t) => t.to_string(),
+        Value::Nil => String::new(),
+        other => to_json(other).to_string(),
+    };
+    Ok(Value::str(&url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>()))
+}
+
 impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
@@ -239,6 +267,7 @@ impl Isolate {
         // yaml/load, as games have it (src/yaml_fns.rs): front matter and
         // data files read with the engine's own loader.
         inst.define_native("ys.v0.yaml/load", yaml_load, 1);
+        inst.define_native("clojure.core/url-encode", url_encode, 1);
         // The content: folders, for the prelude's content-file and content-paths.
         let content = app.content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
         inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));
@@ -297,12 +326,12 @@ impl Isolate {
             };
             let own_mw: Vec<(Value, String)> =
                 own_mw.iter().map(|v| resolve(&iso.inst, v, "middleware")).collect::<Result<_, _>>().map_err(|e| format!("{at}: {e}"))?;
-            let chain = iso.wrap(handler, own_mw.iter().chain(&global_mw)).map_err(|e| format!("{at}: {e}"))?;
+            let chain = iso.wrap(handler, global_mw.iter().chain(&own_mw)).map_err(|e| format!("{at}: {e}"))?;
             iso.rows.push(RouteRow {
                 method: route.method.clone().unwrap_or("ANY".into()),
                 path: route.path.clone(),
                 handler: label,
-                middleware: own_mw.iter().chain(&global_mw).map(|(_, n)| n.clone()).collect(),
+                middleware: global_mw.iter().chain(&own_mw).map(|(_, n)| n.clone()).collect(),
             });
             iso.routes.push(route);
             iso.chains.push(chain);

@@ -224,6 +224,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let _ = server_config::check_tests("t.yaml", &d);
         }
         InputKind::ServerRequest => server_request(data)?,
+        InputKind::ServerCookies => server_cookies(data)?,
+        InputKind::PasswordHash => password_hash(data)?,
         InputKind::TlsPem => {
             // Each block read back from its own text gives the same block.
             use base64::Engine;
@@ -475,7 +477,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
-        InputKind::ServerRequest => vec![],
+        InputKind::ServerRequest | InputKind::ServerCookies | InputKind::PasswordHash => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
     });
@@ -569,6 +571,50 @@ fn server_request(data: &[u8]) -> Result<(), Finding> {
     let path = req["path"].as_str().unwrap_or("/");
     for m in ["GET", "POST", "HEAD"] {
         let _ = router::find(&table, m, path);
+    }
+    Ok(())
+}
+
+/// A request's Cookie header: every cookie read has a good name and value,
+/// there are at most MAX_COOKIES, and written back as a header they read
+/// back the same.
+fn server_cookies(data: &[u8]) -> Result<(), Finding> {
+    use load::{cookie_name_ok, cookie_value_ok, ServerCookies, MAX_COOKIES};
+    let Ok(text) = std::str::from_utf8(data) else { return Ok(()) };
+    let Ok(ServerCookies(m)) = load::<ServerCookies>(text) else { return Err(Finding("a Cookie header failed to read".into())) };
+    if m.len() > MAX_COOKIES {
+        return Err(Finding(format!("{} cookies, more than {MAX_COOKIES}", m.len())));
+    }
+    let mut again = Vec::new();
+    for (k, v) in &m {
+        let v = v.as_str().ok_or_else(|| Finding(format!("cookie {k:?} is not text")))?;
+        if !cookie_name_ok(k) || !cookie_value_ok(v) {
+            return Err(Finding(format!("cookie {k:?}={v:?} has a bad name or value")));
+        }
+        again.push(format!("{k}={v}"));
+    }
+    let ServerCookies(back) = load::<ServerCookies>(&again.join("; ")).map_err(|e| Finding(e.0))?;
+    if back != m {
+        return Err(Finding(format!("cookies read back differently: {m:?} then {back:?}")));
+    }
+    Ok(())
+}
+
+/// A stored password hash: one read writes back as the same text, and its
+/// parameters are within the limits (so a check never runs for long).
+fn password_hash(data: &[u8]) -> Result<(), Finding> {
+    use load::{PasswordAlg, PasswordHash, MAX_ARGON2_M, MAX_ARGON2_T, MAX_PBKDF2_I};
+    let Ok(text) = std::str::from_utf8(data) else { return Ok(()) };
+    let Ok(h) = load::<PasswordHash>(text) else { return Ok(()) };
+    let ok = match h.alg {
+        PasswordAlg::Argon2id { m, t, p } => (1..=16).contains(&p) && m >= 8 * p && m <= MAX_ARGON2_M && (1..=MAX_ARGON2_T).contains(&t),
+        PasswordAlg::Pbkdf2Sha256 { i } => (1..=MAX_PBKDF2_I).contains(&i),
+    };
+    if !ok {
+        return Err(Finding(format!("{text:?} read with parameters past the limits: {h:?}")));
+    }
+    if h.to_phc() != text {
+        return Err(Finding(format!("{text:?} writes back as {:?}", h.to_phc())));
     }
     Ok(())
 }

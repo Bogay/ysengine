@@ -131,7 +131,7 @@ defn ed-gcam-poll(s in fx):
   t =: get(s "gcam-t" 0) + ed-num(get(in "dt") 0)
   waiting =: get(s "gcam-asked")
   cond:
-    ((s.mode == "play") || get(s "no-game") || get(s "preview")): vector(dissoc(s "gcam-asked" "gcam-t") [])
+    ((s.mode == "play") || get(s "no-game") || get(s "preview") || get(s "server-app")): vector(dissoc(s "gcam-asked" "gcam-t") [])
     (touched || (t >= if(waiting ED-GCAM-WAIT ED-GCAM-EVERY)) || not(contains?(s "game-cam"))):
       if (waiting && not(touched) && (t < ED-GCAM-WAIT)):
         then: vector(assoc(s "gcam-t" t) [])

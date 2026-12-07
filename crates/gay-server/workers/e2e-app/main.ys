@@ -19,6 +19,16 @@ routes =::
 - [GET,  /channels, channels]
 - [GET,  /channel-again, channel-again]
 - [GET,  /content, content-page]
+- [GET,  /cookies, cookies]
+- [GET,  /set-cookies, set-cookies]
+- [GET,  /later,  later-put]
+- [GET,  /later-seen, later-seen]
+- [GET,  /form,   form-post]
+- [GET,  /kv-add, kv-adds]
+- [GET,  /sha-b64, sha-b64]
+- [GET,  /password, passwords]
+- [POST, /password-check, password-check-it]
+- [GET,  /password-hash, password-hash-it]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -135,3 +145,50 @@ defn channel-again(req):
 defn content-page(req):
   page =: md-page(content-file("content/notes/tea.md"))
   json: hash-map('paths' content-paths('content/notes/') 'meta' yaml/load(page.meta) 'html' page.html 'none' content-file('nope'))
+
+# req.cookies, from the Cookie header.
+defn cookies(req): json(req.cookies)
+
+# A header given a list goes out once per item.
+defn set-cookies(req):
+  r =: reply(204 hash-map('set-cookie' vector('a=1; Path=/' 'b=2; Path=/; HttpOnly')))
+  =>: after(r \(append-header(_ 'set-cookie' 'c=3')))
+
+# Work after the reply: /later-seen finds it done.
+defn later-put(req):
+  later: text('sent') kv-put('later' hash-map('at' number?(req.now)))
+
+defn later-seen(req): ask(kv-get('later') \(json(_.value)))
+
+# A POST of form fields to ?to= (a host --fetch-also or GAY_FETCH_ALSO lets
+# the app reach); the echo server answers what it got.
+defn form-post(req):
+  ask fetch(req.query.to hash-map('method' 'post' 'form' hash-map('a' '1 2' 'b' 'x&y' 'n' 3))):
+    fn(res): json(hash-map('ok' res.ok 'body' res.body 'error' res.error))
+
+# A counter with a window: three adds, then what is kept.
+defn kv-adds(req):
+  ask kv-add('hits' 1 60):
+    fn(a):
+      ask kv-add('hits' 2 60):
+        fn(b):
+          ask kv-add('hits' -1):
+            fn(c): json(vector(a.value b.value c.value))
+
+# A PKCE challenge: base64url SHA-256 of ?v= (the verifier).
+defn sha-b64(req):
+  ask sha256(req.query.v hash-map('out' 'base64url')): \(json(_))
+
+# Hash a password, then check it right and wrong, and with no hash.
+defn passwords(req):
+  ask password-hash('correct horse'):
+    fn(h):
+      ask-all [password-check('correct horse' h.hash) password-check('wrong horse' h.hash) password-check('correct horse' nil)]:
+        fn(r):
+          json: hash-map('prefix' first(clojure::string/split(subs(h.hash 1) /\$/)) 'checks' r)
+
+# Check a password against a hash the client sends (one made elsewhere).
+defn password-check-it(req):
+  ask password-check(req.body.password req.body.hash): \(json(_))
+
+defn password-hash-it(req): ask(password-hash("correct horse") \(json(_)))

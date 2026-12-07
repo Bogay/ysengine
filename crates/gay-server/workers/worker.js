@@ -14,6 +14,9 @@
 //   class below, bound as CHANNELS); each subscribed request holds a
 //   WebSocket to each of its channels' objects while it lasts
 //
+// - pbkdf2: a password's PBKDF2-SHA256 in WebCrypto, for password-hash and
+//   password-check (the module makes and compares the hashes)
+//
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
 //
 // app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
@@ -46,6 +49,14 @@ class Core {
     x = this.x = new WebAssembly.Instance(wasm, { env }).exports;
     this.generation = (this.generation || 0) + 1;
     this.settings = JSON.parse(this.out(x.gs_load(...this.put(JSON.stringify(app))), 'loading the app'));
+    if (this.hosts) this.out(x.gs_fetch_also(...this.put(this.hosts)), 'GAY_FETCH_ALSO');
+  }
+
+  /** More hosts the app may fetch (the GAY_FETCH_ALSO variable, comma-separated). */
+  fetchAlso(hosts) {
+    if (!hosts || hosts === this.hosts) return;
+    this.hosts = hosts;
+    this.out(this.x.gs_fetch_also(...this.put(hosts)), 'GAY_FETCH_ALSO');
   }
 
   put(data) {
@@ -127,11 +138,11 @@ function plainEnv(env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const t0 = Date.now();
     let reply;
     try {
-      reply = await handle(request, env);
+      reply = await handle(request, env, ctx);
     } catch (e) {
       console.error(e);
       reply = jsonReply(500, { error: 'internal error' });
@@ -152,8 +163,10 @@ async function runScheduled(controller, env) {
   const id = `cron-${Date.now().toString(16)}-${(nextId++).toString(16)}`;
   const event = { cron: controller.cron, time: controller.scheduledTime, now: Date.now(), env: plainEnv(env), id };
   const req = {};
+  core.fetchAlso(env.GAY_FETCH_ALSO);
   const out = await settle(core.scheduled(event), env, Date.now() + core.settings['deadline-ms'], id, req);
   req.sub?.close();
+  await later(out, env, id);
   const status = out.reply ? out.reply.status : out.stream ? out.stream.status : 500;
   if (out.stream) core.drop(out.k, out.generation);
   if (out.late) console.error(`[${app.main}] cron ${controller.cron} (${id}): no answer in ${core.settings['deadline-ms']} ms`);
@@ -171,7 +184,8 @@ async function readBody(request, limit) {
   return buf.length > limit ? null : buf;
 }
 
-async function handle(request, env) {
+async function handle(request, env, ctx) {
+  core.fetchAlso(env.GAY_FETCH_ALSO);
   const s = core.settings;
   const kb = s['body-kb'];
   const body = await readBody(request, kb * 1024);
@@ -197,6 +211,8 @@ async function handle(request, env) {
   // the next part the stream sends.
   request.signal?.addEventListener('abort', () => req.sub?.close(true));
   let out = await settle(core.begin(meta, body), env, deadline, id, req);
+  // What the reply left for later runs once it is sent (as gay-server does).
+  if (out.later?.length) ctx?.waitUntil(later(out, env, id));
   // A streamed reply keeps its subscriptions until the stream ends.
   if (!out.stream) req.sub?.close();
   if (out.late) return jsonReply(504, { error: `no answer in ${s['deadline-ms']} ms (app.yaml limits.deadline-ms)`, id });
@@ -268,6 +284,20 @@ function parts(head, env, id, req) {
   });
 }
 
+/** A reply's `later` jobs: all at once, with a request's deadline; a
+ * failed one is logged, and nothing waits for the answers. */
+async function later(out, env, id) {
+  if (!out.later?.length) return;
+  const deadline = Date.now() + core.settings['deadline-ms'];
+  const answers = await Promise.all(out.later.map((j) => job(j, env, deadline, {})));
+  answers.forEach(([, a], n) => {
+    if (a && a.error !== undefined && a.ok !== true) {
+      const kind = Object.keys(out.later[n]).find((k) => k !== 'i');
+      console.error(`[${app.main}] request ${id}: later ${kind}: ${a.error}`);
+    }
+  });
+}
+
 const failed = (error) => ({ ok: false, error: String(error && error.message ? error.message : error) });
 
 /** Do one job: [i, its answer]. */
@@ -276,6 +306,7 @@ async function job(j, env, deadline, req) {
   try {
     if (j.fetch) return [i, await doFetch(j.fetch)];
     if (j.channel) return [i, await channel(j.channel, env, deadline, req)];
+    if (j.pbkdf2) return [i, await pbkdf2(j.pbkdf2)];
     if ('sleep' in j) {
       await new Promise((ok) => setTimeout(ok, Math.min(j.sleep, Math.max(0, deadline - Date.now()))));
       return [i, null];
@@ -292,10 +323,25 @@ async function job(j, env, deadline, req) {
   }
 }
 
+const fromHex = (h) => new Uint8Array(h.match(/../g)?.map((x) => parseInt(x, 16)) || []);
+const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** A password's PBKDF2-SHA256 (32 bytes) in WebCrypto: {derived: hex}. The
+ * module builds or checks the hash from it (crates/ys-server-core/src/password.rs). */
+async function pbkdf2(p) {
+  try {
+    const key = await crypto.subtle.importKey('raw', enc.encode(p.password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(p.salt), iterations: p.iterations }, key, 256);
+    return { derived: toHex(bits) };
+  } catch (e) {
+    return { error: e && e.message ? e.message : String(e) };
+  }
+}
+
 /** A checked request: {status, text}, or {error}. */
 async function doFetch(f) {
   const headers = { accept: 'application/json', 'user-agent': f['user-agent'] };
-  if (f.method === 'POST') headers['content-type'] = 'application/json';
+  if (f.method === 'POST') headers['content-type'] = f['content-type'] || 'application/json';
   for (const [k, v] of f.headers) headers[k] = v;
   try {
     const r = await fetch(f.url, {
@@ -399,6 +445,14 @@ async function sqlBatch(db, list) {
   }
 }
 
+// crates/gay-server/src/storage.rs KV_ADD: one statement, so a counter is
+// atomic on D1 as on SQLite. Keep the two the same.
+const KV_ADD = 'INSERT INTO _kv (key, value, expires) VALUES (?1, CAST(?2 AS TEXT), ?3) '
+  + 'ON CONFLICT (key) DO UPDATE SET '
+  + 'value = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN CAST(?2 AS TEXT) ELSE CAST(CAST(_kv.value AS INTEGER) + ?2 AS TEXT) END, '
+  + 'expires = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN ?3 ELSE _kv.expires END '
+  + 'RETURNING CAST(value AS INTEGER) AS v';
+
 async function kv(db, m) {
   const now = Math.floor(Date.now() / 1000);
   const live = '(expires IS NULL OR expires > ?2)';
@@ -423,6 +477,17 @@ async function kv(db, m) {
     await db.prepare('INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)').bind(text(m.put, 'put'), value, expires).run();
     return { ok: true };
   }
+  if ('add' in m) {
+    let expires = null;
+    if (m.ttl !== undefined && m.ttl !== null) {
+      if (!(typeof m.ttl === 'number' && m.ttl > 0)) return failed('kv ttl wants seconds');
+      expires = now + Math.ceil(m.ttl);
+    }
+    const n = m.n === undefined || m.n === null ? 1 : m.n;
+    if (!Number.isSafeInteger(n)) return failed('kv add wants a whole number n');
+    const v = await db.prepare(KV_ADD).bind(text(m.add, 'add'), n, expires, now).first('v');
+    return { ok: true, value: v };
+  }
   if ('delete' in m) {
     const r = await db.prepare('DELETE FROM _kv WHERE key = ?1').bind(text(m.delete, 'delete')).run();
     return { ok: true, deleted: r.meta.changes > 0 };
@@ -436,7 +501,7 @@ async function kv(db, m) {
       .all();
     return { ok: true, keys: r.results.map((x) => x.key) };
   }
-  return failed('kv wants get, put, delete or list');
+  return failed('kv wants get, put, add, delete or list');
 }
 
 // ---- channels (docs/server.md, "Channels"): the same asks and answers as

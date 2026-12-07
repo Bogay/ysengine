@@ -8,13 +8,15 @@
 //! - `{"hash" ..}`, `{"hmac" ..}`, `{"same" ..}`, `{"jwt" ..}`,
 //!   `{"sign-jwt" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness
 //! - `{"channel" ..}`: pub/sub channels ([`crate::channels`]), kept by the host
+//! - `{"password-hash" ..}`, `{"password-check" ..}`: [`crate::password`],
+//!   slow on purpose, so the host runs them off the isolate's thread
 
 use crate::config::AppConfig;
 use crate::{channels, crypto, http};
 use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "channel"];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "channel", "password-hash", "password-check"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})
@@ -47,6 +49,8 @@ pub enum Sorted {
     Random(Value),
     /// A channel ask, checked; the host keeps the channels.
     Channel(channels::Ask),
+    /// `password-hash` or `password-check` ([`crate::password`]), whole.
+    Password(Value),
 }
 
 /// Sort one ask. `left_ms` is the time to the request's deadline (a fetch's
@@ -74,6 +78,7 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
         },
         "sql" | "sql-batch" | "kv" => Sorted::Store(effect.clone()),
         "random" => Sorted::Random(m["random"].clone()),
+        "password-hash" | "password-check" => Sorted::Password(effect.clone()),
         "channel" => match channels::parse(&m["channel"]) {
             Ok(a) => Sorted::Channel(a),
             Err(e) => Sorted::Done(failed(e)),

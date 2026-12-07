@@ -1,7 +1,9 @@
 // node crates/gay-server/workers/e2e.mjs: e2e-app/ on gay-server and as a
 // Cloudflare Worker under `wrangler dev`, with the same checks on each:
 // every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch, channels), errors,
-// 404/405, HEAD, the body limit, a streamed reply, a scheduled run, content: and static: files.
+// 404/405, HEAD, the body limit, a streamed reply, a scheduled run, content: and static: files,
+// req.cookies, a header sent twice, `later` work, and a form POST to a local echo server
+// that --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach.
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
@@ -9,6 +11,7 @@
 // (and the wasm module, which needs the wasm32-unknown-unknown target).
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer as httpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -144,16 +147,77 @@ async function checks(base, where) {
     [[301, 307, 308].includes(bare.status), new URL(bare.headers.get('location'), base).pathname], [true, '/docs/']);
 }
 
+async function seams(base, where, echo) {
+  check(`${where}: req.cookies`, await getJson(base, '/cookies', { headers: { cookie: 'sid=abc; theme="dark"; bad name=1' } }), [200, { sid: 'abc', theme: 'dark' }]);
+  const two = await fetch(base + '/set-cookies');
+  check(`${where}: a header given a list goes out once per item`, [two.status, two.headers.getSetCookie()], [204, ['a=1; Path=/', 'b=2; Path=/; HttpOnly', 'c=3']]);
+  const sent = await fetch(base + '/later');
+  check(`${where}: a reply with later work`, [sent.status, await sent.text()], [200, 'sent']);
+  let seen;
+  for (let i = 0; i < 20; i++) {
+    seen = await getJson(base, '/later-seen');
+    if (seen[1]) break;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  check(`${where}: the later work ran`, seen, [200, { at: true }]);
+  check(`${where}: a form POST to a --fetch-also host`, await getJson(base, `/form?to=${encodeURIComponent(echo + '/token')}`), [200, {
+    ok: true, body: { method: 'POST', type: 'application/x-www-form-urlencoded', body: 'a=1+2&b=x%26y&n=3' }, error: null,
+  }]);
+}
+
+// A hash made on the other target, to check on this one (each checks both formats).
+const otherHash = {};
+
+async function pr2(base, where) {
+  check(`${where}: kv-add counts in one step`, await getJson(base, '/kv-add'), [200, [1, 3, 2]]);
+  const verifier = 'dBjftJeZ4CVP-mJ0EHftaYhDr0JxXvmcExs0GqAlKJGg';
+  const { createHash, pbkdf2Sync, randomBytes } = await import('node:crypto');
+  check(`${where}: sha256 as base64url (PKCE)`, await getJson(base, `/sha-b64?v=${verifier}`), [200, createHash('sha256').update(verifier).digest('base64url')]);
+  const own = where === 'Worker' ? 'pbkdf2-sha256' : 'argon2id';
+  check(`${where}: password-hash then check right, wrong, and with no hash`, await getJson(base, '/password'), [200, {
+    prefix: own,
+    checks: [{ ok: true, match: true, rehash: false }, { ok: true, match: false, rehash: false }, { ok: true, match: false, rehash: false }],
+  }]);
+  const post = (body) => getJson(base, '/password-check', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  check(`${where}: a hash that isn't one`, (await post({ password: 'x', hash: '$md5$abc' }))[1].ok, false);
+  // A PBKDF2 hash as the Worker makes them, made here; the argon2id one is gay-server's.
+  const salt = randomBytes(16);
+  const b64 = (b) => b.toString('base64').replace(/=+$/, '');
+  otherHash['pbkdf2-sha256'] ??= ['', 'pbkdf2-sha256', 'i=1000', b64(salt), b64(pbkdf2Sync('correct horse', salt, 1000, 32, 'sha256'))].join('$');
+  const [, made] = await getJson(base, '/password-hash');
+  if (own === 'argon2id') otherHash.argon2id = made.hash;
+  for (const [fmt, hash] of Object.entries(otherHash)) {
+    if (fmt === own) continue;
+    check(`${where}: checks a ${fmt} hash, and asks to rehash it`, await post({ password: 'correct horse', hash }), [200, { ok: true, match: true, rehash: true }]);
+  }
+}
+
 async function hmacHex(key, text) {
   const { createHmac } = await import('node:crypto');
   return createHmac('sha256', key).update(text).digest('hex');
 }
 
 const state = mkdtempSync(join(tmpdir(), 'gay-server-e2e-'));
+// What a form POST sent, answered as JSON (an OAuth token endpoint's place).
+const echoServer = httpServer((req, res) => {
+  let body = '';
+  req.on('data', (d) => { body += d; });
+  req.on('end', () => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ method: req.method, type: req.headers['content-type'], body }));
+  });
+});
+await new Promise((ok) => echoServer.listen(0, '127.0.0.1', ok));
+const echoHost = `127.0.0.1:${echoServer.address().port}`;
+const echo = `http://${echoHost}`;
 try {
   const port = await freePort();
-  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--test-scheduled', '--quiet'],
-    { base: `http://127.0.0.1:${port}` }, (b) => checks(b, 'gay-server'));
+  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--test-scheduled', '--quiet', '--fetch-also', echoHost],
+    { base: `http://127.0.0.1:${port}` }, async (b) => {
+      await checks(b, 'gay-server');
+      await seams(b, 'gay-server', echo);
+      await pr2(b, 'gay-server');
+    });
 
   const wrangler = findWrangler();
   if (!wrangler) {
@@ -162,12 +226,18 @@ try {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     const wport = await freePort();
-    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false', '--test-scheduled'];
+    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false', '--test-scheduled',
+      '--var', `GAY_FETCH_ALSO:${echoHost}`];
     await serve('Worker (wrangler dev)', wrangler, args,
       { cwd: dist, base: `http://127.0.0.1:${wport}`, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } },
-      (b) => checks(b, 'Worker'));
+      async (b) => {
+        await checks(b, 'Worker');
+        await seams(b, 'Worker', echo);
+        await pr2(b, 'Worker');
+      });
   }
 } finally {
+  echoServer.close();
   rmSync(state, { recursive: true, force: true });
 }
 console.log(failed ? `${failed} failed` : 'all passed');

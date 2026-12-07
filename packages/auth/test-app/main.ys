@@ -1,0 +1,73 @@
+!ys-0
+
+# Every part of the auth package, as an app uses it, answering JSON.
+
+routes =::
+- [GET,  /,                        whoami]
+- [POST, /sign-up,                 sign-up]
+- [POST, /sign-in,                 sign-in]
+- [POST, /sign-out,                sign-out]
+- [POST, /password,                set-password, [need-account]]
+- [GET,  /ways,                    ways, [need-account]]
+- [POST, /unlink/:provider,        unlink, [need-account]]
+- [GET,  /auth/:provider,          oauth-start]
+- [GET,  /auth/:provider/callback, oauth-callback]
+- [POST, /tokens,                  token-new, [need-account]]
+- [GET,  /tokens,                  tokens, [need-account]]
+- [POST, /tokens/revoke,           token-revoke, [need-account]]
+- [POST, /link-code,               link-code, [need-account]]
+- [POST, /api/link,                link-claim]
+- [GET,  /api/me,                  api-me, [need-token]]
+- [GET,  /csrf,                    csrf-of, [need-account]]
+
+middleware =:: [session-load, csrf]
+
+defn whoami(req): json(hash-map('account' req.account))
+
+defn csrf-of(req): json(csrf-token(req))
+
+# An auth result as JSON: 200, or 400 with its error.
+defn answer(r): json(if(get(r 'ok') 200 400) r)
+
+# Signed in: a new session, and the account.
+defn signed-in(req):
+  fn(r):
+    if get(r 'ok'):
+      session-start(req get(r 'account') answer(r))
+      answer(r)
+
+defn sign-up(req): auth-sign-up(req get(req.body 'name') get(req.body 'password') signed-in(req))
+
+defn sign-in(req): auth-sign-in(req get(req.body 'name') get(req.body 'password') signed-in(req))
+
+defn sign-out(req): session-end(req json(hash-map('ok' true)))
+
+defn set-password(req): auth-set-password(req req.account get(req.body 'password') answer)
+
+defn ways(req): auth-ways(req.account json)
+
+defn unlink(req): auth-unlink(req.account req.params.provider answer)
+
+defn oauth-start(req): auth-oauth-start(req req.params.provider get(req.query 'next'))
+
+# A sign-in or a new account starts a session; a link keeps the one there is.
+defn oauth-callback(req):
+  auth-oauth-callback req req.params.provider:
+    fn(r):
+      go =: redirect(303 get(r 'next' '/'))
+      cond:
+        not(get(r 'ok')): answer(r)
+        get(r 'linked'): go
+        else: session-start(req get(r 'account') go)
+
+defn token-new(req): auth-token-new(req req.account get(req.body 'label' 'test') answer)
+
+defn tokens(req): auth-tokens(req.account json)
+
+defn token-revoke(req): auth-token-revoke(req.account get(req.body 'id') json)
+
+defn link-code(req): auth-link-code(req.account answer)
+
+defn link-claim(req): auth-link-claim(req get(req.body 'code') get(req.body 'label' 'game') answer)
+
+defn api-me(req): json(hash-map('account' req.account))

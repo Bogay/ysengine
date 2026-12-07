@@ -136,7 +136,7 @@ defn view(s): scene-draw(s)
 | `scene-draw(s)` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`, a child's added to its parent's), posed by its timeline clip and placed by its parent. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Effect looks draw their effect, and the effects playing on the `"world"` layer of `s["vfx"]` sort in by their `z`. Every command carries `id` (entity id or layer name), for picking. |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, hidden ones too, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
 | `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). An event with `vfx` plays that effect at the entity and comes back with `"vfx-id"` (see "Effects from clip events"). |
-| `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
+| `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip, or a clip of the glTF file a mesh look draws. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
 | `scene-anim-restart(s id name)` | The same, but always from the start (play a one-shot again). |
 | `scene-posed(s id)` | Entity `id` as it is drawn, in the world: where its body is, posed by its timeline clip, then placed by its parent (see "Parent and child entities"). Use it for collisions and game logic; `scene-entity` keeps the authored (local) values. nil for an unknown id. |
 | `scene-clips(s)` | The clips entities can play: the spawned files' `animations`, then `s["animations"]`, which win. |
@@ -191,6 +191,35 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   - id: coin
     pos: [120, 80]
     look: {sprite: items, anim: spin, w: 32, h: 32}
+  ```
+- **Animated mesh looks.** A look `{mesh: robot, anim: Idle}` plays a clip
+  of the glTF file itself (see [Animated meshes](../../README.md#animated-meshes)), not one from
+  `animations/`: it draws the `mesh` command with `anim` and `time`, the
+  entity's `anim` player time, which `scene-animate` moves as for sprites.
+  `scene-anim-play(s id "Walking")` switches the clip (a player clip that is
+  not in `animations/` names a clip of the mesh), and `fade: 0.2` on the look
+  blends the old clip out and the new one in over 0.2 seconds after a switch
+  (the player keeps the old clip and its time in `from`). `loop: false`
+  passes through to the mesh, and so does an `anim` that is already a blend
+  list `[[clip time weight] ...]`, and `attach` (things held on the mesh's
+  bones; see the README). The engine checks the clip names when it
+  draws, so a wrong one is an error then. A non-looping mesh clip sends no
+  `end` event: the prelude does not know its length (`{"pick" "mesh"}` does).
+  A timeline clip on the same entity still poses it, as on any entity.
+
+  ```yaml
+  # scenes/yard.yaml
+  entities:
+  - id: hero
+    pos: [0, 0, 0]
+    scale: 0.5
+    look: {mesh: robot, anim: Idle, fade: 0.25}
+  ```
+
+  ```yaml
+  defn update(s in):
+    s1 =: scene-animate(s in.dt).0
+    if in.down.right: scene-anim-play(s1 "hero" "Running") scene-anim-play(s1 "hero" "Idle")
   ```
 - **Timeline clips.** An entity with `anim: {clip: <name>}` plays the
   [timeline](timeline.md) clip `animations/<name>.yaml` (a file with `tracks`).

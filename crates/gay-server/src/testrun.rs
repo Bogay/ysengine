@@ -65,7 +65,7 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
         let slot = match &db_file {
             Some(p) => {
                 remove(p);
-                Some(Slot::new(p.clone(), migrations(dir)?).map_err(|e| format!("{shown}: {e}"))?)
+                Some(Slot::new(p.clone(), migrations(dir, &app.config.requires)?).map_err(|e| format!("{shown}: {e}"))?)
             }
             None => None,
         };
@@ -172,6 +172,17 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
             }
         }
     };
+    // What the reply left for later, done for real with --db (the next
+    // test of the file sees it); without, the test can check reply `later`.
+    if let Some(db) = db {
+        for e in reply.later() {
+            if let Some(a) = local(&e, db, case.now)
+                && a.get("ok") == Some(&Value::Bool(false))
+            {
+                return Err(format!("a later ask failed: {e}\n  {a}"));
+            }
+        }
+    }
     let left = answers.count();
     if left > 0 {
         return Err(format!("{left} answer(s) left over: the app made {n} ask(s)"));
@@ -190,6 +201,11 @@ fn check_reply(want: &serde_json::Map<String, Value>, got: &Reply) -> Result<(),
                     got.headers.iter().any(|(n, x)| *n == name && v.as_str().is_some_and(|v| v == x))
                 })
             }),
+            // Each effect as an ask is checked: the keys listed.
+            "later" => {
+                let got = got.later();
+                w.as_array().is_some_and(|w| w.len() == got.len() && w.iter().zip(&got).all(|(w, g)| partial(w, g)))
+            }
             _ => got.data.get(k).is_some_and(|g| same(w, g)),
         };
         if !ok {
