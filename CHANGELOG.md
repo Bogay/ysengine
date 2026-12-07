@@ -13,6 +13,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   are answered in place for numbers (and small maps), and each value is 24 bytes instead of 64. The
   example games' stress tests tick 16% to 31% faster on desktop and 30% to 40% faster in the browser, with
   the same results. `add`/`sub`/`nth` are no longer faster than `+ - p.0` (docs/performance.md).
+- **Package registries.** `gay-engine pkg add <game> reg:trail@^1.2` takes the newest version
+  that fits from a registry (`--registry`, `GAY_REGISTRY` or `registry:` in the game's
+  `plugins.yaml`), checks it against the registry's hash, and adds what it `requires` from the same
+  registry. Ranges follow Cargo (`^`, `~`, `>=`, exact). `pkg update` follows the range; `pkg
+  install` needs only the lock. `pkg search`, `pkg publish` (to an https registry with a token from
+  `pkg login` or `GAY_REGISTRY_TOKEN`, or to a folder) and `pkg login` are new.
 - **gay-server backups and JSON logs.** `gay-server db backup <app> out.sqlite` copies an app's
   database consistently while the server runs; `gay-server db restore <app> in.sqlite` checks a copy
   and puts it in place (keeping the old one as `<db>.old`), and refuses while a server has the

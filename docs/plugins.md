@@ -139,6 +139,7 @@ gay-engine pkg add games/mygame git+https://github.com/someone/gay-trail#v1.2
 gay-engine pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
 gay-engine pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
 gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
+gay-engine pkg add games/mygame reg:trail@^1.2        # the newest 1.x from a registry (below)
 gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
 gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing]
 gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
@@ -155,6 +156,7 @@ Sources:
 | `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too (`git+http://` only from this machine). Runs your `git`, so private repositories work with your own credentials; with `--subdir`, only that folder is read. Files come out as committed, whatever your `core.autocrlf`, so the hash is the same on every machine. |
 | `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
 | `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
+| `reg:trail@^1.2` | the newest version of `trail` in a registry that fits the range, and what it `requires` (below). |
 
 To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest
 and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
@@ -221,10 +223,76 @@ Rules worth knowing:
   is never replaced without `--force`.
 - **One copy of each.** Every plugin shares one namespace with the game, so a
   game has one version of a package. `pkg add` warns about plugins a package
-  `requires` that the game doesn't have yet; add them with `pkg add` too.
+  `requires` that the game doesn't have yet; add them with `pkg add` too (a
+  `reg:` package brings them from its registry).
 - **A package is plain files:** no links, at most 10,000 files and 64 MB.
 - `npm:` and `oci://` sources are reserved for later engines, which will name
   what they can't fetch.
+
+### Registries
+
+A registry lists packages by name and version, so a game can ask for
+`reg:trail@^1.2` instead of a URL. There is no official one: a registry is
+a server you run (a gay-server app for it, `backend/registry`, is planned) or a
+folder with the same layout, for a team share or tests, which any static host
+can serve read-only.
+
+```bash
+gay-engine pkg add games/mygame reg:trail@^1.2 --registry https://reg.example.org
+GAY_REGISTRY=https://reg.example.org gay-engine pkg add games/mygame reg:trail
+gay-engine pkg search "particle trail" --registry https://reg.example.org
+gay-engine pkg login https://reg.example.org < token.txt    # keep your API token in the OS keychain
+gay-engine pkg publish plugins/trail --registry https://reg.example.org
+gay-engine pkg publish plugins/trail --registry ../team-registry           # a folder
+```
+
+The registry is `--registry`, else `GAY_REGISTRY`, else `registry:` in the
+game's `plugins.yaml` (a folder there is from the game's folder):
+
+```yaml
+# plugins.yaml
+registry: https://reg.example.org
+```
+
+Ranges follow Cargo: `^1.2` is 1.2.0 up to 2.0.0 (`^0.2` stays in 0.2.x),
+`~1.2.3` is 1.2.x from 1.2.3, `>=1.2` that or newer, `1.2.3` (or `=1.2.3`)
+exactly that and `1.2` any 1.2.x; no range is any version. `pkg add` takes the
+newest version that fits, isn't yanked and runs on this engine (a version's
+`engine`), checks its files against the hash the registry lists, and then adds
+what the package `requires` that the game doesn't have, from the same registry:
+`requires: [geom]` takes the newest `geom`, `{name: geom, version: "1.1"}` the
+newest from 1.1. A plugin the game already has is kept, with a warning when it
+is older than a package needs. The lock keeps the range as the `source`, the
+file it resolved to and the registry:
+
+```yaml
+  "trail":
+    source: "reg:trail@^1.2"
+    resolved: "https://reg.example.org/files/trail/1.4.0.gay"
+    version: "1.4.0"
+    hash: "sha256-..."
+    "registry": "https://reg.example.org"
+```
+
+`pkg install` fetches `resolved`, so it never needs the registry again (a
+yanked version still installs from a lock); `pkg update` asks the registry for
+the newest version in the range.
+
+`pkg publish <plugin-folder>` packs the folder as `pkg pack` does and sends
+it. The package needs a `plugin.yaml` with a name and a whole version
+(`1.2.0`), and a version is published once. An `https://` registry wants an
+API token: `pkg login <registry>` reads it from standard input into the OS
+keychain, or set `GAY_REGISTRY_TOKEN`. A folder registry needs none: publish
+writes the file and its index entry.
+
+What a registry serves, from its top URL or folder:
+
+| path | what |
+| --- | --- |
+| `index/<name>.json` | `{"name" "description" "versions" [{"version" "file" "hash" "requires" "engine" "yanked"}]}`: `file` is from the registry's top (or a full URL), `hash` the files' `sha256-...` |
+| `files/<name>/<version>.gay` | each version's `.gay` |
+| `search?q=words` | `{"packages" [{"name" "version" "description"}]}`; a folder is searched by reading its index files |
+| `PUT packages/<name>` | publish: the `.gay` as the body, with `Authorization: Bearer <token>`, `x-gay-version` and `x-gay-hash`; answers `{"ok" true}` or `{"error" ..}` |
 
 ### Packages online and in replays
 
