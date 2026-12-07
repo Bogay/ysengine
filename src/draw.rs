@@ -576,9 +576,11 @@ pub trait Textures {
         None
     }
     /// Mesh `mesh` (from `mesh()`) posed at the blend of `layers` of its
-    /// animation clips, as a mesh id for this frame: an `anim` mesh draw.
-    /// With `looping` times wrap around each clip, else they stop at its ends.
-    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool) -> Result<u32, String> {
+    /// animation clips (at rest without any), with morph target weights
+    /// `morph` set by name, as a mesh id for this frame: an `anim` or
+    /// `morph` mesh draw. With `looping` times wrap around each clip, else
+    /// they stop at its ends.
+    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)]) -> Result<u32, String> {
         Err("animated meshes need the GPU renderer".into())
     }
     /// The matrices of the nodes `names` of mesh `mesh` (from `mesh()`),
@@ -589,8 +591,8 @@ pub trait Textures {
     }
     /// What a `{"pick" "mesh" "mesh" name}` effect (`ask`) answers: the
     /// mesh's clips and their lengths in seconds, its rest bounds and its
-    /// node names, `{"anims" {name seconds} "bounds" [[x y z] [x y z]]
-    /// "nodes" [name ...]}`, and with `"joints" [name ...]` (and `anim`,
+    /// node and morph target names, `{"anims" {name seconds} "bounds"
+    /// [[x y z] [x y z]] "nodes" [name ...] "morphs" [name ...]}`, and with `"joints" [name ...]` (and `anim`,
     /// `time`, `loop` as on a draw) those nodes' matrices then.
     fn mesh_info(&mut self, _ask: &Value) -> Result<Value, String> {
         Err("3D meshes need the GPU renderer".into())
@@ -618,6 +620,31 @@ pub struct AnimLayer<'a> {
     pub weight: f32,
     /// This clip's own `loop` in a blend; `None` takes the command's.
     pub looping: Option<bool>,
+}
+
+/// A `mesh` command's `morph`: `{target weight}`, morph target weights by
+/// name (the file's `extras.targetNames`), each a finite number.
+pub fn mesh_morph<'v, N: Node<'v>>(cmd: N) -> Result<Vec<(std::borrow::Cow<'v, str>, f32)>, String> {
+    let Some(m) = cmd.get("morph") else { return Ok(Vec::new()) };
+    let shape = "mesh morph wants a map of target name to weight";
+    let mut out = Vec::new();
+    for (k, v) in m.entries().ok_or(shape)? {
+        let w = v.as_f64().filter(|w| w.is_finite()).ok_or(shape)?;
+        out.push((k, w as f32));
+    }
+    if out.len() > 256 {
+        return Err("mesh morph: at most 256 targets".into());
+    }
+    Ok(out)
+}
+
+/// The error for `anim` or `morph` on a mesh without a rig.
+pub fn no_rig(layers: &[AnimLayer], morph: &[(&str, f32)]) -> String {
+    if layers.is_empty() && !morph.is_empty() {
+        "morph: this mesh has no morph targets".into()
+    } else {
+        "anim: this mesh has no animations (a glTF file with animations or skins)".into()
+    }
 }
 
 /// A `mesh` command's (or mesh pick's) `loop`: true unless it says false.
@@ -730,7 +757,8 @@ pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32
     let round = |x: f32| (x as f64 * 1e6).round() / 1e6;
     let anims: serde_json::Map<String, Value> = rig.map(|r| r.clips.iter().map(|c| (c.name.clone(), json!(round(c.duration)))).collect()).unwrap_or_default();
     let nodes: Vec<&str> = rig.map(|r| r.names.iter().map(String::as_str).collect()).unwrap_or_default();
-    let mut out = json!({"anims": anims, "bounds": [bounds.0, bounds.1], "nodes": nodes});
+    let morphs: Vec<&str> = rig.map(|r| r.morph_names()).unwrap_or_default();
+    let mut out = json!({"anims": anims, "bounds": [bounds.0, bounds.1], "nodes": nodes, "morphs": morphs});
     if let Some(want) = ask.get("joints") {
         let names: Vec<&str> = want.as_array().and_then(|a| a.iter().map(Value::as_str).collect()).ok_or("pick mesh joints wants a list of node names")?;
         let rig = rig.ok_or("pick mesh joints: this mesh has no nodes (a glTF file with animations or skins)")?;
@@ -814,11 +842,14 @@ impl Textures for MeshFiles<'_> {
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         self.loaded(mesh).ok().map(|m| m.0)
     }
-    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool) -> Result<u32, String> {
+    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool, morph: &[(&str, f32)]) -> Result<u32, String> {
         // Checked as the GPU checks it; picked by its rest bounds.
         match &self.loaded(mesh)?.1 {
-            Some(rig) => rig_layers(rig, layers, looping).map(|_| mesh),
-            None => Err("anim: this mesh has no animations (a glTF file with animations or skins)".into()),
+            Some(rig) => {
+                let resolved = rig_layers(rig, layers, looping)?;
+                rig.morph_weights(&resolved, morph).map(|_| mesh)
+            }
+            None => Err(no_rig(layers, morph)),
         }
     }
     fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
@@ -2048,8 +2079,10 @@ impl<'a> Builder<'a> {
             let mut id = base;
             let looping = mesh_looping(cmd)?;
             let layers = cmd.get("anim").map(|a| anim_layers(cmd, a)).transpose()?;
-            if let Some(layers) = &layers {
-                id = self.textures.posed_mesh(id, layers, looping)?;
+            let morph_named = mesh_morph(cmd)?;
+            let morph: Vec<(&str, f32)> = morph_named.iter().map(|(k, w)| (k.as_ref(), *w)).collect();
+            if layers.is_some() || !morph.is_empty() {
+                id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph)?;
             }
             let t = self.texture3d(cmd, "mesh", "texture")?;
             let (scene, pass) = self.scene3d();
@@ -5186,7 +5219,7 @@ mod tests {
         fn mesh(&mut self, name: &str) -> Result<u32, String> {
             Ok(if name == "bot" { 7 } else { 0 })
         }
-        fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool) -> Result<u32, String> {
+        fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool, _: &[(&str, f32)]) -> Result<u32, String> {
             Ok(mesh + 100)
         }
         fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {

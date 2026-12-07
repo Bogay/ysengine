@@ -784,7 +784,17 @@ struct Prim {
     indices: Vec<u32>,
     /// Per vertex: JOINTS_0 and WEIGHTS_0, when the primitive has both.
     skin: Option<Vec<([u32; 4], [f32; 4])>>,
+    /// Morph targets: per target, each vertex's POSITION offset and, when
+    /// the target has one, its NORMAL offset.
+    targets: Vec<MorphTarget>,
 }
+
+/// One morph target of a primitive: offsets per vertex.
+pub(crate) type MorphTarget = (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>);
+
+/// Most morph targets a primitive may have, so a hostile file can't make
+/// posing slow.
+const MAX_TARGETS: usize = 64;
 
 /// The pieces of a glTF file needed to read its triangles.
 struct Gltf {
@@ -917,6 +927,23 @@ impl Gltf {
             Ok(Some(rows.into_iter().map(|r| [r[0], r[1], r[2], r[3]]).collect()))
         };
         let (joints, weights) = (four("JOINTS_0")?, four("WEIGHTS_0")?);
+        let targets_json = p.get("targets").and_then(Value::as_array).map_or(&[][..], |a| a);
+        if targets_json.len() > MAX_TARGETS {
+            return Err(format!("{} morph targets; a primitive may have at most {MAX_TARGETS}", targets_json.len()));
+        }
+        let mut targets = Vec::with_capacity(targets_json.len());
+        for t in targets_json {
+            let three = |k: &str| -> Result<Option<Vec<[f32; 3]>>, String> {
+                let Some(a) = t.get(k).and_then(Value::as_u64) else { return Ok(None) };
+                let rows = self.floats(a as usize)?;
+                if rows.len() < n || rows.iter().any(|r| r.len() != 3) {
+                    return Err(format!("morph target {k} accessor has the wrong type or count"));
+                }
+                Ok(Some(rows.into_iter().take(n).map(|r| [r[0], r[1], r[2]]).collect()))
+            };
+            let pos = three("POSITION")?.unwrap_or_else(|| vec![[0.0; 3]; n]);
+            targets.push((pos, three("NORMAL")?));
+        }
         let skin = match (joints, weights) {
             (Some(j), Some(w)) => Some(j.into_iter().zip(w).map(|(j, w)| (j.map(|x| x as u32), w)).collect()),
             _ => None,
@@ -928,6 +955,7 @@ impl Gltf {
             uvs: (0..n).map(uv).collect(),
             indices: indices[..indices.len() / 3 * 3].to_vec(),
             skin,
+            targets,
         }))
     }
 
