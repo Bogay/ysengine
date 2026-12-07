@@ -26,6 +26,7 @@ const USAGE: &str = "usage:
       --metrics ADDR                   Prometheus metrics at http://ADDR/metrics (or app.yaml metrics)
       --test-scheduled                 GET /__scheduled?cron=.. runs scheduled(event) now (always on in dev)
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
+  gay-server lint <app>... [-D|-W|-A RULE] [--strict] [--json]          check the app's YS without running it
   gay-server routes <app>                                                  print the route table
   gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
@@ -128,6 +129,9 @@ fn main() {
     if matches!(cmd, "" | "-h" | "--help" | "help") {
         println!("{USAGE}");
         return;
+    }
+    if cmd == "lint" {
+        exit(gay_server::lint::run(&args[1..]));
     }
     let Some(dir) = args.get(1).filter(|a| !a.starts_with("--")).map(PathBuf::from) else { die(USAGE) };
     let rest = &args[2..];

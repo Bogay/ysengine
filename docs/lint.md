@@ -16,7 +16,8 @@ gay-engine lint --explain unused-local      # what a rule checks and why
 
 Each line reads `games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
 column, the level, the rule and the message. It checks a game's `main.ys`, `src/*.ys` and
-`plugins/<name>/*.ys`.
+`plugins/<name>/*.ys`. A gay-server app (a folder with `app.yaml`) has the server prelude, not
+the game's: lint it with `gay-server lint` ([server.md](server.md#lint)).
 
 `run`, `test` and `shot` print what the `correctness` rules find (and the `shadow` warnings) when
 they load a game, so a name nothing defines shows before the line that uses it runs.
