@@ -49,4 +49,3 @@ pub fn build(i: &Incoming) -> Result<Map<String, Value>, String> {
     m.insert("env".into(), Value::Object(i.env.clone()));
     Ok(m)
 }
-

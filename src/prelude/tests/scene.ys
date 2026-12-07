@@ -168,6 +168,37 @@ sa-end =: scene-animate(sa-s0 0.45)
 sa-ends =: vector(sa-end.1 scene-animate(sa-end.0 0.1).1 scene-animate(sa-s0 0.1).1)
 sa-own =: assoc(sa-s1 "animations" {"run" {"frames" ["own"] "fps" 1}})
 
+# ---- mesh looks play the glTF file's clips
+
+sm-env =::
+  scenes:
+    bots:
+      entities:
+      - {id: bot, pos: [0, 0, 0], look: {mesh: robot, anim: Idle, fade: 0.2}}
+      - {id: still, pos: [1, 0, 0], look: {mesh: robot}}
+      - {id: run, pos: [2, 0, 0], anim: {clip: Running, t: 0.5}, look: {mesh: robot, loop: false}}
+      - {id: mix, pos: [3, 0, 0], look: {mesh: robot, anim: [[Idle, 0, 1]]}}
+    badfade:
+      entities:
+      - {id: b, look: {mesh: robot, anim: Idle, fade: soon}}
+    flat:
+      entities:
+      - {id: f, anim: {clip: Running}, look: {rect: [2, 2]}}
+  prefabs: {}
+  animations: {}
+
+sm-s0 =: engine-split(scene-spawn({} scene-file(sm-env "bots"))).0
+sm-s1 =: scene-animate(sm-s0 0.5).0
+sm-s2 =: scene-anim-play(sm-s1 "bot" "Walking")
+sm-s3 =: scene-animate(sm-s2 0.05).0
+sm-s4 =: scene-animate(sm-s3 0.25).0
+sm-dr =: \(into({} map(\(vector(get(_ "id") _)) scene-draw(_))))
+sm-d1 =: sm-dr(sm-s1)
+sm-d3 =: sm-dr(sm-s3)
+sm-d4 =: sm-dr(sm-s4)
+sm-err-fade =: try(scene-file(sm-env "badfade") catch(Exception e ex-message(e)))
+sm-err-flat =: try(scene-file(sm-env "flat") catch(Exception e ex-message(e)))
+
 # ---- timeline clips on entities (anim {clip}, scene-posed)
 
 st-env =::
@@ -381,6 +412,17 @@ lt-cam =: scene-camera-view({"camera" {"x" 100 "y" 0 "zoom" 1 "home" [0 0]}} 100
   expect("scene-clips are the files' clips" sort(keys(scene-clips(sa-s0))) ["bad" "run" "spin"])
   expect("a live edit of a clip reaches the draw" get(scene-draw(sa-e1).0 "region") "r9")
   expect("the state's own clips win" get(scene-draw(sa-own).0 "region") "own")
+  expect("a mesh look plays its clip at the player's time" sm-d1.bot {"mesh" "robot" "anim" "Idle" "time" 0.5 "pos" [0 0 0] "rot" 0 "scale" 1 "id" "bot"})
+  expect("a mesh look without anim stays still" sm-d1.still {"mesh" "robot" "pos" [1 0 0] "rot" 0 "scale" 1 "id" "still"})
+  expect("the player's clip plays on a mesh, loop passes through" sm-d1.run {"mesh" "robot" "anim" "Running" "time" 1.0 "loop" false "pos" [2 0 0] "rot" 0 "scale" 1 "id" "run"})
+  expect("a blend list goes to the engine as it is" get(sm-d1.mix "anim") [["Idle" 0 1]])
+  expect("scene-anim-play to a mesh clip keeps where it came from" get(scene-entity(sm-s2 "bot") "anim") {"clip" "Walking" "from" {"clip" "Idle" "t" 0.5}})
+  near("fade blends the old clip out" get(sm-d3.bot "anim") [["Idle" 0.55 0.75] ["Walking" 0.05 0.25]])
+  expect("a blend draw has no time" contains?(sm-d3.bot "time") false)
+  expect("after fade seconds the new clip plays alone" [get(sm-d4.bot "anim") get(sm-d4.bot "time")] ["Walking" 0.3])
+  expect("a mesh look's clips are not looked up in animations/" sort(keys(sm-d1)) ["bot" "mix" "run" "still"])
+  expect("fade is checked" first(lines(sm-err-fade)) "scene \"badfade\" entity \"b\" has a mesh look whose fade is not seconds (a number, 0 or more)")
+  expect("a player clip still needs animations/ without a mesh" first(lines(sm-err-flat)) "scene \"flat\" entity \"f\" plays clip \"Running\", which is not in animations/ (clips are [])")
   expect("a timeline's events at 0 fire when it starts" st-of(st-r1.1 "plat") [{"t" 0 "name" "start" "at" 0 "id" "plat" "clip" "slide"}])
   expect("then the ones the step passes, with data" st-of(st-r2.1 "plat") [{"t" 1 "name" "far" "data" {"side" "right"} "at" 1 "id" "plat" "clip" "slide"}])
   expect("events come by entity id" st-ids(st-r1.1) ["crate" "plat" "pop" "slow"])
