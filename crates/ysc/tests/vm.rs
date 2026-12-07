@@ -3,7 +3,7 @@
 //! runtime on both cores; scripts/vm-parity.sh does the same for whole games.
 
 use ysc::Runtime;
-use ysc::value::pr_str;
+use ysc::value::{pr_str, Value};
 
 /// Load `src` and evaluate `expr` on one core: the value, or the error with
 /// its kind and every location.
@@ -141,4 +141,82 @@ fn an_endless_loop_stops_at_the_time_limit() {
         assert_eq!(e.kind, ysc::ErrorKind::Timeout, "vm {vm}: {e}");
         ysc::vm::set_enabled(false);
     }
+}
+
+/// What the debugger records, on one core: every stop (where, how deep,
+/// what kind, the locals) and every frame.
+/// Each run is on a thread of its own: the debugger's last call position is
+/// per thread, and a top-level call records it as its caller's.
+fn debug_run(vm: bool, src: &str, f: &str, args: &[Value], watch: ysc::debug::Watch) -> String {
+    let (src, f) = (src.to_string(), f.to_string());
+    let args: Vec<String> = args.iter().map(pr_str).collect();
+    std::thread::spawn(move || {
+        let args: Vec<Value> = args.iter().map(|a| Runtime::new().load(a).unwrap()).collect();
+        debug_run_here(vm, &src, &f, &args, watch)
+    })
+    .join()
+    .unwrap()
+}
+
+fn debug_run_here(vm: bool, src: &str, f: &str, args: &[Value], watch: ysc::debug::Watch) -> String {
+    ysc::vm::set_enabled(vm);
+    let mut rt = Runtime::new();
+    rt.load_named("game.clj", src).unwrap();
+    rt.debug(Some(watch));
+    let r = rt.call(f, args);
+    let rec = rt.debug_take();
+    ysc::vm::set_enabled(false);
+    format!("{:?}\n{:?}", r.map(|v| pr_str(&v)).map_err(|e| e.message), rec)
+}
+
+#[test]
+fn the_debugger_records_the_same_stops() {
+    use ysc::debug::Watch;
+    let src = "(defn leaf [x]\n  (let [y (* x 2)]\n    (inc y)))\n(defn top [n]\n  (let [a (leaf n)]\n    (+ a\n       (leaf 5))))\n\
+               (defn looped [xs]\n  (reduce (fn [a x] (+ a (* x x))) 0 xs))\n\
+               (defn branchy [m]\n  (if (< (:n m) 3)\n    (assoc m :n (inc (:n m)) :seen (conj (:seen m) (:n m)))\n    (hash-map \"done\" (:n m) \"k\" (str (:seen m)))))\n\
+               (defn deep [n]\n  (if (> n 0)\n    (do (deep (dec n)) (recur (dec n)))\n    (try (/ 1 0) (catch Exception e :caught))))\n";
+    let calls: [(&str, Vec<Value>); 5] = [
+        ("top", vec![Value::Int(1)]),
+        ("looped", vec![Value::vec((1..=3).map(Value::Int).collect())]),
+        ("branchy", vec![Runtime::new().load("{:n 1 :seen []}").unwrap()]),
+        ("branchy", vec![Runtime::new().load("{:n 5 :seen [1]}").unwrap()]),
+        ("deep", vec![Value::Int(2)]),
+    ];
+    let watches = [
+        Watch { breakpoints: vec![("game.clj".into(), 5)], ..Default::default() },
+        Watch { break_next: true, ..Default::default() },
+        Watch { breakpoints: vec![("game.clj".into(), 2), ("game.clj".into(), 9), ("game.clj".into(), 12)], ..Default::default() },
+    ];
+    for (f, args) in &calls {
+        for w in &watches {
+            let tree = debug_run(false, src, f, args, w.clone());
+            let vm = debug_run(true, src, f, args, w.clone());
+            assert_eq!(tree, vm, "{f} {w:?}");
+        }
+    }
+}
+
+#[test]
+fn the_profiler_counts_the_same_calls() {
+    let src = "(defn leaf [x] (* x 2))\n(defn mid [x] (+ (leaf x) (leaf (inc x))))\n\
+               (defn top [n] (reduce (fn [a i] (+ a (mid i))) 0 (range n)))\n(defn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n";
+    let mut out = Vec::new();
+    for vm in [false, true] {
+        ysc::vm::set_enabled(vm);
+        let mut rt = Runtime::new();
+        rt.load_named("game.clj", src).unwrap();
+        rt.profile(true);
+        rt.call("top", &[Value::Int(50)]).unwrap();
+        rt.call("fib", &[Value::Int(12)]).unwrap();
+        let p = rt.profile_take_all();
+        let mut rows: Vec<(String, String, u32, u64)> = p.rows.iter().map(|r| (r.name.clone(), r.file.clone(), r.line, r.calls)).collect();
+        rows.sort();
+        let stacks: Vec<String> = p.stacks.iter().map(|s| format!("{} {}", s.name, s.calls)).collect();
+        rt.profile(false);
+        ysc::vm::set_enabled(false);
+        out.push(format!("{rows:?}\n{stacks:?}"));
+    }
+    assert_eq!(out[0], out[1]);
+    assert!(out[0].contains("\"fib\""), "{}", out[0]);
 }
