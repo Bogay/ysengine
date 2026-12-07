@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`end` events for mesh clips played once.** A scene mesh look with `loop: false` now sends
+  `{"id" id "name" "end" "clip" name}` from `scene-animate` when its glTF clip finishes, as timeline
+  clips do. The lengths come from the engine: return `scene-mesh-picks(s)` from update and call
+  `scene-take-picks(s in.picks)` (each mesh file is asked once).
 - **Uploads in gay-server.** A body that isn't text (`image/png`, `application/octet-stream`, ...), or
   any body on a route marked `{upload: true}` (`[PUT, /files/:name, save, {upload: true}]`), reaches
   the app as `req.upload`: `{size type sha256 handle}`, never the bytes. `multipart/form-data` forms

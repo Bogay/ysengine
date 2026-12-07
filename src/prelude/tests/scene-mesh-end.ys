@@ -1,0 +1,45 @@
+# Tests for "end" events of mesh clips played once (45-scene.ys).
+
+me-env =::
+  scenes:
+    bots:
+      entities:
+      - {id: punch, look: {mesh: robot, anim: Punch, loop: false}}
+      - {id: idle, look: {mesh: robot, anim: Idle}}
+      - {id: crate, look: {mesh: crate, anim: Open, loop: false}}
+      - {id: mix, look: {mesh: robot, anim: [[Idle, 0, 1]], loop: false}}
+    bob:
+      entities:
+      - {id: b, anim: {clip: bob}, look: {mesh: robot, anim: Punch, loop: false}}
+  animations:
+    bob:
+      length: 2
+      tracks:
+      - {path: pos, add: true, keys: [{t: 0, v: [0, 0, 0]}, {t: 2, v: [0, 1, 0]}]}
+      events:
+      - {t: 0.4, name: step}
+
+me-s0 =: engine-split(scene-spawn({} scene-file(me-env "bots"))).0
+me-picks =: scene-mesh-picks(me-s0)
+me-ans =: hash-map("scene-mesh:robot" {"anims" {"Punch" 0.5 "Idle" 2 "Death" 1} "bounds" [[0 0 0] [1 1 1]] "nodes" []} "scene-mesh:crate" {"error" "still loading"})
+me-s1 =: scene-take-picks(me-s0 me-ans)
+me-ends =: \(vec(filter(fn([ev] (get(ev "name") == "end")) _)))
+me-r1 =: scene-animate(me-s1 0.3)
+me-r2 =: scene-animate(me-r1.0 0.3)
+me-r3 =: scene-animate(me-r2.0 0.3)
+me-blind =: scene-animate(scene-animate(me-s0 0.3).0 0.3)
+me-via-bones =: scene-take-picks(me-s0 hash-map("scene-bones:punch" {"joints" {} "anims" {"Punch" 0.5}}))
+me-tl =: scene-animate(scene-take-picks(engine-split(scene-spawn({} scene-file(me-env "bob"))).0 me-ans) 0.6).1
+me-death =: scene-animate(scene-anim-play(me-r3.0 "punch" "Death") 1.0)
+
+=>: check(
+  expect("scene-mesh-picks asks once for each file played once" me-picks [{"pick" "mesh" "mesh" "crate" "tag" "scene-mesh:crate"} {"pick" "mesh" "mesh" "robot" "tag" "scene-mesh:robot"}])
+  expect("scene-take-picks keeps the lengths" get(me-s1 "mesh-clips") {"robot" {"Punch" 0.5 "Idle" 2 "Death" 1}})
+  expect("and asks no more for them" scene-mesh-picks(me-s1) [{"pick" "mesh" "mesh" "crate" "tag" "scene-mesh:crate"}])
+  expect("bone answers bring lengths too" get(me-via-bones "mesh-clips") {"robot" {"Punch" 0.5}})
+  expect("no end before the clip's length" me-ends(me-r1.1) [])
+  expect("end in the step that reaches it" me-ends(me-r2.1) [{"id" "punch" "name" "end" "clip" "Punch"}])
+  expect("and only once" me-ends(me-r3.1) [])
+  expect("without lengths there is no end" me-ends(me-blind.1) [])
+  expect("a timeline clip on the player keeps its events" map(\(get(_ "name")) me-tl) ["step"])
+  expect("a clip switched to by scene-anim-play ends too" me-ends(me-death.1) [{"id" "punch" "name" "end" "clip" "Death"}]))

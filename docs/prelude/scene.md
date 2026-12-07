@@ -204,8 +204,13 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   list `[[clip time weight] ...]`, and `attach` (things held on the mesh's
   bones; see the README; child entities hang on bones with `bone:`, see
   "Parent and child entities"). The engine checks the clip names when it
-  draws, so a wrong one is an error then. A non-looping mesh clip sends no
-  `end` event: the prelude does not know its length (`{"pick" "mesh"}` does).
+  draws, so a wrong one is an error then. A mesh look with `loop: false` sends
+  an `end` event (`{"id" id "name" "end" "clip" name}`, like a timeline's)
+  from `scene-animate` in the step that reaches the clip's length, once the
+  scene knows the lengths: return `scene-mesh-picks(s)` among the effects of
+  an update and call `s =: scene-take-picks(s in.picks)` at the start of the
+  next (it asks each mesh file once, and the answers stay in
+  `s["mesh-clips"]`). Until then, and for blend lists, there is no `end`.
   A timeline clip on the same entity still poses it, as on any entity.
 
   ```yaml
@@ -521,8 +526,8 @@ defn update(s in):
 | `scene-detach(s id)` | Makes it a root again, keeping where it is. |
 | `scene-remove(s id)` | Removes it and its subtree, with `phys-remove` for their bodies: `fx(s ...)`. |
 | `scene-follow-bodies(s)` | `phys-set` effects that put each kinematic child body where its parent has it. |
-| `scene-mesh-picks(s)` | Mesh pick effects asking where the bones that children hang on (`bone:`) are now, one per parent (tag `"scene-bones:<id>"`). |
-| `scene-take-picks(s picks)` | Keeps the answers to `scene-mesh-picks` from `input.picks` as each parent's `"bones"`, so game logic puts children on their bones. Other picks and error answers are left alone. |
+| `scene-mesh-picks(s)` | Mesh pick effects asking where the bones that children hang on (`bone:`) are now, one per parent (tag `"scene-bones:<id>"`), and the clip lengths of mesh files played with `loop: false` not known yet (tag `"scene-mesh:<file>"`, for `end` events). |
+| `scene-take-picks(s picks)` | Keeps the answers to `scene-mesh-picks` from `input.picks`: each parent's `"bones"`, so game logic puts children on their bones, and clip lengths in `s["mesh-clips"]`. Other picks and error answers are left alone. |
 | `scene-check(s)` | Problems with the live tree, as strings: orphans, cycles, and timeline targets that aren't below the entity playing the clip. |
 
 Picking up and dropping, with a [tween](tween.md) to snap into the hand:
