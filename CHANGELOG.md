@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`end` events for mesh clips played once.** A scene mesh look with `loop: false` now sends
+  `{"id" id "name" "end" "clip" name}` from `scene-animate` when its glTF clip finishes, as timeline
+  clips do. The lengths come from the engine: return `scene-mesh-picks(s)` from update and call
+  `scene-take-picks(s in.picks)` (each mesh file is asked once).
 - **Scene children on bones.** `bone: Palm2.R` on a child entity hangs it (and its subtree) on that
   node of its parent's mesh look: it draws in the mesh's `attach`, so a sword or a hat follows every
   clip and blend. For game logic, `scene-mesh-picks(s)` asks the engine where the bones are and

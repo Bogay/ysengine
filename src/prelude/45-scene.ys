@@ -253,7 +253,9 @@ defn scene-clips(s):
 # with input.dt. An entity without a player starts one at 0. Returns
 # [s events], by entity id: a timeline clip's events that this step passed
 # (the event's map with "id", "clip" and "at" added), then {"id" id "name"
-# "end" "clip" name} for each non-looping clip that reached its end.
+# "end" "clip" name} for each non-looping clip that reached its end (a
+# mesh look's glTF clip with "loop": false too, once scene-take-picks has
+# its length).
 # An event with "vfx": name plays that effect at the entity (vfx-play);
 # "vfx": {"name" n "at" [dx dy] "params" {...} "z" z "follow" true} places
 # it in the entity's space, sets its params and z, and makes it move with
@@ -262,7 +264,7 @@ defn scene-clips(s):
 defn scene-animate(s dt):
   ents =: get(s "entities" {})
   ids =: filter(\(scene-impl-animated?(get(ents _))) sort(keys(ents)))
-  r =: reduce(partial(scene-impl-animate-one scene-clips(s) dt) vector(ents []) ids)
+  r =: reduce(partial(scene-impl-animate-one scene-clips(s) get(s "mesh-clips" {}) dt) vector(ents []) ids)
   s1 =: assoc(s "entities" r.0)
   if some(\(some?(get(_ "vfx"))) r.1):
     then:
@@ -1071,6 +1073,13 @@ defn scene-mesh-picks(s):
   ents =: get(s "entities" {})
   clips =: scene-clips(s)
   by-parent =: group-by(\(get(_ "parent")) filter(\(some?(get(_ "bone"))) vals(ents)))
+  known =: get(s "mesh-clips" {})
+  once =: filter(\(some(fn([l] (map?(l) && string?(get(l "mesh")) && (get(l "loop") == false))) scene-impl-looks(_))) vals(ents))
+  files =: sort(distinct(remove(partial(contains? known) mapcat(\(keep(fn([l] when((map?(l) && (get(l "loop") == false)) get(l "mesh"))) scene-impl-looks(_))) once))))
+  lens =: map(\(hash-map("pick" "mesh" "mesh" _ "tag" str("scene-mesh:" _))) files)
+  into: vec(lens) scene-impl-bone-picks(ents clips by-parent)
+
+defn scene-impl-bone-picks(ents clips by-parent):
   vec:
     keep _ sort(keys(by-parent)):
       fn(pid):
@@ -1082,7 +1091,8 @@ defn scene-mesh-picks(s):
           merge: select-keys(cmd ["anim" "time" "loop"]) hash-map("pick" "mesh" "mesh" get(look "mesh") "tag" str("scene-bones:" pid) "joints" bones)
 
 # Keeps the answers to scene-mesh-picks found in picks (input.picks): each
-# entity's bone matrices as its "bones". Other picks and error answers (a
+# entity's bone matrices as its "bones", and each mesh file's clip lengths
+# in s["mesh-clips"] {file {clip seconds}}. Other picks and error answers (a
 # mesh file still loading in the browser) are left alone.
 defn scene-take-picks(s picks):
   answers =: picks || {}
@@ -1091,9 +1101,20 @@ defn scene-take-picks(s picks):
       tag =: str(key(kv))
       ans =: val(kv)
       id =: when(clojure::string/starts-with?(tag "scene-bones:") subs(tag 12))
-      if (id && map?(ans) && map?(get(ans "joints")) && scene-entity(acc id)):
-        then: assoc-in(acc ["entities" id "bones"] get(ans "joints"))
+      file =: when(clojure::string/starts-with?(tag "scene-mesh:") subs(tag 11))
+      cond:
+        not(map?(ans)): acc
+        (id && map?(get(ans "joints")) && scene-entity(acc id)):
+          a2 =: assoc-in(acc ["entities" id "bones"] get(ans "joints"))
+          scene-impl-keep-lengths: a2 scene-impl-entity-mesh(scene-entity(acc id)) ans
+        file: scene-impl-keep-lengths(acc file ans)
         else: acc
+
+defn scene-impl-entity-mesh(e):
+  some: \(when(map?(_) get(_ "mesh"))) scene-impl-looks(e)
+
+defn scene-impl-keep-lengths(s file ans):
+  if (string?(file) && map?(get(ans "anims"))): assoc-in(s ["mesh-clips" file] get(ans "anims")) s
 
 # A child scrolls with its parent: the parent's parallax (its own, or its
 # first look's) replaces the child's.
@@ -1499,7 +1520,7 @@ defn scene-impl-target-up(s p out seen):
 defn scene-impl-look-clip(e):
   some: \(map?(_) && get(_ "anim")) scene-impl-looks(e)
 
-defn scene-impl-animate-one(clips dt acc id):
+defn scene-impl-animate-one(clips lengths dt acc id):
   ents evs =: acc
   e =: get(ents id)
   player =: scene-impl-player(e)
@@ -1509,10 +1530,28 @@ defn scene-impl-animate-one(clips dt acc id):
       name =: scene-impl-player-clip(player) || scene-impl-look-clip(e)
       t0 =: get(player "t")
       t1 =: (t0 || 0) + (dt * get(player "speed" 1))
-      fired =: scene-impl-step-events(id name get(clips name) t0 t1)
+      mesh =: scene-impl-mesh-once(clips lengths e)
+      fired =: if(mesh scene-impl-mesh-end(id mesh t0 t1) scene-impl-step-events(id name get(clips name) t0 t1))
       player =: assoc(player "t" t1)
       player =: if(some(vfx-look? scene-impl-looks(e)) assoc(player "vfx-t" (get(player "vfx-t" 0) + (dt * get(player "speed" 1)))) player)
       =>: vector(assoc-in(ents [id "anim"] player) into(evs fired))
+
+# [clip seconds] for an entity whose mesh look plays a glTF clip once
+# ("loop": false) when the clip's length is known (scene-take-picks keeps
+# the lengths from mesh pick answers in s["mesh-clips"]), else nil.
+defn scene-impl-mesh-once(clips lengths e):
+  look =: some(\(when((map?(_) && some?(get(_ "mesh"))) _)) scene-impl-looks(e))
+  when (look && (get(look "loop") == false)):
+    name =: scene-impl-mesh-clip(clips e look)
+    secs =: string?(name) && get(get(lengths get(look "mesh")) name)
+    when number?(secs): vector(name secs)
+
+# The "end" event of a mesh clip played once, in the step that reaches its
+# length.
+defn scene-impl-mesh-end(id mesh t0 t1):
+  name secs =: mesh
+  reached =: ((t0 || 0) < secs) && (t1 >= secs)
+  =>: if(reached vector(hash-map("id" id "name" "end" "clip" name)) [])
 
 # The events of one step from t0 (nil: the clip starts now) to t1.
 defn scene-impl-step-events(id name clip t0 t1):
