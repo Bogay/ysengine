@@ -1,0 +1,422 @@
+!ys-0
+
+# Level hub: a site where players share levels (JSON) for a game, and the
+# game fetches them. Accounts come from the auth package: a name and
+# password, GitHub, or both; a game signs in with a link code shown on
+# /settings and then sends an API token.
+#
+#   gay-server dev backend/level-hub          then open localhost:8787/
+#   gay-server test backend/level-hub --db
+#   node backend/level-hub/e2e.mjs            (a browser, the fake GitHub, both targets)
+#
+# Pages are HTML from the html package; htmx (when it loads) posts the
+# upload form and shows its errors in place, and every form works without it.
+
+routes =::
+- [GET,  /,                          home]
+- [GET,  /levels/:id,                level-page]
+- [GET,  /players/:name,             player]
+- [GET,  /new,                       new-form, [need-account]]
+- [POST, /new,                       new-level, [need-account]]
+- [POST, /levels/:id/delete,         delete-level, [need-account]]
+- [GET,  /sign-up,                   sign-up-form]
+- [POST, /sign-up,                   sign-up]
+- [GET,  /sign-in,                   sign-in-form]
+- [POST, /sign-in,                   sign-in]
+- [POST, /sign-out,                  sign-out]
+- [GET,  /settings,                  settings, [need-account]]
+- [POST, /settings/password,         set-password, [need-account]]
+- [POST, /settings/unlink/:provider, unlink, [need-account]]
+- [POST, /settings/tokens,           token-new, [need-account]]
+- [POST, /settings/tokens/revoke,    token-revoke, [need-account]]
+- [POST, /settings/link-code,        link-code, [need-account]]
+- [GET,  /auth/:provider,            oauth-start]
+- [GET,  /auth/:provider/callback,   oauth-callback]
+- [GET,  /api/levels,                api-levels]
+- [GET,  /api/levels/:id,            api-level]
+- [POST, /api/levels,                api-upload, [need-token]]
+- [DELETE, /api/levels/:id,          api-delete, [need-token]]
+- [POST, /api/link,                  api-link]
+- [GET,  /api/me,                    api-me, [need-token]]
+
+middleware =:: [session-load, csrf]
+
+HTMX =: 'https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js'
+HTMX-SRI =: 'sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+'
+
+# Uploads a day per account.
+UPLOADS-A-DAY =: 30
+
+MAX-LEVEL-BYTES =: 65536
+
+views =:
+  html-parse-all::
+    layout:
+    - doctype:
+    - html(lang=en):
+      - head:
+        - meta(charset=utf-8):
+        - meta(name=viewport content="width=device-width, initial-scale=1"):
+        - title: '{{title}} · Level hub'
+        - script(src="{{htmx}}" integrity="{{sri}}" crossorigin=anonymous):
+        - style:
+            raw: |
+              body { font: 16px system-ui; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+              nav { display: flex; gap: 1rem; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: .5rem; }
+              nav .me { margin-left: auto; }
+              nav form { display: inline; }
+              .error { color: #b00020; }
+              .grid { font: 12px monospace; line-height: 1; white-space: pre; }
+              label { display: block; margin: .5rem 0; }
+              textarea { width: 100%; height: 12rem; font: 12px monospace; }
+              code.secret { font-size: 1.25rem; background: #eee; padding: .25rem .5rem; }
+      - body(hx-headers="{{csrf-headers}}"):
+        - nav:
+          - a(href=/): Level hub
+          - if me:
+            - a(href=/new): Upload
+            - span.me:
+              - a#me(href="/players/{{me.name}}"): '{{me.name}}'
+            - a(href=/settings): Settings
+            - form(method=post action=/sign-out):
+              - input(type=hidden name=csrf value="{{csrf}}"):
+              - button#sign-out: Sign out
+          - else:
+            - span.me:
+              - a(href=/sign-in): Sign in
+            - a(href=/sign-up): Sign up
+        - main:
+          - block content:
+
+    level-list:
+      ul#levels:
+      - each l in levels:
+        - li:
+          - a(href="/levels/{{l.id}}"): '{{l.name}}'
+          - ' by '
+          - a(href="/players/{{l.owner}}"): '{{l.owner}}'
+          - ' ({{l.width}}×{{l.height}})'
+      - else:
+        - li: No levels yet.
+
+    home:
+      extends layout:
+      - block content:
+        - h1: Newest levels
+        - include level-list:
+
+    player:
+      extends layout:
+      - block content:
+        - h1: 'Levels by {{name}}'
+        - include level-list:
+
+    level:
+      extends layout:
+      - block content:
+        - h1: '{{level.name}}'
+        - p:
+          - 'by '
+          - a(href="/players/{{level.owner}}"): '{{level.owner}}'
+          - ', {{level.width}}×{{level.height}} · '
+          - a(href="/api/levels/{{level.id}}"): JSON
+        - pre.grid: '{{grid}}'
+        - if mine:
+          - form(method=post action="/levels/{{level.id}}/delete"):
+            - input(type=hidden name=csrf value="{{csrf}}"):
+            - button#delete: Delete
+
+    new:
+      extends layout:
+      - block content:
+        - h1: Upload a level
+        - p.error#error: '{{error}}'
+        - form#upload(method=post action=/new hx-post=/new hx-target=#error):
+          - input(type=hidden name=csrf value="{{csrf}}"):
+          - label:
+            - 'Level JSON: {"name", "width", "height", "tiles": rows of numbers 0 to 9}'
+            - textarea(name=level required): '{{text}}'
+          - button: Upload
+
+    sign-in:
+      extends layout:
+      - block content:
+        - h1: '{{heading}}'
+        - p.error#error: '{{error}}'
+        - form(method=post action="{{action}}"):
+          - input(type=hidden name=csrf value="{{csrf}}"):
+          - input(type=hidden name=next value="{{next}}"):
+          - label:
+            - 'Name '
+            - input(name=name required autocomplete=username value="{{name}}"):
+          - label:
+            - 'Password '
+            - input(name=password type=password required minlength=8 autocomplete="{{autocomplete}}"):
+          - button#submit: '{{heading}}'
+        - p:
+          - a#github(href="/auth/github?next={{next}}"): Sign in with GitHub
+
+    settings:
+      extends layout:
+      - block content:
+        - h1: Settings
+        - p.error#error: '{{error}}'
+        - if notice:
+          - p#notice: '{{notice}}'
+        - if secret:
+          - p:
+            - '{{secret-label}} '
+            - code.secret#secret: '{{secret}}'
+        - h2: Ways in
+        - ul#ways:
+          - li: '{{#if ways.password}}A password{{else}}No password{{/if}}'
+          - each i in ways.identities:
+            - li:
+              - '{{i.provider}}: {{i.login}} '
+              - form(method=post action="/settings/unlink/{{i.provider}}" style="display:inline"):
+                - input(type=hidden name=csrf value="{{csrf}}"):
+                - button(id="unlink-{{i.provider}}"): Unlink
+        - if github:
+          - p:
+            - a#link-github(href=/auth/github?next=/settings): Link GitHub
+        - form(method=post action=/settings/password):
+          - input(type=hidden name=csrf value="{{csrf}}"):
+          - label:
+            - 'New password '
+            - input(name=password type=password required minlength=8 autocomplete=new-password):
+          - button#set-password: Set password
+        - h2: Games
+        - form(method=post action=/settings/link-code):
+          - input(type=hidden name=csrf value="{{csrf}}"):
+          - button#link-code: Show a code for a game
+        - form(method=post action=/settings/tokens):
+          - input(type=hidden name=csrf value="{{csrf}}"):
+          - label:
+            - 'Label '
+            - input(name=label value=script):
+          - button#new-token: New API token
+        - ul#tokens:
+          - each t in tokens:
+            - li:
+              - '{{t.label}} '
+              - form(method=post action=/settings/tokens/revoke style="display:inline"):
+                - input(type=hidden name=csrf value="{{csrf}}"):
+                - input(type=hidden name=id value="{{t.id}}"):
+                - button: Revoke
+
+# ---- rendering
+
+defn page(req status name data):
+  me =: req.account
+  base =: hash-map('htmx' HTMX 'sri' HTMX-SRI 'me' me 'csrf' str(csrf-token(req))
+    'csrf-headers' if(me csrf-headers(req) '{}'))
+  =>: html(status html-render(get(views name) merge(base data) hash-map('partials' views)))
+
+defn not-found(req): page(req 404 'home' hash-map('title' 'Not found' 'levels' []))
+
+# ---- levels
+
+LEVEL-COLUMNS =: 'l.id, l.name, l.width, l.height, l.created, a.name AS owner'
+
+defn with-levels(where args k):
+  q =: str('SELECT ' LEVEL-COLUMNS ' FROM levels l JOIN accounts a ON a.id = l.account ' where ' ORDER BY l.id DESC LIMIT 50')
+  ask apply(sql q args):
+    \(k(get(_ 'rows' [])))
+
+defn with-level(id k):
+  q =: str('SELECT ' LEVEL-COLUMNS ', l.account, l.body FROM levels l JOIN accounts a ON a.id = l.account WHERE l.id = ?')
+  ask sql(q id):
+    \(k(first(get(_ 'rows' []))))
+
+defn home(req):
+  with-levels '' []:
+    \(page(req 200 'home' hash-map('title' 'Newest levels' 'levels' _)))
+
+defn player(req):
+  name =: req.params.name
+  with-levels 'WHERE a.name = ?' [name]:
+    \(page(req 200 'player' hash-map('title' name 'name' name 'levels' _)))
+
+# The tiles as text, a digit a tile.
+defn grid(level):
+  rows =: get(json/load(get(level 'body')) 'tiles')
+  =>: clojure::string/join("\n" map(\(apply(str _)) rows))
+
+defn level-page(req):
+  with-level req.params.id:
+    fn(l):
+      if l:
+        page(req 200 'level' hash-map('title' get(l 'name') 'level' l 'grid' grid(l) 'mine' (get(l 'account') == get(req.account 'id'))))
+        not-found(req)
+
+# What's wrong with a level, or nil: {"name" text "width" n "height" n
+# "tiles" [[0..9 ..] ..]}, height rows of width, 64 KB at most.
+defn level-error(text level):
+  w =: get(level 'width')
+  h =: get(level 'height')
+  tiles =: get(level 'tiles')
+  name =: get(level 'name')
+  cond:
+    count(str(text)) > MAX-LEVEL-BYTES: 'a level is 64 KB at most'
+    not(map?(level)): 'a level is a JSON object'
+    not(string?(name) && (count(clojure::string/trim(name)) > 0) && (count(name) <= 64)): 'a level needs a name (64 characters at most)'
+    not(int?(w) && int?(h) && (w >= 1) && (h >= 1) && (w <= 256) && (h <= 256)): 'width and height are 1 to 256'
+    not(vector?(tiles) && (count(tiles) == h)): 'tiles has height rows'
+    not(every?(\(row-ok?(w _)) tiles)): 'each row has width numbers 0 to 9'
+    else: nil
+
+defn row-ok?(w row):
+  vector?(row) && (count(row) == w) && every?(\(int?(_) && (_ >= 0) && (_ <= 9)) row)
+
+defn parse-level(text):
+  =>: try(json/load(str(text)) catch(Exception e nil))
+
+# Store a level for account, then k(id) or k gets an error text.
+defn store-level(req account text k bad):
+  level =: parse-level(text)
+  err =: if(nil?(level) 'that is not JSON' level-error(text level))
+  if err:
+    bad(err)
+    store-counted(req account level k bad)
+
+defn store-counted(req account level k bad):
+  rate-check req 'uploads' UPLOADS-A-DAY 86400 get(account 'id'):
+    \(insert-level(req account level k))
+    upload-over(bad)
+
+defn upload-over(bad):
+  fn(_ retry): bad(str('30 uploads a day; try again in ' (quot(retry 3600) + 1) ' hours'))
+
+defn insert-level(req account level k):
+  q =: 'INSERT INTO levels (account, name, width, height, body, created) VALUES (?, ?, ?, ?, ?, ?)'
+  ask sql(q get(account 'id') clojure::string/trim(get(level 'name')) get(level 'width') get(level 'height') json/dump(level) req.now):
+    \(k(get(_ 'last-id')))
+
+defn new-form(req): page(req 200 'new' hash-map('title' 'Upload'))
+
+defn new-level(req):
+  text =: get(req.body 'level')
+  bad =: \(new-bad(req text _))
+  store-level req req.account text:
+    \(if(htmx?(req) htmx-redirect(str('/levels/' _)) redirect(303 str('/levels/' _))))
+    bad
+
+# htmx swaps only a 2xx answer into #error; a plain form gets the page again.
+defn new-bad(req text err):
+  if htmx?(req):
+    html(200 html-escape(err))
+    page(req 422 'new' hash-map('title' 'Upload' 'error' err 'text' text))
+
+defn delete-level(req):
+  ask sql('DELETE FROM levels WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
+    \(redirect(303 str('/players/' get(req.account 'name'))))
+
+# ---- signing in
+
+defn sign-form(req status data):
+  base =: hash-map('title' 'Sign in' 'heading' 'Sign in' 'action' '/sign-in' 'autocomplete' 'current-password'
+    'next' safe-next(get(req.query 'next')))
+  =>: page(req status 'sign-in' merge(base data))
+
+defn up-form(req status data):
+  sign-form req status:
+    merge(hash-map('title' 'Sign up' 'heading' 'Sign up' 'action' '/sign-up' 'autocomplete' 'new-password') data)
+
+defn sign-in-form(req): sign-form(req 200 {})
+
+defn sign-up-form(req): up-form(req 200 {})
+
+defn signed-in(req again):
+  fn(r):
+    if get(r 'ok'):
+      session-start(req get(r 'account') redirect(303 safe-next(get(req.body 'next'))))
+      again(req 400 hash-map('error' get(r 'error') 'name' get(req.body 'name') 'next' safe-next(get(req.body 'next'))))
+
+defn sign-in(req): auth-sign-in(req get(req.body 'name') get(req.body 'password') signed-in(req sign-form))
+
+defn sign-up(req): auth-sign-up(req get(req.body 'name') get(req.body 'password') signed-in(req up-form))
+
+defn sign-out(req): session-end(req redirect(303 '/'))
+
+defn oauth-start(req): auth-oauth-start(req req.params.provider get(req.query 'next'))
+
+# Back from GitHub: signed in (or linked, keeping the session), or the
+# sign-in page with what went wrong.
+defn oauth-callback(req):
+  auth-oauth-callback req req.params.provider:
+    fn(r):
+      cond:
+        not(get(r 'ok')): sign-form(req 400 hash-map('error' get(r 'error')))
+        get(r 'linked'): redirect(303 '/settings')
+        else: session-start(req get(r 'account') redirect(303 get(r 'next')))
+
+# ---- settings
+
+# The settings page, with extra data (an error, a new token or code).
+defn settings-page(req status extra):
+  auth-ways req.account:
+    fn(ways):
+      auth-tokens req.account:
+        fn(t):
+          github =: not(some?(some(\(get(_ 'provider') == 'github') get(ways 'identities'))))
+          page req status 'settings':
+            merge(hash-map('title' 'Settings' 'ways' ways 'tokens' get(t 'tokens') 'github' github) extra)
+
+defn settings(req): settings-page(req 200 {})
+
+# After a change: the page again, saying how it went.
+defn settings-after(req ok-text):
+  fn(r):
+    if get(r 'ok'):
+      settings-page(req 200 merge(hash-map('notice' ok-text) select-keys(r ['secret' 'secret-label'])))
+      settings-page(req 400 hash-map('error' get(r 'error')))
+
+defn set-password(req): auth-set-password(req req.account get(req.body 'password') settings-after(req 'Password set.'))
+
+defn unlink(req): auth-unlink(req.account req.params.provider settings-after(req 'Unlinked.'))
+
+defn token-new(req):
+  auth-token-new req req.account get(req.body 'label' 'script'):
+    fn(r):
+      f =: settings-after(req 'A new API token; copy it now, it is shown once.')
+      =>: f(assoc(r 'secret' get(r 'token') 'secret-label' 'Token:'))
+
+defn token-revoke(req): auth-token-revoke(req.account get(req.body 'id') settings-after(req 'Token revoked.'))
+
+defn link-code(req):
+  auth-link-code req.account:
+    fn(r):
+      f =: settings-after(req 'Type this code into the game within 10 minutes.')
+      =>: f(assoc(r 'secret' get(r 'code') 'secret-label' 'Code:'))
+
+# ---- the API for games (Bearer tokens; no cookies, so no CSRF)
+
+defn api-levels(req):
+  with-levels '' []:
+    \(json(hash-map('levels' _)))
+
+defn api-level(req):
+  with-level req.params.id:
+    fn(l):
+      if l:
+        json(merge(json/load(get(l 'body')) hash-map('id' get(l 'id') 'owner' get(l 'owner'))))
+        json(404 hash-map('error' 'no such level'))
+
+defn api-upload(req):
+  text =: if(some?(req.body) json/dump(req.body) req.text)
+  store-level req req.account text:
+    \(json(201 hash-map('id' _)))
+    \(json(400 hash-map('error' _)))
+
+defn api-delete(req):
+  ask sql('DELETE FROM levels WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
+    fn(r):
+      if (get(r 'changes' 0) > 0):
+        reply(204)
+        json(404 hash-map('error' 'no such level of yours'))
+
+defn api-link(req):
+  auth-link-claim req get(req.body 'code') get(req.body 'label' 'game'):
+    \(json(if(get(_ 'ok') 200 400) _))
+
+defn api-me(req): json(hash-map('account' req.account))

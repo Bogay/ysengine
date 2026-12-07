@@ -41,6 +41,8 @@ defn oauth-callback(req):
         else: session-start(req get(r 'account') redirect(303 get(r 'next')))
 ```
 
+[backend/level-hub](../../backend/level-hub/README.md) is a whole site built on it
+(pages, settings, an API for games, a browser test on both targets), and
 [packages/auth/test-app](../../packages/auth/test-app/main.ys) uses every function
 below, answering JSON.
 
