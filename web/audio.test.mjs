@@ -25,9 +25,9 @@ if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
 // A fake Web Audio, enough to follow what the voices do.
 const param = () => ({
   value: 0, events: [],
-  setValueAtTime(v) { this.value = v; this.events.push(['set', v]); },
+  setValueAtTime(v, t) { this.value = v; this.events.push(['set', v, t]); },
   linearRampToValueAtTime(v, t) { this.events.push(['ramp', v, t]); this.value = v; },
-  cancelScheduledValues() {},
+  cancelScheduledValues(t) { this.events.push(['cancel', t]); },
 });
 const started = [];
 const node = (extra) => ({ connect(n) { return n; }, ...extra });
@@ -87,7 +87,7 @@ a.effect({ sound: 'engine', id: 'car', loop: true, fade: 0.5 });
 await settle();
 const carKey = [...a.nodes.keys()].at(-1);
 const car = live(carKey);
-check('a fade starts at silence', same(car.gain.gain.events[0], ['set', 0]) && car.gain.gain.events[1][2] === 10.5);
+check('a fade starts at silence', same(car.gain.gain.events[0], ['set', 0, 10]) && car.gain.gain.events[1][2] === 10.5);
 a.effect({ sound: 'engine', id: 'car', loop: true, pitch: 1.5, pan: -0.5, volume: 0.5 });
 check('the same id steers it live', started.length === 3 && car.src.playbackRate.value === 1.5
   && car.panner.pan.value === -0.5 && car.gain.gain.value === 0.5);
@@ -121,7 +121,7 @@ a.effect({ music: 'boss', fade: 1.5 });
 await settle();
 check('the old track fades out', theme.src.stopped === 11.5 && theme.gain.gain.value === 0);
 const boss = live([...a.nodes.keys()][0]);
-check('the new one fades in', same(boss.gain.gain.events[0], ['set', 0]) && boss.gain.gain.events[1][2] === 11.5);
+check('the new one fades in', same(boss.gain.gain.events[0], ['set', 0, 10]) && boss.gain.gain.events[1][2] === 11.5);
 
 a.setMuted(true);
 check('mute stops the music', boss.src.stopped != null && a.nodes.size === 0);
@@ -151,6 +151,37 @@ a.effect({ sound: 'pad', id: 'p', at: 0.02, fade: 0.5 }, false, false, 2.25);
 await settle();
 const pad = live([...a.nodes.keys()].at(-1));
 check('a voice with at starts, and fades in, then', near(pad.src.when, 20.32) && near(pad.gain.gain.events[1][2], 20.82));
+// A steer with `at` from a later tick (the timeline puts tick 2.375 at
+// 20.425) cuts into the fade-in where it has got to, and sets the pitch then.
+fakeCtx.currentTime = 20.38;
+pad.gain.gain.events = [];
+a.effect({ sound: 'pad', id: 'p', at: 0.01, volume: 0.5, pitch: 2 }, false, false, 2.375);
+const ev = pad.gain.gain.events;
+const cut = ev.find((x) => x[0] === 'ramp' && near(x[2], 20.435));
+check('a steer with at ramps from the fade-in then', ev[0][0] === 'cancel' && near(ev[0][1], 20.435) && cut && near(cut[1], 0.115)
+  && same(ev.at(-1).slice(0, 2), ['ramp', 0.25]) && near(ev.at(-1)[2], 20.445));
+check('and sets the pitch then', near(pad.src.playbackRate.events.at(-1)[2], 20.435) && pad.src.playbackRate.value === 2);
+// A level change now comes before it: the steer still to come is written again after it.
+ev.length = 0;
+a.effect({ volume: { sound: 0.25 } });
+check('a change now keeps the steer to come', ev.filter((x) => x[0] === 'ramp').length === 4
+  && near(ev.at(-1)[2], 20.445) && near(ev.at(-1)[1], 0.25));
+// sound-stop with `at` and a fade: the fade begins then, and the source stops after it.
+fakeCtx.currentTime = 20.5;
+a.effect({ 'sound-stop': 'p', at: 0.02, fade: 0.1 }, false, false, 2.5);
+check('sound-stop with at fades out then', near(pad.src.stopped, 20.67) && pad.gain.gain.value === 0);
+// Another sound under a playing voice's id: the old one stops when the new one starts.
+a.effect({ sound: 'pad', id: 'q' });
+await settle();
+const q = live([...a.nodes.keys()].at(-1));
+fakeCtx.currentTime = 20.62;
+a.effect({ sound: 'lead', id: 'q', at: 0 }, false, false, 2.625);
+await settle();
+check('a replaced voice stops when the new one starts', near(q.src.stopped, 20.685) && near(started.at(-1).when, 20.675));
+// Stopped at once while it waits for its `at`: it never plays.
+a.effect({ 'sound-stop': 'q' });
+check('a voice stopped before its start never plays', near(started.at(-1).stopped, 20.62));
+fakeCtx.currentTime = 20.25;
 a.effect({ sound: 'kick', at: 0 }, false, false);
 await settle();
 check('a turn-based game times at from now', near(started.at(-1).when, 20.3));

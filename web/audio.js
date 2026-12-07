@@ -23,12 +23,54 @@ const MIN_RAMP = 0.01; // seconds: a live change this fast doesn't click
 
 const running = () => ctx?.state === 'running';
 
-/** Ramp an AudioParam from where it is now to value over secs. */
-function ramp(param, value, secs) {
-  const t = ctx.currentTime;
-  param.cancelScheduledValues(t);
-  param.setValueAtTime(param.value, t);
-  param.linearRampToValueAtTime(value, t + Math.max(secs, MIN_RAMP));
+/** The value at time x of a curve of [time, value] points: straight lines
+ *  between them, held before the first and after the last. */
+function valueAt(pts, x) {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [t0, v0] = pts[i - 1], [t1, v1] = pts[i];
+    if (x <= t1) return t1 > t0 ? v0 + (v1 - v0) * (x - t0) / (t1 - t0) : v1;
+  }
+  return pts.at(-1)[1];
+}
+
+/** Ramp a voice's gain to `to` over `secs` from time `at` on ctx's clock
+ *  (at once when it is absent or past; never before the voice starts).
+ *  The ramp may begin in the middle of an earlier one, or before one still
+ *  to come (a steer with `at` from a later tick, a level change now), so
+ *  the entry keeps what it has scheduled (`base`, the gain it starts with,
+ *  and `ramps`) and writes the param's events from that time on again with
+ *  the new ramp among them, as the desktop's voices carry out their queued
+ *  changes in time order. Returns when the ramp ends. */
+function gainTo(e, to, secs, at) {
+  const now = ctx.currentTime;
+  const t = Math.max(at ?? now, now, e.base[0]);
+  const r = { t, to, end: t + Math.max(secs, MIN_RAMP) };
+  const i = e.ramps.findIndex((o) => o.t > t);
+  if (i < 0) e.ramps.push(r); else e.ramps.splice(i, 0, r);
+  const p = e.gain.gain;
+  p.cancelScheduledValues(t);
+  if (e.base[0] >= t) p.setValueAtTime(e.base[1], e.base[0]);
+  let pts = [e.base];
+  for (const o of e.ramps) {
+    const v = valueAt(pts, o.t);
+    pts = pts.filter(([x]) => x < o.t);
+    pts.push([o.t, v], [o.end, o.to]);
+    if (o.t >= t) {
+      p.linearRampToValueAtTime(v, o.t); // the curve so far, up to o.t
+      p.linearRampToValueAtTime(o.to, o.end);
+    }
+  }
+  // Forget what is over: the curve then starts from the last ramp begun.
+  let k = -1;
+  e.ramps.forEach((o, j) => { if (o.t <= now) k = j; });
+  if (k >= 0) {
+    const o = e.ramps[k];
+    const from = o.end <= now ? now : o.t;
+    e.base = [from, valueAt(pts, from)];
+    e.ramps = e.ramps.slice(o.end <= now ? k + 1 : k);
+  }
+  return r.end;
 }
 
 export class GameAudio {
@@ -238,9 +280,13 @@ export class GameAudio {
     const n = this.connect(buf, entry.want, c.loop, !c.music);
     // `when` (a voice with `at`) is on ctx's clock; once past, at once.
     const when = Math.max(c.when ?? 0, ctx.currentTime);
+    entry.base = [when, entry.want.gain];
+    entry.ramps = [];
     if (c.fade > 0) {
       n.gain.gain.setValueAtTime(0, when);
       n.gain.gain.linearRampToValueAtTime(entry.want.gain, when + c.fade);
+      entry.base = [when, 0];
+      entry.ramps = [{ t: when, to: entry.want.gain, end: when + c.fade }];
     }
     n.src.onended = () => {
       if (this.nodes.get(c.key) !== entry) return;
@@ -252,21 +298,28 @@ export class GameAudio {
     entry.startedAt = when;
   }
 
+  /** Steer a voice or the music: at once, or at `when` (an effect with
+   *  `at`, on ctx's clock), where the gain's ramp begins too. One still
+   *  loading starts with the latest wishes. */
   set(c) {
     const e = this.nodes.get(c.key);
     if (!e) return;
     e.want = { gain: c.gain, pitch: c.pitch, pan: c.pan };
     if (!e.src) return;
-    ramp(e.gain.gain, c.gain, c.fade);
-    e.src.playbackRate.value = c.pitch;
-    if (e.panner) e.panner.pan.value = c.pan;
+    gainTo(e, c.gain, c.fade, c.when);
+    const t = Math.max(c.when ?? 0, ctx.currentTime, e.base[0]);
+    e.src.playbackRate.setValueAtTime(c.pitch, t);
+    if (e.panner) e.panner.pan.setValueAtTime(c.pan, t);
   }
 
+  /** Fade out over `fade` from now, or from `when`, then stop for good. */
   stop(c) {
     const e = this.nodes.get(c.key);
     this.nodes.delete(c.key);
     if (!e?.src) return;
-    ramp(e.gain.gain, 0, c.fade);
-    try { e.src.stop(ctx.currentTime + Math.max(c.fade, MIN_RAMP)); } catch {}
+    // Stopped before it starts (it waits for its `at`): it never plays.
+    const at = Math.max(c.when ?? 0, ctx.currentTime);
+    const end = at < e.base[0] ? at : gainTo(e, 0, c.fade, c.when);
+    try { e.src.stop(end); } catch {}
   }
 }
