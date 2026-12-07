@@ -64,7 +64,8 @@ The same id on several commands is listed once, at its topmost.
 - A sprite or font that has not loaded yet has no bounds until it has.
 - Turn-based games (`tick-rate: 0`) get an extra update to answer a pick. A
   game that picks on every update then updates every frame.
-- Picks from `init` are ignored: return them from `update`.
+- Picks from `init` are answered in the first update's input, as ones from
+  `update` are in the next.
 - Online games get no picks for now: each player's view and mouse differ, so
   an answer in the shared input would desync them. Online, pick with the
   prelude's own geometry (`collide`, `cam3-ray`) on the merged input instead.

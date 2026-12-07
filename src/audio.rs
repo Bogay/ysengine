@@ -5,7 +5,7 @@
 //!                                                           volume, pitch and pan live
 //!   {"sound" "kick" "at" 0.0042}                           start 4.2 ms after this tick's nominal time
 //!   {"sound-make" "blip" "rate" 22050 "samples" [0 0.4 ...]} a sound from samples, which `sound` then plays
-//!   {"sound-stop" "car" "fade" 0.3}                         stop a voice (nil: every voice)
+//!   {"sound-stop" "car" "fade" 0.3}                         stop a voice (nil: every voice); "at" too
 //!   {"music" "theme" "volume" 0.5}                         loop a track (same track: only the volume changes)
 //!   {"music" "boss" "fade" 1.5}                            crossfade to another track
 //!   {"music" nil}                                          stop the music
@@ -20,7 +20,9 @@
 //! `at` (seconds, 0 to 10) times a one-shot or a new voice within its tick:
 //! the sound starts that long after the time the tick stands for (ticks
 //! times dt since the game started), not when the frame happened to run
-//! it. Such sounds play a fixed latency late ([`AT_LATENCY`], 50 ms) so a
+//! it. On a steer, or a `sound-stop`, it times the change (and the start of
+//! its fade) the same way; another sound under a playing voice's id stops
+//! the old one when the new one starts. Such sounds play a fixed latency late ([`AT_LATENCY`], 50 ms) so a
 //! tick that runs late, or in a burst with others, still sounds on time;
 //! sounds without `at` start at once. A turn-based game (`tick-rate` 0) has no
 //! nominal time, so there `at` counts from the effect. See
@@ -165,6 +167,13 @@ impl Audio {
         self.timeline.when(self.tick, at, now)
     }
 
+    /// Where a steer or stop with `at` happens on the audio clock (None
+    /// without `at`, or without a device: at once).
+    fn when_steered(&mut self, at: Option<f32>) -> Option<f64> {
+        let now = self.out.as_ref()?.now();
+        Some(self.when(at?, now))
+    }
+
     /// Open the default output device. Falls back to `silent()` with a note.
     pub fn open(assets: PathBuf) -> Audio {
         let mut a = Audio::silent();
@@ -282,14 +291,16 @@ impl Audio {
                         }
                     }
                 }
-                Cmd::Set { key, gain, pitch, pan, fade } => {
+                Cmd::Set { key, gain, pitch, pan, fade, at } => {
+                    let when = self.when_steered(at);
                     if let Some(h) = self.handles.get(&key) {
-                        h.set(gain, pitch, pan, fade);
+                        h.set(gain, pitch, pan, fade, when);
                     }
                 }
-                Cmd::Stop { key, fade } => {
+                Cmd::Stop { key, fade, at } => {
+                    let when = self.when_steered(at);
                     if let Some(h) = self.handles.remove(&key) {
-                        h.stop(fade);
+                        h.stop(fade, when);
                     }
                 }
                 Cmd::Make(m) => match &mut self.out {
@@ -399,8 +410,8 @@ mod backend {
     use std::collections::HashMap;
     use std::io::Cursor;
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     type Bytes = Cursor<Arc<[u8]>>;
@@ -610,8 +621,9 @@ mod backend {
         ) -> Handle {
             let ctl = Arc::new(Ctl::default());
             let h = Handle(ctl.clone());
-            h.set(gain, pitch, pan, fade);
-            self.mix(Steered::new(src, ctl, if fade > 0.0 { 0.0 } else { gain }), when);
+            h.set(gain, pitch, pan, fade, None);
+            let clock = Now { frames: self.clock.clone(), rate: self.rate.get() };
+            self.mix(Steered::new(src, ctl, clock, if fade > 0.0 { 0.0 } else { gain }), when);
             h
         }
     }
@@ -700,22 +712,47 @@ mod backend {
     }
 
     /// What the engine wants of a voice, read by the audio thread. `seq`
-    /// counts the changes, so the source only rereads after one.
+    /// counts the changes queued in `changes`, so the source only looks at
+    /// the queue after one.
     #[derive(Default)]
     struct Ctl {
         seq: AtomicU32,
-        volume: AtomicU32,
-        pitch: AtomicU32,
-        pan: AtomicU32,
-        /// Seconds to ramp to the new volume (or to silence when stopping).
-        ramp: AtomicU32,
-        stop: AtomicBool,
+        changes: Mutex<Vec<Change>>,
         ended: AtomicBool,
         /// Frames the source has been asked for, and their rate: the time played.
         frames: AtomicU64,
         rate: AtomicU32,
         /// A track's length in seconds (0 until known), to wrap its position.
         length: AtomicU32,
+    }
+
+    /// A change to a voice, at once (`at` None) or when the audio clock
+    /// reaches `at` (seconds, see [`Out::now`]).
+    #[derive(Debug, Clone, Copy)]
+    struct Change {
+        at: Option<f64>,
+        what: Steer,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Steer {
+        /// Ramp to `volume` over `ramp` seconds; pitch and pan at once.
+        Set { volume: f32, pitch: f32, pan: f32, ramp: f32 },
+        /// Ramp to silence over `fade` seconds, then end.
+        Stop { fade: f32 },
+    }
+
+    /// The audio clock as a voice reads it: the frame the mixer is making, at its rate.
+    #[derive(Clone)]
+    struct Now {
+        frames: Arc<AtomicU64>,
+        rate: u32,
+    }
+
+    impl Now {
+        fn secs(&self) -> f64 {
+            self.frames.load(Ordering::Relaxed) as f64 / f64::from(self.rate)
+        }
     }
 
     fn put(a: &AtomicU32, v: f32) {
@@ -730,19 +767,21 @@ mod backend {
     pub struct Handle(Arc<Ctl>);
 
     impl Handle {
-        pub fn set(&self, volume: f32, pitch: f32, pan: f32, ramp: f32) {
+        fn queue(&self, at: Option<f64>, what: Steer) {
             let c = &self.0;
-            put(&c.volume, volume);
-            put(&c.pitch, pitch);
-            put(&c.pan, pan);
-            put(&c.ramp, ramp);
+            c.changes.lock().unwrap_or_else(|e| e.into_inner()).push(Change { at, what });
             c.seq.fetch_add(1, Ordering::Release);
         }
 
-        pub fn stop(&self, fade: f32) {
-            put(&self.0.ramp, fade);
-            self.0.stop.store(true, Ordering::Relaxed);
-            self.0.seq.fetch_add(1, Ordering::Release);
+        /// Ramp to `volume` over `ramp` seconds, with pitch and pan at once:
+        /// now, or at `at` on the audio clock ([`Out::now`]).
+        pub fn set(&self, volume: f32, pitch: f32, pan: f32, ramp: f32, at: Option<f64>) {
+            self.queue(at, Steer::Set { volume, pitch, pan, ramp });
+        }
+
+        /// Fade out over `fade` seconds, starting now or at `at`, then end.
+        pub fn stop(&self, fade: f32, at: Option<f64>) {
+            self.queue(at, Steer::Stop { fade });
         }
 
         pub fn ended(&self) -> bool {
@@ -770,12 +809,16 @@ mod backend {
     const MIN_RAMP: f32 = 0.01;
 
     /// A source the engine steers through a `Ctl`: gain ramps, pitch and
-    /// pan. A mono source comes out as stereo so it can pan; stereo pans by
-    /// balance; more channels don't pan.
+    /// pan, each at once or at a time on the audio clock. A mono source
+    /// comes out as stereo so it can pan; stereo pans by balance; more
+    /// channels don't pan.
     struct Steered {
         input: Speed<Box<dyn Source + Send>>,
         ctl: Arc<Ctl>,
         seq: u32,
+        clock: Now,
+        /// Changes taken from the queue, by time, not yet due.
+        pending: Vec<Change>,
         gain: f32,
         target: f32,
         step: f32,
@@ -790,12 +833,14 @@ mod backend {
     }
 
     impl Steered {
-        fn new(input: Box<dyn Source + Send>, ctl: Arc<Ctl>, gain: f32) -> Steered {
+        fn new(input: Box<dyn Source + Send>, ctl: Arc<Ctl>, clock: Now, gain: f32) -> Steered {
             ctl.rate.store(input.sample_rate().get(), Ordering::Relaxed);
             Steered {
                 input: input.speed(1.0),
                 ctl,
                 seq: 0,
+                clock,
+                pending: Vec::new(),
                 gain,
                 target: gain,
                 step: 0.0,
@@ -812,18 +857,51 @@ mod backend {
             self.input.channels().get()
         }
 
+        /// Take new changes from the queue (unless the engine holds it just
+        /// now: then next frame), and carry out those that are due, in order.
         fn read_ctl(&mut self) {
-            let c = &self.ctl;
-            let seq = c.seq.load(Ordering::Acquire);
-            if seq == self.seq {
+            let seq = self.ctl.seq.load(Ordering::Acquire);
+            if seq != self.seq
+                && let Ok(mut q) = self.ctl.changes.try_lock()
+            {
+                self.seq = seq;
+                self.pending.append(&mut q);
+                // Stable: changes for the same time keep the order they were sent in.
+                self.pending.sort_by(|a, b| a.at.unwrap_or(0.0).total_cmp(&b.at.unwrap_or(0.0)));
+            }
+            if self.pending.is_empty() {
                 return;
             }
-            self.seq = seq;
-            self.stopping = c.stop.load(Ordering::Relaxed);
-            self.target = if self.stopping { 0.0 } else { get(&c.volume) };
-            self.input.set_factor(get(&c.pitch));
-            self.gains = pan_gains(get(&c.pan));
-            let frames = get(&c.ramp).max(MIN_RAMP) * self.input.sample_rate().get() as f32;
+            let now = self.clock.secs();
+            let due = self.pending.iter().take_while(|c| c.at.is_none_or(|t| t <= now)).count();
+            for i in 0..due {
+                let what = self.pending[i].what;
+                self.apply(what);
+            }
+            self.pending.drain(..due);
+        }
+
+        fn apply(&mut self, what: Steer) {
+            let ramp = match what {
+                Steer::Set { volume, pitch, pan, ramp } => {
+                    self.input.set_factor(pitch);
+                    self.gains = pan_gains(pan);
+                    if self.stopping {
+                        return; // the stop's fade goes on
+                    }
+                    self.target = volume;
+                    ramp
+                }
+                Steer::Stop { fade } => {
+                    self.stopping = true;
+                    self.target = 0.0;
+                    if self.frames <= 1 {
+                        self.gain = 0.0; // stopped before it was heard: it never plays
+                    }
+                    fade
+                }
+            };
+            let frames = ramp.max(MIN_RAMP) * self.input.sample_rate().get() as f32;
             self.step = (self.target - self.gain).abs() / frames.max(1.0);
         }
 
@@ -900,7 +978,12 @@ mod backend {
             let data = vec![1.0; frames * channels as usize];
             let src = SamplesBuffer::new(ChannelCount::new(channels).unwrap(), SampleRate::new(1000).unwrap(), data);
             let ctl = Arc::new(Ctl::default());
-            (Steered::new(Box::new(src), ctl.clone(), gain), Handle(ctl))
+            (Steered::new(Box::new(src), ctl.clone(), still(), gain), Handle(ctl))
+        }
+
+        /// An audio clock at 1000 Hz stopped at 0 (tests move it by hand).
+        fn still() -> Now {
+            Now { frames: Arc::new(AtomicU64::new(0)), rate: 1000 }
         }
 
         fn frames(v: &mut Steered, n: usize) -> Vec<[f32; 2]> {
@@ -910,12 +993,12 @@ mod backend {
         #[test]
         fn fades_in_and_out() {
             let (mut v, h) = voice(1, 1000, 0.0);
-            h.set(1.0, 1.0, 0.0, 0.1); // 0.1 s: 100 frames at 1000 Hz
+            h.set(1.0, 1.0, 0.0, 0.1, None); // 0.1 s: 100 frames at 1000 Hz
             assert_eq!(v.channels().get(), 2, "mono comes out as stereo");
             let f = frames(&mut v, 100);
             assert!((f[49][0] - 0.5).abs() < 0.02, "{:?}", f[49]);
             assert!((f[99][0] - 1.0).abs() < 1e-4, "{:?}", f[99]);
-            h.stop(0.05);
+            h.stop(0.05, None);
             let f = frames(&mut v, 100);
             assert!(f.len() < 55 && f.len() >= 49, "stops after the fade: {} frames", f.len());
             assert!(h.ended());
@@ -925,16 +1008,57 @@ mod backend {
         #[test]
         fn live_volume_pan_and_pitch() {
             let (mut v, h) = voice(1, 1000, 1.0);
-            h.set(0.5, 2.0, -1.0, 0.0);
+            h.set(0.5, 2.0, -1.0, 0.0, None);
             // The 10 ms ramp is 20 frames at the doubled rate.
             let f = frames(&mut v, 40);
             assert_eq!(f[39], [0.5, 0.0], "hard left, at the new volume after a short ramp");
             assert_eq!(v.sample_rate().get(), 2000, "pitch 2 plays twice as fast");
             // A stereo sound pans by balance.
             let (mut v, h) = voice(2, 100, 1.0);
-            h.set(1.0, 1.0, 0.5, 0.0);
+            h.set(1.0, 1.0, 0.5, 0.0, None);
             assert_eq!(v.channels().get(), 2);
             assert_eq!(frames(&mut v, 20)[19], [0.5, 1.0]);
+        }
+
+        #[test]
+        fn steers_and_stops_wait_for_their_time() {
+            let (mut v, h) = voice(1, 1000, 1.0);
+            let clock = still();
+            v.clock = clock.clone();
+            // Due at 0.05 s on the audio clock, which stands at 0: nothing yet.
+            h.set(0.5, 2.0, -1.0, 0.0, Some(0.05));
+            h.stop(0.02, Some(0.08));
+            assert_eq!(frames(&mut v, 30)[29], [1.0, 1.0]);
+            clock.frames.store(50, Ordering::Relaxed);
+            assert_eq!(frames(&mut v, 30)[29], [0.5, 0.0], "the steer, once its time comes");
+            assert_eq!(v.sample_rate().get(), 2000);
+            assert!(!h.ended());
+            // A steer at once goes ahead of the stop, which is still to come.
+            h.set(0.8, 1.0, 0.0, 0.0, None);
+            assert_eq!(frames(&mut v, 30)[29], [0.8, 0.8]);
+            clock.frames.store(80, Ordering::Relaxed);
+            let f = frames(&mut v, 100);
+            assert!(f.len() >= 19 && f.len() < 25, "stops after its 20 ms fade: {} frames", f.len());
+            assert!(h.ended());
+        }
+
+        #[test]
+        fn a_steer_after_a_stop_keeps_the_fade() {
+            let (mut v, h) = voice(1, 1000, 1.0);
+            frames(&mut v, 5);
+            h.stop(0.1, None);
+            assert_eq!(frames(&mut v, 10).len(), 10);
+            h.set(1.0, 1.0, 0.0, 0.0, None);
+            let n = frames(&mut v, 200).len();
+            assert!((85..95).contains(&n), "the rest of the 100-frame fade: {n}");
+        }
+
+        #[test]
+        fn stopped_before_it_is_heard_never_plays() {
+            let (mut v, h) = voice(1, 1000, 1.0);
+            h.stop(0.5, None);
+            assert_eq!(v.next(), None);
+            assert!(h.ended());
         }
 
         #[test]
@@ -964,15 +1088,15 @@ mod backend {
         #[test]
         fn a_sound_that_ends_is_ended() {
             let (mut v, h) = voice(1, 10, 1.0);
-            h.set(1.0, 1.0, 0.0, 0.0);
+            h.set(1.0, 1.0, 0.0, 0.0, None);
             assert_eq!(frames(&mut v, 100).len(), 10);
             assert!(h.ended());
             // A loop keeps going.
             let data = vec![1.0; 10];
             let src = SamplesBuffer::new(ChannelCount::new(1).unwrap(), SampleRate::new(1000).unwrap(), data);
             let ctl = Arc::new(Ctl::default());
-            let mut v = Steered::new(Box::new(src.buffered().repeat_infinite()), ctl.clone(), 1.0);
-            Handle(ctl.clone()).set(1.0, 1.0, 0.0, 0.0);
+            let mut v = Steered::new(Box::new(src.buffered().repeat_infinite()), ctl.clone(), still(), 1.0);
+            Handle(ctl.clone()).set(1.0, 1.0, 0.0, 0.0, None);
             assert_eq!(frames(&mut v, 100).len(), 100);
             assert!(!Handle(ctl).ended());
         }
@@ -1030,10 +1154,10 @@ mod backend {
     }
 
     impl Handle {
-        pub fn set(&self, _: f32, _: f32, _: f32, _: f32) {
+        pub fn set(&self, _: f32, _: f32, _: f32, _: f32, _: Option<f64>) {
             match *self {}
         }
-        pub fn stop(&self, _: f32) {
+        pub fn stop(&self, _: f32, _: Option<f64>) {
             match *self {}
         }
         pub fn ended(&self) -> bool {
@@ -1079,6 +1203,33 @@ mod tests {
         buf.clear();
         a.pull(4_800, &mut buf);
         assert_eq!(first_heard(&buf), Some(480));
+    }
+
+    #[cfg(feature = "audio")]
+    #[test]
+    fn offline_mix_times_steers_and_stops() {
+        let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+        a.make(&json!({"sound-make": "pad", "rate": 48000, "samples": vec![0.5; 48_000]}));
+        let mut buf = Vec::new();
+        a.set_tick(Some(0.0));
+        a.sound(&json!({"sound": "pad", "id": "p"}));
+        a.pull(4_800, &mut buf);
+        assert_eq!(buf[2 * 4_799], 0.5);
+        // A steer 10 ms into the next tick (0.1 s) leaves the first 480 frames alone...
+        a.set_tick(Some(0.1));
+        a.sound(&json!({"sound": "pad", "id": "p", "volume": 0.5, "at": 0.01}));
+        buf.clear();
+        a.pull(4_800, &mut buf);
+        assert_eq!(buf[2 * 470], 0.5, "before its time");
+        assert!((buf[2 * 1_000] - 0.25).abs() < 1e-6, "after it and its 10 ms ramp: {}", buf[2 * 1_000]);
+        // ...and a stop 20 ms in ends it then.
+        a.set_tick(Some(0.2));
+        a.stop(&json!({"sound-stop": "p", "at": 0.02}));
+        buf.clear();
+        a.pull(4_800, &mut buf);
+        assert!((buf[2 * 900] - 0.25).abs() < 1e-6, "still playing before the stop");
+        let last = buf.iter().rposition(|s| *s != 0.0).map(|i| i / 2).unwrap();
+        assert!((960..960 + 480 + 5).contains(&last), "ends 10 ms after 20 ms in: frame {last}");
     }
 
     #[test]

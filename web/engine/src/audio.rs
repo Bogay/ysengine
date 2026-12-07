@@ -67,8 +67,9 @@ impl AudioRules {
     /// hosted game its host has muted, whose sounds and music are dropped.
     /// `tick`: the nominal time (seconds) of the tick that made the effect
     /// (none in a turn-based game) and `now` the AudioContext's
-    /// `currentTime`, for a sound with `at`: its command then has `when`,
-    /// the time to start it on that clock (src/audio_rules.rs `Timeline`).
+    /// `currentTime`, for an effect with `at`: its command (a start, a steer
+    /// or a stop) then has `when`, the time on that clock to carry it out
+    /// (src/audio_rules.rs `Timeline`).
     pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool, tick: Option<f64>, now: Option<f64>) -> String {
         let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
         let mut out = Vec::new();
@@ -91,7 +92,14 @@ impl AudioRules {
         let mut cmds: Vec<Value> = Vec::with_capacity(out.len());
         for c in &out {
             let mut j = c.to_json();
-            if let (Cmd::Play { at: Some(at), .. } | Cmd::Start { at: Some(at), .. }, Some(now)) = (c, now) {
+            if let (
+                Cmd::Play { at: Some(at), .. }
+                | Cmd::Start { at: Some(at), .. }
+                | Cmd::Set { at: Some(at), .. }
+                | Cmd::Stop { at: Some(at), .. },
+                Some(now),
+            ) = (c, now)
+            {
                 j["when"] = self.timeline.when(tick, *at, now).into();
             }
             cmds.push(j);
