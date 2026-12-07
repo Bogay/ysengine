@@ -13,6 +13,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   4 x glow, where the drawn rect ends, instead of stopping at about 1% there, which showed as a lit
   rectangle on dark backgrounds ([#637](https://github.com/Bogay/ysengine/issues/637)). Glows are a
   touch dimmer in their far tail; no `pad` workaround is needed.
+- A `pick` effect returned from `init` is now answered in the first update's `input.picks`, on the
+  desktop, in `shot` and in the browser; it was dropped before ([#670](https://github.com/Bogay/ysengine/issues/670)).
+- **`at` on sound-stop and voice steers** ([#641](https://github.com/Bogay/ysengine/issues/641)). `"at"`
+  now times the effects that change a playing sound, on the same delayed clock as the sounds it starts:
+  `{"sound-stop" "note" "fade" 0.05 "at" 0.0125}` begins the fade 12.5 ms into the tick, a voice steered
+  with `"at"` changes its volume (and starts its `fade` ramp), pitch and pan then, and another sound under
+  a playing voice's id stops the old one when the new one starts. So a sequencer can start, glide and
+  release its notes on one clock and need not copy the engine's 50 ms latency. `stop-sound(id fade at)`
+  takes it too. Desktop and browser (Web Audio scheduled values). Steers without `"at"` still act at once.
+  A voice stopped before its `"at"` start no longer plays a few milliseconds.
 - **Blender import**. The editor's new `blender-import` tool exports a `.blend` in the game's folder to
   glTF (`blender/robot.blend` to `assets/robot.glb`) by running Blender in the background, each action
   an animation; **Watch** exports again each time Blender saves it, and the view draws the new model.
