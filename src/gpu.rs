@@ -3718,23 +3718,28 @@ mod tests {
         assert_eq!(draw(&mut gpu, arm(3.0, true)), 0, "wrapped");
         assert!(draw(&mut gpu, arm(3.0, false)) > 0, "held at the end");
         let id = gpu.mesh("arm").unwrap();
-        let bent = [AnimLayer { clip: "bend", time: 1.0, weight: 1.0 }];
+        let bent = [AnimLayer { clip: "bend", time: 1.0, weight: 1.0, looping: None }];
         let a = gpu.posed_mesh(id, &bent, false).unwrap();
         assert_eq!(gpu.mesh_bounds(a).map(|(lo, hi)| (lo.map(f32::round), hi.map(f32::round))), Some(([-1.0, 0.0, 0.0], [1.0, 1.0, 0.0])));
         // The same pose in the same frame is the same mesh; another is a new slot.
         assert_eq!(gpu.posed_mesh(id, &bent, false).unwrap(), a);
-        let half = [AnimLayer { clip: "bend", time: 0.5, weight: 1.0 }];
+        let half = [AnimLayer { clip: "bend", time: 0.5, weight: 1.0, looping: None }];
         let b = gpu.posed_mesh(id, &half, true).unwrap();
         assert_ne!(a, b);
         let slots = gpu.meshes.len();
         // Next frame a new pose takes a slot in place; nothing grows.
         gpu.end_posed_frame();
-        let c = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 0.25, weight: 1.0 }], true).unwrap();
+        let c = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 0.25, weight: 1.0, looping: None }], true).unwrap();
         assert!(c == a || c == b);
         assert_eq!(gpu.meshes.len(), slots);
         // Blends and clamped (not looping) times.
-        assert!(gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0 }, AnimLayer { clip: "lift", time: 2.0, weight: 1.0 }], false).is_ok());
-        let e = gpu.posed_mesh(id, &[AnimLayer { clip: "wave", time: 0.0, weight: 1.0 }], true).unwrap_err();
+        assert!(gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0, looping: None }, AnimLayer { clip: "lift", time: 2.0, weight: 1.0, looping: None }], false).is_ok());
+        // A clip's own loop wins over the command's: held at the end it is
+        // the pose of `bend` at 1 s; wrapped, 9 s is 0 s, the rest pose.
+        let held = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0, looping: Some(false) }], true).unwrap();
+        let end = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 1.0, weight: 1.0, looping: None }], false).unwrap();
+        assert_eq!(gpu.meshes[held as usize].bounds, gpu.meshes[end as usize].bounds);
+        let e = gpu.posed_mesh(id, &[AnimLayer { clip: "wave", time: 0.0, weight: 1.0, looping: None }], true).unwrap_err();
         assert_eq!(e, "anim: no clip \"wave\" (the mesh has bend, lift)");
         // A changed file keeps its id; its old poses are not served again.
         gpu.posed_mesh(id, &bent, false).unwrap();

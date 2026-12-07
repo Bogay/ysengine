@@ -13,6 +13,34 @@ use std::path::{Path, PathBuf};
 
 pub const TEST_GAME: &str = include_str!("test-game.ys");
 
+thread_local! {
+    /// The game folder and size of the test file running on this thread,
+    /// for `engine-test-picks`.
+    static TESTING: std::cell::RefCell<Option<(PathBuf, (u32, u32))>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `engine-test-picks(view picks)` (`test-picks` in src/test-game.ys): the
+/// answers the engine would give pick effects `picks` against `view`, as a
+/// run without a GPU gives them, with mesh picks read from the game's
+/// `assets/`. An error outside `gay-engine test`.
+fn test_picks(a: &[ysc_host::ysc::value::Value]) -> ysc_host::ysc::eval::R<ysc_host::ysc::value::Value> {
+    use ysc_host::ysc::value::{from_json, to_json};
+    let Some((dir, logical)) = TESTING.with(|t| t.borrow().clone()) else {
+        return ysc_host::ysc::eval::err("engine-test-picks works only in gay-engine test");
+    };
+    let view = to_json(&a[0]);
+    let picks: Vec<Value> = match to_json(a.get(1).unwrap_or(&ysc_host::ysc::value::Value::Nil)) {
+        Value::Array(p) => p,
+        Value::Null => Vec::new(),
+        other => vec![other],
+    };
+    let items: &[Value] = view.as_array().map_or(&[], |v| v);
+    let mut meshes = crate::draw::MeshFiles::of_dir(&dir);
+    let answer = crate::draw::pick_view_with(&mut meshes, items.iter(), 1.0, logical, &picks, &crate::draw::Hosted::new());
+    Ok(from_json(&answer))
+}
+
+
 /// The outcome of one test file: the failure messages (empty when it passed).
 pub struct FileResult {
     pub name: String,
@@ -58,6 +86,15 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     if let Some(e) = &game.error {
         return fail(format!("could not load the game: {e}"));
     }
+    struct Unset;
+    impl Drop for Unset {
+        fn drop(&mut self) {
+            TESTING.with(|t| *t.borrow_mut() = None);
+        }
+    }
+    TESTING.with(|t| *t.borrow_mut() = Some((dir.to_path_buf(), (game.config.width, game.config.height))));
+    game.define_native("clojure.core/engine-test-picks", test_picks, 2);
+    let _unset = Unset;
     let rate = game.config.tick_rate;
     let dt = if rate == 0 { 0.0 } else { 1.0 / rate as f64 };
     let prefix = format!("!ys-0\nengine-test-dt =: {}\n{TEST_ASSERT}\n{TEST_GAME}\n", json!(dt));
@@ -254,6 +291,45 @@ mod tests {
         let b = run_file(&tmp, &tmp.join("tests/b.ys")).unwrap();
         assert_eq!(b.failures.len(), 1);
         assert!(b.failures[0].contains("L4") || b.failures[0].contains(":4:"), "{:?}", b.failures);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// test-picks answers mesh picks from assets/ and point picks by shape,
+    /// as a run without a GPU does.
+    #[test]
+    fn test_picks_answer_mesh_and_point_picks() {
+        let tmp = std::env::temp_dir().join(format!("gay-engine-test-picks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("tests")).unwrap();
+        std::fs::create_dir_all(tmp.join("assets")).unwrap();
+        std::fs::write(tmp.join("assets/arm.glb"), crate::mesh::rig::rigged()).unwrap();
+        std::fs::write(
+            tmp.join("main.ys"),
+            r#"!ys-0
+defn init(env): hash-map()
+defn update(s in):
+  fx: s {"pick" "mesh" "mesh" "arm" "tag" "arm" "joints" ["node-1"] "anim" "lift" "time" 2 "loop" false} {"pick" [15 15] "tag" "at"}
+defn view(s): -[{"rect" [10 10 20 20] "id" "box"}]
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.join("tests/picks.ys"),
+            r#"!ys-0
+r =: test-update(test-init(1) {})
+p =: test-picks(r.0 r.1)
+miss =: test-picks(r.0 [{"pick" "mesh" "mesh" "nope" "tag" "n"}])
+=>: check(
+  expect("clips" get-in(p ["arm" "anims"]) {"bend" 1.0 "lift" 2.0})
+  expect("nodes" get-in(p ["arm" "nodes"]) ["node-0" "node-1" "node-2"])
+  expect("joint" vec(take(3 drop(12 get-in(p ["arm" "joints" "node-1"])))) [0.0 3.0 0.0])
+  expect("point" get(p "at") ["box"])
+  expect("missing" contains?(get(miss "n") "error") true))
+"#,
+        )
+        .unwrap();
+        let r = run_file(&tmp, &tmp.join("tests/picks.ys")).unwrap();
+        assert_eq!(r.failures, Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

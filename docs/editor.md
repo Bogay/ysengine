@@ -639,6 +639,11 @@ ends, the end of the file). The result is an unsaved edit; a file that
 doesn't compile, or that formatting would change, is left alone and the panel
 says why.
 
+A [gay-server app](server.md)'s folder (one with an `app.yaml`) has no game to
+play: `gay-engine edit backend/hello` opens its program in the Code tool, with
+problems, completion and definitions from the server prelude (as
+`gay-server lint`), and Play is off. Run the app with `gay-server dev`.
+
 The tool also checks the code as you type, without running it. The engine
 reads the game's `main.ys`, `src/*.ys` and plugins (with your unsaved text)
 through the same YS front end that loads them, and knows the names the

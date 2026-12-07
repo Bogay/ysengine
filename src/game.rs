@@ -517,7 +517,8 @@ pub struct Game {
     /// The inputs come from a recording (`replay`, `shot --input`), which
     /// brings the dialogs' answers: no note that a request waits unanswered.
     pub recorded: bool,
-    /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
+    /// `gay-engine edit <dir>`: `{"dir": "<dir>"}` (with `"server-app"
+    /// {"main" ..}` for a gay-server app's folder), passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
 }
@@ -570,6 +571,10 @@ impl Game {
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.files.editing = true;
         game.edit = json!({ "dir": root.to_string_lossy() });
+        // A gay-server app: the editor shows its program, not a game.
+        if let Some(app) = crate::files::server_app(root) {
+            game.edit["server-app"] = json!({ "main": app.main });
+        }
         game.load_source().context("loading the editor")?;
         if game.error.is_none() {
             game.start();
@@ -1948,6 +1953,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Evaluate extra YS against the loaded game (used by `gay-engine test`).
     pub fn eval(&self, src: &str) -> Result<Value, YsError> {
         self.ys.eval(src)
+    }
+
+    /// Define a native function in the game's runtime (see
+    /// `Ysc::define_native`).
+    pub fn define_native(&self, name: &'static str, f: ysc_host::ysc::eval::NativeFn, min_args: u8) {
+        self.ys.ysc().define_native(name, f, min_args);
     }
 
     /// `eval` of a whole program under its own file name (ysc only: its

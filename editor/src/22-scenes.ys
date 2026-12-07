@@ -92,7 +92,7 @@ defn ed-on-root(s in):
   if fs-answer(in "root"):
     then:
       names =: set(map(\(get(_ "name")) (fs-entries(in "root") || [])))
-      =>: assoc(s "no-game" not(contains?(names "main.ys")))
+      =>: assoc(s "no-game" (not(get(s "server-app")) && not(contains?(names "main.ys"))))
     else: s
 
 defn ed-scene-on-disk?(s name): boolean(some(\(get(_ "name") == name) s.scenes))
@@ -127,8 +127,9 @@ defn ed-on-created(s in):
 
 # The card in the middle of the view while there is no game.
 defn ed-no-game-card(ui s r):
-  if (get(s "no-game") && s.hist):
-    then:
+  cond:
+    get(s "server-app"): ed-server-app-card(ui s r)
+    (get(s "no-game") && s.hist):
       w =: 340
       x =: r.0 + ((r.2 - w) / 2)
       y =: r.1 + ((r.3 - 130) / 2)
@@ -137,8 +138,16 @@ defn ed-no-game-card(ui s r):
       ui-button: ui "create-game" [(x + 20) (y + 86) 180 30] if(get(s "creating") "Creating..." "Create game here") {"disabled" boolean(get(s "creating"))}
     else: ui
 
+# The card in the view of a gay-server app: what it is and how to run it.
+defn ed-server-app-card(ui s r):
+  w =: 340
+  x =: r.0 + ((r.2 - w) / 2)
+  y =: r.1 + ((r.3 - 130) / 2)
+  ui =: ui-label(ui "This folder is a gay-server app." (x + 20) (y + 16))
+  ui-label: ui str("Its code is " get(s "server-app") ", checked against\nthe server prelude. Run it with\ngay-server dev <folder>.") (x + 20) (y + 42) {"color" "dim" "size" 13}
+
 defn ed-no-game-backdrop(s r):
-  if (get(s "no-game") && s.hist):
+  if ((get(s "no-game") && s.hist) || get(s "server-app")):
     then:
       x =: r.0 + ((r.2 - 340) / 2)
       y =: r.1 + ((r.3 - 130) / 2)
