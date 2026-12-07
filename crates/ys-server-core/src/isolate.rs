@@ -61,7 +61,7 @@ impl App {
         let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
         let content = read_content(dir, &config.content).map_err(|e| format!("app.yaml content: {e}"))?;
         let statics = match &config.static_dir {
-            Some(f) => Statics::read(dir, f, config.static_cache.as_deref()).map_err(|e| format!("app.yaml static: {e}"))?,
+            Some(f) => Statics { headers: config.static_headers.clone(), ..Statics::read(dir, f, config.static_cache.as_deref()).map_err(|e| format!("app.yaml static: {e}"))? },
             None => Statics::default(),
         };
         Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src, content: content.into(), statics: statics.into() })

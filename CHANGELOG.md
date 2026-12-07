@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`static-headers:` in gay-server's app.yaml.** More headers on every static file, such as
+  `access-control-allow-origin: "*"` so a browser game on another origin can load the folder's
+  pictures with `http-image` (static files are sent before the routes, so `cors` middleware never
+  ran for them). `gay-server build --target workers` writes it, and `static-cache`, to
+  `public/_headers`.
 - **Per-clip `loop` in mesh blends.** An `anim` blend item takes a fourth value, `true` or `false`:
   `[[Walking, t, 0.7], [Punch, t2, 0.3, false]]` wraps the walk and holds the punch's last frame.
   Items without it take the command's `loop`.

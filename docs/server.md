@@ -359,6 +359,8 @@ An app can't read files while it runs, but it can name folders to read when it l
 content: [content, views]   # text the app reads as data
 static: public              # files sent as they are, before the routes
 static-cache: "public, max-age=3600"   # optional; the default asks each time
+static-headers:                          # optional; more headers on every static file
+  access-control-allow-origin: "*"       # pages on other origins may load them
 ```
 
 - **`content:`** folders hold text: Markdown pages, templates, YAML. `content-file(path)`
@@ -373,6 +375,11 @@ static-cache: "public, max-age=3600"   # optional; the default asks each time
   `content-type` (by extension), an `etag`, and `cache-control` (`static-cache`, by default
   `public, max-age=0, must-revalidate`: browsers keep the file but check it is the same,
   and get a 304 when it is). A path the folder doesn't have goes to the routes as usual.
+- **`static-headers:`** adds headers to every static reply. Static files are sent before the
+  routes, so middleware such as `cors` never sees them: a game's browser build on another
+  origin that draws `http-image`s from the folder needs
+  `access-control-allow-origin: "*"` here. It can't set `content-type`, `etag` or
+  `cache-control` (that is `static-cache`).
 
 Hidden files (`.git`, `.DS_Store`) are left out of both, except a `.well-known/` folder. Links
 are followed, so `content/docs` may link to a folder elsewhere; `gay-server build --target workers`
@@ -430,6 +437,7 @@ requires: [template]  # built-in packages to load (see "Built-in packages")
 content: [content]    # folders of text read at load (see "Content and static files")
 static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
+static-headers: {access-control-allow-origin: "*"}  # more headers on the static files
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
@@ -706,7 +714,7 @@ The app runs unchanged, with these differences:
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
-| `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` isn't applied (use a `_headers` file in the folder), and `/docs` redirects with a 307 |
+| `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` and `static-headers` go into `public/_headers` for every file (before the folder's own `_headers`, if it has one), and `/docs` redirects with a 307 |
 | passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
