@@ -1183,9 +1183,9 @@ export class Game {
     for (const fx of d.fx || []) {
       if (typeof fx.physics === 'string') this.physicsFx.push(fx);
       else if (isLocaleEffect(fx)) this.localeFx.push(fx);
-      // Picks from update are answered in the next input (as on the desktop,
-      // not from init).
-      else if ('pick' in fx && !('sound' in fx)) { if (what === 'update') this.picks.push(fx); }
+      // Picks from init and update are answered in the next input (as on the
+      // desktop).
+      else if ('pick' in fx && !('sound' in fx)) { if (what !== 'view') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
       // load requests are answered in the next input, from the slots as saved

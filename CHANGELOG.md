@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- A `pick` effect returned from `init` is now answered in the first update's `input.picks`, on the
+  desktop, in `shot` and in the browser; it was dropped before ([#670](https://github.com/Bogay/ysengine/issues/670)).
 - **`at` on sound-stop and voice steers** ([#641](https://github.com/Bogay/ysengine/issues/641)). `"at"`
   now times the effects that change a playing sound, on the same delayed clock as the sounds it starts:
   `{"sound-stop" "note" "fade" 0.05 "at" 0.0125}` begins the fade 12.5 ms into the tick, a voice steered

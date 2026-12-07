@@ -1096,14 +1096,18 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// init's answer: keep the effects it may have.
     fn finish_start(&mut self, r: Result<Value, YsError>) {
         match self.take_step(r, "init") {
-            // Only save, physics, fs, game, locale, volume, content-scale,
+            // Only save, physics, fs, pick, game, locale, volume, content-scale,
             // font-fallback, mesh, sound-make, update-again and wake-in effects are honoured from init (the web build applies all of
             // them; saves and physics must match so both keep the same slots
             // and the same world). fs requests are answered in the first
             // update's input, and volume, content-scale, font-fallback, mesh and sound-make effects come
             // out with the first update's effects (a game sets the player's
             // saved levels and zoom, and makes its meshes and sounds, in init).
+            // Picks wait for the first update's input, as update's wait for
+            // the next one.
             Ok(fx) => {
+                let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
+                self.picks = picks;
                 let fx = self.take_fs(fx);
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
@@ -3832,6 +3836,34 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.state()["hover"], "ball");
         game.start();
         assert!(game.picks.is_empty());
+    }
+
+    /// A pick effect returned from init is answered in the first update's
+    /// input, like one from update (#670).
+    #[test]
+    fn picks_from_init_wait_for_the_first_input() {
+        let dir = std::env::temp_dir().join(format!("gay-init-picks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn init(env):\n  fx: hash-map(\"got\" nil) hash-map(\"pick\" vector(10 10) \"tag\" \"r\")\n\
+             defn update(s in):\n  r =: get-in(in [\"picks\" \"r\"])\n  =>: if(r assoc(s \"got\" r) s)\n\
+             defn view(_):\n  =>: vector(hash-map(\"rect\" vector(0 0 40 40) \"id\" \"box\"))\n",
+        )
+        .unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.picks, vec![json!({"pick": [10, 10], "tag": "r"})]);
+        let mut input = json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+        input["picks"] = crate::draw::pick_view(&mut crate::draw::NoTextures, game.view.nodes(), 1.0, (640, 360), &game.picks);
+        assert_eq!(input["picks"], json!({"r": ["box"]}));
+        let fx = game.update(&input);
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert!(fx.iter().all(|e| !crate::draw::is_pick(e)), "{fx:?}");
+        assert_eq!(game.state()["got"], json!(["box"]));
+        assert!(game.picks.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// fs requests (from init too) wait for the next input, which answers
