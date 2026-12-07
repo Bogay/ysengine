@@ -54,6 +54,10 @@ defn get-user(req):
   param can hold `/` (from `%2F`) or be `..`: check it before using it as a file name or key.
 - **handler**, **middleware**: names of functions in main.ys.
 
+The app's `middleware` wraps each route's own: it runs first (outermost first), so a
+route's middleware sees what it added (`session-load`'s `req.account` for
+`need-account`), and its headers (CORS) reach the replies a route's middleware gives.
+
 Rows are tried in order and the first match wins, so put `/users/me` before `/users/:id`.
 A path that matches only with other methods gets a 405 with an `Allow` header; no match is
 a 404. Define `not-found(req)` or `not-allowed(req)` in main.ys to answer those yourself.
@@ -315,7 +319,8 @@ makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.
 
 `cors` answers preflights and lets any origin call; `cors-with(headers)` sets your own.
 Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
-`append-header(reply name value)`.
+`append-header(reply name value)`, `url-encode(text)` (for a query or form value:
+`a b&c` is `a+b%26c`).
 
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
@@ -328,6 +333,8 @@ does. gay-server has the ones that need no engine:
 | Package | What it does |
 |---|---|
 | [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
+| [session](packages/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
+| [rate-limit](packages/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
 | [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins

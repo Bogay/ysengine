@@ -249,6 +249,17 @@ fn yaml_load(a: &[Value]) -> ysc::eval::R<Value> {
     }
 }
 
+/// Text percent-encoded for a URL's query or a form (`a b&c` is `a+b%26c`):
+/// what YS can't do itself, as it has no bytes.
+fn url_encode(a: &[Value]) -> ysc::eval::R<Value> {
+    let t = match &a[0] {
+        Value::Str(t) => t.to_string(),
+        Value::Nil => String::new(),
+        other => to_json(other).to_string(),
+    };
+    Ok(Value::str(&url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>()))
+}
+
 impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
@@ -256,6 +267,7 @@ impl Isolate {
         // yaml/load, as games have it (src/yaml_fns.rs): front matter and
         // data files read with the engine's own loader.
         inst.define_native("ys.v0.yaml/load", yaml_load, 1);
+        inst.define_native("clojure.core/url-encode", url_encode, 1);
         // The content: folders, for the prelude's content-file and content-paths.
         let content = app.content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
         inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));
@@ -314,12 +326,12 @@ impl Isolate {
             };
             let own_mw: Vec<(Value, String)> =
                 own_mw.iter().map(|v| resolve(&iso.inst, v, "middleware")).collect::<Result<_, _>>().map_err(|e| format!("{at}: {e}"))?;
-            let chain = iso.wrap(handler, own_mw.iter().chain(&global_mw)).map_err(|e| format!("{at}: {e}"))?;
+            let chain = iso.wrap(handler, global_mw.iter().chain(&own_mw)).map_err(|e| format!("{at}: {e}"))?;
             iso.rows.push(RouteRow {
                 method: route.method.clone().unwrap_or("ANY".into()),
                 path: route.path.clone(),
                 handler: label,
-                middleware: own_mw.iter().chain(&global_mw).map(|(_, n)| n.clone()).collect(),
+                middleware: global_mw.iter().chain(&own_mw).map(|(_, n)| n.clone()).collect(),
             });
             iso.routes.push(route);
             iso.chains.push(chain);

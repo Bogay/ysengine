@@ -1,0 +1,218 @@
+# session: server-side sessions and CSRF for gay-server apps
+# (docs/packages/session.md).
+#
+#   middleware =:: [session-load, csrf]
+#   app.yaml: env: [PUBLIC_URL]     # https://example.com in production
+#
+# The cookie holds only a random id (32 bytes, hex); kv keeps the session
+# under `session:` + sha256(id), so a leaked database gives no live
+# cookies. A session is {"account" a "csrf" token "at" ms "seen" ms}; it
+# lives SESSION-DAYS, and a request more than a day after `seen` slides it
+# on (with `later`, so the reply doesn't wait). With PUBLIC_URL on https the
+# cookie is `__Host-sid` and Secure; on plain http (dev) it is `sid`.
+
+SESSION-DAYS =: 30
+
+defn session-ttl(): SESSION-DAYS * 86400
+
+# ---- cookies
+
+# A request's cookie by name, or nil.
+defn cookie(req name): get(get(req 'cookies') name)
+
+# A reply (any answer, even one that still asks) that also sets a cookie.
+# opts: "max-age" seconds (nil: until the browser closes), "path" ("/"),
+# "http-only" (true), "same-site" ("Lax"), "secure" (false).
+defn set-cookie(answer name value opts):
+  after answer: \(append-header(_ 'set-cookie' cookie-text(name value opts)))
+
+defn cookie-text(name value opts):
+  max-age =: get(opts 'max-age')
+  parts =:
+    vector:
+      str(name '=' value)
+      str('Path=' get(opts 'path' '/'))
+      when(max-age str('Max-Age=' max-age))
+      when(get(opts 'http-only' true) 'HttpOnly')
+      str('SameSite=' get(opts 'same-site' 'Lax'))
+      when(get(opts 'secure') 'Secure')
+  =>: clojure::string/join('; ' remove(nil? parts))
+
+# ---- the session cookie
+
+# Is the app served over https (PUBLIC_URL)?
+defn session-secure?(req):
+  clojure::string/starts-with?(str(get-in(req ['env' 'PUBLIC_URL'])) 'https://')
+
+defn session-cookie-name(req): if(session-secure?(req) '__Host-sid' 'sid')
+
+defn session-cookie(answer req sid max-age):
+  set-cookie answer session-cookie-name(req) sid:
+    hash-map('max-age' max-age 'secure' session-secure?(req))
+
+defn session-key(hash): str('session:' hash)
+
+defn session-account-id(account): if(map?(account) get(account 'id') account)
+
+defn session-index-key(account hash): str('account-sessions:' session-account-id(account) ':' hash)
+
+# ---- middleware
+
+# Middleware: req.session and req.account (nil when not signed in).
+defn session-load(next):
+  fn(req):
+    sid =: cookie(req session-cookie-name(req))
+    plain =: assoc(req 'session' nil 'account' nil)
+    if (string?(sid) && re-matches(/[0-9a-f]{64}/ sid)):
+      session-find(next req plain sid)
+      next(plain)
+
+defn session-find(next req plain sid):
+  ask sha256(sid):
+    fn(hash):
+      ask kv-get(session-key(hash)):
+        fn(r):
+          s =: r.value
+          if map?(s):
+            session-loaded(next req s hash)
+            next(plain)
+
+defn session-loaded(next req s hash):
+  answer =: next(assoc(req 'session' s 'account' get(s 'account') 'session-hash' hash))
+  stale =: (req.now - get(s 'seen' 0)) > 86400000
+  =>: if(stale session-slide(answer s hash req.now) answer)
+
+# answer, then the session and its entry in the account's index live
+# another SESSION-DAYS (so session-end-all still finds a slid session).
+defn session-slide(answer s hash now):
+  ttl =: session-ttl()
+  kept =: later(answer kv-put(session-key(hash) assoc(s 'seen' now) ttl))
+  =>: later(kept kv-put(session-index-key(get(s 'account') hash) true ttl))
+
+# Middleware: the handler only for a signed-in request; others go to
+# /sign-in?next=<this page> (303).
+defn need-account(next):
+  fn(req):
+    if req.account:
+      next(req)
+      redirect(303 str('/sign-in?next=' url-encode(session-here(req))))
+
+defn session-here(req):
+  q =: clojure::string/join('&' map(\(str(url-encode(key(_)) '=' url-encode(val(_)))) get(req 'query')))
+  =>: if(empty?(q) req.path str(req.path '?' q))
+
+# `next` as sign-in got it, if it is a path on this site; else "/".
+defn safe-next(next):
+  t =: str(next)
+  ok =: clojure::string/starts-with?(t '/') && not(re-find(/^\/[\/\\]|[\s\x00-\x1f]/ t))
+  =>: if(ok t '/')
+
+# ---- signing in and out
+
+# answer, after making a new session for account (any data; a map's "id"
+# names it): a new id, so a session id set before sign-in is worth nothing
+# after it (fixation). The request's old session, if any, ends.
+defn session-start(req account answer):
+  ask-all [random-hex(32) random-hex(16)]:
+    fn(r):
+      sid =: first(r)
+      ask sha256(sid):
+        fn(hash):
+          s =: hash-map('account' account 'csrf' second(r) 'at' req.now 'seen' req.now)
+          ttl =: session-ttl()
+          puts =: vector(kv-put(session-key(hash) s ttl) kv-put(session-index-key(account hash) true ttl))
+          drops =: session-drops(req)
+          ask-all concat(puts drops):
+            fn(done):
+              if every?(\(get(_ 'ok')) done):
+                session-cookie(answer req sid ttl)
+                json(500 hash-map('error' 'the session store failed'))
+
+# The kv deletes that end the request's own session.
+defn session-drops(req):
+  hash =: get(req 'session-hash')
+  if hash:
+    vector(kv-delete(session-key(hash)) kv-delete(session-index-key(get(req 'account') hash)))
+    vector()
+
+# answer, after ending this request's session (sign out): the cookie goes too.
+defn session-end(req answer):
+  drops =: session-drops(req)
+  gone =: session-cookie(answer req '' 0)
+  if empty?(drops):
+    gone
+    ask-all(drops \(gone))
+
+# answer, after ending every session of account (sign out everywhere, a
+# changed password), this request's included.
+defn session-end-all(req account answer):
+  prefix =: str('account-sessions:' session-account-id(account) ':')
+  ask kv-list(prefix):
+    fn(r):
+      keys =: get(r 'keys' [])
+      drops =: mapcat(\(vector(kv-delete(_) kv-delete(session-key(subs(_ count(prefix)))))) keys)
+      gone =: session-cookie(answer req '' 0)
+      if empty?(drops):
+        gone
+        ask-all(drops \(gone))
+
+# ---- CSRF
+
+# Middleware (after session-load): a POST, PUT, PATCH or DELETE that carries
+# the session cookie must come from this site (Sec-Fetch-Site, or Origin
+# against PUBLIC_URL) and, with a session, bring its csrf token as form
+# field `csrf` or header X-CSRF-Token. A request with no session cookie (a
+# game's Bearer token) has no ambient credential, so it passes.
+defn csrf(next):
+  fn(req):
+    changes =: some?(some(\(_ == req.method) ['POST' 'PUT' 'PATCH' 'DELETE']))
+    cookie? =: some?(cookie(req session-cookie-name(req)))
+    cond:
+      not(changes && cookie?): next(req)
+      not(csrf-same-site?(req)): csrf-refused(req 'a request from another site')
+      nil?(req.session): next(req)
+      else:
+        sent =: csrf-sent(req)
+        if nil?(sent):
+          csrf-refused(req 'no csrf token')
+          csrf-compare(next req sent)
+
+defn csrf-compare(next req sent):
+  ask same-secret(sent get(req.session 'csrf')):
+    fn(same):
+      if same == true:
+        next(req)
+        csrf-refused(req 'a wrong csrf token')
+
+defn csrf-same-site?(req):
+  site =: header(req 'sec-fetch-site')
+  origin =: header(req 'origin')
+  cond:
+    some?(site): (site == 'same-origin') || (site == 'none')
+    some?(origin): origin == csrf-origin(req)
+    else: true
+
+# PUBLIC_URL's origin: scheme://host[:port].
+defn csrf-origin(req):
+  m =: re-find(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\/?#]+/ str(get-in(req ['env' 'PUBLIC_URL'])))
+  =>: if(string?(m) m first(m))
+
+defn csrf-sent(req):
+  body =: req.body
+  field =: when(map?(body) get(body 'csrf'))
+  =>: if(string?(field) field header(req 'x-csrf-token'))
+
+# The answer to a refused request: a 403.
+defn csrf-refused(req why):
+  json: 403 hash-map('error' str('refused (' why ')'))
+
+# The session's token, for a form or a script.
+defn csrf-token(req): get(get(req 'session') 'csrf')
+
+# A hidden form field with the token (the html package escapes; this is
+# hex, which needs none).
+defn csrf-field(req): str('<input type="hidden" name="csrf" value="' csrf-token(req) '">')
+
+# htmx: put hx-headers='{csrf-headers(req)}' on <body>, and every htmx
+# request sends the token.
+defn csrf-headers(req): json/dump(hash-map('x-csrf-token' csrf-token(req)))
