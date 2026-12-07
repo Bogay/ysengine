@@ -341,6 +341,8 @@ impl Files {
         }
         // A gay-server app (app.yaml here): its one program, with the server
         // prelude and the packages app.yaml requires (ys-server-core code.rs).
+        // Desktop only: the browser's game core has no ys-server-core.
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(config) = server_app(&dir) {
             let at = Target { user: req.at.user, parts: req.at.parts.iter().cloned().chain(config.main.split('/').map(str::to_string)).collect() };
             let main = self.place(&config.main, &at).ok().and_then(|p| std::fs::read_to_string(p).ok());
@@ -365,6 +367,7 @@ impl Files {
 /// The app.yaml of the gay-server app in dir (docs/server.md), when dir is
 /// one; an app.yaml that doesn't parse reads as the default settings, so
 /// the code is still checked as the app's.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn server_app(dir: &Path) -> Option<ys_server_core::config::AppConfig> {
     let text = std::fs::read_to_string(dir.join("app.yaml")).ok()?;
     Some(ys_server_core::isolate::config_from_text(&text).unwrap_or_default())
