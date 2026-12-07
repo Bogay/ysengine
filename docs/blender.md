@@ -73,7 +73,7 @@ and in every clip. The engine draws it where the file says: three.js puts the
 re-exported file in the same place.
 
 It comes from Blender's glTF importer. With **Guess Original Bind Pose** on
-(its default), it makes the skin's bind pose (the pose the mesh was skinned
+(its default), the importer makes the skin's bind pose (the pose the mesh was skinned
 in) the armature's rest pose, and when that is not the rest pose of the
 original file, the export moves the root bone. Three.js's RobotExpressive, for
 one, ends up 2.4 units down.
