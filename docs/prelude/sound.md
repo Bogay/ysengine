@@ -70,12 +70,13 @@ A plain `sound` plays once and nothing can change or stop it. Give it an
   `pan` live (a volume change is ramped over `"fade"` seconds, else over 10 ms
   so it doesn't click). It does not restart, so a game may return it from every
   update, following a car's speed with the pitch, say.
-- The same id with another sound stops the old one and starts the new one.
+- The same id with another sound stops the old one and starts the new one
+  (with `"at"`, the old one stops when the new one starts).
 - `"loop" true` loops it until it is stopped. A loop without an id uses its
   name as its id, so `play-sound("rain" "loop" true)` and `stop-sound("rain")`
   pair up.
 - `"fade"` on the first effect fades the voice in from silence.
-- `stop-sound(id fade)` (the `sound-stop` effect) stops it, fading out.
+- `stop-sound(id fade at)` (the `sound-stop` effect) stops it, fading out.
 - A voice that has ended (it was not looping) is forgotten, so its id plays
   it again.
 - A restart (`init` runs again) stops every voice. Hot reloads keep them. The
@@ -183,9 +184,24 @@ defn update(s in):
 
 Sounds with `"at"` play a fixed 50 ms late, so a tick that runs a little late, or in a burst with others,
 still sounds on time (sounds without it start at once, as before). If the game falls further behind than that,
-or pauses, the next one is placed 50 ms from then and the steps after it keep their spacing from there. A voice
-already playing changes at once (`"at"` times only its start), and a turn-based game (`tick-rate` 0) has no
-nominal time, so there `"at"` counts from the effect. With 60 ticks a second and steps 125 ms apart, the
+or pauses, the next one is placed 50 ms from then and the steps after it keep their spacing from there. A
+turn-based game (`tick-rate` 0) has no nominal time, so there `"at"` counts from the effect.
+
+`"at"` times what changes a playing voice the same way, so a note can end, glide or swell on the clock it
+started on:
+
+- a steer (the same id again) with `"at"` changes the volume, pitch and pan then, and its `"fade"` ramp
+  starts then;
+- `stop-sound(id fade at)` (`{"sound-stop" id "fade" f "at" t}`) begins its fade then;
+- another sound under the id with `"at"` stops the old one when the new one starts, so a release is not cut
+  short a step early.
+
+```yaml
+# The note playing under "lead" ends with a 40 ms release right on the next step.
+fx: s stop-sound("lead" 0.04 (s.next - t))
+```
+
+Without `"at"` they act at once, as do `volume` changes, which go ahead of a steer still to come. With 60 ticks a second and steps 125 ms apart, the
 desktop measured steps exactly 125 ms apart with `"at"`, against 114 and 142 ms without.
 
 ## Where sound plays

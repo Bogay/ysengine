@@ -50,7 +50,9 @@ pub struct Sound {
     /// Seconds to fade in (a new voice) or to ramp to the new volume.
     pub fade: f32,
     /// Seconds after its tick's nominal time to start (see [`Timeline`]);
-    /// None starts it at once. A voice already playing ignores it.
+    /// None starts it at once. On a voice already playing it times the
+    /// steer (volume, pitch, pan and the ramp's start) the same way, and on
+    /// another sound under a playing voice's id, the old one's stop.
     pub at: Option<f32>,
 }
 
@@ -133,6 +135,13 @@ pub struct Music {
 pub struct SoundStop {
     pub id: Option<String>,
     pub fade: f32,
+    /// When the stop (and its fade) begins, as a sound's `at`; None: at once.
+    pub at: Option<f32>,
+}
+
+/// An effect's `at`: seconds from 0 to [`MAX_AT`], None when it has none.
+fn at_of(e: &Value) -> Option<f32> {
+    e.get("at").and_then(Value::as_f64).filter(|v| v.is_finite()).map(|v| (v as f32).clamp(0.0, MAX_AT))
 }
 
 /// An id from a string or a number (a game may number its voices).
@@ -159,7 +168,7 @@ impl Sound {
             id: id_of(e.get("id")),
             looping: e.get("loop").and_then(Value::as_bool).unwrap_or(false),
             fade: num(e, "fade", 0.0, 0.0, MAX_FADE),
-            at: e.get("at").and_then(Value::as_f64).filter(|v| v.is_finite()).map(|v| (v as f32).clamp(0.0, MAX_AT)),
+            at: at_of(e),
         })
     }
 
@@ -189,7 +198,7 @@ impl SoundStop {
             Value::Null => None,
             _ => Some(id_of(Some(v))?),
         };
-        Some(SoundStop { id, fade: num(e, "fade", 0.0, 0.0, MAX_FADE) })
+        Some(SoundStop { id, fade: num(e, "fade", 0.0, 0.0, MAX_FADE), at: at_of(e) })
     }
 }
 
@@ -330,10 +339,11 @@ pub enum Cmd {
     /// rather than decoded whole), fading in over `fade`. `id` is the
     /// voice's id (empty for the music). `at` as for Play.
     Start { key: u32, id: String, name: String, looping: bool, music: bool, gain: f32, pitch: f32, pan: f32, fade: f32, at: Option<f32> },
-    /// Steer a playing voice: ramp to `gain` over `fade`; pitch and pan at once.
-    Set { key: u32, gain: f32, pitch: f32, pan: f32, fade: f32 },
-    /// Fade out over `fade`, then stop for good.
-    Stop { key: u32, fade: f32 },
+    /// Steer a playing voice: ramp to `gain` over `fade`; pitch and pan at
+    /// once. `at` as for Play: the change (and the ramp) begins then.
+    Set { key: u32, gain: f32, pitch: f32, pan: f32, fade: f32, at: Option<f32> },
+    /// Fade out over `fade`, then stop for good. `at` as for Play: the fade begins then.
+    Stop { key: u32, fade: f32, at: Option<f32> },
     /// Keep this sound from samples under its name (a `sound-make`), in
     /// place of any file or earlier one of that name, for later plays.
     Make(SoundMake),
@@ -358,10 +368,10 @@ impl Cmd {
                 "missing": missing_note(if *music { "music" } else { "sound" }, name),
                 "loop": looping, "music": music, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade, "at": at,
             }),
-            Cmd::Set { key, gain, pitch, pan, fade } => {
-                json!({"op": "set", "key": key, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade})
+            Cmd::Set { key, gain, pitch, pan, fade, at } => {
+                json!({"op": "set", "key": key, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade, "at": at})
             }
-            Cmd::Stop { key, fade } => json!({"op": "stop", "key": key, "fade": fade}),
+            Cmd::Stop { key, fade, at } => json!({"op": "stop", "key": key, "fade": fade, "at": at}),
             Cmd::Make(m) => json!({
                 "op": "make", "name": m.name, "rate": m.rate, "channels": m.channels, "samples": m.samples,
             }),
@@ -513,13 +523,13 @@ impl Mixer {
         {
             (v.volume, v.pitch, v.pan) = (s.volume, s.pitch, s.pan);
             if let Some(key) = v.key {
-                out.push(Cmd::Set { key, gain, pitch: s.pitch, pan: s.pan, fade: s.fade });
+                out.push(Cmd::Set { key, gain, pitch: s.pitch, pan: s.pan, fade: s.fade, at: s.at });
             }
             return;
         }
-        // Another sound under this id: it stops, the new one starts.
+        // Another sound under this id: it stops when the new one starts.
         if let Some(key) = self.voices.remove(&id).and_then(|v| v.key) {
-            out.push(Cmd::Stop { key, fade: 0.0 });
+            out.push(Cmd::Stop { key, fade: 0.0, at: s.at });
         }
         let v = Voice { name: s.name, looping: s.looping, volume: s.volume, pitch: s.pitch, pan: s.pan, fade: s.fade, key: None };
         self.voices.insert(id.clone(), v);
@@ -579,13 +589,13 @@ impl Mixer {
             None => self.voices.drain().map(|(_, v)| v).collect(),
         };
         let n = stopped.len();
-        out.extend(stopped.into_iter().filter_map(|v| v.key).map(|key| Cmd::Stop { key, fade: st.fade }));
+        out.extend(stopped.into_iter().filter_map(|v| v.key).map(|key| Cmd::Stop { key, fade: st.fade, at: st.at }));
         (out, n)
     }
 
     /// Stop every voice at once (the game restarts or goes away). The music plays on.
     pub fn stop_voices(&mut self) -> Vec<Cmd> {
-        self.voices.drain().filter_map(|(_, v)| v.key).map(|key| Cmd::Stop { key, fade: 0.0 }).collect()
+        self.voices.drain().filter_map(|(_, v)| v.key).map(|key| Cmd::Stop { key, fade: 0.0, at: None }).collect()
     }
 
     /// Start, change or stop the music. The same track again only changes
@@ -605,7 +615,7 @@ impl Mixer {
         {
             t.volume = m.volume;
             if let Some(key) = t.key {
-                out.push(Cmd::Set { key, gain: self.levels.music(m.volume), pitch: 1.0, pan: 0.0, fade: m.fade });
+                out.push(Cmd::Set { key, gain: self.levels.music(m.volume), pitch: 1.0, pan: 0.0, fade: m.fade, at: None });
             }
             return out;
         }
@@ -617,7 +627,7 @@ impl Mixer {
 
     fn stop_music(&mut self, fade: f32, out: &mut Vec<Cmd>) {
         if let Some(key) = self.track.take().and_then(|t| t.key) {
-            out.push(Cmd::Stop { key, fade });
+            out.push(Cmd::Stop { key, fade, at: None });
         }
     }
 
@@ -669,10 +679,10 @@ impl Mixer {
         playing.sort_by_key(|v| v.key);
         for v in playing {
             let key = v.key.expect("filtered");
-            out.push(Cmd::Set { key, gain: levels.sound(v.volume), pitch: v.pitch, pan: v.pan, fade: 0.0 });
+            out.push(Cmd::Set { key, gain: levels.sound(v.volume), pitch: v.pitch, pan: v.pan, fade: 0.0, at: None });
         }
         if let Some(Track { key: Some(key), volume, .. }) = &self.track {
-            out.push(Cmd::Set { key: *key, gain: levels.music(*volume), pitch: 1.0, pan: 0.0, fade: 0.0 });
+            out.push(Cmd::Set { key: *key, gain: levels.music(*volume), pitch: 1.0, pan: 0.0, fade: 0.0, at: None });
         }
         (out, true)
     }
@@ -700,13 +710,13 @@ impl Mixer {
             for id in ids {
                 let v = self.voices.get_mut(&id).expect("listed");
                 let Some(key) = v.key.take() else { continue };
-                out.push(Cmd::Stop { key, fade: 0.0 });
+                out.push(Cmd::Stop { key, fade: 0.0, at: None });
                 if !v.looping {
                     self.voices.remove(&id);
                 }
             }
             if let Some(key) = self.track.as_mut().and_then(|t| t.key.take()) {
-                out.push(Cmd::Stop { key, fade: 0.0 });
+                out.push(Cmd::Stop { key, fade: 0.0, at: None });
             }
         } else {
             self.start_waiting(&mut out);
@@ -827,15 +837,27 @@ mod tests {
     }
 
     #[test]
-    fn at_times_a_voice_start_only() {
+    fn at_times_starts_steers_and_stops() {
+        let near = |a: &Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 1e-6);
         let mut m = Mixer::new();
         let c = m.sound(&json!({"sound": "kick", "at": 0.01}));
-        assert!(matches!(&c[..], [Cmd::Play { at: Some(a), .. }] if (*a - 0.01).abs() < 1e-6), "{c:?}");
+        assert!(matches!(&c[..], [Cmd::Play { at, .. }] if near(at, 0.01)), "{c:?}");
         let c = m.sound(&json!({"sound": "pad", "id": "p", "at": 0.02}));
-        assert!(matches!(&c[..], [Cmd::Start { at: Some(a), .. }] if (*a - 0.02).abs() < 1e-6), "{c:?}");
-        // Steering the voice it started is at once.
-        let c = m.sound(&json!({"sound": "pad", "id": "p", "volume": 0.5, "at": 0.02}));
-        assert!(matches!(&c[..], [Cmd::Set { .. }]), "{c:?}");
+        assert!(matches!(&c[..], [Cmd::Start { at, .. }] if near(at, 0.02)), "{c:?}");
+        // A steer with `at` is timed like a start; without, it is at once.
+        let c = m.sound(&json!({"sound": "pad", "id": "p", "volume": 0.5, "fade": 0.1, "at": 0.03}));
+        assert!(matches!(&c[..], [Cmd::Set { at, fade, .. }] if near(at, 0.03) && *fade == 0.1), "{c:?}");
+        let c = m.sound(&json!({"sound": "pad", "id": "p", "volume": 0.4}));
+        assert!(matches!(&c[..], [Cmd::Set { at: None, .. }]), "{c:?}");
+        // Another sound under the id: the old one stops when the new one starts.
+        let c = m.sound(&json!({"sound": "lead", "id": "p", "at": 0.04}));
+        assert!(matches!(&c[..], [Cmd::Stop { at: a, fade, .. }, Cmd::Start { at: b, .. }]
+            if near(a, 0.04) && near(b, 0.04) && *fade == 0.0), "{c:?}");
+        // sound-stop with `at` (and a fade that begins then).
+        let (c, n) = m.stop(&json!({"sound-stop": "p", "fade": 0.2, "at": 0.05}));
+        assert_eq!(n, 1);
+        assert!(matches!(&c[..], [Cmd::Stop { at, fade, .. }] if near(at, 0.05) && *fade == 0.2), "{c:?}");
+        assert_eq!(c[0].to_json()["at"], json!(0.05f32));
         // A loop that waited for audio starts at once when it can.
         let mut m = Mixer::new();
         m.set_running(false);
@@ -870,7 +892,8 @@ mod tests {
         assert_eq!(Sound::parse(&json!({"sound": "hit", "id": 3})).unwrap().voice(), Some("3"));
         assert_eq!(Sound::parse(&json!({"sound": "hit", "loop": "yes"})).unwrap().voice(), None);
         assert_eq!(SoundStop::parse(&json!({"sound-stop": "car", "fade": 0.3})).unwrap(),
-            SoundStop { id: Some("car".into()), fade: 0.3 });
+            SoundStop { id: Some("car".into()), fade: 0.3, at: None });
+        assert_eq!(SoundStop::parse(&json!({"sound-stop": null, "at": 0.02})).unwrap().at, Some(0.02));
         assert_eq!(SoundStop::parse(&json!({"sound-stop": null})).unwrap().id, None);
         assert!(SoundStop::parse(&json!({"sound-stop": [1]})).is_none());
         assert!(is_one_shot(&json!({"sound": "hit"})));
@@ -934,7 +957,7 @@ mod tests {
         let c = a.sound(&json!({"sound": "engine", "id": "car", "loop": true}));
         assert_eq!(keys(&c), [("start", 1)]);
         let c = a.sound(&json!({"sound": "engine", "id": "car", "loop": true, "pitch": 1.5, "pan": -0.5, "volume": 0.5}));
-        assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.5, pan: -0.5, fade: 0.0 }], "the same id steers it live");
+        assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.5, pan: -0.5, fade: 0.0, at: None }], "the same id steers it live");
         a.sound(&json!({"sound": "rain", "loop": true}));
         let c = a.sound(&json!({"sound": "hit"}));
         assert_eq!(c, [Cmd::Play { name: "hit".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }], "a one-shot is no voice");
@@ -944,7 +967,7 @@ mod tests {
         assert_eq!(keys(&c), [("stop", 1), ("start", 3)]);
         assert_eq!(a.voice_names(), [pair("car", "horn"), pair("rain", "rain")]);
         let (c, n) = a.stop(&json!({"sound-stop": "car", "fade": 0.3}));
-        assert_eq!((c, n), (vec![Cmd::Stop { key: 3, fade: 0.3 }], 1));
+        assert_eq!((c, n), (vec![Cmd::Stop { key: 3, fade: 0.3, at: None }], 1));
         assert_eq!(a.voice_names(), [pair("rain", "rain")]);
         assert_eq!(a.stop(&json!({"sound-stop": "nothing"})).1, 0);
         a.sound(&json!({"sound": "engine", "id": "car", "loop": true}));
@@ -982,8 +1005,8 @@ mod tests {
         let (c, changed) = a.volume(&json!({"volume": {"sound": 0.5, "master": 1}}));
         assert!(changed);
         assert_eq!(c, [
-            Cmd::Set { key: 2, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0 },
-            Cmd::Set { key: 1, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0 },
+            Cmd::Set { key: 2, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0, at: None },
+            Cmd::Set { key: 1, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0, at: None },
         ]);
         // The same levels again change nothing; a bad one is noted once.
         assert_eq!(a.volume(&json!({"volume": {"sound": 0.5}})), (vec![], false));
@@ -996,11 +1019,11 @@ mod tests {
         let mut a = Mixer::new();
         a.music(&json!({"music": "theme"}));
         let c = a.music(&json!({"music": "theme", "volume": 0.5, "fade": 2}));
-        assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 2.0 }], "same track: only the volume");
+        assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 2.0, at: None }], "same track: only the volume");
         let c = a.music(&json!({"music": "boss", "fade": 1.5}));
-        assert!(matches!(&c[..], [Cmd::Stop { key: 1, fade: 1.5 }, Cmd::Start { key: 2, fade: 1.5, .. }]), "{c:?}");
+        assert!(matches!(&c[..], [Cmd::Stop { key: 1, fade: 1.5, .. }, Cmd::Start { key: 2, fade: 1.5, .. }]), "{c:?}");
         assert_eq!(a.track(), Some("boss"));
-        assert_eq!(a.music(&json!({"music": null, "fade": 1})), [Cmd::Stop { key: 2, fade: 1.0 }]);
+        assert_eq!(a.music(&json!({"music": null, "fade": 1})), [Cmd::Stop { key: 2, fade: 1.0, at: None }]);
         assert_eq!(a.track(), None);
         assert!(matches!(&a.music(&json!({"music": 1}))[..], [Cmd::Note(_)]));
         // A track that can't load is forgotten, so the same effect tries again.
@@ -1058,6 +1081,6 @@ mod tests {
         assert_eq!(j["loop"], true);
         assert_eq!(j["missing"], "sound \"engine\": no assets/engine.(wav|ogg|mp3)");
         assert_eq!(Cmd::Play { name: "../x".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }.to_json()["files"], json!([]));
-        assert_eq!(Cmd::Stop { key: 1, fade: 0.5 }.to_json(), json!({"op": "stop", "key": 1, "fade": 0.5}));
+        assert_eq!(Cmd::Stop { key: 1, fade: 0.5, at: None }.to_json(), json!({"op": "stop", "key": 1, "fade": 0.5, "at": null}));
     }
 }
