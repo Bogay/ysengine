@@ -141,9 +141,10 @@ impl Map {
         }
     }
 
-    /// SPIKE: `get+ m 'k` for a small map in one pass: a symbol key wins,
-    /// then a string key, then a keyword (as get+ does). None: ask get+.
-    pub fn get_sym_fast(&self, k: &str) -> Option<Value> {
+    /// `get+ m 'k` (`m.k`) on a small map, in one pass: a symbol key wins,
+    /// then a string, then a keyword, as `get+` looks them up. None for a
+    /// big map (`get+` looks those up itself).
+    pub fn get_sym(&self, k: &str) -> Option<Value> {
         let Repr::Small(v) = &self.repr else { return None };
         let mut s_hit = None;
         let mut kw_hit = None;

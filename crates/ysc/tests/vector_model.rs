@@ -39,7 +39,7 @@ fn hash(v: &Value) -> u64 {
 
 /// The same items in the big form, whatever their number.
 fn big(items: &[Value]) -> Vector {
-    Vector::Big(Box::new(items.iter().cloned().collect()))
+    Vector::Big(std::rc::Rc::new(items.iter().cloned().collect()))
 }
 
 proptest! {

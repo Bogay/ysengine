@@ -22,7 +22,9 @@ pub const SMALL: usize = 32;
 #[derive(Clone)]
 pub enum Vector {
     Small(Rc<Vec<Value>>),
-    Big(Box<imbl::Vector<Value>>),
+    /// Behind an Rc so a `Value` stays 24 bytes (an imbl vector is 56)
+    /// and a clone is one count, not a copy of the tree's root.
+    Big(Rc<imbl::Vector<Value>>),
 }
 
 impl Default for Vector {
@@ -54,7 +56,7 @@ impl Vector {
             items.shrink_to_fit();
             Vector::Small(Rc::new(items))
         } else {
-            Vector::Big(Box::new(items.into_iter().collect()))
+            Vector::Big(Rc::new(items.into_iter().collect()))
         }
     }
 
@@ -109,9 +111,9 @@ impl Vector {
             Vector::Small(v) => {
                 let mut big: imbl::Vector<Value> = v.iter().cloned().collect();
                 big.push_back(x);
-                *self = Vector::Big(Box::new(big));
+                *self = Vector::Big(Rc::new(big));
             }
-            Vector::Big(v) => v.push_back(x),
+            Vector::Big(v) => Rc::make_mut(v).push_back(x),
         }
     }
 
@@ -124,7 +126,7 @@ impl Vector {
                     Rc::make_mut(v).pop()
                 }
             }
-            Vector::Big(v) => v.pop_back(),
+            Vector::Big(v) => Rc::make_mut(v).pop_back(),
         }
     }
 
@@ -132,7 +134,7 @@ impl Vector {
     pub fn set(&mut self, i: usize, x: Value) -> Value {
         match self {
             Vector::Small(v) => std::mem::replace(&mut Rc::make_mut(v)[i], x),
-            Vector::Big(v) => v.set(i, x),
+            Vector::Big(v) => Rc::make_mut(v).set(i, x),
         }
     }
 
@@ -144,7 +146,7 @@ impl Vector {
                 if range.len() <= SMALL {
                     Vector::Small(Rc::new(range.map(|i| v[i].clone()).collect()))
                 } else {
-                    Vector::Big(Box::new((**v).clone().slice(range)))
+                    Vector::Big(Rc::new((**v).clone().slice(range)))
                 }
             }
         }
@@ -153,7 +155,9 @@ impl Vector {
     /// Adds all of `other`'s items at the end.
     pub fn append(&mut self, other: Vector) {
         match (&mut *self, other) {
-            (Vector::Big(a), Vector::Big(b)) => a.append(*b),
+            (Vector::Big(a), Vector::Big(b)) => {
+                Rc::make_mut(a).append(Rc::try_unwrap(b).unwrap_or_else(|b| (*b).clone()))
+            }
             (_, other) => self.extend(other),
         }
     }
@@ -162,7 +166,7 @@ impl Vector {
     pub fn for_each_mut(&mut self, mut f: impl FnMut(&mut Value)) {
         match self {
             Vector::Small(v) => Rc::make_mut(v).iter_mut().for_each(f),
-            Vector::Big(v) => v.iter_mut().for_each(&mut f),
+            Vector::Big(v) => Rc::make_mut(v).iter_mut().for_each(&mut f),
         }
     }
 }
@@ -197,7 +201,7 @@ impl FromIterator<Value> for Vector {
             if items.len() > SMALL {
                 let mut big: imbl::Vector<Value> = items.into_iter().collect();
                 big.extend(it);
-                return Vector::Big(Box::new(big));
+                return Vector::Big(Rc::new(big));
             }
         }
         Vector::from_vec(items)
@@ -289,7 +293,9 @@ impl IntoIterator for Vector {
                     .unwrap_or_else(|v| (*v).clone())
                     .into_iter(),
             ),
-            Vector::Big(v) => IntoIter::Big((*v).into_iter()),
+            Vector::Big(v) => {
+                IntoIter::Big(Rc::try_unwrap(v).unwrap_or_else(|v| (*v).clone()).into_iter())
+            }
         }
     }
 }

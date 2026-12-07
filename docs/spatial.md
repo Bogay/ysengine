@@ -91,5 +91,5 @@ then one `grid-near` per entity):
 | 2,000 | 6,718 | 12.7 | 8.2 | 278 | 268 |
 
 Most of the native time is making the result: each YS vector, even a pair `[i j]`, costs
-about 4 KB on ysc today. Fewer, bigger queries (one `grid-pairs` instead of a `grid-near`
+about 300 bytes on ysc (4 KB when this was measured). Fewer, bigger queries (one `grid-pairs` instead of a `grid-near`
 per entity) are the cheaper way to ask.

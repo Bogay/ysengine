@@ -175,7 +175,8 @@ So:
 - In code that runs for every particle or entity on every tick, `add`/`sub`/`mul`/`div`
   and `nth` beat the `+ - * /` operators and `p.0`, and an explicit vector beats `mapv`
   with a `fn`. The particle module does this; sparks went on from 26 to about 15 ms.
-  Elsewhere, write whatever reads best.
+  Elsewhere, write whatever reads best. (On ysc this no longer holds: `a + b`, `p.x`
+  and the comparisons are compiled in place, see "Operators in place" below.)
 
 Measure with a loop like this in the browser REPL:
 
@@ -241,6 +242,30 @@ probe; ysc: this change, median of 5 runs):
 The compiler design's follow-ups F1 (no JSON for the view), F2 (input without
 serde_json in between) and F3 (in-place edits for ticks that rewrite a whole entity
 list) are done.
+
+### Operators in place
+
+ysc compiles a two-argument call of core's own `+ - * /` (`add+`, `sub+`, `mul+`,
+`div+`, `add` ...), comparisons (`<`, `lt` ...) and `get+` with a field name (`p.x`) to
+one node that answers two numbers (or a small map and a field name) where it stands,
+reading locals and constants without copying them, and calls the native for anything
+else, so the answers, errors included, are the native's (`crates/ysc/tests/prims.rs`
+checks every operator against its native on a grid of values). A game that defines its
+own `+` gets its own. Each value is also 24 bytes (it was 64 while a big vector's tree sat
+inside it), so frames, map entries and vectors copy a third of the bytes.
+
+Together, median ms per tick in the example games' stress tests (headless desktop, 3 runs
+each, back to back; the same frames were drawn):
+
+| stress test | before | after |
+|---|---:|---:|
+| Nightglow, about 1,300 gloom | 12.9 | 9.0 |
+| Bramblekeep, about 1,300 bugs | 11.5 | 8.2 |
+| Tidecairn, chunk streaming | 7.4 | 6.2 |
+
+In headless Chromium the same games got 30% to 40% faster (Nightglow 12.7 to 8.2 ms on
+WebGL2), and every game in `gay-engine bench` was as fast or faster. The operator advice
+for libys above doesn't apply on ysc: write `a + b` and `p.x`.
 
 ### Small vectors
 
@@ -324,8 +349,8 @@ A ysc map of up to 32 keys is a vector of pairs: a read scans it and an `assoc` 
 copies it. Past 32 keys it is a hash index plus an ordered tree, built for big maps keyed by id,
 and an `assoc` there costs about three times as much (`cargo run --release -p ysc --example mapbench`
 times both sides; per-entity maps of 10 to 25 keys, common in games, used to fall on the slow
-side at 9). The vector form is also the smaller one: a 32-key map holds about 4 KB and an `assoc`
-copies those 4 KB, where the big form holds 25 to 140 KB for 9 to 32 keys and an `assoc` copies
+side at 9). The vector form is also the smaller one: a 32-key map holds about 1.5 KB and an `assoc`
+copies those 1.5 KB, where the big form holds 25 to 140 KB for 9 to 32 keys and an `assoc` copies
 about 10 KB of tree nodes (counted with a counting allocator, keyword keys and int values). Keep
 per-entity maps at 32 keys or fewer, and hot fields in a small map of their own when an entity
 has more.
@@ -446,7 +471,7 @@ memory: state 2.8 MB (13517 values), heap 18.5 MB (peak 21.6 MB, limit 1.00 GB)
 ```
 
 - **state** is what the current state retains, as ysc counts it: imbl keeps a vector's
-  items in chunks of 64 values (4 KB) even for `[x y]`, and a map has nodes of its own, so
+  items in chunks of 64 values (1.5 KB) past 32 items, and a map has nodes of its own, so
   small vectors and maps cost more than their items. Parts the state shares with itself
   count once. **values** counts the maps, vectors, strings (map keys too), numbers, ... in it.
 - **heap** is every byte the program has allocated and not freed (the engine's too), as

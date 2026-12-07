@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **YS runs faster: operators in place, smaller values.** `a + b`, `- * /`, the comparisons and `p.x`
+  are answered in place for numbers (and small maps), and each value is 24 bytes instead of 64. The
+  example games' stress tests tick 16% to 31% faster on desktop and 30% to 40% faster in the browser, with
+  the same results. `add`/`sub`/`nth` are no longer faster than `+ - p.0` (docs/performance.md).
 - **A lobby to watch games in.** `lobby-new({"watch" "only"})`: choosing any room, open seats or not,
   watches it, the name field's button is Watch, and rooms can't be opened from it. The net-me docs
   now say it reads 0 on a spectator (check `net-watching?` first).
