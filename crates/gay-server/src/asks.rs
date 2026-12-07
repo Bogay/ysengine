@@ -7,6 +7,7 @@ use crate::channels::Me;
 use crate::config::AppConfig;
 use crate::storage::Slot;
 use crate::{crypto, http};
+use ys_server_core::password::{self, Own};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,6 +24,20 @@ pub struct Ctx {
     /// Set when a reload replaces this generation of the app: its channel
     /// receives end, so streams move to the new one.
     pub retired: tokio::sync::watch::Sender<bool>,
+    /// Password hashes running at once (app.yaml limits.hashes): each holds
+    /// 19 MiB, so memory stays near that times this.
+    pub hashes: Arc<tokio::sync::Semaphore>,
+}
+
+impl Ctx {
+    pub fn new(config: AppConfig, db: Slot, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
+        let n = if config.hashes > 0 { config.hashes } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) };
+        Ctx { config, db, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes: Arc::new(tokio::sync::Semaphore::new(n)) }
+    }
+}
+
+fn fill(b: &mut [u8]) -> Result<(), String> {
+    getrandom::fill(b).map_err(|e| e.to_string())
 }
 
 fn now_ms() -> u64 {
@@ -30,7 +45,7 @@ fn now_ms() -> u64 {
 }
 
 fn random(body: &Value) -> Value {
-    crypto::random(body, |b| getrandom::fill(b).map_err(|e| e.to_string()))
+    crypto::random(body, fill)
 }
 
 /// The asks done on this machine with no waiting on the world: storage and
@@ -40,7 +55,9 @@ pub fn local(effect: &Value, db: &Slot, now_ms: u64) -> Option<Value> {
     if let Some(body) = effect.get("random") {
         return Some(random(body));
     }
-    crypto::perform(effect, now_ms).or_else(|| db.perform(effect, now_ms))
+    // Tests hash cheaply: never for real passwords.
+    let pw = || password::perform(effect, Own::Argon2id, password::TEST_COST, fill);
+    crypto::perform(effect, now_ms).or_else(pw).or_else(|| db.perform(effect, now_ms))
 }
 
 /// Do one ask; the answer comes back by `deadline` at the latest. `me`:
@@ -55,6 +72,23 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option
             Err(e) => failed(format!("fetch: {e}")),
         },
         Sorted::Channel(ask) => crate::channels::perform(ask, me.as_ref(), deadline).await,
+        Sorted::Password(effect) => {
+            let work = async {
+                let Ok(permit) = ctx.hashes.clone().acquire_owned().await else { return failed("the server is stopping") };
+                // The permit goes with the hash, so one still running after
+                // its request timed out still counts against limits.hashes.
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    password::perform(&effect, Own::Argon2id, password::COST, fill).unwrap_or_else(|| failed("not a password ask"))
+                })
+                    .await
+                    .unwrap_or_else(failed)
+            };
+            match tokio::time::timeout(left, work).await {
+                Ok(a) => a,
+                Err(_) => failed("password: no answer before the request's deadline"),
+            }
+        }
         Sorted::Sleep(ms) => {
             tokio::time::sleep(Duration::from_secs_f64(ms / 1000.0)).await;
             Value::Null

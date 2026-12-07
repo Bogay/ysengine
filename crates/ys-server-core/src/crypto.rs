@@ -1,8 +1,9 @@
 //! Crypto asks, done in Rust so YS never handles a secret in a way that
 //! leaks it through timing:
 //!
-//! - `{"hash" {"alg" "sha256" "text" t}}`: hex digest.
-//! - `{"hmac" {"alg" "sha256" "key" k "text" t}}`: hex digest.
+//! - `{"hash" {"alg" "sha256" "text" t}}`: hex digest (`"out" "base64url"`:
+//!   unpadded base64url, as a PKCE code challenge is).
+//! - `{"hmac" {"alg" "sha256" "key" k "text" t}}`: hex digest (or `"out"` as hash).
 //! - `{"same" [a b]}`: true or false, in time that doesn't depend on where
 //!   they differ.
 //! - `{"random" {"bytes" n}}`: n random bytes as hex (at most 1024). The
@@ -32,6 +33,18 @@ fn text_of(v: Option<&Value>) -> String {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.clone(),
         Some(other) => other.to_string(),
+    }
+}
+
+/// A digest as the ask's `"out"` says: hex (the default) or base64url.
+fn out(body: &Value, digest: &[u8]) -> Value {
+    match body.get("out").and_then(Value::as_str) {
+        None | Some("hex") => json!(hex(digest)),
+        Some("base64url") => {
+            use base64::Engine;
+            json!(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest))
+        }
+        Some(other) => failed(format!("out is \"hex\" or \"base64url\", not {other:?}")),
     }
 }
 
@@ -67,7 +80,7 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             if !alg_ok(body) {
                 return Some(failed("hash: only sha256"));
             }
-            json!(hex(&Sha256::digest(text_of(body.get("text")).as_bytes())))
+            out(body, &Sha256::digest(text_of(body.get("text")).as_bytes()))
         }
         "hmac" => {
             if !alg_ok(body) {
@@ -75,7 +88,7 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             }
             let mut mac = Hmac::<Sha256>::new_from_slice(text_of(body.get("key")).as_bytes()).expect("HMAC takes any key length");
             mac.update(text_of(body.get("text")).as_bytes());
-            json!(hex(&mac.finalize().into_bytes()))
+            out(body, &mac.finalize().into_bytes())
         }
         "same" => match body.as_array().map(Vec::as_slice) {
             Some([a, b]) => json!(same(text_of(Some(a)).as_bytes(), text_of(Some(b)).as_bytes())),

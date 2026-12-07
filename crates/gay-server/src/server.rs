@@ -159,7 +159,7 @@ impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
     #[allow(clippy::too_many_arguments)]
     pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Result<Pool, String> {
-        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics, hub, retired: tokio::sync::watch::Sender::new(false) });
+        let ctx = Arc::new(Ctx::new(app.config.clone(), Slot::for_app(&app.dir, &app.config, db)?, metrics, hub));
         let app = Arc::new(app);
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut workers = Vec::new();
