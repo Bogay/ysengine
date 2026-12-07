@@ -29,7 +29,7 @@ use crate::eval::{
     call_mut, depth_enter, env_unbound, eval, prim_fast, spend, Arity, Capture, Closure, Expr,
     Flow, FnProto, Function, Prim, R,
 };
-use crate::map::Map;
+use crate::map::{FieldCache, Map};
 use crate::value::{Set, Value, Var};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -83,6 +83,8 @@ pub enum Op {
     /// `if (a < b)` and the other compares: jump to `to` when false.
     CmpJump { op: Prim, a: Src, b: Src, to: u32, var: u32, pos: u32 },
     Prim { op: Prim, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
+    /// `a.k` (`get+` with the symbol `consts[key]`), through `caches[cache]`.
+    GetSym { dst: u32, a: Src, key: u32, cache: u32, var: u32, pos: u32 },
     /// A call of a global with the `n` arguments in registers `start..`.
     CallG { dst: u32, var: u32, start: u32, n: u32, pos: u32 },
     /// A call of the function in register `f`.
@@ -115,6 +117,8 @@ pub struct Code {
     vars: Vec<Rc<Var>>,
     slot_lists: Vec<Vec<u32>>,
     key_lists: Vec<Vec<Value>>,
+    /// One per `Op::GetSym`.
+    caches: Vec<FieldCache>,
     protos: Vec<(Rc<FnProto>, Vec<Capture>)>,
     /// The expressions `Op::Tree` runs: pointers into the arity's own body,
     /// which owns this code (`Arity::code`), so they live as long as it.
@@ -157,6 +161,7 @@ pub fn compile(ar: &Arity, name: &str, debug: bool) -> Code {
             vars: Vec::new(),
             slot_lists: Vec::new(),
             key_lists: Vec::new(),
+            caches: Vec::new(),
             protos: Vec::new(),
             trees: Vec::new(),
             nregs: ar.nslots,
@@ -216,7 +221,7 @@ impl C {
         self.code.ops.iter().any(|op| match op {
             Op::Tree { .. } | Op::MakeFn { .. } | Op::DebugHere(_) => true,
             Op::Take { r: x, .. } => *x == s,
-            Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) => r(src),
+            Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) | Op::GetSym { a: src, .. } => r(src),
             Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } => r(a) || r(b),
             Op::Call { f, .. } => *f == s,
             _ => false,
@@ -435,6 +440,15 @@ impl C {
             // calls they are.
             Expr::Prim(_, v, args, pos) | Expr::MapOf(v, args, pos) if self.debug => {
                 self.call_global(v, args, *pos, dst)
+            }
+            Expr::Prim(Prim::GetSym, v, args, pos) if matches!(&args[1], Expr::Const(Value::Sym(_))) => {
+                let a = self.src(&args[0]);
+                let key = self.src(&args[1]);
+                let Src::K(key) = key else { unreachable!("a constant") };
+                let var = self.var(v);
+                self.code.caches.push(FieldCache::default());
+                let cache = (self.code.caches.len() - 1) as u32;
+                self.emit(Op::GetSym { dst, a, key, cache, var, pos: *pos });
             }
             Expr::Prim(op, v, args, pos) => {
                 let (a, b) = self.src2(&args[0], &args[1]);
@@ -656,6 +670,23 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                         Some(r) => r,
                         None => prim_native(v, x, y, *pos)?,
                     },
+                };
+                put(&mut regs[*dst as usize], r);
+            }
+            Op::GetSym { dst, a, key, cache, var, pos } => {
+                let v = &code.vars[*var as usize];
+                if !v.bound.get() {
+                    return Err(env_unbound(v, *pos));
+                }
+                let x = get(*a, regs, consts, up);
+                let k = &consts[*key as usize];
+                let hit = match (x, k) {
+                    (Value::Map(m), Value::Sym(s)) => m.get_sym_cached(s, &code.caches[*cache as usize]),
+                    _ => None,
+                };
+                let r = match hit {
+                    Some(r) => r,
+                    None => prim_native(v, x, k, *pos)?,
                 };
                 put(&mut regs[*dst as usize], r);
             }
