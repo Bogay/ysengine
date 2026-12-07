@@ -1,0 +1,66 @@
+# gay-server test backend/level-hub --db (what needs no cookie jar; the
+# signed-in flows, GitHub and the API with tokens: e2e.mjs).
+- name: no levels yet
+  request: {path: /api/levels}
+  reply: {status: 200, json: {levels: []}}
+
+- name: the home page
+  request: {path: /}
+  reply: {status: 200}
+
+- name: the sign-in page
+  request: {path: "/sign-in?next=/new"}
+  reply: {status: 200}
+
+- name: signing up starts a session and goes on
+  request:
+    method: POST
+    path: /sign-up
+    body: name=ann&password=correct+horse&next=%2Fnew
+    headers: {content-type: application/x-www-form-urlencoded}
+  reply: {status: 303, headers: {location: /new}}
+
+- name: a wrong password shows the form again
+  request:
+    method: POST
+    path: /sign-in
+    body: name=ann&password=wrong+horse
+    headers: {content-type: application/x-www-form-urlencoded}
+  reply: {status: 400}
+
+- name: the right one signs in
+  request:
+    method: POST
+    path: /sign-in
+    body: name=ANN&password=correct+horse&next=https%3A%2F%2Fevil.example%2F
+    headers: {content-type: application/x-www-form-urlencoded}
+  reply: {status: 303, headers: {location: /}}
+
+- name: uploading needs an account
+  request: {path: /new}
+  reply: {status: 303, headers: {location: /sign-in?next=%2Fnew}}
+
+- name: a level that isn't there
+  request: {path: /levels/9}
+  reply: {status: 404}
+
+- name: the API wants a token to upload
+  request: {method: POST, path: /api/levels, body: {name: x, width: 1, height: 1, tiles: [[0]]}}
+  reply: {status: 401}
+
+- name: a wrong link code
+  request: {method: POST, path: /api/link, body: {code: AAAAAA}}
+  reply: {status: 400}
+
+- name: a player's page
+  request: {path: /players/ann}
+  reply: {status: 200}
+
+- name: GitHub sign-in starts at GitHub
+  request: {path: /auth/github}
+  env: {GITHUB_CLIENT_ID: cid}
+  reply: {status: 303}
+
+- name: a cancelled GitHub sign-in shows the sign-in page
+  request: {path: "/auth/github/callback?error=access_denied&state=s", headers: {cookie: oauth_state=s}}
+  reply: {status: 400}

@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Accounts for gay-server apps.** New server packages `session` (sessions on kv behind an HttpOnly
+  cookie, `need-account`, sign out everywhere, CSRF middleware), `rate-limit` (fixed windows on the new
+  atomic `kv-add`) and `auth` (names and passwords, sign in with GitHub using OAuth state and PKCE,
+  linking, API tokens, link codes for games, with its own tables). Under them: `req.cookies`, list header
+  values (several `set-cookie`), `later(answer effect)` for work after the reply, `fetch` form bodies,
+  `--fetch-also`, `password-hash`/`password-check` (argon2id natively, PBKDF2 on Workers), sha256 as
+  base64url, and migrations shipped by packages. `backend/level-hub` is the example, and
+  `packages/auth/fake-github` stands in for GitHub in tests (docs/packages/auth.md).
 - **Attach things to bones.** A `mesh` command takes `attach: {node: [commands]}`: the commands draw
   where that node of the posed glTF file is, so a sword or a hat follows the hand or head through
   every clip and blend (scene mesh looks pass it through too). `{"pick" "mesh"}` now answers the
