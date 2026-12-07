@@ -1,9 +1,11 @@
 //! gay-server: run a YS app that answers HTTP (docs/server.md).
 //!
-//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--fetch-also HOST] [--quiet]
+//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--fetch-also HOST] [--quiet] [--log json]
 //!   gay-server run <app> (the same options)
 //!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
+//!   gay-server db backup <app> OUT [--db FILE]
+//!   gay-server db restore <app> IN [--db FILE]
 //!   gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]
 //!   gay-server build <app> [--out FILE]
 //!   gay-server build <app> --target workers [--out DIR] [--wasm FILE]
@@ -22,6 +24,7 @@ const USAGE: &str = "usage:
   gay-server dev <app> [options]       reload on save, errors in replies
   gay-server run <app> [options]       production: SIGHUP reloads, SIGTERM drains then stops
       --port N  --host ADDR  --isolates N  --db FILE  --quiet
+      --log json                       one JSON object per line (request, its asks, bytes and app log), not text
       --tls CERT KEY                   HTTPS with these PEM files (or app.yaml tls)
       --metrics ADDR                   Prometheus metrics at http://ADDR/metrics (or app.yaml metrics)
       --test-scheduled                 GET /__scheduled?cron=.. runs scheduled(event) now (always on in dev)
@@ -29,6 +32,8 @@ const USAGE: &str = "usage:
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server lint <app>... [-D|-W|-A RULE] [--strict] [--json]          check the app's YS without running it
   gay-server routes <app>                                                  print the route table
+  gay-server db backup <app> OUT [--db FILE]     a consistent copy of the app's database, safe while it runs
+  gay-server db restore <app> IN [--db FILE]     replace the database with a copy (the server must be stopped)
   gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
   gay-server build <app> --target workers [--out DIR] [--wasm FILE]   a Cloudflare Worker (in <app>/dist)
@@ -63,6 +68,11 @@ fn options(dev: bool, rest: &[String]) -> Options {
                 i += 1;
                 continue;
             }
+            "--log" => match val().as_str() {
+                "json" => opts.log_json = true,
+                "text" => opts.log_json = false,
+                other => die(format!("--log wants json or text, not {other}")),
+            },
             "--quiet" => {
                 opts.quiet = true;
                 i += 1;
@@ -81,14 +91,14 @@ fn serve(dir: &Path, label: &str, opts: Options) {
         exit(1)
     });
     let scheme = if running.https { "https" } else { "http" };
-    eprintln!("[gay-server] {label} on {scheme}://{}", running.addr);
+    gay_server::log::server(&format!("{label} on {scheme}://{}", running.addr));
     running.wait();
 }
 
 /// A binary `gay-server build` made, with an app inside: run it.
 fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
-        println!("usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet]\n\
+        println!("usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet] [--log json]\n\
                   an app built with gay-server {}; its database is app.yaml db, from the working directory",
                  std::env::args().next().unwrap_or_default(), env!("CARGO_PKG_VERSION"));
         return;
@@ -114,6 +124,39 @@ fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
     serve(&dir, &name, opts)
 }
 
+/// `gay-server db backup|restore <app> FILE [--db FILE]`.
+fn db(args: &[String]) {
+    let (Some(what), Some(dir), Some(file)) = (args.first(), args.get(1), args.get(2)) else { die(USAGE) };
+    let over = match &args[3..] {
+        [] => None,
+        [flag, f] if flag == "--db" => Some(PathBuf::from(f)),
+        _ => die(USAGE),
+    };
+    let dir = Path::new(dir);
+    let db = match over {
+        Some(f) => f,
+        None => {
+            let p = dir.join("app.yaml");
+            let config = match std::fs::read_to_string(&p) {
+                Ok(t) => ys_server_core::isolate::config_from_text(&t).unwrap_or_else(|e| die(e)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+                Err(e) => die(format!("{}: {e}", p.display())),
+            };
+            dir.join(config.db)
+        }
+    };
+    let file = Path::new(file);
+    let r = match what.as_str() {
+        "backup" => gay_server::storage::backup(&db, file).map(|n| eprintln!("[gay-server] {} -> {} ({n} bytes)", db.display(), file.display())),
+        "restore" => gay_server::storage::restore(&db, file).map(|()| eprintln!("[gay-server] {} restored from {}", db.display(), file.display())),
+        other => die(format!("gay-server db wants backup or restore, not {other}")),
+    };
+    if let Err(e) = r {
+        eprintln!("{e}");
+        exit(1)
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Ok(exe) = std::env::current_exe() {
@@ -134,6 +177,10 @@ fn main() {
     }
     if cmd == "lint" {
         exit(gay_server::lint::run(&args[1..]));
+    }
+    if cmd == "db" {
+        db(&args[1..]);
+        return;
     }
     let Some(dir) = args.get(1).filter(|a| !a.starts_with("--")).map(PathBuf::from) else { die(USAGE) };
     let rest = &args[2..];
@@ -232,7 +279,8 @@ fn main() {
             });
             for r in iso.rows() {
                 let mw = if r.middleware.is_empty() { String::new() } else { format!("  [{}]", r.middleware.join(" ")) };
-                println!("{:<7} {:<30} {}{mw}", r.method, r.path, r.handler);
+                let up = if r.upload { "  {upload: true}" } else { "" };
+                println!("{:<7} {:<30} {}{mw}{up}", r.method, r.path, r.handler);
             }
         }
         _ => die(USAGE),

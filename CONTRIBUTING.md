@@ -126,7 +126,8 @@ tab, and runs only when started by hand (Actions > Release > Run workflow):
 - A new prelude function gets a `#` comment above its definition (`gay-engine doc` turns
   them into the HTML reference; see [docs/doc-comments.md](docs/doc-comments.md)) and a
   line in its module's page in `docs/prelude/`.
-- New commands, effects, draw commands or input fields go in the README's tables.
+- New commands go in docs/commands.md; effects, draw commands, input fields and config keys in
+  docs/game-api.md's tables (tests check the config keys and effects).
 - Keep [docs/getting-started.md](docs/getting-started.md) working: when a change touches
   something it uses, run its steps again (each step's code is a whole `main.ys` or a
   piece of one).

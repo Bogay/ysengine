@@ -380,7 +380,7 @@ defn ray3-plane(ray point n):
 #   fx(s mesh-heightfield("hills" hs 16 0.5))
 #   fx(s mesh-heightfield("hills" hs 16 0.5 8))   # draw with "repeat" true
 # Any other mesh is the same effect with your own "positions", "indices" and
-# optionally "normals", "uvs" and "colors" (see the README's 3D section).
+# optionally "normals", "uvs" and "colors" (see docs/3d.md).
 defn mesh-heightfield:
   (name heights w cell): mesh-heightfield(name heights w cell 1)
   (name heights w cell uv-scale):

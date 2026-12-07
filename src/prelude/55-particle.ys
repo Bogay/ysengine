@@ -170,7 +170,7 @@ defn particle-view(em):
   sizes =: particle-impl-stops(e.size)
   sprite =: e.sprite
   rect? =: sprite || (e.shape == "rect")
-  # One batch command (rects, circles or sprites, see the README) for them
+  # One batch command (rects, circles or sprites, see docs/game-api.md) for them
   # all: much cheaper to build and to send than one map per particle.
   step =:
     fn(acc p):

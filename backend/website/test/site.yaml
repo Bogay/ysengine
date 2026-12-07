@@ -25,8 +25,12 @@
   request: {path: /docs/prelude/core}
   reply: {status: 200}
 
-- name: the README is the reference
-  request: {path: /docs/reference}
+- name: the README is the overview
+  request: {path: /docs/overview}
+  reply: {status: 200}
+
+- name: the game API is a page of its own
+  request: {path: /docs/game-api}
   reply: {status: 200}
 
 - name: a page that isn't there is the 404 page

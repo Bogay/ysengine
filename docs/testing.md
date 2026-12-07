@@ -59,7 +59,7 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-idle(state n)` | the state after `n` updates with no keys |
 | `test-view(state)` | the draw commands `view` returns |
 | `test-picks(state effects)` | the answers to the `pick` effects among `effects` against `state`'s view, as the next update's `input.picks` gets them without a GPU: point picks find ids by shape (meshes by their rest bounds), and `{"pick" "mesh" ...}` reads `assets/` for clips, bounds, nodes and joints as the GPU answers. `r =: test-update(s {})` then `test-step(r.0 {"picks" test-picks(r.0 r.1)})` |
-| `test-edit-update(state edit opts)` | `[new-state effects]` after a scene file edit, the way the engine delivers it: `scene-edited(state edit)`, then one `update` with `test-input(opts)` carrying `scene-edit`. `edit` is `{"scenes" {name file} "prefabs" {...}}` (see [Scene files](../README.md#scene-files)) |
+| `test-edit-update(state edit opts)` | `[new-state effects]` after a scene file edit, the way the engine delivers it: `scene-edited(state edit)`, then one `update` with `test-input(opts)` carrying `scene-edit`. `edit` is `{"scenes" {name file} "prefabs" {...}}` (see [Scene files](game-api.md#scene-files)) |
 | `test-edit(state edit)` | the new state only, after the edit and one update with no keys |
 | `test-init-lobby(seed lobby)` | the state `init` returns in a game started in a relay's lobby; `lobby` is env.lobby, such as `{"relay" "ws://host"}` (see [lobby](prelude/lobby.md)) |
 | `test-init-net(seed me players)` | the state `init` returns in an online game, as player `me` of `players` (env.net, see [multiplayer](multiplayer.md)) |
@@ -100,7 +100,7 @@ shows the same recording in a window, and `movie` makes a GIF or video of it.
 
 A recording is a jsonl file: the first line is a header with the `seed` (it may also carry
 `saves`, `net`, `scenes`, `runtime`, `locales`), and each further line is one tick's input
-map, the one `update` gets (see [`update(state input)`](../README.md#updatestate-input)). Numbers and keys not written are filled in
+map, the one `update` gets (see [`update(state input)`](game-api.md#updatestate-input)). Numbers and keys not written are filled in
 (`dt`, `tick`), so a hand-written recording can be short:
 
 ```text

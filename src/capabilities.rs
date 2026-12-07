@@ -7,8 +7,8 @@
 //! the game was made for a newer engine.
 //!
 //! The browser runs this file too: web/engine compiles it with `#[path]`
-//! (`checkRequires` there) and passes what the page lacks. README's config
-//! section and docs/stability.md list the names.
+//! (`checkRequires` there) and passes what the page lacks. docs/game-api.md's
+//! config section and docs/stability.md list the names.
 
 use anyhow::{bail, Result};
 use serde_json::Value;
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn docs_list_every_capability() {
-        for (file, text) in [("README.md", include_str!("../README.md")), ("docs/stability.md", include_str!("../docs/stability.md"))] {
+        for (file, text) in [("docs/game-api.md", include_str!("../docs/game-api.md")), ("docs/stability.md", include_str!("../docs/stability.md"))] {
             for name in ALL {
                 assert!(text.contains(&format!("`{name}`")), "{file} doesn't list the capability `{name}`");
             }

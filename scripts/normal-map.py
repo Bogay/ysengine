@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make a normal map for 2D lights from a height map (README, "Normal maps").
+"""Make a normal map for 2D lights from a height map (docs/drawing.md, "Normal maps").
 
     scripts/normal-map.py HEIGHT.png OUT.png [--strength 2] [--alpha FROM.png]
 

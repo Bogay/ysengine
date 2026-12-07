@@ -3,6 +3,7 @@
 //! src/http.rs, sleep, the database through [`crate::storage`], random
 //! through the OS, channels through [`crate::channels`]).
 
+use crate::blobs::Uploads;
 use crate::channels::Me;
 use crate::config::AppConfig;
 use crate::storage::Slot;
@@ -48,12 +49,18 @@ fn random(body: &Value) -> Value {
     crypto::random(body, fill)
 }
 
-/// The asks done on this machine with no waiting on the world: storage and
-/// crypto. None for fetch, sleep or an unknown kind. `gay-server test --db`
-/// does these for real.
-pub fn local(effect: &Value, db: &Slot, now_ms: u64) -> Option<Value> {
+/// The asks done on this machine with no waiting on the world: storage,
+/// blobs and crypto. None for fetch, sleep or an unknown kind. `gay-server
+/// test --db` does these for real. `cap`: limits.body-kb in bytes.
+pub fn local(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms: u64) -> Option<Value> {
     if let Some(body) = effect.get("random") {
         return Some(random(body));
+    }
+    if let Some(body) = effect.get("blob") {
+        return Some(match ys_server_core::blobs::parse(body) {
+            Ok(a) => db.blob(a, up, cap, now_ms),
+            Err(e) => failed(e),
+        });
     }
     // Tests hash cheaply: never for real passwords.
     let pw = || password::perform(effect, Own::Argon2id, password::TEST_COST, fill);
@@ -61,8 +68,9 @@ pub fn local(effect: &Value, db: &Slot, now_ms: u64) -> Option<Value> {
 }
 
 /// Do one ask; the answer comes back by `deadline` at the latest. `me`:
-/// the request's channel subscription, when it makes channel asks.
-pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>) -> Value {
+/// the request's channel subscription, when it makes channel asks; `up`:
+/// its uploads, for blob asks.
+pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>) -> Value {
     let left = deadline.saturating_duration_since(Instant::now());
     match sort(&effect, &ctx.config, left.as_secs_f64() * 1000.0, now_ms()) {
         Sorted::Done(a) => a,
@@ -89,6 +97,16 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option
                 Err(_) => failed("password: no answer before the request's deadline"),
             }
         }
+        Sorted::Blob(ask) => {
+            let c = ctx.clone();
+            let cap = ctx.config.body_kb << 10;
+            let work = tokio::task::spawn_blocking(move || c.db.blob(ask, up.as_deref(), cap, now_ms()));
+            match tokio::time::timeout(left, work).await {
+                Ok(Ok(a)) => a,
+                Ok(Err(e)) => failed(e),
+                Err(_) => failed("blob: no answer before the request's deadline"),
+            }
+        }
         Sorted::Sleep(ms) => {
             tokio::time::sleep(Duration::from_secs_f64(ms / 1000.0)).await;
             Value::Null
@@ -107,9 +125,9 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option
 }
 
 /// Do every ask at once; their answers in order.
-pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>) -> Value {
+pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>) -> Value {
     let Value::Array(list) = effects else { return failed("ask-all wants a list of asks") };
-    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline, me.clone()))).collect();
+    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline, me.clone(), up.clone()))).collect();
     let mut out = Vec::new();
     for t in tasks {
         out.push(t.await.unwrap_or_else(failed));

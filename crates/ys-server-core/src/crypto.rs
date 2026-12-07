@@ -26,7 +26,13 @@ fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "error": msg.to_string()})
 }
 
-fn hex(b: &[u8]) -> String {
+/// The SHA-256 of `b`, as lowercase hex (how uploads and blobs name theirs).
+pub fn sha256_hex(b: &[u8]) -> String {
+    use sha2::Digest;
+    hex(&sha2::Sha256::digest(b))
+}
+
+pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 

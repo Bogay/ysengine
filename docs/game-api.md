@@ -1,0 +1,544 @@
+# The game API
+
+A game is a folder holding `main.ys` (plus optional `src/`, `assets/`, `scenes/` and other
+folders), written as pure functions in the Elm style:
+
+```
+config()             -> settings          (optional)
+init(env)            -> state
+update(state input)  -> state   or   fx(state effect...)
+view(state)          -> [draw commands]
+```
+
+This page covers each of them, the effects `update` can ask for and the draw commands `view`
+returns. Sprites, text, tilemaps, 2D lights and shaders are in [drawing.md](drawing.md), 3D in
+[3d.md](3d.md) and physics in [physics.md](physics.md).
+
+## A game in several files
+
+A bigger game can split its code into `src/*.ys` next to `main.ys`. They load
+after the prelude and **before** `main.ys`, in file-name order (`src/10-world.ys`
+before `src/20-ui.ys`), so `main.ys` can call anything in them and a file can use
+the ones before it. Each file starts with its own `!ys-0` line. Errors name the
+file and its own line numbers; when YAMLScript gives no line (an unclosed
+paren), the engine finds the file by compiling the ones changed since the last
+good load. Hot reload watches every file, including new and deleted ones, and
+`test`, `shot`, `bench` and `bundle` take them along. The browser loads them
+from a `sources.json` list that `web/serve.py`, `web/build-artifact.sh` and
+`bundle --web` write; its editor still edits `main.ys`.
+
+## Plugins
+
+Folders in a game's `plugins/` are plugins: their `*.ys` files load with
+`src/*.ys`, by file name, so a library plugin numbered `05-` is there for
+`src/10-world.ys`. `plugins()` and `plugin?(name)` say which a game has. An
+optional `plugins/<name>/plugin.yaml` manifest gives its version, the engine
+and other plugins it needs (`plugin-info(name)` reads it), and config's
+`plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
+own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
+<source>` installs a plugin from a git repository, an archive or a folder and pins
+it in `plugins.lock` ([Packages](plugins.md#packages)). A plugin's own art, sounds and
+data files are named by address, `pack://<plugin>/<path>` ([Package
+assets](plugins.md#package-assets)). A plugin can also be a WebAssembly module, built
+from Rust or another language, whose functions YS calls (`kind: wasm`, [WebAssembly
+plugins](plugins.md#webassembly-plugins)). See [plugins.md](plugins.md).
+
+Optional packages ship with the engine in `packages/`, shaped like plugins:
+[hex](packages/hex.md) has hex grid coordinates, lines, rings and paths, and
+[procgen](packages/procgen.md) makes seeded caves, rooms, random walks and
+Poisson-disc points, and [yarn](packages/yarn.md) plays branching dialogue written in
+Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
+[avg](packages/avg.md) plays adventure stories built and verified by avgc from
+`story/*.ir.json`, [template](packages/template.md) fills text with data from
+`{{ }}` templates, [html](packages/html.md) writes HTML as YAML data, Pug-style
+(both also in gay-server apps), and [sdf](packages/sdf.md) draws 2D shapes kept as data
+(signed distance fields, smoothly joined) and measures them for hit tests, and
+[credits](packages/credits.md) is a credits screen listing every third-party part the
+game ships with and its licence, and [cloud-save](packages/cloud-save.md) keeps save slots
+on a server too (the gay-server app `backend/cloud-saves`), so progress follows the player to
+another device. Copy one into a game's `plugins/` to use it.
+
+## `config()` (optional)
+
+```yaml
+defn config()::
+  title: My Game
+  width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
+  height: 480
+  tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
+  wake: [mouse-move] # optional: a turn-based game also updates when the mouse moves
+  background: '#101018'
+  fonts: [outfit]    # optional: TTF fonts the browser should load, and fallbacks (see Text and fonts)
+  # Window options, all optional:
+  scale: fit         # fit (default) | integer | stretch, see below
+  filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
+  resizable: false   # true: the logical size follows the window (see input.screen)
+  fullscreen: false  # start in borderless fullscreen
+  zoom: 1            # the window starts at width x height times this; auto: the biggest whole zoom that fits the screen
+  icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
+  relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
+  netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
+  rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
+  seats: open        # optional: online rooms take players in and let them go while the game runs (docs/multiplayer.md#open-seats)
+  max-players: 8     # optional, with seats: open: the most players a room takes (8)
+  http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
+  secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
+  engine: "0.1"      # optional: the GAY Engine version the game was made for
+  requires: [physics] # optional: capabilities the game can't run without, see below
+  memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
+  default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
+  plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
+  assets: {override: {pack://ui/blue: my-blue}}  # optional: package files replaced by the game's own (docs/plugins.md)
+  vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
+  history: 600       # optional: states `run` keeps for F2 time travel, 0 for none (docs/performance.md#time-travel-history)
+```
+
+A key the engine doesn't know, or a value of the wrong type, gives one warning when the
+game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
+otherwise ignored, so a game made for a newer engine still runs. `zoom`, `relay`, `netcode`, `rollback-window`, `seats` and `max-players` are read
+when the game starts: changing them during a hot reload warns that a restart is needed.
+
+`engine` makes a game fail with a clear error on an engine older than it needs
+(`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a
+newer release line, which may have changed what it uses. `gay-engine --version` prints
+the running version, and `init` sees it as `env.engine` (and `env.platform` is `"desktop"` or `"web"`). What each release promises is in
+[stability.md](stability.md).
+
+`requires` lists what the game can't run without. The engine checks it before the game
+starts, and a missing one stops the game with a message that says why (`this game needs
+webgpu (drawing with WebGL2), which this browser doesn't have`) instead of playing without
+it. A name this engine doesn't know is an error too, since it means a newer engine. The
+desktop engine has every capability (sound, gamepads and the clipboard unless it was built
+without their cargo features); a browser may not:
+
+| Capability | What it is | In the browser |
+|---|---|---|
+| `webgpu` | the wgpu renderer on WebGPU (or a native GPU API) | WebGPU, not WebGL2 |
+| `shaders` | `defshader` effects | always (WebGPU or WebGL2) |
+| `3d` | meshes, `camera3d`, `light3d` | always (WebGPU or WebGL2) |
+| `physics` | the `physics` effect | `web/physics` built |
+| `net` | online multiplayer | always |
+| `http` | the `http` effect | always |
+| `audio` | sound | Web Audio |
+| `gamepad` | gamepads | the Gamepad API |
+| `clipboard` | the clipboard effects | the clipboard API (https pages) |
+
+The renderer itself is the player's choice (`?renderer=` in the browser), never the game's:
+`requires` only refuses to start where the game can't work.
+
+`requires` also names the **built-in packages** a game uses, such as `requires: [hex]`:
+optional modules that ship with the engine (in `packages/`) but load only into games that
+ask for them, so their names don't fill every game's namespace. Write the list on one line
+so the engine sees it before running the game. See
+[plugins.md](plugins.md#built-in-packages).
+
+It names the **native plugins** a game calls too, such as `requires: [spatial]`: functions
+written in Rust and built into the engine, which YS calls like any other and which answer in
+the same tick ([plugins.md](plugins.md#native-plugins)). They run on ysc, the
+engine's YS runtime.
+
+How the canvas fills the window:
+
+- `fit` scales it as large as fits, keeping the aspect ratio (black bars on the sides).
+- `integer` (also `pixel-perfect`) scales by the largest whole number that fits, so every
+  canvas pixel is the same size on screen. Good for pixel art. A window smaller than the
+  canvas falls back to `fit`.
+- `stretch` fills the window and ignores the aspect ratio.
+
+With `resizable: true` the canvas has no fixed size: the game draws to whatever the window
+holds, and `update` gets the current size as `input.screen` (`{"width" w "height" h}`, in
+logical pixels). With `scale: integer`, `width`/`height` are the least the game shows: the
+window is divided by the largest whole zoom that still fits them, and the remainder becomes
+extra canvas. Otherwise one logical pixel is one display point. `init` sees the configured
+size, and the first `update` brings the real one. Turn-based resizable games also get an
+update when the size changes. The size is part of the recorded input, so `replay` and `shot`
+draw at the recorded sizes, whatever the replay window is.
+
+`zoom` only sets the window's first size on the desktop (the browser fits the page). A small
+pixel-art canvas such as 480 x 270 opens a 480 x 270 window at `zoom: 1`; `zoom: auto` opens it
+at the biggest whole zoom that fits the screen with room for the window's frame (3 on a
+1920 x 1080 screen, 2 on a 1440 x 900 laptop), so it looks the same size on any display.
+
+F11 or Alt+Enter toggles fullscreen in any game; the game does not see those keys.
+
+## `init(env)`
+
+`env` holds `seed` (an integer), `width` and `height`, `engine` (the engine version,
+like `"0.1.0"`), plus:
+
+- `mode`: how the game is running. `"run"` for `run`, `edit`, a bundle and the browser;
+  `"replay"` for `replay`; `"shot"` for `shot`, `movie` and `vfx-strip`; `"test"` for `test`.
+  A game that reads the outside world through a native plugin (a clock, `/proc`, a sensor),
+  which recordings don't keep, can use recorded or sample data when it isn't `"run"`, so
+  shots, tests and replays come out the same every time.
+
+- `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
+- `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
+  `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
+  kept in the file, and map keys become strings, as in scene files. A bad file is an error the game
+  shows, and so is one name in two files (`cards.json` and `cards.yaml`). Other files in `data/` are
+  left alone. This is where game data that isn't a scene or a prefab belongs; the scene editor
+  keeps unknown top-level keys of a scene file when it saves, but not its comments.
+- `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
+  `{name: data}` (see [Scene files](#scene-files)).
+- `edit`: only for the editor game under `gay-engine edit <dir>`: `{"dir" "<dir>"}`,
+  the folder its [fs](prelude/fs.md) effects work in.
+
+It returns the initial state: any JSON-able data (maps, vectors, strings,
+numbers, booleans, nil). The [save](prelude/save.md) helpers read both.
+
+## Scene files
+
+A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
+each scene, `prefabs/<name>.yaml` for shared entity defaults,
+`animations/<name>.yaml` for animation clips, `tilesets/<name>.yaml` for
+tilesets with terrains (autotiling), `particles/<name>.yaml` for particle
+systems and `vfx/<name>.yaml` for effects (`.yml` works too). They are plain
+YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
+`env.scenes`, `env.prefabs`, `env.animations`, `env.tilesets`, `env.particles` and `env.vfx`, as written (prefabs are not
+merged in); map keys are always strings. The engine never looks inside them;
+the [scene](prelude/scene.md), [sprite](prelude/sprite.md),
+[terrain](prelude/terrain.md), [particle file](prelude/particle-file.md) and [vfx](prelude/vfx.md) prelude modules read them, and
+`gay-engine edit <dir>` opens them in the [scene editor](editor.md). The
+format is an `entities` list (each with an `id`, an optional
+`prefab`, `parent`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
+`layers`, `joints`, `camera` and `size`.
+
+`input.yaml` at the game's root holds its [input actions](prelude/input.md#the-input-actions-file)
+(`format`, `deadzone`, `actions`, and on-screen [touch controls](prelude/input.md#touch-controls) as `touch`) and reaches `init` as `env.input` (`{}` without one);
+`input-binds(env)` turns it, with the player's saved rebinds, into a binding map.
+
+A file may say which format it is written in with a top-level `format: 1`; a file
+without one is format 1. A file in a newer format than the engine reads stops the game
+with an error that names it, and the editor won't open it, so an old engine never
+half-loads or downgrades a newer file. See [stability.md](stability.md#file-formats).
+
+While `run` is going, saving a scene, prefab, clip, tileset, particle or effect file applies it to the
+running game without a restart. The next update's input carries what changed:
+
+```json
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}
+```
+
+Only the changed files are there; `null` means the file was deleted. A change to
+`input.yaml` adds `"input"`, the whole new file (`{}` when deleted). Before
+`update`, the engine calls `scene-edited(state edit)`, which can return the
+new state or `fx(state effect...)`. The [scene](prelude/scene.md)
+prelude module has a default that applies the change to the entities it
+spawned; define your own `scene-edited` to do something else. Without one,
+the state stays as it is. A restart (`init` again) always sees the files as
+they are. A file that fails to parse pauses the game with an error until it
+is fixed. Online games ignore local file changes.
+
+`scene-edit` is part of the input, so `--record` writes it and `replay` and
+`shot` apply it at the same tick. A recording also notes a hash of the scene
+files it started from, and `replay` and `shot` warn when today's files differ.
+`bundle` takes the files along (the web export joins them into one
+`scenes.json`), and the browser reads them too; the browser does not watch
+them for changes yet.
+
+## `update(state input)`
+
+```json
+{"dt": 0.0167, "tick": 42,
+ "keys":     {"left": true, "mouse-right": true},  // keys and buttons held now
+ "pressed":  {"space": true},       // pressed since the last update
+ "released": {},
+ "repeated": {},                    // keys the OS auto-repeated (held down)
+ "mouse": {"x": 120, "y": 80, "down": false, "pressed": false, "released": false,
+           "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
+ "text": "",                        // characters typed since the last update
+ "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
+ "woke": "timer",                   // turn-based, only on an update-again ("again") or wake-in ("timer") update
+ "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing, see Text
+ "close": true,                     // only when the window was closed after an ask-close effect
+ "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
+ "pads": [],                        // connected gamepads, see below
+ "touches": []}                     // fingers on the screen, see below
+```
+
+Key names: `left right up down space enter escape tab backspace delete home end
+pageup pagedown insert shift ctrl alt`, `f1`–`f12`, `a`–`z`, `0`–`9` and the punctuation keys
+`, . / - = [ ] ; '`, the backtick and the backslash.
+The engine keeps F1 (overlay), F2 (pause) and F11 (fullscreen) on the
+desktop, so games do not see those there; PageUp/PageDown scroll the overlay while it is open.
+In the browser games see every F key, but F5, F11 and F12 also keep their browser meaning
+(reload, fullscreen, developer tools). Punctuation names the physical key, so Shift+`,` is still `,`.
+
+- **Mouse.** Coordinates are in logical canvas pixels. `down`/`pressed`/`released`
+  are the left button. Every button is also a key name, `mouse-left`, `mouse-right`,
+  `mouse-middle`, `mouse-back` and `mouse-forward`, in `keys`, `pressed` and `released`.
+  `wheel` is how far the wheel turned since the last update, in lines, positive
+  toward you (scrolling down); `wheel-x` is sideways. Each turn also presses
+  `wheel-up`/`wheel-down` (or `wheel-left`/`wheel-right`), which only ever appear in `pressed`.
+  `clicks` is 1, 2 or 3 in the update where a button went down as a single, double or
+  triple click (presses of that button within 500 ms and 4 pixels), and 0 otherwise.
+  `dx`/`dy` is how far the mouse moved since the last update, in canvas pixels.
+  `{"cursor" "lock"}` hides the pointer and holds it in the window for mouse look:
+  `locked` is true once it took hold, and then `x`/`y` stay put while `dx`/`dy` keep
+  coming at the window's edge. Any other `cursor` effect lets it go. On the desktop it
+  is let go while another window has the focus; in the browser it takes hold only after
+  a click (the next click on the canvas, if the effect came at another time), and
+  Escape lets it go until the next click. `games/cubes` has mouse look on right click.
+- **Text.** `text` holds the characters typed since the last update, after the
+  keyboard layout and shift are applied. Backspace and enter stay keys; when a key
+  is held down its repeats show up in `repeated` (and in `text`).
+  The prelude's `type-into(s in)` edits a string with both. Ctrl+V (Cmd+V on a Mac)
+  puts the clipboard's text in `paste` and still presses `v`; the `copy` effect writes it.
+  **IME (desktop).** Text an input method commits (Chinese, Japanese, Korean) arrives in `text` like
+  typed text. What it is still composing is `preedit`, `{"text" "..." "cursor" [from to]}` (`cursor`
+  is the cursor or selection as character indexes, or nil), present only while composing; it stays
+  until the IME changes it, is recorded like the rest of the input, and is not shared online. The
+  IME is off until the game asks for it with the `ime` effect; `ui-text-field` and `ui-text-area` do
+  that while they have the focus, draw the preedit at the caret and put the candidate window by it.
+  The browser does the same through a hidden text area at the caret while the `ime` effect is on.
+- **Music.** `input.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a `music` effect
+  has set a track, and absent otherwise: `pos` is the seconds into the track (after its loop),
+  `playing` is false while the track waits (the browser's first click or key press) or has
+  not begun. A crossfade reports the new track from its start. It is recorded with the rest of the
+  input, so `--record`, replays and rollback get the same values (a replay uses the recorded
+  one, not the live audio). Where the engine has no audio (`--mute`, `replay`, `shot`, no
+  audio device, a build without the `audio` feature) `pos` is the update time since the music
+  was set (the sum of the updates' `dt`, with `playing` true and no loop wrap), so a turn-based
+  game with `dt` 0 sees 0. On a device the desktop reads it from the playing track (what the audio
+  thread has taken, a few milliseconds ahead of the speakers) and the browser from the
+  AudioContext clock. Not part of online input: each machine hears its own. See [sound](prelude/sound.md#where-the-music-is).
+- **Gamepads.** `gilrs` on the desktop and the Gamepad API in the browser. Each pad is
+  `{"id" 0 "name" "..." "buttons" {...} "pressed" {...} "released" {...} "axes" {...}}`.
+  Buttons use the browser's standard layout: `a b x y` (bottom, right, left, top),
+  `lb rb lt rt`, `back start guide`, `l3 r3` (stick clicks) and `up down left right`
+  (the d-pad). A stick pushed past halfway also holds `lstick-left`, `rstick-down`
+  and so on. Axes are `lx ly rx ry` from -1 to 1 (y is positive down) and the
+  triggers `lt rt` from 0 to 1. Buttons of every pad are also key names with a `pad-`
+  prefix (`pad-a`, `pad-start`, `pad-lstick-up`), so action bindings can use them;
+  `input-stick` and `input-trigger` read the analog values.
+  The `rumble` effect shakes a pad (gilrs force feedback on the desktop, the
+  Gamepad API's `vibrationActuator` in the browser); pads that can't rumble ignore it.
+  On Linux the `gamepad` feature needs libudev (`libudev-dev` to build); build with
+  `--no-default-features --features audio` to leave it out.
+  On the desktop, pads named in `SDL_GAMECONTROLLER_IGNORE_DEVICES` (`0xVID/0xPID` pairs split by
+  commas, or `@FILE`), or left out of `SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`, are hidden, as SDL
+  games hide them. Steam sets the first to the controllers Steam Input stands in for, so a Steam Deck
+  or a pad configured in Steam shows up once, as Steam's virtual pad; the engine prints the pads it
+  hides.
+
+- **Touch.** `touches` lists the fingers on the screen, sorted by `id`:
+  `{"id" 0 "x" 120 "y" 80 "pressed" false "released" false}`, in logical canvas pixels
+  like the mouse. `pressed` is true in the update the finger went down; a finger that
+  came up (or that the OS cancelled) shows once more with `released` true, then is gone,
+  and a quick tap can have both. Ids are small (the lowest one free when the finger went
+  down) and stay the same while the finger is down. Desktop touch screens go through
+  winit, the browser through pointer events (the canvas sets `touch-action: none`, so
+  a finger drags in the game instead of scrolling the page). Mouse UIs keep working: on
+  the desktop the first finger down also moves the mouse and holds `mouse-left`; in the
+  browser the browser's own emulation clicks the mouse on a tap. Hosted games get the
+  fingers over their canvas, in their own coordinates. On-screen buttons and sticks
+  (`touch-<name>` keys) come from `input.yaml`, see
+  [touch controls](prelude/input.md#touch-controls).
+All of this is part of the input map, so `--record` writes it and `replay` and
+`shot` feed it back exactly. Turn-based games (`tick-rate: 0`) update on any press,
+repeat, typed text, paste, wheel turn or finger going down or up; with `wake: [mouse-move]`
+in `config()` also when the mouse or a finger moves (at most once a frame) or a mouse button
+is let go. A `tick-rate` effect
+switches between the two while the game runs, say to go real-time while dragging.
+
+`close` is only there after the game returned `{"ask-close" true}` (unsaved work) and
+the player then closed the window: the game can ask what to do and quit with
+`{"quit" true}`, or keep going. A game that is stopped by an error, paused in the
+devtools, online, or replaying closes at once, and so does a second close before the
+game has updated. The browser can't ask the game, so there `ask-close` makes the page
+show its own "leave site?" prompt instead.
+
+`update` returns the next state. To ask the engine to do something, return
+`fx(state effect...)` instead:
+
+| Effect | Meaning |
+|---|---|
+| `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up), `"pan"` (-1 left .. 1 right) and `"at"` (start that many seconds after the tick's nominal time, for sequencers: see [sound](prelude/sound.md#timing-a-sound-within-its-tick)) |
+| `{"sound-make" "blip" "rate" 22050 "samples" [0 0.3 0.6 ...]}` | make a sound from samples (-1 to 1; `"channels" 2` for interleaved stereo; `"rate"` 44100 by default): `{"sound" "blip"}` then plays it, as a one-shot or a voice, instead of a file. Also honoured from `init`. See [sound](prelude/sound.md#sounds-from-samples) |
+| `{"sound" "engine" "id" "car" "loop" true}` | a voice: plays (`"loop"` loops it) until it ends or is stopped; the same `"id"` again changes its volume, pitch and pan live; `"fade"` fades it in or ramps a change (seconds). A loop without an id is its own id. A restart stops every voice. See [sound](prelude/sound.md#voices) |
+| `{"sound-stop" "car" "fade" 0.3}` | stop a voice, fading out over `"fade"` seconds; `nil` stops every voice; `"at"` times it like a sound's |
+| `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
+| `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): they scale every later sound and the music at once; a level left out stays. Also honoured from `init`. See [sound](prelude/sound.md#volume-settings) |
+| `{"log" "text"}` | print to the console |
+| `{"title" "text"}` | set the window title |
+| `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
+| `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](physics.md#physics) |
+| `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it. Slots that start with `_` are kept for the engine and the prelude (`_save` writes those) |
+| `{"load" "world"}` | read a save slot back while running: the next update's `input.load` is `{"world" data}` (`nil` when empty). Off in online games. See [save](prelude/save.md#loading-while-the-game-runs) |
+| `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](prelude/lobby.md) |
+| `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](prelude/pick.md) |
+| `{"pick" "mesh" "mesh" "robot" "tag" "robot"}` | a 3D mesh's animation clips and their lengths in seconds, and its bounds: `input.picks` = `{"robot" {"anims" {name seconds} "bounds" [lo hi]}}`. See [Animated meshes](3d.md#animated-meshes) |
+| `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
+| `{"update-again" true}` | a turn-based game: one more update straight away, with `input.woke` `"again"` and nothing pressed. For widgets built before this update changed the state (the ui prelude asks for it itself after a frame with ui events). A game that asks every time runs at most about 60 of them a second. Not online |
+| `{"wake-in" 1.0}` | a turn-based game: one more update after that many seconds, with `input.woke` `"timer"`; a later one replaces it, `null` cancels it. An app that changes once a second can stay turn-based. Not online |
+| `{"mesh-make" "chunk" "positions" [x y z ...] "indices" [...]}` | make a 3D mesh from vertex data and draw it by name afterwards (also `normals`, `uvs`, `colors`; `{"mesh-free" "chunk"}` removes it). See [Meshes made at run time](3d.md#meshes-made-at-run-time) |
+| `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
+| `{"open" "https://example.com"}` | open a web address in the player's browser (`http`, `https`) or a `mailto:` address in their mail app, through the system's opener (`xdg-open`, macOS `open`, Windows' URL handler); in the browser a new tab, then or on the player's next click or key press if the browser blocked it. For links in notes, credits, "report a bug" and store pages. Other schemes (files, `javascript:`) are refused with a log line. Replays, `shot` and hosted games only print `[open] address`; online games drop it, since every machine runs every player's update |
+| `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](accessibility.md#zoom-resizable-games) |
+| `{"font-fallback" "auto"}` | draw the CJK characters a font lacks with a font the player has installed instead of the missing glyph (the browser uses its own fonts). The value picks the style, since Han characters look different in Chinese, Japanese and Korean: `auto` (the player's language), `zh-hans`, `zh-hant`, `ja`, `ko`, or `off`. They measure one em either way (see [text](prelude/text.md)). What it draws depends on the player's fonts, so use it for tools and debug text, not for a game's own art; the editor turns it on. Also honoured from `init` |
+| `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
+| `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, copy, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in packages); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](prelude/fs.md) |
+| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. With `"as" "image" "name" n` the response is a PNG or JPEG that sprites, tilemaps and meshes draw by name `n` (answer `{"ok" true "status" 200 "image" n "size" [w h]}`). See [http](prelude/http.md) |
+| `{"image-drop" "tile-5-3-12"}` | forget an image fetched with `"as" "image"` (a tile cache stays bounded). See [http](prelude/http.md#images) |
+| `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online and in hosted games. See [source](prelude/source.md) and [plugins.md](plugins.md#sources) |
+| `{"secret" "set" "name" "github" "value" v}` | keep an API token the player gave out of the state, saves and recordings (the player's data folder on the desktop, page storage in the browser; nil forgets it), for `http` headers to name. Only an interactive run keeps it. See [http](prelude/http.md#secrets-api-tokens) |
+| `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](prelude/host.md) |
+| `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
+| `{"screen-keyboard" true}` | open the system's on-screen keyboard; `false` closes it. Only Steam's is wired up: under Steam's gamepad UI (Steam Deck Game Mode) the desktop engine opens `steam://open/keyboard`, which needs no Steamworks; elsewhere it does nothing. `GAY_ENGINE_SCREEN_KEYBOARD=steam` forces it on (desktop Big Picture), `off` turns it off. `ui-text-field` and `ui-text-area` send it themselves when tapped or pressed with pad-a (not when the focus only moves to them), and false when they lose the focus |
+| `{"quit" true}` | exit |
+| `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
+
+Save slots go to `<game>/saves/<slot>.json` under `run`, to the player's data folder
+(`~/.local/share/<game>/saves/` on Linux) in a desktop bundle, and to `localStorage` in
+the browser. Online games start with none (every machine's `init` sees the same), but
+their saves go to the same slots, so the next offline start sees them. `run --record` stores the slots the game started with in the
+recording, and `replay` and `shot` start from those and never write, so replays
+stay deterministic. See [prelude/save.md](prelude/save.md).
+
+Sound is output only, so it never affects record/replay. `replay`, `shot` and
+`run --mute` stay silent and print `[sound] name` instead, and so does `run` when
+there is no audio device (a voice prints `[sound] name id=car loop` when it starts and
+`[sound-stop] car` when stopped). The [sound](prelude/sound.md) prelude module has
+helpers: `play-sound` (a list of names plays one of them, picked by `fx` with the
+state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera),
+`play-music`, `stop-music`, `sound-pan`, `sound-falloff` and `roll-pitch`.
+
+Rumble, the cursor and the window icon are output only too. `shot` and hosted games
+print `[rumble] pad 0 strong 0.8 weak 0.3 secs 0.2` instead of rumbling, and so does
+`run` without gamepad support (built without `gamepad`, or no udev).
+
+## `view(state)`
+
+This returns a list of draw commands. Coordinates are logical pixels with the origin
+at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few names
+(`white`, `red`, ...), or `[r g b a]` in 0..1.
+
+| Command | Fields |
+|---|---|
+| `rect: [x y w h]` | `color`, `fill` (default true), `line` (outline width), `rot` (radians) |
+| `circle: [cx cy r]` | `color`, `fill`, `line` |
+| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` or `rots` (rects, one per rect, each around its own centre). Much cheaper than a map per shape; see [performance](performance.md#batch-commands-for-many-shapes) |
+| `line: [x1 y1 x2 y2]` | `color`, `width` |
+| `poly: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width). The points are pairs or one flat list of numbers (a list whose first item is a number), as for `polyline` and `polylines` too: a flat list is one vector for the whole shape, far less memory for shapes a game keeps in its state |
+| `polyline: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
+| `polylines: [[x0 y0 x1 y1 ...] ...]` | many polylines of one style in one command (rivers, borders, graph edges): `color`, or `colors` with one color per line, and the shared `width`, `joint`, `cap` and `closed` of `polyline` |
+| `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see [Text and fonts](drawing.md#text-and-fonts)), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see [Text and fonts](drawing.md#text-and-fonts)) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha), `region`, `flip-x`, `flip-y`, `pivot` (see [Sprite sheets](drawing.md#sprite-sheets)); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see [Sprite sheets](drawing.md#sprite-sheets)); `normal: name` gives it a normal map for [2D lights](drawing.md#normal-maps); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](drawing.md#nine-slice-and-repeating-sprites) |
+| `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`, `normal`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
+| `particles: name` | a [particle file](prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
+| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see [Tilemaps](drawing.md#tilemaps)) |
+| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](3d.md#3d-groups). |
+| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](drawing.md#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](drawing.md#shadows); default 0). See [2D lights](drawing.md#2d-lights) |
+| `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` (or a point light, with `pos`) | 3D, see [3d.md](3d.md) |
+| `canvas: name` | draws `draw: [cmd ...]` into an image of `size: [w h]` pixels over `background` (default clear) that later commands name like a PNG: `sprite`, `sprites`, a tilemap `sheet`, a `mesh` `texture`, a `billboard`. Draws nothing where it stands. See [Canvases](drawing.md#canvases) |
+| `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d`, `cut-y`, `full-bright` and `input`. See [host](prelude/host.md) |
+
+Any command may carry `blend: add`: its colour is added to what is under it (scaled by its
+alpha) instead of covering it, for glows, fire, sparks and light. `blend: alpha` is the
+default. On a `group` it is the blend of every command inside that doesn't name its own.
+Shapes, text, sprites, tilemaps and `defshader` shaders all take it. The renderer adds in
+linear light, so a stack of dim adds is a little brighter than the same adds done in sRGB
+(as CSS's `lighter` does).
+
+Any command may also carry `id: "name"`. Drawing ignores it; the `pick` effect
+uses it to say what is under a point (see [pick](prelude/pick.md)). On a
+batch command the id covers the outline around all of its shapes, so give
+pickable things their own commands.
+
+A `group` is how cameras and screen shake work: a child point `p` lands at
+`(x, y) + origin + rotate(rot, scale * (p - origin))`. The
+[juice](prelude/juice.md) prelude module builds these for you
+(`camera-view`, `juice-view`).
+
+`poly` fills any polygon whose edges don't cross: it is cut into triangles by ear
+clipping (a convex one gets the fan from its first point it always had). A polygon
+that crosses itself still fills, though not by the even-odd or nonzero rule.
+`polyline` is for paths, ropes, graphs and outlines with clean corners: a
+`line` per segment leaves gaps or overlaps at the joints. A translucent polyline
+can still darken where a sharp corner's segments overlap on its inside. In the
+browser the wgpu renderer draws both as on the desktop.
+
+`clip: [x y w h]` on a group draws its commands only inside that rect, given in
+the group's parent coordinates (the same space as its `x`, `y`), so a scroll view
+moves its children with `y` and keeps `clip` still. Under a rotated or scaled
+parent the clip is the screen box around the turned rect; nested clips
+intersect. `pick` ignores what is clipped away. A clipped group that holds 3D
+commands gets its own 3D view: see [3D](3d.md#3d).
+
+## Prelude helpers
+
+Every game gets the prelude modules in `src/prelude/` (see its README for how
+modules are put together). Each module has a page in [`docs/prelude/`](prelude/), and
+[the prelude by task](prelude/README.md) lists what to use for common jobs (a toast, undo,
+a timer as text, steering) before you write your own:
+
+- [core](prelude/core.md): `fx`, `roll`, `clamp`, `hit?`
+- [coll](prelude/coll.md): list chores: `where`, `find-index`, `find-first`, `remove-at`, `insert-at`, `update-at`, `update-where`, `push-capped`, `index-by`, `sum-by`, `min-by`, `max-by`, `nearest`, `within`
+- [math](prelude/math.md): `lerp`, `approach`, `wrap`, `remap`, `flash`, and `v-*` 2D vectors
+- [det](prelude/det.md): `det-sin`, `det-cos`, `det-atan2`, `det-exp`, `det-log`, `det-pow`: math with the same bits on every machine, for online games
+- [fmt](prelude/fmt.md): numbers and times as text: `fmt-time` (1:23), `fmt-int` (12,345), `fmt-fixed`, `fmt-pad`, `fmt-percent`, `fmt-signed`, `fmt-compact` (12.5K), `fmt-ordinal`
+- [ease](prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
+- [collide](prelude/collide.md): point, rect and circle overlap
+- [geom](prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
+- [curve](prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`); `path-follow` walks a baked curve
+- [move](prelude/move.md): smooth followers and springs (`smooth-damp`, `spring-step`), angles (`angle-diff`, `angle-approach`, `angle-to`) and steering (`steer-seek`, `steer-arrive`, `steer-separate`, `steer-wander`, `v-steer`)
+- [noise](prelude/noise.md): smooth random values for terrain, caves, clouds and wobble (`noise1`, `noise2`, `noise3`, `noise-fbm`, `noise-grid`), the same bits on every machine
+- [rng](prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`, `roll-weighted`, `roll-normal`, `roll-dice`, `roll-in-circle`, `roll-in-rect`, shuffle bags (`bag-draw`, `bag-left`) and separate streams (`roll-on`)
+- [physics](prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
+- [pick](prelude/pick.md): which draw commands (by `id`) are under a point (`pick-at`, `pick-mouse`, `picked`, `picked-top`)
+- [input](prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), the `input.yaml` actions file with saved rebinds (`input-binds`, `input-save-binds`), analog strength and held repeat (`action-strength`), labels and a rebinding menu (`key-label`, `ui-rebind-list`), on-screen touch buttons and sticks (`touch-controls-view`, `touch-control-at`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
+- [timer](prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
+- [events](prelude/events.md): a queue of named events in the state and handlers by name (`emit`, `events-add`, `events-run`)
+- [fsm](prelude/fsm.md): state machines as plain data, by hand or with a transition table and timeouts (`fsm-new`, `fsm-go`, `fsm-send`, `fsm-step`, `fsm-entered?`)
+- [input](prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), the `input.yaml` actions file with saved rebinds (`input-binds`, `input-save-binds`), analog strength and held repeat (`action-strength`), jump buffers and combos (`action-buffered?`, `input-combo?`), labels and a rebinding menu (`key-label`, `ui-rebind-list`), on-screen touch buttons and sticks (`touch-controls-view`, `touch-control-at`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
+- [timer](prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`), and coyote time (`grace-tick`, `grace?`)
+- [scene](prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), pause menus over the game (`scene-push`, `scene-pop`) and fades between scenes (`scene-fade-to`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`), parent and child entities (`scene-posed`, `scene-attach`, `scene-to-world`, `scene-remove`) and prefabs with children (`scene-instance`)
+- [ik](prelude/ik.md): inverse kinematics: arms and legs that reach for a point (`ik-two-bone`, with the elbow or knee on the side you pick), longer chains like tails (`ik-chain`, FABRIK), and parent and child entities posed by either (`scene-ik`)
+- [particle](prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
+- [particle file](prelude/particle-file.md): particle systems as files, `particles/<name>.yaml`, in stages of blocks (`particle-system`, `particle-stages`, `particle-check`), drawn with `{particles: name, t, seed, x, y}`
+- [vfx](prelude/vfx.md): effect files, `vfx/<name>.yaml`: particles, sprites, sounds, shake, flash, hitstop, slow-mo, rumble and post shaders as one timeline (`vfx-init`, `vfx-play`, `vfx-step`, `vfx-view`, `vfx-move`, `vfx-param`, `vfx-stop`, `particle-play`, `vfx-check`); scene entities wear them as looks (`look: {vfx: torch}`) and timeline clip events play them (`vfx: dust`); the whole workflow is in [vfx.md](vfx.md)
+- [juice](prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
+- [camera](prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
+- [sprite](prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
+- [timeline](prelude/timeline.md): keyframe clips that animate an entity's `pos`, `rot`, `scale`, `look` and `props`, with eases, colours and events (`tl-sample`, `tl-apply`, `tl-events`, `tl-done?`)
+- [task](prelude/task.md): step lists that wait across ticks, the engine's async/await: waits, request answers, keys, signals and tweens, side by side or in turn, kept in the state (`task-run`, `tasks-step`, `task-wait`, `task-await`, `task-until`, `task-all`, `task-any`)
+- [tween](prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
+- [save](prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
+- [fs](prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
+- [http](prelude/http.md): GET and POST JSON to the game's own backend, such as a leaderboard (`http-get`, `http-post`, `http-body`, `http-error`)
+- [sound](prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `play-music`, `sound-pan`, `roll-pitch`)
+- [grid](prelude/grid.md): cell grid chores: neighbours, flood fill and regions, Bresenham lines, field of view, match-3 runs, falling values, turns and flips (`grid-flood`, `grid-regions`, `grid-line`, `grid-fov`, `grid-runs`, `grid-drop`, `grid-rotate`)
+- [tilemap](prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
+- [path](prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
+- [terrain](prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
+- [text](prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
+- [rich](prelude/rich.md): rich text with BBCode-style tags, `[b]`, `[i]`, `[color=gold]`, `[icon coin]`, `[key jump]`, `[wave]`, `[shake]` and the game's own tags, wrapped and with a typewriter (`rich-text`, `rich-layout`, `rich-parse`, `rich-length`, `rich-escape`)
+- [lang](prelude/lang.md): translations from string tables in `lang/<locale>.yaml`, with placeholders and plural forms, in the player's language (`tr`, `locale`, `locales`, `locale-name`, `set-locale`, `lang-missing`)
+- [ui](prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`), with a text scale (`ui-em`) and a high-contrast theme (`ui-theme-high-contrast`)
+- [ui-layout](prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
+- [ui fields](prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)
+- [ui lists](prelude/ui-lists.md): lists, trees and thumbnail grids, context menus, dialogs, tooltips, toasts, drag and drop, undo history (`undo-`) and shortcut tables
+- [net](prelude/net.md): online multiplayer, each player's input (`net-input`, `net-inputs`), who you are (`net-me`), `net-online?`
+- [lobby](prelude/lobby.md): the relay's room browser: list, join and open rooms (`lobby-list`, `lobby-join`, `lobby-create`, `lobby-leave`) and a ready-made lobby screen (`lobby-new`, `lobby-update`, `lobby-view`)
+- [host](prelude/host.md): run another game in a viewport (`host-open`, `host-play`, `host-step`, `host-keep`, `host-recall`, `host-viewport`, `host-status`, `host-to-game`)
+- [3d](prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision
+
+`defshader` is in [drawing.md](drawing.md#shaders-defshader).
+
+`gay-engine doc` turns the comments in these modules (and in your game) into a
+searchable HTML reference with every definition, its signature and a link to
+its source; see [doc-comments.md](doc-comments.md).
+
+## Purity and determinism
+
+Games never read the clock or an outside random source. Time comes in as
+`input.dt`/`input.tick`, and randomness comes from the seed in the state. So the
+same seed plus the same inputs always gives the same game. That is what makes
+`--record`/`replay`, headless `shot` runs and the replay test in `src/game.rs`
+work. Saves keep this: a game only sees them through `env` at `init`, and a
+recording carries the slots it started with. Scene file edits arrive as
+input (`input.scene-edit`), so they replay too, and so do the answers to `http`
+requests (`input.http`): only a live `run` sends them. Physics keeps it as well: the world only changes
+through effects and `input.dt`, so replaying the inputs rebuilds it.

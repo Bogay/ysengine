@@ -1,0 +1,463 @@
+# Drawing: sprites, text, lights and shaders
+
+The 2D draw commands in detail. The full list of commands is the table under
+[`view(state)`](game-api.md#viewstate); 3D is in [3d.md](3d.md).
+
+## Sprite sheets
+
+A sheet is `assets/<name>.png` plus `assets/<name>.atlas.json`, which names
+parts of the image:
+
+```json
+{"regions": {
+  "idle":   {"rect": [0, 0, 16, 16], "pivot": [0.5, 1]},
+  "run-1":  {"rect": [16, 0, 16, 16], "pivot": [0.5, 1]},
+  "coin-1": [0, 16, 16, 16]
+}}
+```
+
+A region is `[x y w h]` in pixels of the image, or a map with `rect`, an
+optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
+
+```yaml
+- sprite: sheet
+  region: run-1
+  x:: s.x          # where the pivot lands
+  y:: s.y
+  w: 64            # default: the region's size
+  h: 64
+  flip-x:: s.facing < 0
+```
+
+- `pivot: [px py]` is a point in 0..1 of the drawn size: `[0.5, 1]` is the
+  bottom centre. With a pivot, `x y` is where that point lands and `rot` turns
+  around it. A command's `pivot` overrides the region's. Without either,
+  `x y` is the top-left corner and `rot` turns around the centre, as before.
+- `flip-x` / `flip-y` mirror the image around its pivot, so the pivot stays on
+  the same pixel of the art (a character turning around keeps its feet in place).
+- Without `region`, the whole image is drawn.
+- **Filtering.** Sprites are sampled with nearest filtering by default, so pixel
+  art stays sharp when scaled. Hand-drawn or high-resolution art that is scaled
+  down or rotated looks better smooth: `filter: linear` in `config()` makes it
+  the game's default, and `filter: linear` or `filter: nearest` on a `sprite` or
+  `tilemap` command (or a scene look or tilemap layer) chooses for that one
+  draw. Linear sampling is bilinear between pixels and blends between mipmaps
+  (half-size copies made when the image is first drawn smooth), so a big image
+  drawn small doesn't shimmer. Transparent pixels take their neighbours'
+  colour in the smooth copy, so edges don't get a dark fringe. In a sheet,
+  smooth sampling can pick up a little of the next region at a region's edge,
+  more so when drawn much smaller; leave a pixel or two of space between
+  regions that are drawn smooth. Text and shapes are not affected.
+- The desktop engine reads changed PNG and atlas files again when `main.ys`
+  hot-reloads. The browser keeps the ones it loaded until the game is reopened.
+- The prelude's [sprite](prelude/sprite.md) module plays frame animations
+  over regions, written in code or kept as clip files (`animations/<name>.yaml`)
+  that scene entities can play from their `look`. `games/sprites` shows all of this.
+- The scene editor's Assets tool slices a sheet into regions and sets their
+  pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
+  as the `slice` command: see [editor.md](editor.md#slicing-a-sprite-sheet).
+
+## Canvases
+
+A `canvas` command draws other commands into an image at run time, which any command that
+takes an image name can then use: paint a skin and see it on a model, draw a minimap once and
+show it as a sprite, build a tileset in code. `games/easel` paints one and shows it as a
+sprite, as a tilemap's sheet and on a turning cube.
+
+```yaml
+- canvas: skin             # the image's name, used like assets/skin.png
+  size: [32, 32]           # in pixels, 1 to 4096 a side
+  background: '#ffffff'    # default: clear
+  draw:                    # any 2D or 3D commands, with (0, 0) the image's top left
+  - rects: [0, 0, 1, 1,  1, 0, 1, 1]
+    colors: ['#e05a47', '#3f6fd8']
+- mesh: cube
+  texture: skin
+```
+
+- The picture comes from the game's state, as the rest of the view does: keep the strokes or
+  cells in the state and draw them into the canvas each frame. The engine keeps the image on
+  the GPU and draws it again only when the canvas's `draw`, `size` or `background` change, so
+  a still picture costs a hash of its commands per frame. Saves, replays, rollback, `shot` and
+  `movie` need nothing more.
+- Put the canvas before the commands that use it. A frame whose view has no `canvas` of that
+  name no longer has the image, so a sprite naming it then looks for `assets/<name>.png`.
+- A canvas may use other canvases drawn before it, but not itself, and `post` passes don't run
+  inside one. Shaders that move with `time` are drawn at the time the canvas last changed.
+- Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
+  darker where they are partly clear; give it a `background` when that shows.
+- In a hosted game's `viewport`, canvas names are the hosted game's own, as asset names are.
+
+## Nine-slice and repeating sprites
+
+A sprite can be drawn at any size without stretching its corners, or repeat
+across its box instead of stretching:
+
+```yaml
+- sprite: ui
+  region: panel
+  slice: [8, 8, 8, 8]   # left top right bottom, in pixels of the region
+  x: 20
+  y: 20
+  w: 200                # the box the sprite fills
+  h: 120
+- sprite: hills
+  repeat: x             # true (both ways), x or y
+  offset:: [s.scroll * 0.5, 0]
+  x: 0
+  y: 150
+  w: 480
+  h: 72
+```
+
+- `slice: [left top right bottom]` keeps those borders of the image (or region) at
+  their pixel size: the corners never scale, the edges stretch along their length
+  and the middle stretches both ways. `slice-mode: tile` repeats the edges and the
+  middle at their own size instead of stretching them (the last copy is cut off).
+  When the box is narrower or shorter than the two borders, they shrink together.
+- An atlas region can carry its slice, `{"rect": [0, 0, 24, 24], "slice": [8, 8, 8, 8]}`,
+  so every draw of that region is sliced; a command's `slice` overrides it
+  (`[0, 0, 0, 0]` turns it off).
+- `repeat: true` tiles the image (or region) across `w` x `h` at its own pixel size,
+  cut off at the box's edges; `repeat: x` or `y` repeats along one axis and stretches
+  along the other. `offset: [u v]` is the image pixel that the box's top left shows,
+  so a growing offset scrolls the image left (or up) and wraps around: a scrolling
+  background is one command. In scene files, image layers with `repeat` and
+  `parallax` do this for you (see [prelude/scene.md](prelude/scene.md#parallax-and-image-layers)).
+- `flip-x`, `flip-y`, `rot`, `pivot`, `color` and `fit` work as for any sprite (a flip
+  mirrors the whole sliced image). A sprite is drawn as one quad per piece; one command
+  may draw at most 16384 pieces (a 1 px image repeated over a big box is an error).
+- The ui kit's theme can draw panels and buttons this way (`"panel-sprite"` and
+  `"button-sprite"`, see [prelude/ui.md](prelude/ui.md#theme)).
+  `games/skyline` shows all of this.
+
+## Tilemaps
+
+A `tilemap` command draws a whole grid of tiles from one sheet in a single
+batch, which is much cheaper than a sprite per cell:
+
+```yaml
+- tilemap: [[1, 1, 1], [1, 0, 2]]
+  sheet: tiles       # assets/tiles.png
+  tile: 16           # tiles in the sheet are 16x16 (or [w h])
+  size: 32           # each cell is drawn 32x32 (default: the tile size)
+  x: 0
+  y: 0
+```
+
+- A cell is an index into the sheet, counting `tile`-sized tiles left to right,
+  then top to bottom; or `[col row]`, the tile at that column and row of the
+  sheet (also needs `tile`); or the name of a region in `assets/<sheet>.atlas.json`
+  (then `tile` is optional); or `nil`, a negative number or `""` for an empty cell.
+- `[col row flip]` and `{region: name, flip: n}` draw a cell mirrored: `flip` is
+  0 (none), 1 (in X), 2 (in Y) or 3 (both), the same bits as LDtk's `f`.
+- `filter: linear` (or `nearest`) samples the sheet smoothly or not, as for a
+  sprite; the default is the game's `config` filter.
+- The [tilemap](prelude/tilemap.md) prelude module parses text grids into
+  rows, builds this command with `tilemap-view`, and does tile collision and A*
+  pathfinding. The [terrain](prelude/terrain.md) module picks edge and
+  corner tiles for terrains (autotiling) from a tileset file.
+
+## Text and fonts
+
+Text uses the built-in 8px bitmap font unless the command names a font:
+
+```yaml
+- text: Game over
+  font: outfit       # assets/outfit.ttf (or .otf)
+  size: 32           # the font size in pixels (em size, like CSS font-size); default 16
+  x: 320
+  y: 40              # the top of the first line
+  align: center
+```
+
+- Any TTF or OTF file in the game's `assets/` folder is a font, named by its file name.
+  A CJK character the font lacks takes one em and draws as the missing glyph, or with an
+  installed font after a `font-fallback` effect (see Effects).
+- **Fallback fonts.** An entry of the config's `fonts` list can name a font's fallbacks:
+  `fonts: [huninn, {name: mono, fallback: [huninn, noto-kr]}]`. A character `mono` lacks
+  then comes from the first of those fonts that has it, with that font's advance, on
+  `mono`'s baseline, and `text-width` measures it the same way. So `綠茶` in a monospace
+  code span draws in the CJK font, and the rest of the span stays monospace. A character
+  none of them has falls back as above. The browser loads the fallback fonts too.
+  Glyphs are rasterized on first use at the window's real pixel size, so text stays sharp
+  when the window is scaled.
+- Lines are the font's line height apart. Kerning and ligatures are not applied, so widths
+  are the sum of the glyph advances, which is what `text-width` adds up.
+- To measure, wrap or center text in `update` or `view`, use the prelude's
+  [text helpers](prelude/text.md): `text-width`, `text-height`, `text-line-height`
+  and `text-wrap`. They know each font's metrics because the engine hands them to the
+  prelude when `main.ys` loads.
+- **Outline and shadow.** `outline: [width color]` draws a border `width` pixels wide
+  around every glyph, and `shadow: [dx dy color]` a copy of the text (with its outline,
+  if any) moved by `dx dy`, under it. The colour may be left out (black). The whole
+  shadow is drawn first, then the whole outline, then the text, so outlines don't cover
+  the next letter. They don't change `text-width` or where the text goes, and they
+  don't widen the box `pick` uses. In a TTF font the outline is the glyph grown by
+  `width` (anti-aliased, at most 32 screen pixels); the bitmap font draws it as copies of
+  the text offset around it. A translucent outline colour shows darker where two
+  letters' outlines overlap.
+
+  ```yaml
+  - text: SCORE 120
+    x: 16
+    y: 16
+    font: outfit
+    size: 28
+    outline: [3, '#1b1030']
+    shadow: [2, 3, '#00000080']
+  ```
+
+  In a flow list, YAML needs commas: `[3, '#1b1030']`, not `[3 '#1b1030']`.
+- **Bold and italic.** `bold: true` draws each glyph a second time a little to the right
+  (one font pixel in the bitmap font, `size / 16` in a TTF font), and `italic: true` slants
+  the glyphs about the baseline (0.2 pixels right per pixel up, about 11 degrees). Both are
+  faked from the one font, so neither changes `text-width`; for real bold or italic, add
+  the font file (`outfit-bold.ttf`) and name it. They work with outlines and shadows, and
+  the same on desktop and in the browser.
+- **Rich text.** For several colours, styles, icons or effects in one string, the
+  [rich](prelude/rich.md) prelude module reads BBCode-style tags,
+  `"Press [key jump] to [color=gold]jump[/color]"`, and builds the text commands.
+- In the browser the wgpu renderer draws TTF text as natively. A page can't list a folder, so the
+  browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
+  font in `assets/` either way.
+
+## 2D lights
+
+A `group` with `ambient: color` is a lit group: everything it draws is multiplied by the
+ambient colour plus the `light2d` lights inside it, so the dark parts of a level stay dark
+and lamps light up their surroundings. Draw the HUD after the group and it stays unlit.
+
+```yaml
+- group:
+  - rect: [0, 0, 640, 360]       # the floor, lit
+    color: '#8a7a68'
+  - light2d: [120, 230]          # a lantern: a point light
+    radius: 150
+    color: '#ffd59a'
+  - light2d: [600, 200]          # a searchlight: a cone pointing left
+    radius: 320
+    cone: 0.6
+    rot: 3.14
+    color: '#a8ccff'
+  - circle: [60, 300, 5]         # a flame isn't darkened
+    color: '#ffc061'
+    unlit: true
+  ambient: '#262630'
+- text: HUD                      # after the group: unlit
+```
+
+- A light fades from full at its centre to nothing at `radius`. A cone is lit inside
+  `cone` radians around `rot`, its edge fading over `soft` of its half width. Lights add up
+  in linear light; `energy` above 1 (or several lights) can brighten past the colour drawn.
+- The group's `x`, `y`, `scale` and `rot` move, size and turn its lights with the rest, so a
+  camera group with `ambient` lights the world and not the HUD. A light lights only its own
+  lit group (the innermost group with `ambient` it is in); a `light2d` outside any is an error.
+- `unlit: true` on a command (or a group) inside a lit group draws it unlit. Shapes, text,
+  sprites, tilemaps, particles and `defshader` shaders are all lit (a shader's colour is lit
+  after it runs); `post` passes, 3D meshes and hosted viewports are not. Particles in a lit
+  group are worked out on the CPU.
+- A frame can hold up to 128 lights. Every pixel of a lit group adds up all of its group's
+  lights, so many big lights over a full screen cost GPU time; WebGPU, WebGL2 and the desktop
+  draw them the same.
+- Scene files light their entities with light looks and a scene `ambient`: see
+  [scene](prelude/scene.md#lights). `games/lantern` is a lit cellar.
+
+### Normal maps
+
+A sprite, `sprites` or `tilemap` in a lit group can name a normal map: a second image,
+laid out like its own (same size or same proportions, same regions and tiles), whose
+colours say which way each pixel's surface faces. Lights then shade its bumps, rims and
+bricks from the side they shine from, and the shading turns as the light moves.
+
+```yaml
+- group:
+  - tilemap: [[0, 1, 0], [1, 0, 1]]
+    sheet: bricks
+    tile: 32
+    normal: bricks-n               # assets/bricks-n.png, laid out like bricks.png
+  - sprite: shield
+    normal: shield-n
+    x: 200
+    y: 180
+    flip-x: true                   # the normals flip with it
+  - light2d: [320, 90]
+    radius: 300
+    height: 60                     # lower: light rakes across the bumps
+  ambient: '#1c1c26'
+```
+
+- The map is OpenGL style (also called Y+): red is how much the surface faces right,
+  green up and blue out of the screen, each 0..255 for -1..1, so a flat pixel is
+  `#8080ff`. Tools such as Laigter and SpriteIlluminator make one from a sprite; pick
+  OpenGL, or flip the green channel of a DirectX (Y-) map.
+  `scripts/normal-map.py HEIGHT.png OUT.png` makes one from a grey height map.
+- A normal-mapped pixel takes each light times how much it faces it: the light sits
+  `height` pixels above the canvas (default a quarter of its `radius`), so a surface
+  facing the viewer is lit a little less than the same sprite without a normal map,
+  except right under the light. The ambient is the same either way.
+- Normals turn with the sprite: `rot`, `flip-x`, `flip-y`, regions, tile flips and the
+  groups around it all turn or mirror them.
+- It is opt-in: a sprite without `normal`, and anything outside a lit group, draws as it
+  always did. Sprites with different normal maps (or none) don't share a draw batch,
+  and each normal-mapped pixel reads one more texel and does one more dot product per
+  light. WebGPU, WebGL2 and the desktop draw them the same.
+- Scene files take `normal` on sprite looks, image layers and tilemap layers, and
+  `height` on light looks ([scene](prelude/scene.md#lights)). `games/relief` is a
+  brick hall with two shields and a lamp you carry.
+
+### Shadows
+
+`occluder: true` on a shape, sprite or tilemap in a lit group makes it block its group's
+lights: past it, away from each light, there is only the ambient (and the lights it doesn't
+block).
+
+```yaml
+- group:
+  - tilemap: [[1, 1, 1], [1, null, null]]
+    sheet: tiles
+    tile: 32
+    occluder: true                 # a wall: each tile a box, touching tiles one outline
+  - circle: [200, 120, 14]         # a pillar
+    occluder: true
+  - rect: [300, 200, 40, 40]
+    color: [0, 0, 0, 0]            # an invisible occluder
+    occluder: true
+  - light2d: [320, 90]
+    radius: 300
+    penumbra: 16                   # a wide lamp: soft shadow edges
+  ambient: '#16141c'
+```
+
+- What blocks is the command's outline: a `poly`'s points (it may be concave), a `rect`'s
+  or `circle`'s shape (`rects` and `circles` each item's), an open `polyline` or a `line`
+  as a thin wall that blocks from both sides (a `closed: true` polyline as a polygon), and
+  the box each sprite or tile is drawn in for `sprite`, `sprites` and `tilemap` (transparent
+  pixels block too). Boxes of a `rects`, `sprites` or `tilemap` that touch share no edge,
+  so a wall of tiles is one outline. Groups move, scale and turn occluders as they draw them;
+  `occluder: true` on a group is an error (put it on its children).
+- An occluder's own body stays lit: its shadow starts at its far side. So a lamp lights the
+  faces of the walls and pillars around it, and the floor behind them is dark. A light
+  inside a closed occluder lights only that inside.
+- An occluder blocks every light of its lit group, those before it in the view too; outside
+  a lit group `occluder` does nothing. `shadows: false` on a light lets it shine through.
+- `penumbra` on a light is how wide the lamp is, in pixels (default 0, sharp shadows): the
+  shadow's edges soften the farther they are from the occluder, as a wide lamp's do.
+- Shadows are worked out on the GPU once a frame: each light with occluders gets a ring of
+  1024 distances (how far it reaches each way), from up to 4096 occluder edges a frame. They
+  cost little per pixel (one or two reads per light, nine more with a `penumbra`), so
+  WebGPU, WebGL2 and the desktop draw them the same.
+- Scene files take `occluder: true` on rect, circle, poly, polyline, line and sprite looks
+  and on tilemap layers, and `shadows` and `penumbra` on light looks
+  ([scene](prelude/scene.md#lights)). `games/umbra` is a crypt full of shadows.
+
+## Shaders: `defshader`
+
+A draw command can use a fragment shader that the game writes in plain YAMLScript.
+The prelude turns the shader into WGSL when `main.ys` loads, and again on hot reload.
+
+```yaml
+defshader glow(uv color):
+  d =: distance(uv [0.5 0.5])
+  pulse =: 0.75 + (0.25 * sin(time * speed))
+  a =: if((d > 0.5) 0 (glow-amt * pulse * pow((1 - (d * 2)) 2)))
+  =>: vec4(color.rgb a)
+
+defn view(s)::
+- rect: [60, 230, 120, 120]
+  shader: glow
+  color: '#ff6a3d'
+  params: {glow-amt: 1.0, speed: 3}
+```
+
+- **Inputs.**
+  - The two arguments name the texture coordinate and the vertex color (the command's `color:`).
+  - `xy` is the canvas position in logical pixels.
+  - `size` is the canvas size.
+  - `time` is game time in seconds, computed as `tick / tick-rate`. It advances once per update, not per frame, so `shot` and `replay` give identical pixels. In turn-based games (`tick-rate: 0`) it stays 0.
+  - `uv` runs 0..1 across a rect, and across the bounding box of a circle, polygon or outline. Text and sprites keep their texture coordinates.
+- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per draw command in `params:`. A missing or unknown parameter is reported, so a typo in a name shows up.
+  - `name =: param(vec2)` (or `vec3`, `vec4`) declares a vector parameter, given as a list: `params: {sun: [0.5, 0.8, -0.6]}`.
+  - `name =: param(vec3 8)` declares an array of up to 8 values (or `param(float 8)` for numbers), given as a list of lists: `params: {balls: [[0, 0, 1], [1, 0, 0.5]]}`. A shorter list leaves the rest 0, so pass the count as another parameter. Index it with `balls.0`, `balls.$i` or `get(balls i)`; an index outside the array reads the nearest end. `count(balls)` is its declared length.
+  - Parameters share 56 floats. A float or vector takes its own size (a `vec3` takes 4 unless a float fits after it); each array element takes 4, and a float array 4 per 4 numbers. Too many is reported when the shader loads.
+- **Expressions.**
+  - Arithmetic and comparisons: `+ - * /` (also unary), `== != < > <= >=` (chains like `0 < x < 1` work), `&& || not`, `%`, `mod`, `inc`, `dec`.
+  - Vectors: `[a b]` literals (2–4 values) and swizzles like `c.rgb` or `v.0`.
+  - Local bindings with `=:` (a name can be rebound).
+  - `if(c a b)` and `cond` with an `else`.
+  - `sample(uv)` reads the draw's texture. On plain shapes it returns white.
+  - `Math/sin`, `Math/PI` and so on.
+  - Any WGSL built-in function: `sin`, `mix`, `smoothstep`, `distance`, ...
+  - Helper functions defined with `defshader-fn` (below).
+  - Loops of a fixed count, written as `reduce` over `range` (below).
+- **Limitations.**
+  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type (except at the end of a loop body, below).
+  - Strings, maps and recursion are not supported.
+  - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early.
+  - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
+- **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
+
+### Helper functions and loops
+
+`defshader-fn` defines a helper that any shader can call. It is written like `defn`, and
+each call is inlined, so one helper works on floats and on vectors alike. Define it before
+the shaders that use it. A helper sees only its arguments and the built-in inputs (`xy`,
+`time`, `size`); an array parameter can be passed to it by name.
+
+`reduce(fn([acc i] ...) start range(n))` is a loop that runs `n` times (at most 1024;
+`range(a b)` works too, both whole numbers). `i` counts up as a float, and the body's
+result is the next `acc`. When the body ends in `if` or `cond`, only the branch taken
+runs, and `reduced(x)` there stops the loop with `x`. That makes raymarching a
+3D signed distance field possible:
+
+```yaml
+defshader-fn smin(a b k):
+  h =: clamp((0.5 + (0.5 * ((b - a) / k))) 0 1)
+  =>: mix(b a h) - (k * h * (1 - h))
+
+# The scene's distance: the floor, smoothly joined to n balls [x y z radius].
+defshader-fn scene(p balls n):
+  =>:
+    reduce _ (p.y + 1) range(8):
+      fn(d i):
+        b =: balls.$i
+        =>: if((i < n) smin(d (length(p - b.xyz) - b.w) 0.4) d)
+
+defshader march(uv color):
+  balls =: param(vec4 8)
+  q =: (xy - (size * 0.5)) / size.y
+  ro =: vec3(0 0 -4)
+  rd =: normalize(vec3(q.x (- q.y) 1.5))
+  t =:
+    reduce _ 0 range(96):
+      fn(t i):
+        d =: scene((ro + (rd * t)) balls n)
+        if (d < 0.001):
+          reduced: t
+          else: t + d
+  =>: vec4((color.rgb * clamp((1 - (t / 8)) 0 1)) 1)
+
+defn view(s)::
+- rect: [0, 0, 320, 200]
+  shader: march
+  color: '#ff7a59'
+  params:
+    n: 2
+    balls: [[-0.6, 0, 0, 0.5], [0.6, 0.2, 0, 0.6]]
+```
+
+### Post-processing
+
+A `post` command runs a shader over the whole finished frame:
+
+```yaml
+- post: crt
+  params: {bend: 0.15}
+```
+
+The engine draws the view into an offscreen texture at the canvas's on-screen size, then
+draws one canvas-sized quad with the shader, where `sample(uv)` reads the frame and `uv`
+runs 0..1 across it. `post` commands can appear anywhere in the view; they run after
+everything else is drawn, in view order, each one reading the previous one's output. The F1
+overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
+browser the wgpu renderer runs `post` too.

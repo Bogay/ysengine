@@ -1,0 +1,140 @@
+# Sample games
+
+- **`games/delve`**: a turn-based dungeon crawl with sound effects and looping music
+  (M turns the music off, V lowers the volume; both are saved). Levels are written as YAML text blocks.
+  `config()` sets `tick-rate: 0`, so `update` runs once per key press.
+  `games/delve/demo.jsonl` is a recorded playthrough:
+  `gay-engine replay games/delve games/delve/demo.jsonl`.
+- **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
+  player online (`--net`). Its sounds pan to the side they come from.
+- **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
+- **`games/easel`**: a [canvas](drawing.md#canvases). Paint a 16x16 picture with the mouse; the view draws
+  it into a canvas image that shows as a big sprite, as a tilemap's sheet and as a turning cube's texture.
+- **`games/skyline`**: parallax, nine-slice and repeating sprites: a scene camera scrolls over
+  image layers that repeat forever, each at its own `parallax`, and a ui panel and buttons are
+  drawn from one small sheet whose regions carry a `slice`.
+- **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
+  [juice](prelude/juice.md) prelude module, fired as [effect files](vfx.md) (`vfx/*.yaml`):
+  sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
+  and a trail that follows the ball. Its HUD pops and slides with [tweens](prelude/tween.md).
+- **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
+- **`games/lava`**: a lava lamp raymarched in 3D: wax blobs as a signed distance field, drawn by one
+  `defshader` with helper functions, loops and an array parameter. Up and Down change how many
+  blobs there are; the mouse moves the light.
+- **`games/keepsake`**: a small garden whose save follows you, with the
+  [cloud-save](packages/cloud-save.md) package and `backend/cloud-saves` (run with
+  `gay-server dev backend/cloud-saves`): sign up, link a second machine with a code, and pick
+  which garden to keep when both changed.
+- **`games/putty`**: 2D shapes as data from the [sdf](packages/sdf.md) package: a ball you
+  drag, a turning box and a triangle melt together, and a nut has a hole cut out. The shapes are
+  drawn by generated shaders and measured on the CPU, so hovering and dragging match the pixels.
+  Up and Down change how much they melt.
+- **`games/lantern`**: [2D lights](drawing.md#2d-lights) from a scene file: a dark cellar, a lantern
+  that follows the hero, flickering torches and a sweeping searchlight cone. Space toggles
+  the daylight. Open it in the editor to see and drag the light gizmos.
+- **`games/relief`**: [normal maps](drawing.md#normal-maps) on 2D lights: a brick wall and two
+  shields (one turning, one flipped) whose bumps catch a lamp you move with the mouse.
+  W and S raise and lower it, N switches the normal maps off to compare.
+- **`games/umbra`**: [shadows](drawing.md#shadows) on 2D lights: a crypt whose walls (a tilemap
+  layer), pillars, crates, statue and railing cast shadows from your lantern, a wide
+  hanging lamp with soft shadows and a sweeping searchlight. H switches shadows off to compare.
+- **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
+- **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
+  language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
+- **`games/dialogue`**: a conversation in a [Yarn-compatible](packages/yarn.md) script
+  (`dialogue/intro.yarn`): options that need enough coins, variables, a `<<once>>` option and
+  a `<<shake>>` command, drawn with [rich text](prelude/rich.md): colours, bold and
+  italic, inline icons, the bound key, wave and shake and a typewriter, in English and
+  Spanish (L switches).
+- **`games/avg-tutorial`**: avgc's tutorial "The Workshop", a story written in Typst and
+  verified by [avgc](packages/avg.md), played from `story/tutorial.ir.json`: lessons
+  on a hub menu, rich text with bold, italic, shaky and quiet words, a quiz, three endings
+  and a dice roll that is the game's own mode.
+- **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
+  stick and buttons, and a text box that uses `type-into`.
+- **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
+  (`scale: integer`) in a resizable window that shows more of the world as it grows, with a CRT
+  `post` shader over the whole frame. C toggles the CRT, F fullscreen.
+- **`games/timeline`**: keyframe clips from the [timeline](prelude/timeline.md) prelude module, played
+  on scene entities (`anim: {clip: ...}` in `scenes/main.yaml`, clips in `animations/`): a platform that
+  slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
+  [animation.md](animation.md) shows how clip files, scenes, the editor's Timeline panel and its
+  commands fit together.
+- **`games/sparks`**: particles two ways: a fountain from the [particle](prelude/particle.md) module, kept in the state, and a fire, embers and fireworks from [particle files](prelude/particle-file.md) drawn with `{particles ...}`.
+- **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and
+  two ghosts that share one flow field (`tilemap-flow`) where mud costs 3. Click a cell to see
+  the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
+  paint it with `gay-engine edit games/maze` (the Tiles tool). Its grass is a terrain of
+  `tilesets/ground.yaml`, so each grass cell draws the edge or corner tile that fits its neighbours.
+- **`games/ldtk-demo`**: a top-down world of three rooms made in [LDtk](https://ldtk.io) (its
+  "Typical TopDown" sample) and imported with the editor's `ldtk-import` tool: IntGrid walls for
+  `tilemap-move`, doors that need a key or a button (LDtk fields and entity references), items,
+  and walking off a room's edge into its LDtk neighbour. See [ldtk.md](ldtk.md).
+- **`games/aseprite-demo`**: a hero drawn as an [Aseprite](https://www.aseprite.org) sprite sheet
+  and imported with the editor's `aseprite-import` tool: a clip per tag (ping-pong idle, run,
+  a reversed moonwalk, a one-shot attack), pivots from a slice at its feet, and a panel and
+  button from 9-patch slices. See [aseprite.md](aseprite.md).
+- **`games/widgets`**: a title menu and a settings page built from the [ui](prelude/ui.md)
+  widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
+  Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](prelude/ui-layout.md)),
+  and its Accessibility page a text size and a high-contrast theme ([accessibility](accessibility.md)).
+- **`games/inspector`**: an entity inspector built from the [ui fields](prelude/ui-fields.md):
+  number fields you drag or type into, vector fields, a dropdown, a colour picker and a text area.
+- **`games/outliner`**: a level outline built from the [ui lists](prelude/ui-lists.md) widgets:
+  a tree with drag and drop, a colour grid, a context menu, dialogs, toasts, undo and shortcuts.
+- **`games/tumble`**: 2D physics. A character runs and jumps (`phys-move`), pushes crates, crosses
+  a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
+  with a click and blasts them with a right click (an area query).
+  `gay-engine replay games/tumble games/tumble/demo.jsonl` plays a recording.
+- **`games/rig`**: parent and child entities. A tank (a physics body) carries a turret that
+  aims at the mouse, a muzzle that fires, wheels, a plow that pushes crates (a kinematic child
+  body) and a name tag that follows without turning; click a gem to attach it to the turret,
+  right click to drop them all. An arm reaches for the gem with inverse kinematics (`scene-ik`),
+  X plays a clip whose `target:` tracks swing the arm and ram the plow, and a shot that hits the
+  rival flashes its `tint`, children and all. A second tank comes from `prefabs/tank.yaml` with
+  its children.
+- **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
+  bodies' positions and quaternions; space tips the first one, a click throws a ball.
+- **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
+  collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following orbit camera, a HUD label projected over the nearest gem,
+  and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
+- **`games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
+  (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera, with
+  `billboard` trees standing on it; space raises a hill and makes the same name again, which
+  replaces the mesh.
+- **`games/lamps`**: 3D point lights and fog. A dark hall lit by four flickering lamps on posts
+  and a drone that carries its own lamp in a 3D group; fog fades the far walls. F toggles the fog,
+  L the lamps.
+- **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
+  and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
+- **`games/hexes`**: the optional [hex package](packages/hex.md) on a small walled map:
+  point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
+- **`games/swarm`**: the [spatial hash](spatial.md) native plugin (`requires: [spatial]`):
+  a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse
+  from `grid-near`.
+- **`games/terrace`**: a [WebAssembly plugin](plugins.md#webassembly-plugins) written in
+  Rust (`plugins/terra`, source in `plugin-src`): land drawn from its fractal noise, 2304 calls a
+  frame, and the convex hull of the flags you plant, worked out from YS data.
+- **`games/horde`**: the [pathfinding](pathfinding.md) native plugin (`requires: [nav]`):
+  three hundred chasers on one flow field find their way to you around walls and mud. Point at
+  a cell to see the path there, click to build or knock down a wall.
+- **`games/sfxlab`**: the [synth](synth.md) native plugin (`requires: [synth]`): sound
+  effects on the number keys (coin, laser, explosion, ...), each new press a new one of that kind,
+  `m` to nudge it into a cousin, and a little looping tune of synth notes and drums, with no sound files.
+- **`games/terminal`**: a terminal-style dashboard drawn with ratatui's widgets by the
+  [tui](tui.md) native plugin (`requires: [tui]`): keys, clicks and the wheel pick a job,
+  enter or a double click opens a popup with a note field.
+- **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
+  text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
+- **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
+  thumbnails, each with its own camera, light and depth, over the view's own 3D scene.
+- **`games/leaderboard`**: the `http` effect. Mash space for five seconds, then send the
+  score to a leaderboard and show its top ten: `scripts/mock-leaderboard.py`, or the
+  [Cloudflare Worker template](leaderboard.md) under `npx wrangler dev`. Sending is
+  a [task](prelude/task.md): post, wait for the answer, fetch the board again.
+- **`games/logtail`**: a process source ([plugins.md](plugins.md#process-sources)):
+  a Python program in `plugins/tail/` reads `log.txt` and streams each line added to it
+  (`echo hi >> games/logtail/log.txt`), answered in later inputs, so recordings replay it.
+  Desktop only; `shot`, `test` and the browser show sample lines.
+- **`games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each
+  in its own process; play, pause, step, keep and recall Tumble, zoom it, and pick through it.

@@ -82,7 +82,7 @@ and `dlg-update`:
 - `"commands"`: `{name fn(s cmd)}` runs `<<name ...>>` in the same tick. `cmd`
   is `{"command" "shake" "args" [0.4] "text" "shake 0.4"}`.
 - A command without a handler is queued as the event `"dlg.<name>"`, the same
-  map with a `"name"`, for [`events-run`](../../README.md) the next update.
+  map with a `"name"`, for [`events-run`](../prelude/events.md) the next update.
   `games/dialogue` shakes its box that way.
 - `"functions"`: `{name fn(s args)}` for `{my_function(1)}` in the script. Its
   argument and return types are inferred from how the script uses it.
@@ -106,7 +106,7 @@ and `dlg-update`:
 ### Translations
 
 A line with a `#line:<id>` tag is looked up in the game's
-[string tables](../../README.md) as `dialogue.<file>.<id>`, so
+[string tables](../prelude/lang.md) as `dialogue.<file>.<id>`, so
 `dialogue/intro.yarn`'s `#line:welcome` is `dialogue.intro.welcome` in
 `lang/es.yaml`. Its `{0}`, `{1}` are the line's `{expressions}` in order. A
 line without one, or a key missing from the table, shows the script's own text.

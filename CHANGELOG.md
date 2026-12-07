@@ -13,6 +13,37 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   are answered in place for numbers (and small maps), and each value is 24 bytes instead of 64. The
   example games' stress tests tick 16% to 31% faster on desktop and 30% to 40% faster in the browser, with
   the same results. `add`/`sub`/`nth` are no longer faster than `+ - p.0` (docs/performance.md).
+- **gay-server backups and JSON logs.** `gay-server db backup <app> out.sqlite` copies an app's
+  database consistently while the server runs; `gay-server db restore <app> in.sqlite` checks a copy
+  and puts it in place (keeping the old one as `<db>.old`), and refuses while a server has the
+  database open. `gay-server run --log json` writes one JSON object per request (time, id, method,
+  path, status, ms, asks, bytes, and the app's log lines for it); on Workers, `GAY_LOG = "json"`
+  logs the same object for Workers Logs.
+- **Files in gay-server: blobs.** `blob-put(key handle)` keeps an upload (`blob-put-text` keeps text),
+  `blob-head`, `blob-list` (pages), `blob-delete`, `blob-text`, and `blob-read(key start end)` /
+  `upload-read(handle start end)` read a byte range as base64 without the whole file entering YS.
+  `blob-reply(key)` sends a stored file with an ETag (its sha256), 304s and Range requests (206/416).
+  Natively a folder (`blobs:` in app.yaml, `.data/blobs` by default) plus a `_blobs` table; on Workers
+  an R2 bucket bound as `BLOBS`. Works in `gay-server test --db`.
+- **glTF morph targets.** Animated meshes play their clips' morph target weights, and a `mesh`
+  command's `morph: {Angry: 1}` sets targets by name (with or without `anim`), so RobotExpressive's
+  face can frown. The mesh pick answers `morphs`, the target names. Scene mesh looks pass `morph` on.
+- **`end` events for mesh clips played once.** A scene mesh look with `loop: false` now sends
+  `{"id" id "name" "end" "clip" name}` from `scene-animate` when its glTF clip finishes, as timeline
+  clips do. The lengths come from the engine: return `scene-mesh-picks(s)` from update and call
+  `scene-take-picks(s in.picks)` (each mesh file is asked once).
+- **Uploads in gay-server.** A body that isn't text (`image/png`, `application/octet-stream`, ...), or
+  any body on a route marked `{upload: true}` (`[PUT, /files/:name, save, {upload: true}]`), reaches
+  the app as `req.upload`: `{size type sha256 handle}`, never the bytes. `multipart/form-data` forms
+  give their text fields as `req.body` and their files as `req.files`. New `limits.upload-mb` (10);
+  `body-kb` stays the limit for text. Test files send uploads with `upload: {file: fixtures/a.png}`
+  (or `base64:`/`text:`) and forms with `files:`. Native and Workers. **Breaking**: a binary body
+  used to arrive as `req.text`; send it as `text/plain` to keep that.
+- **Scene children on bones.** `bone: Palm2.R` on a child entity hangs it (and its subtree) on that
+  node of its parent's mesh look: it draws in the mesh's `attach`, so a sword or a hat follows every
+  clip and blend. For game logic, `scene-mesh-picks(s)` asks the engine where the bones are and
+  `scene-take-picks(s in.picks)` keeps the answers, so `scene-posed`, `scene-world-all` and
+  `scene-follow-bodies` put those children on their bones too.
 - **A lobby to watch games in.** `lobby-new({"watch" "only"})`: choosing any room, open seats or not,
   watches it, the name field's button is Watch, and rooms can't be opened from it. The net-me docs
   now say it reads 0 on a spectator (check `net-watching?` first).
@@ -110,7 +141,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   7,000-vertex character), the same on the desktop, WebGPU and WebGL2; poses drawn again are not
   skinned again. A skinned file without `anim` now draws its bind pose (before, the skinned node's own
   transform moved it, which glTF says to ignore). Morph targets are not played. See
-  [Animated meshes](README.md#animated-meshes).
+  [Animated meshes](docs/3d.md#animated-meshes).
 - **WebAssembly plugins** ([#489](https://github.com/Bogay/ysengine/issues/489)). A plugin whose
   plugin.yaml says `kind: wasm` is a WebAssembly module (`<name>.wasm`, or `module:`) whose
   `functions:` YS calls as `<plugin>-<function>` (`_` becomes `-`): `functions: [fbm, grid_near]` in
@@ -229,7 +260,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   to 8, the nearest to the camera. `fog: {color, near, far}` on `camera3d` fades meshes and billboards
   (lit or unlit) into `color` with their distance from the camera. A `light3d` without `pos` is the sun
   as before, and scenes without point lights or fog draw the very same pixels. Desktop, WebGPU and
-  WebGL2. See [Point lights and fog](README.md#point-lights-and-fog) and `games/lamps`.
+  WebGL2. See [Point lights and fog](docs/3d.md#point-lights-and-fog) and `games/lamps`.
 
 ## 0.3.0 (2026-12-05)
 
@@ -243,7 +274,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   so the depth test skips hidden pixels, and see-through meshes (alpha in `color` or the mesh's colours, or
   a half-clear texture) now draw after the opaque ones, in command order. In a scene of 330 billboards
   and 200 meshes round a track, culling left about 150 of the 531 to draw and the batches turned them
-  into 4 draw calls. See [Many objects](README.md#many-objects).
+  into 4 draw calls. See [Many objects](docs/3d.md#many-objects).
 
 - **tui: `scroll: cursor` for text fields.** A paragraph with a `cursor` can take `scroll: cursor`
   to scroll just enough to keep the cursor in its box, counted in cells and never into half a
@@ -345,7 +376,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `THIRD_PARTY_NOTICES` and `engine://notices.yaml` list the native plugins compiled in (`plugins:`,
   with version, licence and notice). An engine or browser module built with an app's plugins
   (`GAY_PLUGINS`) makes its notices while it builds, so those plugins' crates are listed too. See
-  [README.md](README.md#third-party-notices).
+  [README.md](docs/notices.md#third-party-notices).
 
 - **2D signed distance field shapes: the `sdf` package.** `requires: [sdf]` adds shapes as data
   (`["smooth-union" 12 ["circle" 30] ["move" 40 0 ["box" 50 30]]]`: circles, boxes, segments and triangles,
@@ -410,7 +441,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and its size scales with the group; it still faces the camera. Every other group stays 2D as before.
   The prelude's `m4-mul` and `m4-compose` are now ysc natives giving the same numbers: posing 36 parts
   with them went from 4.3 ms to 0.1 ms a tick, and as one 3D group per model to 0.02 ms.
-  `games/cubes` has a drone drawn this way. See [3D groups](README.md#3d-groups).
+  `games/cubes` has a drone drawn this way. See [3D groups](docs/3d.md#3d-groups).
 
 - **Normal maps for 2D lights** ([#241](https://github.com/Bogay/ysengine/issues/241)). `normal: name` on a
   `sprite`, `sprites` or `tilemap` in a lit group names a normal map laid out like its image, and the group's
@@ -916,7 +947,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Game data in YAML** ([#399](https://github.com/Bogay/ysengine/issues/399)): `data/<name>.yaml`
   and `.yml` reach `env.data` like `data/<name>.json` (map keys are strings, as in scenes), in
   `test-init`, the web export and the browser page too. Hand-written tables can keep their comments.
-  `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](README.md#initenv).
+  `cards.json` next to `cards.yaml` is an error, naming both. See [README.md](docs/game-api.md#initenv).
 
 - **`bench --rollback` takes one game folder or a folder of them, and `--input FILE`.** It warns when a game has no `bench.jsonl`/`demo.jsonl` and is timed on empty input. `docs/testing.md` now says how `test-step` passes an `http` answer to `update` and how to record input with `run --record` for `shot --input`.
 

@@ -51,7 +51,7 @@ clear message where one is missing instead of running without it:
 ```
 
 The names are `webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`, `gamepad`
-and `clipboard` (README's config section says what each means in the browser). A name the
+and `clipboard` ([`config()`](game-api.md#config-optional) says what each means in the browser). A name the
 running engine doesn't know stops the game too (*config requires: unknown capability or
 package "x"; a newer GAY Engine may have it*). The same list names built-in packages
 (`packages/<name>/`, docs/plugins.md) and native plugins (`spatial`, `tui`, `nav`, `yarn`, `table`), which follow the same rule, so a new capability needs no format change: name
@@ -65,8 +65,8 @@ in any release.
 
 - **The game contract:** the four functions `config()`, `init(env)`, `update(state
   input)` and `view(state)`, plus `scene-edited(state edit)`, and the keys of `config`,
-  `env` and `input` documented in the [README](../README.md#the-game-api).
-- **Effects and draw commands:** the keys documented in the README and in
+  `env` and `input` documented in [the game API](game-api.md).
+- **Effects and draw commands:** the keys documented in [the game API](game-api.md), [drawing.md](drawing.md), [3d.md](3d.md) and in
   [docs/prelude](prelude/) (`save`, `sound`, `log`, `physics`, `fs`, `net`, `rect`,
   `sprite`, `text`, `group`, `mesh`, and the rest).
 - **The prelude:** every function and value that `gay-engine doc` lists without

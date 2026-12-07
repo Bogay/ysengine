@@ -46,13 +46,16 @@ defn get-user(req):
 
 ### Routes
 
-`routes` is a list of rows: `[method path handler]` or `[method path handler [middleware ..]]`.
+`routes` is a list of rows: `[method path handler]`, then optionally `[middleware ..]`,
+then optionally an options map: `[PUT, /files/:name, save, [need-account], {upload: true}]`.
 
 - **method**: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, ... or `ANY`. A `GET` route answers `HEAD`.
 - **path**: parts between slashes. `:name` matches one part and puts it in `req.params`;
   `*` at the end matches the rest (`req.params["*"]`). Parts are percent-decoded, so a
   param can hold `/` (from `%2F`) or be `..`: check it before using it as a file name or key.
 - **handler**, **middleware**: names of functions in main.ys.
+- **options**: `{upload: true}` makes any body on the route an upload (`req.upload`), even
+  JSON or text, up to `limits.upload-mb` (see "Uploads").
 
 The app's `middleware` wraps each route's own: it runs first (outermost first), so a
 route's middleware sees what it added (`session-load`'s `req.account` for
@@ -74,13 +77,43 @@ A handler gets one map:
 | `query` | decoded; a key given twice is a list: `{"tag" ["a" "b"]}` |
 | `headers` | names lowercased; a header sent twice is joined with `", "` |
 | `cookies` | the `Cookie` header as a map: `{"sid" "4f2a.."}`. Values as sent (no percent decoding, surrounding quotes taken off); a pair with a bad name or value is left out, and a name sent twice keeps its first value |
-| `body` | the JSON for `application/json`, the fields for a form, else nil |
-| `text` | the body as text, when it isn't JSON or a form |
+| `body` | the JSON for `application/json`, the fields for a form (`multipart/form-data` too), else nil |
+| `text` | the body as text, when it isn't JSON, a form or an upload |
+| `upload` | an upload: `{"size" n "type" "image/png" "sha256" hex "handle" "upload-0"}` (see "Uploads") |
+| `files` | a `multipart/form-data` body's files, in order: each an upload with `name` (the form field) and `filename` |
 | `body-error` | why a JSON body didn't parse (then `body` is nil) |
 | `ip` | the client's address; with `trust-proxy: true`, the last `X-Forwarded-For` address (the one your proxy added) |
 | `id` | the request's id, also in the log and in error replies |
 | `now` | milliseconds since 1970, the same for the whole request |
 | `env` | the environment variables `app.yaml` lists under `env:` |
+
+### Uploads
+
+A body that isn't text, or any body on a route marked `{upload: true}`, is an upload: the
+app gets `req.upload`, never the bytes. Text is JSON, forms, `text/*`, XML, YAML,
+JavaScript, GraphQL and a body that names no content type; anything else (`image/png`,
+`application/octet-stream`, `application/zip`, ...) is an upload.
+
+```yaml
+req.upload   # {"size" 48213 "type" "image/png" "sha256" "9f86d0.." "handle" "upload-0"}
+```
+
+A `multipart/form-data` body (an HTML form with a file input, or `FormData` in a page)
+gives its text fields as `req.body`, as a plain form does (a name given twice is a list),
+and its files as `req.files`, each an upload with the form field's `name` and the
+`filename` the client gave (its last path part only). A file input left empty is left
+out. A broken multipart body is a 400.
+
+`size` is in bytes, `type` is the content type the client sent
+(`application/octet-stream` when it sent none), and `sha256` is the bytes' hash in hex. The
+`handle` names the bytes for the rest of the request: `blob-put(key handle)` keeps them
+(see "Files: blobs"), and `upload-read(handle start end)` reads a few of them (a header,
+a magic number) without keeping them. A handle means nothing to another request or to
+`later` work.
+
+Uploads may be up to `limits.upload-mb` (10 MB); the request gets a 413 past that, before
+the app sees it. Other bodies keep `limits.body-kb` (1 MB), and a form's text fields count
+against it too.
 
 ### Answers
 
@@ -206,6 +239,54 @@ defn get-user(req):
 
 `backend/server-leaderboard` keeps its scores this way, and `backend/cloud-saves` (the server of the
 [cloud-save](packages/cloud-save.md) package) keeps game saves with a version per slot.
+
+### Files: blobs
+
+Files the app keeps, by key: a path like `pictures/42/cat.png` (1 to 512 bytes, no empty,
+`.` or `..` parts, no leading `/`, no backslashes or control characters). The bytes never
+enter YS: they come from an upload's handle and go out with `blob-reply`.
+
+```yaml
+routes =::
+- [PUT, /pictures/:name, save, {upload: true}]
+- [GET, /pictures/:name, show]
+
+defn save(req):
+  ask blob-put(str("pictures/" req.params.name) req.upload.handle):
+    fn(r): json(201 r)
+
+defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-control" "max-age=3600"))
+```
+
+- `blob-put(key handle)`, `blob-put(key handle type)`: keep an upload of this request (its
+  type unless given): `{"ok" true "key" k "size" n "sha256" hex}`. A put over a key replaces it.
+  `blob-put-text(key text)` / `(key text type)` keeps text (`text/plain; charset=utf-8`
+  unless given; at most `limits.body-kb`).
+- `blob-head(key)`: `{"ok" true "size" n "type" t "sha256" hex "updated" ms}`.
+- `blob-list(prefix)`, `blob-list(prefix {"limit" n "after" key})`: keys in order,
+  `{"ok" true "keys" [..] "next" key}`; `next` (nil at the end) is the `after` for the next page.
+  At most 1,000 a page.
+- `blob-delete(key)`: `{"ok" true "deleted" true|false}`.
+- `blob-text(key)`: `{"ok" true "text" t}` when the file is UTF-8 and no more than `limits.body-kb`.
+- `blob-read(key start end)`: bytes `start..end` (end exclusive, at most `limits.body-kb`
+  of them; `blob-read(key)` from the start) as base64: `{"ok" true "bytes" b64 "start" s
+  "end" e "size" whole}`. `upload-read(handle start end)` does the same for an upload.
+- A missing key answers `{"ok" false "missing" true "error" ..}`.
+- `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
+  `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
+  unless `headers` sets one. The server answers `If-None-Match` (304) and a single
+  `Range` (206, or 416 past the end; `If-Range` honoured) itself. A missing key is a 404.
+  Uploaded files are untrusted, so it also sends `x-content-type-options: nosniff` and
+  `content-security-policy: sandbox` (an uploaded HTML or SVG file runs no script on your
+  site); set your own `content-security-policy` in `headers` to serve your own pages from blobs.
+
+Natively, files live in a folder (`app.yaml` `blobs:`, `.data/blobs/` by default; with
+`--db FILE`, beside that file) by their sha256, so two keys with the same bytes share one
+file, and their keys, sizes and types are in the app's database (the table `_blobs`): back
+the two up together. On Workers they are in an R2 bucket bound as `BLOBS`. `gay-server
+test --db` keeps them beside the test's database and removes them after the file;
+without `--db`, blob asks take scripted answers as any other ask, and a test's reply can
+check `blob: key`.
 
 ### Crypto
 
@@ -438,6 +519,7 @@ fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
 trust-proxy: false    # read the client address from X-Forwarded-For (only behind a proxy that sets it)
 db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
+blobs: .data/blobs    # the blob asks' files (with --db, beside that file)
 tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
@@ -449,7 +531,8 @@ static-headers: {access-control-allow-origin: "*"}  # more headers on the static
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
-  body-kb: 1024       # larger bodies get a 413
+  body-kb: 1024       # larger bodies (JSON, forms, text) get a 413
+  upload-mb: 10       # larger uploads (see "Uploads") get a 413
   deadline-ms: 30000  # a whole request, reading the body and asks included; then a 408 or 504
   asks: 64            # per request
   drain-ms: 10000     # on SIGTERM, how long requests in flight get to finish
@@ -594,6 +677,28 @@ the log with the request's id), and:
   at `/metrics` on an address of its own, away from the app's: requests by status class,
   in flight, a latency histogram, asks by kind, reloads, isolate restarts, channels and
   their subscribers, and the memory the process holds.
+- **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`) and
+  the app's own lines (`say`) as they come. `--log json` writes one JSON object per line
+  instead, for a log pipeline (Loki, Datadog, CloudWatch, `jq`):
+
+  ```json
+  {"time":"2026-12-07T13:40:55.759Z","id":"6b16b765-0","method":"GET","path":"/hi","status":200,"ms":0.4,"asks":1,"bytes":3,"log":["hello ann"]}
+  ```
+
+  `log` has the lines the app logged while answering, and an `error: ..` line when it
+  failed, so a request's whole story is one line. `path` leaves out the query (it may hold
+  a token). A streamed reply has no `bytes`, and lines its later parts log come as
+  `{"time" "id" "log"}`, as do `later` effects that failed. A scheduled run is `{"time" "id"
+  "cron" "status" "ms" "asks" "log"}`, and the server's own messages (start, reload, stop)
+  are `{"time" "msg"}`. With `--quiet`, only lines that have a log or a 5xx are written.
+- **Backups:** `gay-server db backup <app> backup.sqlite` copies the app's database (app.yaml
+  `db`, or `--db FILE`) in one read transaction, so the copy is consistent and taking it is
+  safe while the server runs and writes. `gay-server db restore <app> backup.sqlite` checks
+  the copy, then puts it in place, keeping the database it replaces as `<db>.old`; it
+  refuses while a server has the database open (a server holds a lock on `<db>.lock`), so
+  stop the server first. Blobs are files named by their hash, never changed in place:
+  copy the `blobs:` folder after the database backup (rsync without `--delete` keeps a
+  file deleted in between).
 
 ### One file, and Docker
 
@@ -653,7 +758,26 @@ A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`;
 ```
 
 - `request`: `method` (GET), `path` (with the query), `headers`, `body` (a map or list is
-  sent as JSON, a string as text), `now`.
+  sent as JSON, a string as text), `now`, and for uploads `upload` or `files`:
+
+  ```yaml
+  - name: a picture
+    request:
+      method: PUT
+      path: /pictures/cat
+      headers: {content-type: image/png}        # application/octet-stream if left out
+      upload: {file: fixtures/cat.png}         # a file of the app folder; or base64: .. or text: ..
+    reply: {status: 201}
+
+  - name: a form with a file
+    request:
+      method: POST
+      path: /posts
+      body: {title: A cat}                     # the form's text fields
+      files:
+      - {name: picture, filename: cat.png, type: image/png, file: fixtures/cat.png}
+    reply: {status: 201}
+  ```
 - `reply`: `status`, `headers` (the ones listed; one of a header's values is enough), and
   `json`, `text` or `html`. A `json` map must match exactly. `later` checks the effects the
   reply left for after it (a list; each matches with the keys it lists, as `answers`' `ask` does).
@@ -715,6 +839,7 @@ The app runs unchanged, with these differences:
 | | gay-server | Worker |
 |---|---|---|
 | `sql`, `sql-batch`, `kv` | a SQLite file | the D1 database bound as `DB`; migrations run on first use |
+| `blob` asks, `blob-reply` | a folder and the table `_blobs` | the R2 bucket bound as `BLOBS` (key = the blob's key; its sha256 in custom metadata); `build` binds it in a new `wrangler.toml` when main.ys uses blobs (`npx wrangler r2 bucket create <name>-blobs` once) |
 | a failed `sql-batch` | `"at"`: the statement that failed | `"at"`: nil (D1 doesn't say) |
 | `env` | environment variables | the Worker's variables and secrets (`wrangler secret put`) |
 | `ip` | the peer, or `x-forwarded-for` with `trust-proxy` | `CF-Connecting-IP` |
@@ -724,15 +849,19 @@ The app runs unchanged, with these differences:
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
 | `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` and `static-headers` go into `public/_headers` for every file (before the folder's own `_headers`, if it has one; Cloudflare joins a header that both set with a comma, so set each in one place), and `/docs` redirects with a 307 |
 | passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
+| uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS
 then), and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a
-line per request. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
+line per request; `GAY_LOG = "json"` logs one object per request with the same fields as
+`run --log json` (`ms` in whole ms, `id` the `cf-ray`), which Workers Logs indexes field
+by field, and the app's lines go in its `log`. For backups D1 has Time Travel (restore to
+any minute of the last 30 days) and `wrangler d1 export`; R2 keeps the blobs. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
 gay-server and, with wrangler, on the Worker, and `backend/server-leaderboard` passes the
 leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
 ## Not yet
 
-Request bodies arrive whole (up to `body-kb`); only replies stream. WebSockets wait for
+Request bodies arrive whole (up to `body-kb`, or `upload-mb` for uploads); only replies stream. WebSockets wait for
 issue #248.

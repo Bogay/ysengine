@@ -234,7 +234,7 @@ And show the score, as one more entry at the end of `view`:
 ```
 
 `"score $(s.score)"` puts a value into a string. `text` uses the engine's built-in bitmap
-font; `size` scales it. To use a TTF font, see [Text and fonts](../README.md#text-and-fonts).
+font; `size` scales it. To use a TTF font, see [Text and fonts](drawing.md#text-and-fonts).
 
 ## 6. A sound
 
@@ -260,7 +260,7 @@ defn collect(s):
 
 `{"sound" "coin"}` plays `assets/coin.wav` (or `.ogg`, `.mp3`). The [sound](prelude/sound.md)
 module has helpers for volume, pitch and music. Other effects are listed under
-[`update`](../README.md#updatestate-input).
+[`update`](game-api.md#updatestate-input).
 
 ## 7. Check it without a window
 
@@ -326,7 +326,7 @@ gay-engine bundle games/catch --web --out catch-web    # a static website
 
 The desktop bundle holds the engine and the game: unzip it and run `gay-engine` in it (it
 plays the game next to it). The web bundle is a folder of static files that any web host
-can serve. See [Sharing a game](../README.md#sharing-a-game).
+can serve. See [Sharing a game](sharing.md#sharing-a-game).
 
 A bundle holds everything in the game's folder, including `tests/`. To leave it out, make a
 `bundle.ignore` file next to `main.ys` with the line `tests/` (more lines, in `.gitignore`
@@ -362,7 +362,7 @@ it from. `GAY_ENGINE_WEB_URL` points the download at a mirror folder holding the
 
 ## Where next
 
-- [The game API](../README.md#the-game-api) has every draw command, input field and effect.
+- [The game API](game-api.md#the-game-api) has every draw command, input field and effect.
 - The [prelude](prelude/README.md) has helpers for collisions, timers, tweens, cameras,
   tilemaps, particles, UI widgets, saves and more. Its page lists them by task, so look
   there before writing a helper of your own. `gay-engine doc` writes a searchable
