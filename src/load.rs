@@ -141,6 +141,16 @@ input_kinds! {
     /// Markdown text, such as a player's notes, through the markdown native
     /// plugin (crates/gay-markdown: `md-parse`, `md-search`, `md-html`, `md-page`).
     Markdown = "markdown",
+    /// The arguments a game hands a native plugin's functions (crates/gay-*:
+    /// `nav-path`, `table-query`, `synth-tone`...), in a chain where one
+    /// call's answer goes into the next.
+    PluginCall = "plugin-call",
+    /// A `kind: wasm` plugin's module (crates/gay-wasm on wasmi), loaded and
+    /// its functions called.
+    WasmModule = "wasm-module",
+    /// The bytes a `kind: wasm` plugin's `gay_call` and `gay_exports` hand
+    /// back (crates/gay-guest-abi).
+    WasmAnswer = "wasm-answer",
     /// `--input` recordings: a header line and one input per line.
     Recording = "recording",
 
