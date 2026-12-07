@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Files in gay-server: blobs.** `blob-put(key handle)` keeps an upload (`blob-put-text` keeps text),
+  `blob-head`, `blob-list` (pages), `blob-delete`, `blob-text`, and `blob-read(key start end)` /
+  `upload-read(handle start end)` read a byte range as base64 without the whole file entering YS.
+  `blob-reply(key)` sends a stored file with an ETag (its sha256), 304s and Range requests (206/416).
+  Natively a folder (`blobs:` in app.yaml, `.data/blobs` by default) plus a `_blobs` table; on Workers
+  an R2 bucket bound as `BLOBS`. Works in `gay-server test --db`.
 - **glTF morph targets.** Animated meshes play their clips' morph target weights, and a `mesh`
   command's `morph: {Angry: 1}` sets targets by name (with or without `anim`), so RobotExpressive's
   face can frown. The mesh pick answers `morphs`, the target names. Scene mesh looks pass `morph` on.

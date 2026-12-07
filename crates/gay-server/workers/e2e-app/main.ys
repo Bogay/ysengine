@@ -31,6 +31,15 @@ routes =::
 - [GET,  /password-hash, password-hash-it]
 - [POST, /upload, uploaded]
 - [PUT,  /upload-any, uploaded, {upload: true}]
+- [PUT,  /files/*, b-put, {upload: true}]
+- [GET,  /files/*, b-get]
+- [DELETE, /files/*, b-delete]
+- [GET,  /blob-head/*, b-head]
+- [GET,  /blob-text/*, b-text]
+- [GET,  /blob-read/*, b-read]
+- [GET,  /blob-list, b-list]
+- [POST, /blob-note, b-note]
+- [POST, /blob-peek, b-peek, {upload: true}]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -103,6 +112,18 @@ defn echo(req): json(hash-map('body' req.body 'ip' string?(req.ip)))
 
 # What an upload or a form's files look like to the app.
 defn uploaded(req): json(hash-map('body' req.body 'upload' req.upload 'files' req.files))
+
+# Blobs: a folder natively, R2 on the Worker.
+defn b-key(req): get(req.params "*")
+defn b-put(req): ask(blob-put(b-key(req) req.upload.handle) json)
+defn b-get(req): blob-reply(b-key(req) hash-map("cache-control" "max-age=60"))
+defn b-delete(req): ask(blob-delete(b-key(req)) json)
+defn b-head(req): ask(blob-head(b-key(req)) \(json(dissoc(_ "updated"))))
+defn b-text(req): ask(blob-text(b-key(req)) json)
+defn b-read(req): ask(blob-read(b-key(req) 2 6) json)
+defn b-list(req): ask(blob-list(get(req.query "prefix" "") hash-map("limit" 2 "after" get(req.query "after"))) json)
+defn b-note(req): ask(blob-put-text("notes/a.md" req.text) json)
+defn b-peek(req): ask(upload-read(req.upload.handle 0 4) json)
 
 # A reply in parts, with an ask between them.
 defn streamed(req):

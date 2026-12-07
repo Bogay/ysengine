@@ -16,6 +16,8 @@
 //! stop once their requests are done.
 
 use crate::asks::{has_channel, perform, perform_all, Ctx};
+use crate::blobs::Uploads;
+use ys_server_core::blobs::reply_head;
 use crate::channels::{Hub, Me, Subscription};
 use crate::metrics::Metrics;
 use crate::storage::Slot;
@@ -75,7 +77,8 @@ const FRAMING: &[&str] = &["content-length", "transfer-encoding", "connection", 
 const STACK: usize = 64 << 20;
 
 enum Job {
-    Request { req: Map<String, Json>, reply: oneshot::Sender<Answer> },
+    /// A request, with its uploads (bytes kept for its blob asks).
+    Request { req: Map<String, Json>, up: Option<Arc<Uploads>>, reply: oneshot::Sender<Answer> },
     /// A scheduled run (app.yaml cron): main.ys's `scheduled(event)`.
     Scheduled { event: Map<String, Json>, reply: oneshot::Sender<Answer> },
     Answer { id: u64, answer: Json },
@@ -191,8 +194,8 @@ impl Pool {
     }
 
     /// Hand a request to the least busy worker.
-    fn dispatch(&self, req: Map<String, Json>) -> oneshot::Receiver<Answer> {
-        self.send(|reply| Job::Request { req, reply })
+    fn dispatch(&self, req: Map<String, Json>, up: Option<Arc<Uploads>>) -> oneshot::Receiver<Answer> {
+        self.send(|reply| Job::Request { req, up, reply })
     }
 
     /// Hand a scheduled run to the least busy worker.
@@ -223,6 +226,8 @@ struct Pending {
     /// Its channel subscription, once it makes a channel ask; dropped
     /// (leaving the channels) when the request ends.
     sub: Option<Arc<Subscription>>,
+    /// Its uploads, for blob asks; dropped when the request ends.
+    up: Option<Arc<Uploads>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -257,20 +262,20 @@ fn worker(
             return;
         }
         let Ok(job) = rx.recv() else { return };
-        let (step, out, asks, deadline, id, sub) = match job {
+        let (step, out, asks, deadline, id, sub, up) = match job {
             Job::Stop => {
                 stopping = true;
                 continue;
             }
-            Job::Request { req, reply } => {
+            Job::Request { req, up, reply } => {
                 let id = req.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id, None)
+                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id, None, up)
             }
             Job::Scheduled { event, reply } => {
                 let id = event.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id, None)
+                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id, None, None)
             }
             Job::Answer { id, answer } => {
                 let Some(p) = pending.remove(&id) else { continue };
@@ -282,17 +287,17 @@ fn worker(
                     Out::Reply(_) => catch_unwind(AssertUnwindSafe(|| iso.resume(p.k, &answer))),
                     Out::Stream(_) => catch_unwind(AssertUnwindSafe(|| iso.part(p.k, &answer))),
                 };
-                (step, p.out, p.asks, p.deadline, p.id, p.sub)
+                (step, p.out, p.asks, p.deadline, p.id, p.sub, p.up)
             }
         };
         for line in iso.take_log() {
             eprintln!("[{}] {line}", app.main_name);
         }
         // Wait for `k` again: as the answer to an ask, or to pull a part.
-        let mut wait = |k, out, asks, deadline, id, sub| {
+        let mut wait = |k, out, asks, deadline, id, sub, up| {
             let n = next;
             next += 1;
-            pending.insert(n, Pending { k, out, asks, deadline, id, sub });
+            pending.insert(n, Pending { k, out, asks, deadline, id, sub, up });
             n
         };
         match step {
@@ -316,7 +321,7 @@ fn worker(
                 let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
                 let _ = tx.send(Answer { reply, parts: Some(prx) });
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                let n = wait(k, Out::Stream(ptx), 0, deadline, id, sub);
+                let n = wait(k, Out::Stream(ptx), 0, deadline, id, sub, up);
                 let _ = self_tx.send(Job::Answer { id: n, answer: Json::Null });
             }
             Ok(Ok(Step::Chunk { text, k })) => {
@@ -328,7 +333,7 @@ fn worker(
                 // The next part is pulled once this one is on its way, so a
                 // slow client holds the stream back, not the isolate.
                 let n = match k {
-                    Some(k) => Some(wait(k, Out::Stream(ptx.clone()), 0, Instant::now() + Duration::from_millis(config.deadline_ms), id, sub)),
+                    Some(k) => Some(wait(k, Out::Stream(ptx.clone()), 0, Instant::now() + Duration::from_millis(config.deadline_ms), id, sub, up)),
                     None => {
                         done(&load);
                         None
@@ -369,10 +374,10 @@ fn worker(
                     },
                     retired: Some(ctx.retired.subscribe()),
                 });
-                let n = wait(k, out, asks + 1, deadline, id, sub);
+                let n = wait(k, out, asks + 1, deadline, id, sub, up.clone());
                 let (me, ctx) = (self_tx.clone(), ctx.clone());
                 rt.spawn(async move {
-                    let answer = if all { perform_all(effect, ctx, deadline, chan).await } else { perform(effect, ctx, deadline, chan).await };
+                    let answer = if all { perform_all(effect, ctx, deadline, chan, up).await } else { perform(effect, ctx, deadline, chan, up).await };
                     let _ = me.send(Job::Answer { id: n, answer });
                 });
             }
@@ -422,7 +427,7 @@ fn later(reply: &Reply, ctx: &Arc<Ctx>, rt: &tokio::runtime::Handle, app: &str, 
     rt.spawn(async move {
         let _running = guard;
         let deadline = Instant::now() + Duration::from_millis(ctx.config.deadline_ms);
-        let answers = perform_all(Json::Array(list.clone()), ctx.clone(), deadline, None).await;
+        let answers = perform_all(Json::Array(list.clone()), ctx.clone(), deadline, None, None).await;
         for (e, a) in list.iter().zip(answers.as_array().into_iter().flatten()) {
             if a.get("ok") == Some(&Json::Bool(false)) {
                 ctx.metrics.later_failed();
@@ -932,21 +937,47 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> A
     let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
     let env = st.env.read().unwrap().clone();
     let incoming = Incoming { method: parts.method.as_str(), target, headers: &headers, body: &body, ip, id: id.clone(), now, env: &env, upload, config: &pool.app.config };
-    // The uploads' bytes stay in `body`; asks that use them come with blobs.
-    let req = match build(&incoming) {
-        Ok(b) => b.req,
+    let (req, up) = match build(&incoming) {
+        // The uploads' bytes stay in `body` while the request lasts.
+        Ok(b) if b.uploads.is_empty() => (b.req, None),
+        Ok(b) => (b.req, Some(Arc::new(Uploads { body: body.clone(), list: b.uploads }))),
         Err((status, e)) => return Reply::error(status, json!({"error": e})).into(),
     };
     if (st.opts.dev || st.opts.test_scheduled) && req.get("path").and_then(Json::as_str) == Some("/__scheduled") {
         drop(pool);
         return test_scheduled(st, &req).await.into();
     }
-    let rx = pool.dispatch(req);
+    let rx = pool.dispatch(req, up);
+    let ctx = pool.ctx.clone();
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {
+        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => blob_reply(a.reply, &ctx, &headers).await.into(),
         Ok(Ok(a)) => a,
         Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})).into(),
         Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})).into(),
+    }
+}
+
+/// A `blob-reply`: the stored file, with its ETag, a 304 or a range.
+async fn blob_reply(r: Reply, ctx: &Arc<Ctx>, req_headers: &[(String, String)]) -> Reply {
+    let key = r.blob().unwrap_or_default().to_string();
+    let (ctx, req_headers) = (ctx.clone(), req_headers.to_vec());
+    let work = tokio::task::spawn_blocking(move || -> Result<Reply, String> {
+        let db = ctx.db.get()?;
+        let Some(row) = ctx.db.blobs.row(db, &key)? else {
+            return Ok(Reply::error(404, json!({"error": format!("no blob {key:?}")})));
+        };
+        let head = reply_head(&row.meta, &req_headers, r.status, &r.headers);
+        let body = match head.range {
+            Some((s, e)) => ctx.db.blobs.read(&row.meta.sha256, s, e)?,
+            None => Vec::new(),
+        };
+        Ok(Reply { status: head.status, headers: head.headers, body, data: r.data })
+    });
+    match work.await {
+        Ok(Ok(r)) => r,
+        Ok(Err(e)) => Reply::error(500, json!({"error": format!("blob-reply: {e}")})),
+        Err(e) => Reply::error(500, json!({"error": format!("blob-reply: {e}")})),
     }
 }
 
@@ -984,9 +1015,11 @@ impl Local {
             Err((status, e)) => return Reply::error(status, json!({"error": e})),
         };
         let deadline = Duration::from_millis(self.pool.ctx.config.deadline_ms);
-        let rx = self.pool.dispatch(req);
+        let rx = self.pool.dispatch(req, None);
+        let ctx = self.pool.ctx.clone();
         self.rt.block_on(async move {
             let a = match tokio::time::timeout(deadline, rx).await {
+                Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => return blob_reply(a.reply, &ctx, &headers).await,
                 Ok(Ok(a)) => a,
                 Ok(Err(_)) => return Reply::error(500, json!({"error": "the worker stopped"})),
                 Err(_) => return Reply::error(504, json!({"error": "no answer in time (app.yaml limits.deadline-ms)"})),

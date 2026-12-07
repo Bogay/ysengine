@@ -10,6 +10,7 @@
 //! - [`channels`]: the `channel` ask (pub/sub), checked; the native server
 //!   keeps the channels.
 //! - [`files`]: the app's `content:` and `static:` folders.
+//! - [`blobs`]: the `blob` ask, checked, and what a `blob-reply` sends.
 //! - [`code`]: the app's code as the engine's lint, completion and
 //!   go-to-definition see it (`gay-server lint`, `gay-engine lsp`, the editor).
 
@@ -49,6 +50,7 @@ pub mod version {
 }
 
 pub mod asks;
+pub mod blobs;
 pub mod channels;
 pub mod code;
 pub mod config;

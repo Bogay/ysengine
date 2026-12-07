@@ -4,7 +4,8 @@
 // 404/405, HEAD, the body limit, a streamed reply, a scheduled run, content: and static: files,
 // req.cookies, a header sent twice, `later` work, a form POST to a local echo server
 // that --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach, and uploads
-// (a binary body, an `upload: true` route, multipart files, limits.upload-mb).
+// (a binary body, an `upload: true` route, multipart files, limits.upload-mb),
+// and blobs (every blob ask, blob-reply with ETag, Range and 304; R2 on the Worker).
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
@@ -216,6 +217,38 @@ async function uploads(base, where) {
   check(`${where}: a broken form`, (await getJson(base, '/upload', { method: 'POST', body: '--zz\r\nnope', headers: { 'content-type': 'multipart/form-data; boundary=zz' } }))[0], 400);
 }
 
+async function blobs(base, where) {
+  const { createHash } = await import('node:crypto');
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const b64 = (b) => Buffer.from(b).toString('base64');
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const send = async (method, path, body, type) => (await getJson(base, path, { method, body, headers: type ? { 'content-type': type } : {} }))[1];
+  check(`${where}: blob put`, await send('PUT', '/files/pics/cat.png', png, 'image/png'), { ok: true, key: 'pics/cat.png', size: 16, sha256: sha(png) });
+  let r = await fetch(base + '/files/pics/cat.png');
+  const etag = `"${sha(png)}"`;
+  check(`${where}: blob-reply`, [r.status, r.headers.get('etag'), r.headers.get('content-type'), r.headers.get('cache-control'), [...new Uint8Array(await r.arrayBuffer())]],
+    [200, etag, 'image/png', 'max-age=60', [...png]]);
+  r = await fetch(base + '/files/pics/cat.png', { headers: { 'if-none-match': etag } });
+  check(`${where}: blob-reply 304`, r.status, 304);
+  r = await fetch(base + '/files/pics/cat.png', { headers: { range: 'bytes=2-5' } });
+  check(`${where}: blob-reply range`, [r.status, r.headers.get('content-range'), [...new Uint8Array(await r.arrayBuffer())]], [206, 'bytes 2-5/16', [...png.subarray(2, 6)]]);
+  r = await fetch(base + '/files/pics/cat.png', { headers: { range: 'bytes=99-' } });
+  check(`${where}: blob-reply 416`, [r.status, r.headers.get('content-range')], [416, 'bytes */16']);
+  check(`${where}: blob-reply missing`, (await fetch(base + '/files/none')).status, 404);
+  check(`${where}: blob head`, (await getJson(base, '/blob-head/pics/cat.png'))[1], { ok: true, size: 16, type: 'image/png', sha256: sha(png) });
+  check(`${where}: blob head missing`, (await getJson(base, '/blob-head/none'))[1].missing, true);
+  check(`${where}: blob read`, (await getJson(base, '/blob-read/pics/cat.png'))[1], { ok: true, bytes: b64(png.subarray(2, 6)), start: 2, end: 6, size: 16 });
+  for (const k of ['list/c', 'list/a', 'list/b']) await send('PUT', `/files/${k}`, k, 'application/octet-stream');
+  check(`${where}: blob list`, (await getJson(base, '/blob-list?prefix=list/'))[1], { ok: true, keys: ['list/a', 'list/b'], next: 'list/b' });
+  check(`${where}: blob list after`, (await getJson(base, '/blob-list?prefix=list/&after=list/b'))[1], { ok: true, keys: ['list/c'], next: null });
+  await send('POST', '/blob-note', 'héllo', 'text/plain');
+  check(`${where}: blob text`, (await getJson(base, '/blob-text/notes/a.md'))[1], { ok: true, text: 'héllo' });
+  check(`${where}: blob text of a picture`, /not UTF-8/.test((await getJson(base, '/blob-text/pics/cat.png'))[1].error), true);
+  check(`${where}: upload read`, await send('POST', '/blob-peek', png, 'application/octet-stream'), { ok: true, bytes: b64(png.subarray(0, 4)), start: 0, end: 4, size: 16 });
+  check(`${where}: blob delete`, [await send('DELETE', '/files/pics/cat.png'), await send('DELETE', '/files/pics/cat.png')], [{ ok: true, deleted: true }, { ok: true, deleted: false }]);
+  check(`${where}: gone`, (await fetch(base + '/files/pics/cat.png')).status, 404);
+}
+
 async function hmacHex(key, text) {
   const { createHmac } = await import('node:crypto');
   return createHmac('sha256', key).update(text).digest('hex');
@@ -242,6 +275,7 @@ try {
       await seams(b, 'gay-server', echo);
       await pr2(b, 'gay-server');
       await uploads(b, 'gay-server');
+      await blobs(b, 'gay-server');
     });
 
   const wrangler = findWrangler();
@@ -260,6 +294,7 @@ try {
         await seams(b, 'Worker', echo);
         await pr2(b, 'Worker');
         await uploads(b, 'Worker');
+        await blobs(b, 'Worker');
       });
   }
 } finally {

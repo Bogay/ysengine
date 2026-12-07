@@ -174,6 +174,8 @@ input_kinds! {
     ServerCookies = "server-cookies",
     /// A `multipart/form-data` request body: its text fields and files.
     ServerMultipart = "server-multipart",
+    /// A request's `Range` header, for a stored file's reply (`blob-reply`).
+    ServerRange = "server-range",
     /// A stored password hash (a PHC string, `$argon2id$..` or
     /// `$pbkdf2-sha256$..`) that `password-check` reads.
     PasswordHash = "password-hash",
@@ -1101,6 +1103,68 @@ impl Fuzzable for ServerMultipart {
             }
             at = end + 2;
         }
+    }
+}
+
+/// A request's `Range` header against a file of `size` bytes, for
+/// `blob-reply`: one range of bytes (RFC 9110 section 14.1.2), `start..end`
+/// (end exclusive). `Whole` when there is no header, or one this doesn't
+/// serve in part (another unit, several ranges, a bad one): the file is
+/// sent whole. `Unsatisfiable` when the range starts past the end (a 416).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ServerRange {
+    Whole,
+    Part { start: u64, end: u64 },
+    Unsatisfiable,
+}
+
+/// What [`ServerRange`] is read from.
+pub struct RangeInput<'a> {
+    pub header: Option<&'a str>,
+    pub size: u64,
+}
+
+impl Fuzzable for ServerRange {
+    const KINDS: &'static [InputKind] = &[InputKind::ServerRange];
+    type Input<'a> = RangeInput<'a>;
+    fn parse(RangeInput { header, size }: RangeInput<'_>) -> Result<ServerRange, LoadError> {
+        let Some(h) = header else { return Ok(ServerRange::Whole) };
+        let Some(spec) = h.trim().strip_prefix("bytes=") else { return Ok(ServerRange::Whole) };
+        if spec.contains(',') {
+            return Ok(ServerRange::Whole);
+        }
+        let Some((a, b)) = spec.trim().split_once('-') else { return Ok(ServerRange::Whole) };
+        let num = |s: &str| -> Option<u64> {
+            let s = s.trim();
+            if s.is_empty() || s.len() > 19 || !s.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            s.parse().ok()
+        };
+        Ok(match (a.trim().is_empty(), num(a), num(b)) {
+            // bytes=-n: the last n bytes.
+            (true, _, Some(n)) => {
+                if n == 0 || size == 0 {
+                    ServerRange::Unsatisfiable
+                } else {
+                    ServerRange::Part { start: size.saturating_sub(n), end: size }
+                }
+            }
+            (false, Some(start), last) => {
+                if !b.trim().is_empty() && last.is_none() {
+                    return Ok(ServerRange::Whole);
+                }
+                if last.is_some_and(|l| l < start) {
+                    return Ok(ServerRange::Whole);
+                }
+                if start >= size {
+                    ServerRange::Unsatisfiable
+                } else {
+                    ServerRange::Part { start, end: last.map_or(size, |l| l.saturating_add(1).min(size)) }
+                }
+            }
+            _ => ServerRange::Whole,
+        })
     }
 }
 

@@ -134,6 +134,11 @@ impl Reply {
             }
             Some(other) => return Err(format!("a reply's headers are a map, not {other}")),
         }
+        match m.get("blob") {
+            None | Some(Json::Null) => {}
+            Some(Json::String(k)) => crate::blobs::check_key(k).map_err(|e| format!("blob-reply: {e}"))?,
+            Some(other) => return Err(format!("blob-reply wants a key, not {other}")),
+        }
         let (ct, body) = if let Some(j) = m.get("json") {
             ("application/json", j.to_string().into_bytes())
         } else if let Some(t) = m.get("text") {
@@ -157,6 +162,12 @@ impl Reply {
             None | Some(Json::Null) => Vec::new(),
             Some(one) => vec![one.clone()],
         }
+    }
+
+    /// A `blob-reply`'s key: the host sends that stored file in place of a
+    /// body ([`crate::blobs::reply_head`]).
+    pub fn blob(&self) -> Option<&str> {
+        self.data.get("blob").and_then(Json::as_str)
     }
 
     /// A JSON error answer, as the server sends it.

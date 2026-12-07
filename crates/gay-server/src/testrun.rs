@@ -19,6 +19,7 @@
 //! run ended with, as a handler's would be (nil: 204).
 
 use crate::asks::local;
+use crate::blobs::Uploads;
 use crate::config::{check_tests, partial, same, TestCase};
 use crate::storage::{migrations, Slot};
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
@@ -62,6 +63,8 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
             for ext in ["", "-wal", "-shm"] {
                 let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
             }
+            // Blobs, kept beside the test's database.
+            let _ = std::fs::remove_dir_all(p.with_extension("blobs"));
         };
         let slot = match &db_file {
             Some(p) => {
@@ -104,6 +107,9 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
         return check_reply(&case.reply, &r);
     }
     let mut iso = Isolate::load(app)?;
+    // This request's uploads, for blob asks done for real (--db).
+    let mut up: Option<Uploads> = None;
+    let cap = app.config.body_kb << 10;
     let mut step = match &case.scheduled {
         Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, "test")),
         None => {
@@ -122,7 +128,10 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                 config: &app.config,
             };
             match build(&incoming) {
-                Ok(b) => iso.begin(b.req),
+                Ok(b) => {
+                    up = Some(Uploads { body: body.clone().into(), list: b.uploads });
+                    iso.begin(b.req)
+                }
                 // A 400 or 413, as the server sends it.
                 Err((status, e)) => return check_reply(&case.reply, &Reply::error(status, serde_json::json!({"error": e}))),
             }
@@ -159,9 +168,9 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
             Step::Ask { effect, k, all } => {
                 if let Some(db) = db {
                     let real = if all {
-                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, db, case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
+                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, db, up.as_ref(), cap, case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
                     } else {
-                        local(&effect, db, case.now)
+                        local(&effect, db, up.as_ref(), cap, case.now)
                     };
                     if let Some(a) = real {
                         step = if streamed.is_some() { iso.part(k, &a) } else { iso.resume(k, &a) };
@@ -185,7 +194,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     // test of the file sees it); without, the test can check reply `later`.
     if let Some(db) = db {
         for e in reply.later() {
-            if let Some(a) = local(&e, db, case.now)
+            if let Some(a) = local(&e, db, None, cap, case.now)
                 && a.get("ok") == Some(&Value::Bool(false))
             {
                 return Err(format!("a later ask failed: {e}\n  {a}"));

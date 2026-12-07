@@ -34,6 +34,8 @@ pub struct AppConfig {
     pub trust_proxy: bool,
     /// The SQLite file of the `sql` and `kv` asks, relative to the app.
     pub db: String,
+    /// The folder of the `blob` asks' files, relative to the app.
+    pub blobs: String,
     /// How much one call into YS may allocate and keep (a runaway stops there).
     pub memory_mb: usize,
     /// On SIGTERM or Ctrl-C, how long requests in flight get to finish.
@@ -75,6 +77,7 @@ impl Default for AppConfig {
             env: Vec::new(),
             trust_proxy: false,
             db: ".data/app.sqlite".into(),
+            blobs: ".data/blobs".into(),
             memory_mb: 128,
             drain_ms: 10_000,
             hashes: 0,
@@ -91,7 +94,7 @@ impl Default for AppConfig {
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "upload-mb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
 
 /// The headers the static files get, set by the server itself, which
@@ -224,6 +227,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                 }
             }
             "static-headers" => c.static_headers = static_headers(v)?,
+            "blobs" => c.blobs = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: blobs wants a folder, like .data/blobs")?.into(),
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {
                 let file = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
@@ -533,7 +537,7 @@ impl TestCase {
         Ok(out)
     }
 }
-const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html", "later"];
+const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html", "later", "blob"];
 
 /// Check a test file: a list of tests.
 pub fn check_tests(file: &str, v: &Value) -> Result<Vec<TestCase>, String> {
