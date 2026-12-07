@@ -361,14 +361,12 @@ impl Rig {
                     if wk == 0.0 {
                         continue;
                     }
-                    let d = m.pos[i * nt + k];
-                    for c in 0..3 {
-                        vx.pos[c] += wk * d[c];
+                    for (p, d) in vx.pos.iter_mut().zip(m.pos[i * nt + k]) {
+                        *p += wk * d;
                     }
                     if let Some(ns) = &m.normal {
-                        let d = ns[i * nt + k];
-                        for c in 0..3 {
-                            vx.normal[c] += wk * d[c];
+                        for (n, d) in vx.normal.iter_mut().zip(ns[i * nt + k]) {
+                            *n += wk * d;
                         }
                     }
                 }
@@ -572,7 +570,7 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
                 let values: Vec<f32> = g.floats(output as usize)?.into_iter().flatten().collect();
                 let per = if interp == Interp::Cubic { 3 } else { 1 };
                 let keys = times.len() * per;
-                if times.is_empty() || values.is_empty() || values.len() % keys != 0 || values.len() / keys > 64 {
+                if times.is_empty() || values.is_empty() || !values.len().is_multiple_of(keys) || values.len() / keys > 64 {
                     return Err(format!("animation {ai}: weights output has the wrong count"));
                 }
                 weights.push(WeightChannel { node, interp, width: values.len() / keys, times, values });
