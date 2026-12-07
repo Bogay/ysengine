@@ -1,0 +1,86 @@
+# gay-server test packages/auth/test-app --db (OAuth and anything that
+# needs cookies from one request to the next: packages/auth/e2e.mjs).
+- name: sign-up makes an account and a session
+  request: {method: POST, path: /sign-up, body: {name: ann, password: correct horse}}
+  reply: {status: 200, json: {ok: true, account: {id: 1, name: ann}}}
+
+- name: a name is unique, whatever its case
+  request: {method: POST, path: /sign-up, body: {name: ANN, password: correct horse}}
+  reply: {status: 400, json: {ok: false, error: that name is taken}}
+
+- name: a bad name
+  request: {method: POST, path: /sign-up, body: {name: "a b", password: correct horse}}
+  reply: {status: 400, json: {ok: false, error: "a name is 2 to 32 letters, digits, _ or -"}}
+
+- name: a short password
+  request: {method: POST, path: /sign-up, body: {name: bo, password: short}}
+  reply: {status: 400}
+
+- name: sign-in with the password
+  request: {method: POST, path: /sign-in, body: {name: Ann, password: correct horse}}
+  reply: {status: 200, json: {ok: true, account: {id: 1, name: ann}}}
+
+- name: a wrong password
+  request: {method: POST, path: /sign-in, body: {name: ann, password: wrong horse}}
+  reply: {status: 400, json: {ok: false, error: wrong name or password}}
+
+- name: an unknown name says the same
+  request: {method: POST, path: /sign-in, body: {name: nobody, password: wrong horse}}
+  reply: {status: 400, json: {ok: false, error: wrong name or password}}
+
+- name: sign-in 3 for ann
+  request: {method: POST, path: /sign-in, body: {name: ann, password: wrong horse}}
+  reply: {status: 400}
+
+- name: sign-in 4 for ann
+  request: {method: POST, path: /sign-in, body: {name: ann, password: wrong horse}}
+  reply: {status: 400}
+
+- name: sign-in 5 for ann
+  request: {method: POST, path: /sign-in, body: {name: ann, password: wrong horse}}
+  reply: {status: 400, json: {ok: false, error: wrong name or password}}
+
+- name: the 6th try for one name in a minute is refused, right password or not
+  request: {method: POST, path: /sign-in, body: {name: ann, password: correct horse}}
+  reply: {status: 400, json: {ok: false, error: too many tries; wait 60 seconds}}
+
+- name: an unknown provider
+  request: {path: /auth/nope}
+  reply: {status: 404}
+
+- name: sign-in with GitHub goes to GitHub (e2e.mjs checks the URL and cookie)
+  request: {path: /auth/github}
+  env: {GITHUB_CLIENT_ID: cid, PUBLIC_URL: "https://app.example"}
+  reply: {status: 303}
+
+- name: a callback without the state cookie fails
+  request: {path: "/auth/github/callback?code=c&state=s"}
+  reply: {status: 400, json: {ok: false, error: the sign-in expired; try again}}
+
+- name: a callback whose state isn't the cookie's fails
+  request: {path: "/auth/github/callback?code=c&state=s", headers: {cookie: oauth_state=t}}
+  reply: {status: 400, json: {ok: false, error: the sign-in expired; try again}}
+
+- name: a callback whose state is unknown fails
+  request: {path: "/auth/github/callback?code=c&state=s", headers: {cookie: oauth_state=s}}
+  reply: {status: 400, json: {ok: false, error: the sign-in expired; try again}}
+
+- name: a cancelled sign-in
+  request: {path: "/auth/github/callback?error=access_denied&state=s", headers: {cookie: oauth_state=s}}
+  reply: {status: 400, json: {ok: false, error: sign-in was cancelled}}
+
+- name: an API needs a token
+  request: {path: /api/me}
+  reply: {status: 401}
+
+- name: a wrong token
+  request: {path: /api/me, headers: {authorization: Bearer gh_nope}}
+  reply: {status: 401, json: {error: that API token is not valid}}
+
+- name: a link code that doesn't exist
+  request: {method: POST, path: /api/link, body: {code: ABC-DEF}}
+  reply: {status: 400, json: {ok: false, error: no such code (they last ten minutes and work once)}}
+
+- name: pages that need an account
+  request: {path: /ways}
+  reply: {status: 303}

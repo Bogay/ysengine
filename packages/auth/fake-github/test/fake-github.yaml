@@ -1,0 +1,28 @@
+# gay-server test packages/auth/fake-github --db
+- name: authorize lists the users
+  request: {path: "/login/oauth/authorize?client_id=cid&redirect_uri=http%3A%2F%2Fapp%2Fcb&state=s1&code_challenge=c&code_challenge_method=S256"}
+  env: {FAKE_CLIENT_ID: cid}
+  reply: {status: 200}
+
+- name: a wrong client id is refused
+  request: {path: "/login/oauth/authorize?client_id=x&redirect_uri=http%3A%2F%2Fapp%2Fcb&state=s1&code_challenge=c&code_challenge_method=S256"}
+  env: {FAKE_CLIENT_ID: cid}
+  reply: {status: 404}
+
+- name: approving sends back a code and the state
+  request: {path: "/login/oauth/approve?user=1&redirect_uri=http%3A%2F%2Fapp%2Fcb&state=s1&code_challenge=c"}
+  reply: {status: 302}
+
+- name: a token trade with a wrong secret is refused
+  request: {method: POST, path: /login/oauth/access_token, body: {client_id: cid, client_secret: no, code: x}}
+  env: {FAKE_CLIENT_ID: cid, FAKE_CLIENT_SECRET: sec}
+  reply: {status: 200, json: {error: bad_verification_code, error_description: wrong client_secret}}
+
+- name: an unknown code is refused
+  request: {method: POST, path: /login/oauth/access_token, body: {client_id: cid, client_secret: sec, code: x}}
+  env: {FAKE_CLIENT_ID: cid, FAKE_CLIENT_SECRET: sec}
+  reply: {status: 200, json: {error: bad_verification_code, error_description: no such code (or used)}}
+
+- name: /user needs a token
+  request: {path: /user}
+  reply: {status: 401}

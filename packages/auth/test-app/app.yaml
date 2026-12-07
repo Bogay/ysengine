@@ -1,0 +1,7 @@
+# The auth package's test app: gay-server test packages/auth/test-app --db
+# (what needs no cookie jar), and packages/auth/e2e.mjs (sign-in with the
+# fake GitHub, on gay-server and under wrangler dev).
+requires: [auth]
+env: [PUBLIC_URL, GITHUB_BASE, GITHUB_API, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET]
+fetch: [github.com, api.github.com]
+db: .data/auth-test.sqlite

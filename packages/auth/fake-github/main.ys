@@ -1,0 +1,106 @@
+!ys-0
+
+# A fake GitHub: the authorize page (pick a user, or deny), the code for
+# token trade (client id and secret, redirect_uri and the PKCE verifier
+# checked as GitHub does), and GET /user with the token. Codes and tokens
+# live in kv for 10 minutes and an hour.
+
+routes =::
+- [GET,  /login/oauth/authorize,    authorize]
+- [GET,  /login/oauth/approve,      approve]
+- [POST, /login/oauth/access_token, access-token]
+- [GET,  /user,                     user]
+
+# The users anyone can be (id: GitHub's numeric id, which never changes).
+USERS =::
+  '1': {id: 1, login: octocat, name: The Octocat}
+  '2': {id: 2, login: mona, name: Mona Lisa}
+  '3': {id: 3, login: x, name: Too short a login}
+
+defn client-id(req): str(get(req.env 'FAKE_CLIENT_ID'))
+
+defn query(pairs):
+  clojure::string/join('&' map(\(str(first(_) '=' url-encode(second(_)))) pairs))
+
+defn back(redirect-uri pairs):
+  sep =: if(clojure::string/includes?(redirect-uri '?') '&' '?')
+  =>: redirect(302 str(redirect-uri sep query(pairs)))
+
+# The page GitHub shows: one link per user, and a deny link.
+defn authorize(req):
+  q =: req.query
+  cond:
+    get(q 'client_id') != client-id(req): text(404 'unknown client_id')
+    get(q 'code_challenge_method') != 'S256': text(400 'this fake wants PKCE with S256')
+    not(string?(get(q 'redirect_uri'))): text(400 'no redirect_uri')
+    else:
+      keep =: map(\(vector(_ str(get(q _)))) ['redirect_uri' 'state' 'code_challenge'])
+      link =: \(str('<li><a id="as-' get(_ 'login') '" href="/login/oauth/approve?'
+        query(conj(keep ['user' str(get(_ 'id'))])) '">Sign in as ' get(_ 'login') '</a></li>'))
+      deny =: str('<a id="deny" href="' get(q 'redirect_uri') '?' query([['error' 'access_denied'] ['state' str(get(q 'state'))]]) '">Cancel</a>')
+      html: str('<!doctype html><title>Fake GitHub</title><h1>Authorize app</h1><ul>' apply(str map(link vals(USERS))) '</ul>' deny)
+
+defn approve(req):
+  q =: req.query
+  user =: get(USERS get(q 'user'))
+  if nil?(user):
+    text(404 'no such user')
+    approve-code(q user)
+
+defn approve-code(q user):
+  ask random-hex(10):
+    fn(code):
+      entry =: hash-map('user' get(user 'id') 'redirect' get(q 'redirect_uri') 'challenge' get(q 'code_challenge'))
+      ask kv-put(str('code:' code) entry 600):
+        \(back(get(q 'redirect_uri') [['code' code] ['state' str(get(q 'state'))]]))
+
+# GitHub answers a bad trade with a 200 and {"error" ..}; so does this.
+defn refused(why): json(hash-map('error' 'bad_verification_code' 'error_description' why))
+
+defn access-token(req):
+  f =: req.body
+  cond:
+    not(map?(f)): refused('not a form')
+    get(f 'client_id') != client-id(req): refused('wrong client_id')
+    get(f 'client_secret') != str(get(req.env 'FAKE_CLIENT_SECRET')): refused('wrong client_secret')
+    else: access-code(f)
+
+defn access-code(f):
+  key =: str('code:' get(f 'code'))
+  ask kv-get(key):
+    fn(r):
+      ask kv-delete(key):
+        fn(d):
+          access-check(f when(get(d 'deleted') r.value))
+
+defn access-check(f entry):
+  cond:
+    not(map?(entry)): refused('no such code (or used)')
+    get(entry 'redirect') != get(f 'redirect_uri'): refused('redirect_uri differs')
+    else: access-verify(f entry)
+
+defn access-verify(f entry):
+  ask sha256(str(get(f 'code_verifier')) hash-map('out' 'base64url')):
+    fn(h):
+      if h == get(entry 'challenge'):
+        access-grant(entry)
+        refused('code_verifier does not match')
+
+defn access-grant(entry):
+  ask random-hex(20):
+    fn(t):
+      token =: str('gho_' t)
+      ask kv-put(str('token:' token) get(entry 'user') 3600):
+        \(json(hash-map('access_token' token 'token_type' 'bearer' 'scope' 'read:user')))
+
+defn user(req):
+  t =: bearer(req)
+  if string?(t):
+    user-of(t)
+    json(401 hash-map('message' 'Requires authentication'))
+
+defn user-of(t):
+  ask kv-get(str('token:' t)):
+    fn(r):
+      u =: get(USERS str(r.value))
+      =>: if(u json(u) json(401 hash-map('message' 'Bad credentials')))
