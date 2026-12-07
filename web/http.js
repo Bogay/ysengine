@@ -27,7 +27,7 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null) {
     if (r.image && !image) return failed('this page draws no images (no renderer)');
     const accept = r.image ? 'image/png,image/jpeg' : 'application/json';
     const headers = { accept, ...Object.fromEntries(r.headers) };
-    if (r.post) headers['content-type'] = 'application/json';
+    if (r.post) headers['content-type'] = r.form ? 'application/x-www-form-urlencoded' : 'application/json';
     // No cookies, and no redirects: a request never leaves the allowed hosts.
     const resp = await fetchFn(r.url, {
       method: r.post ? 'POST' : 'GET', headers, body: r.post ? r.body : undefined,

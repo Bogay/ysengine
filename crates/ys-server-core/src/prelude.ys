@@ -45,7 +45,9 @@ defn ask(effect k): hash-map("ask" effect "then" k)
 defn ask-all(effects k): hash-map("ask" vec(effects) "then" k "all" true)
 
 # A GET, or what opts says: {"method" "post" "body" data "headers" {..}
-# "timeout" seconds}. Answer: {"ok" "status" "body"} (body is the JSON, or
+# "timeout" seconds}; a POST with "form" {name value} in place of "body"
+# sends the fields as application/x-www-form-urlencoded (OAuth token
+# endpoints want that). Answer: {"ok" "status" "body"} (body is the JSON, or
 # nil with "text"), or {"ok" false "status" 0 "error" ..}. Only hosts in
 # app.yaml `fetch:` can be reached.
 defn fetch:
@@ -116,6 +118,24 @@ defn after(result f):
 # A reply with more headers (a reply as `after` hands it over).
 defn add-headers(r headers):
   assoc r "headers": merge(get(r "headers") headers)
+
+# A reply with one more value of a header that may be sent more than once
+# (set-cookie): a header's value may be a list, sent once per item. The
+# name is lowercase, as replies keep them.
+defn append-header(r name value):
+  old =: get-in(r ["headers" name])
+  vals =: if(nil?(old) [] if(vector?(old) old vector(old)))
+  assoc-in r ["headers" name]: conj(vals value)
+
+# Do effect once the reply is on its way: refresh a session, count a visit.
+# Nothing waits for its answer (a failed one is logged); the server's
+# graceful stop waits for it to finish. result is any answer, even one that
+# still asks (as `after` takes it).
+defn later(result effect):
+  after(result \(server-impl-later(_ effect)))
+
+defn server-impl-later(r effect):
+  assoc r "later": conj(vec(get(r "later")) effect)
 
 # ---- reading requests
 

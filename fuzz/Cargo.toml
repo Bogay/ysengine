@@ -316,6 +316,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "server-cookies"
+path = "fuzz_targets/server-cookies.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tls-pem"
 path = "fuzz_targets/tls-pem.rs"
 test = false

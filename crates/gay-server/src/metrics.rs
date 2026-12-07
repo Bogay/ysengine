@@ -6,6 +6,7 @@ use crate::asks::KINDS;
 use serde_json::Value;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Request latency buckets, in seconds.
@@ -29,6 +30,12 @@ pub struct Metrics {
     /// Scheduled runs (app.yaml cron), and the ones that failed (a 5xx).
     scheduled: AtomicU64,
     scheduled_failures: AtomicU64,
+    /// `later` work running after its reply went out, and the asks of it
+    /// that failed.
+    later: AtomicI64,
+    later_failures: AtomicU64,
+    /// Woken when `later` drops to 0.
+    later_idle: tokio::sync::Notify,
 }
 
 impl Metrics {
@@ -85,6 +92,30 @@ impl Metrics {
         }
     }
 
+    /// `later` work started; it counts until the guard drops.
+    pub fn later_started(self: &Arc<Self>) -> Later {
+        self.later.fetch_add(1, Relaxed);
+        Later(self.clone())
+    }
+
+    /// An ask done `later` failed.
+    pub fn later_failed(&self) {
+        self.later_failures.fetch_add(1, Relaxed);
+    }
+
+    /// Wait until no `later` work is running (for a graceful stop).
+    pub async fn later_done(&self) {
+        loop {
+            let idle = self.later_idle.notified();
+            tokio::pin!(idle);
+            idle.as_mut().enable();
+            if self.later.load(Relaxed) <= 0 {
+                return;
+            }
+            idle.await;
+        }
+    }
+
     /// The Prometheus text format; `channels`: channels and their
     /// subscribers now ([`crate::channels::Hub::counts`]).
     pub fn render(&self, channels: (usize, usize)) -> String {
@@ -111,10 +142,23 @@ impl Metrics {
         counter("gay_server_isolate_restarts_total", "Isolates loaded again after the runtime panicked.", "counter", &[(String::new(), g(&self.isolate_restarts))]);
         counter("gay_server_scheduled_total", "Scheduled runs (app.yaml cron).", "counter", &[(String::new(), g(&self.scheduled))]);
         counter("gay_server_scheduled_failures_total", "Scheduled runs that failed.", "counter", &[(String::new(), g(&self.scheduled_failures))]);
+        counter("gay_server_later_in_flight", "Work asked for with later, still running after its reply.", "gauge", &[(String::new(), self.later.load(Relaxed).to_string())]);
+        counter("gay_server_later_failures_total", "Asks done with later that failed.", "counter", &[(String::new(), g(&self.later_failures))]);
         counter("gay_server_channels", "Pub/sub channels with subscribers.", "gauge", &[(String::new(), channels.0.to_string())]);
         counter("gay_server_channel_subscribers", "Requests subscribed to a channel.", "gauge", &[(String::new(), channels.1.to_string())]);
         counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), ysc::mem::live().to_string())]);
         o
+    }
+}
+
+/// `later` work running ([`Metrics::later_started`]).
+pub struct Later(Arc<Metrics>);
+
+impl Drop for Later {
+    fn drop(&mut self) {
+        if self.0.later.fetch_sub(1, Relaxed) <= 1 {
+            self.0.later_idle.notify_waiters();
+        }
     }
 }
 
