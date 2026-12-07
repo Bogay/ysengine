@@ -40,11 +40,6 @@ fn test_picks(a: &[ysc_host::ysc::value::Value]) -> ysc_host::ysc::eval::R<ysc_h
     Ok(from_json(&answer))
 }
 
-/// Put `engine-test-picks` into a runtime (it answers only while a test
-/// file of `run_file` runs on the thread).
-pub fn install(ys: &mut ysc_host::Instance) {
-    ys.define_native("clojure.core/engine-test-picks", test_picks, 2);
-}
 
 /// The outcome of one test file: the failure messages (empty when it passed).
 pub struct FileResult {
@@ -98,6 +93,7 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
         }
     }
     TESTING.with(|t| *t.borrow_mut() = Some((dir.to_path_buf(), (game.config.width, game.config.height))));
+    game.define_native("clojure.core/engine-test-picks", test_picks, 2);
     let _unset = Unset;
     let rate = game.config.tick_rate;
     let dt = if rate == 0 { 0.0 } else { 1.0 / rate as f64 };
