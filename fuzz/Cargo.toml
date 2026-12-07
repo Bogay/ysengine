@@ -127,6 +127,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "registry"
+path = "fuzz_targets/registry.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "package-lock"
 path = "fuzz_targets/package-lock.rs"
 test = false

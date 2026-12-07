@@ -8,6 +8,9 @@
 //!   gay-engine pkg remove <game-dir> <NAME>
 //!   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
 //!   gay-engine pkg show <source> [--subdir DIR]
+//!   gay-engine pkg search <words> [--registry URL]
+//!   gay-engine pkg publish <plugin-dir> [--registry URL]
+//!   gay-engine pkg login <registry>         (the API token on stdin)
 //!
 //! `--editor` in place of the game folder works on the editor's own
 //! plugins, which every `gay-engine edit` loads ([`editor_root`]).
@@ -15,7 +18,8 @@
 //! A package is copied into `plugins/<name>/` and recorded in
 //! `plugins.lock` (src/package.rs): nothing is fetched while a game runs.
 //! Sources are `git+https://host/repo#ref` (git runs, so any host and your
-//! own credentials work), an `https://` `.zip` or `.tgz`, or a folder. No
+//! own credentials work), an `https://` `.zip` or `.tgz`, a folder, or
+//! `reg:name@range` from a registry (src/registry.rs). No
 //! package code runs while installing: there are no install or build
 //! scripts.
 
@@ -30,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const USAGE: &str = "usage:
-  gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
+  gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force] [--registry URL]
   gay-engine pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
   gay-engine pkg install <game-dir>
   gay-engine pkg verify <game-dir>
@@ -38,9 +42,13 @@ const USAGE: &str = "usage:
   gay-engine pkg remove <game-dir> <NAME>
   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
   gay-engine pkg show <source> [--subdir DIR]
+  gay-engine pkg search <words> [--registry URL]
+  gay-engine pkg publish <plugin-dir> [--registry URL]    (token: pkg login, or GAY_REGISTRY_TOKEN)
+  gay-engine pkg login <registry>                         (reads the API token from standard input)
 --editor in place of <game-dir>: the editor's own plugins, which every gay-engine edit loads
 sources: git+https://host/repo#tag-branch-or-commit, git+ssh://..., git+file://...,
-         https://host/file.gay, .zip or .tgz, path:DIR, a folder or a .gay file";
+         https://host/file.gay, .zip or .tgz, path:DIR, a folder or a .gay file,
+         reg:name@^1.2 from a registry (--registry, GAY_REGISTRY or plugins.yaml registry:)";
 
 /// The most bytes an archive download may be.
 const MAX_DOWNLOAD: u64 = 64 << 20;
@@ -55,8 +63,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let mut fix = false;
     let mut out = None;
     let mut editor = false;
+    let mut registry = None;
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--registry" => registry = Some(args.next().ok_or_else(|| anyhow!("--registry needs a URL or folder"))?),
             "--editor" => editor = true,
             "--out" => out = Some(PathBuf::from(args.next().ok_or_else(|| anyhow!("--out needs a file"))?)),
             "--name" => name = Some(args.next().ok_or_else(|| anyhow!("--name needs a name"))?),
@@ -75,6 +85,41 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     if cmd == "pack" {
         let [dir] = &pos[..] else { bail!("pkg pack: give the plugin's folder\n{USAGE}") };
         return pack(Path::new(dir), out.as_deref());
+    }
+    if cmd == "search" {
+        if pos.is_empty() {
+            bail!("pkg search: give words to look for\n{USAGE}");
+        }
+        let reg = crate::registry::choose(registry.as_deref(), Some(Path::new(".")))?;
+        let found = crate::registry::search(&reg, &pos.join(" "))?;
+        if found.is_empty() {
+            println!("nothing found in {}", reg.text());
+        }
+        let w = found.iter().map(|(n, v, _)| n.len() + v.len() + 1).max().unwrap_or(0);
+        for (n, v, d) in found {
+            println!("{:w$}  {d}", format!("{n} {v}"));
+        }
+        return Ok(());
+    }
+    if cmd == "publish" {
+        let [dir] = &pos[..] else { bail!("pkg publish: give the plugin's folder\n{USAGE}") };
+        let reg = crate::registry::choose(registry.as_deref(), None)?;
+        let packed = pack_bytes_for_registry(Path::new(dir))?;
+        let token = match &reg {
+            crate::registry::Reg::Http(_) => Some(crate::registry::token(&reg)?),
+            crate::registry::Reg::Folder(_) => None,
+        };
+        println!("{}", crate::registry::publish(&reg, &packed, token.as_deref())?);
+        return Ok(());
+    }
+    if cmd == "login" {
+        let [r] = &pos[..] else { bail!("pkg login: give the registry's URL\n{USAGE}") };
+        let reg = crate::registry::Reg::parse(r)?;
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        crate::registry::login(&reg, &line)?;
+        println!("kept the API token for {} in the OS keychain", reg.text());
+        return Ok(());
     }
     if cmd == "show" {
         let [src] = &pos[..] else { bail!("pkg show: give one source, such as a .gay file\n{USAGE}") };
@@ -95,7 +140,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     match cmd.as_str() {
         "add" => {
             let [src] = rest else { bail!("pkg add: give one source\n{USAGE}") };
-            add(&game, src, Opts { name, subdir, hash, force })
+            add(&game, src, Opts { name, subdir, hash, force, registry })
         }
         "update" => {
             update(&game, rest, force)?;
@@ -185,7 +230,7 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
         "list" => Ok(()),
         "add" => {
             let src = s("source").ok_or("pkg add: give a source")?;
-            add(game, &src, Opts { name: s("name"), subdir: s("subdir"), hash: s("hash"), force })
+            add(game, &src, Opts { name: s("name"), subdir: s("subdir"), hash: s("hash"), force, registry: s("registry") })
         }
         "update" => update(game, &s("name").into_iter().collect::<Vec<_>>(), force),
         "install" => install(game),
@@ -201,6 +246,8 @@ struct Opts {
     subdir: Option<String>,
     hash: Option<String>,
     force: bool,
+    /// --registry, for a `reg:` source.
+    registry: Option<String>,
 }
 
 //------------------------------------------------------------------ the lock
@@ -395,7 +442,7 @@ fn read_sub(dir: &Path, subdir: &str) -> Result<Files> {
 }
 
 /// Is `url` allowed: https, or http only to this machine (local mirrors and tests).
-fn check_https(url: &str) -> Result<()> {
+pub fn check_https(url: &str) -> Result<()> {
     if url.starts_with("https://") {
         return Ok(());
     }
@@ -459,6 +506,7 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
             return Ok((package::split_meta(files).0, format!("git+{url}#{commit}")));
         }
         Source::Archive { url } => (fetch_archive(url)?, url.clone()),
+        Source::Registry { .. } => bail!("{}: a registry source resolves to a file first (pkg add does that)", src.text()),
         Source::Path { path } => {
             let d = source_dir(game, path);
             if d.is_file() {
@@ -567,6 +615,14 @@ fn changed(game: &Path, name: &str, e: &Entry) -> Result<Option<bool>> {
 
 fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
     let mut src = parse_source(src_text).map_err(|e| anyhow!("{e}"))?;
+    if let Source::Registry { name, range } = &src {
+        if o.subdir.is_some() || o.name.as_ref().is_some_and(|n| n != name) {
+            bail!("{src_text}: a registry package has its own name and no --subdir");
+        }
+        let reg = crate::registry::choose(o.registry.as_deref(), Some(game))?;
+        let mut seen = std::collections::BTreeSet::new();
+        return add_reg(game, name, range, &reg, o.force, o.hash.as_deref(), None, &mut seen);
+    }
     // A folder given from here: write it in the lock from the game's folder.
     if let Source::Path { path } = &src {
         let abs = fs::canonicalize(path).with_context(|| format!("{path}: no such folder"))?;
@@ -588,24 +644,103 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
     {
         bail!("{name}: the files' hash is {hash}, not {want}: the source changed, or it isn't the package you meant");
     }
+    let version = put_in(game, &name, &files, m.as_ref(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: None, hash, extra: Default::default() }, o.force)?;
+    println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
+    warn_requires(game, &name, m.as_ref());
+    Ok(())
+}
+
+/// Write a fetched package into `plugins/<name>/` and its entry (version
+/// from the manifest; `extra` kept from an old entry when it has none) into
+/// the lock. A folder `pkg` didn't put there, or changed since, needs
+/// `force`. The version.
+fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entry, force: bool) -> Result<Option<String>> {
     let mut lock = read_lock(game)?;
-    let target = game.join("plugins").join(&name);
-    if target.exists() && !o.force {
-        match lock.packages.get(&name) {
+    let target = game.join("plugins").join(name);
+    if target.exists() && !force {
+        match lock.packages.get(name) {
             None => bail!("plugins/{name} is already there and not from `pkg`: remove it, or give --force to replace it"),
-            Some(e) if changed(game, &name, e)? == Some(true) => {
+            Some(old) if changed(game, name, old)? == Some(true) => {
                 bail!("plugins/{name} was changed since it was installed: give --force to replace your changes")
             }
             Some(_) => {}
         }
     }
-    write_package(game, &name, &files)?;
-    let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
-    let extra = lock.packages.get(&name).map(|e| e.extra.clone()).unwrap_or_default();
-    lock.packages.insert(name.clone(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: version.clone(), hash, extra });
+    write_package(game, name, files)?;
+    e.version = m.and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
+    if let Some(old) = lock.packages.get(name) {
+        for (k, v) in &old.extra {
+            e.extra.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+    let version = e.version.clone();
+    lock.packages.insert(name.to_string(), e);
     write_lock(game, &lock)?;
-    println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
-    warn_requires(game, &name, m.as_ref());
+    Ok(version)
+}
+
+/// The files of `p`, a version from the registry, checked against the hash
+/// the registry lists (and `want`, --hash): its source, files, manifest
+/// and where it resolved to.
+fn fetch_published(game: &Path, reg: &crate::registry::Reg, name: &str, p: &package::Published, want: Option<&str>) -> Result<(Files, Option<Value>, String)> {
+    let src = crate::registry::file_source(reg, p)?;
+    let (files, resolved) = fetch(game, &src, "")?;
+    let hash = package::tree_hash(&files);
+    if hash != p.hash {
+        bail!("{name} {}: {resolved} gives files with hash {hash}, but the registry lists {}: it changed after it was published", p.version, p.hash);
+    }
+    if let Some(w) = want
+        && w != hash
+    {
+        bail!("{name} {}: the files' hash is {hash}, not {w}", p.version);
+    }
+    let (got, m) = manifest(&files, Some(name), None)?;
+    if got != name {
+        bail!("{name} {}: the package calls itself {got} in its plugin.yaml", p.version);
+    }
+    Ok((files, m, resolved))
+}
+
+/// `pkg add reg:name@range`: the newest version that fits from `reg`, then
+/// what it requires that the game doesn't have, from the same registry.
+/// `by` names the package that required it; `seen` stops a loop.
+#[allow(clippy::too_many_arguments)]
+fn add_reg(game: &Path, name: &str, range: &str, reg: &crate::registry::Reg, force: bool, hash: Option<&str>, by: Option<&str>, seen: &mut std::collections::BTreeSet<String>) -> Result<()> {
+    if !seen.insert(name.to_string()) {
+        return Ok(());
+    }
+    let r = package::Range::parse(range).map_err(|e| anyhow!("{name}: {e}"))?;
+    let index = crate::registry::index(reg, name)?;
+    let p = index.pick(&r).map_err(|e| anyhow!("{e}"))?;
+    let (files, m, resolved) = fetch_published(game, reg, name, p, hash)?;
+    let source = Source::Registry { name: name.to_string(), range: range.to_string() }.text();
+    let mut extra = serde_json::Map::new();
+    extra.insert("registry".into(), Value::String(reg.text()));
+    let e = Entry { source, resolved: resolved.clone(), subdir: String::new(), version: None, hash: p.hash.clone(), extra };
+    put_in(game, name, &files, m.as_ref(), e, force)?;
+    let why = by.map(|b| format!(" (required by {b})")).unwrap_or_default();
+    println!("added {name} {} from {}{why}", p.version, reg.text());
+    add_requires(game, name, p, reg, seen)
+}
+
+/// What `p` requires: each plugin the game doesn't have comes from the
+/// registry (the oldest version it names, or newer); one it has is left
+/// alone, with a warning when it is older than needed. One version per
+/// name: the game has one `plugins/<name>/`.
+fn add_requires(game: &Path, name: &str, p: &package::Published, reg: &crate::registry::Reg, seen: &mut std::collections::BTreeSet<String>) -> Result<()> {
+    for (r, min) in &p.requires {
+        if game.join("plugins").join(r).is_dir() {
+            let have = read_lock(game)?.packages.get(r).and_then(|e| e.version.clone());
+            if let (Some(min), Some(have)) = (min, &have)
+                && package::Version::parse(have) < package::Version::parse(min)
+            {
+                eprintln!("warning: {name} needs {r} {min} or newer, but this game has {r} {have}: `gay-engine pkg update {r}`");
+            }
+            continue;
+        }
+        let range = min.as_ref().map(|v| format!(">={v}")).unwrap_or_default();
+        add_reg(game, r, &range, reg, false, None, Some(name), seen)?;
+    }
     Ok(())
 }
 
@@ -627,6 +762,27 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             bail!("plugins/{name} was changed since it was installed: give --force to replace your changes");
         }
         let src = parse_source(&e.source).map_err(|m| anyhow!("{LOCK_FILE}: {m}"))?;
+        if let Source::Registry { range, .. } = &src {
+            let reg_text = e.extra.get("registry").and_then(Value::as_str).ok_or_else(|| anyhow!("{LOCK_FILE}: {name} is from a registry but has no registry:"))?;
+            let reg = crate::registry::Reg::parse(reg_text)?;
+            let r = package::Range::parse(range).map_err(|m| anyhow!("{name}: {m}"))?;
+            let index = crate::registry::index(&reg, &name)?;
+            let p = index.pick(&r).map_err(|m| anyhow!("{m}"))?;
+            if p.hash == e.hash && game.join("plugins").join(&name).is_dir() {
+                println!("{name}: up to date ({})", p.version);
+                continue;
+            }
+            let (files, m, resolved) = fetch_published(game, &reg, &name, p, None)?;
+            write_package(game, &name, &files)?;
+            let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
+            println!("updated {name}{} -> {} ({resolved})", e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(), p.version);
+            lock.packages.insert(name.clone(), Entry { resolved, version, hash: p.hash.clone(), ..e });
+            write_lock(game, &lock)?;
+            let mut seen = lock.packages.keys().cloned().collect();
+            add_requires(game, &name, p, &reg, &mut seen)?;
+            lock = read_lock(game)?;
+            continue;
+        }
         let (files, resolved) = fetch(game, &src, &e.subdir)?;
         let (got, m) = manifest(&files, Some(&name), None)?;
         if got != name {
@@ -839,6 +995,47 @@ fn remove(game: &Path, name: &str) -> Result<()> {
 /// and its files) for others to `pkg add`. Checks the manifest first, as
 /// `add` will.
 fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
+    let p = pack_bytes(dir)?;
+    let top = format!("{}-{}", p.name, p.version);
+    let top = if p.version.is_empty() { p.name.clone() } else { top };
+    let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
+    fs::write(&out, &p.bytes).with_context(|| format!("writing {}", out.display()))?;
+    let v = if p.version.is_empty() { String::new() } else { format!(" {}", p.version) };
+    println!("packed {}{v} into {} ({} files, hash {})", p.name, out.display(), p.files, p.hash);
+    if p.no_manifest {
+        eprintln!("warning: {} has no {}: add one with name and version so others can tell versions apart", p.name, plugin_manifest::FILE);
+    }
+    Ok(())
+}
+
+/// What `pkg pack` makes of a plugin folder, in memory.
+struct PackedDir {
+    name: String,
+    /// "" without one.
+    version: String,
+    hash: String,
+    bytes: Vec<u8>,
+    files: usize,
+    no_manifest: bool,
+    requires: Vec<(String, Option<String>)>,
+    engine: Option<String>,
+    description: Option<String>,
+}
+
+/// `pkg publish`: pack the folder; the registry wants a name and a whole
+/// version (1.2.0).
+fn pack_bytes_for_registry(dir: &Path) -> Result<crate::registry::Packed> {
+    let p = pack_bytes(dir)?;
+    if p.no_manifest {
+        bail!("{}: publishing needs a {} with name and version", p.name, plugin_manifest::FILE);
+    }
+    if package::Version::parse_full(&p.version).is_none() {
+        bail!("{}: version {:?} should be major.minor.patch, such as 1.2.0, to publish", p.name, p.version);
+    }
+    Ok(crate::registry::Packed { name: p.name, version: p.version, hash: p.hash, bytes: p.bytes, requires: p.requires, engine: p.engine, description: p.description })
+}
+
+fn pack_bytes(dir: &Path) -> Result<PackedDir> {
     use std::io::Write;
     if !dir.is_dir() {
         bail!("{}: no such folder", dir.display());
@@ -855,7 +1052,6 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
     if !top.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) {
         bail!("{name}: version {:?} can't be part of a file name: use letters, digits, . - and _", version.unwrap_or_default());
     }
-    let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
     let kind = m.as_ref().and_then(|m| m["kind"].as_str());
     let index = index_yaml(&package::index(&name, version.as_deref(), kind, &files));
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -868,12 +1064,24 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
         z.write_all(b)?;
     }
     let bytes = z.finish()?.into_inner();
-    fs::write(&out, bytes).with_context(|| format!("writing {}", out.display()))?;
-    println!("packed {name}{} into {} ({} files, hash {})", version.map(|v| format!(" {v}")).unwrap_or_default(), out.display(), files.len(), package::tree_hash(&files));
-    if m.is_none() {
-        eprintln!("warning: {name} has no {}: add one with name and version so others can tell versions apart", plugin_manifest::FILE);
-    }
-    Ok(())
+    // What requires gives with versions (the checked manifest keeps only names).
+    let raw = files.iter().find(|(p, _)| p == plugin_manifest::FILE).and_then(|(_, b)| std::str::from_utf8(b).ok()).and_then(|t| plugin_manifest::parse("(package)", t).ok());
+    let requires = match &raw {
+        Some(r) => plugin_manifest::requires_of(plugin_manifest::FILE, r.get("requires")).map_err(|e| anyhow!("{e}"))?,
+        None => Vec::new(),
+    };
+    let text = |k: &str| raw.as_ref().and_then(|r| r.get(k)).and_then(Value::as_str).map(str::to_string);
+    Ok(PackedDir {
+        hash: package::tree_hash(&files),
+        files: files.len(),
+        no_manifest: m.is_none(),
+        engine: text("engine"),
+        description: text("description"),
+        name,
+        version: version.unwrap_or_default(),
+        bytes,
+        requires,
+    })
 }
 
 /// [`package::index`] as the YAML `pkg pack` writes: the package's name, format,
@@ -1390,5 +1598,152 @@ mod tests {
     fn relative_paths() {
         assert_eq!(relative(Path::new("/a/b/game"), Path::new("/a/shared/t")), "../../shared/t");
         assert_eq!(relative(Path::new("/a/game"), Path::new("/a/game/x")), "x");
+    }
+
+    /// A plugin folder with a plugin.yaml carrying `more` (requires, ...).
+    fn pkg_with(root: &Path, name: &str, version: &str, more: &str) -> PathBuf {
+        let d = root.join(format!("{name}-{version}"));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("plugin.yaml"), format!("name: {name}\nversion: \"{version}\"\ndescription: {name} things\n{more}")).unwrap();
+        fs::write(d.join(format!("05-{name}.ys")), format!("!ys-0\ndefn {name}-v(): \"{version}\"\n")).unwrap();
+        d
+    }
+
+    fn publish(reg: &Path, dir: &Path) -> Result<()> {
+        run(args(&["publish", dir.to_str().unwrap(), "--registry", reg.to_str().unwrap()]))
+    }
+
+    #[test]
+    fn a_folder_registry_publishes_adds_by_range_and_updates() {
+        let src = TempDir::new().unwrap();
+        let reg = TempDir::new().unwrap();
+        for (n, v, more) in [("geom", "1.0.0", ""), ("geom", "1.3.0", ""), ("trail", "1.0.0", ""), ("trail", "1.2.0", "requires: [{name: geom, version: \"1.1\"}]\n"), ("trail", "2.0.0", "")] {
+            publish(&reg.0, &pkg_with(&src.0, n, v, more)).unwrap();
+        }
+        // A version is published once, and only a whole one.
+        let e = publish(&reg.0, &src.0.join("trail-1.2.0")).unwrap_err().to_string();
+        assert!(e.contains("already"), "{e}");
+        let e = publish(&reg.0, &pkg_with(&src.0, "ruler", "1.2", "")).unwrap_err().to_string();
+        assert!(e.contains("major.minor.patch"), "{e}");
+        let found = crate::registry::search(&crate::registry::Reg::parse(reg.0.to_str().unwrap()).unwrap(), "TRAIL").unwrap();
+        assert_eq!(found, vec![("trail".to_string(), "2.0.0".to_string(), "trail things".to_string())]);
+
+        // ^1 takes the newest 1.x, and what it requires comes along.
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        fs::write(g.0.join("plugins.yaml"), format!("registry: {}\n", reg.0.display())).unwrap();
+        run(args(&["add", gs, "reg:trail@^1"])).unwrap();
+        let lock = read_lock(&g.0).unwrap();
+        let (t, geom) = (&lock.packages["trail"], &lock.packages["geom"]);
+        assert_eq!((t.source.as_str(), t.version.as_deref()), ("reg:trail@^1", Some("1.2.0")));
+        assert!(t.resolved.ends_with("files/trail/1.2.0.gay"), "{}", t.resolved);
+        assert_eq!(t.extra["registry"], reg.0.to_str().unwrap());
+        assert_eq!((geom.source.as_str(), geom.version.as_deref()), ("reg:geom@>=1.1", Some("1.3.0")));
+        run(args(&["verify", gs])).unwrap();
+        // install needs only the lock's resolved files.
+        fs::remove_dir_all(g.0.join("plugins")).unwrap();
+        run(args(&["install", gs])).unwrap();
+        run(args(&["verify", gs])).unwrap();
+
+        // update takes a newer version in the range, and skips a yanked one.
+        publish(&reg.0, &pkg_with(&src.0, "trail", "1.4.0", "")).unwrap();
+        publish(&reg.0, &pkg_with(&src.0, "trail", "1.5.0", "")).unwrap();
+        let ip = reg.0.join("index/trail.json");
+        let mut index: Value = crate::load::trusted_json(&fs::read_to_string(&ip).unwrap()).unwrap();
+        for v in index["versions"].as_array_mut().unwrap() {
+            if v["version"] == "1.5.0" {
+                v["yanked"] = Value::Bool(true);
+            }
+        }
+        fs::write(&ip, index.to_string()).unwrap();
+        run(args(&["update", gs, "trail"])).unwrap();
+        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.4.0"));
+        run(args(&["update", gs])).unwrap();
+
+        // A file that isn't what the index lists is refused.
+        fs::copy(reg.0.join("files/trail/1.0.0.gay"), reg.0.join("files/trail/1.4.0.gay")).unwrap();
+        let g2 = game();
+        let e = run(args(&["add", g2.0.to_str().unwrap(), "reg:trail@~1.4", "--registry", reg.0.to_str().unwrap()])).unwrap_err().to_string();
+        assert!(e.contains("changed after it was published"), "{e}");
+        assert!(!g2.0.join("plugins/trail").exists());
+        let e = run(args(&["add", g2.0.to_str().unwrap(), "reg:trail@^3", "--registry", reg.0.to_str().unwrap()])).unwrap_err().to_string();
+        assert!(e.contains("no version of trail fits") && e.contains("1.4.0") && !e.contains("1.5.0"), "{e}");
+        let e = run(args(&["add", g2.0.to_str().unwrap(), "reg:nope"])).unwrap_err().to_string();
+        assert!(e.contains("which registry") || e.contains("no such package"), "{e}");
+    }
+
+    /// A registry over HTTP on this machine: answers GETs from `files`
+    /// (path -> body) and keeps each PUT's head and body.
+    type Puts = std::thread::JoinHandle<Vec<(String, Vec<u8>)>>;
+
+    fn http_registry(files: Vec<(String, Vec<u8>)>, n: usize) -> (String, Puts) {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", server.local_addr().unwrap().port());
+        let t = std::thread::spawn(move || {
+            let mut puts = Vec::new();
+            for _ in 0..n {
+                let (mut s, _) = server.accept().unwrap();
+                let mut req = Vec::new();
+                let mut buf = [0u8; 65536];
+                let head_end = loop {
+                    let k = std::io::Read::read(&mut s, &mut buf).unwrap();
+                    req.extend_from_slice(&buf[..k]);
+                    if let Some(i) = req.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&req[..head_end]).to_string();
+                let len: usize = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+                while req.len() < head_end + len {
+                    let k = std::io::Read::read(&mut s, &mut buf).unwrap();
+                    req.extend_from_slice(&buf[..k]);
+                }
+                let path = head.split(' ').nth(1).unwrap_or("").to_string();
+                let (status, body) = if head.starts_with("PUT ") {
+                    puts.push((head.clone(), req[head_end..].to_vec()));
+                    (201, br#"{"ok":true}"#.to_vec())
+                } else {
+                    match files.iter().find(|(p, _)| *p == path) {
+                        Some((_, b)) => (200, b.clone()),
+                        None => (404, br#"{"error":"not here"}"#.to_vec()),
+                    }
+                };
+                write!(s, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                s.write_all(&body).unwrap();
+            }
+            puts
+        });
+        (base, t)
+    }
+
+    #[test]
+    fn an_http_registry_serves_index_files_and_search_and_takes_publishes() {
+        let src = TempDir::new().unwrap();
+        let p = pack_bytes_for_registry(&pkg_with(&src.0, "trail", "1.0.0", "")).unwrap();
+        let index = serde_json::json!({"name": "trail", "versions": [{"version": "1.0.0", "file": "files/trail/1.0.0.gay", "hash": p.hash}]});
+        let search = serde_json::json!({"packages": [{"name": "trail", "version": "1.0.0", "description": "trail things"}]});
+        let files = vec![
+            ("/index/trail.json".to_string(), index.to_string().into_bytes()),
+            ("/files/trail/1.0.0.gay".to_string(), p.bytes.clone()),
+            ("/search?q=trail%20things".to_string(), search.to_string().into_bytes()),
+        ];
+        let (base, t) = http_registry(files, 5);
+        let reg = crate::registry::Reg::parse(&base).unwrap();
+        let g = game();
+        run(args(&["add", g.0.to_str().unwrap(), "reg:trail", "--registry", &base])).unwrap();
+        let e = &read_lock(&g.0).unwrap().packages["trail"];
+        assert_eq!((e.resolved.clone(), e.hash.clone()), (format!("{base}/files/trail/1.0.0.gay"), p.hash.clone()));
+        assert_eq!(crate::registry::search(&reg, "trail things").unwrap()[0].0, "trail");
+        let e = crate::registry::index(&reg, "nope").unwrap_err().to_string();
+        assert!(e.contains("no such package"), "{e}");
+        let said = crate::registry::publish(&reg, &p, Some("tok-123")).unwrap();
+        assert!(said.contains("published trail 1.0.0"), "{said}");
+        let puts = t.join().unwrap();
+        let (head, body) = &puts[0];
+        assert!(head.starts_with("PUT /packages/trail "), "{head}");
+        let h = head.to_ascii_lowercase();
+        assert!(h.contains("authorization: bearer tok-123") && h.contains("x-gay-version: 1.0.0") && h.contains(&format!("x-gay-hash: {}", p.hash.to_ascii_lowercase())), "{head}");
+        assert_eq!(*body, p.bytes);
+        assert!(crate::registry::Reg::parse("http://example.org").is_err(), "http only to this machine");
     }
 }

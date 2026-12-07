@@ -371,7 +371,7 @@ pub fn renames(manifests: &[(String, String)]) -> Vec<(String, String, String)> 
 
 /// The plugins a manifest's `requires` lists, each with the oldest version
 /// it needs: `requires: [trail, {name: geom, version: "1.2"}]`.
-fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<String>)>, String> {
+pub fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<String>)>, String> {
     let ok_name = |s: &str| !s.is_empty() && !s.contains(['/', '\\']);
     let a = match v {
         None | Some(Value::Null) => return Ok(vec![]),
