@@ -125,6 +125,13 @@ defn verify-jwt:
   (keys token): verify-jwt(keys token {})
   (keys token opts): hash-map("jwt" merge(opts hash-map("keys" keys "token" token)))
 
+# An OpenID Connect ID token's claims, checked: {"ok" true "claims" {..}}
+# or {"ok" false "error" ..}. opts: "issuer", "audience" (the client id),
+# "nonce" (the one sent), "now" (seconds). It checks iss, aud/azp, exp, iat
+# and nonce, not the signature, so give it only a token the server got
+# straight from the provider's token endpoint (the auth package does).
+defn id-token(token opts): hash-map("id-token" merge(opts hash-map("token" token)))
+
 # Sign claims with an hs256 or ed25519-secret key: {"ok" true "token" t}.
 defn sign-jwt(key claims): hash-map("sign-jwt" hash-map("key" key "claims" claims))
 

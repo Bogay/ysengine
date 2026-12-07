@@ -26,3 +26,24 @@
 - name: /user needs a token
   request: {path: /user}
   reply: {status: 401}
+
+- name: the OpenID Connect discovery document names the issuer and wants client_secret_basic
+  request: {path: /.well-known/openid-configuration}
+  env: {FAKE_ISSUER: "http://127.0.0.1:9771"}
+  reply:
+    status: 200
+    json:
+      issuer: http://127.0.0.1:9771
+      authorization_endpoint: http://127.0.0.1:9771/login/oauth/authorize
+      token_endpoint: http://127.0.0.1:9771/oidc/token
+      jwks_uri: http://127.0.0.1:9771/oidc/jwks
+      response_types_supported: [code]
+      subject_types_supported: [public]
+      id_token_signing_alg_values_supported: [EdDSA]
+      token_endpoint_auth_methods_supported: [client_secret_basic]
+      code_challenge_methods_supported: [S256]
+
+- name: the OIDC token endpoint refuses a secret in the form
+  request: {method: POST, path: /oidc/token, body: {grant_type: authorization_code, client_id: cid, client_secret: sec, code: x}}
+  env: {FAKE_CLIENT_ID: cid, FAKE_CLIENT_SECRET: sec}
+  reply: {status: 200, json: {error: bad_verification_code, error_description: the secret goes in the Authorization header (client_secret_basic)}}

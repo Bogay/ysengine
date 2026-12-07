@@ -1,7 +1,7 @@
 # auth: accounts for gay-server
 
 A gay-server package (not for games): accounts with a name and password, sign-in with
-GitHub, linking and unlinking, API tokens, and link codes that let a game sign in. It
+GitHub or any OpenID Connect provider, linking and unlinking, API tokens, and link codes that let a game sign in. It
 is plain YS in [`packages/auth/`](../../packages/auth/) on top of
 [session](session.md) and [rate-limit](rate-limit.md) (which `requires: [auth]` loads
 too), and it ships its own tables
@@ -108,7 +108,7 @@ reused. There is no linking by e-mail address.
 for a settings page, and `auth-unlink(account provider k)` unlinks one, unless it is
 the account's only way in (no password and no other provider).
 
-Providers are data (`AUTH-PROVIDERS`): the authorize, token and user paths, the scope,
+Providers are data (`AUTH-PROVIDERS`; OpenID Connect ones are below): the authorize, token and user paths, the scope,
 the env variables with the client id and secret, and the base URLs, which come from
 `GITHUB_BASE` (default `https://github.com`) and `GITHUB_API` (default
 `https://api.github.com`), so tests can point them at a fake.
@@ -141,6 +141,51 @@ On a Worker under `wrangler dev`, pass the same as `--var NAME:value`, with
 [`packages/auth/e2e.mjs`](../../packages/auth/e2e.mjs) runs the whole flow this way on
 both targets: sign-in, a replayed callback, linking and unlinking, a name already
 taken, API tokens, link codes and the cancel link.
+
+## Sign in with OpenID Connect
+
+Any OpenID Connect provider (Google, Microsoft, GitLab, Keycloak, Auth0, Authentik, ..)
+works by its issuer URL. The built-in provider `oidc` reads it from env:
+
+```yaml
+# app.yaml
+env: [PUBLIC_URL, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET]
+fetch: [accounts.google.com, oauth2.googleapis.com]   # the issuer's and its endpoints' hosts
+```
+
+`/auth/oidc` and `/auth/oidc/callback` then work like GitHub's (same routes, same `k`).
+For more than one, add providers in main.ys with `auth-oidc(issuer prefix)`, which reads
+`<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` (and `<PREFIX>_ISSUER` when issuer is
+nil):
+
+```yaml
+AUTH-PROVIDERS =: assoc(AUTH-PROVIDERS 'google' auth-oidc('https://accounts.google.com' 'GOOGLE'))   # lint: allow(duplicate-def)
+```
+
+What it does on top of the GitHub flow:
+
+- **Discovery**: the endpoints come from `<issuer>/.well-known/openid-configuration`,
+  kept on kv for an hour. The document must name the same issuer.
+- **Scope and nonce**: it asks for `openid profile email` (a provider's `scope` can
+  say otherwise) and sends a random `nonce` with the state and PKCE challenge.
+- **Client authentication**: the secret goes in the token request's form
+  (`client_secret_post`) when the provider lists that method, otherwise in an
+  `Authorization: Basic` header (`client_secret_basic`, the spec's default).
+- **The ID token**: the `id-token` ask ([server.md](../server.md#crypto)) checks `iss`, `aud`
+  and `azp`, `exp`, `iat` and the nonce. The identity is the token's `sub`, kept per
+  provider name; the account's name comes from the first of `preferred_username`,
+  `nickname`, `name` and `email` (its local part) that makes a good name, else
+  `<provider>-<sub>`, with a suffix when taken. The access token is dropped.
+
+The ID token's signature isn't checked yet. OpenID Connect allows that for a token the
+server got straight from the provider's token endpoint over TLS (Core 1.0, 3.1.3.7),
+which is the only way this package gets one. Use `https` issuers outside tests.
+
+The fake GitHub doubles as an OpenID Connect provider for tests: with `FAKE_ISSUER` set
+to its own address it serves a discovery document, the same authorize page (the nonce
+kept), a token endpoint that wants `client_secret_basic` and answers an EdDSA-signed ID
+token, and its key at `/oidc/jwks`. `packages/auth/e2e.mjs` signs in through it on both
+targets with the built-in `oidc` provider and with one the test app adds.
 
 ## API tokens
 

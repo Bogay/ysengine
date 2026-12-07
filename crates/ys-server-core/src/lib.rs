@@ -52,6 +52,7 @@ pub mod config;
 pub mod crypto;
 pub mod files;
 pub mod isolate;
+pub mod oidc;
 pub mod packages;
 pub mod password;
 pub mod request;
