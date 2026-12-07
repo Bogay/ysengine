@@ -37,7 +37,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 /// The request map for a body, as the server builds it.
-fn req(content_type: Option<&str>, body: &[u8], upload: bool, config: &AppConfig) -> Result<(Map<String, Value>, Vec<Upload>), (u16, String)> {
+type Built = (Map<String, Value>, Vec<Upload>);
+
+fn req(content_type: Option<&str>, body: &[u8], upload: bool, config: &AppConfig) -> Result<Built, (u16, String)> {
     let headers: Vec<(String, String)> = content_type.map(|t| ("content-type".to_string(), t.to_string())).into_iter().collect();
     let env = Map::new();
     let b = build(&Incoming { method: "POST", target: "/up", headers: &headers, body, ip: "1.2.3.4".into(), id: "t".into(), now: 0, env: &env, upload, config })?;
