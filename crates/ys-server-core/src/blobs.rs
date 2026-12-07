@@ -180,7 +180,8 @@ pub struct Head {
 
 /// The reply for a stored blob: the app's own status and headers (a
 /// `cache-control`, say), then `content-type`, `etag` (its sha256),
-/// `accept-ranges`, and the request's `If-None-Match` (304) and `Range`
+/// `accept-ranges`, `x-content-type-options: nosniff` and
+/// `content-security-policy: sandbox` (unless the app sets them), and the request's `If-None-Match` (304) and `Range`
 /// (206, or 416 past the end) answered.
 pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, own: &[(String, String)]) -> Head {
     let etag = format!("\"{}\"", meta.sha256);
@@ -189,6 +190,16 @@ pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, ow
         own.iter().filter(|(k, _)| !matches!(k.as_str(), "content-type" | "etag" | "content-range" | "accept-ranges")).cloned().collect();
     if !headers.iter().any(|(k, _)| k == "cache-control") {
         headers.push(("cache-control".into(), "no-cache".into()));
+    }
+    // A blob's type usually comes from whoever uploaded it: never let a
+    // browser guess another, and run no script an uploaded HTML or SVG
+    // file holds on the app's origin (an app serving its own pages from
+    // blobs sends its own content-security-policy).
+    if !headers.iter().any(|(k, _)| k == "x-content-type-options") {
+        headers.push(("x-content-type-options".into(), "nosniff".into()));
+    }
+    if !headers.iter().any(|(k, _)| k == "content-security-policy") {
+        headers.push(("content-security-policy".into(), "sandbox".into()));
     }
     headers.push(("etag".into(), etag.clone()));
     headers.push(("accept-ranges".into(), "bytes".into()));

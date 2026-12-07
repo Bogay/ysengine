@@ -120,6 +120,9 @@ fn keep_and_send_files() {
     assert_eq!(header(&hs, "etag"), Some(etag.as_str()));
     assert_eq!(header(&hs, "content-type"), Some("image/png"));
     assert_eq!(header(&hs, "cache-control"), Some("max-age=60"));
+    // An uploaded file never runs script on the app's origin.
+    assert_eq!(header(&hs, "x-content-type-options"), Some("nosniff"));
+    assert_eq!(header(&hs, "content-security-policy"), Some("sandbox"));
     assert_eq!(header(&hs, "accept-ranges"), Some("bytes"));
     // Not changed: a 304 with no body.
     let (st, _, body) = h.get("/files/pics/cat.png", &[("if-none-match", &etag)]);

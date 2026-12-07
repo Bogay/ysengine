@@ -276,6 +276,9 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
   unless `headers` sets one. The server answers `If-None-Match` (304) and a single
   `Range` (206, or 416 past the end; `If-Range` honoured) itself. A missing key is a 404.
+  Uploaded files are untrusted, so it also sends `x-content-type-options: nosniff` and
+  `content-security-policy: sandbox` (an uploaded HTML or SVG file runs no script on your
+  site); set your own `content-security-policy` in `headers` to serve your own pages from blobs.
 
 Natively, files live in a folder (`app.yaml` `blobs:`, `.data/blobs/` by default; with
 `--db FILE`, beside that file) by their sha256, so two keys with the same bytes share one
