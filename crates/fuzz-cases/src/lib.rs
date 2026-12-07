@@ -623,7 +623,7 @@ fn server_cookies(data: &[u8]) -> Result<(), Finding> {
 /// overlapping; there are at most MAX_PARTS parts; and written back with
 /// the same boundary, fields and files read back the same.
 fn server_multipart(data: &[u8]) -> Result<(), Finding> {
-    use load::{MultipartInput, ServerMultipart, MAX_PARTS};
+    use load::{MultipartInput, ServerMultipart, MAX_PARTS, MAX_PART_HEAD};
     let Some((&k, rest)) = data.split_first() else { return Ok(()) };
     let (boundary, body) = if k & 1 == 1 {
         let cut = rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
@@ -651,6 +651,12 @@ fn server_multipart(data: &[u8]) -> Result<(), Finding> {
     let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     let ok_name = |s: &str| !s.contains(['\r', '\n']);
     if m.fields.iter().any(|(k, _)| !ok_name(k)) || m.files.iter().any(|f| !ok_name(&f.name) || !ok_name(&f.filename) || !ok_name(&f.content_type)) {
+        return Ok(());
+    }
+    // Quoted, a header written back can be longer than the one read: past
+    // MAX_PART_HEAD it would fail for that reason alone.
+    let long = |n: &str, f: &str, t: &str| quote(n).len() + quote(f).len() + t.len() + 128 > MAX_PART_HEAD;
+    if m.fields.iter().any(|(k, _)| long(k, "", "")) || m.files.iter().any(|f| long(&f.name, &f.filename, &f.content_type)) {
         return Ok(());
     }
     let mut again = Vec::new();
