@@ -30,8 +30,10 @@
 //!   pull the next (null: that was the last), or jobs as above, or
 //! - `{"end" true "log" [..]}`: the streamed reply is complete.
 //!
-//! The asks limit (app.yaml `limits.asks`) is kept here; the deadline and
-//! body limit in worker.js. ysc's CPU limit needs a clock, which a Worker
+//! The asks limit (app.yaml `limits.asks`) is kept here; the deadline in
+//! worker.js. worker.js reads a body up to the larger of `limits.body-kb`
+//! and `limits.upload-mb`; gs_begin answers 413 when it is past the one
+//! that holds for its route and content type. ysc's CPU limit needs a clock, which a Worker
 //! doesn't advance while code runs: Workers' own CPU limit applies instead.
 
 use serde_json::{json, Map, Value as Json};
@@ -42,6 +44,7 @@ use ys_server_core::config::AppConfig;
 use ys_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Reply, Step};
 use ys_server_core::load::{load, Json as JsonIn};
 use ys_server_core::request::{build, Incoming};
+use ys_server_core::router::is_upload;
 use ys_server_core::load::{PasswordAlg, PasswordHash};
 use ys_server_core::password::{self, Own};
 use ys_server_core::{crypto, http};
@@ -150,6 +153,7 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
         let out = json!({
             "env": config.env,
             "body-kb": config.body_kb,
+            "upload-mb": config.upload_mb,
             "deadline-ms": config.deadline_ms,
             "trust-proxy": config.trust_proxy,
             "cron": config.cron.iter().map(|c| c.expr.clone()).collect::<Vec<_>>(),
@@ -208,10 +212,14 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             id: text(m.get("id")).to_string(),
             now,
             env: &env,
+            upload: is_upload(st.iso.routes(), text(m.get("method")), text(m.get("target")).split('?').next().unwrap_or("/")),
+            config: &st.config,
         };
+        // worker.js read up to the larger of the two limits; which one holds
+        // is decided here, where the routes are.
         let req = match build(&incoming) {
-            Ok(r) => r,
-            Err(e) => return Ok(error(400, &e, st)),
+            Ok(b) => b.req,
+            Err((status, e)) => return Ok(error(status, &e, st)),
         };
         let step = st.iso.begin(req);
         Ok(next(st, step, 0, now, false))
