@@ -1,0 +1,48 @@
+!ys-0
+
+# A package registry: what gay-engine pkg search, add reg:, update and
+# publish talk to. The registry package serves the protocol
+# (docs/plugins.md "Registries"); this app adds accounts and tokens.
+#
+#   gay-server dev backend/registry          then: gay-engine pkg login --registry http://127.0.0.1:8787
+#   gay-server test backend/registry --db
+#   node backend/registry/e2e.mjs            (gay-engine pkg against both targets)
+
+SITE-ROUTES =::
+- [GET,  /,             home]
+- [POST, /api/accounts, api-sign-up]
+- [POST, /api/tokens,   api-token]
+
+routes =: vec(concat(REGISTRY-ROUTES SITE-ROUTES))
+
+defn home(req):
+  text: |
+    A package registry for GAY Engine.
+
+    gay-engine pkg search WORDS --registry URL
+    gay-engine pkg add reg:NAME@^1 --registry URL
+    gay-engine pkg login --registry URL   (a token from POST /api/tokens)
+    gay-engine pkg publish DIR --registry URL
+
+    POST /api/accounts {"name", "password"} makes an account and answers a token;
+    POST /api/tokens {"name", "password", "label"} answers a new one.
+
+# An account and its first token: {"ok" true "token" t}.
+defn api-sign-up(req):
+  auth-sign-up req get(req.body 'name') get(req.body 'password'):
+    \(api-token-for(req _ 201))
+
+# Another token for an account, by its name and password.
+defn api-token(req):
+  auth-sign-in req get(req.body 'name') get(req.body 'password'):
+    \(api-token-for(req _ 200))
+
+defn api-token-for(req r status):
+  if get(r 'ok'):
+    auth-token-new(req get(r 'account') get(req.body 'label' 'gay-engine') \(api-token-answer(status _)))
+    json(400 hash-map('ok' false 'error' get(r 'error')))
+
+defn api-token-answer(status r):
+  if get(r 'ok'):
+    json(status hash-map('ok' true 'name' get-in(r ['account' 'name']) 'token' get(r 'token')))
+    json(500 hash-map('ok' false 'error' get(r 'error')))

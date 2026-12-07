@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A package registry you can run.** The gay-server `registry` package serves what `gay-engine
+  pkg` asks a registry for (index, search, files, publish, yanks, owners), on gay-server or
+  Cloudflare Workers; `backend/registry` is a whole app with accounts and API tokens. The server
+  checks each `.gay` as `pkg` does (`package-check(handle)`, a new blob ask), the first publisher
+  owns a name, and a version is published once.
 - **Package registries.** `gay-engine pkg add <game> reg:trail@^1.2` takes the newest version
   that fits from a registry (`--registry`, `GAY_REGISTRY` or `registry:` in the game's
   `plugins.yaml`), checks it against the registry's hash, and adds what it `requires` from the same

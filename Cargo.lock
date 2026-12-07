@@ -6587,9 +6587,11 @@ dependencies = [
 name = "ys-server-core"
 version = "0.3.0"
 dependencies = [
+ "anyhow",
  "argon2",
  "base64 0.22.1",
  "ed25519-dalek",
+ "flate2",
  "hmac",
  "p256",
  "rsa",
@@ -6598,12 +6600,14 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",
+ "tar",
  "thiserror 2.0.21",
  "unicode-normalization",
  "ureq",
  "url",
  "ysc",
  "ysc-host",
+ "zip",
 ]
 
 [[package]]

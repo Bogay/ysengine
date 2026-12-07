@@ -86,7 +86,11 @@ binding = \"BLOBS\"
 bucket_name = \"{name}-blobs\"
 "
     );
-    if app.main_src.contains("blob") {
+    // The packages it requires count too: the registry package keeps files.
+    let package_blobs = ys_server_core::packages::files_for(&app.config.requires)
+        .map(|fs| fs.iter().any(|(_, src)| src.contains("blob-")))
+        .unwrap_or(false);
+    if app.main_src.contains("blob") || package_blobs {
         t.push_str(&r2);
     } else {
         t.push_str("\n# For blob asks, bind an R2 bucket as BLOBS:\n");
