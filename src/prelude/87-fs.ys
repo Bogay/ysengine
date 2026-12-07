@@ -50,6 +50,12 @@ defn fs-write-yaml(id path data header=nil):
 defn fs-write-json(id path data): hash-map("fs" "write" "id" id "path" path "json" data)
 defn fs-write-text(id path text): hash-map("fs" "write" "id" id "path" path "text" str(text))
 
+# Write a canvas (a `canvas` view command's name) as a PNG, as last drawn:
+# its pixels read back from the GPU. Answers like fs-write; an error when no
+# canvas of that name is drawn, or with no renderer (gay-engine test).
+#   fx(s fs-write-canvas("export" "user://board.png" "board"))
+defn fs-write-canvas(id path canvas): hash-map("fs" "write" "id" id "path" path "canvas" canvas)
+
 defn fs-rename(id path to): hash-map("fs" "rename" "id" id "path" path "to" to)
 # Copy a file's bytes (an image, a sound, anything) to a new path in the
 # same folder; refused when `to` exists.
@@ -74,6 +80,12 @@ defn fs-watch(id paths): hash-map("fs" "watch" "id" id "paths" vec(paths))
 defn fs-save-as(id name data):
   as =: if(string?(data) "text" if((fs-impl-kind(name) == "json") "json" "yaml"))
   =>: hash-map("fs" "save-as" "id" id "name" name as data)
+
+# Ask the player where to save a canvas as a PNG (see fs-write-canvas),
+# offering name. Answers like fs-save-as; the browser offers a save picker
+# or downloads it.
+#   fx(s fs-save-canvas("export" "board.png" "board"))
+defn fs-save-canvas(id name canvas): hash-map("fs" "save-as" "id" id "name" name "canvas" canvas)
 
 # Hand the player a file the game wrote (path), to save where they choose,
 # offering name (the path's file name when nil). Answers like fs-save-as.

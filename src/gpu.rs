@@ -1585,6 +1585,40 @@ impl Gpu {
         self.net_images.insert(name.to_string(), (Arc::new(img), self.image_version));
     }
 
+    /// Start copying canvas `name` (as last drawn) out of the GPU, for an
+    /// fs `write` or `save-as` of it (#688). The desktop waits for it
+    /// (`canvas_png`); the browser's renderer maps it on its own.
+    pub fn canvas_copy(&mut self, name: &str) -> Result<CanvasCopy, String> {
+        let c = self.canvases.get(name).ok_or_else(|| format!("canvas {name:?} isn't drawn (a canvas lives while the view draws it)"))?;
+        let size = c.size;
+        let texture = self.textures[c.id as usize].texture.as_ref().ok_or_else(|| format!("canvas {name:?} has no texture"))?;
+        let row = (size.0 * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("canvas copy"),
+            size: row as u64 * size.1 as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        );
+        self.queue.submit([enc.finish()]);
+        let bgra = matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        Ok(CanvasCopy { buf, size, row, bgra })
+    }
+
+    /// Canvas `name`'s pixels as a PNG, waiting for the GPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn canvas_png(&mut self, name: &str) -> Result<Vec<u8>, String> {
+        let copy = self.canvas_copy(name)?;
+        copy.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("canvas {name:?}: {e:?}"))?;
+        copy.png()
+    }
+
     /// An `image-drop` effect: forget an image fetched over http.
     pub fn drop_image(&mut self, name: &str) {
         if self.net_images.remove(name).is_some()
@@ -2616,6 +2650,39 @@ impl Gpu {
     }
 }
 
+/// A canvas on its way out of the GPU (`Gpu::canvas_copy`).
+pub struct CanvasCopy {
+    pub buf: wgpu::Buffer,
+    pub size: (u32, u32),
+    /// Bytes per row in `buf` (padded to wgpu's copy alignment).
+    pub row: u32,
+    /// The texture is BGRA: swap red and blue.
+    pub bgra: bool,
+}
+
+impl CanvasCopy {
+    /// The pixels as a PNG (RGBA, sRGB, as `shot` writes them), once `buf`
+    /// is mapped.
+    pub fn png(&self) -> Result<Vec<u8>, String> {
+        let (w, h) = self.size;
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        {
+            let data = self.buf.slice(..).get_mapped_range().map_err(|e| format!("{e:?}"))?;
+            for y in 0..h {
+                let to = &mut rgba[(y * w * 4) as usize..][..(w * 4) as usize];
+                to.copy_from_slice(&data[(y * self.row) as usize..][..(w * 4) as usize]);
+                if self.bgra {
+                    to.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+                }
+            }
+        }
+        self.buf.unmap();
+        let mut png = Vec::new();
+        image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), &rgba, w, h, image::ExtendedColorType::Rgba8).map_err(|e| format!("PNG: {e}"))?;
+        Ok(png)
+    }
+}
+
 /// A batch's uniform slot: its shader's parameters, then its lit group's
 /// ambient and which lights it gets (`YsParams` in the shaders).
 const PARAMS_SIZE: u64 = (draw::MAX_PARAMS * 4 + 32) as u64;
@@ -2997,12 +3064,13 @@ impl Textures for Gpu {
             _ => {
                 let texture = self.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("canvas"),
+                    // COPY_SRC: an fs write of the canvas reads it back (canvas_copy).
                     size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: self.format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 });
                 let view = texture.create_view(&Default::default());

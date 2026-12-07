@@ -472,6 +472,40 @@ impl Renderer {
         })
     }
 
+    /// Canvas `name` (as last drawn) as PNG bytes, for an fs `write` or
+    /// `save-as` of it (#688; web/fs.js). Rejects when no canvas of that
+    /// name is drawn.
+    #[wasm_bindgen(js_name = canvasPng)]
+    pub fn canvas_png(&mut self, name: &str) -> js_sys::Promise {
+        let copy = match self.gpu.canvas_copy(name) {
+            Ok(c) => c,
+            Err(e) => return js_sys::Promise::reject(&JsValue::from_str(&e)),
+        };
+        let device = self.gpu.device.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let done = Rc::new(RefCell::new(None::<Result<(), String>>));
+            let set = done.clone();
+            copy.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                *set.borrow_mut() = Some(r.map_err(|e| e.to_string()));
+            });
+            // As takePixels: WebGL2 maps only when polled.
+            for _ in 0..500 {
+                let _ = device.poll(wgpu::PollType::Poll);
+                if done.borrow().is_some() {
+                    break;
+                }
+                sleep_ms(10).await;
+            }
+            match done.borrow_mut().take() {
+                Some(Ok(())) => {}
+                Some(Err(e)) => return Err(JsValue::from_str(&e)),
+                None => return Err(JsValue::from_str("the GPU never finished the copy")),
+            }
+            let png = copy.png().map_err(|e| JsValue::from_str(&e))?;
+            Ok(js_sys::Uint8Array::from(&png[..]).into())
+        })
+    }
+
     /// Draw a view (a JSON list of draw commands) at the logical size
     /// `width` x `height` into a `target_width` x `target_height` drawing
     /// buffer (the canvas in device pixels, so text, shapes and shaders are

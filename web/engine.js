@@ -1701,6 +1701,11 @@ export class Game {
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
       codeRequest(r, files, this.prelude ?? '', this.ys?.wasmUrl);
+    // fs write and save-as of a canvas (#688): the renderer reads it back as a PNG.
+    this.folder.canvasPng ??= (name) => {
+      if (!this.renderer?.canvasPng) throw new Error(`canvas ${JSON.stringify(name)}: no renderer here, so no canvas is drawn`);
+      return this.renderer.canvasPng(name);
+    };
     if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);
     return this.folder;
   }
