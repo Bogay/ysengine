@@ -59,7 +59,8 @@ wgpu = "30"
 # compiles YS to Clojure and ysc runs it (see crates/ysc/README.md).
 ysc-host = { path = "crates/ysc-host" }
 # gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
-ys-server-core = { path = "crates/ys-server-core" }
+# Without its json-order (serde_json's preserve_order): the engine's maps keep sorted keys.
+ys-server-core = { path = "crates/ys-server-core", default-features = false }
 # Cosmetic particles worked out in closed form at draw time (src/draw.rs).
 gay-particles = { path = "crates/gay-particles" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).

@@ -672,6 +672,8 @@ mod tests {
 
     /// The plugins that ship with the engine are kept at its release line:
     /// an `engine:` behind it makes every game that uses one print a warning.
+    // Reads the engine's files: not where ys-server-core includes this file.
+    #[cfg(not(server_core))]
     #[test]
     fn built_in_plugins_name_this_engine() {
         let root = env!("CARGO_MANIFEST_DIR");
@@ -721,7 +723,7 @@ mod tests {
             let Value::Object(m) = yaml(t) else { panic!() };
             source_of("plugins/tail/plugin.yaml", &m)
         };
-        let ok = src("kind: source\nrun: [python3, tail.py]\nops: {lines: {args: \"{file n}\", doc: last lines}, follow: {kind: stream}}").unwrap();
+        let ok = src("kind: source\nrun: [python3, tail.py]\nops: {follow: {kind: stream}, lines: {args: \"{file n}\", doc: last lines}}").unwrap();
         assert_eq!(ok.run, Some(vec!["python3".to_string(), "tail.py".to_string()]));
         assert_eq!(ok.ops, [("follow".into(), "stream".into(), "".into(), "".into()), ("lines".into(), "call".into(), "{file n}".into(), "last lines".into())]);
         assert_eq!(src("run: bin/tail").unwrap().run, Some(vec!["bin/tail".to_string()]));

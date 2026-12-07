@@ -354,8 +354,10 @@ mod tests {
             }
             assert!(y.get("no such key").is_none());
             let mut keys: Vec<String> = y.entries().unwrap().map(|(k, _)| k.into_owned()).collect();
+            let mut want: Vec<String> = m.keys().cloned().collect();
             keys.sort();
-            assert_eq!(keys, m.keys().cloned().collect::<Vec<_>>());
+            want.sort();
+            assert_eq!(keys, want);
         }
     }
 

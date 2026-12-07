@@ -7,7 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-ysc = { path = "../ysc", default-features = false, features = ["json-order"] }
+ysc = { path = "../ysc", default-features = false }
 ysc-host = { path = "../ysc-host" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
@@ -39,6 +39,15 @@ anyhow = "1"
 
 # src/http.rs sends requests natively with ureq, trusting the system's
 # certificates (rustls-native-certs, as the engine does).
+[features]
+# JSON objects keep the order YS built them in (ysc's json-order, which is
+# serde_json's preserve_order), as gay-server answers. On by default; the
+# engine, which pulls this crate in for its lint and LSP (code.rs), turns it
+# off: Cargo unifies features, so it would change map order for all of
+# gay-engine (sorted keys there, #685 leaked it).
+default = ["json-order"]
+json-order = ["ysc/json-order"]
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 rustls-native-certs = "0.8"

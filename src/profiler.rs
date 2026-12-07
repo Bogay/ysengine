@@ -836,7 +836,8 @@ mod tests {
         // The file: the summary first, one function per line, and still JSON.
         let text = report_text(&r);
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[1], "\"gpu\": {\"timed\":false},", "{text}");
+        // One summary key per line (in either key order: preserve_order or not).
+        assert!(lines[1..6].contains(&"\"gpu\": {\"timed\":false},"), "{text}");
         assert!(lines[2..6].iter().all(|l| !l.contains('[')), "{text}");
         assert!(lines.iter().any(|l| l.starts_with("  {") && l.contains("\"name\":\"hit\"")), "{text}");
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), Value::Object(r.clone()));

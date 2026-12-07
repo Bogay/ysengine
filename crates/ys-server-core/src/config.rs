@@ -804,7 +804,7 @@ mod tests {
         // 2026-12-02 (a Wednesday) 09:07 UTC.
         let wed = 1_796_202_420;
         assert_eq!(civil(wed / 86400), (2026, 12, 2));
-        assert_eq!(utc_time(wed * 1000 + 7), "2026-12-02T00:00:00.007Z");
+        assert_eq!(utc_time(wed * 1000 + 7), "2026-12-02T09:07:00.007Z");
         assert_eq!(utc_time(0), "1970-01-01T00:00:00.000Z");
         let c = |e: &str| Cron::parse(e).unwrap();
         assert!(c("* * * * *").matches(wed));
