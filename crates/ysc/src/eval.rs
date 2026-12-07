@@ -157,6 +157,10 @@ pub enum Expr {
     /// `get+` ...): numbers (or a small map and a field name) are handled
     /// in place, anything else calls the native as `CallGlobal` would.
     Prim(Prim, Rc<Var>, Vec<Expr>, u32),
+    /// A call of core's own `hash-map` or `%` whose keys are distinct
+    /// constants (`hash-map("x" x "y" y)`): the map is built from the pairs
+    /// as they stand, without looking each key up first.
+    MapOf(Rc<Var>, Vec<Expr>, u32),
     Def(Rc<Var>, Box<Expr>),
     DefOnce(Rc<Var>, Box<Expr>),
     Throw(Box<Expr>),
@@ -573,7 +577,7 @@ pub fn find_var_references(names: &[&str]) -> Vec<(String, String)> {
                 Expr::Const(v) => self.walk_value(v),
                 Expr::Local(_) | Expr::MoveLocal(_) | Expr::Up(_) => {}
                 Expr::Global(v, _) => self.check_var(v),
-                Expr::CallGlobal(v, args, _) | Expr::Prim(_, v, args, _) => {
+                Expr::CallGlobal(v, args, _) | Expr::Prim(_, v, args, _) | Expr::MapOf(v, args, _) => {
                     self.check_var(v);
                     for a in args {
                         self.walk_expr(a);
@@ -982,7 +986,10 @@ fn nesting(e: &Expr) -> u32 {
         Expr::Let(bs, body) | Expr::Loop(bs, body) => {
             max(&mut bs.iter().map(|(_, x)| x)).max(nesting(body))
         }
-        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) | Expr::Prim(_, _, args, _) => max(&mut args.iter()),
+        Expr::Recur(_, args)
+        | Expr::CallGlobal(_, args, _)
+        | Expr::Prim(_, _, args, _)
+        | Expr::MapOf(_, args, _) => max(&mut args.iter()),
         Expr::Call(f, args, _) => nesting(f).max(max(&mut args.iter())),
         Expr::Def(_, x) | Expr::DefOnce(_, x) | Expr::Throw(x) => nesting(x),
         Expr::Try(body, catch, finally) => nesting(body)
@@ -1325,6 +1332,19 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }
             let f = v.value.borrow().clone();
             call_mut(&f, &mut [a, b]).map_err(|e| e.at(*pos, &v.name))
+        }
+        Expr::MapOf(v, args, pos) => {
+            if DEBUG.with(|d| d.get()) || !v.bound.get() {
+                return call_global(v, args, *pos, frame, up);
+            }
+            let mut pairs = Vec::with_capacity(args.len() / 2);
+            for kv in args.chunks_exact(2) {
+                let Expr::Const(k) = &kv[0] else {
+                    unreachable!("map_of checked the keys")
+                };
+                pairs.push((k.clone(), eval(&kv[1], frame, up)?));
+            }
+            Ok(Value::map(Map::from_distinct_small(pairs)))
         }
         Expr::Call(f, args, pos) => {
             let debugging = debug_here(*pos, frame, up);
@@ -1824,6 +1844,9 @@ impl Compiler {
             {
                 return Ok(Expr::Prim(op, var, args, self.call_pos()));
             }
+            if map_of(&var, &args) {
+                return Ok(Expr::MapOf(var, args, self.call_pos()));
+            }
             return Ok(Expr::CallGlobal(var, args, self.call_pos()));
         }
         let fe = self.compile(head)?;
@@ -2085,7 +2108,10 @@ fn mark_moves(e: &mut Expr, used_after: &mut u128, protected_up_to: u32) {
                 mark_moves(init, used_after, protected_up_to);
             }
         }
-        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) | Expr::Prim(_, _, args, _) => {
+        Expr::Recur(_, args)
+        | Expr::CallGlobal(_, args, _)
+        | Expr::Prim(_, _, args, _)
+        | Expr::MapOf(_, args, _) => {
             for x in args.iter_mut().rev() {
                 mark_moves(x, used_after, protected_up_to);
             }
@@ -2203,6 +2229,34 @@ fn prim_of(var: &Rc<Var>) -> Option<Prim> {
         "get+" => Prim::GetSym,
         _ => return None,
     })
+}
+
+/// Whether a call of `var` with `args` can be an `Expr::MapOf`: core's own
+/// `hash-map` or `%`, key/value pairs (at most a small map's worth) whose
+/// keys are distinct constant strings, keywords or ints.
+fn map_of(var: &Rc<Var>, args: &[Expr]) -> bool {
+    let name: &str = &var.name;
+    if !matches!(name, "hash-map" | "%")
+        || !args.len().is_multiple_of(2)
+        || args.len() / 2 > crate::map::SMALL
+    {
+        return false;
+    }
+    let e = env();
+    if !e.core.borrow().get(name).is_some_and(|c| Rc::ptr_eq(c, var)) {
+        return false;
+    }
+    let mut keys: Vec<&Value> = Vec::with_capacity(args.len() / 2);
+    for kv in args.chunks_exact(2) {
+        let Expr::Const(k @ (Value::Str(_) | Value::Kw(_) | Value::Int(_))) = &kv[0] else {
+            return false;
+        };
+        if keys.contains(&k) {
+            return false;
+        }
+        keys.push(k);
+    }
+    true
 }
 
 /// An argument that can be read without evaluating (or cloning) it.
