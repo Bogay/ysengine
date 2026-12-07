@@ -75,10 +75,10 @@ fi
 test_profile=(--release)
 [ $full = 1 ] && test_profile=(--profile checked)
 # Every package in the workspace (the engine and crates/*) in one cargo call:
-# one build with the features of all of them together, as the engine's own
-# build has them (a crate's feature can change another's behaviour, such as
-# serde_json key order). ysc runs with its `cli` feature, as its tests always
-# have. --no-fail-fast, so one failing test binary doesn't hide the rest.
+# one build with the features of all of them together, so the engine's tests
+# also run with gay-server's (json-order, serde_json's preserve_order), which
+# the engine's own build doesn't have (#714): tests must not lean on key order.
+# ysc runs with its `cli` feature, as its tests always have. --no-fail-fast, so one failing test binary doesn't hide the rest.
 step rust-tests cargo test "${test_profile[@]}" --workspace --features ysc/cli --no-fail-fast
 
 # With --full, the crates (crates/*) once more, one package per cargo call, so
