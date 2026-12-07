@@ -293,6 +293,9 @@ fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), in
             lib.set(&hosts.particles(&game.particles));
             draw::pick_view_with(&mut draw::ParticlesOnly(lib), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
         }
+        None if game.picks.iter().any(draw::is_mesh_ask) => {
+            draw::pick_view_with(&mut draw::MeshFiles::of_dir(&game.dir), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
+        }
         None => draw::pick_view_with(&mut draw::NoTextures, game.view.nodes(), 1.0, logical, &game.picks, hosts.views()),
     };
 }

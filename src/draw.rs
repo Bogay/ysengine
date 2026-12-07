@@ -616,6 +616,8 @@ pub struct AnimLayer<'a> {
     pub clip: &'a str,
     pub time: f32,
     pub weight: f32,
+    /// This clip's own `loop` in a blend; `None` takes the command's.
+    pub looping: Option<bool>,
 }
 
 /// A `mesh` command's (or mesh pick's) `loop`: true unless it says false.
@@ -627,17 +629,18 @@ pub fn mesh_looping<'v, N: Node<'v>>(cmd: N) -> Result<bool, String> {
 }
 
 /// The clips of a `mesh` command's `anim`: a clip name played at `time`
-/// (seconds, default 0), or a list of `[name time weight]` to blend (the
-/// weight defaults to 1; weights are shared out over their sum).
+/// (seconds, default 0), or a list of `[name time weight loop]` to blend
+/// (the weight defaults to 1, and weights are shared out over their sum;
+/// `loop`, true or false, overrides the command's for that clip).
 pub fn anim_layers<'v, N: Node<'v>>(cmd: N, anim: N) -> Result<Vec<AnimLayer<'v>>, String> {
     let finite = |v: Option<N>, what: &str, d: f64| match v {
         None => Ok(d as f32),
         Some(x) => x.as_f64().filter(|x| x.is_finite()).map(|x| x as f32).ok_or(format!("anim {what} must be a number")),
     };
     if let Some(name) = anim.as_str() {
-        return Ok(vec![AnimLayer { clip: name, time: finite(cmd.get("time"), "time", 0.0)?, weight: 1.0 }]);
+        return Ok(vec![AnimLayer { clip: name, time: finite(cmd.get("time"), "time", 0.0)?, weight: 1.0, looping: None }]);
     }
-    let shape = "anim wants a clip name or a list of [name time weight]";
+    let shape = "anim wants a clip name or a list of [name time weight loop]";
     let items = anim.items().ok_or(shape)?;
     let mut out = Vec::new();
     for item in items {
@@ -645,10 +648,15 @@ pub fn anim_layers<'v, N: Node<'v>>(cmd: N, anim: N) -> Result<Vec<AnimLayer<'v>
         let clip = parts.next().and_then(N::as_str).ok_or(shape)?;
         let time = finite(parts.next(), "time", 0.0)?;
         let weight = finite(parts.next(), "weight", 1.0)?;
+        let looping = match parts.next() {
+            None => None,
+            Some(l) if l.is_null() => None,
+            Some(l) => Some(l.as_bool().ok_or("anim: a clip's loop must be true or false")?),
+        };
         if parts.next().is_some() || weight < 0.0 {
             return Err(format!("{shape} (weights 0 or more)"));
         }
-        out.push(AnimLayer { clip, time, weight });
+        out.push(AnimLayer { clip, time, weight, looping });
     }
     if out.is_empty() || out.iter().all(|l| l.weight == 0.0) {
         return Err("anim: a blend needs a clip with a weight over 0".into());
@@ -669,7 +677,7 @@ pub fn rig_layers(rig: &crate::mesh::rig::Rig, layers: &[AnimLayer], looping: bo
             return Err(format!("anim: no clip {:?} (the mesh has {})", l.clip, if names.is_empty() { "none".into() } else { names.join(", ") }));
         };
         let d = rig.clips[clip].duration;
-        let time = match (d > 0.0, looping) {
+        let time = match (d > 0.0, l.looping.unwrap_or(looping)) {
             (false, _) => 0.0,
             (true, true) => l.time.rem_euclid(d),
             (true, false) => l.time.clamp(0.0, d),
@@ -732,6 +740,99 @@ pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32
         out["joints"] = Value::Object(joints);
     }
     Ok(out)
+}
+
+/// Mesh files read on the CPU, for where there is no GPU (`gay-engine
+/// test`, a headless run): nothing is drawn, but mesh picks get the same
+/// answers as on the GPU (clips, bounds, nodes, joints) and point picks
+/// find meshes by their rest bounds. `read` gives `assets/<file>`.
+pub struct MeshFiles<'a> {
+    read: Box<AssetRead<'a>>,
+    meshes: Vec<(String, Result<MeshFile, String>)>,
+}
+
+/// Reads `assets/<file>` (`Ok(None)`: still loading).
+type AssetRead<'a> = dyn FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+/// A mesh file's rest bounds, and its rig when it is animated.
+type MeshFile = (([f32; 3], [f32; 3]), Option<crate::mesh::rig::Rig>);
+
+impl<'a> MeshFiles<'a> {
+    pub fn new(read: impl FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a) -> MeshFiles<'a> {
+        MeshFiles { read: Box::new(read), meshes: Vec::new() }
+    }
+
+    /// The meshes of the game in folder `dir`, from its `assets/`.
+    pub fn of_dir(dir: &std::path::Path) -> MeshFiles<'static> {
+        let assets = dir.join("assets");
+        MeshFiles::new(move |f: &str| {
+            let path = assets.join(f);
+            std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+        })
+    }
+
+    fn loaded(&self, mesh: u32) -> Result<&MeshFile, String> {
+        match self.meshes.get(mesh as usize) {
+            Some((_, r)) => r.as_ref().map_err(Clone::clone),
+            None => Err("no such mesh".into()),
+        }
+    }
+}
+
+impl Textures for MeshFiles<'_> {
+    fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+        None
+    }
+    fn mesh(&mut self, name: &str) -> Result<u32, String> {
+        if let Some(i) = self.meshes.iter().position(|m| m.0 == name) {
+            return self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone);
+        }
+        let r = match crate::mesh::builtin(name) {
+            Some(m) => Ok((m.bounds(), None)),
+            None => {
+                let has_ext = ["glb", "gltf", "obj"].iter().any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
+                let files: Vec<String> = if has_ext { vec![name.to_string()] } else { ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec() };
+                let read = &mut self.read;
+                let mut r = Err(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/")));
+                for f in &files {
+                    if read(f).is_err() && !has_ext {
+                        continue;
+                    }
+                    r = match crate::mesh::load_rigged(f, &mut |x: &str| read(x)) {
+                        Ok((m, rig)) => Ok((m.bounds(), rig)),
+                        Err(crate::mesh::LoadError::Pending(p)) => Err(format!("assets/{p} is still loading")),
+                        Err(crate::mesh::LoadError::Bad(e)) => Err(e),
+                    };
+                    break;
+                }
+                r
+            }
+        };
+        self.meshes.push((name.to_string(), r));
+        let i = self.meshes.len() - 1;
+        self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone)
+    }
+    fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
+        self.loaded(mesh).ok().map(|m| m.0)
+    }
+    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool) -> Result<u32, String> {
+        // Checked as the GPU checks it; picked by its rest bounds.
+        match &self.loaded(mesh)?.1 {
+            Some(rig) => rig_layers(rig, layers, looping).map(|_| mesh),
+            None => Err("anim: this mesh has no animations (a glTF file with animations or skins)".into()),
+        }
+    }
+    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+        match &self.loaded(mesh)?.1 {
+            Some(rig) => mesh_node_matrices(rig, layers, looping, names),
+            None => Err("attach: this mesh has no nodes to attach to (a glTF file with animations or skins)".into()),
+        }
+    }
+    fn mesh_info(&mut self, ask: &Value) -> Result<Value, String> {
+        let name = ask.get("mesh").and_then(Value::as_str).ok_or("pick mesh needs mesh: name")?;
+        let id = self.mesh(name)?;
+        let (bounds, rig) = self.loaded(id)?;
+        mesh_info_of(rig.as_ref(), *bounds, ask)
+    }
 }
 
 /// Textures for when there are none: sprites, fonts and meshes are unknown,
