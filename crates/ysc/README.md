@@ -69,7 +69,8 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   hash, order and every operation agree). Up to 32 items a vector is one
   shared slice, copied whole by a change: `[x y z]` costs about 300 bytes. Past
   that it is an imbl tree of 64-item chunks, where a change copies O(log n)
-  nodes; one chunk is about 4 KB, which `[x y z]` used to cost. `subvec`, `empty`
+  nodes; one chunk is about 1.5 KB (4 KB before values went from 64 to 24
+  bytes), which `[x y z]` used to cost. `subvec`, `empty`
   and `filter` of a big vector give a small one when the result fits; `pop`
   keeps the form. `Vector` (src/vector.rs) is the type, `SMALL` the limit, and
   `examples/vecbench.rs` measures it.

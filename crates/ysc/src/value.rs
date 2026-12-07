@@ -249,7 +249,12 @@ impl Value {
                 // address).
                 // A changed version of a long vector also copies the tree
                 // nodes on the path to its new chunk (about two).
-                let mut total = 0;
+                // The Rc'd imbl vector itself (its root and sizes).
+                let mut total = if seen.insert(Rc::as_ptr(v) as usize) {
+                    16 + std::mem::size_of::<imbl::Vector<Value>>()
+                } else {
+                    0
+                };
                 let (mut leaves, mut new) = (0, false);
                 for leaf in v.leaves() {
                     leaves += 1;
@@ -277,7 +282,14 @@ impl Value {
             Value::Set(s) => {
                 let ptr = Rc::as_ptr(s) as usize;
                 if seen.insert(ptr) {
-                    let mut total = s.capacity() * (std::mem::size_of::<Value>() + 8) + 16;
+                    // The Rc'd IndexSet, its entries (a value and its
+                    // hash) and its index table (a slot and a control
+                    // byte per entry, plus a group of control bytes).
+                    let mut total = 16
+                        + std::mem::size_of::<Set>()
+                        + s.capacity() * (std::mem::size_of::<Value>() + 8)
+                        + s.capacity() * 9
+                        + 16;
                     for item in s.iter() {
                         total += item.retained_bytes(seen);
                     }

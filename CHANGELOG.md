@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **YS runs faster: operators in place, smaller values.** `a + b`, `- * /`, the comparisons and `p.x`
+  are answered in place for numbers (and small maps), and each value is 24 bytes instead of 64. The
+  example games' stress tests tick 16% to 31% faster on desktop and 30% to 40% faster in the browser, with
+  the same results. `add`/`sub`/`nth` are no longer faster than `+ - p.0` (docs/performance.md).
 - **A package registry you can run.** The gay-server `registry` package serves what `gay-engine
   pkg` asks a registry for (index, search, files, publish, yanks, owners), on gay-server or
   Cloudflare Workers; `backend/registry` is a whole app with accounts and API tokens. The server
