@@ -9,8 +9,10 @@
 //! pose, `skins` (joints and inverse bind matrices) with JOINTS_0 and
 //! WEIGHTS_0, and `animations` channels on translation, rotation and scale
 //! with STEP, LINEAR or CUBICSPLINE samplers. A mesh on a node without a
-//! skin follows its node. Morph target weights are not read (the base shape
-//! is drawn), and a channel on a node given by `matrix` is ignored.
+//! skin follows its node. Morph targets (POSITION and NORMAL offsets) are
+//! mixed by the mesh's (or node's) default weights, the clips' `weights`
+//! channels, and weights a draw names by target name (`extras.targetNames`),
+//! before skinning. A channel on a node given by `matrix` is ignored.
 
 use super::{cross, mul, normal_matrix, normalize, nums, quat_matrix, sub, transform_point, Gltf, Mat4, MeshData, Vertex3, IDENTITY};
 use serde_json::Value;
@@ -150,6 +152,68 @@ pub struct Clip {
     pub name: String,
     pub duration: f32,
     channels: Vec<Channel>,
+    weights: Vec<WeightChannel>,
+}
+
+/// A `weights` channel: a morph target weight per target of the node's
+/// mesh, per key (three per key, in-tangent, value, out-tangent, for
+/// CUBICSPLINE).
+#[derive(Debug)]
+struct WeightChannel {
+    node: usize,
+    interp: Interp,
+    times: Vec<f32>,
+    width: usize,
+    values: Vec<f32>,
+}
+
+impl WeightChannel {
+    /// The weights at time `t`, held at the first and last keys.
+    fn sample(&self, t: f32) -> Vec<f32> {
+        let w = self.width;
+        let cubic = self.interp == Interp::Cubic;
+        let value = |k: usize| {
+            let at = if cubic { (3 * k + 1) * w } else { k * w };
+            self.values[at..at + w].to_vec()
+        };
+        let n = self.times.len();
+        if n == 1 || t <= self.times[0] {
+            return value(0);
+        }
+        if t >= self.times[n - 1] {
+            return value(n - 1);
+        }
+        let k = self.times.partition_point(|&x| x <= t) - 1;
+        let (t0, t1) = (self.times[k], self.times[k + 1]);
+        let dt = t1 - t0;
+        let u = if dt > 0.0 { (t - t0) / dt } else { 0.0 };
+        match self.interp {
+            Interp::Step => value(k),
+            Interp::Linear => value(k).iter().zip(value(k + 1)).map(|(a, b)| a + (b - a) * u).collect(),
+            Interp::Cubic => {
+                let v = |key: usize, part: usize, i: usize| self.values[(3 * key + part) * w + i];
+                let (u2, u3) = (u * u, u * u * u);
+                (0..w)
+                    .map(|i| {
+                        (2.0 * u3 - 3.0 * u2 + 1.0) * v(k, 1, i) + (u3 - 2.0 * u2 + u) * dt * v(k, 2, i) + (-2.0 * u3 + 3.0 * u2) * v(k + 1, 1, i) + (u3 - u2) * dt * v(k + 1, 0, i)
+                    })
+                    .collect()
+            }
+        }
+    }
+}
+
+/// The morph targets of one mesh on one node: their names, default
+/// weights, and offsets for the rig's vertices `verts` (per vertex, one
+/// offset per target).
+#[derive(Debug)]
+struct Morph {
+    node: usize,
+    names: Vec<String>,
+    defaults: Vec<f32>,
+    verts: Vec<u32>,
+    pos: Vec<[f32; 3]>,
+    normal: Option<Vec<[f32; 3]>>,
 }
 
 /// How a vertex moves: with a node, or with up to four joints of a skin.
@@ -186,6 +250,7 @@ pub struct Rig {
     order: Vec<usize>,
     skins: Vec<Skin>,
     pub clips: Vec<Clip>,
+    morphs: Vec<Morph>,
     /// Vertices in their mesh's own space, each with its `binds` entry.
     verts: Vec<Vertex3>,
     binds: Vec<Bind>,
@@ -196,6 +261,59 @@ impl Rig {
     /// The index of the clip named `name`.
     pub fn clip(&self, name: &str) -> Option<usize> {
         self.clips.iter().position(|c| c.name == name)
+    }
+
+    /// The names of the morph targets, each once, in file order.
+    pub fn morph_names(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for n in self.morphs.iter().flat_map(|m| &m.names) {
+            if !out.contains(&n.as_str()) {
+                out.push(n);
+            }
+        }
+        out
+    }
+
+    /// Each morph's target weights at the blend of `layers` (a layer
+    /// without a channel for the morph's node gives its defaults), then
+    /// set by name from `set` (every target of that name). An unknown name
+    /// is an error that lists the names.
+    pub fn morph_weights(&self, layers: &[Layer], set: &[(&str, f32)]) -> Result<Vec<Vec<f32>>, String> {
+        for (name, _) in set {
+            if !self.morphs.iter().any(|m| m.names.iter().any(|n| n == name)) {
+                let names = self.morph_names();
+                return Err(format!("morph: no target {name:?} (the mesh has {})", if names.is_empty() { "none".into() } else { names.join(", ") }));
+            }
+        }
+        let layers: Vec<&Layer> = layers.iter().filter(|l| l.weight > 0.0 && l.clip < self.clips.len()).collect();
+        let total: f32 = layers.iter().map(|l| l.weight).sum();
+        Ok(self
+            .morphs
+            .iter()
+            .map(|m| {
+                let mut w = if layers.iter().any(|l| self.clips[l.clip].weights.iter().any(|c| c.node == m.node)) {
+                    let mut acc = vec![0.0; m.names.len()];
+                    for l in &layers {
+                        let share = l.weight / total;
+                        let one = self.clips[l.clip].weights.iter().find(|c| c.node == m.node).map_or_else(|| m.defaults.clone(), |c| c.sample(l.time));
+                        for (a, v) in acc.iter_mut().zip(one) {
+                            *a += share * v;
+                        }
+                    }
+                    acc
+                } else {
+                    m.defaults.clone()
+                };
+                for (name, v) in set {
+                    for (k, n) in m.names.iter().enumerate() {
+                        if n == name {
+                            w[k] = *v;
+                        }
+                    }
+                }
+                w
+            })
+            .collect())
     }
 
     /// The index of the node named `name` (the first, if several share it).
@@ -223,6 +341,37 @@ impl Rig {
     /// the rest keep their rest transform. Layers mix by weight: positions
     /// and scales as a weighted mean, rotations as a normalized weighted sum.
     pub fn pose(&self, layers: &[Layer]) -> MeshData {
+        let weights = self.morph_weights(layers, &[]).unwrap_or_default();
+        self.pose_morphed(layers, &weights)
+    }
+
+    /// `pose`, with the morph targets mixed by `weights` (from
+    /// `morph_weights`) before skinning.
+    pub fn pose_morphed(&self, layers: &[Layer], weights: &[Vec<f32>]) -> MeshData {
+        let mut base = std::borrow::Cow::Borrowed(&self.verts);
+        for (m, w) in self.morphs.iter().zip(weights) {
+            let nt = m.names.len();
+            if w.iter().all(|&x| x == 0.0) || nt == 0 {
+                continue;
+            }
+            let verts = base.to_mut();
+            for (i, &v) in m.verts.iter().enumerate() {
+                let vx = &mut verts[v as usize];
+                for (k, &wk) in w.iter().enumerate().take(nt) {
+                    if wk == 0.0 {
+                        continue;
+                    }
+                    for (p, d) in vx.pos.iter_mut().zip(m.pos[i * nt + k]) {
+                        *p += wk * d;
+                    }
+                    if let Some(ns) = &m.normal {
+                        for (n, d) in vx.normal.iter_mut().zip(ns[i * nt + k]) {
+                            *n += wk * d;
+                        }
+                    }
+                }
+            }
+        }
         let global = self.globals(layers);
         let normals: Vec<_> = global.iter().map(normal_matrix).collect();
         let joints: Vec<Vec<(Mat4, [[f32; 3]; 3])>> = self
@@ -240,8 +389,7 @@ impl Rig {
             })
             .collect();
         let apply = |nm: &[[f32; 3]; 3], n: [f32; 3]| [0, 1, 2].map(|k| nm[0][k] * n[0] + nm[1][k] * n[1] + nm[2][k] * n[2]);
-        let verts = self
-            .verts
+        let verts = base
             .iter()
             .zip(&self.binds)
             .map(|(v, b)| {
@@ -327,7 +475,8 @@ impl Rig {
 /// The rig of a glTF file when it has skins or animations, with the
 /// triangles of the scene's nodes (as `Gltf::add_node` finds them).
 pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
-    if g.arr("skins").is_empty() && g.arr("animations").is_empty() {
+    let morphs = g.arr("meshes").iter().any(|m| m.get("primitives").and_then(Value::as_array).is_some_and(|ps| ps.iter().any(|p| p.get("targets").is_some())));
+    if g.arr("skins").is_empty() && g.arr("animations").is_empty() && !morphs {
         return Ok(None);
     }
     let nodes = g.arr("nodes");
@@ -388,6 +537,7 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
     for (ai, a) in g.arr("animations").iter().enumerate() {
         let samplers = a.get("samplers").and_then(Value::as_array).map_or(&[][..], |a| a);
         let mut channels = Vec::new();
+        let mut weights = Vec::new();
         let mut duration: f32 = 0.0;
         for c in a.get("channels").and_then(Value::as_array).map_or(&[][..], |a| a) {
             let target = c.get("target");
@@ -395,8 +545,9 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
                 Some("translation") => Some(Path::Translation),
                 Some("rotation") => Some(Path::Rotation),
                 Some("scale") => Some(Path::Scale),
-                _ => None, // weights (morph targets), extensions
+                _ => None, // weights (below), extensions
             };
+            let is_weights = target.and_then(|t| t.get("path")).and_then(Value::as_str) == Some("weights");
             let Some(node) = target.and_then(|t| t.get("node")).and_then(Value::as_u64).map(|n| n as usize) else { continue };
             let s = c.get("sampler").and_then(Value::as_u64).and_then(|s| samplers.get(s as usize)).ok_or("animation channel without a sampler")?;
             let input = s.get("input").and_then(Value::as_u64).ok_or("animation sampler without input")?;
@@ -405,6 +556,26 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
                 return Err(format!("animation {ai}: key times must be finite and rising"));
             }
             duration = duration.max(times.last().copied().unwrap_or(0.0));
+            if is_weights {
+                if node >= nodes.len() {
+                    return Err(format!("animation {ai}: no node {node}"));
+                }
+                let interp = match s.get("interpolation").and_then(Value::as_str) {
+                    None | Some("LINEAR") => Interp::Linear,
+                    Some("STEP") => Interp::Step,
+                    Some("CUBICSPLINE") => Interp::Cubic,
+                    Some(i) => return Err(format!("animation {ai}: interpolation {i} not supported")),
+                };
+                let output = s.get("output").and_then(Value::as_u64).ok_or("animation sampler without output")?;
+                let values: Vec<f32> = g.floats(output as usize)?.into_iter().flatten().collect();
+                let per = if interp == Interp::Cubic { 3 } else { 1 };
+                let keys = times.len() * per;
+                if times.is_empty() || values.is_empty() || !values.len().is_multiple_of(keys) || values.len() / keys > 64 {
+                    return Err(format!("animation {ai}: weights output has the wrong count"));
+                }
+                weights.push(WeightChannel { node, interp, width: values.len() / keys, times, values });
+                continue;
+            }
             let Some(path) = path else { continue };
             if node >= nodes.len() {
                 return Err(format!("animation {ai}: no node {node}"));
@@ -426,10 +597,10 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
             channels.push(Channel { node, path, interp, times, values });
         }
         let name = a.get("name").and_then(Value::as_str).map_or_else(|| format!("anim-{ai}"), str::to_string);
-        clips.push(Clip { name, duration, channels });
+        clips.push(Clip { name, duration, channels, weights });
     }
     let names = nodes.iter().enumerate().map(|(i, n)| n.get("name").and_then(Value::as_str).map_or_else(|| format!("node-{i}"), str::to_string)).collect();
-    let mut rig = Rig { names, parents, rest, order, skins, clips, verts: Vec::new(), binds: Vec::new(), indices: Vec::new() };
+    let mut rig = Rig { names, parents, rest, order, skins, clips, morphs: Vec::new(), verts: Vec::new(), binds: Vec::new(), indices: Vec::new() };
     let mut seen = vec![false; nodes.len()];
     let mut stack: Vec<usize> = roots.iter().rev().copied().collect();
     while let Some(n) = stack.pop() {
@@ -448,6 +619,10 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
             stack.push(c.as_u64().unwrap_or(0) as usize);
         }
     }
+    // A weights channel must give one weight per target of its node's mesh.
+    for c in rig.clips.iter_mut() {
+        c.weights.retain(|w| rig.morphs.iter().any(|m| m.node == w.node && m.names.len() == w.width));
+    }
     Ok(Some(rig))
 }
 
@@ -455,8 +630,10 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
 /// own transform is not used, as glTF says).
 fn add_mesh(g: &Gltf, rig: &mut Rig, mi: usize, node: usize, skin: Option<usize>) -> Result<(), String> {
     let mesh = g.arr("meshes").get(mi).ok_or(format!("no mesh {mi}"))?;
+    let mut morph: Option<Morph> = None;
     for p in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a) {
         let Some(p) = g.prim(p)? else { continue };
+        let first = rig.verts.len();
         let bind = |i: usize| -> Result<Bind, String> {
             match (skin, &p.skin) {
                 (Some(s), Some(js)) => {
@@ -493,6 +670,41 @@ fn add_mesh(g: &Gltf, rig: &mut Rig, mi: usize, node: usize, skin: Option<usize>
                 }
             }
         }
+        if !p.targets.is_empty() {
+            let nt = p.targets.len();
+            let m = morph.get_or_insert_with(|| {
+                let names = mesh.get("extras").and_then(|e| e.get("targetNames")).and_then(Value::as_array);
+                let names = (0..nt).map(|k| names.and_then(|a| a.get(k)).and_then(Value::as_str).map_or_else(|| format!("target-{k}"), str::to_string)).collect();
+                let weights = g.arr("nodes").get(node).and_then(|n| n.get("weights")).or(mesh.get("weights"));
+                let defaults = (0..nt).map(|k| nums(weights).get(k).copied().unwrap_or(0.0)).collect();
+                Morph { node, names, defaults, verts: Vec::new(), pos: Vec::new(), normal: Some(Vec::new()) }
+            });
+            if m.names.len() != nt {
+                return Err(format!("mesh {mi}: primitives with different numbers of morph targets"));
+            }
+            // Which source vertex each new rig vertex came from.
+            let src: Vec<usize> = match &p.normals {
+                Some(_) => (0..rig.verts.len() - first).collect(),
+                None => p.indices.chunks_exact(3).flatten().map(|&i| i as usize).collect(),
+            };
+            // Flat-shaded triangles get face normals, which offsets don't fit.
+            let normals = p.normals.is_some() && p.targets.iter().all(|t| t.1.is_some()) && m.normal.is_some();
+            if !normals {
+                m.normal = None;
+            }
+            for (j, &i) in src.iter().enumerate() {
+                m.verts.push((first + j) as u32);
+                for t in &p.targets {
+                    m.pos.push(t.0[i]);
+                    if let (Some(ns), Some(tn)) = (&mut m.normal, &t.1) {
+                        ns.push(tn[i]);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(m) = morph {
+        rig.morphs.push(m);
     }
     Ok(())
 }
@@ -551,7 +763,45 @@ pub fn rigged() -> Vec<u8> {
         ],
         "buffers": [{"byteLength": bin.len()}]
     });
-    let j = serde_json::to_vec(&json).unwrap();
+    glb(&json, bin)
+}
+
+/// For tests: a .glb with one triangle whose morph target "Up" moves its
+/// first corner 1 along z (default weight 0.5), and a clip "rise" moving that
+/// weight from 0 to 1 over a second.
+#[cfg(test)]
+pub fn morphed() -> Vec<u8> {
+    use serde_json::json;
+    let mut bin = Vec::new();
+    let f = |bin: &mut Vec<u8>, xs: &[f32]| xs.iter().for_each(|x| bin.extend(x.to_le_bytes()));
+    f(&mut bin, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    f(&mut bin, &[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    f(&mut bin, &[0.0, 1.0]);
+    f(&mut bin, &[0.0, 1.0]);
+    let view = |off: usize, len: usize| json!({"buffer": 0, "byteOffset": off, "byteLength": len});
+    let json = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "name": "face"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "targets": [{"POSITION": 1}]}], "weights": [0.5], "extras": {"targetNames": ["Up"]}}],
+        "animations": [{"name": "rise", "samplers": [{"input": 2, "output": 3}], "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}]}],
+        "bufferViews": [view(0, 36), view(36, 36), view(72, 8), view(80, 8)],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5126, "count": 2, "type": "SCALAR"},
+            {"bufferView": 3, "componentType": 5126, "count": 2, "type": "SCALAR"}
+        ],
+        "buffers": [{"byteLength": bin.len()}]
+    });
+    glb(&json, bin)
+}
+
+/// A .glb file of `json` and the binary chunk `bin`.
+#[cfg(test)]
+fn glb(json: &serde_json::Value, bin: Vec<u8>) -> Vec<u8> {
+    let j = serde_json::to_vec(json).unwrap();
     let pad = |mut v: Vec<u8>, b: u8| {
         while v.len() % 4 != 0 {
             v.push(b);
@@ -582,6 +832,28 @@ mod tests {
     fn rig() -> (MeshData, Rig) {
         let (m, r) = super::super::parse_gltf_rigged(&rigged(), "", &mut |f: &str| Err(f.to_string())).unwrap();
         (m, r.unwrap())
+    }
+
+    #[test]
+    fn morph_targets_mix_defaults_clips_and_names() {
+        let (m, r) = super::super::parse_gltf_rigged(&morphed(), "", &mut |f: &str| Err(f.to_string())).unwrap();
+        let r = r.expect("a file with morph targets has a rig");
+        assert_eq!(m.verts[0].pos, [0.0, 0.0, 0.5], "the rest shape takes the default weight 0.5");
+        assert_eq!(r.morph_names(), ["Up"]);
+        assert_eq!(r.clips[0].name, "rise");
+        assert_eq!(r.clips[0].duration, 1.0);
+        let at = |t: f32, set: &[(&str, f32)]| {
+            let layers = [Layer { clip: 0, time: t, weight: 1.0 }];
+            let w = r.morph_weights(&layers, set).unwrap();
+            let p = r.pose_morphed(&layers, &w);
+            p.verts[0].pos[2]
+        };
+        assert_eq!(at(0.25, &[]), 0.25, "the clip's weights channel");
+        assert_eq!(at(1.0, &[]), 1.0);
+        assert_eq!(at(1.0, &[("Up", 0.75)]), 0.75, "a weight named by the draw wins");
+        assert_eq!(r.morph_weights(&[], &[]).unwrap(), [vec![0.5]], "no clip: the defaults");
+        let e = r.morph_weights(&[], &[("Down", 1.0)]).unwrap_err();
+        assert!(e.contains("no target \"Down\"") && e.contains("Up"), "{e}");
     }
 
     #[test]

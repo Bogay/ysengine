@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **glTF morph targets.** Animated meshes play their clips' morph target weights, and a `mesh`
+  command's `morph: {Angry: 1}` sets targets by name (with or without `anim`), so RobotExpressive's
+  face can frown. The mesh pick answers `morphs`, the target names. Scene mesh looks pass `morph` on.
 - **`end` events for mesh clips played once.** A scene mesh look with `loop: false` now sends
   `{"id" id "name" "end" "clip" name}` from `scene-animate` when its glTF clip finishes, as timeline
   clips do. The lengths come from the engine: return `scene-mesh-picks(s)` from update and call

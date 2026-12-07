@@ -201,7 +201,8 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   blends the old clip out and the new one in over 0.2 seconds after a switch
   (the player keeps the old clip and its time in `from`). `loop: false`
   passes through to the mesh, and so does an `anim` that is already a blend
-  list `[[clip time weight] ...]`, and `attach` (things held on the mesh's
+  list `[[clip time weight] ...]`, `morph` (morph target weights by name,
+  such as a face's `{Angry: 1}`), and `attach` (things held on the mesh's
   bones; see the README; child entities hang on bones with `bone:`, see
   "Parent and child entities"). The engine checks the clip names when it
   draws, so a wrong one is an error then. A mesh look with `loop: false` sends
