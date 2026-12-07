@@ -879,8 +879,9 @@ pub enum PasswordAlg {
 }
 
 /// The most argon2id memory (KiB) and iterations, and PBKDF2 iterations, a
-/// stored hash may ask for: past these it is refused, not run.
-pub const MAX_ARGON2_M: u32 = 1 << 20;
+/// stored hash may ask for: past these it is refused, not run. 256 MiB
+/// keeps `limits.hashes` checks at once from taking the machine's memory.
+pub const MAX_ARGON2_M: u32 = 1 << 18;
 pub const MAX_ARGON2_T: u32 = 16;
 pub const MAX_PBKDF2_I: u32 = 10_000_000;
 

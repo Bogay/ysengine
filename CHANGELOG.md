@@ -17,6 +17,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `--fetch-also`, `password-hash`/`password-check` (argon2id natively, PBKDF2 on Workers), sha256 as
   base64url, and migrations shipped by packages. `backend/level-hub` is the example, and
   `packages/auth/fake-github` stands in for GitHub in tests (docs/packages/auth.md).
+- **Attach things to bones.** A `mesh` command takes `attach: {node: [commands]}`: the commands draw
+  where that node of the posed glTF file is, so a sword or a hat follows the hand or head through
+  every clip and blend (scene mesh looks pass it through too). `{"pick" "mesh"}` now answers the
+  file's `nodes`, and with `"joints" [names]` plus `anim`/`time` it gives those nodes' matrices at
+  that pose, for hitboxes on bones.
 - **Scene mesh looks play their glTF clips.** A look `{mesh: robot, anim: Idle}` now draws the mesh
   posed by its file's clip at the entity's `anim` player time (`scene-animate` moves it), instead of
   looking the clip up in `animations/`. `scene-anim-play(s id "Walking")` switches it, and with
