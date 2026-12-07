@@ -1,0 +1,7 @@
+# A gay-server package (docs/packages/session.md): an app turns it on with
+# app.yaml `requires: [session]`. It needs the server's kv, crypto and cookies.
+name: session
+version: "0.1.0"
+engine: "0.3"
+kind: ys
+description: Signed-in sessions for gay-server apps - a random id in an HttpOnly cookie, the session on kv under its SHA-256, sliding expiry, sign out everywhere - plus cookie helpers and two-layer CSRF protection.
