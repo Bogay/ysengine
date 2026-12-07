@@ -17,6 +17,11 @@
 // - pbkdf2: a password's PBKDF2-SHA256 in WebCrypto, for password-hash and
 //   password-check (the module makes and compares the hashes)
 //
+// - blob: files in the R2 bucket bound as BLOBS (key = the blob's key, its
+//   sha256 in customMetadata); an upload's bytes come from this request's
+//   body, which this file keeps while the request lasts. A blob-reply's
+//   status, headers and range come from the module (gs_blob_head).
+//
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
 //
 // app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
@@ -110,6 +115,11 @@ class Core {
   resume(k, generation, answers) {
     if (generation !== this.generation) return { error: 'the runtime trapped while this request waited', status: 500, log: [] };
     return this.step((x) => x.gs_resume(k, ...this.put(JSON.stringify(answers))));
+  }
+
+  /** A blob-reply's {status, headers, range}: crates/ys-server-core/src/blobs.rs reply_head. */
+  blobHead(input) {
+    return JSON.parse(this.out(this.x.gs_blob_head(...this.put(JSON.stringify(input))), 'a blob reply'));
   }
 
   drop(k, generation) {
@@ -207,7 +217,8 @@ async function handle(request, env, ctx) {
     env: plainEnv(env),
   };
   const deadline = Date.now() + s['deadline-ms'];
-  const req = {};
+  // The body stays here for blob asks that keep or read an upload.
+  const req = { body };
   // The client went away (compatibility flag enable_request_signal): a
   // channel receive waiting for it answers "gone" at once, rather than at
   // the next part the stream sends.
@@ -220,6 +231,7 @@ async function handle(request, env, ctx) {
   if (out.late) return jsonReply(504, { error: `no answer in ${s['deadline-ms']} ms (app.yaml limits.deadline-ms)`, id });
   // The runtime frames the body itself, as gay-server does: the app's own values go.
   const own = (headers) => headers.filter(([k]) => !FRAMING.includes(k));
+  if (out.reply?.blob) return blobReply(out.reply, request, env, own);
   if (out.reply) {
     const empty = [101, 204, 205, 304].includes(out.reply.status);
     return new Response(empty ? null : out.body, { status: out.reply.status, headers: own(out.reply.headers) });
@@ -309,6 +321,7 @@ async function job(j, env, deadline, req) {
     if (j.fetch) return [i, await doFetch(j.fetch)];
     if (j.channel) return [i, await channel(j.channel, env, deadline, req)];
     if (j.pbkdf2) return [i, await pbkdf2(j.pbkdf2)];
+    if (j.blob) return [i, await blob(j.blob, env, req)];
     if ('sleep' in j) {
       await new Promise((ok) => setTimeout(ok, Math.min(j.sleep, Math.max(0, deadline - Date.now()))));
       return [i, null];
@@ -322,6 +335,90 @@ async function job(j, env, deadline, req) {
     return [i, failed(`not an ask the Worker does: ${JSON.stringify(j)}`)];
   } catch (e) {
     return [i, failed(e)];
+  }
+}
+
+/** A stored file, sent: R2's head, then the module's status and headers
+ * (ETag = its sha256, 304, 206 or 416), then the bytes of its range. */
+async function blobReply(reply, request, env, own) {
+  if (!env.BLOBS) return jsonReply(500, { error: 'no files: bind an R2 bucket as BLOBS in wrangler.toml' });
+  const o = await env.BLOBS.head(reply.blob);
+  if (!o) return jsonReply(404, { error: `no blob ${JSON.stringify(reply.blob)}` });
+  const meta = { size: o.size, type: o.httpMetadata?.contentType || 'application/octet-stream', sha256: o.customMetadata?.sha256 || '' };
+  const h = core.blobHead({ meta, headers: [...request.headers], status: reply.status, own: reply.headers });
+  let body = null;
+  if (h.range && h.range[1] > h.range[0] && request.method !== 'HEAD') {
+    const g = await env.BLOBS.get(reply.blob, { range: { offset: h.range[0], length: h.range[1] - h.range[0] } });
+    if (!g) return jsonReply(404, { error: `no blob ${JSON.stringify(reply.blob)}` });
+    body = g.body;
+  }
+  const headers = own(h.headers);
+  if (h.range) headers.push(['content-length', String(h.range[1] - h.range[0])]);
+  return new Response(body, { status: h.status, headers });
+}
+
+const missing = (key) => ({ ok: false, missing: true, error: `no blob ${JSON.stringify(key)}` });
+
+function base64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** A blob job (crates/gay-server/workers/wasm blob_job): the same answers
+ * as gay-server's folder (crates/gay-server/src/blobs.rs). */
+async function blob(b, env, req) {
+  if (b.op === 'slice') return { bytes: base64(req.body.subarray(b.start, b.end)) };
+  const r2 = env.BLOBS;
+  if (!r2) return failed('no files: bind an R2 bucket as BLOBS in wrangler.toml');
+  switch (b.op) {
+    case 'put': {
+      const bytes = 'text' in b ? enc.encode(b.text) : req.body.subarray(b.start, b.end);
+      await r2.put(b.key, bytes, { httpMetadata: { contentType: b.type }, customMetadata: { sha256: b.sha256 }, sha256: b.sha256 });
+      return { ok: true, key: b.key, size: bytes.length, sha256: b.sha256 };
+    }
+    case 'head': {
+      const o = await r2.head(b.key);
+      if (!o) return missing(b.key);
+      return { ok: true, size: o.size, type: o.httpMetadata?.contentType || 'application/octet-stream', sha256: o.customMetadata?.sha256 || '', updated: o.uploaded.getTime() };
+    }
+    case 'list': {
+      const l = await r2.list({ prefix: b.prefix, startAfter: b.after || undefined, limit: b.limit });
+      const keys = l.objects.map((o) => o.key);
+      return { ok: true, keys, next: l.truncated && keys.length ? keys[keys.length - 1] : null };
+    }
+    case 'delete': {
+      const had = await r2.head(b.key);
+      if (had) await r2.delete(b.key);
+      return { ok: true, deleted: !!had };
+    }
+    case 'text': {
+      const o = await r2.head(b.key);
+      if (!o) return missing(b.key);
+      if (o.size > b.cap) return failed(`blob text: ${JSON.stringify(b.key)} is more than ${b.cap >> 10} KB (limits.body-kb); read it in parts`);
+      const g = await r2.get(b.key);
+      if (!g) return missing(b.key);
+      try {
+        return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(await g.arrayBuffer()) };
+      } catch {
+        return failed(`blob text: ${JSON.stringify(b.key)} is not UTF-8`);
+      }
+    }
+    case 'read': {
+      const o = await r2.head(b.key);
+      if (!o) return missing(b.key);
+      const start = Math.min(b.start, o.size);
+      const end = Math.min(b.end ?? o.size, o.size, start + b.cap);
+      let bytes = new Uint8Array();
+      if (end > start) {
+        const g = await r2.get(b.key, { range: { offset: start, length: end - start } });
+        if (!g) return missing(b.key);
+        bytes = new Uint8Array(await g.arrayBuffer());
+      }
+      return { ok: true, bytes: base64(bytes), start, end: start + bytes.length, size: o.size };
+    }
+    default:
+      return failed(`blob: no op ${b.op}`);
   }
 }
 

@@ -14,6 +14,9 @@
 //!   ttl is set when the key is new (or had expired), a missing key counts
 //!   from 0. [`KV_ADD`] is the statement, the same on D1.
 //!
+//! The `blob` asks keep their files' keys in the table `_blobs`
+//! ([`crate::blobs`]).
+//!
 //! `migrations/*.sql` run in name order when the server starts (and on a
 //! reload), each once: the table `_migrations` remembers them. The
 //! migrations of the packages app.yaml `requires` run first, named
@@ -55,7 +58,9 @@ impl Store {
         let mut c = store.connect()?;
         c.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL);
-             CREATE TABLE IF NOT EXISTS _kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER);",
+             CREATE TABLE IF NOT EXISTS _kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER);
+             CREATE TABLE IF NOT EXISTS _blobs (key TEXT PRIMARY KEY, size INTEGER NOT NULL, type TEXT NOT NULL, sha256 TEXT NOT NULL, updated INTEGER NOT NULL);
+             CREATE INDEX IF NOT EXISTS _blobs_sha256 ON _blobs (sha256);",
         )
         .map_err(|e| format!("{}: {e}", path.display()))?;
         for (name, sql) in migrations {
@@ -88,7 +93,8 @@ impl Store {
         Ok(c)
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> Result<T, String> {
+    /// Run `f` on a connection of the pool.
+    pub fn with<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> Result<T, String> {
         let taken = self.idle.lock().unwrap().pop();
         let mut c = match taken {
             Some(c) => c,
@@ -312,11 +318,14 @@ pub struct Slot {
     path: PathBuf,
     migrations: Vec<(String, String)>,
     store: std::sync::OnceLock<Result<Store, String>>,
+    /// The blob files (app.yaml `blobs:`; beside the database by default).
+    pub blobs: crate::blobs::Folder,
 }
 
 impl Slot {
     pub fn new(path: PathBuf, migrations: Vec<(String, String)>) -> Result<Slot, String> {
-        let slot = Slot { path, migrations, store: std::sync::OnceLock::new() };
+        let blobs = crate::blobs::Folder::new(path.with_extension("blobs"));
+        let slot = Slot { path, migrations, store: std::sync::OnceLock::new(), blobs };
         if !slot.migrations.is_empty() {
             slot.get()?;
         }
@@ -329,7 +338,21 @@ impl Slot {
             Some(p) => p.to_path_buf(),
             None => dir.join(&config.db),
         };
-        Slot::new(path, migrations(dir, &config.requires)?)
+        let mut slot = Slot::new(path, migrations(dir, &config.requires)?)?;
+        // With --db, the blobs go beside that file (`x.sqlite`: `x.blobs/`).
+        if over.is_none() {
+            slot.blobs = crate::blobs::Folder::new(dir.join(&config.blobs));
+        }
+        Ok(slot)
+    }
+
+    /// Do a blob ask, with the request's uploads (none for `later` work
+    /// and scheduled runs).
+    pub fn blob(&self, ask: ys_server_core::blobs::Ask, up: Option<&crate::blobs::Uploads>, cap: usize, now_ms: u64) -> Value {
+        match self.get() {
+            Ok(s) => self.blobs.perform(ask, s, up, cap, now_ms),
+            Err(e) => failed(e),
+        }
     }
 
     pub fn get(&self) -> Result<&Store, String> {

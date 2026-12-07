@@ -351,6 +351,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "server-range"
+path = "fuzz_targets/server-range.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "password-hash"
 path = "fuzz_targets/password-hash.rs"
 test = false

@@ -226,6 +226,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::ServerRequest => server_request(data)?,
         InputKind::ServerCookies => server_cookies(data)?,
         InputKind::ServerMultipart => server_multipart(data)?,
+        InputKind::ServerRange => server_range(data)?,
         InputKind::PasswordHash => password_hash(data)?,
         InputKind::Jwks => jwks(data)?,
         InputKind::TlsPem => {
@@ -479,7 +480,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
-        InputKind::ServerRequest | InputKind::ServerCookies | InputKind::ServerMultipart | InputKind::PasswordHash => vec![],
+        InputKind::ServerRequest | InputKind::ServerCookies | InputKind::ServerMultipart | InputKind::ServerRange | InputKind::PasswordHash => vec![],
         InputKind::Jwks => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
@@ -623,7 +624,7 @@ fn server_cookies(data: &[u8]) -> Result<(), Finding> {
 /// overlapping; there are at most MAX_PARTS parts; and written back with
 /// the same boundary, fields and files read back the same.
 fn server_multipart(data: &[u8]) -> Result<(), Finding> {
-    use load::{MultipartInput, ServerMultipart, MAX_PARTS};
+    use load::{MultipartInput, ServerMultipart, MAX_PARTS, MAX_PART_HEAD};
     let Some((&k, rest)) = data.split_first() else { return Ok(()) };
     let (boundary, body) = if k & 1 == 1 {
         let cut = rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
@@ -653,6 +654,12 @@ fn server_multipart(data: &[u8]) -> Result<(), Finding> {
     if m.fields.iter().any(|(k, _)| !ok_name(k)) || m.files.iter().any(|f| !ok_name(&f.name) || !ok_name(&f.filename) || !ok_name(&f.content_type)) {
         return Ok(());
     }
+    // Quoted, a header written back can be longer than the one read: past
+    // MAX_PART_HEAD it would fail for that reason alone.
+    let long = |n: &str, f: &str, t: &str| quote(n).len() + quote(f).len() + t.len() + 128 > MAX_PART_HEAD;
+    if m.fields.iter().any(|(k, _)| long(k, "", "")) || m.files.iter().any(|f| long(&f.name, &f.filename, &f.content_type)) {
+        return Ok(());
+    }
     let mut again = Vec::new();
     for (name, v) in &m.fields {
         again.extend_from_slice(format!("--{boundary}\r\ncontent-disposition: form-data; name=\"{}\"\r\n\r\n{v}\r\n", quote(name)).as_bytes());
@@ -673,6 +680,23 @@ fn server_multipart(data: &[u8]) -> Result<(), Finding> {
         return Err(Finding(format!("read back differently: {m:?} then {back:?}")));
     }
     Ok(())
+}
+
+/// A Range header against a file size (the first 8 bytes, little-endian;
+/// small ones mostly): a part lies inside the file and isn't empty.
+fn server_range(data: &[u8]) -> Result<(), Finding> {
+    use load::{RangeInput, ServerRange};
+    if data.len() < 8 {
+        return Ok(());
+    }
+    let (n, rest) = data.split_at(8);
+    let raw = u64::from_le_bytes(n.try_into().expect("8 bytes"));
+    let size = if raw & 1 == 0 { raw % 1000 } else { raw >> 1 };
+    let Ok(header) = std::str::from_utf8(rest) else { return Ok(()) };
+    match load::<ServerRange>(RangeInput { header: Some(header), size }).map_err(|e| Finding(e.0))? {
+        ServerRange::Part { start, end } if start >= end || end > size => Err(Finding(format!("{header:?} on {size} bytes gave {start}..{end}"))),
+        _ => Ok(()),
+    }
 }
 
 /// A stored password hash: one read writes back as the same text, and its

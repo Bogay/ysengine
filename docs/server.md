@@ -106,8 +106,10 @@ out. A broken multipart body is a 400.
 
 `size` is in bytes, `type` is the content type the client sent
 (`application/octet-stream` when it sent none), and `sha256` is the bytes' hash in hex. The
-`handle` names the bytes for the rest of the request: the `blob` asks that keep them, or
-read a byte range of them, are coming in the next step (phase 3 of the server roadmap).
+`handle` names the bytes for the rest of the request: `blob-put(key handle)` keeps them
+(see "Files: blobs"), and `upload-read(handle start end)` reads a few of them (a header,
+a magic number) without keeping them. A handle means nothing to another request or to
+`later` work.
 
 Uploads may be up to `limits.upload-mb` (10 MB); the request gets a 413 past that, before
 the app sees it. Other bodies keep `limits.body-kb` (1 MB), and a form's text fields count
@@ -237,6 +239,54 @@ defn get-user(req):
 
 `backend/server-leaderboard` keeps its scores this way, and `backend/cloud-saves` (the server of the
 [cloud-save](packages/cloud-save.md) package) keeps game saves with a version per slot.
+
+### Files: blobs
+
+Files the app keeps, by key: a path like `pictures/42/cat.png` (1 to 512 bytes, no empty,
+`.` or `..` parts, no leading `/`, no backslashes or control characters). The bytes never
+enter YS: they come from an upload's handle and go out with `blob-reply`.
+
+```yaml
+routes =::
+- [PUT, /pictures/:name, save, {upload: true}]
+- [GET, /pictures/:name, show]
+
+defn save(req):
+  ask blob-put(str("pictures/" req.params.name) req.upload.handle):
+    fn(r): json(201 r)
+
+defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-control" "max-age=3600"))
+```
+
+- `blob-put(key handle)`, `blob-put(key handle type)`: keep an upload of this request (its
+  type unless given): `{"ok" true "key" k "size" n "sha256" hex}`. A put over a key replaces it.
+  `blob-put-text(key text)` / `(key text type)` keeps text (`text/plain; charset=utf-8`
+  unless given; at most `limits.body-kb`).
+- `blob-head(key)`: `{"ok" true "size" n "type" t "sha256" hex "updated" ms}`.
+- `blob-list(prefix)`, `blob-list(prefix {"limit" n "after" key})`: keys in order,
+  `{"ok" true "keys" [..] "next" key}`; `next` (nil at the end) is the `after` for the next page.
+  At most 1,000 a page.
+- `blob-delete(key)`: `{"ok" true "deleted" true|false}`.
+- `blob-text(key)`: `{"ok" true "text" t}` when the file is UTF-8 and no more than `limits.body-kb`.
+- `blob-read(key start end)`: bytes `start..end` (end exclusive, at most `limits.body-kb`
+  of them; `blob-read(key)` from the start) as base64: `{"ok" true "bytes" b64 "start" s
+  "end" e "size" whole}`. `upload-read(handle start end)` does the same for an upload.
+- A missing key answers `{"ok" false "missing" true "error" ..}`.
+- `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
+  `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
+  unless `headers` sets one. The server answers `If-None-Match` (304) and a single
+  `Range` (206, or 416 past the end; `If-Range` honoured) itself. A missing key is a 404.
+  Uploaded files are untrusted, so it also sends `x-content-type-options: nosniff` and
+  `content-security-policy: sandbox` (an uploaded HTML or SVG file runs no script on your
+  site); set your own `content-security-policy` in `headers` to serve your own pages from blobs.
+
+Natively, files live in a folder (`app.yaml` `blobs:`, `.data/blobs/` by default; with
+`--db FILE`, beside that file) by their sha256, so two keys with the same bytes share one
+file, and their keys, sizes and types are in the app's database (the table `_blobs`): back
+the two up together. On Workers they are in an R2 bucket bound as `BLOBS`. `gay-server
+test --db` keeps them beside the test's database and removes them after the file;
+without `--db`, blob asks take scripted answers as any other ask, and a test's reply can
+check `blob: key`.
 
 ### Crypto
 
@@ -469,6 +519,7 @@ fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
 trust-proxy: false    # read the client address from X-Forwarded-For (only behind a proxy that sets it)
 db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
+blobs: .data/blobs    # the blob asks' files (with --db, beside that file)
 tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
@@ -766,6 +817,7 @@ The app runs unchanged, with these differences:
 | | gay-server | Worker |
 |---|---|---|
 | `sql`, `sql-batch`, `kv` | a SQLite file | the D1 database bound as `DB`; migrations run on first use |
+| `blob` asks, `blob-reply` | a folder and the table `_blobs` | the R2 bucket bound as `BLOBS` (key = the blob's key; its sha256 in custom metadata); `build` binds it in a new `wrangler.toml` when main.ys uses blobs (`npx wrangler r2 bucket create <name>-blobs` once) |
 | a failed `sql-batch` | `"at"`: the statement that failed | `"at"`: nil (D1 doesn't say) |
 | `env` | environment variables | the Worker's variables and secrets (`wrangler secret put`) |
 | `ip` | the peer, or `x-forwarded-for` with `trust-proxy` | `CF-Connecting-IP` |

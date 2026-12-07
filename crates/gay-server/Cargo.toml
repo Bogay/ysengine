@@ -44,3 +44,4 @@ libc = "0.2"
 [dev-dependencies]
 # tests/server.rs talks to the server over HTTP.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+base64 = "0.22"

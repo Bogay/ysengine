@@ -88,6 +88,52 @@ defn kv-add:
   (key n): hash-map("kv" hash-map("add" key "n" n))
   (key n ttl): hash-map("kv" hash-map("add" key "n" n "ttl" ttl))
 
+# ---- files: blobs, kept by the server (a folder natively, R2 on Workers)
+# Keys are paths like "pictures/cat.png". Uploads arrive as handles
+# (req.upload, req.files), which only these asks use: bytes never enter YS.
+
+# Keep an upload of this request under key. Answer: {"ok" "key" "size" "sha256"}.
+defn blob-put:
+  (key handle): hash-map("blob" hash-map("put" key "from" handle))
+  (key handle type): hash-map("blob" hash-map("put" key "from" handle "type" type))
+
+# Keep text under key (type: text/plain; charset=utf-8 unless given).
+defn blob-put-text:
+  (key t): hash-map("blob" hash-map("put" key "text" str(t)))
+  (key t type): hash-map("blob" hash-map("put" key "text" str(t) "type" type))
+
+# Answer: {"ok" "size" "type" "sha256" "updated"}, or {"ok" false "missing" true}.
+defn blob-head(key): hash-map("blob" hash-map("head" key))
+
+# Keys starting with prefix, in order, after `after`. Answer: {"ok" "keys" "next"}
+# (next: the key to list after for more, nil at the end).
+defn blob-list:
+  (prefix): hash-map("blob" hash-map("list" prefix))
+  (prefix opts): hash-map("blob" merge(opts hash-map("list" prefix)))
+
+defn blob-delete(key): hash-map("blob" hash-map("delete" key))
+
+# A stored file as text (UTF-8, at most limits.body-kb). Answer: {"ok" "text"}.
+defn blob-text(key): hash-map("blob" hash-map("text" key))
+
+# Bytes start..end (end exclusive, at most limits.body-kb of them) as base64.
+# Answer: {"ok" "bytes" "start" "end" "size"}.
+defn blob-read:
+  (key): hash-map("blob" hash-map("read" key))
+  (key start end): hash-map("blob" hash-map("read" key "start" start "end" end))
+
+# The same for an upload of this request, by handle (a header, magic bytes).
+defn upload-read:
+  (handle): hash-map("blob" hash-map("read-upload" handle))
+  (handle start end): hash-map("blob" hash-map("read-upload" handle "start" start "end" end))
+
+# Send a stored file: content-type, ETag (its sha256), Range (206) and
+# If-None-Match (304) are the server's. headers: more of them, like
+# cache-control (no-cache unless given). A missing key is a 404.
+defn blob-reply:
+  (key): blob-reply(key {})
+  (key headers): hash-map("reply" hash-map("status" 200 "headers" headers "blob" key))
+
 # ---- crypto (done by the server; answers are plain values)
 
 # Hex SHA-256 of text, and HMAC-SHA256 of text with key; opts {"out"
