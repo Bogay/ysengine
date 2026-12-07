@@ -277,6 +277,31 @@ In headless Chromium the same games got 30% to 40% faster (Nightglow 12.7 to 8.2
 WebGL2), and every game in `gay-engine bench` was as fast or faster. The operator advice
 for libys above doesn't apply on ysc: write `a + b` and `p.x`.
 
+### The register VM (`GAY_YSC_VM=1`, being built)
+
+ysc can run function bodies on a register VM instead of walking their expression tree
+(design: "A faster YS interpreter core"). It is off by default while it is built; set
+`GAY_YSC_VM=1` to try it. Each function compiles on its first call to a flat list of
+operations over numbered registers; operators and compares work on registers in place,
+calls pass their arguments as a slice of registers, and frames live on one stack of
+register windows instead of a vector per call. `try` and `defonce` still run on the tree
+evaluator, and the debugger and the profiler turn the VM off (`run --profile` and `shot
+--profile` time the tree evaluator, so time the VM by the `ms/update` line `shot` prints).
+
+Median ms per update over 600 ticks of the stress tests (headless desktop, 3 runs each,
+the same pictures and states on both):
+
+| stress test | tree evaluator | VM |
+|---|---:|---:|
+| Nightglow | 7.5 | 5.7 |
+| Bramblekeep | 4.4 | 3.8 |
+| Tidecairn | 7.8 | 4.8 |
+
+`scripts/vm-parity.sh` checks it against the tree evaluator: ysc's tests and every game
+test suite on the VM, then each game run headless on both, comparing the final picture,
+state, exit code and output byte for byte (`scripts/vm-parity.sh --ticks 600 DIR:INPUT.jsonl`
+for other games). `crates/ysc/tests/vm.rs` compares values and errors program by program.
+
 ### Small vectors
 
 A vector of up to 32 items is one shared slice in ysc (copied whole by a change); longer

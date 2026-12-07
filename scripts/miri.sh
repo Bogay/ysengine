@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Miri: runs tests in an interpreter that catches undefined behaviour (a bad
 # pointer, a use after free, a misaligned or uninitialized read) that a
-# normal run lets pass. The only unsafe code we own is ysc's counting
-# allocator (crates/ysc/src/mem.rs); crates/ysc/tests/miri.rs runs it and a
-# small program on it (about a minute).
+# normal run lets pass. The unsafe code we own is ysc's counting allocator
+# (crates/ysc/src/mem.rs) and the VM's register stack (crates/ysc/src/vm.rs);
+# crates/ysc/tests/miri.rs runs both and a small program (a few minutes).
 #
 #   scripts/miri.sh   # scripts/check.sh --full
 #

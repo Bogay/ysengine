@@ -1,5 +1,6 @@
-//! Small runs of the code around ysc's one piece of `unsafe` (the counting
-//! allocator, src/mem.rs) and the values it allocates, sized for Miri:
+//! Small runs of the code around ysc's `unsafe` (the counting allocator,
+//! src/mem.rs, and the VM's register stack, src/vm.rs) and the values they
+//! hold, sized for Miri:
 //! `cargo +nightly miri test -p ysc --test miri` (scripts/check.sh --full,
 //! scripts/miri.sh) checks them for undefined behaviour. They pass as plain
 //! tests too.
@@ -60,4 +61,33 @@ fn values_drop_cleanly() {
     // The atom outlives the runtime and the other handle to it.
     assert!(matches!(copy, Value::Atom(_)));
     drop(copy);
+}
+
+#[test]
+fn the_vm_register_stack_holds() {
+    // The register VM (src/vm.rs) keeps frames in windows on a raw-pointer
+    // stack of segments. Deep enough calls to cross into a second segment
+    // (4096 registers), an error thrown from deep inside (every window
+    // cleared and popped as it unwinds), `try` run by the tree evaluator on
+    // VM registers, closures, a loop with `recur`, and moved arguments.
+    let big = std::thread::Builder::new().stack_size(256 << 20);
+    big.spawn(|| {
+        ysc::vm::set_enabled(true);
+        let mut rt = Runtime::new();
+        let v = rt
+            .load(
+                r#"(defn down [n acc] (if (< n 1) (count acc) (+ 1 (down (- n 1) (assoc acc :n n)))))
+                   (defn boom [n] (if (< n 1) (throw (ex-info "deep" {})) (+ 1 (boom (- n 1)))))
+                   (defn caught [] (try (boom 300) (catch Exception e (ex-message e))))
+                   (defn adder [k] (fn [x] (+ x k)))
+                   (defn sum [n] (loop [i 0 s 0.0] (if (< i n) (recur (+ i 1) (+ s 0.5)) s)))
+                   [(down 700 {}) (caught) (down 50 {}) ((adder 3) 4) (sum 10)]"#,
+            )
+            .unwrap();
+        ysc::vm::set_enabled(false);
+        assert_eq!(ysc::value::pr_str(&v), r#"[701 "deep" 51 7 5.0]"#);
+    })
+    .unwrap()
+    .join()
+    .unwrap();
 }

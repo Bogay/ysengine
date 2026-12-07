@@ -67,6 +67,10 @@ release *args:
 perf *args:
     scripts/perf.sh {{args}}
 
+# The register VM (GAY_YSC_VM=1) against the tree evaluator: tests, pictures and states of every game
+vm-parity *args:
+    scripts/vm-parity.sh {{args}}
+
 # Physics games online in every desktop/browser peer pairing, checked for desyncs
 net-physics *args:
     scripts/net-physics.sh {{args}}
