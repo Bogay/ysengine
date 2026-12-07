@@ -804,9 +804,6 @@ fn csv(data: &[u8]) {
     }
 }
 
-/// Markdown through the markdown plugin's natives, as a notes app calls
-/// them: parsed, searched for a word of its own, counted and written as
-/// HTML, and as a web site calls md-page. Errors are fine; a panic or a hang is the finding.
 /// The longest a plugin call in these cases may take, as a game's update
 /// may (ysc's time limit; wasm modules look at it between fuel slices).
 const PLUGIN_CALL_MS: f64 = 250.0;
@@ -932,6 +929,9 @@ fn wasm_answer(data: &[u8]) -> Result<(), Finding> {
     Ok(())
 }
 
+/// Markdown through the markdown plugin's natives, as a notes app calls
+/// them: parsed, searched for a word of its own, counted and written as
+/// HTML, and as a web site calls md-page. Errors are fine; a panic or a hang is the finding.
 fn markdown(data: &[u8]) {
     use ysc_host::ysc::map::Map;
     use ysc_host::ysc::value::Value as V;
