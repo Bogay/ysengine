@@ -33,6 +33,7 @@ pub mod reader;
 mod unicode_names;
 pub mod value;
 pub mod vector;
+pub mod vm;
 
 use eval::{Compiler, Env, Flow, Thrown, call, enter, env, find_var, flow_msg};
 use std::fmt;

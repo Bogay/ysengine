@@ -260,6 +260,12 @@ else
   step game-tests game_tests "${suites[@]}"
 fi
 
+# The register VM against the tree evaluator (scripts/vm-parity.sh, a few
+# minutes): with --full, or when ysc changed.
+if [ $full = 1 ] || echo "${changed:-}" | grep -q '^crates/ysc/'; then
+  step vm-parity scripts/vm-parity.sh
+fi
+
 # Built-in packages (packages/<name>/): their tests in a throwaway game, and
 # vendored copies in games/*/plugins/ must match. Quick, so always all of them.
 if ls -d packages/*/ >/dev/null 2>&1; then
