@@ -201,7 +201,8 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   blends the old clip out and the new one in over 0.2 seconds after a switch
   (the player keeps the old clip and its time in `from`). `loop: false`
   passes through to the mesh, and so does an `anim` that is already a blend
-  list `[[clip time weight] ...]`. The engine checks the clip names when it
+  list `[[clip time weight] ...]`, and `attach` (things held on the mesh's
+  bones; see the README). The engine checks the clip names when it
   draws, so a wrong one is an error then. A non-looping mesh clip sends no
   `end` event: the prelude does not know its length (`{"pick" "mesh"}` does).
   A timeline clip on the same entity still poses it, as on any entity.

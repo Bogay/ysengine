@@ -74,8 +74,13 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option
         Sorted::Channel(ask) => crate::channels::perform(ask, me.as_ref(), deadline).await,
         Sorted::Password(effect) => {
             let work = async {
-                let Ok(_permit) = ctx.hashes.clone().acquire_owned().await else { return failed("the server is stopping") };
-                tokio::task::spawn_blocking(move || password::perform(&effect, Own::Argon2id, password::COST, fill).unwrap_or_else(|| failed("not a password ask")))
+                let Ok(permit) = ctx.hashes.clone().acquire_owned().await else { return failed("the server is stopping") };
+                // The permit goes with the hash, so one still running after
+                // its request timed out still counts against limits.hashes.
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    password::perform(&effect, Own::Argon2id, password::COST, fill).unwrap_or_else(|| failed("not a password ask"))
+                })
                     .await
                     .unwrap_or_else(failed)
             };
