@@ -102,10 +102,29 @@ it lasts `secs + release` seconds (at most 30).
 | `fm-ratio`, `fm-depth` | 1, 0 | FM: a sine at `fm-ratio` times the pitch bends the wave's phase by up to `fm-depth` radians (bells at ratio 3.5, electric pianos at 1 with depth 1 to 3) |
 | `cutoff`, `resonance` | off, 0 | a resonant low-pass filter, Hz |
 | `filter-env` | 0 | Hz added to `cutoff` at the envelope's peak: a filter sweep that follows the note |
+| `formant` | none | a sung vowel, `"a"`, `"e"`, `"i"`, `"o"` or `"u"`, or a list of up to 16 that the note moves through evenly from start to end (`["o" "a"]` opens up): see [Vowels](#vowels) |
 | `glide-from`, `glide` | none, 0.1 | start at this pitch (a note or Hz) and glide to the note over `glide` seconds |
 | `vibrato`, `vibrato-rate` | 0, 5 | semitones, Hz |
 | `volume` | 0.5 | 0 to 1 |
 | `seed` | 0 | for noise and the unison voices' phases |
+
+### Vowels
+
+`formant` passes the wave through three band-pass filters at the formants of a sung vowel (an
+alto's), so a saw or a square sounds like a voice singing it: choir pads, chants and "aah"
+hits. A bright wave with plenty of harmonics (`saw`, `square`) works best, and a few detuned
+`voices` make a choir of one note. A list of vowels moves through them, so `["o" "a" "o"]`
+opens and closes. The formants stay where they are whatever the pitch, as in a real voice.
+
+```yaml
+CHOIR =:: {wave: saw, note: A3, secs: 1.5, attack: 0.3, release: 0.8, voices: 5, detune: 18, vibrato: 0.15, formant: [o, a]}
+
+defn init(env):
+  # A chord of three choir notes, mixed down to one sound.
+  notes =: map(\(synth-tone(assoc(CHOIR "note" _))) ["A3" "C#4" "E4"])
+  fx: hash-map()
+    make-sound("choir" synth-mix(notes))
+```
 
 A sequencer can make one note per instrument and play it at other pitches with `play-sound`'s
 `"pitch"` (`2^(semitones/12)`), or make each note it needs: a few hundred milliseconds of

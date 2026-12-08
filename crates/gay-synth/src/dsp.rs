@@ -164,6 +164,84 @@ impl LowPass {
     }
 }
 
+/// A band-pass filter (the same state-variable filter), with a gain of 1 at
+/// its centre.
+#[derive(Default)]
+pub struct BandPass {
+    ic1: f64,
+    ic2: f64,
+}
+
+impl BandPass {
+    /// Filter one sample around `centre` Hz, `width` Hz wide.
+    pub fn run(&mut self, x: f64, centre: f64, width: f64, rate: f64) -> f64 {
+        let fc = centre.clamp(10.0, rate * 0.45);
+        let g = libm::tan(PI * fc / rate);
+        let k = (width / fc).clamp(0.01, 2.0);
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let a2 = g * a1;
+        let a3 = g * a2;
+        let v3 = x - self.ic2;
+        let v1 = a1 * self.ic1 + a2 * v3;
+        let v2 = self.ic2 + a2 * self.ic1 + a3 * v3;
+        self.ic1 = 2.0 * v1 - self.ic1;
+        self.ic2 = 2.0 * v2 - self.ic2;
+        k * v1
+    }
+}
+
+/// A sung vowel: three formants, each a centre (Hz), a width (Hz) and a
+/// gain. An alto's, from the usual tables (Csound's formant table).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vowel(pub [[f64; 3]; 3]);
+
+impl Vowel {
+    pub const NAMES: &'static str = "a, e, i, o or u";
+
+    pub fn from_name(s: &str) -> Option<Vowel> {
+        // dB to gain: 10^(dB/20).
+        let db = |d: f64| libm::pow(10.0, d / 20.0);
+        let v = |f: [f64; 3], w: [f64; 3], g: [f64; 3]| Vowel([[f[0], w[0], db(g[0])], [f[1], w[1], db(g[1])], [f[2], w[2], db(g[2])]]);
+        Some(match s {
+            "a" => v([800.0, 1150.0, 2800.0], [80.0, 90.0, 120.0], [0.0, -4.0, -20.0]),
+            "e" => v([400.0, 1600.0, 2700.0], [60.0, 80.0, 120.0], [0.0, -24.0, -30.0]),
+            "i" => v([350.0, 1700.0, 2700.0], [50.0, 100.0, 120.0], [0.0, -20.0, -30.0]),
+            "o" => v([450.0, 800.0, 2830.0], [70.0, 80.0, 100.0], [0.0, -9.0, -16.0]),
+            "u" => v([325.0, 700.0, 2530.0], [50.0, 60.0, 170.0], [0.0, -12.0, -30.0]),
+            _ => return None,
+        })
+    }
+
+    /// The vowel `k` of the way (0 to 1) from `self` to `b`.
+    pub fn lerp(&self, b: &Vowel, k: f64) -> Vowel {
+        let mut out = self.0;
+        for (o, (x, y)) in out.iter_mut().zip(self.0.iter().zip(b.0.iter())) {
+            for j in 0..3 {
+                o[j] = x[j] + (y[j] - x[j]) * k;
+            }
+        }
+        Vowel(out)
+    }
+}
+
+/// The vowel at fraction `k` (0 to 1) of a list of vowels spread evenly
+/// over a note.
+pub fn vowel_at(vowels: &[Vowel], k: f64) -> Vowel {
+    match vowels.len() {
+        0 => Vowel([[0.0; 3]; 3]),
+        1 => vowels[0],
+        n => {
+            let x = k.clamp(0.0, 1.0) * (n - 1) as f64;
+            let i = (x as usize).min(n - 2);
+            vowels[i].lerp(&vowels[i + 1], x - i as f64)
+        }
+    }
+}
+
+/// Formants lose most of a wave's energy; this brings a saw back to about
+/// its loudness without them.
+const FORMANT_GAIN: f64 = 6.0;
+
 /// A one-pole high-pass filter.
 #[derive(Default)]
 pub struct HighPass {
@@ -357,6 +435,8 @@ pub struct Tone {
     pub cutoff: Option<f64>,
     pub resonance: f64,
     pub filter_env: f64,
+    /// Sung vowels, spread evenly from the start to the end of the note.
+    pub formant: Vec<Vowel>,
     pub volume: f64,
     pub seed: u64,
     pub rate: f64,
@@ -384,6 +464,7 @@ impl Default for Tone {
             cutoff: None,
             resonance: 0.0,
             filter_env: 0.0,
+            formant: Vec::new(),
             volume: 0.5,
             seed: 0,
             rate: 44100.0,
@@ -430,6 +511,7 @@ pub fn render_tone(p: &Tone) -> Vec<f64> {
         .collect();
     let mut fm = Osc::new(Wave::Sine, 0.0, 0);
     let mut lp = LowPass::default();
+    let mut bands: [BandPass; 3] = Default::default();
     let gain = p.volume / (n as f64).sqrt();
     for i in 0..len {
         let t = i as f64 * dt;
@@ -452,6 +534,15 @@ pub fn render_tone(p: &Tone) -> Vec<f64> {
         s /= OVERSAMPLE as f64;
         if let Some(c) = p.cutoff {
             s = lp.run(s, c + p.filter_env * env, p.resonance, rate);
+        }
+        if !p.formant.is_empty() {
+            let v = vowel_at(&p.formant, i as f64 / len.max(1) as f64);
+            let x = s;
+            s = 0.0;
+            for (b, [f, w, g]) in bands.iter_mut().zip(v.0) {
+                s += g * b.run(x, f, w, rate);
+            }
+            s *= FORMANT_GAIN;
         }
         out.push((s * env * gain).clamp(-1.0, 1.0));
     }
@@ -581,5 +672,39 @@ mod tests {
     fn mix_places_parts() {
         let m = mix(&[Part { samples: vec![0.5; 4], at: 0, gain: 1.0 }, Part { samples: vec![0.25; 4], at: 2, gain: 2.0 }]);
         assert_eq!(m, vec![0.5, 0.5, 1.0, 1.0, 0.5, 0.5]);
+    }
+
+    /// The power of `x` at `f` Hz (a Goertzel filter).
+    fn power_at(x: &[f64], f: f64, rate: f64) -> f64 {
+        let w = 2.0 * PI * f / rate;
+        let c = 2.0 * libm::cos(w);
+        let (mut s1, mut s2) = (0.0, 0.0);
+        for v in x {
+            let s0 = v + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        (s1 * s1 + s2 * s2 - c * s1 * s2) / (x.len() as f64 * x.len() as f64)
+    }
+
+    #[test]
+    fn formants_shape_the_vowel() {
+        let sing = |v: &[&str]| {
+            let formant = v.iter().map(|n| Vowel::from_name(n).unwrap()).collect();
+            render_tone(&Tone { wave: Wave::Saw, freq: 100.0, secs: 1.0, release: 0.0, formant, ..Tone::default() })
+        };
+        let (a, u) = (sing(&["a"]), sing(&["u"]));
+        // "a" is open (800 Hz strong), "u" closed (300 Hz strong, 800 weak).
+        assert!(power_at(&a, 800.0, 44100.0) > power_at(&u, 800.0, 44100.0) * 4.0);
+        assert!(power_at(&u, 300.0, 44100.0) > power_at(&a, 300.0, 44100.0) * 2.0);
+        // About as loud as the plain saw.
+        let plain = render_tone(&Tone { wave: Wave::Saw, freq: 100.0, secs: 1.0, release: 0.0, ..Tone::default() });
+        let k = rms(&a) / rms(&plain);
+        assert!((0.3..2.0).contains(&k), "{k}");
+        // Two vowels: the start is the first, the end the second.
+        let au = sing(&["a", "u"]);
+        let (start, end) = (&au[..8000], &au[au.len() - 8000..]);
+        assert!(power_at(start, 800.0, 44100.0) > power_at(end, 800.0, 44100.0) * 4.0);
+        assert!(Vowel::from_name("y").is_none());
     }
 }

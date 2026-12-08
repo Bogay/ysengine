@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sung vowels in the synth.** `synth-tone` takes `formant`: a vowel (`a`, `e`, `i`, `o`, `u`)
+  or a list the note moves through, for choir pads and chants from a saw (docs/synth.md,
+  "Vowels").
 - **`defshader` shaders on meshes.** `shader` and `params` work on `mesh`, `billboard`,
   `meshes`, `billboards` and `ribbon`: the shader makes the surface colour, then light and fog
   apply. Mesh shaders also read `world-pos`, `world-normal` and `view-dir`, for rims, dissolves,
