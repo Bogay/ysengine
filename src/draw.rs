@@ -547,6 +547,12 @@ pub trait Textures {
     fn shader(&mut self, _name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
         None
     }
+    /// Whether shader `id` can draw 2D shapes (`three` false) or meshes
+    /// (true): a shader that reads `world-pos` only works on meshes, and
+    /// the reason when it can't.
+    fn shader_works(&mut self, _id: u32, _three: bool) -> Result<(), String> {
+        Ok(())
+    }
     /// The draw commands a `{particles: name ...}` command stands for (its
     /// name already scoped), from the game's particle systems
     /// (`gay_particles::Library::expand`) at the renderer's `vfx-quality`.
@@ -909,6 +915,8 @@ pub struct Draw3d {
     /// A `ribbon`: its strip is built from the camera when drawn (`mesh`
     /// is `RIBBON_MESH`, `model` the identity).
     pub ribbon: Option<Box<crate::mesh::Ribbon>>,
+    /// A `defshader` shader's id and its params, None for the built-in one.
+    pub shader: Option<Box<(u32, [f32; MAX_PARAMS])>>,
 }
 
 /// The `Draw3d::mesh` of a ribbon: no stored mesh.
@@ -1112,7 +1120,8 @@ impl Scene3d {
             match d.billboard {
                 _ if d.blend == Blend::Add => glow.push((i, model)),
                 Some(b) => boards.push((dist(b.pos), i, model)),
-                None if inf.see_through || d.tint[3] < 1.0 || d.ribbon.is_some() => clear.push((i, model)),
+                // A shader may make any pixel see-through.
+                None if inf.see_through || d.tint[3] < 1.0 || d.ribbon.is_some() || d.shader.is_some() => clear.push((i, model)),
                 // A single mesh is a unit of its own; a batch's items share one.
                 None => opaque.push((0.0, if d.batch > 0 { d.batch as u64 } else { (1 << 32) + i as u64 }, dist(centre), i, model)),
             }
@@ -1908,7 +1917,7 @@ impl<'a> Builder<'a> {
                 return Ok(());
             }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
-            let problem = self.use_shader(name, cmd);
+            let problem = self.use_shader(name, cmd, false);
             if self.shader != 0 {
                 self.posts.push((self.shader, self.params));
             }
@@ -1918,7 +1927,7 @@ impl<'a> Builder<'a> {
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         let mut problem = Ok(());
         if let Some(name) = cmd.get("shader").and_then(N::as_str) {
-            problem = self.use_shader(name, cmd);
+            problem = self.use_shader(name, cmd, false);
         }
         let (outer_blend, outer_lit, outer_normal) = (self.blend, self.lit, self.normal);
         if unlit(cmd) {
@@ -2106,6 +2115,7 @@ impl<'a> Builder<'a> {
             }
             let t = self.texture3d(cmd, "mesh", "texture")?;
             let blend = self.blend3(cmd)?;
+            let (shader, shader_problem) = self.shader3(cmd);
             let (scene, pass) = self.scene3d();
             scene.draws.push(Draw3d {
                 mesh: id,
@@ -2121,6 +2131,7 @@ impl<'a> Builder<'a> {
                 batch: 0,
                 blend,
                 ribbon: None,
+                shader: shader.clone(),
             });
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
@@ -2131,7 +2142,7 @@ impl<'a> Builder<'a> {
             if let Some(attach) = cmd.get("attach") {
                 self.attach(attach, base, layers.as_deref(), looping, model)?;
             }
-            return t.problem.map_or(Ok(()), Err);
+            return shader_problem.and(t.problem.map_or(Ok(()), Err));
         } else if cmd.get("billboard").is_some() {
             let t = self.texture3d(cmd, "billboard", "billboard")?;
             let (texture, mut uv_rect, [rw, rh]) = (t.texture, t.uv_rect, t.size);
@@ -2157,10 +2168,24 @@ impl<'a> Builder<'a> {
             let (linear, repeat, uv_offset) = (t.linear, t.repeat, t.uv_offset);
             let model = crate::mesh::IDENTITY;
             let blend = self.blend3(cmd)?;
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None });
-            return t.problem.map_or(Ok(()), Err);
+            let (shader, shader_problem) = self.shader3(cmd);
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader });
+            return shader_problem.and(t.problem.map_or(Ok(()), Err));
         }
         Ok(())
+    }
+
+    /// A 3D draw's `shader:` with its `params:` (None: the built-in), and
+    /// what was wrong with them (drawn with the built-in shader then).
+    fn shader3<'v, N: Node<'v>>(&mut self, cmd: N) -> (Option<Box<(u32, [f32; MAX_PARAMS])>>, Result<(), String>) {
+        let Some(name) = cmd.get("shader").filter(|v| !v.is_null()) else { return (None, Ok(())) };
+        let Some(name) = name.as_str() else { return (None, Err(format!("shader needs a name, not {}", name.to_json()))) };
+        let saved = (self.shader, self.params);
+        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+        let r = self.use_shader(name, cmd, true);
+        let out = (self.shader != 0).then(|| Box::new((self.shader, self.params)));
+        (self.shader, self.params) = saved;
+        (out, r)
     }
 
     /// A 3D draw's blend: its own `blend:`, else its group's.
@@ -2246,6 +2271,7 @@ impl<'a> Builder<'a> {
         let id = self.textures.mesh(&self.sc(name))?;
         let t = self.texture3d(cmd, "meshes", "texture")?;
         let blend = self.blend3(cmd)?;
+        let (shader, shader_problem) = self.shader3(cmd);
         self.batch3d += 1;
         let (batch, xf3) = (self.batch3d, self.xf3);
         let pick = cmd.get("id").and_then(N::as_str).filter(|_| self.ids.is_some() && !self.no_ids).map(str::to_string);
@@ -2275,6 +2301,7 @@ impl<'a> Builder<'a> {
                 batch,
                 blend,
                 ribbon: None,
+                shader: shader.clone(),
             });
             if pick.is_some() {
                 models.push(model);
@@ -2287,7 +2314,7 @@ impl<'a> Builder<'a> {
                 ids.push(IdRecord { shape: IdShape { id: name.clone(), hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
             }
         }
-        t.problem.map_or(Ok(()), Err)
+        shader_problem.and(t.problem.map_or(Ok(()), Err))
     }
 
     /// `{billboards: [x y z ...], billboard: image}`: many billboards of one
@@ -2339,6 +2366,7 @@ impl<'a> Builder<'a> {
         let unlit = unlit(cmd);
         let id = self.textures.mesh("billboard")?;
         let blend = self.blend3(cmd)?;
+        let (shader, shader_problem) = self.shader3(cmd);
         self.batch3d += 1;
         let batch = self.batch3d;
         let (w0, h0) = (cmd.get("w").and_then(N::as_f64).map(|x| x as f32), cmd.get("h").and_then(N::as_f64).map(|x| x as f32));
@@ -2371,10 +2399,11 @@ impl<'a> Builder<'a> {
                 batch,
                 blend,
                 ribbon: None,
+                shader: shader.clone(),
             });
         }
         self.scene3d().0.draws.extend(items);
-        t.problem.map_or(Ok(()), Err)
+        shader_problem.and(t.problem.map_or(Ok(()), Err))
     }
 
     /// `{ribbon: [x y z ...]}`: a strip through two or more points, turned
@@ -2429,6 +2458,7 @@ impl<'a> Builder<'a> {
         let t = self.texture3d(cmd, "ribbon", "texture")?;
         let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let blend = self.blend3(cmd)?;
+        let (shader, shader_problem) = self.shader3(cmd);
         let ribbon = Some(Box::new(mesh::Ribbon { points, widths, colors, facing, uv_length }));
         self.scene3d().0.draws.push(Draw3d {
             mesh: RIBBON_MESH,
@@ -2444,8 +2474,9 @@ impl<'a> Builder<'a> {
             batch: 0,
             blend,
             ribbon,
+            shader,
         });
-        t.problem.map_or(Ok(()), Err)
+        shader_problem.and(t.problem.map_or(Ok(()), Err))
     }
 
     /// The image a 3D draw names under `key` (with the command's `region` and
@@ -2853,10 +2884,13 @@ impl<'a> Builder<'a> {
     }
 
     /// Select shader `name` for the next shape, with params from `cmd`.
-    fn use_shader<'v, N: Node<'v>>(&mut self, name: &str, cmd: N) -> Result<(), String> {
+    fn use_shader<'v, N: Node<'v>>(&mut self, name: &str, cmd: N, three: bool) -> Result<(), String> {
         let Some((id, params)) = self.textures.shader(&self.sc(name)) else {
             return Err(format!("unknown or broken shader {name:?}"));
         };
+        if let Err(e) = self.textures.shader_works(id, three) {
+            return Err(format!("shader {name}: {e}"));
+        }
         self.shader = id;
         self.params = [0.0; MAX_PARAMS];
         let given = cmd.get("params").filter(|g| g.is_map());

@@ -352,7 +352,11 @@ fn layout_params(list: &[serde_json::Value]) -> Result<(Vec<draw::ShaderParam>, 
 /// A shader from the game's `defshader` table, checked and ready to build.
 pub struct ShaderSource {
     pub name: String,
-    pub wgsl: String,
+    /// The 2D module, or why it doesn't validate (a shader that reads
+    /// `world-pos` works on meshes only).
+    pub wgsl: Result<String, String>,
+    /// The module for meshes and billboards, or why it doesn't validate.
+    pub wgsl3d: Result<String, String>,
     /// Its parameters, as the game names them in `params: {...}`.
     pub params: Arc<[draw::ShaderParam]>,
 }
@@ -377,9 +381,12 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
         };
         let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
         let wgsl = shader_module_source(body, &fields);
-        match validate_wgsl(&wgsl) {
-            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params: params.into() }),
-            Err(e) => problems.push(format!("shader {name}:\n{e}")),
+        let wgsl3d = shader_module_source_3d(body, &fields);
+        let (two, three) = (validate_wgsl(&wgsl).map(|()| wgsl), validate_wgsl(&wgsl3d).map(|()| wgsl3d));
+        match (two, three) {
+            // Broken for both: the 2D message, as before meshes took shaders.
+            (Err(e), Err(_)) => problems.push(format!("shader {name}:\n{e}")),
+            (wgsl, wgsl3d) => ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into() }),
         }
     }
     (ok, problems)
@@ -464,6 +471,9 @@ pub struct Gpu {
     pipeline_layout: wgpu::PipelineLayout,
     params_layout: wgpu::BindGroupLayout,
     shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
+    /// By shader id: why it can't draw 2D (None: it can), and its module
+    /// for meshes or why it has none (see `ShaderSource`).
+    shaders3d: HashMap<u32, (Option<String>, Result<String, String>)>,
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
     /// The game's particle systems (and its hosted games', scoped), for
@@ -771,6 +781,11 @@ struct ParticleGpu {
 struct Three {
     /// One per blend mode (`draw::Blend::index`).
     pipelines: [wgpu::RenderPipeline; 2],
+    /// For `defshader` shaders on meshes: the 3D groups plus the shader's
+    /// params (group 2, as in 2D), and each shader's pipelines (by its id),
+    /// made the first time a frame draws with it.
+    shader_layout: wgpu::PipelineLayout,
+    shaders: HashMap<u32, [wgpu::RenderPipeline; 2]>,
     /// Each scene gets its own uniforms (camera and light), since a frame
     /// may draw several.
     layout: wgpu::BindGroupLayout,
@@ -823,9 +838,12 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 /// Floats in the 3D shader's uniforms (`U3`): a mat4, six vec4s and
 /// `MAX_POINT_LIGHTS` lights of two vec4s each (416 bytes).
-const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8;
+const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4;
 
-const SHADER_3D: &str = r#"
+/// The 3D pass's uniforms, vertex shader and lighting, shared by the
+/// built-in fragment shader (`SHADER_3D`) and `defshader` ones on meshes
+/// (`shader_module_source_3d`).
+const COMMON_3D: &str = r#"
 // Point lights (mesh::PointLight): pos_range: x y z range, color: linear rgb.
 struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
 // sun_dir: xyz and (w) 1 for an editor's full-bright face shading;
@@ -835,12 +853,14 @@ struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
 struct U3 {
     view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32>,
     eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, points: array<PointLight, 8>,
+    // The canvas size and game time, as `defshader` shaders read them.
+    size: vec2<f32>, time: f32, _pad3: f32,
 };
 @group(0) @binding(0) var<uniform> u: U3;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 
-struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32>, @location(4) world: vec3<f32> };
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32>, @location(4) world: vec3<f32>, @location(5) xy: vec2<f32> };
 
 @vertex fn vs(
     @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>, @location(11) uv: vec2<f32>,
@@ -859,10 +879,15 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     // `offset` moves the uvs before the region places them; `repeat` is
     // the sampler's address mode.
     o.uv = uv_rect.xy + (uv + vec2<f32>(n1.w, n2.w)) * uv_rect.zw;
+    // Where on the canvas, in logical pixels (a shader's `xy`).
+    let ndc = o.pos.xy / o.pos.w;
+    o.xy = vec2<f32>((ndc.x * 0.5 + 0.5) * u.size.x, (0.5 - ndc.y * 0.5) * u.size.y);
     return o;
 }
 
-@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+// Light, cut out and fog the surface colour `c` (vertex colour times tint
+// times texture, or what a shader made of them).
+fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
     // An editor's cut-y: nothing above it. Off, no pixel changes.
     if (u.fog_range.w > 0.5 && i.world.y > u.fog_range.z) { discard; }
     let n = normalize(i.normal);
@@ -885,7 +910,6 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
         lit = lit + p.color.rgb * (fall * fall * max(dot(n, to / max(d, 1e-6)), 0.0));
     }
     let light = mix(lit, vec3<f32>(1.0), i.unlit);
-    let c = i.color * textureSample(tex, samp, i.uv);
     // Cut out clear texels so they leave the depth buffer alone.
     if (c.a < 0.01) { discard; }
     var rgb = c.rgb * light;
@@ -897,6 +921,23 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     return vec4<f32>(rgb, c.a);
 }
 "#;
+
+const DEFAULT_FS_3D: &str = r#"
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    return ys_finish3(i, i.color * textureSample(tex, samp, i.uv));
+}
+"#;
+
+/// A `defshader` shader on meshes: its colour, then the scene's light and
+/// fog, as the built-in shader does with the texture's.
+fn shader_module_source_3d(body: &str, fields: &str) -> String {
+    format!(
+        "{COMMON_3D}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+         @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
+         fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
+         @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {{\n    return ys_finish3(i, ys_shader(i));\n}}\n"
+    )
+}
 
 /// Texture ids from here on name `post_targets`, not `textures`.
 const POST_TEXTURE: u32 = 0xFFFF_0000;
@@ -1158,6 +1199,7 @@ impl Gpu {
             pipeline_layout: layout,
             params_layout,
             shader_names: HashMap::new(),
+            shaders3d: HashMap::new(),
             shader_source: serde_json::Value::Null,
             particles: gay_particles::Library::new(),
             vfx_quality: 1.0,
@@ -1259,10 +1301,20 @@ impl Gpu {
         self.pipelines.truncate(1);
         self.shader_names.clear();
         let (ok, problems) = compile_shaders(shaders);
+        self.shaders3d.clear();
+        if let Some(t) = &mut self.three {
+            t.shaders.clear();
+        }
         for sh in ok {
-            let pipeline = make_pipelines(&self.device, &self.pipeline_layout, self.format, &sh.wgsl);
+            // A mesh-only shader keeps a slot: 2D draws with it are refused (`shader_works`).
+            let pipeline = match &sh.wgsl {
+                Ok(src) => make_pipelines(&self.device, &self.pipeline_layout, self.format, src),
+                Err(_) => self.pipelines[0].clone(),
+            };
             self.pipelines.push(pipeline);
-            self.shader_names.insert(sh.name, ((self.pipelines.len() - 1) as u32, sh.params));
+            let id = (self.pipelines.len() - 1) as u32;
+            self.shaders3d.insert(id, (sh.wgsl.err(), sh.wgsl3d));
+            self.shader_names.insert(sh.name, (id, sh.params));
         }
         problems
     }
@@ -2041,7 +2093,10 @@ impl Gpu {
             .collect();
         scenes.sort_by_key(|&(k, s)| (k, s.order));
         if !scenes.is_empty() {
-            self.prepare_3d(target_size);
+            let mut used: Vec<u32> = scenes.iter().flat_map(|(_, s)| s.draws.iter().filter_map(|d| d.shader.as_ref().map(|b| b.0))).collect();
+            used.sort_unstable();
+            used.dedup();
+            self.prepare_3d(target_size, &used);
         }
         let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
         let scissor = clip_scissor(target_size, logical, [vx, vy, vw, vh]);
@@ -2360,68 +2415,34 @@ impl Gpu {
             });
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("3d"),
-                source: wgpu::ShaderSource::Wgsl(SHADER_3D.into()),
+                source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{DEFAULT_FS_3D}").into()),
             });
-            // One pipeline per blend (`draw::Blend::index`): `add` tests
-            // depth but doesn't write it, so glows never hide each other.
-            let pipelines = draw::Blend::ALL.map(|blend| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("3d"),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<crate::mesh::Vertex3>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 11 => Float32x2],
-                        }),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<Instance>() as u64,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![
-                                3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
-                                7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 12 => Float32x4
-                            ],
-                        }),
-                    ],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: self.format,
-                        blend: Some(match blend {
-                            draw::Blend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
-                            draw::Blend::Add => blend_state(blend),
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                // No culling: open meshes and mirrored scales still show.
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(blend == draw::Blend::Alpha),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            }));
-            self.three = Some(Three { pipelines, layout, depth: None });
+            let pipelines = pipelines_3d(device, &pl, &module, self.format);
+            let shader_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("3d shaders"),
+                bind_group_layouts: &[Some(&layout), Some(&self.tex_layout), Some(&self.params_layout)],
+                ..Default::default()
+            });
+            self.three = Some(Three { pipelines, layout, depth: None, shader_layout, shaders: HashMap::new() });
         }
         self.three.as_mut().unwrap()
     }
 
     /// The 3D pipeline and a depth buffer the size of the target.
-    fn prepare_3d(&mut self, target_size: (u32, u32)) {
+    fn prepare_3d(&mut self, target_size: (u32, u32), shaders: &[u32]) {
         let device = self.device.clone();
+        let format = self.format;
+        let sources: Vec<(u32, String)> = shaders
+            .iter()
+            .filter(|id| self.three.as_ref().is_none_or(|t| !t.shaders.contains_key(id)))
+            .filter_map(|id| Some((*id, self.shaders3d.get(id)?.1.as_ref().ok()?.clone())))
+            .collect();
         let three = self.three();
+        for (id, src) in sources {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("3d shader"), source: wgpu::ShaderSource::Wgsl(src.into()) });
+            let pipes = pipelines_3d(&device, &three.shader_layout, &module, format);
+            three.shaders.insert(id, pipes);
+        }
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("depth"),
@@ -2450,7 +2471,7 @@ impl Gpu {
     ) {
         let vp = scene.view_proj(logical);
         let l = &scene.light;
-        // U3 in SHADER_3D: every member a vec4 (or a mat4), so std140 packs
+        // U3 in COMMON_3D: every member a vec4 (or a mat4), so std140 packs
         // them with no gaps.
         let mut u = [0.0f32; U3_FLOATS];
         u[..16].copy_from_slice(&vp);
@@ -2477,6 +2498,9 @@ impl Gpu {
             u[at + 3] = p.range;
             u[at + 4..at + 7].copy_from_slice(&p.color);
         }
+        u[U3_FLOATS - 4] = logical.0 as f32;
+        u[U3_FLOATS - 3] = logical.1 as f32;
+        u[U3_FLOATS - 2] = self.time;
         // Opaque meshes near to far, then see-through ones, then billboards
         // far to near; what can't show is left out (`Scene3d::plan`).
         let plan = scene.plan(logical, |d| draw::DrawInfo {
@@ -2542,6 +2566,47 @@ impl Gpu {
             layout: &three.layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
         });
+        // A run of draws of one mesh with one image, sampler, blend and
+        // shader is one instanced call: a batch's items, or single commands
+        // that sort next to each other. A ribbon is a call of its own.
+        let state = |k: usize| {
+            let d = &scene.draws[plan[k].0];
+            let one = if d.ribbon.is_some() { k } else { usize::MAX };
+            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one, d.shader.as_deref())
+        };
+        let mut runs = Vec::new();
+        let mut start = 0;
+        while start < plan.len() {
+            let mut end = start + 1;
+            while end < plan.len() && state(end) == state(start) {
+                end += 1;
+            }
+            runs.push((start, end));
+            start = end;
+        }
+        // Each shader run's params in an aligned slot of one buffer.
+        let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(PARAMS_SIZE);
+        let shaded: Vec<usize> = runs.iter().enumerate().filter(|(_, r)| scene.draws[plan[r.0].0].shader.is_some()).map(|(i, _)| i).collect();
+        let mut slot_of = vec![0u32; runs.len()];
+        let pbind = (!shaded.is_empty()).then(|| {
+            let mut data = vec![0u8; (stride * shaded.len() as u64) as usize];
+            for (k, &i) in shaded.iter().enumerate() {
+                let sh = scene.draws[plan[runs[i].0].0].shader.as_deref().unwrap();
+                let at = (stride * k as u64) as usize;
+                let bytes: &[u8] = bytemuck::cast_slice(&sh.1);
+                data[at..at + bytes.len()].copy_from_slice(bytes);
+                slot_of[i] = (stride * k as u64) as u32;
+            }
+            let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("3d shader params"), contents: &data, usage: wgpu::BufferUsages::UNIFORM });
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("3d shader params"),
+                layout: &self.params_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buf, offset: 0, size: wgpu::BufferSize::new(PARAMS_SIZE) }),
+                }],
+            })
+        });
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("3d"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2562,50 +2627,36 @@ impl Gpu {
         pass.set_scissor_rect(sx, sy, sw, sh);
         pass.set_bind_group(0, &bind, &[]);
         pass.set_vertex_buffer(1, ibuf.slice(..));
-        // A run of draws of one mesh with one image and sampler is one
-        // instanced call: a batch's items, or single commands that sort
-        // next to each other.
-        let state = |k: usize| {
-            let d = &scene.draws[plan[k].0];
-            // A ribbon is a call of its own.
-            let one = if d.ribbon.is_some() { k } else { usize::MAX };
-            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one)
-        };
         let mut pipeline = None;
-        let mut start = 0;
-        while start < plan.len() {
-            let mut end = start + 1;
-            while end < plan.len() && state(end) == state(start) {
-                end += 1;
-            }
+        for (i, &(start, end)) in runs.iter().enumerate() {
             let d = &scene.draws[plan[start].0];
+            let key = (d.shader.as_ref().map(|b| b.0), d.blend);
+            if pipeline != Some(key) {
+                let pipe = match key.0 {
+                    None => Some(&three.pipelines[d.blend.index()]),
+                    Some(id) => three.shaders.get(&id).map(|p| &p[d.blend.index()]),
+                };
+                // A shader without a mesh module was refused when parsed.
+                let Some(pipe) = pipe else { continue };
+                pass.set_pipeline(pipe);
+                pipeline = Some(key);
+            }
+            if let (Some(_), Some(pb)) = (key.0, &pbind) {
+                pass.set_bind_group(2, pb, &[slot_of[i]]);
+            }
+            pass.set_bind_group(1, self.tex_bind3d(d), &[]);
             if let (Some((first, count)), Some((vb, ib))) = (strips[start], &ribbon_bufs) {
-                if pipeline != Some(d.blend) {
-                    pass.set_pipeline(&three.pipelines[d.blend.index()]);
-                    pipeline = Some(d.blend);
-                }
-                pass.set_bind_group(1, self.tex_bind3d(d), &[]);
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(first..first + count, 0, start as u32..end as u32);
-                start = end;
                 continue;
             }
-            let Some(m) = self.meshes.get(d.mesh as usize) else {
-                start = end;
-                continue;
-            };
+            let Some(m) = self.meshes.get(d.mesh as usize) else { continue };
             if let Some((vb, ib)) = &m.buffers {
-                if pipeline != Some(d.blend) {
-                    pass.set_pipeline(&three.pipelines[d.blend.index()]);
-                    pipeline = Some(d.blend);
-                }
-                pass.set_bind_group(1, self.tex_bind3d(d), &[]);
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..m.count, 0, start as u32..end as u32);
             }
-            start = end;
         }
     }
 
@@ -2701,6 +2752,62 @@ impl Gpu {
         }
         Ok(img)
     }
+}
+
+/// The 3D pass's pipelines for one shader module, one per blend
+/// (`draw::Blend::index`).
+fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; 2] {
+    // One pipeline per blend (`draw::Blend::index`): `add` tests
+    // depth but doesn't write it, so glows never hide each other.
+    draw::Blend::ALL.map(|blend| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("3d"),
+        layout: Some(pl),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<crate::mesh::Vertex3>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 11 => Float32x2],
+                }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
+                        7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 12 => Float32x4
+                    ],
+                }),
+            ],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(match blend {
+                    draw::Blend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
+                    draw::Blend::Add => blend_state(blend),
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        // No culling: open meshes and mirrored scales still show.
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(blend == draw::Blend::Alpha),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    }))
 }
 
 /// A canvas on its way out of the GPU (`Gpu::canvas_copy`).
@@ -2926,6 +3033,14 @@ impl Textures for Gpu {
 
     fn shader(&mut self, name: &str) -> Option<(u32, Arc<[draw::ShaderParam]>)> {
         self.shader_names.get(name).cloned()
+    }
+
+    fn shader_works(&mut self, id: u32, three: bool) -> Result<(), String> {
+        match (self.shaders3d.get(&id), three) {
+            (Some((Some(e), _)), false) => Err(format!("it reads inputs only meshes have (world-pos, world-normal or view-dir), so it can't draw 2D:\n{e}")),
+            (Some((_, Err(e))), true) => Err(format!("it can't draw meshes:\n{e}")),
+            _ => Ok(()),
+        }
     }
 
     fn particles(&mut self, cmd: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
@@ -4393,8 +4508,8 @@ mod tests {
     /// The 3D shader's light array is MAX_POINT_LIGHTS long.
     #[test]
     fn shader_3d_light_array_size() {
-        assert!(SHADER_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
-        assert_eq!(U3_FLOATS * 4, 416);
+        assert!(COMMON_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
+        assert_eq!(U3_FLOATS * 4, 432);
     }
 
     /// With timestamp queries, every pass of a frame is timed (2D, a 3D
@@ -4651,6 +4766,62 @@ mod tests {
         let add = shot(&mut gpu, serde_json::json!([{"mesh": "plane", "rot": [1.5708, 0, 0], "scale": 10, "pos": [0, 0, -1], "color": [0, 1, 0, 1], "unlit": true},
             {"ribbon": [-2, 0, 0, 2, 0, 0], "width": 1, "color": [1, 0, 0, 1], "blend": "add"}]));
         assert_eq!(add.get_pixel(16, 16).0, [255, 255, 0, 255]);
+    }
+
+    /// `shader:` on meshes, billboards and ribbons: the shader's colour is
+    /// lit and fogged like a texture's; mesh inputs (`world-pos`) work there
+    /// and make a shader mesh-only; params are per draw.
+    #[test]
+    fn defshader_on_meshes() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-mesh-shader-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader tint(uv color):\n  =>: vec4(r 0 1 1)\n\
+                   defshader height(uv color):\n  =>: vec4(0 step(0 world-pos.y) 0 1)\n\
+                   defshader facing(uv color):\n  =>: vec4(0 0 abs(dot(world-normal view-dir)) 1)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(gpu.set_shaders(&game.shaders).is_empty(), "mesh-only shaders are not broken");
+        let shot = |gpu: &mut Gpu, cmds: serde_json::Value| {
+            let mut view = vec![serde_json::json!({"camera3d": [0, 0, 3]})];
+            view.extend(cmds.as_array().unwrap().iter().cloned());
+            gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap()
+        };
+        let cube = |shader: &str, r: f32, extra: serde_json::Value| {
+            let mut c = serde_json::json!({"mesh": "cube", "unlit": true, "shader": shader, "params": {"r": r}});
+            c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            c
+        };
+        assert_eq!(shot(&mut gpu, serde_json::json!([cube("tint", 1.0, serde_json::json!({}))])).get_pixel(8, 8).0, [255, 0, 255, 255]);
+        assert_eq!(shot(&mut gpu, serde_json::json!([cube("tint", 0.0, serde_json::json!({}))])).get_pixel(8, 8).0, [0, 0, 255, 255], "params are per draw");
+        // Lit like any colour: no sun and no ambient leaves it black.
+        let dark = shot(&mut gpu, serde_json::json!([{"light3d": [0, 0, -1], "color": "black", "ambient": "black"}, {"mesh": "cube", "shader": "tint", "params": {"r": 1}}]));
+        assert_eq!(dark.get_pixel(8, 8).0, [0, 0, 0, 255]);
+        // world-pos: green above y 0 only.
+        let h = shot(&mut gpu, serde_json::json!([{"mesh": "plane", "rot": [1.5708, 0, 0], "scale": 4, "unlit": true, "shader": "height", "params": {}}]));
+        assert_eq!((h.get_pixel(8, 3).0, h.get_pixel(8, 13).0), ([0, 255, 0, 255], [0, 0, 0, 255]));
+        // world-normal and view-dir: a face turned to the camera is full blue.
+        let f = shot(&mut gpu, serde_json::json!([{"mesh": "cube", "unlit": true, "shader": "facing", "params": {}}]));
+        assert_eq!(f.get_pixel(8, 8).0, [0, 0, 255, 255]);
+        // Billboards and ribbons take shaders too.
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255])).save(dir.join("assets/w.png")).unwrap();
+        let b = shot(&mut gpu, serde_json::json!([{"billboard": "w", "w": 2, "unlit": true, "shader": "tint", "params": {"r": 1}}]));
+        assert_eq!(b.get_pixel(8, 8).0, [255, 0, 255, 255]);
+        let r = shot(&mut gpu, serde_json::json!([{"ribbon": [-2, 0, 0, 2, 0, 0], "width": 1, "shader": "tint", "params": {"r": 0}}]));
+        assert_eq!(r.get_pixel(8, 8).0, [0, 0, 255, 255]);
+        // A mesh-only shader on a 2D shape: the built-in shader, and a problem said.
+        let mut b2 = crate::draw::Builder::new(&mut gpu);
+        let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "height"})).unwrap_err();
+        assert!(e.contains("only meshes have"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
