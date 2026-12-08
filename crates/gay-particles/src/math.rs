@@ -46,11 +46,11 @@ pub fn noise(key: u64, x: f64) -> f64 {
     a + (b - a) * s
 }
 
-/// The ease curves of src/prelude/15-ease.ys (and the timeline's `step`).
 /// The back curves' overshoot (about 10%), as in the prelude's 15-ease.ys.
 const BACK_C1: f64 = 1.70158;
 const BACK_C3: f64 = BACK_C1 + 1.0;
 
+/// The ease curves of src/prelude/15-ease.ys (and the timeline's `step`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ease {
     Linear,
