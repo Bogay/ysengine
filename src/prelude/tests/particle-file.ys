@@ -86,6 +86,33 @@ pf-shell =::
   events:
   - on-death: {particles: spark, burst: [4, 6], with: {color: '#ff0000'}, for: 0.1, rate: 20}
 
+pf-3d =::
+  format: 1
+  3d: true
+  spawn: [{rate: 50}]
+  init:
+  - position: {sphere: [0.1, 0.3]}
+  - velocity: {dir: [0, 1, 0], spread: 0.6, speed: [1, 2]}
+  update:
+  - gravity: 2
+  - force: [0, 0.5, 0.1]
+  - orbit: 2
+  output:
+  - sprite: {image: spark, blend: add}
+
+pf-3d-bad =::
+  3d: true
+  init:
+  - position: {point: [1, 2]}
+  - velocity: {angle: 1, speed: 2}
+  - velocity: {dir: [0, 0, 0], speed: 1}
+  update:
+  - force: [1, 2]
+  - gravity: [0, 1]
+  output: [{shape: circle}]
+
+pf-3d-msgs =: particle-check(pf-3d-bad)
+
 pf-flat =: particle-stages({"rate" 20 "gravity" 100 "size" [4 0] "color" "#ff0000" "area" [10 0]})
 pf-flat-default =: particle-stages({})
 pf-bad-msgs =: particle-check(pf-bad)
@@ -98,6 +125,14 @@ defn has?(msgs & parts): boolean(some(fn([m] every?(\(clojure::string/includes?(
   expect("the design's fire is right" particle-check(pf-fire) [])
   expect("the ember with custom attrs is right" particle-check(pf-ember) [])
   expect("params in update and init" particle-check(pf-live) [])
+  expect("a 3D system is right" particle-check(pf-3d) [])
+  expect("3d is a boolean" has?(particle-check(assoc(pf-fire "3d" "maybe")) "3d should be true or false") true)
+  expect("3D point" has?(pf-3d-msgs "init block 1 (position)" "point should be [x y z]") true)
+  expect("3D velocity has no angle" has?(pf-3d-msgs "init block 2 (velocity)" "dir [x y z], not angle") true)
+  expect("3D dir not zero" has?(pf-3d-msgs "init block 3 (velocity)" "dir should not be [0 0 0]") true)
+  expect("3D force" has?(pf-3d-msgs "update block 1 (force)" "[x y z]") true)
+  expect("3D gravity" has?(pf-3d-msgs "update block 2 (gravity)" "[x y z]") true)
+  expect("dir is 3D only" has?(particle-check(assoc(pf-fire "init" [{"velocity" {"dir" [0 1 0] "speed" 1}}])) "doesn't take \"dir\"") true)
   expect("staged" vector(particle-staged?(pf-fire) particle-staged?({"rate" 3})) [true false])
   expect("a staged system keeps its blocks" get(particle-stages(pf-fire) "update") get(pf-fire "update"))
   expect("missing stages are empty" get(particle-stages(pf-ember) "spawn") [])
@@ -169,12 +204,12 @@ defn has?(msgs & parts): boolean(some(fn([m] every?(\(clojure::string/includes?(
   expect("flat x is a number" particle-check({"x" "40" "rate" 2}) ["x should be a number, got \"40\""])
   expect("system from env" get(particle-system({"particles" {"ember" pf-ember}} "ember") "spawn") [])
   expect("system from flat" get(particle-system({"particles" {"f" {"rate" 2}}} "f") "spawn") [{"rate" 2}])
-  expect("an unknown key is a warning" particle-check(assoc(pf-ember "glow" 1)) [str(check-warning-mark "unknown key \"glow\" (a particle system has format, capacity, space, params, attrs, spawn, init, update, output, events)")])
+  expect("an unknown key is a warning" particle-check(assoc(pf-ember "glow" 1)) [str(check-warning-mark "unknown key \"glow\" (a particle system has format, capacity, space, 3d, params, attrs, spawn, init, update, output, events)")])
   expect("an unknown block arg is a warning" particle-check({"spawn" [{"burst" {"count" 3 "jitter" 1}}] "output" [{"shape" "circle"}]}) [pf-w("spawn block 1 (burst)" "doesn't take \"jitter\" (it takes count, at, repeat, every)")])
   expect("an unknown param field is a warning" check-warnings(particle-check(assoc(pf-live "params" {"glow" {"value" 1 "step" 2}}))) [str(check-warning-mark "param \"glow\" takes value and live only")])
   expect("an unknown flat setting is a warning" check-errors(particle-check({"rate" 20 "gravty" 1})) [])
   expect("warnings and errors split" vector(check-errors(pf-bad-msgs) check-warnings(pf-bad-msgs)) vector(remove(check-warning? pf-bad-msgs) filter(check-warning? pf-bad-msgs)))
-  expect("the colour typo is pf-bad's only warning" check-warnings(pf-bad-msgs) [str(check-warning-mark "unknown key \"colour\" (a particle system has format, capacity, space, params, attrs, spawn, init, update, output, events)")])
+  expect("the colour typo is pf-bad's only warning" check-warnings(pf-bad-msgs) [str(check-warning-mark "unknown key \"colour\" (a particle system has format, capacity, space, 3d, params, attrs, spawn, init, update, output, events)")])
   expect("an unknown block is still an error" has?(check-errors(pf-bad-msgs) "update block 2 (wobble)" "unknown block") true)
   expect("check-warning?" vector(check-warning?(str(check-warning-mark "x")) check-warning?("x") check-warning?(nil)) [true false false])
   expect("a system with an unknown key plays" get(particle-system({"particles" {"f" assoc(pf-ember "glow" 1)}} "f") "init") get(pf-ember "init"))

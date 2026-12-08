@@ -137,9 +137,11 @@ impl Library {
                     seed: math::hash(d.key, ev.tag),
                     x: d.x,
                     y: d.y,
+                    z: d.z,
                     rot: 0.0,
                     scale: inst.scale,
                     path: Vec::new(),
+                    path_z: Vec::new(),
                     until: ev.until,
                 };
                 ps.extend(particles(&sub, &at, quality));
@@ -303,6 +305,16 @@ pub fn instance(cmd: &Value) -> Result<Instance, String> {
             _ => return Err(format!("particles seed should be a number, got {v}")),
         },
     };
+    // A 3D play: `pos: [x y z]` and a path of [t x y z] points.
+    let pos = match cmd.get("pos") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_array().map(Vec::as_slice) {
+            Some([x, y, z]) => Some([x, y, z].map(Value::as_f64).into_iter().collect::<Option<Vec<f64>>>().filter(|p| p.iter().all(|x| x.is_finite())).ok_or_else(|| format!("particles pos should be [x y z], got {v}"))?),
+            _ => return Err(format!("particles pos should be [x y z], got {v}")),
+        },
+    };
+    let per = if pos.is_some() { 4 } else { 3 };
+    let mut path_z = Vec::new();
     let path = match cmd.get("path") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(a)) => {
@@ -312,14 +324,26 @@ pub fn instance(cmd: &Value) -> Result<Instance, String> {
                 a.iter().map(Value::as_f64).collect::<Option<_>>()
             }
             .ok_or("particles path should be [t x y ...] numbers")?;
-            if !flat.len().is_multiple_of(3) {
-                return Err("particles path should be [t x y ...], three numbers a point".into());
+            if per == 4 {
+                if !flat.len().is_multiple_of(4) {
+                    return Err("particles path with pos should be [t x y z ...], four numbers a point".into());
+                }
+                path_z = flat.chunks_exact(4).map(|c| c[3]).collect();
+                flat.chunks_exact(4).map(|c| [c[0], c[1], c[2]]).collect()
+            } else {
+                if !flat.len().is_multiple_of(3) {
+                    return Err("particles path should be [t x y ...], three numbers a point".into());
+                }
+                flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
             }
-            flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
         }
         Some(v) => return Err(format!("particles path should be a list, got {v}")),
     };
-    Ok(Instance { t: n("t", 0.0)?, seed, x: n("x", 0.0)?, y: n("y", 0.0)?, rot: n("rot", 0.0)?, scale: n("scale", 1.0)?, path, until: n("until", f64::INFINITY)? })
+    let [x, y, z] = match pos {
+        Some(p) => [p[0], p[1], p[2]],
+        None => [n("x", 0.0)?, n("y", 0.0)?, 0.0],
+    };
+    Ok(Instance { t: n("t", 0.0)?, seed, x, y, z, rot: n("rot", 0.0)?, scale: n("scale", 1.0)?, path, path_z, until: n("until", f64::INFINITY)? })
 }
 
 fn rgba(c: [f64; 4]) -> Value {
@@ -329,6 +353,9 @@ fn rgba(c: [f64; 4]) -> Value {
 /// One draw command per output block, particles oldest first (so the newest
 /// draw on top). Particles with no size or no alpha are left out.
 pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
+    if sys.three {
+        return commands3d(sys, ps);
+    }
     let mut out = Vec::new();
     let mut trail_n = 0;
     for o in &sys.outputs {
@@ -428,6 +455,113 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
         cmd.insert("colors".into(), Value::Array(colors));
         if let Some(b) = &o.blend {
             cmd.insert("blend".into(), json!(b));
+        }
+        out.push(Value::Object(cmd));
+    }
+    out
+}
+
+/// A 3D system's draw commands, one or more per output block, particles
+/// oldest first; all unlit. `circle`: a `meshes` batch of spheres, `rect`:
+/// of cubes turned by `rot` (a yaw), `sprite`: a `billboards` batch (square,
+/// `rot` and `facing` not drawn), `line`: a `ribbon` each along its
+/// velocity, `trail`: a `ribbon` each through where it was.
+pub fn commands3d(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut trail_n = 0;
+    for o in &sys.outputs {
+        let trail = matches!(o.look, Look::Trail { .. }).then(|| {
+            trail_n += 1;
+            trail_n - 1
+        });
+        let mut nums = Vec::with_capacity(ps.len() * 3);
+        let mut sizes = Vec::with_capacity(ps.len());
+        let mut colors = Vec::with_capacity(ps.len());
+        let mut rots = Vec::with_capacity(ps.len());
+        let mut regions = Vec::new();
+        let mut ribbons = Vec::new();
+        for p in ps {
+            let size = p.size * o.size.as_ref().map_or(1.0, |n| eval::out_num(n, p));
+            let a = p.color[3] * o.alpha.as_ref().map_or(1.0, |n| eval::out_num(n, p));
+            if !(a > 0.0) || !(size > 0.0) && !matches!(o.look, Look::Line { .. } | Look::Trail { .. }) {
+                continue;
+            }
+            let c = [p.color[0], p.color[1], p.color[2], a];
+            match &o.look {
+                Look::Circle | Look::Rect | Look::Sprite { .. } => {
+                    nums.extend([p.x, p.y, p.z]);
+                    sizes.push(size);
+                    rots.push(p.rot);
+                    colors.push(rgba(c));
+                    if let Some(r) = eval::region_of(&o.look, p) {
+                        regions.push(Value::String(r.to_string()));
+                    }
+                }
+                Look::Line { width, stretch } => {
+                    let w = width.as_ref().map_or(p.size, |n| eval::out_num(n, p));
+                    let speed = libm::sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+                    if !(w > 0.0) || !(speed * stretch > 1e-9) {
+                        continue;
+                    }
+                    let tail = [p.x - p.vx * stretch, p.y - p.vy * stretch, p.z - p.vz * stretch];
+                    ribbons.push(json!({"ribbon": [tail[0], tail[1], tail[2], p.x, p.y, p.z], "width": w, "color": rgba(c)}));
+                }
+                Look::Trail { points, width, taper, fade, .. } => {
+                    let w = width.as_ref().map_or(size, |n| eval::out_num(n, p));
+                    let Some(pts) = trail.and_then(|i| p.trails.get(i)) else { continue };
+                    if !(w > 0.0) || pts.len() < 2 {
+                        continue;
+                    }
+                    let mut flat = Vec::with_capacity(pts.len() * 3);
+                    let mut ws = Vec::with_capacity(pts.len());
+                    let mut cs = Vec::with_capacity(pts.len());
+                    for (k, q) in pts.iter().enumerate() {
+                        let f = k as f64 / (*points - 1) as f64;
+                        flat.extend([q[0], q[1], q[2]]);
+                        ws.push(w * (1.0 - f * (1.0 - taper)));
+                        cs.push(rgba([c[0], c[1], c[2], if *fade { a * (1.0 - f) } else { a }]));
+                    }
+                    ribbons.push(json!({"ribbon": flat, "widths": ws, "colors": cs}));
+                }
+            }
+        }
+        let blend = o.blend.as_ref().map(|b| json!(b));
+        for mut r in ribbons {
+            if let Some(b) = &blend {
+                r["blend"] = b.clone();
+            }
+            out.push(r);
+        }
+        if colors.is_empty() {
+            continue;
+        }
+        let mut cmd = Map::new();
+        match &o.look {
+            Look::Circle | Look::Rect => {
+                cmd.insert("meshes".into(), json!(nums));
+                cmd.insert("mesh".into(), json!(if matches!(o.look, Look::Circle) { "sphere" } else { "cube" }));
+                cmd.insert("scales".into(), json!(sizes));
+                if matches!(o.look, Look::Rect) {
+                    cmd.insert("rots".into(), json!(rots));
+                }
+            }
+            Look::Sprite { image, clip, region, .. } => {
+                cmd.insert("billboards".into(), json!(nums));
+                cmd.insert("billboard".into(), json!(image));
+                cmd.insert("ws".into(), json!(sizes));
+                cmd.insert("hs".into(), json!(sizes));
+                if clip.as_ref().is_some_and(|c| !c.frames.is_empty()) {
+                    cmd.insert("regions".into(), Value::Array(regions));
+                } else if let Some(r) = region {
+                    cmd.insert("region".into(), json!(r));
+                }
+            }
+            Look::Line { .. } | Look::Trail { .. } => continue,
+        }
+        cmd.insert("colors".into(), Value::Array(colors));
+        cmd.insert("unlit".into(), json!(true));
+        if let Some(b) = blend {
+            cmd.insert("blend".into(), b);
         }
         out.push(Value::Object(cmd));
     }

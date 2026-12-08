@@ -45,6 +45,9 @@ pub struct Program {
 /// The runs of particles a GPU draw of `inst` covers, or why it has to be
 /// drawn on the CPU.
 pub fn plan(sys: &Sys, inst: &Instance) -> Result<Vec<Run>, String> {
+    if sys.three {
+        return Err("3D systems are drawn on the CPU".into());
+    }
     if sys.has_trail() || !sys.events.is_empty() {
         return Err("trail outputs and on-death events are drawn on the CPU".into());
     }
@@ -215,6 +218,8 @@ pub fn program(sys: &Sys, runs: &[Run], inst: &Instance, quality: f64, xf: [f32;
             Init::Rotation(_) => 11,
             Init::Spin(_) => 12,
             Init::Set(_) => 13,
+            // 3D systems never get here (`plan`).
+            Init::Position(_) | Init::Velocity3 { .. } => return Err("3D systems are drawn on the CPU".into()),
         };
         w.u(op);
         w.k(*tag);
@@ -236,6 +241,7 @@ pub fn program(sys: &Sys, runs: &[Run], inst: &Instance, quality: f64, xf: [f32;
             }
             Init::Radial(v) | Init::Life(v) | Init::Size(v) | Init::Rotation(v) | Init::Spin(v) => w.v(*v),
             Init::Color(c) => w.col(*c),
+            Init::Position(_) | Init::Velocity3 { .. } => {}
             Init::Set(sets) => {
                 w.u(sets.len() as u32);
                 for (i, v) in sets {

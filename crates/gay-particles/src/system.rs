@@ -108,6 +108,10 @@ pub enum Spawn {
     Burst { count: V, at: f64, repeat: u64, every: f64 },
 }
 
+/// Where in the emitter a particle starts. In a 3D system (`3d: true`)
+/// `Circle` and `Ring` lie on the ground (x and z), and the `*3` shapes,
+/// `Sphere` (inside) and `Shell` (on its surface) take the place of the
+/// 2D point, box and line.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pos {
     Point(f64, f64),
@@ -115,12 +119,20 @@ pub enum Pos {
     Circle(V),
     Ring(V),
     Line([f64; 4]),
+    Point3([f64; 3]),
+    Box3([f64; 3]),
+    Line3([f64; 6]),
+    Sphere(V),
+    Shell(V),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Init {
     Position(Pos),
     Velocity { angle: V, spread: V, speed: V },
+    /// A 3D system's velocity: `speed` along `dir`, turned by up to half
+    /// `spread` (radians) any way around it, a cone.
+    Velocity3 { dir: [f64; 3], spread: V, speed: V },
     Radial(V),
     Life(V),
     Size(V),
@@ -271,10 +283,15 @@ pub struct Attr {
 pub struct Sys {
     pub capacity: Option<usize>,
     pub local: bool,
+    /// `3d: true`: particles move in x, y and z (y up), and draw as 3D
+    /// commands (billboards, meshes, ribbons). Evaluated on the CPU.
+    pub three: bool,
     pub spawn: Vec<(u64, Spawn)>,
     pub for_secs: Option<f64>,
     pub init: Vec<(u64, Init)>,
     pub gravity: [f64; 2],
+    /// Gravity and force along z (3D systems only).
+    pub gravity_z: f64,
     pub drag: Vec<(u64, V)>,
     pub update: Vec<(u64, Update)>,
     /// (attr slot, the value where the particle dies)
@@ -325,6 +342,13 @@ fn val(v: &Value, what: &str) -> R<V> {
     match v {
         Value::Array(a) if a.len() == 2 => Ok(V::R(num(&a[0], what)?, num(&a[1], what)?)),
         _ => Ok(V::C(num(v, what)?)),
+    }
+}
+
+fn triple(v: &Value, what: &str) -> R<[f64; 3]> {
+    match v.as_array().map(Vec::as_slice) {
+        Some([x, y, z]) => Ok([num(x, what)?, num(y, what)?, num(z, what)?]),
+        _ => Err(format!("{what} should be [x y z], got {v}")),
     }
 }
 
@@ -448,6 +472,10 @@ impl Sys {
             Some("local") => true,
             Some(s) => return Err(format!("space should be world or local, got {s}")),
         };
+        let three = match sys.get("3d").filter(|v| !v.is_null()) {
+            None => false,
+            Some(v) => v.as_bool().ok_or_else(|| format!("3d should be true or false, got {v}"))?,
+        };
         // Custom attributes, in name order (a JSON map's order).
         let mut attrs = Vec::new();
         let mut slots = 0;
@@ -499,7 +527,28 @@ impl Sys {
             let b = match name {
                 "position" => {
                     let Some(m) = arg.as_object() else { return Err("position takes point, box, circle, ring or line".into()) };
-                    let p = if let Some(v) = m.get("point") {
+                    let p = if three {
+                        if let Some(v) = m.get("point") {
+                            Pos::Point3(triple(v, "point")?)
+                        } else if let Some(v) = m.get("box") {
+                            Pos::Box3(triple(v, "box")?)
+                        } else if let Some(v) = m.get("sphere") {
+                            Pos::Sphere(val(v, "sphere")?)
+                        } else if let Some(v) = m.get("shell") {
+                            Pos::Shell(val(v, "shell")?)
+                        } else if let Some(v) = m.get("circle") {
+                            Pos::Circle(val(v, "circle")?)
+                        } else if let Some(v) = m.get("ring") {
+                            Pos::Ring(val(v, "ring")?)
+                        } else if let Some(v) = m.get("line") {
+                            match v.as_array().map(Vec::as_slice) {
+                                Some(l) if l.len() == 6 => Pos::Line3([0, 1, 2, 3, 4, 5].map(|i| num(&l[i], "line")).into_iter().collect::<R<Vec<_>>>()?.try_into().unwrap()),
+                                _ => return Err("line should be [x1 y1 z1 x2 y2 z2] in a 3D system".into()),
+                            }
+                        } else {
+                            return Err("position takes point, box, sphere, shell, circle, ring or line in a 3D system".into());
+                        }
+                    } else if let Some(v) = m.get("point") {
                         let [x, y] = pair(v, "point")?;
                         Pos::Point(x, y)
                     } else if let Some(v) = m.get("box") {
@@ -524,6 +573,22 @@ impl Sys {
                     let g = |k: &str| m.get(k).filter(|v| !v.is_null());
                     if let Some(r) = g("radial") {
                         Init::Radial(val(r, "radial")?)
+                    } else if three {
+                        if g("angle").is_some() {
+                            return Err("velocity in a 3D system takes dir [x y z], not angle".into());
+                        }
+                        let dir = g("dir").map(|d| triple(d, "dir")).transpose()?;
+                        if dir == Some([0.0; 3]) {
+                            return Err("velocity dir should not be [0 0 0]".into());
+                        }
+                        // No dir: every way. A dir: straight that way unless
+                        // a spread widens it.
+                        let spread = match (g("spread"), dir) {
+                            (Some(s), _) => val(s, "spread")?,
+                            (None, Some(_)) => V::C(0.0),
+                            (None, None) => V::C(std::f64::consts::TAU),
+                        };
+                        Init::Velocity3 { dir: dir.unwrap_or([0.0, 1.0, 0.0]), spread, speed: val(g("speed").unwrap_or(&Value::Null), "speed")? }
                     } else {
                         let angle = g("angle").map(|a| val(a, "angle")).transpose()?;
                         // No angle: every way. An angle: straight that way
@@ -572,12 +637,22 @@ impl Sys {
         }
 
         let mut gravity = [0.0, 0.0];
+        let mut gravity_z = 0.0;
         let mut drag = Vec::new();
         let mut update = Vec::new();
         let mut kill = Vec::new();
         for (name, arg) in blocks(sys, "update")? {
             let tag = tags.tag("update", name);
             match name {
+                // A 3D system's y is up: a number pulls down, -y.
+                "gravity" | "force" if three => {
+                    let [x, y, z] = match arg.as_f64() {
+                        Some(g) if name == "gravity" => [0.0, -g, 0.0],
+                        _ => triple(arg, name)?,
+                    };
+                    gravity = [gravity[0] + x, gravity[1] + y];
+                    gravity_z += z;
+                }
                 "gravity" => {
                     let [x, y] = if let Some(g) = arg.as_f64() { [0.0, g] } else { pair(arg, "gravity")? };
                     gravity = [gravity[0] + x, gravity[1] + y];
@@ -750,10 +825,12 @@ impl Sys {
         Ok(Sys {
             capacity,
             local,
+            three,
             spawn,
             for_secs,
             init,
             gravity,
+            gravity_z,
             drag,
             update,
             kill,

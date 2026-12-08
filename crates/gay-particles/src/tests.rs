@@ -342,7 +342,7 @@ fn a_trail_follows_where_the_particle_was() {
     // A newborn particle has no past: its trail stops at its birth.
     let young = particles(&s, &Instance { t: 0.06, ..Default::default() }, 1.0);
     assert_eq!(young[0].trails[0].len(), 3);
-    assert_eq!(*young[0].trails[0].last().unwrap(), [0.0, 0.0]);
+    assert_eq!(*young[0].trails[0].last().unwrap(), [0.0, 0.0, 0.0]);
     // Without a trail output, particles carry none.
     assert!(at(&sys(fire()), 1.0, 1).iter().all(|p| p.trails.is_empty()));
     assert!(Sys::from_json(&json!({"output": [{"trail": {"points": 1}}]})).is_err());
@@ -427,4 +427,91 @@ fn info_says_whether_each_output_fits_a_gpu_draw() {
     // An output without its own blend takes the command's, as drawn.
     let v = lib.info(&json!({"particles": "many", "t": 1.0, "blend": "add"}), &[]).unwrap();
     assert_eq!(v["gpu"][1]["ok"], true, "{}", v["gpu"][1]);
+}
+
+fn at3(s: &Sys, t: f64, pos: [f64; 3]) -> Vec<Particle> {
+    particles(s, &Instance { t, seed: 5, x: pos[0], y: pos[1], z: pos[2], ..Default::default() }, 1.0)
+}
+
+/// `3d: true`: shapes in x y z, a cone of velocity, gravity down -y, z
+/// moving like x and y; a 2D system never leaves z 0.
+#[test]
+fn three_d_systems_move_in_z() {
+    let shell = sys(json!({"3d": true, "spawn": [{"burst": {"count": 200}}], "init": [{"position": {"shell": 2}}, {"life": 5}],
+        "output": [{"shape": "circle"}]}));
+    let ps = at3(&shell, 0.0, [1.0, 2.0, 3.0]);
+    assert_eq!(ps.len(), 200);
+    for p in &ps {
+        let d = ((p.x - 1.0).powi(2) + (p.y - 2.0).powi(2) + (p.z - 3.0).powi(2)).sqrt();
+        assert!((d - 2.0).abs() < 1e-9, "on the shell: {d}");
+    }
+    // Spread over the sphere: some above, below, in front, behind.
+    assert!(ps.iter().any(|p| p.z > 4.0) && ps.iter().any(|p| p.z < 2.0) && ps.iter().any(|p| p.y > 3.0) && ps.iter().any(|p| p.y < 1.0));
+    let sphere = sys(json!({"3d": true, "spawn": [{"burst": {"count": 100}}], "init": [{"position": {"sphere": 1}}], "output": [{"shape": "circle"}]}));
+    assert!(at3(&sphere, 0.0, [0.0; 3]).iter().all(|p| (p.x * p.x + p.y * p.y + p.z * p.z).sqrt() <= 1.0 + 1e-9));
+    // A circle lies on the ground.
+    let ground = sys(json!({"3d": true, "spawn": [{"burst": {"count": 50}}], "init": [{"position": {"ring": 1}}], "output": [{"shape": "circle"}]}));
+    assert!(at3(&ground, 0.0, [0.0; 3]).iter().all(|p| p.y == 0.0 && ((p.x * p.x + p.z * p.z).sqrt() - 1.0).abs() < 1e-9));
+    // Up a cone 0.4 wide (0.2 either side of up), at speed 2, gravity pulling down.
+    let cone = sys(json!({"3d": true, "spawn": [{"burst": {"count": 100}}],
+        "init": [{"velocity": {"dir": [0, 1, 0], "spread": 0.4, "speed": 2}}, {"life": 5}], "update": [{"gravity": 1}], "output": [{"shape": "circle"}]}));
+    let ps = at3(&cone, 1.0, [0.0; 3]);
+    for p in &ps {
+        let sp = (p.vx * p.vx + (p.vy + 1.0).powi(2) + p.vz * p.vz).sqrt();
+        assert!((sp - 2.0).abs() < 1e-9, "speed before gravity: {sp}");
+        let up = (p.vy + 1.0) / sp;
+        assert!(up >= 0.2f64.cos() - 1e-9, "inside the cone: {up}");
+        // y = vy0 t - g t^2 / 2: half a unit lower than without gravity.
+        assert!((p.y - ((p.vy + 1.0) - 0.5)).abs() < 1e-9);
+    }
+    assert!(ps.iter().any(|p| p.vz > 0.05) && ps.iter().any(|p| p.vz < -0.05), "the cone goes all the way round");
+    // Radial: straight out from the emitter in 3D.
+    let radial = sys(json!({"3d": true, "spawn": [{"burst": {"count": 30}}], "init": [{"position": {"shell": 1}}, {"velocity": {"radial": 3}}], "output": [{"shape": "circle"}]}));
+    for p in at3(&radial, 0.5, [0.0; 3]) {
+        let d = (p.x * p.x + p.y * p.y + p.z * p.z).sqrt();
+        assert!((d - 2.5).abs() < 1e-9, "{d}");
+    }
+    // A yaw turns 3D velocities about y (x toward -z).
+    let east = sys(json!({"3d": true, "spawn": [{"burst": {"count": 1}}], "init": [{"velocity": {"dir": [1, 0, 0], "speed": 1}}], "output": [{"shape": "circle"}]}));
+    let p = &particles(&east, &Instance { t: 0.5, rot: std::f64::consts::FRAC_PI_2, ..Default::default() }, 1.0)[0];
+    assert!(p.x.abs() < 1e-9 && (p.z + 0.5).abs() < 1e-9, "{p:?}");
+    // 2D systems: z stays 0.
+    assert!(at(&sys(fire()), 2.0, 1).iter().all(|p| p.z == 0.0 && p.vz == 0.0));
+    // Errors: 2D keys in a 3D system.
+    let bad = |v: Value| Sys::from_json(&v).unwrap_err();
+    assert!(bad(json!({"3d": true, "init": [{"velocity": {"angle": 1, "speed": 1}}]})).contains("dir"));
+    assert!(bad(json!({"3d": true, "init": [{"position": {"point": [1, 2]}}]})).contains("[x y z]"));
+    assert!(bad(json!({"3d": true, "update": [{"force": [1, 2]}]})).contains("[x y z]"));
+    assert!(bad(json!({"3d": "yes"})).contains("true or false"));
+}
+
+/// A 3D system's commands are 3D draws: meshes, billboards and ribbons;
+/// `pos` and a 4-number path place it. 3D systems never go to the GPU.
+#[test]
+fn three_d_systems_draw_3d_commands() {
+    let mut lib = Library::new();
+    lib.set(&json!({
+        "orbs": {"3d": true, "spawn": [{"burst": {"count": 5}}], "init": [{"velocity": {"speed": 1}}, {"size": 0.5}, {"life": 2}],
+                 "output": [{"shape": {"kind": "circle", "blend": "add"}}, {"shape": "rect"}, {"sprite": "spark"}, {"line": {"width": 0.1}}, {"trail": {"length": 0.5, "points": 4}}]}
+    }));
+    let cmds = lib.expand(&json!({"particles": "orbs", "t": 1.0, "pos": [0, 2, 0]}), 1.0).unwrap();
+    let kinds: Vec<&str> = cmds.iter().map(|c| ["meshes", "billboards", "ribbon"].into_iter().find(|k| c.get(*k).is_some()).unwrap()).collect();
+    assert_eq!(kinds, ["meshes", "meshes", "billboards", "ribbon", "ribbon", "ribbon", "ribbon", "ribbon", "ribbon", "ribbon", "ribbon", "ribbon", "ribbon"]);
+    assert_eq!((cmds[0]["mesh"].as_str(), cmds[0]["blend"].as_str(), cmds[1]["mesh"].as_str()), (Some("sphere"), Some("add"), Some("cube")));
+    assert_eq!(cmds[0]["meshes"].as_array().unwrap().len(), 15);
+    // Every one 1 unit from pos (speed 1 for 1 second).
+    let m = cmds[0]["meshes"].as_array().unwrap();
+    for c in m.chunks(3) {
+        let (x, y, z) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap() - 2.0, c[2].as_f64().unwrap());
+        assert!(((x * x + y * y + z * z).sqrt() - 1.0).abs() < 1e-9);
+    }
+    // A trail has a point per sample, narrowing to nothing at the tail.
+    let tr = cmds.iter().find(|c| c.get("widths").is_some()).unwrap();
+    assert_eq!(tr["ribbon"].as_array().unwrap().len(), 12);
+    assert_eq!(tr["widths"].as_array().unwrap().last().unwrap().as_f64(), Some(0.0));
+    let sys = lib.system("orbs", None).unwrap();
+    let inst = instance(&json!({"t": 1.0, "pos": [0, 0, 0], "path": [0, 0, 0, 0, 0.5, 1, 1, 1]})).unwrap();
+    assert_eq!((inst.path.len(), inst.path_z.clone(), inst.at3(0.25)), (2, vec![0.0, 1.0], [0.5, 0.5, 0.5]));
+    assert!(gpu::plan(&sys, &inst).unwrap_err().contains("CPU"));
+    assert!(instance(&json!({"pos": [1, 2]})).unwrap_err().contains("[x y z]"));
 }

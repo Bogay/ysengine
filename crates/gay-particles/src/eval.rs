@@ -11,9 +11,10 @@ pub struct Instance {
     /// Seconds since the instance started.
     pub t: f64,
     pub seed: u64,
-    /// Where the emitter is now.
+    /// Where the emitter is now (z: 3D systems only).
     pub x: f64,
     pub y: f64,
+    pub z: f64,
     /// The emitter's turn (radians) and size, fixed when it started.
     pub rot: f64,
     pub scale: f64,
@@ -21,6 +22,8 @@ pub struct Instance {
     /// oldest first. Between samples it moved in a straight line; after the
     /// last it moved straight to (x, y) at t. Empty: it never moved.
     pub path: Vec<[f64; 3]>,
+    /// A 3D emitter's z at each `path` sample (empty in 2D: z stays `z`).
+    pub path_z: Vec<f64>,
     /// No particle spawns after this instance time (an effect that was
     /// stopped, or a cue that streams `for` a while); infinity: no limit.
     pub until: f64,
@@ -28,7 +31,7 @@ pub struct Instance {
 
 impl Default for Instance {
     fn default() -> Self {
-        Instance { t: 0.0, seed: 0, x: 0.0, y: 0.0, rot: 0.0, scale: 1.0, path: Vec::new(), until: f64::INFINITY }
+        Instance { t: 0.0, seed: 0, x: 0.0, y: 0.0, z: 0.0, rot: 0.0, scale: 1.0, path: Vec::new(), path_z: Vec::new(), until: f64::INFINITY }
     }
 }
 
@@ -52,6 +55,29 @@ impl Instance {
         }
         [self.x, self.y]
     }
+
+    /// Where the emitter was at instance time `s`, with z (3D systems).
+    pub fn at3(&self, s: f64) -> [f64; 3] {
+        let [x, y] = self.at(s);
+        if self.path.is_empty() || self.path_z.len() != self.path.len() {
+            return [x, y, self.z];
+        }
+        // z moves between the same samples as x and y.
+        let p = &self.path;
+        if s <= p[0][0] {
+            return [x, y, self.path_z[0]];
+        }
+        let mut prev = (p[0][0], self.path_z[0]);
+        for (q, &qz) in p.iter().zip(&self.path_z).skip(1).map(|(q, z)| (q[0], z)).chain(std::iter::once((self.t, &self.z))) {
+            if s <= q {
+                let span = q - prev.0;
+                let k = if span <= 0.0 { 1.0 } else { (s - prev.0) / span };
+                return [x, y, prev.1 + (qz - prev.1) * k];
+            }
+            prev = (q, qz);
+        }
+        [x, y, self.z]
+    }
 }
 
 /// One particle as it is drawn: world position, velocity, size, colour
@@ -60,8 +86,11 @@ impl Instance {
 pub struct Particle {
     pub x: f64,
     pub y: f64,
+    /// 0 in a 2D system.
+    pub z: f64,
     pub vx: f64,
     pub vy: f64,
+    pub vz: f64,
     pub size: f64,
     pub rot: f64,
     pub color: [f64; 4],
@@ -71,7 +100,7 @@ pub struct Particle {
     /// Where it was before, head first, one list per `trail` output (empty
     /// when the system has none): its formula at earlier ages, back to its
     /// birth at most.
-    pub trails: Vec<Vec<[f64; 2]>>,
+    pub trails: Vec<Vec<[f64; 3]>>,
 }
 
 /// More would-be particles than this in one spawn block's window are not
@@ -87,6 +116,7 @@ const F_RATE: u64 = 5;
 pub const F_QUALITY: u64 = 6;
 pub const F_X: u64 = 7;
 pub const F_Y: u64 = 8;
+pub const F_Z: u64 = 9;
 
 /// A would-be particle: when it spawned and who it is.
 #[derive(Clone, Copy)]
@@ -229,10 +259,55 @@ fn rotate([x, y]: [f64; 2], a: f64) -> [f64; 2] {
     [x * c - y * s, x * s + y * c]
 }
 
+/// Turn `v` by `a` radians: in the x y plane, or (3D) about the y axis,
+/// as a mesh's yaw turns.
+fn turn(v: [f64; 3], a: f64, three: bool) -> [f64; 3] {
+    if !three {
+        let [x, y] = rotate([v[0], v[1]], a);
+        return [x, y, v[2]];
+    }
+    if a == 0.0 {
+        return v;
+    }
+    let (s, c) = libm::sincos(a);
+    [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]
+}
+
+/// A direction picked evenly over the sphere from two unit randoms.
+fn sphere_dir(u1: f64, u2: f64) -> [f64; 3] {
+    let z = 2.0 * u1 - 1.0;
+    let r = libm::sqrt((1.0 - z * z).max(0.0));
+    let (s, c) = libm::sincos(u2 * std::f64::consts::TAU);
+    [r * c, z, r * s]
+}
+
+/// A direction within `half` radians of the unit vector `d`, evenly over
+/// that cap of the sphere.
+fn cone_dir(d: [f64; 3], half: f64, u1: f64, u2: f64) -> [f64; 3] {
+    let half = half.clamp(0.0, std::f64::consts::PI);
+    let cos_t = 1.0 - u1 * (1.0 - libm::cos(half));
+    let sin_t = libm::sqrt((1.0 - cos_t * cos_t).max(0.0));
+    let (s, c) = libm::sincos(u2 * std::f64::consts::TAU);
+    // Two axes across d.
+    let a = if d[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+    let e1 = norm3(cross3(d, a));
+    let e2 = cross3(d, e1);
+    [0, 1, 2].map(|k| d[k] * cos_t + (e1[k] * c + e2[k] * s) * sin_t)
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn norm3(a: [f64; 3]) -> [f64; 3] {
+    let l = libm::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    if l > 0.0 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0; 3] }
+}
+
 /// What `init` gave one particle.
 struct Start {
-    off: [f64; 2],
-    vel: [f64; 2],
+    off: [f64; 3],
+    vel: [f64; 3],
     life: f64,
     size: f64,
     color: [f64; 4],
@@ -243,8 +318,8 @@ struct Start {
 
 fn start(sys: &Sys, key: u64) -> Start {
     let mut st = Start {
-        off: [0.0, 0.0],
-        vel: [0.0, 0.0],
+        off: [0.0; 3],
+        vel: [0.0; 3],
         life: crate::system::DEFAULT_LIFE,
         size: 1.0,
         color: [1.0; 4],
@@ -261,38 +336,60 @@ fn start(sys: &Sys, key: u64) -> Start {
         let u = |f: u64| unit(hash(k, f));
         match b {
             Init::Position(p) => {
-                let o = match p {
-                    Pos::Point(x, y) => [*x, *y],
-                    Pos::Box(w, h) => [(u(F_A) - 0.5) * w, (u(F_B) - 0.5) * h],
+                let ground = |[a, b]: [f64; 2]| if sys.three { [a, 0.0, b] } else { [a, b, 0.0] };
+                let o: [f64; 3] = match p {
+                    Pos::Point(x, y) => [*x, *y, 0.0],
+                    Pos::Box(w, h) => [(u(F_A) - 0.5) * w, (u(F_B) - 0.5) * h, 0.0],
                     Pos::Circle(r) => {
                         let (r, a) = (r.pick(u(F_C)) * libm::sqrt(u(F_A)), u(F_B) * std::f64::consts::TAU);
                         {
                             let (s, c) = libm::sincos(a);
-                            [r * c, r * s]
+                            ground([r * c, r * s])
                         }
                     }
                     Pos::Ring(r) => {
                         let (r, a) = (r.pick(u(F_A)), u(F_B) * std::f64::consts::TAU);
                         {
                             let (s, c) = libm::sincos(a);
-                            [r * c, r * s]
+                            ground([r * c, r * s])
                         }
                     }
                     Pos::Line([x1, y1, x2, y2]) => {
                         let f = u(F_A);
-                        [x1 + (x2 - x1) * f, y1 + (y2 - y1) * f]
+                        [x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, 0.0]
+                    }
+                    Pos::Point3(p) => *p,
+                    Pos::Box3([w, h, d]) => [(u(F_A) - 0.5) * w, (u(F_B) - 0.5) * h, (u(F_COUNT) - 0.5) * d],
+                    Pos::Line3(l) => {
+                        let f = u(F_A);
+                        [0, 1, 2].map(|k| l[k] + (l[k + 3] - l[k]) * f)
+                    }
+                    Pos::Sphere(r) => {
+                        let d = sphere_dir(u(F_A), u(F_B));
+                        let r = r.pick(u(F_C)) * libm::cbrt(u(F_COUNT));
+                        d.map(|x| x * r)
+                    }
+                    Pos::Shell(r) => {
+                        let d = sphere_dir(u(F_A), u(F_B));
+                        let r = r.pick(u(F_C));
+                        d.map(|x| x * r)
                     }
                 };
-                st.off = [st.off[0] + o[0], st.off[1] + o[1]];
+                st.off = [st.off[0] + o[0], st.off[1] + o[1], st.off[2] + o[2]];
             }
             Init::Velocity { angle, spread, speed } => {
                 let a = angle.pick(u(F_A)) + (u(F_B) - 0.5) * spread.pick(u(F_COUNT));
                 let sp = speed.pick(u(F_C));
                 let (s, c) = libm::sincos(a);
-                st.vel = [st.vel[0] + c * sp, st.vel[1] + s * sp];
+                st.vel = [st.vel[0] + c * sp, st.vel[1] + s * sp, st.vel[2]];
+            }
+            Init::Velocity3 { dir, spread, speed } => {
+                let d = cone_dir(norm3(*dir), spread.pick(u(F_COUNT)) / 2.0, u(F_A), u(F_B));
+                let sp = speed.pick(u(F_C));
+                st.vel = [0, 1, 2].map(|k| st.vel[k] + d[k] * sp);
             }
             // Out from the emitter, once the position is known.
-            Init::Radial(sp) => radial.push((sp.pick(u(F_C)), u(F_B))),
+            Init::Radial(sp) => radial.push((sp.pick(u(F_C)), u(F_B), u(F_A))),
             Init::Life(l) => st.life = l.pick(u(F_A)),
             Init::Size(s) => st.size = s.pick(u(F_A)),
             Init::Color(c) => st.color = c.pick(u(F_A)),
@@ -312,7 +409,13 @@ fn start(sys: &Sys, key: u64) -> Start {
             }
         }
     }
-    for (sp, u) in radial {
+    for (sp, u, u2) in radial {
+        if sys.three {
+            let d = libm::sqrt(st.off[0] * st.off[0] + st.off[1] * st.off[1] + st.off[2] * st.off[2]);
+            let dir = if d > 1e-9 { st.off.map(|x| x / d) } else { sphere_dir(u2, u) };
+            st.vel = [0, 1, 2].map(|k| st.vel[k] + dir[k] * sp);
+            continue;
+        }
         let d = libm::sqrt(st.off[0] * st.off[0] + st.off[1] * st.off[1]);
         let dir = if d > 1e-9 {
             [st.off[0] / d, st.off[1] / d]
@@ -321,7 +424,7 @@ fn start(sys: &Sys, key: u64) -> Start {
             let (s, c) = libm::sincos(a);
             [c, s]
         };
-        st.vel = [st.vel[0] + dir[0] * sp, st.vel[1] + dir[1] * sp];
+        st.vel = [st.vel[0] + dir[0] * sp, st.vel[1] + dir[1] * sp, st.vel[2]];
     }
     st
 }
@@ -351,40 +454,55 @@ fn death(sys: &Sys, st: &Start) -> f64 {
     d
 }
 
+/// Where a particle born at instance time `s` is anchored: (0 0 0) in a
+/// local system, else where the emitter was then.
+fn anchor_of(sys: &Sys, inst: &Instance, s: f64) -> [f64; 3] {
+    match (sys.local, sys.three) {
+        (true, _) => [0.0; 3],
+        (false, true) => inst.at3(s),
+        (false, false) => {
+            let [x, y] = inst.at(s);
+            [x, y, 0.0]
+        }
+    }
+}
+
 /// Work out one particle at age `a`. `anchor` is where the emitter was at
 /// its birth (world space), or (0, 0) in a local system.
-fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 2]) -> Particle {
+fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 3]) -> Particle {
     // World-space particles take the emitter's turn at birth; local ones
     // turn with it as they are placed (below).
+    let three = sys.three;
     let (turn_in, turn_out) = if sys.local { (0.0, inst.rot) } else { (inst.rot, 0.0) };
-    let off = rotate(st.off, turn_in);
-    let v0 = rotate(st.vel, turn_in);
-    let g = sys.gravity;
+    let off = turn(st.off, turn_in, three);
+    let v0 = turn(st.vel, turn_in, three);
+    let g = [sys.gravity[0], sys.gravity[1], sys.gravity_z];
     let d: f64 = sys.drag.iter().map(|(tag, v)| v.pick(unit(hash3(key, *tag, F_A)))).sum();
     // One solved motion of velocity, gravity + force and drag.
     let (p, v) = if d.abs() < 1e-9 {
         (
-            [v0[0] * a + g[0] * a * a / 2.0, v0[1] * a + g[1] * a * a / 2.0],
-            [v0[0] + g[0] * a, v0[1] + g[1] * a],
+            [v0[0] * a + g[0] * a * a / 2.0, v0[1] * a + g[1] * a * a / 2.0, v0[2] * a + g[2] * a * a / 2.0],
+            [v0[0] + g[0] * a, v0[1] + g[1] * a, v0[2] + g[2] * a],
         )
     } else {
         let e = libm::exp(-d * a);
         let k = -libm::expm1(-d * a) / d;
         let term = |v0: f64, g: f64| (g / d) * a + (v0 - g / d) * k;
         let vel = |v0: f64, g: f64| g / d + (v0 - g / d) * e;
-        ([term(v0[0], g[0]), term(v0[1], g[1])], [vel(v0[0], g[0]), vel(v0[1], g[1])])
+        ([term(v0[0], g[0]), term(v0[1], g[1]), term(v0[2], g[2])], [vel(v0[0], g[0]), vel(v0[1], g[1]), vel(v0[2], g[2])])
     };
-    let mut rel = [off[0] + p[0], off[1] + p[1]];
+    let mut rel = [off[0] + p[0], off[1] + p[1], off[2] + p[2]];
     let mut size = st.size;
     let mut color = st.color;
     let mut alpha = 1.0;
     let mut rot = st.rot + st.spin * a;
     let mut attrs = st.attrs.clone();
-    let speed = libm::sqrt(v[0] * v[0] + v[1] * v[1]);
+    let speed = if three { libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) } else { libm::sqrt(v[0] * v[0] + v[1] * v[1]) };
     let life_share = if st.life > 0.0 { a / st.life } else { 1.0 };
     for (tag, u) in &sys.update {
         match u {
-            Update::Orbit(sp) => rel = rotate(rel, sp.pick(unit(hash3(key, *tag, F_A))) * a),
+            // 3D: about the vertical through the emitter.
+            Update::Orbit(sp) => rel = turn(rel, sp.pick(unit(hash3(key, *tag, F_A))) * a, three),
             Update::Noise { strength, freq } => {
                 let k = hash(key, *tag);
                 let (kx, ky) = (hash(k, F_X), hash(k, F_Y));
@@ -392,6 +510,10 @@ fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f
                 // Starts at 0, so a particle doesn't jump at birth.
                 rel[0] += (noise(kx, x) - noise(kx, 0.0)) * 0.5 * strength;
                 rel[1] += (noise(ky, x) - noise(ky, 0.0)) * 0.5 * strength;
+                if three {
+                    let kz = hash(k, F_Z);
+                    rel[2] += (noise(kz, x) - noise(kz, 0.0)) * 0.5 * strength;
+                }
             }
             Update::RateOf(rs) => {
                 for (i, r) in rs {
@@ -426,15 +548,17 @@ fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f
         }
     }
     let s = inst.scale;
-    let rel = rotate(rel, turn_out);
-    let v = rotate(v, turn_out);
-    let base = if sys.local { [inst.x, inst.y] } else { anchor };
+    let rel = turn(rel, turn_out, three);
+    let v = turn(v, turn_out, three);
+    let base = if sys.local { [inst.x, inst.y, if three { inst.z } else { 0.0 }] } else { anchor };
     color[3] *= alpha;
     Particle {
         x: base[0] + rel[0] * s,
         y: base[1] + rel[1] * s,
+        z: if three { base[2] + rel[2] * s } else { 0.0 },
         vx: v[0] * s,
         vy: v[1] * s,
+        vz: if three { v[2] * s } else { 0.0 },
         size: size * s,
         rot: rot + inst.rot,
         color,
@@ -446,15 +570,15 @@ fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f
 }
 
 /// Where a particle was over each `trail` output's length, head first.
-fn trails(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 2], head: &Particle) -> Vec<Vec<[f64; 2]>> {
+fn trails(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 3], head: &Particle) -> Vec<Vec<[f64; 3]>> {
     let mut out = Vec::new();
     for o in &sys.outputs {
         if let Look::Trail { length, points, .. } = o.look {
-            let mut pts = vec![[head.x, head.y]];
+            let mut pts = vec![[head.x, head.y, head.z]];
             for k in 1..points {
                 let back = a - length * k as f64 / (points - 1) as f64;
                 let p = particle(sys, inst, key, st, back.max(0.0), anchor);
-                pts.push([p.x, p.y]);
+                pts.push([p.x, p.y, p.z]);
                 if back <= 0.0 {
                     break;
                 }
@@ -495,7 +619,7 @@ pub fn particles(sys: &Sys, inst: &Instance, quality: f64) -> Vec<Particle> {
         if sys.capacity.is_some() && !kept(&b) {
             continue;
         }
-        let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
+        let anchor = anchor_of(sys, inst, b.s);
         let mut p = particle(sys, inst, b.key, &st, a, anchor);
         if sys.has_trail() {
             p.trails = trails(sys, inst, b.key, &st, a, anchor, &p);
@@ -512,6 +636,7 @@ pub struct Death {
     pub at: f64,
     pub x: f64,
     pub y: f64,
+    pub z: f64,
 }
 
 /// The particles of `sys` that died less than `span` seconds before
@@ -531,9 +656,9 @@ pub fn deaths(sys: &Sys, inst: &Instance, quality: f64, span: f64) -> Vec<Death>
         if !(at <= inst.t && inst.t - at < span) {
             continue;
         }
-        let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
+        let anchor = anchor_of(sys, inst, b.s);
         let p = particle(sys, inst, b.key, &st, d, anchor);
-        out.push(Death { key: b.key, at, x: p.x, y: p.y });
+        out.push(Death { key: b.key, at, x: p.x, y: p.y, z: p.z });
     }
     out
 }
@@ -553,7 +678,7 @@ pub fn one(sys: &Sys, inst: &Instance, r: &Run, j: u64, quality: f64) -> Option<
     if !(a < death(sys, &st)) {
         return None;
     }
-    let anchor = if sys.local { [0.0, 0.0] } else { inst.at(s) };
+    let anchor = anchor_of(sys, inst, s);
     Some(particle(sys, inst, key, &st, a, anchor))
 }
 
