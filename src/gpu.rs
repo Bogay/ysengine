@@ -2093,10 +2093,7 @@ impl Gpu {
             .collect();
         scenes.sort_by_key(|&(k, s)| (k, s.order));
         if !scenes.is_empty() {
-            let mut used: Vec<u32> = scenes.iter().flat_map(|(_, s)| s.draws.iter().filter_map(|d| d.shader.as_ref().map(|b| b.0))).collect();
-            used.sort_unstable();
-            used.dedup();
-            self.prepare_3d(target_size, &used);
+            self.prepare_3d(target_size);
         }
         let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
         let scissor = clip_scissor(target_size, logical, [vx, vy, vw, vh]);
@@ -2428,15 +2425,21 @@ impl Gpu {
         self.three.as_mut().unwrap()
     }
 
-    /// The 3D pipeline and a depth buffer the size of the target.
-    fn prepare_3d(&mut self, target_size: (u32, u32), shaders: &[u32]) {
+    /// The 3D pipeline, a depth buffer the size of the target, and the
+    /// pipelines of every `defshader` shader that can draw meshes. They are
+    /// all built the first time a frame draws in 3D (and again after the
+    /// shaders change), not when a draw first uses one, so a shader's first
+    /// draw later on doesn't stall the frame it appears in.
+    fn prepare_3d(&mut self, target_size: (u32, u32)) {
         let device = self.device.clone();
         let format = self.format;
-        let sources: Vec<(u32, String)> = shaders
+        let mut sources: Vec<(u32, String)> = self
+            .shaders3d
             .iter()
-            .filter(|id| self.three.as_ref().is_none_or(|t| !t.shaders.contains_key(id)))
-            .filter_map(|id| Some((*id, self.shaders3d.get(id)?.1.as_ref().ok()?.clone())))
+            .filter(|(id, _)| self.three.as_ref().is_none_or(|t| !t.shaders.contains_key(*id)))
+            .filter_map(|(id, (_, src))| Some((*id, src.as_ref().ok()?.clone())))
             .collect();
+        sources.sort_unstable_by_key(|(id, _)| *id);
         let three = self.three();
         for (id, src) in sources {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("3d shader"), source: wgpu::ShaderSource::Wgsl(src.into()) });
@@ -4817,6 +4820,12 @@ mod tests {
         assert_eq!(b.get_pixel(8, 8).0, [255, 0, 255, 255]);
         let r = shot(&mut gpu, serde_json::json!([{"ribbon": [-2, 0, 0, 2, 0, 0], "width": 1, "shader": "tint", "params": {"r": 0}}]));
         assert_eq!(r.get_pixel(8, 8).0, [0, 0, 255, 255]);
+        // Every shader's 3D pipelines are built on the first 3D frame, used or
+        // not, so a shader's first draw later doesn't stall (#729).
+        gpu.set_shaders(&serde_json::json!({}));
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        shot(&mut gpu, serde_json::json!([{"mesh": "cube"}]));
+        assert_eq!(gpu.three.as_ref().unwrap().shaders.len(), 3, "all three shaders are warm");
         // A mesh-only shader on a 2D shape: the built-in shader, and a problem said.
         let mut b2 = crate::draw::Builder::new(&mut gpu);
         let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "height"})).unwrap_err();

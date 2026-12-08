@@ -430,6 +430,10 @@ says so). It is a fragment shader: the mesh keeps its shape. A batch's items sha
 `params`. Draws with a shader are drawn with the see-through meshes (after the opaque ones,
 in command order), since a shader may make any pixel see-through.
 
+Every shader's mesh pipelines are built the first frame the game draws in 3D (about 10 ms a
+shader on a software renderer), not when a draw first uses it, so a spell's first cast doesn't
+stall the frame it appears in.
+
 ### Helper functions and loops
 
 `defshader-fn` defines a helper that any shader can call. It is written like `defn`, and
