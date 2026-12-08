@@ -376,6 +376,8 @@ fn word(i: u32) -> u32 {
                        {"color-over": {"by": "speed", "lo": 0, "hi": 40, "stops": ["#ffffff", "#ff0000"], "ease": "out-expo"}},
                        {"alpha-over-life": [{"t": 0, "v": 0}, {"t": 0.2, "v": 1, "ease": "out-quad"}, {"t": 1, "v": 0, "ease": "in-circ"}]},
                        {"rot-over-life": {"stops": [0, 2], "ease": "in-out-expo"}},
+                       {"alpha-over": {"by": "age", "range": [0, 2], "stops": [1, 0.4], "ease": "in-out-back"}},
+                       {"size-over-life": [{"t": 0, "v": 1}, {"t": 0.3, "v": 2, "ease": "out-back"}, {"t": 0.6, "v": 1, "ease": "in-out-cubic"}, {"t": 1, "v": 0.5, "ease": "in-cubic"}]},
                        {"kill": {"heat": 0.1}}],
             "output": [{"shape": {"kind": "rect", "alpha": "heat"}},
                        {"line": {"width": 2, "stretch": 0.1}},

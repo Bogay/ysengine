@@ -1,12 +1,15 @@
 # ease (`src/prelude/15-ease.ys`)
 
-Easing curves and tweens. Every curve maps `t` in `[0, 1]` to `[0, 1]`,
-starting at 0 and ending at 1.
+Easing curves and tweens. Every curve maps `t` in `[0, 1]`, starting at 0 and
+ending at 1. All but the back curves stay in `[0, 1]` on the way.
 
 ## Curves
 
 `ease-in-sine`, `ease-out-sine`, `ease-in-out-sine`, and the same three for
-`quad`, `circ` and `expo`, e.g. `ease-out-quad(t)`. They don't clamp `t`.
+`quad`, `cubic`, `circ`, `expo` and `back`, e.g. `ease-out-quad(t)`. They don't
+clamp `t`. The `back` curves overshoot by about 10%: `ease-out-back` goes a
+little past 1 and settles (a shard springing up, a panel popping in),
+`ease-in-back` pulls back below 0 before it goes.
 
 `ease(kind t)` picks a curve by name and clamps `t` to `[0, 1]` first. The
 name drops the `ease-` prefix (`"out-quad"`, `"in-out-expo"`), and
