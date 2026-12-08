@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- Colour helpers are about twice as fast: `color-rgba` reads hex with one number parse, and
+  `rgba` looks its hex digits up instead of formatting them, so `color-alpha` and
+  `color-mix` in a view cost half what they did (#731).
 - **More easing curves**: `cubic` and `back` (in, out, in-out) in the prelude's `ease`, and
   everywhere an ease is named (timeline keys, tweens, particle files and effects).
   `out-back` overshoots by about 10% and settles (#727).

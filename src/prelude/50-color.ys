@@ -14,18 +14,19 @@ color-impl-names =::
   grey: [0.5, 0.5, 0.5, 1]
   transparent: [0.0, 0.0, 0.0, 0]
 
-color-impl-digits =: zipmap(seq("0123456789abcdefABCDEF") concat(range(16) range(10 16)))
-
 color-impl-hex-re =: /#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})/
 
-defn color-impl-hex(h i n):
-  digit =: \(get(color-impl-digits nth(h _1)))
-  if (n == 1):
-    (digit(i) * 17)
-    ((digit(i) * 16) + digit(i + 1))
+# Two hex digits for each byte, looked up rather than formatted each call.
+color-impl-bytes =: mapv(\(format("%02x" _)) range(256))
 
 defn color-impl-byte(x):
-  format("%02x" int(clamp(x 0 255) + 0.5))
+  get: color-impl-bytes int(clamp((x + 0.5) 0 255))
+
+# Byte k (0 is the lowest) of x, or nibble k doubled up (#abc is #aabbcc).
+defn color-impl-part(x k short):
+  if short:
+    (bit-and(bit-shift-right(x (k * 4)) 15) * 17)
+    bit-and(bit-shift-right(x (k * 8)) 255)
 
 # Split a color into [r g b a]: r g b in 0..255, a in 0..1.
 defn color-rgba(c):
@@ -36,10 +37,19 @@ defn color-rgba(c):
     named: vector((named.0 * 255) (named.1 * 255) (named.2 * 255) named.3)
     vec?: vector((c.0 * 255) (c.1 * 255) (c.2 * 255) get(c 3 1))
     hex?:
+      # The digits as one number: its bytes (or nibbles, for #rgb) are
+      # the channels, red highest.
       h =: subs(c 1)
-      n =: if((count(h) <= 4) 1 2)
-      v =: mapv(\(color-impl-hex(h (_1 * n) n)) range(count(h) / n))
-      vector: v.0 v.1 v.2 if((count(v) == 4) (v.3 / 255.0) 1)
+      x =: Integer/parseInt(h 16)
+      short =: count(h) <= 4
+      parts =: if(short count(h) (count(h) / 2))
+      alpha =: parts == 4
+      lo =: if(alpha 1 0)
+      vector:
+        color-impl-part(x (lo + 2) short)
+        color-impl-part(x (lo + 1) short)
+        color-impl-part(x lo short)
+        if(alpha (color-impl-part(x 0 short) / 255.0) 1)
     else: throw(ex-info(str("not a color -- " pr-str(c)) {}))
 
 # Build a color from r g b in 0..255 (and a in 0..1).
