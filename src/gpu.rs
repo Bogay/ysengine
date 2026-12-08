@@ -212,6 +212,72 @@ struct YsParams { p: array<vec4<f32>, 14>, ys_ambient: vec4<f32>, ys_lit: vec4<f
 }
 "#;
 
+/// The built-in `post: bloom` step's passes (`Gpu::bloom_pass`), each a
+/// fragment stage for the 2D pipeline over a full-canvas quad. Params:
+/// p[0] = threshold, strength, radius; p[1].xy = the source's texel size
+/// in uv. Bright parts are cut out at half size, halved a few times
+/// (dual filtering: a tent of 5 taps down, 8 up) and summed back up, then
+/// added over the frame.
+const BLOOM_FS: [&str; 4] = [
+    // Prefilter: the 2x2 source texels under the pixel, kept past a soft threshold.
+    r#"
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    let o = ys_params.p[1].xy * 0.5;
+    let c = (textureSample(tex, samp, i.uv - o).rgb + textureSample(tex, samp, i.uv + o).rgb
+        + textureSample(tex, samp, i.uv + vec2<f32>(o.x, -o.y)).rgb + textureSample(tex, samp, i.uv + vec2<f32>(-o.x, o.y)).rgb) * 0.25;
+    let th = ys_params.p[0].x;
+    let knee = max(th * 0.5, 0.0001);
+    let br = max(c.r, max(c.g, c.b));
+    let soft = clamp(br - th + knee, 0.0, 2.0 * knee);
+    let w = max(soft * soft / (4.0 * knee), br - th) / max(br, 0.0001);
+    return vec4<f32>(c * w, 1.0);
+}
+"#,
+    // Down: half the size, a 5-tap tent.
+    r#"
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    let t = ys_params.p[1].xy;
+    let c = textureSample(tex, samp, i.uv).rgb * 4.0 + textureSample(tex, samp, i.uv - t).rgb + textureSample(tex, samp, i.uv + t).rgb
+        + textureSample(tex, samp, i.uv + vec2<f32>(t.x, -t.y)).rgb + textureSample(tex, samp, i.uv + vec2<f32>(-t.x, t.y)).rgb;
+    return vec4<f32>(c / 8.0, 1.0);
+}
+"#,
+    // Up: twice the size, an 8-tap tent as wide as radius says; added over the level below.
+    r#"
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    let h = ys_params.p[1].xy * (0.5 + ys_params.p[0].z);
+    var c = textureSample(tex, samp, i.uv + vec2<f32>(-2.0 * h.x, 0.0)).rgb + textureSample(tex, samp, i.uv + vec2<f32>(2.0 * h.x, 0.0)).rgb
+        + textureSample(tex, samp, i.uv + vec2<f32>(0.0, -2.0 * h.y)).rgb + textureSample(tex, samp, i.uv + vec2<f32>(0.0, 2.0 * h.y)).rgb;
+    c = c + 2.0 * (textureSample(tex, samp, i.uv + h).rgb + textureSample(tex, samp, i.uv - h).rgb
+        + textureSample(tex, samp, i.uv + vec2<f32>(h.x, -h.y)).rgb + textureSample(tex, samp, i.uv + vec2<f32>(-h.x, h.y)).rgb);
+    return vec4<f32>(c / 12.0, 1.0);
+}
+"#,
+    // Add: the summed glow times strength (p[0].y, already over the levels).
+    r#"
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureSample(tex, samp, i.uv).rgb * ys_params.p[0].y, 1.0);
+}
+"#,
+];
+
+/// Shader ids from here up name built-in passes (`Gpu::builtin`), not
+/// `defshader` pipelines: BLOOM_SHADER + k runs BLOOM_FS[k].
+const BLOOM_SHADER: u32 = 0xFFFF_FF00;
+
+/// The most times bloom halves the frame.
+const BLOOM_LEVELS: usize = 5;
+
+/// The module for one built-in pass: the shared WGSL, the params as the
+/// built-in shader lays them out, and its fragment stage.
+fn builtin_module_source(fs: &str) -> String {
+    format!(
+        "{}struct YsParams {{ p: array<vec4<f32>, 14>, ys_ambient: vec4<f32>, ys_lit: vec4<f32> }};\n\
+         @group(2) @binding(0) var<uniform> ys_params: YsParams;\n{fs}",
+        common()
+    )
+}
+
 /// The shared WGSL with the light array's size filled in.
 fn common() -> String {
     COMMON.replace("MAX_LIGHTS", &format!("{}u", draw::MAX_LIGHTS)).replace("SHADOW_W", &format!("{SHADOW_W}u"))
@@ -531,6 +597,13 @@ pub struct Gpu {
     /// Offscreen frames for `post` passes (ping-pong), with their size.
     post_targets: Vec<Tex>,
     post_size: (u32, u32),
+    /// The built-in passes' pipelines (BLOOM_SHADER + k), made the first
+    /// time a view asks for bloom.
+    builtin: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
+    /// Bloom's frames, made for a post size: down k then up k for each
+    /// level (half, quarter, ... the size), with their sizes.
+    bloom_targets: Vec<Tex>,
+    bloom_sizes: Vec<(u32, u32)>,
     /// The 3D pipeline, made the first time a view draws a mesh.
     three: Option<Three>,
     /// Uploaded meshes, and the id (or why not) for each name asked for.
@@ -941,6 +1014,8 @@ fn shader_module_source_3d(body: &str, fields: &str) -> String {
 
 /// Texture ids from here on name `post_targets`, not `textures`.
 const POST_TEXTURE: u32 = 0xFFFF_0000;
+/// Past POST_TEXTURE, ids from here on name `bloom_targets`.
+const BLOOM_TEXTURE: u32 = 16;
 
 /// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn.
 const GLYPH_TEXTURE: u32 = 2;
@@ -1231,6 +1306,9 @@ impl Gpu {
             wrap_samplers,
             post_targets: Vec::new(),
             post_size: (0, 0),
+            builtin: Vec::new(),
+            bloom_targets: Vec::new(),
+            bloom_sizes: Vec::new(),
             three: None,
             meshes: Vec::new(),
             mesh_names: HashMap::new(),
@@ -1816,16 +1894,20 @@ impl Gpu {
         self.scaling = Scaling::Stretch;
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
-            let batch =
-                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None, lit: None, normal: None };
+            let src = POST_TEXTURE + (i % 2) as u32;
+            let batches = if shader == draw::BLOOM_POST {
+                self.bloom_pass(src, px, logical, &quad, params)
+            } else {
+                vec![quad_batch(src, shader, params, &quad, draw::Blend::Alpha)]
+            };
             if i + 1 == posts.len() {
                 self.scaling = saved;
-                let mut all = vec![batch];
+                let mut all = batches;
                 all.extend(over);
                 self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, &lights, &[]);
                 break;
             }
-            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch], &[], &[]);
+            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &batches, &[], &[]);
         }
         self.scaling = saved;
         problems
@@ -1849,6 +1931,95 @@ impl Gpu {
         let Some(game) = self.hosted.get(id).cloned() else { return serde_json::json!({}) };
         let scale = self.last_scale;
         draw::pick_hosted(self, &game, id, scale, picks)
+    }
+
+    /// The built-in `post: bloom` step over frame `src` (a post target of
+    /// `px` pixels): cut out what is brighter than the threshold at half
+    /// size, halve it a few times and sum the levels back up (each pass
+    /// its own render pass, at Stretch scaling, as post passes run). Returns
+    /// what draws the result: the frame, then the glow added over it.
+    fn bloom_pass(&mut self, src: u32, px: (u32, u32), logical: (u32, u32), quad: &[Vertex], params: [f32; draw::MAX_PARAMS]) -> Vec<Batch> {
+        self.ensure_bloom(px);
+        let views: Vec<wgpu::TextureView> =
+            self.bloom_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
+        let sizes = self.bloom_sizes.clone();
+        let n = sizes.len();
+        let down = |k: usize| POST_TEXTURE + BLOOM_TEXTURE + 2 * k as u32;
+        let up = |k: usize| down(k) + 1;
+        let texel = |p: &mut [f32; draw::MAX_PARAMS], (w, h): (u32, u32)| {
+            p[4] = 1.0 / w as f32;
+            p[5] = 1.0 / h as f32;
+        };
+        let clear = [0.0, 0.0, 0.0, 0.0];
+        let mut p = params;
+        texel(&mut p, px);
+        self.draw_batches(&views[0], sizes[0], logical, clear, &[quad_batch(src, BLOOM_SHADER, p, quad, draw::Blend::Alpha)], &[], &[]);
+        for k in 1..n {
+            texel(&mut p, sizes[k - 1]);
+            let b = quad_batch(down(k - 1), BLOOM_SHADER + 1, p, quad, draw::Blend::Alpha);
+            self.draw_batches(&views[2 * k], sizes[k], logical, clear, &[b], &[], &[]);
+        }
+        // up k = down k plus up k+1 (the smallest level's down) made twice as big.
+        let mut glow = down(n - 1);
+        for k in (0..n - 1).rev() {
+            texel(&mut p, sizes[k + 1]);
+            let copy = quad_batch(down(k), 0, [0.0; draw::MAX_PARAMS], quad, draw::Blend::Alpha);
+            let wide = quad_batch(glow, BLOOM_SHADER + 2, p, quad, draw::Blend::Add);
+            self.draw_batches(&views[2 * k + 1], sizes[k], logical, clear, &[copy, wide], &[], &[]);
+            glow = up(k);
+        }
+        let mut add = params;
+        add[1] = params[1] / n as f32;
+        let frame = quad_batch(src, 0, [0.0; draw::MAX_PARAMS], quad, draw::Blend::Alpha);
+        let glow = quad_batch(glow, BLOOM_SHADER + 3, add, quad, draw::Blend::Add);
+        vec![frame, glow]
+    }
+
+    /// Bloom's pipelines, and its frames for a `px` post size: each level
+    /// half the last, down to BLOOM_LEVELS or 2 pixels, bound to the
+    /// linear sampler so the passes read between texels.
+    fn ensure_bloom(&mut self, px: (u32, u32)) {
+        if self.builtin.is_empty() {
+            for fs in BLOOM_FS {
+                let src = builtin_module_source(fs);
+                self.builtin.push(make_pipelines(&self.device, &self.pipeline_layout, self.format, &src));
+            }
+        }
+        let mut sizes = Vec::new();
+        let (mut w, mut h) = px;
+        while sizes.len() < BLOOM_LEVELS && (sizes.is_empty() || w.min(h) >= 4) {
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+            sizes.push((w, h));
+        }
+        if sizes == self.bloom_sizes {
+            return;
+        }
+        self.bloom_targets.clear();
+        for &(w, h) in sizes.iter().flat_map(|s| [s, s]) {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("bloom"),
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let bind = self.bind_texture_with(&texture.create_view(&Default::default()), &self.linear_sampler);
+            self.bloom_targets.push(Tex {
+                bind,
+                w: w as f32,
+                h: h as f32,
+                texture: Some(texture),
+                name: None,
+                smooth: None,
+                view: None,
+                wrap: Default::default(),
+                alpha: Alpha::Soft,
+            });
+        }
+        self.bloom_sizes = sizes;
     }
 
     /// Two offscreen frames of `size` pixels for post passes.
@@ -1901,6 +2072,7 @@ impl Gpu {
 
     fn tex_bind(&self, id: u32, linear: bool) -> &wgpu::BindGroup {
         match id.checked_sub(POST_TEXTURE) {
+            Some(i) if i >= BLOOM_TEXTURE => &self.bloom_targets[(i - BLOOM_TEXTURE) as usize].bind,
             Some(i) => &self.post_targets[i as usize].bind,
             None => {
                 let t = &self.textures[id as usize];
@@ -2130,7 +2302,11 @@ impl Gpu {
                 if vbuf.is_none() || starts[i] == starts[i + 1] {
                     continue;
                 }
-                pass.set_pipeline(&self.pipelines[b.shader as usize][b.blend.index()]);
+                let pipes = match b.shader.checked_sub(BLOOM_SHADER) {
+                    Some(k) => &self.builtin[k as usize],
+                    None => &self.pipelines[b.shader as usize],
+                };
+                pass.set_pipeline(&pipes[b.blend.index()]);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                 // Batches without a normal map never read it: any texture.
@@ -2892,6 +3068,12 @@ pub fn blend_state(blend: draw::Blend) -> wgpu::BlendState {
             },
         },
     }
+}
+
+/// A batch that draws texture `texture` over the whole canvas with
+/// `shader` (a post pass or one of bloom's).
+fn quad_batch(texture: u32, shader: u32, params: [f32; draw::MAX_PARAMS], quad: &[Vertex], blend: draw::Blend) -> Batch {
+    Batch { texture, shader, params, verts: quad.to_vec(), clip: None, linear: false, blend, particles: None, lit: None, normal: None }
 }
 
 /// A shader's pipelines, one per blend mode, from one compiled module.
@@ -3762,6 +3944,61 @@ mod tests {
         let left = serde_json::json!({"post": "left"});
         assert_eq!(px(&mut gpu, serde_json::json!([red, inv, left])), ([0, 255, 255, 255], [0, 0, 255, 255]));
         assert_eq!(px(&mut gpu, serde_json::json!([red, left, inv, inv])), ([255, 0, 0, 255], [0, 0, 255, 255]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The built-in `post: bloom` spreads light past what is brighter than
+    /// its threshold, leaves dim parts and far pixels alone, chains with
+    /// other passes and gives way to a game's own defshader of that name.
+    #[test]
+    fn bloom_post() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let instance = instance();
+        let dir = std::env::temp_dir().join(format!("gay-engine-bloom-{}", std::process::id()));
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let white = serde_json::json!({"rect": [24, 24, 16, 16], "color": "#ffffff"});
+        let grey = serde_json::json!({"rect": [0, 60, 64, 4], "color": "#606060"});
+        let bloom = serde_json::json!({"post": "bloom"});
+        let shot = |gpu: &mut Gpu, view: serde_json::Value| {
+            gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        let plain = shot(&mut gpu, serde_json::json!([white, grey]));
+        let glow = shot(&mut gpu, serde_json::json!([white, grey, bloom]));
+        // Just outside the square: black without bloom, lit with it.
+        assert_eq!(plain.get_pixel(21, 32).0, [0, 0, 0, 255]);
+        let near = glow.get_pixel(21, 32).0;
+        assert!(near[0] > 30 && near[0] == near[1] && near[1] == near[2], "{near:?}");
+        // Farther out it fades; the far corner and the dim bar get little of it.
+        assert!(glow.get_pixel(12, 32).0[0] < near[0]);
+        assert!(glow.get_pixel(1, 1).0[0] < near[0] / 2, "{:?} {near:?} {:?}", glow.get_pixel(1, 1).0, glow.get_pixel(12, 32).0);
+        assert!(glow.get_pixel(2, 62).0[0] <= plain.get_pixel(2, 62).0[0] + 4);
+        assert_eq!(glow.get_pixel(32, 32).0, [255, 255, 255, 255]);
+        // strength 0 is no glow; a higher threshold glows less (its soft knee
+        // starts half the threshold below it).
+        let none = serde_json::json!({"post": "bloom", "params": {"strength": 0}});
+        assert_eq!(shot(&mut gpu, serde_json::json!([white, grey, none])).get_pixel(21, 32).0, [0, 0, 0, 255]);
+        let high = serde_json::json!({"post": "bloom", "params": {"threshold": 1}});
+        assert!(shot(&mut gpu, serde_json::json!([white, high])).get_pixel(21, 32).0[0] < near[0]);
+        // Stronger glows more.
+        let strong = serde_json::json!({"post": "bloom", "params": {"strength": 2}});
+        assert!(shot(&mut gpu, serde_json::json!([white, strong])).get_pixel(21, 32).0[0] > near[0]);
+        // Bad params are reported and the step still runs with defaults.
+        let mut b = draw::Builder::new(&mut gpu);
+        let e = b.command(&serde_json::json!({"post": "bloom", "params": {"glow": 1, "strength": "x"}})).unwrap_err();
+        assert!(e.contains("unknown param glow") && e.contains("strength should be a number"), "{e}");
+        assert_eq!(b.posts.iter().map(|p| (p.0, p.1[1])).collect::<Vec<_>>(), [(draw::BLOOM_POST, 0.8)]);
+        drop(b);
+        // A game's own bloom shader wins.
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader bloom(uv color):\n  =>: vec4(0 1 0 1)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        assert_eq!(shot(&mut gpu, serde_json::json!([white, bloom])).get_pixel(1, 1).0, [0, 255, 0, 255]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

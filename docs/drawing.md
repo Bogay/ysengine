@@ -498,3 +498,27 @@ runs 0..1 across it. `post` commands can appear anywhere in the view; they run a
 everything else is drawn, in view order, each one reading the previous one's output. The F1
 overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
 browser the wgpu renderer runs `post` too.
+
+#### Bloom
+
+`post: bloom` is a built-in step: what is brighter than a threshold glows, spreading softly
+past its edges. It goes in the same list as shader passes, so it can come before or after
+them:
+
+```yaml
+- post: bloom
+  params: {threshold: 0.8, strength: 0.8, radius: 1}   # the defaults
+```
+
+- `threshold` (0 to 1): how bright a pixel must be to glow, by its brightest channel (in
+  linear light, so 0.8 is about `#e7e7e7`). It starts softly, from half the threshold below.
+- `strength` (0 to 10): how much glow is added over the frame.
+- `radius` (0 to 1): how far the glow spreads.
+
+The engine cuts the bright parts out at half the frame's size, halves that a few times
+(down to a 32nd), blurs as it adds the levels back up and adds the result over the frame:
+about ten small passes, so it costs a little GPU time but no YS time. The frame is 8 bits a
+channel, so nothing is brighter than white: lower the threshold for more to glow, and use
+`blend: add` (2D or 3D) to push bright parts towards white. A `defshader` of your own named
+`bloom` takes the place of the built-in step. Effect files' `post` cues can name it too
+(`{post: bloom, for: 0.5, params: {strength: [{t: 0, v: 2}, {t: 0.5, v: 0.8}]}}`).

@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Bloom**: `post: bloom` is a built-in post step that makes what is brighter than
+  `threshold` glow (`strength`, `radius`). It chains with `defshader` post passes, effect
+  files' `post` cues can use it, and a game's own `defshader bloom` still wins (#728).
 - **Marks on uneven ground**: `mesh-decal(name [x z] size ground)` makes a mesh for a rune,
   scorch or frost mark whose grid follows the ground's height, with uvs like a `plane`'s so
   the same shader draws on it. `heightfield-height` gives the height of a `mesh-heightfield`

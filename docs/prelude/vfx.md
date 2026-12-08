@@ -80,7 +80,7 @@ Every cue has a `t` (seconds into the effect, 0 when left out) and one kind:
 | `hitstop: secs` | `juice-hitstop` | |
 | `slowmo: [factor secs]` | `juice-slowmo` | |
 | `rumble: {pad, strong, weak, secs}` | a gamepad rumble effect (`input-rumble`); `pad` is `all` when left out | |
-| `post: shader` | a `post` command with a `defshader` shader while the cue runs | `for` (needed), `params: {name value}` |
+| `post: shader` | a `post` command with a `defshader` shader (or the built-in [`bloom`](../drawing.md#bloom)) while the cue runs | `for` (needed), `params: {name value}` |
 | `light` | reserved for 2D lights, not built yet | |
 
 **Values.** Any number field can be a number, a `$param`, a `[lo hi]` range
