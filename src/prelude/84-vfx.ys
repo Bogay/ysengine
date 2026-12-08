@@ -75,7 +75,19 @@ defn vfx-init(s env):
 defn vfx-play(s name x y opts={}):
   v =: vfx-impl-of(s)
   file =: vfx-impl-file(v name)
+  vfx-impl-check-dims: v name file false
   vfx-impl-add: s v name nil file x y opts
+
+# Play the effect `name` in the 3D scene at pos [x y z] (y up, world
+# units). Its particles cues play 3d: true systems, its sprite cues draw as
+# billboards facing the camera and a cue's at is [dx dy dz]; rot is a yaw.
+# opts as vfx-play's, but "layer" is "3d" unless given (draw it with
+# vfx-view(s "3d") among the 3D commands) and there is no "follow". An
+# effect plays either 2D or 3D systems, not both. Returns s.
+defn vfx-play-3d(s name pos opts={}):
+  v =: vfx-impl-of(s)
+  file =: vfx-impl-file(v name)
+  vfx-impl-add: s v name nil file pos.0 pos.1 vfx-impl-opts-3d(v name file pos opts)
 
 # Play one burst of n particles of the particle system `name` at x, y, as
 # a one-cue effect. opts as vfx-play's; "params" go to the system.
@@ -85,7 +97,18 @@ defn particle-play(s name x y n opts={}):
   bad =: check-errors(vfx-check-with(own vfx-impl-known(v)))
   when seq(bad):
     throw: ex-info(str("particle-play " pr-str(name) ":" " " apply(str interpose("; " bad))) {})
+  vfx-impl-check-dims: v name own false
   vfx-impl-add: s v name own own x y dissoc(opts "params")
+
+# particle-play for a 3d: true system, at pos [x y z]; opts as
+# vfx-play-3d's.
+defn particle-play-3d(s name pos n opts={}):
+  v =: vfx-impl-of(s)
+  own =: hash-map("cues" vector(merge(get(opts "params" {}) hash-map("t" 0 "particles" name "burst" n))))
+  bad =: check-errors(vfx-check-with(own vfx-impl-known(v)))
+  when seq(bad):
+    throw: ex-info(str("particle-play-3d " pr-str(name) ":" " " apply(str interpose("; " bad))) {})
+  vfx-impl-add: s v name own own pos.0 pos.1 vfx-impl-opts-3d(v name own pos dissoc(opts "params"))
 
 # Advance every playing effect by dt (in.dt) and fire the cues whose time
 # came. Instances on the game clock (the default) move by juice-dt, so
@@ -135,6 +158,10 @@ defn vfx-stop(s id fade=0):
 defn vfx-move(s id x y):
   vfx-impl-update: s id fn([inst] vfx-impl-moved(inst x y))
 
+# vfx-move for an effect played with vfx-play-3d: to pos [x y z].
+defn vfx-move-3d(s id pos):
+  vfx-impl-update: s id fn([inst] vfx-impl-moved(inst pos.0 pos.1 pos.2))
+
 # Change a live param (one the file marks live: true) of the instance id
 # while it plays. A param that isn't live is an error: what spawn and init
 # read is fixed when the effect plays.
@@ -152,8 +179,9 @@ defn vfx-ids(s):
 
 # Draw commands for the playing effects of one layer: "world" (the default
 # layer of vfx-play; put it inside the camera), "screen" (draw it outside
-# the camera; it also draws every post cue) or a layer name of the game's
-# own; nil draws everything. Instances draw by z, then in play order.
+# the camera; it also draws every post cue), "3d" (the default layer of
+# vfx-play-3d; put it after camera3d among the 3D commands) or a layer
+# name of the game's own; nil draws everything. Instances draw by z, then in play order.
 #   concat(camera-view(cam W H concat(world(s) vfx-view(s "world"))) vfx-view(s "screen"))
 defn vfx-view(s layer=nil):
   v =: vfx-impl-of(s)
@@ -251,6 +279,36 @@ defn vfx-impl-file(v name):
     contains?(get(v "bad") name): throw(ex-info(str("vfx/" name ".yaml is wrong (" get(get(v "bad") name) ")") {}))
     else: get(files name)
 
+# vfx-play-3d's opts: pos checked, the 3D layer by default, no follow,
+# and only 3D systems.
+defn vfx-impl-opts-3d(v name file pos opts):
+  when-not (sequential?(pos) && (count(pos) == 3) && every?(number? pos)):
+    throw: ex-info(str("vfx " pr-str(name) " in 3D needs pos [x y z], got " pr-str(pos)) {})
+  when contains?(opts "follow"):
+    throw: ex-info(str("vfx " pr-str(name) " in 3D can't follow an entity (scene entities are 2D); move it with vfx-move-3d") {})
+  vfx-impl-check-dims: v name file true
+  assoc: merge({"layer" "3d"} opts) "pos-z" nth(pos 2)
+
+# The particle systems an effect plays, through its nested effects too.
+defn vfx-impl-systems(v file depth):
+  cues =: filter(map? vfx-impl-cues(if(map?(file) file {})))
+  own =: keep(\(get(_ "particles")) cues)
+  kids =: if((depth < vfx-impl-max-depth) mapcat(\(vfx-impl-systems(v get(get(v "files") _) (depth + 1))) keep(\(get(_ "vfx")) cues)) [])
+  =>: distinct(concat(own kids))
+
+defn vfx-impl-sys-3d?(systems name):
+  get(get(systems name) "3d") == true
+
+# Throw when an effect played in 3D (three) plays a 2D system, or one
+# played in 2D a 3D system.
+defn vfx-impl-check-dims(v name file three):
+  wrong =: first(filter(\(not(vfx-impl-sys-3d?(get(v "particles") _) == three)) filter(\(map?(get(get(v "particles") _))) vfx-impl-systems(v file 0))))
+  hint =: if(three str("is 2D; vfx-play-3d plays only systems with 3d" ":" " true") "is 3D; play the effect with vfx-play-3d")
+  why =: str("vfx " pr-str(name) " plays the particle system " pr-str(wrong) ", which " hint)
+  when wrong:
+    throw: ex-info(why {})
+  =>: nil
+
 # The file an instance plays: its own def (particle-play), else vfx/<name>.
 defn vfx-impl-def(v inst):
   get(inst "def") || get(get(v "files") get(inst "name"))
@@ -283,6 +341,7 @@ defn vfx-impl-new(v name own file n id x y opts):
   params =: merge(vfx-impl-defaults(file) vfx-impl-play-params(name file get(opts "params" {})))
   inst =: hash-map("id" id "name" name "n" n "t" 0 "x" x "y" y "rot" get(opts "rot" 0) "scale" get(opts "scale" 1) "layer" get(opts "layer" "world") "z" get(opts "z" 0) "params" params "path" [] "new" true)
   inst =: if(own assoc(inst "def" own) inst)
+  inst =: if(contains?(opts "pos-z") assoc(inst "3d" true "pz" get(opts "pos-z")) inst)
   inst =: if(get(opts "parent") assoc(inst "parent" get(opts "parent")) inst)
   inst =: if(some?(get(opts "follow")) assoc(inst "follow" get(opts "follow") "follow-at" get(opts "follow-at" [0 0])) inst)
   clock =: get(opts "clock")
@@ -541,10 +600,16 @@ defn vfx-impl-sample(inst):
   path =: get(inst "path" [])
   lst =: last(path)
   t =: get(inst "t")
-  moved =: lst && not((lst.1 == get(inst "x")) && (lst.2 == get(inst "y")))
+  now =: vfx-impl-sample-of(inst)
+  moved =: lst && not(subvec(vec(lst) 1) == subvec(now 1))
   if (moved && ((t - lst.0) >= vfx-impl-path-every)):
-    assoc(inst "path" vfx-impl-cap(conj(vec(path) vector(t get(inst "x") get(inst "y")))))
+    assoc(inst "path" vfx-impl-cap(conj(vec(path) now)))
     inst
+
+# A path sample of where the instance is now: [t x y], or [t x y z] in 3D.
+defn vfx-impl-sample-of(inst):
+  base =: vector(get(inst "t") get(inst "x") get(inst "y"))
+  if get(inst "3d"): conj(base get(inst "pz" 0)) base
 
 defn vfx-impl-cap(path):
   n =: count(path)
@@ -576,11 +641,13 @@ defn vfx-impl-follow-now(s inst):
       =>: assoc(inst "x" p.0 "y" p.1)
     else: inst
 
-defn vfx-impl-moved(inst x y):
+defn vfx-impl-moved(inst x y z=nil):
   path =: get(inst "path" [])
-  same =: (x == get(inst "x")) && (y == get(inst "y"))
-  path =: if((empty?(path) && not(same)) vector(vector(get(inst "t") get(inst "x") get(inst "y"))) path)
-  assoc: inst "x" x "y" y "path" path
+  z =: if(nil?(z) get(inst "pz") z)
+  same =: (x == get(inst "x")) && (y == get(inst "y")) && (z == get(inst "pz"))
+  path =: if((empty?(path) && not(same)) vector(vfx-impl-sample-of(inst)) path)
+  inst =: assoc(inst "x" x "y" y "path" path)
+  if get(inst "3d"): assoc(inst "pz" z) inst
 
 # True when at is [dx dy] (two numbers).
 defn vfx-impl-xy?(at):
@@ -591,7 +658,29 @@ defn vfx-impl-xy?(at):
 # about one, so an at that isn't [dx dy] is left out (found by fuzzing).
 defn vfx-impl-at(inst cue):
   at =: get(cue "at")
-  if vfx-impl-xy?(at): vfx-impl-turn(inst at) [0 0]
+  cond:
+    get(inst "3d"): if((vfx-impl-xy?(at) || vfx-impl-xyz?(at)) vfx-impl-turn-3d(inst at) vector(0 0 0))
+    vfx-impl-xy?(at): vfx-impl-turn(inst at)
+    else: vector(0 0)
+
+# True when at is [dx dy dz] (three numbers).
+defn vfx-impl-xyz?(at):
+  sequential?(at) && (count(at) == 3) && every?(number? at)
+
+# at ([dx dy] or [dx dy dz]) turned by the instance's yaw about y, as a
+# mesh's yaw and a 3D particle system's rot turn, and scaled.
+defn vfx-impl-turn-3d(inst at):
+  r =: get(inst "rot" 0)
+  k =: get(inst "scale" 1)
+  c =: det-cos(r)
+  sn =: det-sin(r)
+  az =: if((count(at) == 3) nth(at 2) 0)
+  vector: (k * ((at.0 * c) + (az * sn))) (k * at.1) (k * ((az * c) - (at.0 * sn)))
+
+# The world place of cue offset off: [x y], or [x y z] in 3D.
+defn vfx-impl-place(inst off):
+  xy =: vector((get(inst "x") + off.0) (get(inst "y") + off.1))
+  if get(inst "3d"): conj(xy (get(inst "pz" 0) + nth(off 2))) xy
 
 defn vfx-impl-turn(inst at):
   r =: get(inst "rot" 0)
@@ -608,7 +697,7 @@ defn vfx-impl-fire(inst acc ic):
   i cue =: ic
   kind =: vfx-impl-kind(cue)
   off =: vfx-impl-at(inst cue)
-  pos =: vector((get(inst "x") + off.0) (get(inst "y") + off.1))
+  pos =: vfx-impl-place(inst off)
   num =: fn([field v d] vfx-impl-num-or(inst i field v 0 d))
   cond:
     (kind == "sound"): vector(s conj(effects vfx-impl-sound(s inst i cue pos)) born)
@@ -661,6 +750,7 @@ defn vfx-impl-nest(s inst i cue pos effects born):
       params =: select-keys(params keys(particle-params(file)))
       opts =: hash-map("params" params "rot" get(inst "rot") "scale" get(inst "scale") "layer" get(inst "layer") "z" get(inst "z" 0) "parent" get(inst "id"))
       opts =: if(get(inst "clock") assoc(opts "clock" get(inst "clock")) opts)
+      opts =: if(get(inst "3d") assoc(opts "pos-z" pos.2) opts)
       fat =: get(inst "follow-at")
       cat =: get(cue "at" [0 0])
       opts =: if(fat assoc(opts "follow" get(inst "follow") "follow-at" vector((fat.0 + cat.0) (fat.1 + cat.1))) opts)
@@ -698,9 +788,16 @@ defn vfx-impl-particles-cmd(inst i cue ct):
   cmd =: if(contains?(cue "rate") assoc(cmd "rate" vfx-impl-num-or(inst i "rate" get(cue "rate") 0 0)) cmd)
   cmd =: if(until assoc(cmd "until" until) cmd)
   cmd =: if(contains?(cue "blend") assoc(cmd "blend" get(cue "blend")) cmd)
-  if seq(path):
-    assoc(cmd "path" vec(mapcat(\(vector((_.0 - ct0) (_.1 + off.0) (_.2 + off.1))) path)))
+  cmd =: if(seq(path) assoc(cmd "path" vec(mapcat(partial(vfx-impl-path-point ct0 off) path))) cmd)
+  if get(inst "3d"):
+    assoc(dissoc(cmd "x" "y") "pos" vfx-impl-place(inst off))
     cmd
+
+# A path sample as a particles command's path takes it: time from the
+# cue's start, place plus the cue's offset.
+defn vfx-impl-path-point(ct0 off p):
+  xy =: vector((p.0 - ct0) (p.1 + off.0) (p.2 + off.1))
+  if (count(p) == 4): conj(xy (nth(p 3) + nth(off 2))) xy
 
 defn vfx-impl-sprite-cmds(v inst i cue ct):
   span =: vfx-impl-sprite-span(v inst i cue)
@@ -723,8 +820,17 @@ defn vfx-impl-sprite-cmds(v inst i cue ct):
       base =: if(get(cue "flip-x") assoc(base "flip-x" true) base)
       base =: if(get(cue "flip-y") assoc(base "flip-y" true) base)
       g =: hash-map("group" vector(base) "x" (get(inst "x") + off.0) "y" (get(inst "y") + off.1) "rot" (get(inst "rot" 0) + num("rot" 0)) "scale" (get(inst "scale" 1) * num("scale" 1)))
-      =>: vector(g)
+      =>: vector(if(get(inst "3d") vfx-impl-billboard(inst cue base num off) g))
     else: vector()
+
+# A sprite cue in 3D: a billboard facing the camera at the cue's place, w
+# (default 1) and h in world units, times the instance's and the cue's
+# scale; unlit, like 3D particles. rot and flip-y aren't drawn.
+defn vfx-impl-billboard(inst cue base num off):
+  k =: get(inst "scale" 1) * num("scale" 1)
+  b =: hash-map("billboard" get(base "sprite") "pos" vfx-impl-place(inst off) "w" (k * num("w" 1)) "unlit" true)
+  b =: if(contains?(cue "h") assoc(b "h" (k * num("h" 1))) b)
+  merge: b select-keys(base ["region" "color" "blend" "flip-x"])
 
 # The post cues that are on: one per shader (the latest started wins), in
 # the order they started.
@@ -1063,8 +1169,8 @@ defn vfx-impl-check-kind(ctx kind cue):
 
 defn vfx-impl-check-at(cue):
   at =: get(cue "at")
-  when (contains?(cue "at") && not(vfx-impl-xy?(at))):
-    =>: "at should be [dx dy]"
+  when (contains?(cue "at") && not(vfx-impl-xy?(at) || vfx-impl-xyz?(at))):
+    =>: "at should be [dx dy] (or [dx dy dz] in an effect played in 3D)"
 
 defn vfx-impl-check-sprite(known cue):
   img =: get(cue "sprite")

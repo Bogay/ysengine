@@ -321,8 +321,7 @@ What changes in a 3D file:
 - `path` is `[t x y z ...]`, four numbers a point.
 - 3D groups move and scale it, like any 3D command. 3D systems are worked out
   on the CPU (about 0.3 microseconds a particle); the GPU path is 2D only for
-  now. Effects (`vfx/` files) don't play 3D systems yet: draw them with the
-  command.
+  now. Effect files play them with `vfx-play-3d` ([3D effects](vfx.md#3d-effects)).
 
 ### Quality
 

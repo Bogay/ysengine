@@ -19,6 +19,13 @@ vx-t-env =::
       - life: [0.5, 1]
       output:
       - shape: circle
+    ember3:
+      3d: true
+      init:
+      - velocity: {speed: 1}
+      - life: 0.5
+      output:
+      - shape: circle
   animations:
     ring: {frames: [r1, r2, r3], fps: 10, loop: false}
   vfx:
@@ -60,6 +67,14 @@ vx-t-env =::
     late-shock:
       cues:
       - {t: 0.05, post: wave, for: 0.5, params: {k: 0.3}}
+    blast3:
+      cues:
+      - {t: 0, particles: ember3, burst: 6, at: [0, 1, 0]}
+      - {t: 0, sprite: fx, for: 0.5, w: 2, blend: add}
+      - {t: 0, vfx: pop3, at: [1, 0, 0]}
+    pop3:
+      cues:
+      - {t: 0, particles: ember3, burst: 4}
     combo:
       cues:
       - {t: 0, vfx: hit, at: [10, 0], color: '#00ff00'}
@@ -143,6 +158,18 @@ vx-t-late-posts =: vfx-view(vx-t-late "screen")
 vx-t-combo =: first(vfx-step(vfx-play(vx-t-s() "combo" 50 50 {"id" "c"}) 0.01))
 vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "playing")))
 
+# 3D effects: vfx-play-3d at [x y z], drawn on the "3d" layer.
+defn vx-t-near3?(a b): (count(a) == count(b)) && every?(\(abs(_) < 0.000001) map(- a b))
+vx-t-b3 =: first(vfx-step(vfx-play-3d(vx-t-s() "blast3" [1 2 3] {"id" "b"}) 0.01))
+vx-t-b3-view =: vfx-view(vx-t-b3 "3d")
+vx-t-b3-p =: first(filter(\(get(_ "particles") == "ember3") vx-t-b3-view))
+vx-t-b3-bb =: first(filter(\(contains?(_ "billboard")) vx-t-b3-view))
+vx-t-b3-kid =: first(filter(\(get(_ "id") == "b/2") get(get(vx-t-b3 "vfx") "playing")))
+vx-t-b3-turned =: first(filter(\(get(_ "id") == "b/2") get(get(first(vfx-step(vfx-play-3d(vx-t-s() "blast3" [0 0 0] {"id" "b" "rot" (clojure::math/PI / 2)}) 0.01)) "vfx") "playing")))
+defn vx-t-move3-steps(s n):
+  reduce: fn([s i] first(vfx-step(vfx-move-3d(s "b" vector(0 0 (i * 0.1))) (1 / 60.0)))) s range(1 (n + 1))
+vx-t-b3-moved =: vx-t-move3-steps(vx-t-b3 20)
+
 =>: check(
   truthy("flash" \(_ > 0) juice-flash-alpha(vx-t-s1))
   truthy("shake without a camera is juice-shake" \(_ > 0) juice-shake-amount(vx-t-s1))
@@ -192,6 +219,22 @@ vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "pl
   expect("particle-play is a one-cue burst" select-keys(vx-t-cmd(first(vfx-step(particle-play(vx-t-s() "sparks" 5 6 30) 0.01)) "particles") ["particles" "burst" "x" "y"]) {"particles" "sparks" "burst" 30 "x" 5 "y" 6})
   expect("vfx-edited takes new files" get-in(vfx-edited(vx-t-s() {"vfx" {"new" {"cues" [{"t" 0 "sound" "x"}]}}}) ["vfx" "files" "new" "cues" 0 "sound"]) "x")
   expect("and drops deleted ones" contains?(get-in(vfx-edited(vx-t-s() {"vfx" {"hit" nil}}) ["vfx" "files"]) "hit") false)
+  truthy("a 3D particles cue plays at pos plus at" \(vx-t-near3?(_ [1 3 3])) get(vx-t-b3-p "pos"))
+  expect("with no x and y" select-keys(vx-t-b3-p ["x" "y"]) {})
+  expect("3D effects draw on the 3d layer" vfx-view(vx-t-b3 "world") [])
+  expect("a sprite cue in 3D is a billboard" select-keys(vx-t-b3-bb ["billboard" "w" "unlit" "blend"]) {"billboard" "fx" "w" 2 "unlit" true "blend" "add"})
+  truthy("at the effect's pos" \(vx-t-near3?(_ [1 2 3])) get(vx-t-b3-bb "pos"))
+  expect("a nested 3D effect is 3D" select-keys(vx-t-b3-kid ["3d" "layer"]) {"3d" true "layer" "3d"})
+  truthy("at its cue's place" \(vx-t-near3?(_ [2 2 3])) vector(get(vx-t-b3-kid "x") get(vx-t-b3-kid "y") get(vx-t-b3-kid "pz")))
+  truthy("rot turns at about y" \(vx-t-near3?(_ [0 0 -1])) vector(get(vx-t-b3-turned "x") get(vx-t-b3-turned "y") get(vx-t-b3-turned "pz")))
+  expect("its path has four numbers a point" mod(count(get(first(filter(\(get(_ "particles") == "ember3") vfx-view(vx-t-b3-moved "3d"))) "path")) 4) 0)
+  near("and is where it was moved" get(first(get(get(vx-t-b3-moved "vfx") "playing")) "pz") 2.0)
+  expect("a 2D effect can't play in 3D" try(vfx-play-3d(vx-t-s() "hit" [0 0 0]) catch(Exception e "refused")) "refused")
+  expect("a 3D effect can't play in 2D" try(vfx-play(vx-t-s() "blast3" 0 0) catch(Exception e "refused")) "refused")
+  expect("3D needs pos [x y z]" try(vfx-play-3d(vx-t-s() "blast3" [0 0]) catch(Exception e "refused")) "refused")
+  expect("particle-play-3d" select-keys(vx-t-cmd(first(vfx-step(particle-play-3d(vx-t-s() "ember3" [1 2 3] 5) 0.01)) "particles") ["particles" "burst"]) {"particles" "ember3" "burst" 5})
+  truthy("at its pos" \(vx-t-near3?(_ [1 2 3])) get(vx-t-cmd(first(vfx-step(particle-play-3d(vx-t-s() "ember3" [1 2 3] 5) 0.01)) "particles") "pos"))
+  expect("at [dx dy dz] checks" vfx-check({"cues" [{"t" 0 "particles" "x" "at" [1 2 3]}]}) [])
   expect("a good file" vfx-check-with(get-in(vx-t-env ["vfx" "hit"]) vx-t-env) [])
   expect("every good file" get(get(vx-t-s() "vfx") "bad") {})
   expect("no kind" vx-t-has?(vfx-check({"cues" [{"t" 0}]}) "cue 1 has no kind" "particles, sprite, vfx, sound, shake, flash, hitstop, slowmo, rumble, post") true)

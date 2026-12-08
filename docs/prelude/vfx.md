@@ -51,13 +51,14 @@ defn view(s):
 |---|---|
 | `vfx-init(s env)` | Keeps `env.vfx`, `env.particles` and `env.animations` in `s["vfx"]`, checked (a wrong file is reported when it is played). Call it in `init`. Playing instances and the seed counter already there stay. |
 | `vfx-play(s name x y [opts])` | Adds an instance of `vfx/<name>.yaml` at x, y and returns `s`. `opts`: `"params"` (`{name value}` in place of the file's defaults; a name the file doesn't declare is an error), `"rot"` and `"scale"` (fixed for the play: they turn and grow the whole effect), `"layer"` (`"world"`, the default, `"screen"`, or a name of the game's own, such as `"under"` for a trail drawn under the player), `"z"` (draw order among effects), `"id"` (else `"vfx/<n>"`; playing an id that is playing replaces it), `"clock"` (`"game"` or `"real"`) and `"follow"` (a scene entity id: x, y is then a point in the entity's own space, and the effect moves with the entity until it is gone, when it stops as `vfx-stop` with a fade does). A missing or wrong file, or following an entity that isn't there, is an error that names it. |
+| `vfx-play-3d(s name pos [opts])` | Plays `vfx/<name>.yaml` in the 3D scene at `pos`, `[x y z]` (see [3D effects](#3d-effects)). `opts` as `vfx-play`'s, but `"layer"` is `"3d"` unless given and there is no `"follow"`. |
 | `vfx-step(s dt)` | Advances every instance by `dt` (pass `in.dt`) and fires the cues whose time came. Returns `[s events effects]`: events are `{"vfx" name "id" id "name" ev}` for the file's `events` and `"end"` when an instance is done (it is then removed); effects are the sounds and rumbles of the cues that fired, to return with `fx`. Call it once per update. |
-| `vfx-view(s [layer])` | Draw commands for one layer's instances: `"world"` (put it inside the camera), `"screen"` (draw it outside; it also draws every `post` cue) or a layer of the game's own; no layer draws everything. Instances draw by `z`, then in play order. |
-| `vfx-move(s id x y)` | Moves an instance (see [moving emitters](#moving-emitters)). |
+| `vfx-view(s [layer])` | Draw commands for one layer's instances: `"world"` (put it inside the camera), `"screen"` (draw it outside; it also draws every `post` cue), `"3d"` (the 3D effects: put it after `camera3d` among the 3D commands) or a layer of the game's own; no layer draws everything. Instances draw by `z`, then in play order. |
+| `vfx-move(s id x y)`, `vfx-move-3d(s id pos)` | Moves an instance (see [moving emitters](#moving-emitters)); `vfx-move-3d` moves a 3D one to `[x y z]`. |
 | `vfx-param(s id key value)` | Changes a `live` param while the effect plays. A param that isn't live is an error (see [the latch rule](#params-and-the-latch-rule)). |
 | `vfx-stop(s id [fade])` | Stops an instance and the effects it started. With no fade it goes at once. With a fade (seconds) no more cues fire, its particles stop spawning and play out, its sprites fade out over `fade`, and it ends (with an `"end"` event) when the last is gone. |
 | `vfx-alive?(s id)`, `vfx-ids(s)` | Whether an instance is playing; the ids playing, oldest first. |
-| `particle-play(s name x y n [opts])` | One burst of `n` particles of `particles/<name>.yaml`, as a one-cue effect: the one-liner for a lone burst. `opts` as `vfx-play`'s; its `"params"` go to the system. |
+| `particle-play(s name x y n [opts])` | One burst of `n` particles of `particles/<name>.yaml`, as a one-cue effect: the one-liner for a lone burst. `opts` as `vfx-play`'s; its `"params"` go to the system. `particle-play-3d(s name pos n [opts])` is the same for a `3d: true` system at `[x y z]`. |
 | `vfx-edited(s edit)` | Takes the `vfx`, `particles` and `animations` of a live edit (`input.scene-edit`) into `s["vfx"]`. The prelude's `scene-edited` calls it, so a game gets live edits without doing anything; a game that defines its own `scene-edited` calls it there. |
 | `vfx-check(file)`, `vfx-check-with(file known)` | What is wrong with an effect file, as a list of messages (`[]` when nothing). Unknown keys are warnings: messages that start with `warning: ` (`check-warning?`, `check-errors`), which don't stop the effect. `known` (`{"particles" ... "animations" ... "vfx" ... "images" [...]}`, a key left out skips that check) also checks names, the params a cue passes, nested effects that play themselves and the latch rule. |
 | `vfx-params(file)` | The declared params, `{name {"value" v "live" bool}}`. |
@@ -149,6 +150,35 @@ were born: the instance keeps the path it moved on, a sample every 1/15 s and 64
 at most, and each particle starts where the path was when it spawned. So a
 trail costs the state a few numbers a sample, not one per particle or per tick.
 For many small movers (bullets with exhaust) prefer `space: local`.
+
+## 3D effects
+
+`vfx-play-3d(s "nova" [x y z])` plays an effect file in the 3D scene (y up,
+world units). The same file format works, with these differences:
+
+- `particles` cues play [3D systems](particle-file.md#3d-systems)
+  (`3d: true`); the command gets `pos` in place of `x` and `y`. An effect plays
+  either 2D or 3D systems, nested effects included: playing a 2D system with
+  `vfx-play-3d`, or a 3D one with `vfx-play`, is an error that names it.
+- `sprite` cues draw as unlit billboards facing the camera: `w` (default 1) and
+  `h` (default from the image's shape) in world units, times `scale`;
+  `region`, `anim`, `color`, `alpha`, `blend` and `flip-x` as in 2D. `rot` and
+  `flip-y` aren't drawn.
+- A cue's `at` is `[dx dy dz]` (`[dx dy]` means dz 0). The play's `rot` is a yaw,
+  a turn about y, as a mesh's yaw and a 3D system's `rot` turn.
+- Nested `vfx` cues play 3D too, at their cue's place.
+- Sounds are not placed (`play-sound-at` is 2D); shake, flash, hitstop, slow-mo,
+  rumble and post cues work as in 2D.
+- There is no `follow`: move an instance with `vfx-move-3d(s id [x y z])`. A
+  world-space system's path then has `[t x y z]` samples.
+
+Draw the `"3d"` layer among the 3D commands, inside any 3D group that should
+move it:
+
+```yaml
+defn view(s):
+  concat: vector({"camera3d" [0 4 8]}) world(s) vfx-view(s "3d") vfx-view(s "screen")
+```
 
 ## Seeds, replays and online play
 
