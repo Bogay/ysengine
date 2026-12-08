@@ -901,6 +901,11 @@ pub struct Draw3d {
     /// a frame), 0 for a single `mesh` or `billboard`: an opaque batch's
     /// items stay together when sorted, so they draw as one instanced call.
     pub batch: u32,
+    /// `blend: add` (its own, or its group's): adds its colour, scaled by
+    /// its alpha, to what is behind. Drawn after everything else, tested
+    /// against the depth buffer but not writing to it, so glows overlap in
+    /// any order and never hide each other.
+    pub blend: Blend,
 }
 
 /// The image a `mesh` or `billboard` draws, as `texture3d` reads it.
@@ -1058,7 +1063,11 @@ impl Scene3d {
     /// - then the see-through ones (`color` alpha under 1, or `info` says
     ///   so), in command order;
     /// - then the billboards far to near, so soft edges blend over what is
-    ///   behind.
+    ///   behind;
+    /// - then the `blend: add` draws (meshes and billboards), in command
+    ///   order: adding doesn't depend on order, and the renderer draws them
+    ///   without writing depth, so they glow over what is behind them and
+    ///   through each other.
     ///
     /// Draws whose bounding box (`info`) is wholly outside the camera's view
     /// volume, behind it or past `far` included, are left out: they could not
@@ -1078,6 +1087,7 @@ impl Scene3d {
         let mut opaque: Vec<(f32, u64, f32, usize, mesh::Mat4)> = Vec::new();
         let mut clear = Vec::new();
         let mut boards: Vec<(f32, usize, mesh::Mat4)> = Vec::new();
+        let mut glow = Vec::new();
         for (i, d) in self.draws.iter().enumerate() {
             let model = match d.billboard {
                 Some(b) => mesh::billboard_matrix(cam, b.pos, b.size, b.pivot, b.lock_y),
@@ -1094,6 +1104,7 @@ impl Scene3d {
                 None => [model[12], model[13], model[14]],
             };
             match d.billboard {
+                _ if d.blend == Blend::Add => glow.push((i, model)),
                 Some(b) => boards.push((dist(b.pos), i, model)),
                 None if inf.see_through || d.tint[3] < 1.0 => clear.push((i, model)),
                 // A single mesh is a unit of its own; a batch's items share one.
@@ -1114,6 +1125,7 @@ impl Scene3d {
         let mut out: Vec<(usize, mesh::Mat4)> = opaque.into_iter().map(|o| (o.3, o.4)).collect();
         out.extend(clear);
         out.extend(boards.into_iter().map(|b| (b.1, b.2)));
+        out.extend(glow);
         out
     }
 
@@ -2085,6 +2097,7 @@ impl<'a> Builder<'a> {
                 id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph)?;
             }
             let t = self.texture3d(cmd, "mesh", "texture")?;
+            let blend = self.blend3(cmd)?;
             let (scene, pass) = self.scene3d();
             scene.draws.push(Draw3d {
                 mesh: id,
@@ -2098,6 +2111,7 @@ impl<'a> Builder<'a> {
                 uv_offset: t.uv_offset,
                 billboard: None,
                 batch: 0,
+                blend,
             });
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
@@ -2133,10 +2147,16 @@ impl<'a> Builder<'a> {
             let billboard = Some(Billboard { pos, size, pivot, lock_y });
             let (linear, repeat, uv_offset) = (t.linear, t.repeat, t.uv_offset);
             let model = crate::mesh::IDENTITY;
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0 });
+            let blend = self.blend3(cmd)?;
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend });
             return t.problem.map_or(Ok(()), Err);
         }
         Ok(())
+    }
+
+    /// A 3D draw's blend: its own `blend:`, else its group's.
+    fn blend3<'v, N: Node<'v>>(&self, cmd: N) -> Result<Blend, String> {
+        Ok(Blend::of(cmd)?.unwrap_or(self.blend))
     }
 
     /// A mesh's `attach` {node [commands]}: each node's commands drawn as
@@ -2216,6 +2236,7 @@ impl<'a> Builder<'a> {
         let unlit = unlit(cmd);
         let id = self.textures.mesh(&self.sc(name))?;
         let t = self.texture3d(cmd, "meshes", "texture")?;
+        let blend = self.blend3(cmd)?;
         self.batch3d += 1;
         let (batch, xf3) = (self.batch3d, self.xf3);
         let pick = cmd.get("id").and_then(N::as_str).filter(|_| self.ids.is_some() && !self.no_ids).map(str::to_string);
@@ -2243,6 +2264,7 @@ impl<'a> Builder<'a> {
                 uv_offset: t.uv_offset,
                 billboard: None,
                 batch,
+                blend,
             });
             if pick.is_some() {
                 models.push(model);
@@ -2306,6 +2328,7 @@ impl<'a> Builder<'a> {
         let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let unlit = unlit(cmd);
         let id = self.textures.mesh("billboard")?;
+        let blend = self.blend3(cmd)?;
         self.batch3d += 1;
         let batch = self.batch3d;
         let (w0, h0) = (cmd.get("w").and_then(N::as_f64).map(|x| x as f32), cmd.get("h").and_then(N::as_f64).map(|x| x as f32));
@@ -2336,6 +2359,7 @@ impl<'a> Builder<'a> {
                 uv_offset,
                 billboard: Some(Billboard { pos, size, pivot, lock_y }),
                 batch,
+                blend,
             });
         }
         self.scene3d().0.draws.extend(items);
@@ -5932,6 +5956,35 @@ mod tests {
         let mut ortho = b.scene.clone();
         ortho.camera.ortho = Some(4.0);
         assert!(!plan(&ortho).contains(&2) && !plan(&ortho).contains(&1));
+    }
+
+    /// `blend: add` on 3D draws (or their group) puts them after everything
+    /// else, in command order; `blend: alpha` in an add group opts back out.
+    #[test]
+    fn plan_draws_additive_3d_last() {
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        let view = json!([
+            {"camera3d": [0, 0, 10]},
+            {"mesh": "cube", "pos": [0, 0, -5], "blend": "add"},         // 0
+            {"mesh": "cube", "pos": [0, 0, 0]},                          // 1
+            {"billboard": "tree", "pos": [0, 0, 0], "blend": "add"},     // 2
+            {"billboard": "tree", "pos": [0, 0, 1]},                     // 3
+            {"group": [{"meshes": [0, 0, 1, 0, 0, 2], "mesh": "cube"},   // 4 5
+                       {"billboards": [0, 0, 3], "billboard": "tree", "blend": "alpha"}], // 6
+             "blend": "add"}
+        ]);
+        for c in view.as_array().unwrap() {
+            b.command(c).unwrap();
+        }
+        let blends: Vec<Blend> = b.scene.draws.iter().map(|d| d.blend).collect();
+        assert_eq!(blends, [Blend::Add, Blend::Alpha, Blend::Add, Blend::Alpha, Blend::Add, Blend::Add, Blend::Alpha]);
+        let cube = DrawInfo { bounds: Some(([-0.5; 3], [0.5; 3])), see_through: false };
+        let plan: Vec<usize> = b.scene.plan((400, 300), |_| cube).into_iter().map(|(i, _)| i).collect();
+        assert_eq!(plan, [1, 3, 6, 0, 2, 4, 5]);
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"mesh": "cube", "blend": "glow"})).unwrap_err().contains("blend is alpha or add"));
     }
 
     /// `light3d` with `pos` is a point light (moved by 3D groups, colour
