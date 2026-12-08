@@ -1076,13 +1076,80 @@ pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshDat
     Ok((out, None))
 }
 
+/// A `ribbon` command: a strip through `points`, `widths[i]` wide at each,
+/// turned to face the camera (or `facing`, a fixed normal) as it bends.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ribbon {
+    pub points: Vec<[f32; 3]>,
+    pub widths: Vec<f32>,
+    /// Linear RGBA at each point, multiplied by the draw's `tint`.
+    pub colors: Vec<[f32; 4]>,
+    /// None: the strip turns to the camera. Some(n): it lies across `n`.
+    pub facing: Option<[f32; 3]>,
+    /// None: u runs 0..1 over the whole length. Some(l): one image every `l`
+    /// world units, so a repeating texture tiles instead of stretching.
+    pub uv_length: Option<f32>,
+}
+
+/// The ribbon's triangles for a camera: two vertices per point (u along the
+/// strip, v 0 on the edge to the left of its way, as seen, and 1 on the
+/// right, so an image's top row runs along the left edge) and two triangles between each
+/// pair of points. Normals face the viewer.
+pub fn ribbon_strip(cam: &Camera, r: &Ribbon) -> (Vec<Vertex3>, Vec<u32>) {
+    let n = r.points.len();
+    let mut verts = Vec::with_capacity(n * 2);
+    let mut idx = Vec::with_capacity(n.saturating_sub(1) * 6);
+    if n < 2 {
+        return (verts, idx);
+    }
+    let total: f32 = r.points.windows(2).map(|w| dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt()).sum();
+    let ahead = normalize(sub(cam.target, cam.pos));
+    let mut along = 0.0;
+    let mut last_side = [0.0f32; 3];
+    for i in 0..n {
+        let p = r.points[i];
+        if i > 0 {
+            along += dot(sub(p, r.points[i - 1]), sub(p, r.points[i - 1])).sqrt();
+        }
+        let tangent = normalize(sub(r.points[(i + 1).min(n - 1)], r.points[i.saturating_sub(1)]));
+        let normal = match r.facing {
+            Some(f) => normalize(f),
+            None if cam.ortho.is_some() => [-ahead[0], -ahead[1], -ahead[2]],
+            None => normalize(sub(cam.pos, p)),
+        };
+        let mut side = normalize(cross(normal, tangent));
+        // Seen end on (tangent along the view), keep the last good side.
+        if dot(side, side) == 0.0 {
+            side = last_side;
+        }
+        last_side = side;
+        let h = r.widths[i] / 2.0;
+        let u = match r.uv_length {
+            Some(l) if l > 0.0 => along / l,
+            _ if total > 0.0 => along / total,
+            _ => 0.0,
+        };
+        let c = r.colors[i];
+        for (s, v) in [(h, 0.0), (-h, 1.0)] {
+            verts.push(Vertex3 { pos: [p[0] + side[0] * s, p[1] + side[1] * s, p[2] + side[2] * s], normal, color: c, uv: [u, v] });
+        }
+        if i + 1 < n {
+            let k = (i * 2) as u32;
+            idx.extend_from_slice(&[k, k + 1, k + 2, k + 1, k + 3, k + 2]);
+        }
+    }
+    (verts, idx)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use serde_json::json;
+
     /// A ribbon's strip: two vertices per point, the side across the
     /// direction and the view, u along the length, v across.
     #[test]
     fn ribbon_strip_faces_the_camera() {
-        use super::*;
         let cam = Camera { pos: [0.0, 0.0, 10.0], target: [0.0; 3], ..Default::default() };
         let r = Ribbon { points: vec![[0.0; 3], [1.0, 0.0, 0.0], [3.0, 0.0, 0.0]], widths: vec![0.2, 0.4, 0.0], colors: vec![[1.0; 4]; 3], facing: None, uv_length: None };
         let (v, ix) = ribbon_strip(&cam, &r);
@@ -1102,8 +1169,6 @@ mod tests {
         assert!(ribbon_strip(&cam, &Ribbon { points: vec![[0.0; 3]], widths: vec![1.0], colors: vec![[1.0; 4]], ..r }).0.is_empty());
     }
 
-    use super::*;
-    use serde_json::json;
 
     fn close(a: [f32; 3], b: [f32; 3]) -> bool {
         (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)
@@ -1302,67 +1367,3 @@ mod tests {
     }
 }
 
-/// A `ribbon` command: a strip through `points`, `widths[i]` wide at each,
-/// turned to face the camera (or `facing`, a fixed normal) as it bends.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Ribbon {
-    pub points: Vec<[f32; 3]>,
-    pub widths: Vec<f32>,
-    /// Linear RGBA at each point, multiplied by the draw's `tint`.
-    pub colors: Vec<[f32; 4]>,
-    /// None: the strip turns to the camera. Some(n): it lies across `n`.
-    pub facing: Option<[f32; 3]>,
-    /// None: u runs 0..1 over the whole length. Some(l): one image every `l`
-    /// world units, so a repeating texture tiles instead of stretching.
-    pub uv_length: Option<f32>,
-}
-
-/// The ribbon's triangles for a camera: two vertices per point (u along the
-/// strip, v 0 on the edge to the left of its way, as seen, and 1 on the
-/// right, so an image's top row runs along the left edge) and two triangles between each
-/// pair of points. Normals face the viewer.
-pub fn ribbon_strip(cam: &Camera, r: &Ribbon) -> (Vec<Vertex3>, Vec<u32>) {
-    let n = r.points.len();
-    let mut verts = Vec::with_capacity(n * 2);
-    let mut idx = Vec::with_capacity(n.saturating_sub(1) * 6);
-    if n < 2 {
-        return (verts, idx);
-    }
-    let total: f32 = r.points.windows(2).map(|w| dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt()).sum();
-    let ahead = normalize(sub(cam.target, cam.pos));
-    let mut along = 0.0;
-    let mut last_side = [0.0f32; 3];
-    for i in 0..n {
-        let p = r.points[i];
-        if i > 0 {
-            along += dot(sub(p, r.points[i - 1]), sub(p, r.points[i - 1])).sqrt();
-        }
-        let tangent = normalize(sub(r.points[(i + 1).min(n - 1)], r.points[i.saturating_sub(1)]));
-        let normal = match r.facing {
-            Some(f) => normalize(f),
-            None if cam.ortho.is_some() => [-ahead[0], -ahead[1], -ahead[2]],
-            None => normalize(sub(cam.pos, p)),
-        };
-        let mut side = normalize(cross(normal, tangent));
-        // Seen end on (tangent along the view), keep the last good side.
-        if dot(side, side) == 0.0 {
-            side = last_side;
-        }
-        last_side = side;
-        let h = r.widths[i] / 2.0;
-        let u = match r.uv_length {
-            Some(l) if l > 0.0 => along / l,
-            _ if total > 0.0 => along / total,
-            _ => 0.0,
-        };
-        let c = r.colors[i];
-        for (s, v) in [(h, 0.0), (-h, 1.0)] {
-            verts.push(Vertex3 { pos: [p[0] + side[0] * s, p[1] + side[1] * s, p[2] + side[2] * s], normal, color: c, uv: [u, v] });
-        }
-        if i + 1 < n {
-            let k = (i * 2) as u32;
-            idx.extend_from_slice(&[k, k + 1, k + 2, k + 1, k + 3, k + 2]);
-        }
-    }
-    (verts, idx)
-}
