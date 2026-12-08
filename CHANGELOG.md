@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Marks on uneven ground**: `mesh-decal(name [x z] size ground)` makes a mesh for a rune,
+  scorch or frost mark whose grid follows the ground's height, with uvs like a `plane`'s so
+  the same shader draws on it. `heightfield-height` gives the height of a `mesh-heightfield`
+  field at any point, on the drawn triangles (#730).
 - **Effects in 3D**: `vfx-play-3d(s name [x y z])` plays a `vfx/` effect file in the 3D scene.
   Its `particles` cues play `3d: true` systems, its `sprite` cues draw as billboards, a cue's
   `at` is `[dx dy dz]` and nested effects follow. Draw them with `vfx-view(s "3d")` among the
