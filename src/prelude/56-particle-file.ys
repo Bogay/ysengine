@@ -47,12 +47,13 @@ particle-impl-over-targets =:: {size: num, color: color, alpha: num, rot: num}
 # What <x>-over {by} may follow besides a file's own number attrs.
 particle-impl-by =:: [age, life, size, speed]
 
-particle-impl-top-keys =:: [format, capacity, space, params, attrs, spawn, init, update, output, events]
+particle-impl-top-keys =:: [format, capacity, space, 3d, params, attrs, spawn, init, update, output, events]
 
 particle-impl-flat-keys =::
   [format, x, y, rate, 'on', duration, angle, spread, speed, gravity, drag, life, size, color, shape, sprite, blend, area, max, seed, age, acc, parts]
 
 particle-impl-shapes =:: [point, box, circle, ring, line]
+particle-impl-shapes-3d =:: [point, box, sphere, shell, circle, ring, line]
 
 particle-impl-out-common =:: [blend, z, alpha, size]
 
@@ -227,6 +228,14 @@ defn particle-impl-value?(v):
 defn particle-impl-vec?(v):
   particle-impl-ref?(v) || particle-impl-range?(v)
 
+# [x y z] numbers, or a $param.
+defn particle-impl-vec3?(v):
+  particle-impl-ref?(v) || (sequential?(v) && (count(v) == 3) && every?(particle-impl-num? v))
+
+# Is the system a 3D one (3d: true)?
+defn particle-impl-3d?(ctx):
+  get(get(ctx "sys") "3d") == true
+
 defn particle-impl-color?(c):
   cond:
     particle-impl-ref?(c): true
@@ -327,6 +336,8 @@ defn particle-impl-check-staged(sys known):
         =>: str("capacity should be a whole number above 0, got " pr-str(cap))
       when (contains?(sys "space") && not(particle-impl-in?(space ["world" "local"]))):
         =>: str("space should be world or local, got " pr-str(space))
+      when (contains?(sys "3d") && not(boolean?(get(sys "3d")))):
+        =>: str("3d should be true or false, got " pr-str(get(sys "3d")))
   unknown =: particle-impl-check-top-keys(sys)
   stages =: mapcat(partial(particle-impl-check-stage ctx) ["spawn" "init" "update" "output" "events"])
   rest =: concat(particle-impl-check-params(get(sys "params")) particle-impl-check-attrs(attrs-raw) stages particle-impl-check-whole(ctx))
@@ -480,8 +491,8 @@ defn particle-impl-check-burst(arg):
 
 defn particle-impl-check-init(ctx name arg):
   cond:
-    (name == "position"): particle-impl-check-position(arg)
-    (name == "velocity"): particle-impl-check-velocity(arg)
+    (name == "position"): if(particle-impl-3d?(ctx) particle-impl-check-position-3d(arg) particle-impl-check-position(arg))
+    (name == "velocity"): if(particle-impl-3d?(ctx) particle-impl-check-velocity-3d(arg) particle-impl-check-velocity(arg))
     (name == "life"): vector(particle-impl-bad-value("life" arg particle-impl-pos? "above 0 (seconds)"))
     (name == "size"): vector(particle-impl-bad-value("size" arg particle-impl-nonneg? "0 or more"))
     (name == "color"): if(particle-impl-color-value?(arg) [] vector(str("color should be a colour, a [from to] pair of colours or a param, got " pr-str(arg))))
@@ -498,6 +509,38 @@ defn particle-impl-check-position(arg):
     (shape == "box"): if((particle-impl-vec?(v) && every?(particle-impl-nonneg? particle-impl-nums(v))) [] vector("box should be [w h], 0 or more"))
     (shape == "line"): if((sequential?(v) && (count(v) == 4) && every?(particle-impl-num? v)) [] vector("line should be [x1 y1 x2 y2]"))
     else: vector(particle-impl-bad-value(shape v particle-impl-nonneg? "0 or more"))
+
+defn particle-impl-check-position-3d(arg):
+  shapes =: if(map?(arg) filter(\(contains?(arg _)) particle-impl-shapes-3d) [])
+  shape =: first(shapes)
+  v =: when(shape get(arg shape))
+  cond:
+    not(map?(arg) && (count(shapes) == 1) && (count(arg) == 1)): vector("position in a 3D system takes one of point [x y z], box [w h d], sphere r, shell r, circle r, ring r (on the ground) or line [x1 y1 z1 x2 y2 z2]")
+    (shape == "point"): if(particle-impl-vec3?(v) [] vector("point should be [x y z]"))
+    (shape == "box"): if((particle-impl-vec3?(v) && every?(particle-impl-nonneg? particle-impl-nums(v))) [] vector("box should be [w h d], 0 or more"))
+    (shape == "line"): if((sequential?(v) && (count(v) == 6) && every?(particle-impl-num? v)) [] vector("line should be [x1 y1 z1 x2 y2 z2]"))
+    else: vector(particle-impl-bad-value(shape v particle-impl-nonneg? "0 or more"))
+
+defn particle-impl-check-velocity-3d(arg):
+  if map?(arg):
+    then:
+      radial =: contains?(arg "radial")
+      aimed =: contains?(arg "dir") || contains?(arg "spread") || contains?(arg "speed")
+      # angle is an error of its own (below), not a warning.
+      extra =: particle-impl-check-extra(dissoc(arg "angle") ["dir" "spread" "speed" "radial"])
+      d =: get(arg "dir")
+      more =:
+        vector:
+          when contains?(arg "angle"): "a 3D system aims with dir [x y z], not angle"
+          when (radial && aimed): "give radial (a speed out from the emitter) or dir, spread and speed, not both"
+          when (not(radial) && not(contains?(arg "speed"))): "needs a speed (or radial)"
+          when radial: particle-impl-bad-value("radial" get(arg "radial") nil nil)
+          when contains?(arg "speed"): particle-impl-bad-value("speed" get(arg "speed") nil nil)
+          when (contains?(arg "dir") && not(particle-impl-vec3?(d))): "dir should be [x y z]"
+          when (particle-impl-vec3?(d) && not(particle-impl-ref?(d)) && every?(zero? d)): "dir should not be [0 0 0]"
+          when contains?(arg "spread"): particle-impl-bad-value("spread" get(arg "spread") particle-impl-nonneg? "0 or more (radians, the cone's whole width)")
+      vec: concat(extra more)
+    else: vector("velocity should be a map with dir, spread and speed, or radial")
 
 defn particle-impl-check-velocity(arg):
   if map?(arg):
@@ -568,6 +611,8 @@ defn particle-impl-check-update(ctx name arg):
   attrs =: get(ctx "attrs")
   pairs =: map?(arg) && seq(arg)
   cond:
+    (particle-impl-3d?(ctx) && (name == "gravity")): if((particle-impl-num?(arg) || particle-impl-vec3?(arg)) [] vector("gravity in a 3D system should be a number (down, -y) or [x y z], the same over the particle's life"))
+    (particle-impl-3d?(ctx) && (name == "force")): if(particle-impl-vec3?(arg) [] vector("force in a 3D system should be [x y z], the same over the particle's life"))
     (name == "gravity"): if((particle-impl-num?(arg) || particle-impl-vec?(arg)) [] vector("gravity should be a number (down) or [x y], the same over the particle's life"))
     (name == "force"): if(particle-impl-vec?(arg) [] vector("force should be [x y], the same over the particle's life"))
     (name == "drag"): vector(particle-impl-bad-value("drag" arg particle-impl-nonneg? "0 or more"))

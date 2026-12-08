@@ -243,6 +243,7 @@ A view draws a system with one command:
 | `t` | seconds since it started; the game keeps this (a clock in the state) |
 | `seed` | which random particles: a number or a string. Two plays with the same seed are the same |
 | `x`, `y` | where the emitter is |
+| `pos` | `[x y z]`: where a 3D system's emitter is (see [3D systems](#3d-systems)) |
 | `rot`, `scale` | turns and scales the emitter (velocities, offsets and sizes too); 0 and 1 |
 | `with` | params, `{name value}`, in place of the file's defaults |
 | `burst` | n more particles at `t` 0, for a system without spawn blocks (flat shorthand) |
@@ -273,6 +274,55 @@ rect along the velocity, `width` the size and `stretch` 0.05 seconds when left o
 
 Wrong names and broken files are reported once, like other draw errors, and
 draw nothing. Files with only warnings draw.
+
+### 3D systems
+
+`3d: true` at the top of a file makes a system move in x, y and z (y up, world
+units) and draw into the 3D scene. Play it with `pos` in place of `x` and `y`:
+
+```yaml
+# particles/flame.yaml
+format: 1
+3d: true
+spawn:
+- rate: 120
+init:
+- position: {circle: 0.3}                     # on the ground (x and z)
+- velocity: {dir: [0, 1, 0], spread: 0.6, speed: [0.8, 1.6]}
+- life: [0.6, 1.1]
+- size: [0.15, 0.3]
+update:
+- force: [0, 0.8, 0]
+- noise: {strength: 0.4, freq: 2}
+- color-over-life: ['#fff0b0', '#ff7a20', '#80200000']
+output:
+- shape: {kind: circle, blend: add}
+```
+
+```yaml
+{particles: flame, t: 1.25, seed: 7, pos: [-2, 0, 0]}
+```
+
+What changes in a 3D file:
+
+- `position`: `point [x y z]`, `box [w h d]`, `sphere r` (inside), `shell r` (on its
+  surface), `line [x1 y1 z1 x2 y2 z2]`, and `circle r` and `ring r`, which lie on
+  the ground.
+- `velocity`: `dir [x y z]` (default up) and `spread`, the cone's whole width in
+  radians (no `dir`: every way), with `speed`; or `radial`, out from the emitter
+  in 3D. There is no `angle`.
+- `gravity n` pulls down, -y; `gravity` and `force` as lists are `[x y z]`.
+  `orbit` turns particles about the vertical through the emitter, `noise` moves
+  them in z too, and the command's `rot` is a yaw.
+- Outputs: `circle` draws spheres and `rect` cubes (a `meshes` batch, turned by
+  `rot`), `sprite` draws square billboards (`rot` and `facing` aren't drawn),
+  and `line` and `trail` draw a `ribbon` each. All are unlit; `blend: add` makes
+  them glow (docs/3d.md).
+- `path` is `[t x y z ...]`, four numbers a point.
+- 3D groups move and scale it, like any 3D command. 3D systems are worked out
+  on the CPU (about 0.3 microseconds a particle); the GPU path is 2D only for
+  now. Effects (`vfx/` files) don't play 3D systems yet: draw them with the
+  command.
 
 ### Quality
 

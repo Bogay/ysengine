@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D particle files.** `3d: true` in a `particles/` file moves its particles in x, y and z:
+  `sphere`, `shell` and 3D `point`/`box`/`line` positions, circles and rings on the ground,
+  velocity cones (`dir`, `spread`), 3D gravity and force, orbit about the vertical. Play one with
+  `{particles: name, t, seed, pos: [x y z]}` in a 3D scene: circles draw as spheres, rects as
+  cubes, sprites as billboards, lines and trails as ribbons (docs/prelude/particle-file.md).
 - **3D ribbons.** `{ribbon: [x y z ...]}` draws a strip through the points that turns to face
   the camera as it bends (or lies across `facing`), with `width`/`widths`, `color`/`colors`, a
   scrolling `texture` (`uv-length` tiles it) and `blend: add`: wind streaks, spiral swirls,
