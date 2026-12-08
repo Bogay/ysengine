@@ -2500,6 +2500,32 @@ impl Gpu {
                 }
             })
             .collect();
+        // Ribbons' strips for this camera, in one vertex and index buffer:
+        // each one's (first index, index count) by its place in the plan.
+        let mut strips: Vec<Option<(u32, u32)>> = vec![None; plan.len()];
+        let (mut rverts, mut ridx) = (Vec::new(), Vec::new());
+        for (k, &(i, _)) in plan.iter().enumerate() {
+            if let Some(r) = &scene.draws[i].ribbon {
+                let (v, ix) = crate::mesh::ribbon_strip(&scene.camera, r);
+                let base = rverts.len() as u32;
+                strips[k] = Some((ridx.len() as u32, ix.len() as u32));
+                ridx.extend(ix.into_iter().map(|x| x + base));
+                rverts.extend(v);
+            }
+        }
+        let ribbon_bufs = (!ridx.is_empty()).then(|| {
+            let vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("ribbons"),
+                contents: bytemuck::cast_slice(&rverts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            let ib = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("ribbon indices"),
+                contents: bytemuck::cast_slice(&ridx),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            (vb, ib)
+        });
         let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("3d instances"),
             contents: bytemuck::cast_slice(&instances),
@@ -2541,7 +2567,9 @@ impl Gpu {
         // next to each other.
         let state = |k: usize| {
             let d = &scene.draws[plan[k].0];
-            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend)
+            // A ribbon is a call of its own.
+            let one = if d.ribbon.is_some() { k } else { usize::MAX };
+            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one)
         };
         let mut pipeline = None;
         let mut start = 0;
@@ -2551,7 +2579,22 @@ impl Gpu {
                 end += 1;
             }
             let d = &scene.draws[plan[start].0];
-            let m = &self.meshes[d.mesh as usize];
+            if let (Some((first, count)), Some((vb, ib))) = (strips[start], &ribbon_bufs) {
+                if pipeline != Some(d.blend) {
+                    pass.set_pipeline(&three.pipelines[d.blend.index()]);
+                    pipeline = Some(d.blend);
+                }
+                pass.set_bind_group(1, self.tex_bind3d(d), &[]);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(first..first + count, 0, start as u32..end as u32);
+                start = end;
+                continue;
+            }
+            let Some(m) = self.meshes.get(d.mesh as usize) else {
+                start = end;
+                continue;
+            };
             if let Some((vb, ib)) = &m.buffers {
                 if pipeline != Some(d.blend) {
                     pass.set_pipeline(&three.pipelines[d.blend.index()]);
@@ -4579,6 +4622,35 @@ mod tests {
         let half = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap().get_pixel(8, 8).0;
         assert_eq!((half[0], half[2]), (255, 0));
         assert!((186..=189).contains(&half[1]), "{half:?}");
+    }
+
+    /// A `ribbon` draws a strip turned to the camera, with per-point
+    /// colours, hidden behind opaque meshes, and added with `blend: add`.
+    #[test]
+    fn ribbons_draw() {
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let shot = |gpu: &mut Gpu, cmds: serde_json::Value| {
+            let mut view = vec![serde_json::json!({"camera3d": [0, 0, 5]})];
+            view.extend(cmds.as_array().unwrap().iter().cloned());
+            gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap()
+        };
+        // Left half red, right half blue, one unit tall across the middle.
+        let ribbon = serde_json::json!({"ribbon": [-2, 0, 0, 0, 0, 0, 2, 0, 0], "width": 1, "colors": ["red", "red", "blue"]});
+        let img = shot(&mut gpu, serde_json::json!([ribbon]));
+        let (l, r) = (img.get_pixel(6, 16).0, img.get_pixel(25, 16).0);
+        assert!(l[0] > 200 && l[2] < 60, "{l:?}");
+        assert!(r[2] > 150 && r[0] < 120, "{r:?}");
+        assert_eq!(img.get_pixel(16, 2).0, [0, 0, 0, 255], "nothing far above it");
+        // A cube in front hides it; added, it brightens what's behind.
+        let hide = shot(&mut gpu, serde_json::json!([{"mesh": "cube", "pos": [-1, 0, 1], "color": [0, 1, 0, 1], "unlit": true}, ribbon]));
+        assert_eq!(hide.get_pixel(10, 16).0, [0, 255, 0, 255]);
+        let add = shot(&mut gpu, serde_json::json!([{"mesh": "plane", "rot": [1.5708, 0, 0], "scale": 10, "pos": [0, 0, -1], "color": [0, 1, 0, 1], "unlit": true},
+            {"ribbon": [-2, 0, 0, 2, 0, 0], "width": 1, "color": [1, 0, 0, 1], "blend": "add"}]));
+        assert_eq!(add.get_pixel(16, 16).0, [255, 255, 0, 255]);
     }
 
     #[test]
