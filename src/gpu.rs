@@ -3070,13 +3070,13 @@ pub fn blend_state(blend: draw::Blend) -> wgpu::BlendState {
     }
 }
 
-/// A shader's pipelines, one per blend mode, from one compiled module.
 /// A batch that draws texture `texture` over the whole canvas with
 /// `shader` (a post pass or one of bloom's).
 fn quad_batch(texture: u32, shader: u32, params: [f32; draw::MAX_PARAMS], quad: &[Vertex], blend: draw::Blend) -> Batch {
     Batch { texture, shader, params, verts: quad.to_vec(), clip: None, linear: false, blend, particles: None, lit: None, normal: None }
 }
 
+/// A shader's pipelines, one per blend mode, from one compiled module.
 fn make_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
