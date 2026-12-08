@@ -769,7 +769,8 @@ struct ParticleGpu {
 }
 
 struct Three {
-    pipeline: wgpu::RenderPipeline,
+    /// One per blend mode (`draw::Blend::index`).
+    pipelines: [wgpu::RenderPipeline; 2],
     /// Each scene gets its own uniforms (camera and light), since a frame
     /// may draw several.
     layout: wgpu::BindGroupLayout,
@@ -2361,7 +2362,9 @@ impl Gpu {
                 label: Some("3d"),
                 source: wgpu::ShaderSource::Wgsl(SHADER_3D.into()),
             });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            // One pipeline per blend (`draw::Blend::index`): `add` tests
+            // depth but doesn't write it, so glows never hide each other.
+            let pipelines = draw::Blend::ALL.map(|blend| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("3d"),
                 layout: Some(&pl),
                 vertex: wgpu::VertexState {
@@ -2390,7 +2393,10 @@ impl Gpu {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: self.format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(match blend {
+                            draw::Blend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
+                            draw::Blend::Add => blend_state(blend),
+                        }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -2398,7 +2404,7 @@ impl Gpu {
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(blend == draw::Blend::Alpha),
                     depth_compare: Some(wgpu::CompareFunction::Less),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -2406,8 +2412,8 @@ impl Gpu {
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: None,
-            });
-            self.three = Some(Three { pipeline, layout, depth: None });
+            }));
+            self.three = Some(Three { pipelines, layout, depth: None });
         }
         self.three.as_mut().unwrap()
     }
@@ -2528,7 +2534,6 @@ impl Gpu {
         });
         pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
         pass.set_scissor_rect(sx, sy, sw, sh);
-        pass.set_pipeline(&three.pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.set_vertex_buffer(1, ibuf.slice(..));
         // A run of draws of one mesh with one image and sampler is one
@@ -2536,8 +2541,9 @@ impl Gpu {
         // next to each other.
         let state = |k: usize| {
             let d = &scene.draws[plan[k].0];
-            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat))
+            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend)
         };
+        let mut pipeline = None;
         let mut start = 0;
         while start < plan.len() {
             let mut end = start + 1;
@@ -2547,6 +2553,10 @@ impl Gpu {
             let d = &scene.draws[plan[start].0];
             let m = &self.meshes[d.mesh as usize];
             if let Some((vb, ib)) = &m.buffers {
+                if pipeline != Some(d.blend) {
+                    pass.set_pipeline(&three.pipelines[d.blend.index()]);
+                    pipeline = Some(d.blend);
+                }
                 pass.set_bind_group(1, self.tex_bind3d(d), &[]);
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -4533,6 +4543,42 @@ mod tests {
         };
         assert_eq!(unlit(&mut gpu, sprite(serde_json::json!({}))), unlit(&mut gpu, sprite(serde_json::json!({"normal": null}))));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `blend: add` on 3D draws adds their colour (times alpha) over what is
+    /// behind, and doesn't write depth: a glow nearer the camera doesn't hide
+    /// another behind it, while an opaque mesh in front still does.
+    #[test]
+    fn additive_3d_draws() {
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let px = |gpu: &mut Gpu, cmds: serde_json::Value| {
+            let mut view = vec![serde_json::json!({"rect": [0, 0, 16, 16], "color": [1, 0, 0, 1]}), serde_json::json!({"camera3d": [0, 0, 3]})];
+            view.extend(cmds.as_array().unwrap().iter().cloned());
+            gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap().get_pixel(8, 8).0
+        };
+        let green = |z: f32, blend: &str| serde_json::json!({"mesh": "cube", "pos": [0, 0, z], "color": [0, 1, 0, 1], "unlit": true, "blend": blend});
+        let blue = |z: f32, blend: &str| serde_json::json!({"mesh": "cube", "pos": [0, 0, z], "color": [0, 0, 1, 1], "unlit": true, "blend": blend});
+        assert_eq!(px(&mut gpu, serde_json::json!([green(0.0, "alpha")])), [0, 255, 0, 255], "alpha covers");
+        assert_eq!(px(&mut gpu, serde_json::json!([green(0.0, "add")])), [255, 255, 0, 255], "add adds to the 2D behind");
+        // Two glows: the nearer one drawn first doesn't hide the farther one.
+        assert_eq!(px(&mut gpu, serde_json::json!([green(1.0, "add"), blue(-1.0, "add")])), [255, 255, 255, 255]);
+        // An opaque mesh in front hides a glow behind it, whatever the command order.
+        assert_eq!(px(&mut gpu, serde_json::json!([green(-1.0, "add"), blue(1.0, "alpha")])), [0, 0, 255, 255]);
+        // Half alpha adds half (in linear light: 188 in sRGB), and a group's
+        // blend reaches its meshes. A flat plane seen from above: a closed
+        // mesh adds each face the ray passes, back faces included.
+        let view = serde_json::json!([
+            {"rect": [0, 0, 16, 16], "color": [1, 0, 0, 1]},
+            {"camera3d": [0, 3, 0], "target": [0, 0, 0], "up": [0, 0, -1]},
+            {"group": [{"mesh": "plane", "color": [0, 1, 0, 0.5], "unlit": true}], "blend": "add"}
+        ]);
+        let half = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap().get_pixel(8, 8).0;
+        assert_eq!((half[0], half[2]), (255, 0));
+        assert!((186..=189).contains(&half[1]), "{half:?}");
     }
 
     #[test]

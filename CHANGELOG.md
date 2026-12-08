@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D glows: `blend: add` on meshes and billboards.** `mesh`, `billboard`, `meshes`,
+  `billboards` and 3D groups take `blend: add`, as 2D commands do: the colour (times its alpha)
+  is added to what is behind. Added draws come after the rest of the scene and are depth tested
+  without writing depth, so glows overlap in any order and opaque meshes in front still hide
+  them (docs/3d.md).
 - **YS runs on a register VM: games update about a quarter faster.** ysc compiles each function
   to register ops on its first call instead of walking its expression tree. The example games'
   stress tests update 15% to 40% faster on the desktop and 13% to 27% faster in the browser, with
