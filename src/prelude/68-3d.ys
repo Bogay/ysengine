@@ -391,3 +391,57 @@ defn mesh-heightfield:
     idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
     uvs =: for([k range(count(heights))] vector(((rem(k w) * su) / (w - 1)) ((quot(k w) * sv) / (d - 1))))
     =>: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
+
+# The ground's height at world x, z on the mesh mesh-heightfield makes from
+# the same heights, w and cell: on the triangle of the square under the
+# point, so a thing placed there touches the drawn surface. A point off
+# the field takes the height at its nearest edge.
+#   y =: heightfield-height(s.heights 16 0.5 x z)
+defn heightfield-height(heights w cell x z):
+  d =: quot(count(heights) w)
+  fx =: clamp((x / cell) 0 (w - 1))
+  fz =: clamp((z / cell) 0 (d - 1))
+  i =: min(int(fx) (w - 2))
+  j =: min(int(fz) (d - 2))
+  u =: fx - i
+  v =: fz - j
+  h =: fn([a b] get(heights (((j + b) * w) + i + a)))
+  if ((u + v) <= 1):
+    (h(0 0) + (u * (h(1 0) - h(0 0))) + (v * (h(0 1) - h(0 0))))
+    (h(1 1) + ((1 - u) * (h(0 1) - h(1 1))) + ((1 - v) * (h(1 0) - h(1 1))))
+
+# The highest of the ground at x, z and r away along x and z: a decal's
+# point sits there so a ridge between its points doesn't poke through.
+defn mesh-impl-ground-top(ground x z r):
+  max: ground(x z) ground((x + r) z) ground((x - r) z) ground(x (z + r)) ground(x (z - r))
+
+# The `mesh-make` effect for a mark laid on the ground (a decal: a rune, a
+# scorch, frost): a square size across, centred on at [x z], a grid whose
+# points sit on ground(x z), a function giving the ground's height (each on
+# the highest of the ground there and half a grid square away, so a ridge
+# between points doesn't poke through), lifted a little more. Its uvs run
+# 0..1 across the square as a built-in plane's do (v up along -z), so a
+# texture or a shader made for a flat plane draws on it the same. Make it
+# once where the mark goes (an effect, like mesh-heightfield) and draw
+# {"mesh" name} with no pos. opts: "rot" (a yaw, radians, as a mesh's),
+# "grid" (squares along a side, default one every quarter unit, 2 to 64)
+# and "lift" (default 0.03). For a field from mesh-heightfield:
+#   fx(s mesh-decal("scorch-1" [x z] 4 partial(heightfield-height hs 16 0.5)))
+#   {"mesh" "scorch-1" "shader" "scorch" "unlit" true "blend" "add"}
+defn mesh-decal(name at size ground opts={}):
+  n =: get(opts "grid" clamp(int(clojure::math/ceil(size * 4)) 2 64))
+  r =: (size / n) / 2
+  lift =: get(opts "lift" 0.03)
+  c =: det-cos(get(opts "rot" 0))
+  sn =: det-sin(get(opts "rot" 0))
+  pts =:
+    for [j range(n + 1) i range(n + 1)]:
+      a =: ((i / n) - 0.5) * size
+      b =: ((j / n) - 0.5) * size
+      x =: at.0 + (a * c) + (b * sn)
+      z =: (at.1 + (b * c)) - (a * sn)
+      =>: vector(x (mesh-impl-ground-top(ground x z r) + lift) z)
+  uvs =: for([j range(n + 1) i range(n + 1)] vector((i / n) (1 - (j / n))))
+  m =: n + 1
+  idx =: for([j range(n) i range(n) :let [a ((j * m) + i)]] vector(a (a + m) (a + 1) (a + 1) (a + m) (a + m + 1)))
+  =>: hash-map("mesh-make" name "positions" vec(apply(concat pts)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
