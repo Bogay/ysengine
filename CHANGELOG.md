@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Effects in 3D**: `vfx-play-3d(s name [x y z])` plays a `vfx/` effect file in the 3D scene.
+  Its `particles` cues play `3d: true` systems, its `sprite` cues draw as billboards, a cue's
+  `at` is `[dx dy dz]` and nested effects follow. Draw them with `vfx-view(s "3d")` among the
+  3D commands; `vfx-move-3d` and `particle-play-3d` go with it (#726).
 - Colour helpers are about twice as fast: `color-rgba` reads hex with one number parse, and
   `rgba` looks its hex digits up instead of formatting them, so `color-alpha` and
   `color-mix` in a view cost half what they did (#731).
