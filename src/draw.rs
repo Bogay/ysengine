@@ -96,6 +96,46 @@ pub struct Vertex {
     pub color: [f32; 4],
 }
 
+/// The name of the built-in `post` step that makes bright parts glow.
+pub const BLOOM: &str = "bloom";
+
+/// The shader id `posts` holds for the built-in bloom step (gpu.rs
+/// `bloom_pass`): params 0 threshold, 1 strength, 2 radius. Built-in post
+/// steps take ids from the top, so they never meet a defshader's.
+pub const BLOOM_POST: u32 = u32::MAX;
+
+/// `post: bloom`'s params, with defaults, and a message for any that are
+/// unknown or not numbers (those keep their default).
+fn bloom_params<'v, N: Node<'v>>(cmd: N) -> ([f32; MAX_PARAMS], Result<(), String>) {
+    let mut p = [0.0; MAX_PARAMS];
+    p[..3].copy_from_slice(&[0.8, 0.8, 1.0]);
+    let mut bad = Vec::new();
+    if let Some(given) = cmd.get("params") {
+        match given.entries() {
+            None => bad.push("params should be a map".to_string()),
+            Some(entries) => {
+                for (k, v) in entries {
+                    let (i, lo, hi) = match &*k {
+                        "threshold" => (0, 0.0, 1.0),
+                        "strength" => (1, 0.0, 10.0),
+                        "radius" => (2, 0.0, 1.0),
+                        _ => {
+                            bad.push(format!("unknown param {k} (bloom takes threshold, strength, radius)"));
+                            continue;
+                        }
+                    };
+                    match v.as_f64().filter(|x| x.is_finite()) {
+                        Some(x) => p[i] = (x as f32).clamp(lo, hi),
+                        None => bad.push(format!("{k} should be a number")),
+                    }
+                }
+            }
+        }
+    }
+    let problem = if bad.is_empty() { Ok(()) } else { Err(format!("post bloom: {}", bad.join("; "))) };
+    (p, problem)
+}
+
 pub struct Batch {
     pub texture: u32,
     /// Pipeline index: 0 is the built-in shader, others come from `defshader`.
@@ -1917,6 +1957,12 @@ impl<'a> Builder<'a> {
                 return Ok(());
             }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+            // A game's own defshader named bloom wins over the built-in step.
+            if name == BLOOM && self.textures.shader(&self.sc(name)).is_none() {
+                let (params, problem) = bloom_params(cmd);
+                self.posts.push((BLOOM_POST, params));
+                return problem;
+            }
             let problem = self.use_shader(name, cmd, false);
             if self.shader != 0 {
                 self.posts.push((self.shader, self.params));
