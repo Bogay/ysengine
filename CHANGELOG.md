@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`defshader` shaders on meshes.** `shader` and `params` work on `mesh`, `billboard`,
+  `meshes`, `billboards` and `ribbon`: the shader makes the surface colour, then light and fog
+  apply. Mesh shaders also read `world-pos`, `world-normal` and `view-dir`, for rims, dissolves,
+  scrolling energy and glowing seams (docs/drawing.md, "Shaders on meshes").
 - **3D particle files.** `3d: true` in a `particles/` file moves its particles in x, y and z:
   `sphere`, `shell` and 3D `point`/`box`/`line` positions, circles and rings on the ground,
   velocity cones (`dir`, `spread`), 3D gravity and force, orbit about the vertical. Play one with

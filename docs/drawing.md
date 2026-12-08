@@ -397,6 +397,39 @@ defn view(s)::
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
 - **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
 
+### Shaders on meshes
+
+`shader` and `params` work on 3D draws too: `mesh`, `billboard`, `meshes`, `billboards`
+and `ribbon`. The shader's colour takes the place of the texture's (its `color` argument is
+the mesh's vertex colour times `color`, and `sample(uv)` reads its `texture`); the scene's
+light and fog then apply as usual, so add `unlit: true` for an emissive look and
+`blend: add` for a glow. Three more inputs exist on meshes only:
+
+- `world-pos`: where the pixel is, in world units.
+- `world-normal`: which way the surface faces there (unit length).
+- `view-dir`: the way to the camera (unit length).
+
+```yaml
+defshader rim(uv color):
+  f =: pow((1 - abs(dot(world-normal view-dir))) power)
+  =>: vec4((color.rgb * f) 1)
+
+defn view(s)::
+- mesh: sphere
+  scale: 1.5
+  color: '#9966ff'
+  unlit: true
+  blend: add
+  shader: rim
+  params: {power: 3}
+```
+
+`xy`, `size` and `time` mean what they do in 2D. A shader that reads one of the three mesh
+inputs works only on 3D draws (a 2D shape with it is drawn with the built-in shader, and
+says so). It is a fragment shader: the mesh keeps its shape. A batch's items share one
+`params`. Draws with a shader are drawn with the see-through meshes (after the opaque ones,
+in command order), since a shader may make any pixel see-through.
+
 ### Helper functions and loops
 
 `defshader-fn` defines a helper that any shader can call. It is written like `defn`, and

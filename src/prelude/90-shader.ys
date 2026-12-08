@@ -19,6 +19,10 @@ sh-builtins =::
   xy: in.xy
   time: u.time
   size: u.size
+  # On meshes and billboards only (a 2D shape has no world).
+  world-pos: in.world
+  world-normal: normalize(in.normal)
+  view-dir: normalize(u.eye.xyz - in.world)
 
 defn sh-fail(msg): throw(ex-info(msg {}))
 
