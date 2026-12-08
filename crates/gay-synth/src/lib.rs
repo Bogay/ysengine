@@ -25,7 +25,7 @@
 mod dsp;
 mod presets;
 
-use dsp::{Part, Rng, Sfx, Tone, Wave};
+use dsp::{Part, Rng, Sfx, Tone, Vowel, Wave};
 use gay_plugin::{NativeFunction, NativePlugin};
 use ysc::eval::{R, err};
 use ysc::map::Map;
@@ -60,7 +60,7 @@ static FUNCTIONS: &[NativeFunction] = &[
         name: "synth-tone",
         args: "opts",
         min_args: 1,
-        doc: "Samples of a note for make-sound: opts \"wave\", \"note\" (\"A4\", or a MIDI number) or \"freq\" Hz, \"secs\" held, \"attack\" \"decay\" \"sustain\" \"release\", \"voices\" + \"detune\" cents, \"fm-ratio\" + \"fm-depth\", \"cutoff\" + \"resonance\" + \"filter-env\", \"glide-from\" + \"glide\", \"vibrato\" (docs/synth.md).",
+        doc: "Samples of a note for make-sound: opts \"wave\", \"note\" (\"A4\", or a MIDI number) or \"freq\" Hz, \"secs\" held, \"attack\" \"decay\" \"sustain\" \"release\", \"voices\" + \"detune\" cents, \"fm-ratio\" + \"fm-depth\", \"cutoff\" + \"resonance\" + \"filter-env\", \"formant\" vowels, \"glide-from\" + \"glide\", \"vibrato\" (docs/synth.md).",
         f: synth_tone,
     },
     NativeFunction {
@@ -471,10 +471,35 @@ const TONE_KEYS: &[&str] = &[
     "cutoff",
     "resonance",
     "filter-env",
+    "formant",
     "volume",
     "seed",
     "rate",
 ];
+
+/// The most vowels one note can blend through.
+const MAX_VOWELS: usize = 16;
+
+/// A vowel (`"a"`) or a list of them (`["a" "o"]`) for a note's formants.
+fn vowels_of(fname: &str, v: &Value) -> R<Vec<Vowel>> {
+    let bad = || format!("{fname}: formant is a vowel ({}) or a list of them, got {}", Vowel::NAMES, show(v));
+    let names: Vec<Value> = match v {
+        Value::Str(_) | Value::Kw(_) => vec![v.clone()],
+        Value::Vec(_) | Value::List(_) => ysc::core::seq_vec(v)?,
+        _ => return err(bad()),
+    };
+    if names.is_empty() || names.len() > MAX_VOWELS {
+        return err(format!("{fname}: formant wants 1 to {MAX_VOWELS} vowels, got {}", names.len()));
+    }
+    let mut out = Vec::with_capacity(names.len());
+    for n in &names {
+        match name_of(n).and_then(Vowel::from_name) {
+            Some(vowel) => out.push(vowel),
+            None => return err(bad()),
+        }
+    }
+    Ok(out)
+}
 
 fn synth_tone(a: &[Value]) -> R<Value> {
     const F: &str = "synth-tone";
@@ -523,6 +548,7 @@ fn synth_tone(a: &[Value]) -> R<Value> {
             "cutoff" => p.cutoff = Some(n(10.0, 100000.0)?),
             "resonance" => p.resonance = n(0.0, 1.0)?,
             "filter-env" => p.filter_env = n(-100000.0, 100000.0)?,
+            "formant" => p.formant = vowels_of(F, v)?,
             "volume" => p.volume = n(0.0, 1.0)?,
             "seed" => p.seed = seed_of(F, v)?,
             "rate" => p.rate = rate_of(F, v)?,
@@ -662,6 +688,18 @@ mod tests {
         assert!(e(synth_tone(&[m(&[("note", Value::str("H4"))])])).contains("note"));
         assert!(e(synth_tone(&[m(&[("note", Value::Int(60)), ("freq", Value::Int(3))])])).contains("not both"));
         assert!(e(synth_tone(&[m(&[("rate", Value::Int(5))])])).contains("rate"));
+        assert!(e(synth_tone(&[m(&[("formant", Value::str("y"))])])).contains("formant is a vowel"));
+        assert!(e(synth_tone(&[m(&[("formant", Value::vec(vec![]))])])).contains("1 to 16 vowels"));
+    }
+
+    #[test]
+    fn formant_takes_a_vowel_or_a_list() {
+        let one = synth_tone(&[m(&[("formant", Value::str("a")), ("rate", Value::Int(8000))])]).ok().unwrap();
+        let two = synth_tone(&[m(&[("formant", Value::vec(vec![Value::str("a"), Value::str("o")])), ("rate", Value::Int(8000))])]).ok().unwrap();
+        let none = synth_tone(&[m(&[("rate", Value::Int(8000))])]).ok().unwrap();
+        assert_eq!(len(&one), len(&none));
+        assert_ne!(one, none);
+        assert_ne!(one, two);
     }
 
     #[test]
