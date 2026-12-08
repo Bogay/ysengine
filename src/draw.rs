@@ -906,7 +906,13 @@ pub struct Draw3d {
     /// against the depth buffer but not writing to it, so glows overlap in
     /// any order and never hide each other.
     pub blend: Blend,
+    /// A `ribbon`: its strip is built from the camera when drawn (`mesh`
+    /// is `RIBBON_MESH`, `model` the identity).
+    pub ribbon: Option<Box<crate::mesh::Ribbon>>,
 }
+
+/// The `Draw3d::mesh` of a ribbon: no stored mesh.
+pub const RIBBON_MESH: u32 = u32::MAX;
 
 /// The image a `mesh` or `billboard` draws, as `texture3d` reads it.
 struct Tex3d {
@@ -1106,7 +1112,7 @@ impl Scene3d {
             match d.billboard {
                 _ if d.blend == Blend::Add => glow.push((i, model)),
                 Some(b) => boards.push((dist(b.pos), i, model)),
-                None if inf.see_through || d.tint[3] < 1.0 => clear.push((i, model)),
+                None if inf.see_through || d.tint[3] < 1.0 || d.ribbon.is_some() => clear.push((i, model)),
                 // A single mesh is a unit of its own; a batch's items share one.
                 None => opaque.push((0.0, if d.batch > 0 { d.batch as u64 } else { (1 << 32) + i as u64 }, dist(centre), i, model)),
             }
@@ -1891,7 +1897,7 @@ impl<'a> Builder<'a> {
         if cmd.get("particles").is_some() {
             return self.particles(cmd);
         }
-        if ["camera3d", "light3d", "mesh", "billboard", "meshes", "billboards"].iter().any(|k| cmd.get(k).is_some()) {
+        if ["camera3d", "light3d", "mesh", "billboard", "meshes", "billboards", "ribbon"].iter().any(|k| cmd.get(k).is_some()) {
             return self.command3d(cmd);
         }
         if let Some(post) = cmd.get("post") {
@@ -2081,6 +2087,8 @@ impl<'a> Builder<'a> {
             return self.meshes(cmd, list);
         } else if let Some(list) = cmd.get("billboards") {
             return self.billboards(cmd, list);
+        } else if let Some(list) = cmd.get("ribbon") {
+            return self.ribbon(cmd, list);
         } else if let Some(name) = cmd.get("mesh") {
             let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
             let model = mesh::model_matrix(cmd)?;
@@ -2112,6 +2120,7 @@ impl<'a> Builder<'a> {
                 billboard: None,
                 batch: 0,
                 blend,
+                ribbon: None,
             });
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
@@ -2148,7 +2157,7 @@ impl<'a> Builder<'a> {
             let (linear, repeat, uv_offset) = (t.linear, t.repeat, t.uv_offset);
             let model = crate::mesh::IDENTITY;
             let blend = self.blend3(cmd)?;
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None });
             return t.problem.map_or(Ok(()), Err);
         }
         Ok(())
@@ -2265,6 +2274,7 @@ impl<'a> Builder<'a> {
                 billboard: None,
                 batch,
                 blend,
+                ribbon: None,
             });
             if pick.is_some() {
                 models.push(model);
@@ -2360,9 +2370,81 @@ impl<'a> Builder<'a> {
                 billboard: Some(Billboard { pos, size, pivot, lock_y }),
                 batch,
                 blend,
+                ribbon: None,
             });
         }
         self.scene3d().0.draws.extend(items);
+        t.problem.map_or(Ok(()), Err)
+    }
+
+    /// `{ribbon: [x y z ...]}`: a strip through two or more points, turned
+    /// to the camera as it bends (or lying across `facing: [x y z]`):
+    /// `width` (default 0.2) or `widths` (one per point), `color` or
+    /// `colors` (one per point, multiplied by `color`), `texture` (u along
+    /// the strip, 0..1 or one image every `uv-length` units; v across) with
+    /// `region`, `filter`, `repeat` and `offset`, and `blend`. Not lit; fog
+    /// applies. 3D groups move its points and scale its width.
+    fn ribbon<'v, N: Node<'v>>(&mut self, cmd: N, list: N) -> Result<(), String> {
+        use crate::mesh;
+        let a = batch_nums(list, 3, "ribbon")?;
+        let n = a.len() / 3;
+        if n < 2 {
+            return Err(format!("ribbon needs two or more points [x y z ...], got {n}"));
+        }
+        let width = match cmd.get("width").filter(|v| !v.is_null()) {
+            None => 0.2,
+            Some(v) => v.as_f64().filter(|w| w.is_finite()).ok_or(format!("ribbon width needs a number, not {}", v.to_json()))? as f32,
+        };
+        let mut widths = batch_each(cmd, "widths", n, "ribbon")?.unwrap_or_else(|| vec![width; n]);
+        let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
+            None => vec![[1.0; 4]; n],
+            Some(cs) => {
+                let (Some(len), Some(items)) = (cs.len(), cs.items()) else { return Err("ribbon: colors needs a list".into()) };
+                if len != n {
+                    return Err(format!("ribbon: {n} points but {len} colors"));
+                }
+                items.map(|c| parse_color(c).ok_or_else(|| format!("ribbon: bad color {}", c.to_json()))).collect::<Result<_, _>>()?
+            }
+        };
+        let facing = match cmd.get("facing").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => match fixed::<N, 3>(Some(v)) {
+                Some(f) if f != [0.0; 3] => Some(f),
+                _ => return Err(format!("ribbon facing needs [x y z], not {}", v.to_json())),
+            },
+        };
+        let uv_length = match cmd.get("uv-length").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(v.as_f64().filter(|l| *l > 0.0 && l.is_finite()).ok_or(format!("ribbon uv-length needs a number over 0, not {}", v.to_json()))? as f32),
+        };
+        let mut points: Vec<[f32; 3]> = a.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect();
+        let mut facing = facing;
+        if let Some(g) = self.xf3 {
+            points = points.into_iter().map(|p| mesh::transform_point(&g, p)).collect();
+            let sx = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+            widths.iter_mut().for_each(|w| *w *= sx);
+            // A direction: the matrix's turn only (no translation).
+            facing = facing.map(|f| mesh::normalize([0, 1, 2].map(|r| g[r] * f[0] + g[4 + r] * f[1] + g[8 + r] * f[2])));
+        }
+        let t = self.texture3d(cmd, "ribbon", "texture")?;
+        let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
+        let blend = self.blend3(cmd)?;
+        let ribbon = Some(Box::new(mesh::Ribbon { points, widths, colors, facing, uv_length }));
+        self.scene3d().0.draws.push(Draw3d {
+            mesh: RIBBON_MESH,
+            model: mesh::IDENTITY,
+            tint,
+            unlit: true,
+            texture: t.texture,
+            linear: t.linear,
+            uv_rect: t.uv_rect,
+            repeat: t.repeat,
+            uv_offset: t.uv_offset,
+            billboard: None,
+            batch: 0,
+            blend,
+            ribbon,
+        });
         t.problem.map_or(Ok(()), Err)
     }
 
@@ -5985,6 +6067,28 @@ mod tests {
         let mut t = CubeAndImage;
         let mut b = Builder::new(&mut t);
         assert!(b.command(&json!({"mesh": "cube", "blend": "glow"})).unwrap_err().contains("blend is alpha or add"));
+    }
+
+    /// `ribbon` parses its points, widths, colours and options; 3D groups
+    /// move it; bad input is an error naming the key.
+    #[test]
+    fn ribbon_parses() {
+        let mut t = CubeAndImage;
+        let (d, r) = draws3d(&mut t, json!([{"ribbon": [0, 0, 0, 1, 0, 0], "widths": [0.5, 0.1], "colors": ["red", [0, 0, 1, 0.5]], "color": [1, 1, 1, 0.5], "blend": "add", "uv-length": 2}]));
+        r.unwrap();
+        let rb = d[0].ribbon.as_ref().unwrap();
+        assert_eq!((rb.widths.clone(), rb.colors[1], rb.uv_length, d[0].blend, d[0].tint[3]), (vec![0.5, 0.1], [0.0, 0.0, 1.0, 0.5], Some(2.0), Blend::Add, 0.5));
+        assert_eq!(d[0].mesh, RIBBON_MESH);
+        let (d, _) = draws3d(&mut t, json!([{"group": [{"ribbon": [0, 0, 0, 1, 0, 0], "facing": [0, 1, 0]}], "pos": [0, 5, 0], "scale": [2, 2, 2]}]));
+        let rb = d[0].ribbon.as_ref().unwrap();
+        assert_eq!((rb.points[1], rb.widths[0], rb.facing), ([2.0, 5.0, 0.0], 0.4, Some([0.0, 1.0, 0.0])));
+        let err = |t: &mut CubeAndImage, c: Value| draws3d(t, json!([c])).1.unwrap_err();
+        assert!(err(&mut t, json!({"ribbon": [0, 0, 0]})).contains("two or more points"));
+        assert!(err(&mut t, json!({"ribbon": [0, 0, 0, 1, 1]})).contains("3 numbers per item"));
+        assert!(err(&mut t, json!({"ribbon": [0, 0, 0, 1, 0, 0], "widths": [1]})).contains("2 items but 1 widths"));
+        assert!(err(&mut t, json!({"ribbon": [0, 0, 0, 1, 0, 0], "colors": ["red"]})).contains("2 points but 1 colors"));
+        assert!(err(&mut t, json!({"ribbon": [0, 0, 0, 1, 0, 0], "facing": [0, 0, 0]})).contains("facing"));
+        assert!(err(&mut t, json!({"ribbon": [0, 0, 0, 1, 0, 0], "uv-length": 0})).contains("uv-length"));
     }
 
     /// `light3d` with `pos` is a point light (moved by 3D groups, colour

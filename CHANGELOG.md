@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D ribbons.** `{ribbon: [x y z ...]}` draws a strip through the points that turns to face
+  the camera as it bends (or lies across `facing`), with `width`/`widths`, `color`/`colors`, a
+  scrolling `texture` (`uv-length` tiles it) and `blend: add`: wind streaks, spiral swirls,
+  sword trails and beams without a mesh per frame (docs/3d.md).
 - **3D glows: `blend: add` on meshes and billboards.** `mesh`, `billboard`, `meshes`,
   `billboards` and 3D groups take `blend: add`, as 2D commands do: the colour (times its alpha)
   is added to what is behind. Added draws come after the rest of the scene and are depth tested
