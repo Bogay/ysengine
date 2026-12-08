@@ -1,5 +1,6 @@
 # ---- ease: easing curves and tweens kept in the state ----
-# Every curve maps t in [0, 1] to [0, 1], with 0 -> 0 and 1 -> 1.
+# Every curve maps t in [0, 1] with 0 -> 0 and 1 -> 1; the back curves go
+# a little past the ends on the way (an overshoot), the rest stay in [0, 1].
 
 defn ease-in-sine(t): 1 - det-cos((t * clojure::math/PI) / 2)
 defn ease-out-sine(t): det-sin((t * clojure::math/PI) / 2)
@@ -11,6 +12,27 @@ defn ease-in-out-quad(t):
   cond:
     (t < 0.5): 2 * t * t
     else: 1 - (((2 - (2 * t)) * (2 - (2 * t))) / 2)
+
+defn ease-in-cubic(t): t * t * t
+defn ease-out-cubic(t): 1 - ((1 - t) * (1 - t) * (1 - t))
+defn ease-in-out-cubic(t):
+  cond:
+    (t < 0.5): 4 * t * t * t
+    else: 1 - (((2 - (2 * t)) * (2 - (2 * t)) * (2 - (2 * t))) / 2)
+
+# Back: pulls back a little before it goes (in), or goes a little past the
+# end and settles (out), by about 10%.
+ease-back-c1 =: 1.70158
+ease-back-c3 =: ease-back-c1 + 1
+defn ease-in-back(t): (ease-back-c3 * t * t * t) - (ease-back-c1 * t * t)
+defn ease-out-back(t):
+  u =: t - 1
+  =>: 1 + (ease-back-c3 * u * u * u) + (ease-back-c1 * u * u)
+defn ease-in-out-back(t):
+  c2 =: ease-back-c1 * 1.525
+  cond:
+    (t < 0.5): ((2 * t) * (2 * t) * (((c2 + 1) * 2 * t) - c2)) / 2
+    else: (((((2 * t) - 2) * ((2 * t) - 2)) * (((c2 + 1) * ((t * 2) - 2)) + c2)) + 2) / 2
 
 defn ease-in-circ(t): 1 - clojure::math/sqrt(1 - (t * t))
 defn ease-out-circ(t): clojure::math/sqrt(1 - ((t - 1) * (t - 1)))
@@ -39,12 +61,18 @@ ease-curves =::
   in-quad:: ease-in-quad
   out-quad:: ease-out-quad
   in-out-quad:: ease-in-out-quad
+  in-cubic:: ease-in-cubic
+  out-cubic:: ease-out-cubic
+  in-out-cubic:: ease-in-out-cubic
   in-circ:: ease-in-circ
   out-circ:: ease-out-circ
   in-out-circ:: ease-in-out-circ
   in-expo:: ease-in-expo
   out-expo:: ease-out-expo
   in-out-expo:: ease-in-out-expo
+  in-back:: ease-in-back
+  out-back:: ease-out-back
+  in-out-back:: ease-in-out-back
 
 # Apply the curve called kind (e.g. "out-quad") to t, clamped to [0, 1].
 defn ease(kind t):

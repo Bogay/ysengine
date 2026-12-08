@@ -46,6 +46,10 @@ pub fn noise(key: u64, x: f64) -> f64 {
     a + (b - a) * s
 }
 
+/// The back curves' overshoot (about 10%), as in the prelude's 15-ease.ys.
+const BACK_C1: f64 = 1.70158;
+const BACK_C3: f64 = BACK_C1 + 1.0;
+
 /// The ease curves of src/prelude/15-ease.ys (and the timeline's `step`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ease {
@@ -63,6 +67,14 @@ pub enum Ease {
     InExpo,
     OutExpo,
     InOutExpo,
+    // Numbered after the first ones: the GPU program (particles.wgsl `ease`)
+    // knows each curve by its place here.
+    InCubic,
+    OutCubic,
+    InOutCubic,
+    InBack,
+    OutBack,
+    InOutBack,
 }
 
 impl Ease {
@@ -76,12 +88,18 @@ impl Ease {
             "in-quad" => Ease::InQuad,
             "out-quad" => Ease::OutQuad,
             "in-out-quad" => Ease::InOutQuad,
+            "in-cubic" => Ease::InCubic,
+            "out-cubic" => Ease::OutCubic,
+            "in-out-cubic" => Ease::InOutCubic,
             "in-circ" => Ease::InCirc,
             "out-circ" => Ease::OutCirc,
             "in-out-circ" => Ease::InOutCirc,
             "in-expo" => Ease::InExpo,
             "out-expo" => Ease::OutExpo,
             "in-out-expo" => Ease::InOutExpo,
+            "in-back" => Ease::InBack,
+            "out-back" => Ease::OutBack,
+            "in-out-back" => Ease::InOutBack,
             _ => return None,
         })
     }
@@ -110,6 +128,28 @@ impl Ease {
                     2.0 * t * t
                 } else {
                     1.0 - (2.0 - 2.0 * t) * (2.0 - 2.0 * t) / 2.0
+                }
+            }
+            Ease::InCubic => t * t * t,
+            Ease::OutCubic => 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t),
+            Ease::InOutCubic => {
+                if t < 0.5 {
+                    4.0 * t * t * t
+                } else {
+                    1.0 - (2.0 - 2.0 * t) * (2.0 - 2.0 * t) * (2.0 - 2.0 * t) / 2.0
+                }
+            }
+            Ease::InBack => BACK_C3 * t * t * t - BACK_C1 * t * t,
+            Ease::OutBack => {
+                let u = t - 1.0;
+                1.0 + BACK_C3 * u * u * u + BACK_C1 * u * u
+            }
+            Ease::InOutBack => {
+                let c2 = BACK_C1 * 1.525;
+                if t < 0.5 {
+                    (2.0 * t) * (2.0 * t) * ((c2 + 1.0) * 2.0 * t - c2) / 2.0
+                } else {
+                    ((2.0 * t - 2.0) * (2.0 * t - 2.0) * ((c2 + 1.0) * (t * 2.0 - 2.0) + c2) + 2.0) / 2.0
                 }
             }
             Ease::InCirc => 1.0 - sqrt(1.0 - t * t),
@@ -206,13 +246,18 @@ mod tests {
 
     #[test]
     fn eases_end_at_0_and_1() {
-        for e in ["linear", "in-sine", "out-sine", "in-out-sine", "in-quad", "out-quad", "in-out-quad", "in-circ", "out-circ", "in-out-circ", "in-expo", "out-expo", "in-out-expo"] {
+        for e in ["linear", "in-sine", "out-sine", "in-out-sine", "in-quad", "out-quad", "in-out-quad", "in-circ", "out-circ", "in-out-circ", "in-expo", "out-expo", "in-out-expo", "in-cubic", "out-cubic", "in-out-cubic", "in-back", "out-back", "in-out-back"] {
             let e = Ease::named(e).unwrap();
             assert!(e.at(0.0).abs() < 1e-9, "{e:?}");
             assert!((e.at(1.0) - 1.0).abs() < 1e-9, "{e:?}");
         }
         assert_eq!(Ease::Step.at(0.99), 0.0);
         assert_eq!(Ease::OutQuad.at(0.5), 0.75);
+        assert_eq!(Ease::OutCubic.at(0.5), 0.875);
+        assert!(Ease::OutBack.at(0.6) > 1.05, "out-back overshoots");
+        assert!(Ease::InBack.at(0.3) < -0.05, "in-back dips first");
+        // The GPU program numbers the curves by their place in the enum.
+        assert_eq!((Ease::InOutExpo as u32, Ease::InCubic as u32, Ease::InOutBack as u32), (13, 14, 19));
     }
 
     #[test]

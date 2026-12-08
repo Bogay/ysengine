@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **More easing curves**: `cubic` and `back` (in, out, in-out) in the prelude's `ease`, and
+  everywhere an ease is named (timeline keys, tweens, particle files and effects).
+  `out-back` overshoots by about 10% and settles (#727).
 - Mesh shaders are built up front: every `defshader` shader's 3D pipelines are made the first
   frame a game draws in 3D, so a shader's first use later doesn't stall that frame (#729).
 - **Sung vowels in the synth.** `synth-tone` takes `formant`: a vowel (`a`, `e`, `i`, `o`, `u`)
