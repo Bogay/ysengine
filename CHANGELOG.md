@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Vertex shaders on meshes**: `defshader-vertex name(pos):` moves a mesh shader's vertices
+  before they are drawn (swaying grass, waves, curved space); it shares the `defshader`'s
+  params, and its draws are never culled. See docs/drawing.md.
 - **Render recipes**: docs/drawing.md shows bloom on chosen things, distortion drawn as
   shapes and bloom built from defshaders with `hdr`, `into` and `image`; `games/kiln` puts
   the first three in one scene. `post: bloom` is unchanged (#738).

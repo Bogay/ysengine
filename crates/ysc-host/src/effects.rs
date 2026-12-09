@@ -96,7 +96,7 @@ impl Finder<'_> {
                 let off = self.off(v, off);
                 let items = l.as_slice();
                 match items.first().and_then(Value::as_sym) {
-                    Some("quote" | "comment" | "defshader") => return,
+                    Some("quote" | "comment" | "defshader" | "defshader-vertex") => return,
                     Some("fx") => {
                         for e in items.iter().skip(2) {
                             self.check(e, self.off(e, off));
