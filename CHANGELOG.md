@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Website deploy workflow**: Actions > Website exports `backend/website` and puts it on
+  Cloudflare with `wrangler deploy`, from a branch you pick (needs the `CLOUDFLARE_API_TOKEN`
+  and `CLOUDFLARE_ACCOUNT_ID` secrets; `dry_run` checks the upload only).
 - **Draw a group into an image**: a `group` with `into: name` (or `{name, size}`) draws
   into an image the canvas's size instead of where it stands, with its own posts run over
   it; later commands draw it by name (sprites, tilemaps, mesh textures), as a canvas.
