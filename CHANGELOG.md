@@ -13,6 +13,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (the same API, rules and settings, in YS) is the Cloudflare template now, and its `dev.e2e.mjs`
   runs the 42 checks. Keep `rows` to about 1,000 on the Workers free plan, or use
   `backend/server-leaderboard` built for Workers for bigger boards (docs/leaderboard.md).
+- **Post effects on part of the frame**: a `post` among a group's own commands now covers
+  only that group. The group is drawn into a frame of its own, its posts (bloom too) run over
+  it, and the result is drawn where the group stands, so a HUD after it stays sharp. 3D in
+  the group uses the `camera3d` and lights given before it. Inside a `canvas`, a post covers
+  the canvas (it used to be refused). **Breaking** for a view that put a `post` inside a group
+  to cover the whole frame: move it to the top level of the view. `juice-view` does this for
+  the posts it is given, so `vfx-view(s "screen")` inside it works as before (#738).
 - **Bloom**: `post: bloom` is a built-in post step that makes what is brighter than
   `threshold` glow (`strength`, `radius`). It chains with `defshader` post passes, effect
   files' `post` cues can use it, and a game's own `defshader bloom` still wins (#728).
