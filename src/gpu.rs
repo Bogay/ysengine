@@ -2168,7 +2168,7 @@ impl Gpu {
         self.last_scale = scale;
         let hosted = self.hosted.clone();
         let linear = self.linear;
-        let (mut scene, posts, scenes3d, mut lights, layers) = {
+        let (mut scene, posts, mut scenes3d, mut lights, layers) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
             b.hosted = hosted;
@@ -2187,7 +2187,7 @@ impl Gpu {
         let px = (vw.round().max(1.0) as u32, vh.round().max(1.0) as u32);
         if !layers.is_empty() {
             let ids = self.draw_layers(layers, px, logical);
-            place_layers(&mut scene, &ids);
+            place_layers(&mut scene, &mut scenes3d, &ids);
         }
         // The dev HUD and the error overlay are drawn after post-processing.
         let hud = std::mem::take(&mut self.hud);
@@ -2445,7 +2445,9 @@ impl Gpu {
     fn draw_layers(&mut self, layers: Vec<draw::Layer>, px: (u32, u32), logical: (u32, u32)) -> Vec<u32> {
         let mut ids = Vec::new();
         for mut l in layers {
-            place_layers(&mut l.batches, &ids);
+            place_layers(&mut l.batches, &mut l.scenes3d, &ids);
+            // A group drawn `into` a smaller image (`into: {size: 0.5}`).
+            let px = if l.size < 1.0 { (((px.0 as f32 * l.size).round() as u32).max(1), ((px.1 as f32 * l.size).round() as u32).max(1)) } else { px };
             let out = self.take_layer_target(px);
             let view = self.layer_view(out);
             self.draw_offscreen(&view, px, logical, [0.0; 4], &l.batches, &l.lights, &l.scenes3d, &l.posts);
@@ -2519,13 +2521,16 @@ impl Gpu {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
+            let view = texture.create_view(&Default::default());
+            // Smooth: drawn by name with `filter: linear` (a group's `into`).
+            let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view.clone());
             let tex = Tex {
-                bind: self.bind_texture(&texture.create_view(&Default::default())),
+                bind: self.bind_texture(&view),
                 w: size.0 as f32,
                 h: size.1 as f32,
                 texture: Some(texture),
                 name: None,
-                smooth: None,
+                smooth: Some(Some(smooth)),
                 view: None,
                 wrap: Default::default(),
                 alpha: Alpha::Soft,
@@ -2673,7 +2678,13 @@ impl Gpu {
         match id.checked_sub(POST_TEXTURE) {
             // A layer that was never drawn (a renderer without layers): nothing.
             Some(_) if id >= draw::LAYER_TEXTURE => &self.textures[0].bind,
-            Some(i) if i >= LAYER_POOL => &self.layer_pool[(i - LAYER_POOL) as usize].bind,
+            Some(i) if i >= LAYER_POOL => {
+                let t = &self.layer_pool[(i - LAYER_POOL) as usize];
+                match (linear, &t.smooth) {
+                    (true, Some(Some((smooth, _)))) => smooth,
+                    _ => &t.bind,
+                }
+            }
             Some(DEPTH_TEXTURE) => self.depth_copy.as_ref().map_or(&self.textures[draw::WHITE_TEXTURE as usize].bind, |t| &t.bind),
             Some(i) if i >= BLOOM_TEXTURE => &self.bloom_targets[(i - BLOOM_TEXTURE) as usize].bind,
             Some(i) => &self.post_targets[i as usize].bind,
@@ -3779,11 +3790,29 @@ fn full_quad(logical: (u32, u32)) -> Vec<Vertex> {
 
 /// Put the frames layers were drawn into (`ids`, by index in the builder's
 /// `layers`) in place of their `draw::LAYER_TEXTURE` ids.
-fn place_layers(batches: &mut [Batch], ids: &[u32]) {
-    for b in batches.iter_mut().filter(|b| b.texture >= draw::LAYER_TEXTURE) {
-        if let Some(&id) = ids.get((b.texture - draw::LAYER_TEXTURE) as usize) {
-            b.texture = id;
+/// 3D draws can name them too (a mesh's `texture` drawn `into` by a group).
+fn place_layers(batches: &mut [Batch], scenes3d: &mut [draw::Scene3d], ids: &[u32]) {
+    let place = |t: &mut u32| {
+        if *t >= draw::LAYER_TEXTURE
+            && let Some(&id) = ids.get((*t - draw::LAYER_TEXTURE) as usize)
+        {
+            *t = id;
+            return true;
         }
+        false
+    };
+    for b in batches.iter_mut() {
+        // A layer's colour is premultiplied: a sprite of it blends as such.
+        if place(&mut b.texture) {
+            b.blend = match b.blend {
+                draw::Blend::Alpha => draw::Blend::Over,
+                draw::Blend::Add => draw::Blend::Plus,
+                other => other,
+            };
+        }
+    }
+    for d in scenes3d.iter_mut().flat_map(|s| s.draws.iter_mut()) {
+        place(&mut d.texture);
     }
 }
 
@@ -4179,7 +4208,7 @@ impl Textures for Gpu {
         self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new() });
         self.drawing_canvases.push((name.to_string(), Vec::new()));
         let mut problems = Vec::new();
-        let (mut batches, scenes3d, lights, posts, layers) = {
+        let (mut batches, mut scenes3d, lights, posts, layers) = {
             let mut b = draw::Builder::new(self);
             b.linear = linear;
             b.scope = scope.to_string();
@@ -4198,7 +4227,7 @@ impl Textures for Gpu {
             self.layer_next = 0;
         }
         let ids = self.draw_layers(layers, size, size);
-        place_layers(&mut batches, &ids);
+        place_layers(&mut batches, &mut scenes3d, &ids);
         let view = self.textures[id as usize].view.clone().unwrap();
         // Its posts cover the canvas.
         self.draw_offscreen(&view, size, size, background, &batches, &lights, &scenes3d, &posts);
@@ -4718,6 +4747,61 @@ mod tests {
         // And back to 8 bits.
         gpu.set_hdr(false);
         assert_eq!(shot(&mut gpu, view(json!([]))), ldr);
+    }
+
+    /// A group `into` a named image draws nothing where it stands; later
+    /// commands draw the image by name (sprites, meshes), with the group's
+    /// own posts run over it, at a share of the size if asked.
+    #[test]
+    fn group_into_draws_a_named_image() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-into-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((vec3(c.a c.a c.a) - c.rgb) c.a)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        use serde_json::json;
+        let shot = |gpu: &mut Gpu, view: serde_json::Value| {
+            let img = gpu.render_to_image((16, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (0..16).map(|x| img.get_pixel(x, 2).0).collect::<Vec<_>>()
+        };
+        let red = json!({"rect": [0, 0, 4, 8], "color": [1, 0, 0, 1]});
+        // Not drawn where it stands; the sprite shows it moved 8 px right.
+        let row = shot(&mut gpu, json!([{"group": [red], "into": "glow"}, {"sprite": "glow", "x": 8, "y": 0}]));
+        assert_eq!(row[1], [0, 0, 0, 255], "the group itself draws nothing");
+        assert_eq!(row[9], [255, 0, 0, 255], "the image, drawn by name");
+        assert_eq!(row[13], [0, 0, 0, 255], "clear past what the group drew");
+        // See-through colour comes out as it would drawn in place.
+        let half = json!({"rect": [0, 0, 4, 8], "color": [1, 0, 0, 0.5]});
+        let direct = shot(&mut gpu, json!([half]));
+        let row = shot(&mut gpu, json!([{"group": [half], "into": "glow"}, {"sprite": "glow"}]));
+        assert_eq!(row[1], direct[1]);
+        // Its posts run over the image.
+        let row = shot(&mut gpu, json!([{"group": [red, {"post": "invert"}], "into": "glow"}, {"sprite": "glow"}]));
+        assert_eq!(row[1], [0, 255, 255, 255]);
+        // At half size it still covers the canvas when drawn.
+        let row = shot(&mut gpu, json!([{"group": [red], "into": {"name": "glow", "size": 0.5}}, {"sprite": "glow"}]));
+        assert_eq!((row[1], row[12]), ([255, 0, 0, 255], [0, 0, 0, 255]));
+        // A mesh can wear it.
+        let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], json!([
+            {"group": [{"rect": [0, 0, 16, 16], "color": [0, 1, 0, 1]}], "into": "skin"},
+            {"camera3d": [0, 0, 3]}, {"mesh": "cube", "texture": "skin", "unlit": true}
+        ]).as_array().unwrap(), None).unwrap();
+        assert_eq!(img.get_pixel(8, 8).0, [0, 255, 0, 255]);
+        // Without a group drawn into it this frame, the name is an asset again.
+        let mut b = crate::draw::Builder::new(&mut gpu);
+        b.logical = Some((16, 8));
+        assert!(b.command(&json!({"sprite": "glow"})).is_err(), "no such image");
+        assert!(b.command(&json!({"group": [], "into": {"size": 0.5}})).is_err(), "into needs a name");
+        assert!(b.command(&json!({"group": [], "into": {"name": "x", "size": "big"}})).is_err());
     }
 
     #[test]

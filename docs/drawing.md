@@ -532,6 +532,34 @@ a group with posts. Picking ignores posts and sees the group's commands where th
 
 Inside a `canvas`, a post covers the canvas: it runs each time the canvas is drawn.
 
+#### Draw a group into an image
+
+A group with `into: name` is drawn into an image of that name instead of where it stands.
+Commands after it draw the image by name, as they would a canvas or `assets/<name>.png`:
+
+```yaml
+- group:                       # the glowing things only
+  - circle: [120, 80, 10]
+    color: [1.6, 0.8, 0.3]
+  - post: blur                 # a defshader of your own
+  into: glow                   # or into: {name: glow, size: 0.5}
+- sprite: glow                 # the image, drawn over the frame
+  blend: add
+```
+
+- The image is the canvas's size (`size: 0.5` makes it half as many pixels a side, down to
+  1/16, still drawn the canvas's size), clear where the group draws nothing, and drawn
+  every frame from the group's commands, in the frame's coordinates and with the 3D camera
+  given before the group, as a group with posts is. The group's own posts run over it.
+- Draw it with `sprite` (`filter: linear` samples a smaller one smoothly), `sprites`, a
+  tilemap `sheet`, or a mesh or billboard `texture`. Its colours are premultiplied, and a
+  sprite of it blends as such, so see-through parts come out as they would drawn in place.
+- Draw the group before what uses the name. A frame that draws no group into that name
+  has no such image, and the name means an asset again. Inside a canvas the name is the
+  canvas's own; a hosted game can't draw into an image.
+- Nothing in the group is picked, since it isn't on screen where it stands.
+- Each image costs one frame-sized image on the GPU (a quarter of that at `size: 0.5`).
+
 #### Depth and the camera in post shaders
 
 A post shader can see the 3D under the part of the frame it covers:
