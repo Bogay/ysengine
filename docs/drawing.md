@@ -532,6 +532,44 @@ a group with posts. Picking ignores posts and sees the group's commands where th
 
 Inside a `canvas`, a post covers the canvas: it runs each time the canvas is drawn.
 
+#### Depth and the camera in post shaders
+
+A post shader can see the 3D under the part of the frame it covers:
+
+- `depth(uv)`: how far the 3D surface at `uv` is in front of the camera, in world units
+  (along the way it looks). Where no mesh was drawn it is the camera's `far`.
+- `world-at(uv)`: the world point of that surface (`[x y z]`).
+- `screen-pos(p)`: where world point `p` shows: `.xy` is its `uv` in the frame, `.z` its
+  distance in front of the camera, the same measure as `depth`.
+- `cam-pos`: where the camera is.
+
+The 3D they see is the post's own: in a group with posts, the group's 3D (a scene that
+starts from the `camera3d` before the group), else the frame's 3D. When that has several
+scenes (clipped groups each draw their own), it is the first one that draws anything.
+2D shapes have no depth. Fog by distance, a glow that hides behind walls, a lens that
+bends only what is behind a star:
+
+```yaml
+defshader haze(uv color):
+  c =: sample(uv)
+  f =: clamp(((depth(uv) - 4) / 16) 0 1)
+  =>: vec4(mix(c.rgb [0.8 0.6 0.9] f) c.a)
+
+# A ring round a world point, hidden when something is in front of it.
+defshader marker(uv color):
+  target =: param(vec3)
+  p =: screen-pos(target)
+  r =: distance((uv * size) (p.xy * size))
+  front =: p.z < (depth(p.xy) + 0.6)
+  on =: if((front && (r > 10) && (r < 13)) 1 0)
+  c =: sample(uv)
+  =>: vec4(mix(c.rgb [1 1 0] on) max(c.a on))
+```
+
+Only a frame or group whose posts read `depth` or `world-at` keeps its depth for them (one
+small extra pass); `screen-pos` and `cam-pos` cost nothing. These four work in post passes
+only: on a shape or a mesh they read nothing useful.
+
 #### Bloom
 
 `post: bloom` is a built-in step: what is brighter than a threshold glows, spreading softly
