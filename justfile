@@ -101,11 +101,11 @@ miri:
 
 # The leaderboard Worker template on http://localhost:8787 (docs/leaderboard.md)
 leaderboard:
-    cd backend/leaderboard && npx wrangler dev
+    cd backend/ys-leaderboard && npx wrangler dev
 
-# Its tests: the rules, then the Worker under wrangler dev (skips without wrangler)
+# Its tests: the Worker under wrangler dev (skips without wrangler)
 leaderboard-test:
-    node --test backend/leaderboard/rules.test.mjs && node backend/leaderboard/dev.e2e.mjs
+    node backend/ys-leaderboard/dev.e2e.mjs
 
 # A YS app that answers HTTP, reloading on save (docs/server.md): just server backend/hello
 server app="backend/hello":

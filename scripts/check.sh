@@ -123,7 +123,7 @@ server_apps() {
   target/release/gay-server export backend/website --out out/website >/dev/null || rc=1
   if command -v node >/dev/null; then
     echo "== backend/server-leaderboard: dev.e2e.mjs"
-    GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs || rc=1
+    GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/ys-leaderboard/dev.e2e.mjs || rc=1
     echo "== backend/cloud-saves: e2e.mjs"
     GAY_SERVER=target/release/gay-server node backend/cloud-saves/e2e.mjs || rc=1
     echo "== backend/live-board: e2e.mjs"
@@ -207,20 +207,18 @@ else
   skip web-unit "no node"
 fi
 
-# --- The leaderboard Worker template (backend/leaderboard) --------------------
-# Its rules always; the Worker itself under `wrangler dev` with --full, when
-# wrangler is there (WRANGLER=path, PATH, or backend/leaderboard/node_modules).
-if command -v node >/dev/null; then
-  step leaderboard-unit node --test backend/leaderboard/rules.test.mjs
-  if [ $full = 1 ]; then
-    if [ -n "${WRANGLER:-}" ] || [ -x backend/leaderboard/node_modules/.bin/wrangler ] || command -v wrangler >/dev/null; then
-      step leaderboard-dev node backend/leaderboard/dev.e2e.mjs
-    else
-      skip leaderboard-dev "no wrangler (WRANGLER=path, or npm i wrangler in backend/leaderboard)"
-    fi
+# --- The leaderboard Worker template (backend/ys-leaderboard) -----------------
+# With --full, the Worker under `wrangler dev`, when wrangler is there
+# (WRANGLER=path, PATH, or backend/ys-leaderboard/node_modules). It builds
+# ys.wasm first, which needs the wasm32 target.
+if [ $full = 1 ]; then
+  if ! command -v node >/dev/null; then
+    skip leaderboard-dev "no node"
+  elif [ -n "${WRANGLER:-}" ] || [ -x backend/ys-leaderboard/node_modules/.bin/wrangler ] || command -v wrangler >/dev/null; then
+    step leaderboard-dev node backend/ys-leaderboard/dev.e2e.mjs
+  else
+    skip leaderboard-dev "no wrangler (WRANGLER=path, or npm i wrangler in backend/ys-leaderboard)"
   fi
-else
-  skip leaderboard-unit "no node"
 fi
 
 # --- Game, editor and plugin tests (gay-engine test) ---------------------------
