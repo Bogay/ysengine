@@ -1,11 +1,10 @@
-# The leaderboard Worker, in YS (experimental)
+# The leaderboard Worker, in YS
 
-`backend/leaderboard` written in YS: the same API, rules and settings
-([docs/leaderboard.md](../../docs/leaderboard.md)), with the logic in
-[`src/main.ys`](src/main.ys) and run on Cloudflare Workers by ysc, the
-engine's YS runtime, compiled to wasm. It passes the same 42 checks as the
-JavaScript one under `wrangler dev`. It is an experiment: use
-`backend/leaderboard` for a real board.
+GAY Engine's leaderboard template for Cloudflare Workers (API, rules and
+settings: [docs/leaderboard.md](../../docs/leaderboard.md)), with the logic in
+[`src/main.ys`](src/main.ys) and run on Workers by ysc, the engine's YS
+runtime, compiled to wasm. Its 42 checks run under `wrangler dev`
+(`dev.e2e.mjs`), and the same checks run on `backend/server-leaderboard`.
 
 ```
 request ─▶ src/worker.js ─▶ handle(req env) in main.ys ─▶ {"reply" ..}  ─▶ response
@@ -38,7 +37,7 @@ npx wrangler dev        # build.sh builds wasm/ into ys.wasm first (cargo + wasm
 `games/leaderboard` works against it unchanged. To run the 42 checks:
 
 ```bash
-LEADERBOARD_DIR=backend/ys-leaderboard WRANGLER=path/to/wrangler node backend/leaderboard/dev.e2e.mjs
+WRANGLER=path/to/wrangler node backend/ys-leaderboard/dev.e2e.mjs
 ```
 
 ## What it costs
@@ -55,7 +54,8 @@ LEADERBOARD_DIR=backend/ys-leaderboard WRANGLER=path/to/wrangler node backend/le
   50 ms at 10,000 (the default `rows`). Keep `rows` to about 1,000 or less
   (the free plan allows 10 ms of CPU a request). Keeping the board inside
   the runtime between calls and inserting by binary search instead of
-  re-sorting, or keeping rows in SQLite as the JavaScript one does, would
-  fix it.
+  re-sorting, or keeping rows in SQLite, would fix it. Until then, for a
+  bigger board use `backend/server-leaderboard` built for Workers
+  (`gay-server build --target workers`), which keeps every score as a row in D1.
 - **A runtime error**: a panic in ysc traps the wasm instance; `src/ys.js`
   then starts a new one and reloads the YS, so only that request fails.

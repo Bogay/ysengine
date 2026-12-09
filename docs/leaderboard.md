@@ -1,6 +1,6 @@
 # A leaderboard on Cloudflare
 
-`backend/leaderboard` is a small leaderboard you deploy to your own
+`backend/ys-leaderboard` is a small leaderboard you deploy to your own
 Cloudflare account. Games talk to it with the plain [`http` effect](prelude/http.md):
 a GET for the top scores and a POST to send one, JSON both ways. The engine runs
 no service of its own; like [the relay](cloudflare.md), this is a template you
@@ -31,13 +31,14 @@ and moved to the Worker by changing its URL.
   are on the [Workers free plan](https://developers.cloudflare.com/workers/platform/pricing/).
 - Node.js 18+, for wrangler (Cloudflare's CLI); `npx wrangler` fetches it.
 
-The Worker is plain JavaScript (`src/index.js` and `src/rules.js`), so there is
-no build step and nothing to install besides wrangler.
+- Rust with the wasm32 target (`rustup target add wasm32-unknown-unknown`):
+  the board's logic is YS (`src/main.ys`), run by ysc compiled to wasm, and
+  wrangler runs `build.sh` to build `ys.wasm` before it starts or deploys.
 
 ## Try it on your machine
 
 ```bash
-cd backend/leaderboard
+cd backend/ys-leaderboard
 npx wrangler dev                       # http://localhost:8787, storage in .wrangler/
 gay-engine run games/leaderboard       # in another terminal
 ```
@@ -54,7 +55,7 @@ curl localhost:8787/boards/mash?limit=5
 ## Deploy it
 
 ```bash
-cd backend/leaderboard
+cd backend/ys-leaderboard
 npx wrangler login                     # once: opens the browser to sign in
 npx wrangler deploy
 ```
@@ -107,6 +108,13 @@ max = 100000
 
 A player is their name, or their account with login tokens (below). Names lose
 control characters and the invisible ones that let one name pose as another.
+Keep `rows` to about 1,000 on the free plan: this Worker hands the whole board
+to the YS on every score, which takes about 5 ms at 1,000 rows and 50 ms at
+10,000, and the free plan allows 10 ms of CPU a request (see the
+[README](../backend/ys-leaderboard/README.md)). For bigger boards,
+use `backend/server-leaderboard` built for Workers (below), which keeps every
+score as a row in D1.
+
 Settings that make no sense (`min` over `max`, an unknown `order`) answer 500
 and say why in the Worker's log (`npx wrangler tail`).
 
@@ -170,18 +178,21 @@ keys and `hs256:` shared secrets, several separated by commas. A `JWT_KEY` that
 doesn't parse refuses every score (500) rather than letting everyone in. When
 `JWT_KEY` is set, `SCORE_KEY` isn't used.
 
-For `wrangler dev`, put secrets in `backend/leaderboard/.dev.vars`
+For `wrangler dev`, put secrets in `backend/ys-leaderboard/.dev.vars`
 (`SCORE_KEY=sesame`), which wrangler reads instead (it is gitignored).
 
 ## How it is built
 
-- **The Worker** (`src/index.js`) reads the board from the path, checks the
-  request against the board's rules (`src/rules.js`), and calls the board's
-  Durable Object.
+- **The Worker** (`src/worker.js`) is a small JavaScript shim. It hands each
+  request to `handle` in `src/main.ys`, which reads the board from the path and
+  checks the request against the board's rules, and does what the YS asks:
+  read the body, check a login token's signature, or call the board's Durable
+  Object ([README](../backend/ys-leaderboard/README.md)).
 - **One Durable Object per board** (`Board`, reached with `idFromName(board)`).
   Every request for a board ends up in the same object, one at a time, so adding
-  a score and working out its rank need no locks. The scores are a table in the
-  object's SQLite storage, indexed by score, so the top N is one query.
+  a score and working out its rank need no locks. The object keeps the board as
+  one value in its SQLite storage, and `board(state msg now)` in `main.ys` gives
+  the new board and the answer for each message.
 - **Cost.** Each GET or POST is one Worker request and one Durable Object
   request. A game that fetches the board once per round stays far inside the
   free plan's daily requests; check the
@@ -191,32 +202,24 @@ For `wrangler dev`, put secrets in `backend/leaderboard/.dev.vars`
 ## Tests
 
 ```bash
-node --test backend/leaderboard/rules.test.mjs     # the rules, no wrangler needed
-node backend/leaderboard/dev.e2e.mjs               # the Worker under wrangler dev
+node backend/ys-leaderboard/dev.e2e.mjs            # the Worker under wrangler dev
 ```
 
-`dev.e2e.mjs` starts `wrangler dev` three times (open boards, a shared key,
-login tokens) and checks every rule over HTTP. It finds wrangler through
-`WRANGLER=<path>`, `PATH`, or `npm i wrangler` in `backend/leaderboard`, and
-skips without it. `scripts/check.sh` runs the first always and the second with
-`--full`.
+`dev.e2e.mjs` builds `ys.wasm`, starts `wrangler dev` three times (open boards,
+a shared key, login tokens) and checks every rule over HTTP. It finds wrangler
+through `WRANGLER=<path>`, `PATH`, or `npm i wrangler` in
+`backend/ys-leaderboard`, and skips without it. `scripts/check.sh --full` runs it.
 
-## The same board in YS (experimental)
-
-`backend/ys-leaderboard` is this Worker with its logic written in YS and run
-by ysc compiled to wasm: the same API and settings, and the same checks
-(`LEADERBOARD_DIR=backend/ys-leaderboard node backend/leaderboard/dev.e2e.mjs`).
-It is an experiment; its [README](../backend/ys-leaderboard/README.md) says
-what it costs.
+## The same board on gay-server
 
 `backend/server-leaderboard` is the same board as a [gay-server](server.md) app, for
 hosting on your own machine instead of Cloudflare: YS rules, every score a row in SQLite,
 and the same 42 checks (`GAY_SERVER=target/release/gay-server
-LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs`; its
+LEADERBOARD_DIR=backend/server-leaderboard node backend/ys-leaderboard/dev.e2e.mjs`; its
 [README](../backend/server-leaderboard/README.md)). `gay-server build
 backend/server-leaderboard --target workers` makes it a Worker again, with D1 for the rows,
 and it passes the same checks there (`LEADERBOARD_DIR=backend/server-leaderboard/dist node
-backend/leaderboard/dev.e2e.mjs`).
+backend/ys-leaderboard/dev.e2e.mjs`).
 
 ## Later
 

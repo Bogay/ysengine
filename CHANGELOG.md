@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **One leaderboard Worker**: the JavaScript `backend/leaderboard` is gone; `backend/ys-leaderboard`
+  (the same API, rules and settings, in YS) is the Cloudflare template now, and its `dev.e2e.mjs`
+  runs the 42 checks. Keep `rows` to about 1,000 on the Workers free plan, or use
+  `backend/server-leaderboard` built for Workers for bigger boards (docs/leaderboard.md).
 - **Bloom**: `post: bloom` is a built-in post step that makes what is brighter than
   `threshold` glow (`strength`, `radius`). It chains with `defshader` post passes, effect
   files' `post` cues can use it, and a game's own `defshader bloom` still wins (#728).

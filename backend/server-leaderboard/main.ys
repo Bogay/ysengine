@@ -1,8 +1,8 @@
 !ys-0
 
 # GAY Engine's leaderboard (docs/leaderboard.md) as a gay-server app: the
-# same API and rules as backend/leaderboard (the JavaScript Worker) and
-# backend/ys-leaderboard (YS on Workers), with every score a row in SQLite.
+# same API and rules as backend/ys-leaderboard (the Cloudflare Worker), with
+# every score a row in SQLite.
 #
 #   GET  /boards/<board>?limit=N   -> [{"name": n, "score": s}, ...], best first
 #   POST /boards/<board>/scores    {"name": n, "score": s} -> {"rank": r, "of": total, "kept": true}
@@ -20,7 +20,7 @@ routes =::
 
 middleware =:: [board-cors]
 
-# ---- rules (backend/leaderboard/src/rules.js)
+# ---- rules (as in backend/ys-leaderboard/src/main.ys)
 
 BOARD-NAME =: /^[A-Za-z0-9_-]{1,40}$/
 MAX-LIMIT =: 100
