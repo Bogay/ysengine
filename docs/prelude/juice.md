@@ -22,6 +22,8 @@ defn view(s):
 
 `juice-view` shakes everything you pass it (HUD included; leave the HUD out of
 it and put it after if you want a steady HUD) and draws the flash over the top.
+`post` commands among them stay outside the shake, after the flash, so they
+cover the whole frame.
 Turn-based games get `dt` 0, so timers don't advance there.
 
 ## Juice
