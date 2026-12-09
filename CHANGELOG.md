@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Shaders read images by name**: `image("glow" uv)` in a `defshader` reads a group drawn
+  `into` that name, a canvas or an asset (up to 4 a shader), in post passes and on 2D
+  shapes, so a post can compose the frame with images drawn apart (#738).
 - **Draw a group into an image**: a `group` with `into: name` (or `{name, size}`) draws
   into an image the canvas's size instead of where it stands, with its own posts run over
   it; later commands draw it by name (sprites, tilemaps, mesh textures), as a canvas.

@@ -386,13 +386,16 @@ defn view(s)::
   - Local bindings with `=:` (a name can be rebound).
   - `if(c a b)` and `cond` with an `else`.
   - `sample(uv)` reads the draw's texture. On plain shapes it returns white.
+  - `image("glow" uv)` reads the image of that name, smoothly: a group drawn
+    [into it](#draw-a-group-into-an-image), a canvas or `assets/glow.png` (see
+    [Shaders that read other images](#shaders-that-read-other-images)).
   - `Math/sin`, `Math/PI` and so on.
   - Any WGSL built-in function: `sin`, `mix`, `smoothstep`, `distance`, ...
   - Helper functions defined with `defshader-fn` (below).
   - Loops of a fixed count, written as `reduce` over `range` (below).
 - **Limitations.**
   - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type (except at the end of a loop body, below).
-  - Strings, maps and recursion are not supported.
+  - Strings (other than an `image` name), maps and recursion are not supported.
   - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early.
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
 - **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
@@ -559,6 +562,38 @@ Commands after it draw the image by name, as they would a canvas or `assets/<nam
   canvas's own; a hosted game can't draw into an image.
 - Nothing in the group is picked, since it isn't on screen where it stands.
 - Each image costs one frame-sized image on the GPU (a quarter of that at `size: 0.5`).
+
+#### Shaders that read other images
+
+`image("name" uv)` in a shader reads an image by name, as a sprite names one: a group
+drawn `into` it this frame, a canvas, or `assets/<name>.png`. A post that reads images
+composes the frame with them; this one adds what the glowing things drew, blurred, over
+the frame:
+
+```yaml
+defshader compose(uv color):
+  base =: sample(uv)                    # the frame so far
+  g =: image("glow" uv)                 # the group drawn into glow
+  =>: vec4((base.rgb + (g.rgb * strength)) base.a)
+
+defn view(s)::
+- # the world
+- group:                                # the glowing things, again
+  - # ...
+  - post: blur                          # a defshader of your own
+  into: glow
+- post: compose
+  params: {strength: 1.5}
+```
+
+- A shader reads up to 4 images by name (each name is one, however often it is read).
+  They are sampled smoothly, at `uv` 0..1 across the image.
+- The names are looked up where the command using the shader stands, so draw the group
+  `into` the image before it. A name with no image reads clear (0 everywhere), and the
+  command says so.
+- An image drawn `into` is premultiplied (its colour already times its alpha), as
+  `sample(uv)` is inside a group with posts.
+- It works in post passes and on 2D shapes; a shader that reads images can't draw meshes.
 
 #### Depth and the camera in post shaders
 
