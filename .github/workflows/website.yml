@@ -1,0 +1,84 @@
+# Deploy the project website (backend/website) to Cloudflare from the Actions tab
+# (Actions > Website > Run workflow). It runs only when started by hand, like Release.
+#
+# It builds gay-server, exports the site to backend/website/dist/site (static files
+# only; exporting fails on a broken link between the docs) and runs `wrangler deploy`
+# with backend/website/wrangler.toml, which puts that folder on Cloudflare as static
+# assets, with no Worker script.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID  the account id from the Cloudflare dashboard
+name: Website
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "The branch, tag or commit to deploy"
+        type: string
+        default: main
+      dry_run:
+        description: "Build and export only; check the upload with wrangler deploy --dry-run"
+        type: boolean
+        default: false
+
+# One deploy at a time; a second run waits instead of racing the first.
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build gay-server
+        run: cargo build --release --locked -p gay-server
+
+      - name: Export the site
+        run: |
+          rm -rf backend/website/dist
+          target/release/gay-server export backend/website
+          echo "Exported $(find backend/website/dist/site -type f | wc -l) files from $(git rev-parse --short HEAD)." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: wrangler deploy
+        working-directory: backend/website
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            npx --yes wrangler@4 deploy --dry-run
+            exit 0
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
+            exit 1
+          fi
+          set -o pipefail
+          npx --yes wrangler@4 deploy 2>&1 | tee ../../wrangler.log
+          url=$(grep -oE 'https://[^ ]+\.workers\.dev' ../../wrangler.log | head -1 || true)
+          echo "Deployed${url:+ to $url}." | tee -a "$GITHUB_STEP_SUMMARY"

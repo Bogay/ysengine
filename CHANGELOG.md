@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Website deploy workflow**: Actions > Website exports `backend/website` and puts it on
+  Cloudflare with `wrangler deploy`, from a branch you pick (needs the `CLOUDFLARE_API_TOKEN`
+  and `CLOUDFLARE_ACCOUNT_ID` secrets; `dry_run` checks the upload only).
 - **Depth and camera in post shaders**: `depth(uv)` (how far the 3D at a point is),
   `world-at(uv)`, `screen-pos(p)` (where a world point shows, and how far) and `cam-pos`
   in `post` shaders, for fog by distance, glows hidden behind walls and lenses that leave
