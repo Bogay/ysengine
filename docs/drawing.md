@@ -427,7 +427,9 @@ defn view(s)::
   params: {power: 3}
 ```
 
-`xy`, `size` and `time` mean what they do in 2D. A shader that reads one of the three mesh
+`xy`, `size` and `time` mean what they do in 2D: `xy` is where the pixel is on the canvas,
+so `sample(xy / size)` lays a canvas over the screen as it stands, which is how a window
+into another camera's view (a portal, a mirror) is drawn on a mesh. A shader that reads one of the three mesh
 inputs works only on 3D draws (a 2D shape with it is drawn with the built-in shader, and
 says so). It is a fragment shader: the mesh keeps its shape (a [vertex part](#moving-vertices-defshader-vertex) moves it). A batch's items share one
 `params`. Draws with a shader are drawn with the see-through meshes (after the opaque ones,
