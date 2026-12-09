@@ -91,6 +91,9 @@ pub struct Config {
     /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
     /// mipmaps) unless a command says `filter: nearest`.
     pub linear: bool,
+    /// `hdr: true`: frames are drawn in 16-bit float colour, so colours
+    /// past white are kept until a post pass (or the screen) clamps them.
+    pub hdr: bool,
     /// `http: [host ...]`: the hosts `http` effects may reach (src/http.rs).
     /// Empty: requests are off.
     pub http: Vec<String>,
@@ -181,6 +184,7 @@ impl Config {
                     None => false,
                 },
             },
+            hdr: v.get("hdr").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 }

@@ -108,25 +108,38 @@ pub const BLOOM: &str = "bloom";
 /// steps take ids from the top, so they never meet a defshader's.
 pub const BLOOM_POST: u32 = u32::MAX;
 
-/// `post: bloom`'s params, with defaults, and a message for any that are
-/// unknown or not numbers (those keep their default).
-fn bloom_params<'v, N: Node<'v>>(cmd: N) -> ([f32; MAX_PARAMS], Result<(), String>) {
+/// The name of the built-in `post` step that brings colours past white
+/// (an `hdr` frame's) back into range.
+pub const TONEMAP: &str = "tonemap";
+
+/// The shader id `posts` holds for the built-in tone map: param 0 exposure.
+pub const TONEMAP_POST: u32 = u32::MAX - 1;
+
+/// The built-in post steps: name, id, and each param's name, default,
+/// least and most.
+type BuiltinParam = (&'static str, f32, f32, f32);
+const BUILTIN_POSTS: [(&str, u32, &[BuiltinParam]); 2] = [
+    (BLOOM, BLOOM_POST, &[("threshold", 0.8, 0.0, 1.0), ("strength", 0.8, 0.0, 10.0), ("radius", 1.0, 0.0, 1.0)]),
+    (TONEMAP, TONEMAP_POST, &[("exposure", 1.0, 0.0, 100.0)]),
+];
+
+/// A built-in post step's params (`BUILTIN_POSTS`), with defaults, and a
+/// message for any that are unknown or not numbers (those keep their default).
+fn builtin_params<'v, N: Node<'v>>(cmd: N, name: &str, keys: &[BuiltinParam]) -> ([f32; MAX_PARAMS], Result<(), String>) {
     let mut p = [0.0; MAX_PARAMS];
-    p[..3].copy_from_slice(&[0.8, 0.8, 1.0]);
+    for (i, k) in keys.iter().enumerate() {
+        p[i] = k.1;
+    }
     let mut bad = Vec::new();
     if let Some(given) = cmd.get("params") {
         match given.entries() {
             None => bad.push("params should be a map".to_string()),
             Some(entries) => {
                 for (k, v) in entries {
-                    let (i, lo, hi) = match &*k {
-                        "threshold" => (0, 0.0, 1.0),
-                        "strength" => (1, 0.0, 10.0),
-                        "radius" => (2, 0.0, 1.0),
-                        _ => {
-                            bad.push(format!("unknown param {k} (bloom takes threshold, strength, radius)"));
-                            continue;
-                        }
+                    let Some((i, &(_, _, lo, hi))) = keys.iter().enumerate().find(|(_, p)| p.0 == &*k) else {
+                        let names: Vec<&str> = keys.iter().map(|p| p.0).collect();
+                        bad.push(format!("unknown param {k} ({name} takes {})", names.join(", ")));
+                        continue;
                     };
                     match v.as_f64().filter(|x| x.is_finite()) {
                         Some(x) => p[i] = (x as f32).clamp(lo, hi),
@@ -136,7 +149,7 @@ fn bloom_params<'v, N: Node<'v>>(cmd: N) -> ([f32; MAX_PARAMS], Result<(), Strin
             }
         }
     }
-    let problem = if bad.is_empty() { Ok(()) } else { Err(format!("post bloom: {}", bad.join("; "))) };
+    let problem = if bad.is_empty() { Ok(()) } else { Err(format!("post {name}: {}", bad.join("; "))) };
     (p, problem)
 }
 
@@ -2002,10 +2015,12 @@ impl<'a> Builder<'a> {
                 return Ok(());
             }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
-            // A game's own defshader named bloom wins over the built-in step.
-            if name == BLOOM && self.textures.shader(&self.sc(name)).is_none() {
-                let (params, problem) = bloom_params(cmd);
-                self.posts.push((BLOOM_POST, params));
+            // A game's own defshader named bloom or tonemap wins over the built-in step.
+            if let Some(&(_, id, keys)) = BUILTIN_POSTS.iter().find(|b| b.0 == name)
+                && self.textures.shader(&self.sc(name)).is_none()
+            {
+                let (params, problem) = builtin_params(cmd, name, keys);
+                self.posts.push((id, params));
                 return problem;
             }
             let problem = self.use_shader(name, cmd, false);

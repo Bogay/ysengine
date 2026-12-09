@@ -334,6 +334,13 @@ impl Renderer {
         self.gpu.linear = mode == "linear";
     }
 
+    /// The game's `hdr` config: draw in 16-bit float colour. Returns why
+    /// not when this GPU can't (the game then draws in 8 bits).
+    #[wasm_bindgen(js_name = setHdr)]
+    pub fn set_hdr(&mut self, on: bool) -> Option<String> {
+        self.gpu.set_hdr(on)
+    }
+
     /// The game's font fallback lists, as JSON `{font: [fallback ...]}`
     /// (config `fonts` entries like `{name: mono, fallback: [huninn]}`): a
     /// character a font lacks comes from the first of them that has it,

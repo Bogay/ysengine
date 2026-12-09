@@ -122,6 +122,7 @@ pub const KEYS: &[Key] = &[
     key("fonts", Type::Fonts, "0.1.0", "TTF fonts the browser loads, and each one's fallback fonts"),
     key("scale", Type::Text, "0.1.0", "fit, integer or stretch"),
     key("filter", Type::Text, "0.2.0", "nearest or linear sprite sampling"),
+    key("hdr", Type::Bool, UNRELEASED, "draw in 16-bit float colour: colours past white are kept for bloom and post: tonemap"),
     key("resizable", Type::Bool, "0.1.0", "the logical size follows the window"),
     key("fullscreen", Type::Bool, "0.1.0", "start in borderless fullscreen"),
     start_only(key("zoom", Type::NumberOrAuto, "0.1.0", "the window starts at width x height times this; auto: the biggest whole zoom that fits the screen")),
@@ -287,7 +288,7 @@ mod tests {
         let line = crate::version::VERSION.rsplit_once('.').unwrap().0;
         assert!(warn(json!({})).is_empty());
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
-            "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
+            "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "hdr": true, "resizable": true,
             "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "secrets": "passkey",
             "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "history": 120, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "assets": {"override": {"pack://ui/blue": "my-blue"}}});
