@@ -3802,13 +3802,18 @@ fn place_layers(batches: &mut [Batch], scenes3d: &mut [draw::Scene3d], ids: &[u3
         false
     };
     for b in batches.iter_mut() {
-        // A layer's colour is premultiplied: a sprite of it blends as such.
+        // A layer's colour is premultiplied: a sprite of it blends as such,
+        // its tint premultiplied too (a half see-through sprite halves it all).
         if place(&mut b.texture) {
             b.blend = match b.blend {
                 draw::Blend::Alpha => draw::Blend::Over,
                 draw::Blend::Add => draw::Blend::Plus,
                 other => other,
             };
+            for v in &mut b.verts {
+                let a = v.color[3];
+                v.color = [v.color[0] * a, v.color[1] * a, v.color[2] * a, a];
+            }
         }
     }
     for d in scenes3d.iter_mut().flat_map(|s| s.draws.iter_mut()) {
@@ -4783,6 +4788,9 @@ mod tests {
         let half = json!({"rect": [0, 0, 4, 8], "color": [1, 0, 0, 0.5]});
         let direct = shot(&mut gpu, json!([half]));
         let row = shot(&mut gpu, json!([{"group": [half], "into": "glow"}, {"sprite": "glow"}]));
+        assert_eq!(row[1], direct[1]);
+        // So does a half see-through sprite of an opaque image.
+        let row = shot(&mut gpu, json!([{"group": [red], "into": "glow"}, {"sprite": "glow", "color": [1, 1, 1, 0.5]}]));
         assert_eq!(row[1], direct[1]);
         // Its posts run over the image.
         let row = shot(&mut gpu, json!([{"group": [red, {"post": "invert"}], "into": "glow"}, {"sprite": "glow"}]));
