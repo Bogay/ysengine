@@ -1061,6 +1061,9 @@ const DEFAULT_FS_3D: &str = r#"
 /// A `defshader` shader on meshes: its colour, then the scene's light and
 /// fog, as the built-in shader does with the texture's.
 fn shader_module_source_3d(body: &str, fields: &str) -> String {
+    // `cam-pos` compiles to `u.cam_pos`, which only posts' `U` has; a mesh's
+    // camera is `u.eye`.
+    let body = body.replace("u.cam_pos", "u.eye");
     format!(
         "{COMMON_3D}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
@@ -5620,6 +5623,7 @@ mod tests {
         let src = "!ys-0\ndefshader tint(uv color):\n  =>: vec4(r 0 1 1)\n\
                    defshader height(uv color):\n  =>: vec4(0 step(0 world-pos.y) 0 1)\n\
                    defshader facing(uv color):\n  =>: vec4(0 0 abs(dot(world-normal view-dir)) 1)\n\
+                   defshader eye(uv color):\n  =>: vec4(0 step(2.5 cam-pos.z) 0 1)\n\
                    defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
         std::fs::write(dir.join("main.ys"), src).unwrap();
         let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
@@ -5651,6 +5655,9 @@ mod tests {
         // world-normal and view-dir: a face turned to the camera is full blue.
         let f = shot(&mut gpu, serde_json::json!([{"mesh": "cube", "unlit": true, "shader": "facing", "params": {}}]));
         assert_eq!(f.get_pixel(8, 8).0, [0, 0, 255, 255]);
+        // cam-pos is the scene's camera (at z 3) on meshes too.
+        let e = shot(&mut gpu, serde_json::json!([{"mesh": "cube", "unlit": true, "shader": "eye", "params": {}}]));
+        assert_eq!(e.get_pixel(8, 8).0, [0, 255, 0, 255]);
         // Billboards and ribbons take shaders too.
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255])).save(dir.join("assets/w.png")).unwrap();
@@ -5663,7 +5670,7 @@ mod tests {
         gpu.set_shaders(&serde_json::json!({}));
         assert!(gpu.set_shaders(&game.shaders).is_empty());
         shot(&mut gpu, serde_json::json!([{"mesh": "cube"}]));
-        assert_eq!(gpu.three.as_ref().unwrap().shaders.len(), 3, "all three shaders are warm");
+        assert_eq!(gpu.three.as_ref().unwrap().shaders.len(), 4, "all four shaders are warm");
         // A mesh-only shader on a 2D shape: the built-in shader, and a problem said.
         let mut b2 = crate::draw::Builder::new(&mut gpu);
         let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "height"})).unwrap_err();
