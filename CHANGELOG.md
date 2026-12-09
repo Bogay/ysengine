@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`xy` in mesh shaders is the pixel's own place**: it was worked out at the corners and
+  blended across, which bent it on surfaces seen at a slant; now `sample(xy / size)` on a
+  mesh lines a canvas up with the screen exactly (a portal or mirror view).
 - **Render recipes**: docs/drawing.md shows bloom on chosen things, distortion drawn as
   shapes and bloom built from defshaders with `hdr`, `into` and `image`; `games/kiln` puts
   the first three in one scene. `post: bloom` is unchanged (#738).
