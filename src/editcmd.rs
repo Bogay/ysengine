@@ -170,6 +170,9 @@ impl Runner {
         gpu.set_particles(&self.hosts.particles(&self.game.particles));
         gpu.time = self.game.time();
         gpu.linear = self.game.config.linear;
+        if let Some(p) = gpu.set_hdr(self.game.config.hdr) {
+            eprintln!("{p}");
+        }
         gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let img = gpu.render_to_image(self.size, self.game.config.background, self.game.view.nodes(), self.game.error.as_deref())?;
         if let Some(dir) = std::path::Path::new(&out).parent().filter(|d| !d.as_os_str().is_empty()) {

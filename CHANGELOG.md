@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **HDR**: `hdr: true` in `config` draws frames in 16-bit float colour, so colours past
+  white (a channel above 1, `blend: add` stacking, shader output) are kept for bloom and
+  post shaders, and a new built-in `post: tonemap` (ACES, `exposure` param) rolls them
+  back into range. Games without it draw as before (#738).
 - **Depth and camera in post shaders**: `depth(uv)` (how far the 3D at a point is),
   `world-at(uv)`, `screen-pos(p)` (where a world point shows, and how far) and `cam-pos`
   in `post` shaders, for fog by distance, glows hidden behind walls and lenses that leave

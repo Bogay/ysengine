@@ -1043,6 +1043,8 @@ export class Game {
     const filter = this.config.filter;
     if (filter != null && filter !== 'nearest' && filter !== 'linear') this.log(`config: unknown filter ${JSON.stringify(filter)} (use nearest or linear)`);
     this.renderer?.setFilter?.(String(filter ?? 'nearest'));
+    const hdr = this.renderer?.setHdr?.(this.config.hdr === true);
+    if (hdr) this.log(`config: ${hdr}`);
     if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
     else {
       this.canvas.width = this.logical().width;

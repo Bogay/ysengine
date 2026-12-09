@@ -72,6 +72,7 @@ defn config()::
   # Window options, all optional:
   scale: fit         # fit (default) | integer | stretch, see below
   filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
+  hdr: false         # true: draw in 16-bit float colour, keeping colours past white for bloom and post: tonemap (drawing.md, "HDR")
   resizable: false   # true: the logical size follows the window (see input.screen)
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this; auto: the biggest whole zoom that fits the screen
