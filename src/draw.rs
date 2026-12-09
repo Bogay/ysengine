@@ -31,7 +31,11 @@
 //!     (camera, light, depth) drawn into the clip rect.
 //!   {post: "shader", params: {...}}
 //!     after the frame is drawn, runs a `defshader` shader over all of it
-//!     (`sample(uv)` reads the frame). Several run in view order.
+//!     (`sample(uv)` reads the frame). Several run in view order. A `post`
+//!     among a group's own commands covers only that group: the group is
+//!     drawn into a frame of its own (`Layer`), its posts run over that, and
+//!     the result is drawn where the group stands. Inside a `canvas`, a post
+//!     covers the canvas.
 //!   {camera3d: [x y z], target: [x y z], up, fov: 60, near, far, ortho: h}
 //!   {light3d: [dx dy dz], color, ambient}  (a sun shining along [dx dy dz])
 //!   {light3d: true, pos: [x y z], color, range: 5, energy: 1}  (a point light)
@@ -229,15 +233,24 @@ pub struct ParticlePlan {
 /// How a draw command mixes with what is already drawn: `blend: alpha` (the
 /// default, normal see-through) or `blend: add` (adds its colour, scaled by
 /// its alpha: glows, sparks, light).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Blend {
     #[default]
     Alpha,
     Add,
+    /// The renderer's own (never a command's `blend:`), for frames of their
+    /// own (`Layer`), whose colours are already multiplied by their alpha:
+    /// `Copy` writes what the shader returns as it is (a post pass inside a
+    /// layer), `Over` draws a layer over what is below, `Plus` adds one
+    /// (a group with `blend: add`, or bloom's glow) and keeps the alpha.
+    Copy,
+    Over,
+    Plus,
 }
 
 impl Blend {
-    /// Every blend mode, in pipeline order (see `index`).
+    /// Every blend mode a command can name, in pipeline order (see
+    /// `index`). The renderer makes the others' pipelines when it needs them.
     pub const ALL: [Blend; 2] = [Blend::Alpha, Blend::Add];
 
     /// Which of a shader's pipelines draws this blend.
@@ -1274,6 +1287,11 @@ pub struct Builder<'a> {
     normal: Option<u32>,
     /// `meshes` and `billboards` commands drawn so far (`Draw3d::batch`).
     batch3d: u32,
+    /// Groups drawn into frames of their own (`Layer`), inner ones first.
+    pub layers: Vec<Layer>,
+    /// The canvas size, set by a renderer that draws layers: without it a
+    /// group holding a `post` draws in place and its posts cover the frame.
+    pub logical: Option<(u32, u32)>,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -1353,6 +1371,22 @@ fn group_matrix<'a, N: Node<'a>>(cmd: N) -> Result<crate::mesh::Mat4, String> {
     crate::mesh::model_matrix(cmd).map_err(|e| e.replacen("mesh", "group", 1))
 }
 
+/// A group drawn into a frame of its own because it holds a `post`
+/// (`Builder::layer`): what it draws, as a view draws it, and its post
+/// passes. The group's place draws texture `LAYER_TEXTURE + k`, k its
+/// index in `Builder::layers`, over the whole canvas; a layer inside it
+/// comes earlier in that list.
+pub struct Layer {
+    pub batches: Vec<Batch>,
+    pub scenes3d: Vec<Scene3d>,
+    pub lights: Vec<LightSet>,
+    pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
+}
+
+/// Texture ids from here up stand for layers (`Layer`); the renderer puts
+/// the frame each one was drawn into in their place.
+pub const LAYER_TEXTURE: u32 = 0xFFFF_8000;
+
 /// Texture 1 is plain white: untextured shapes bind it under a custom
 /// shader, so `sample(uv)` returns white instead of part of the font atlas.
 pub const WHITE_TEXTURE: u32 = 1;
@@ -1389,6 +1423,8 @@ impl<'a> Builder<'a> {
             light_set: None,
             normal: None,
             batch3d: 0,
+            layers: Vec::new(),
+            logical: None,
         }
     }
 
@@ -1926,11 +1962,20 @@ impl<'a> Builder<'a> {
             if unlit(cmd) {
                 self.lit = None;
             }
+            // Picking and hosted games draw it in place (their posts don't run).
+            let layered = self.logical.is_some()
+                && self.ids.is_none()
+                && self.scope.is_empty()
+                && g.items().is_some_and(|mut cs| cs.any(|c| c.get("post").is_some()));
             let mut problem = Ok(());
-            for c in children {
-                if let Err(e) = self.command(c)
-                    && problem.is_ok() {
-                    problem = Err(e);
+            if layered {
+                problem = self.layer(children);
+            } else {
+                for c in children {
+                    if let Err(e) = self.command(c)
+                        && problem.is_ok() {
+                        problem = Err(e);
+                    }
                 }
             }
             (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
@@ -1995,6 +2040,50 @@ impl<'a> Builder<'a> {
         (self.blend, self.lit, self.normal) = (outer_blend, outer_lit, outer_normal);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
+    }
+
+    /// A group holding a `post` (`Layer`): `children` drawn by a builder of
+    /// their own, as this one would draw them here (transform, clip, blend,
+    /// the 3D camera and lights so far), then the layer's frame drawn over
+    /// the whole canvas, blended as the group is. A lit group's lights don't
+    /// reach into it.
+    fn layer<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>) -> Result<(), String> {
+        let logical = self.logical.unwrap_or((1, 1));
+        let scene = Scene3d {
+            camera: self.scene.camera.clone(),
+            light: self.scene.light.clone(),
+            points: self.scene.points.clone(),
+            ..Default::default()
+        };
+        let (scale, xf, xf3, clip, rect, linear, blend, batch3d) = (self.scale, self.xf, self.xf3, self.clip, self.rect, self.linear, self.blend, self.batch3d);
+        // In a clipped group its 3D gets a clipped scene of its own.
+        let pass = self.pass.map(|_| None);
+        let (hosted, layers) = (self.hosted.clone(), std::mem::take(&mut self.layers));
+        let mut problem = Ok(());
+        let mut b = Builder::new(&mut *self.textures);
+        (b.scale, b.xf, b.xf3, b.clip, b.rect, b.pass, b.linear, b.blend) = (scale, xf, xf3, clip, rect, pass, linear, blend);
+        (b.hosted, b.layers, b.logical, b.batch3d, b.scene) = (hosted, layers, Some(logical), batch3d, scene);
+        for c in children {
+            if let Err(e) = b.command(c)
+                && problem.is_ok() {
+                problem = Err(e);
+            }
+        }
+        let mut scenes3d = vec![b.scene];
+        scenes3d.append(&mut b.clipped);
+        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts };
+        (self.layers, self.batch3d) = (b.layers, b.batch3d);
+        let k = self.layers.len() as u32;
+        self.layers.push(layer);
+        let (w, h) = (logical.0 as f32, logical.1 as f32);
+        let verts = [([0.0, 0.0], [0.0, 0.0]), ([w, 0.0], [1.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, 0.0], [0.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, h], [0.0, 1.0])]
+            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0; 4] })
+            .to_vec();
+        let blend = if blend == Blend::Add { Blend::Plus } else { Blend::Over };
+        self.cut = false;
+        // A clipped group's posts stay inside its clip, as its draws do.
+        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip, linear: false, blend, particles: None, lit: None, normal: None });
+        problem
     }
 
     /// `{canvas: name, size: [w h], draw: [cmd ...], background: color}`:

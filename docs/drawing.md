@@ -82,8 +82,8 @@ sprite, as a tilemap's sheet and on a turning cube.
   `movie` need nothing more.
 - Put the canvas before the commands that use it. A frame whose view has no `canvas` of that
   name no longer has the image, so a sprite naming it then looks for `assets/<name>.png`.
-- A canvas may use other canvases drawn before it, but not itself, and `post` passes don't run
-  inside one. Shaders that move with `time` are drawn at the time the canvas last changed.
+- A canvas may use other canvases drawn before it, but not itself. A `post` inside one covers
+  the canvas (see [Post-processing](#post-processing)). Shaders that move with `time` are drawn at the time the canvas last changed.
 - Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
   darker where they are partly clear; give it a `background` when that shows.
 - In a hosted game's `viewport`, canvas names are the hosted game's own, as asset names are.
@@ -498,6 +498,39 @@ runs 0..1 across it. `post` commands can appear anywhere in the view; they run a
 everything else is drawn, in view order, each one reading the previous one's output. The F1
 overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
 browser the wgpu renderer runs `post` too.
+
+#### Post on part of the frame
+
+A `post` among a group's own commands covers only that group. Put the world in a group with
+its posts and draw the HUD after it, and the HUD is neither bent nor bloomed:
+
+```yaml
+- group:
+  - camera3d: [0, 6, 12]
+  - mesh: dummy
+  - post: bloom
+  - post: lens
+- text: Hush Star     # after the group: not bent, not bloomed
+  x: 30
+  y: 30
+```
+
+The engine draws the group into a frame of its own (clear where it draws nothing), runs its
+posts over that frame in order, then draws the result where the group stands, blended as the
+group is (`blend: add` adds it). The group's transform, clip and blend apply to what it draws
+as usual; 3D commands in it make a scene of their own that starts from the `camera3d` and
+lights given before the group. Groups with posts can nest: the inner one's posts run first.
+`post` commands anywhere else (at the top level, or in a group that holds none itself) cover
+the whole frame, as above. Each such group costs a frame-sized image or two on the GPU
+(about 8 MB each at 1080p) and a pass per post.
+
+Inside a group, `sample(uv)` reads the group alone: `.a` is 0 where it drew nothing, and the
+colours are already multiplied by that alpha, so a shader that returns `vec4(c.rgb 1)`
+paints black over what is below. Keep the alpha you read, as in
+`vec4((vec3(c.a c.a c.a) - c.rgb) c.a)` for an invert. A lit group's lights don't reach into
+a group with posts. Picking ignores posts and sees the group's commands where they are drawn.
+
+Inside a `canvas`, a post covers the canvas: it runs each time the canvas is drawn.
 
 #### Bloom
 

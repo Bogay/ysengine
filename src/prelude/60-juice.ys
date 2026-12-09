@@ -108,12 +108,17 @@ defn juice-dt(s dt):
     (j.slow-left > 0): dt * j.slow
     else: dt
 
-# Wrap draw commands with the shake, and draw the flash on top.
+# Wrap draw commands with the shake, and draw the flash on top. `post`
+# commands among them stay outside the shaken group, after the flash, so
+# they cover the whole frame (a post inside a group covers only the group).
+defn juice-impl-post?(c): map?(c) && contains?(c "post")
+
 defn juice-view(s w h cmds):
   o =: juice-shake-offset(s)
-  g =: hash-map("group" vec(cmds) "x" first(o) "y" second(o))
+  g =: hash-map("group" vec(remove(juice-impl-post? cmds)) "x" first(o) "y" second(o))
   f =: juice-flash-rect(s w h)
-  if f: vector(g f) vector(g)
+  posts =: filter(juice-impl-post? cmds)
+  vec: concat(if(f vector(g f) vector(g)) posts)
 
 # ---- camera: a map with "x" "y" (the world point at the screen centre),
 # and optional "zoom" (default 1) and "rot" (radians, default 0).
