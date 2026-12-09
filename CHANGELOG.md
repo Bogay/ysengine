@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Draw a group into an image**: a `group` with `into: name` (or `{name, size}`) draws
+  into an image the canvas's size instead of where it stands, with its own posts run over
+  it; later commands draw it by name (sprites, tilemaps, mesh textures), as a canvas.
+  Glows on chosen things only, masks and trails start here (#738).
 - **HDR**: `hdr: true` in `config` draws frames in 16-bit float colour, so colours past
   white (a channel above 1, `blend: add` stacking, shader output) are kept for bloom and
   post shaders, and a new built-in `post: tonemap` (ACES, `exposure` param) rolls them

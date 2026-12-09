@@ -1302,6 +1302,10 @@ pub struct Builder<'a> {
     batch3d: u32,
     /// Groups drawn into frames of their own (`Layer`), inner ones first.
     pub layers: Vec<Layer>,
+    /// The images groups were drawn `into` so far this frame, by name: the
+    /// layer each one is (`LAYER_TEXTURE + k`). Later commands draw them by
+    /// that name, as they would a canvas.
+    pub targets: HashMap<String, u32>,
     /// The canvas size, set by a renderer that draws layers: without it a
     /// group holding a `post` draws in place and its posts cover the frame.
     pub logical: Option<(u32, u32)>,
@@ -1394,6 +1398,27 @@ pub struct Layer {
     pub scenes3d: Vec<Scene3d>,
     pub lights: Vec<LightSet>,
     pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
+    /// Its frame's size as a share of the canvas's on screen (a group
+    /// `into` a named image can ask for less, `into: {size: 0.5}`).
+    pub size: f32,
+}
+
+/// A group's `into`: `name`, or `{name: n, size: s}` (s from 1/16 to 1,
+/// default 1: the image's size as a share of the canvas on screen).
+fn into_target<'v, N: Node<'v>>(v: N) -> Result<(String, f32), String> {
+    let (name, size) = match v.as_str() {
+        Some(n) => (Some(n.to_string()), None),
+        None => (v.get("name").and_then(|n| n.as_str().map(str::to_string)), v.get("size")),
+    };
+    let Some(name) = name.filter(|n| !n.is_empty()) else { return Err("group into needs an image name (into: glow, or into: {name: glow, size: 0.5})".into()) };
+    let size = match size.filter(|s| !s.is_null()) {
+        None => 1.0,
+        Some(s) => match s.as_f64().filter(|x| x.is_finite()) {
+            Some(x) => (x as f32).clamp(1.0 / 16.0, 1.0),
+            None => return Err(format!("group into {name}: size should be a number from 1/16 to 1")),
+        },
+    };
+    Ok((name, size))
 }
 
 /// Texture ids from here up stand for layers (`Layer`); the renderer puts
@@ -1437,6 +1462,7 @@ impl<'a> Builder<'a> {
             normal: None,
             batch3d: 0,
             layers: Vec::new(),
+            targets: HashMap::new(),
             logical: None,
         }
     }
@@ -1790,7 +1816,7 @@ impl<'a> Builder<'a> {
         };
         let linear = self.filter(cmd, "tilemap")?;
         let sheet = self.sc(name);
-        let Some((tex, sw, sh)) = self.textures.sprite(&sheet) else {
+        let Some((tex, sw, sh)) = self.image(&sheet) else {
             return Err(format!("no sprite {}", asset_file(name, "png")));
         };
         let pair = |k: &str| match cmd.get(k) {
@@ -1975,13 +2001,28 @@ impl<'a> Builder<'a> {
             if unlit(cmd) {
                 self.lit = None;
             }
+            let into = match cmd.get("into").filter(|v| !v.is_null()) {
+                None => None,
+                Some(v) => Some(into_target(v)?),
+            };
             // Picking and hosted games draw it in place (their posts don't run).
             let layered = self.logical.is_some()
                 && self.ids.is_none()
                 && self.scope.is_empty()
                 && g.items().is_some_and(|mut cs| cs.any(|c| c.get("post").is_some()));
             let mut problem = Ok(());
-            if layered {
+            if let Some((name, size)) = into {
+                // Drawn into an image, not here: nothing of it is on screen to pick.
+                if self.ids.is_none() {
+                    problem = if self.logical.is_none() || !self.scope.is_empty() {
+                        Err(format!("group into {name}: a hosted game's view can't draw into an image"))
+                    } else {
+                        let (k, problem) = self.layer_frame(children, size);
+                        self.targets.insert(name, LAYER_TEXTURE + k);
+                        problem
+                    };
+                }
+            } else if layered {
                 problem = self.layer(children);
             } else {
                 for c in children {
@@ -2063,6 +2104,24 @@ impl<'a> Builder<'a> {
     /// the whole canvas, blended as the group is. A lit group's lights don't
     /// reach into it.
     fn layer<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>) -> Result<(), String> {
+        let (k, problem) = self.layer_frame(children, 1.0);
+        let logical = self.logical.unwrap_or((1, 1));
+        let (clip, blend) = (self.clip, self.blend);
+        let (w, h) = (logical.0 as f32, logical.1 as f32);
+        let verts = [([0.0, 0.0], [0.0, 0.0]), ([w, 0.0], [1.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, 0.0], [0.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, h], [0.0, 1.0])]
+            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0; 4] })
+            .to_vec();
+        let blend = if blend == Blend::Add { Blend::Plus } else { Blend::Over };
+        self.cut = false;
+        // A clipped group's posts stay inside its clip, as its draws do.
+        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip, linear: false, blend, particles: None, lit: None, normal: None });
+        problem
+    }
+
+    /// The `Layer` of a group's `children`, drawn by a builder of their own
+    /// as this one would draw them here, at `size` times the canvas on
+    /// screen: its index in `layers`, and the first problem.
+    fn layer_frame<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>, size: f32) -> (u32, Result<(), String>) {
         let logical = self.logical.unwrap_or((1, 1));
         let scene = Scene3d {
             camera: self.scene.camera.clone(),
@@ -2073,11 +2132,11 @@ impl<'a> Builder<'a> {
         let (scale, xf, xf3, clip, rect, linear, blend, batch3d) = (self.scale, self.xf, self.xf3, self.clip, self.rect, self.linear, self.blend, self.batch3d);
         // In a clipped group its 3D gets a clipped scene of its own.
         let pass = self.pass.map(|_| None);
-        let (hosted, layers) = (self.hosted.clone(), std::mem::take(&mut self.layers));
+        let (hosted, layers, targets) = (self.hosted.clone(), std::mem::take(&mut self.layers), std::mem::take(&mut self.targets));
         let mut problem = Ok(());
         let mut b = Builder::new(&mut *self.textures);
         (b.scale, b.xf, b.xf3, b.clip, b.rect, b.pass, b.linear, b.blend) = (scale, xf, xf3, clip, rect, pass, linear, blend);
-        (b.hosted, b.layers, b.logical, b.batch3d, b.scene) = (hosted, layers, Some(logical), batch3d, scene);
+        (b.hosted, b.layers, b.targets, b.logical, b.batch3d, b.scene) = (hosted, layers, targets, Some(logical), batch3d, scene);
         for c in children {
             if let Err(e) = b.command(c)
                 && problem.is_ok() {
@@ -2086,19 +2145,21 @@ impl<'a> Builder<'a> {
         }
         let mut scenes3d = vec![b.scene];
         scenes3d.append(&mut b.clipped);
-        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts };
-        (self.layers, self.batch3d) = (b.layers, b.batch3d);
+        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size };
+        (self.layers, self.targets, self.batch3d) = (b.layers, b.targets, b.batch3d);
         let k = self.layers.len() as u32;
         self.layers.push(layer);
-        let (w, h) = (logical.0 as f32, logical.1 as f32);
-        let verts = [([0.0, 0.0], [0.0, 0.0]), ([w, 0.0], [1.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, 0.0], [0.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, h], [0.0, 1.0])]
-            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0; 4] })
-            .to_vec();
-        let blend = if blend == Blend::Add { Blend::Plus } else { Blend::Over };
-        self.cut = false;
-        // A clipped group's posts stay inside its clip, as its draws do.
-        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip, linear: false, blend, particles: None, lit: None, normal: None });
-        problem
+        (k, problem)
+    }
+
+    /// An image by name: one a group was drawn `into` this frame (the
+    /// canvas's size), else a canvas or `assets/<name>.png`.
+    fn image(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+        if let Some(&id) = self.targets.get(name) {
+            let (w, h) = self.logical.unwrap_or((1, 1));
+            return Some((id, w as f32, h as f32));
+        }
+        self.textures.sprite(name)
     }
 
     /// `{canvas: name, size: [w h], draw: [cmd ...], background: color}`:
@@ -2649,7 +2710,7 @@ impl<'a> Builder<'a> {
         let Some(name) = name.as_str() else { return Err(format!("{what} {key} needs an image name")) };
         let linear = self.filter(cmd, what)?;
         let sheet = self.sc(name);
-        let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
+        let Some((tex, tw, th)) = self.image(&sheet) else {
             return Err(format!("no sprite {}", asset_file(name, "png")));
         };
         let region = match cmd.get("region").and_then(N::as_str) {
@@ -2751,7 +2812,7 @@ impl<'a> Builder<'a> {
             let (texture, linear, uvs) = match &o.look {
                 Look::Sprite { image, region, clip, .. } => {
                     let sheet = self.sc(image).into_owned();
-                    let (tex, tw, th) = self.textures.sprite(&sheet)?;
+                    let (tex, tw, th) = self.image(&sheet)?;
                     let uv = |b: &mut Self, r: Option<&str>| -> Option<[f32; 4]> {
                         let [x, y, w, h] = match r {
                             Some(r) => b.textures.region(&sheet, r).ok()?.rect,
@@ -3013,7 +3074,7 @@ impl<'a> Builder<'a> {
             return Err(format!("normal: {name} only works on sprite, sprites and tilemap"));
         }
         let scoped = self.sc(name);
-        match self.textures.sprite(&scoped) {
+        match self.image(&scoped) {
             Some((tex, _, _)) => Ok(Some(tex)),
             None => Err(format!("no normal map {}", asset_file(name, "png"))),
         }
@@ -3108,7 +3169,7 @@ impl<'a> Builder<'a> {
         let Some(name) = cmd.get("sprite").and_then(N::as_str) else { return Err("sprites needs sprite: name".into()) };
         let linear = self.filter(cmd, "sprites")?;
         let sheet = self.sc(name);
-        let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
+        let Some((tex, tw, th)) = self.image(&sheet) else {
             return Err(format!("no sprite {}", asset_file(name, "png")));
         };
         let colors = batch_colors(cmd, "sprites")?;
@@ -3273,7 +3334,7 @@ impl<'a> Builder<'a> {
         } else if let Some(name) = cmd.get("sprite").and_then(N::as_str) {
             let linear = self.filter(cmd, "sprite")?;
             let sheet = self.sc(name);
-            let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
+            let Some((tex, tw, th)) = self.image(&sheet) else {
                 return Err(format!("no sprite {}", asset_file(name, "png")));
             };
             let region = match cmd.get("region").and_then(N::as_str) {
@@ -5367,6 +5428,14 @@ mod tests {
         let view = view.as_array().unwrap().clone();
         let a = pick_view(t, &view, 1.0, (200, 100), &[json!({"pick": at, "tag": "t"})]);
         serde_json::from_value(a["t"].clone()).unwrap()
+    }
+
+    /// A group drawn `into` an image is not on screen, so nothing in it picks.
+    #[test]
+    fn group_into_does_not_pick() {
+        let mut t = NoTex;
+        let view = json!([{"rect": [0, 0, 100, 100], "id": "back"}, {"group": [{"rect": [0, 0, 100, 100], "id": "hidden"}], "into": "img"}]);
+        assert_eq!(picks_of(&mut t, view, [10.0, 10.0]), ["back"]);
     }
 
     #[test]
