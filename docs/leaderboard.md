@@ -30,7 +30,6 @@ and moved to the Worker by changing its URL.
 - A Cloudflare account. SQLite-backed Durable Objects, which store the scores,
   are on the [Workers free plan](https://developers.cloudflare.com/workers/platform/pricing/).
 - Node.js 18+, for wrangler (Cloudflare's CLI); `npx wrangler` fetches it.
-
 - Rust with the wasm32 target (`rustup target add wasm32-unknown-unknown`):
   the board's logic is YS (`src/main.ys`), run by ysc compiled to wasm, and
   wrangler runs `build.sh` to build `ys.wasm` before it starts or deploys.
