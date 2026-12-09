@@ -532,6 +532,34 @@ a group with posts. Picking ignores posts and sees the group's commands where th
 
 Inside a `canvas`, a post covers the canvas: it runs each time the canvas is drawn.
 
+#### Draw a group into an image
+
+A group with `into: name` is drawn into an image of that name instead of where it stands.
+Commands after it draw the image by name, as they would a canvas or `assets/<name>.png`:
+
+```yaml
+- group:                       # the glowing things only
+  - circle: [120, 80, 10]
+    color: [1.6, 0.8, 0.3]
+  - post: blur                 # a defshader of your own
+  into: glow                   # or into: {name: glow, size: 0.5}
+- sprite: glow                 # the image, drawn over the frame
+  blend: add
+```
+
+- The image is the canvas's size (`size: 0.5` makes it half as many pixels a side, down to
+  1/16, still drawn the canvas's size), clear where the group draws nothing, and drawn
+  every frame from the group's commands, in the frame's coordinates and with the 3D camera
+  given before the group, as a group with posts is. The group's own posts run over it.
+- Draw it with `sprite` (`filter: linear` samples a smaller one smoothly), `sprites`, a
+  tilemap `sheet`, or a mesh or billboard `texture`. Its colours are premultiplied, and a
+  sprite of it blends as such, so see-through parts come out as they would drawn in place.
+- Draw the group before what uses the name. A frame that draws no group into that name
+  has no such image, and the name means an asset again. Inside a canvas the name is the
+  canvas's own; a hosted game can't draw into an image.
+- Nothing in the group is picked, since it isn't on screen where it stands.
+- Each image costs one frame-sized image on the GPU (a quarter of that at `size: 0.5`).
+
 #### Depth and the camera in post shaders
 
 A post shader can see the 3D under the part of the frame it covers:
@@ -591,7 +619,39 @@ them:
 The engine cuts the bright parts out at half the frame's size, halves that a few times
 (down to a 32nd), blurs as it adds the levels back up and adds the result over the frame:
 about ten small passes, so it costs a little GPU time but no YS time. The frame is 8 bits a
-channel, so nothing is brighter than white: lower the threshold for more to glow, and use
-`blend: add` (2D or 3D) to push bright parts towards white. A `defshader` of your own named
+channel unless the game asks for [HDR](#hdr), so nothing is brighter than white: lower the
+threshold for more to glow, and use `blend: add` (2D or 3D) to push bright parts towards
+white. A `defshader` of your own named
 `bloom` takes the place of the built-in step. Effect files' `post` cues can name it too
 (`{post: bloom, for: 0.5, params: {strength: [{t: 0, v: 2}, {t: 0.5, v: 0.8}]}}`).
+
+#### HDR
+
+With `hdr: true` in `config`, frames are drawn in 16-bit float colour, so colours past white
+are kept: a colour channel above 1 (`color: [1.5, 0.4, 0.1]`), shapes and glows added
+over each other with `blend: add`, and what a `defshader` returns. Bloom sees how far past
+white a pixel is, so a brighter light glows more instead of the same as white, and a
+threshold of 1 makes only what is past white glow. Everything else looks as it does in 8 bits.
+
+At the end the frame is copied to the screen clamped: past white is white. To keep the
+difference, end with the built-in tone map, which rolls bright colours off towards white
+instead of cutting them:
+
+```yaml
+- group:
+  - # the world, its glows
+  - post: bloom
+    params: {threshold: 1}
+  - post: tonemap
+    params: {exposure: 1}   # the default; 2 is twice as bright before the curve
+- # the HUD, after the group: not tone mapped
+```
+
+`tonemap` uses the ACES curve (Narkowicz's fit), which also darkens mid tones a little,
+so put it in a group with the world (see [Post on part of the frame](#post-on-part-of-the-frame))
+to leave the HUD's colours exact. A `defshader` of your own named `tonemap` takes its place.
+
+Every frame of the game's own (post passes, layers, canvases, bloom) is drawn in HDR too,
+which costs twice the memory of 8 bits. A canvas written to a file (`fs` `write`) is clamped
+to 8 bits. Where the GPU can't draw in 16-bit float colour (some WebGL2 browsers), the game
+says so and draws in 8 bits.

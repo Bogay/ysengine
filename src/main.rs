@@ -1716,6 +1716,9 @@ impl App {
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
         w.gpu.linear = self.game.config.linear;
+        if let Some(p) = w.gpu.set_hdr(self.game.config.hdr) {
+            eprintln!("{p}");
+        }
         w.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -3111,6 +3114,9 @@ impl Headless {
         self.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         self.gpu.time = self.game.time();
         self.gpu.linear = self.game.config.linear;
+        if let Some(p) = self.gpu.set_hdr(self.game.config.hdr) {
+            eprintln!("{p}");
+        }
         self.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let game = &self.game;
         let px = |n: u32| ((n as f64 * scale).round() as u32).max(1);

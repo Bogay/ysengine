@@ -245,7 +245,7 @@ struct YsParams { p: array<vec4<f32>, 14>, ys_ambient: vec4<f32>, ys_lit: vec4<f
 /// in uv. Bright parts are cut out at half size, halved a few times
 /// (dual filtering: a tent of 5 taps down, 8 up) and summed back up, then
 /// added over the frame.
-const BLOOM_FS: [&str; 4] = [
+const BUILTIN_FS: [&str; 5] = [
     // Prefilter: the 2x2 source texels under the pixel, kept past a soft threshold.
     r#"
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
@@ -286,11 +286,29 @@ const BLOOM_FS: [&str; 4] = [
     return vec4<f32>(textureSample(tex, samp, i.uv).rgb * ys_params.p[0].y, 1.0);
 }
 "#,
+    // The built-in `post: tonemap` (TONEMAP_SHADER): colour times exposure
+    // (p[0].x) through the ACES curve (Narkowicz's fit), so colours past
+    // white roll off instead of clipping. In a layer the colour is
+    // premultiplied, and glow added where nothing was drawn has alpha 0,
+    // so the colour is mapped as it is and alpha kept.
+    r#"
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    let c = textureSample(tex, samp, i.uv);
+    let x = max(c.rgb, vec3<f32>(0.0)) * ys_params.p[0].x;
+    let t = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(t, c.a);
+}
+"#,
 ];
 
 /// Shader ids from here up name built-in passes (`Gpu::builtin`), not
-/// `defshader` pipelines: BLOOM_SHADER + k runs BLOOM_FS[k].
+/// `defshader` pipelines: BLOOM_SHADER + k runs BUILTIN_FS[k].
 const BLOOM_SHADER: u32 = 0xFFFF_FF00;
+/// The built-in tone map's pass (BUILTIN_FS[4]).
+const TONEMAP_SHADER: u32 = BLOOM_SHADER + 4;
+
+/// What an `hdr` frame is drawn in: colours past white are kept.
+const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// The most times bloom halves the frame.
 const BLOOM_LEVELS: usize = 5;
@@ -563,7 +581,20 @@ pub type FontFallback = Box<dyn FnMut(char, f32) -> Option<fonts::Raster>>;
 pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// The format of the targets `render` draws into (the window's).
     pub format: wgpu::TextureFormat,
+    /// The format every pipeline draws in, and so of every frame of its own
+    /// (posts, layers, canvases, bloom): `format`, or HDR_FORMAT for a game
+    /// with `hdr` (`set_hdr`).
+    draw_format: wgpu::TextureFormat,
+    /// Whether this device can draw and blend in HDR_FORMAT, and whether
+    /// the game asked for it (`set_hdr`).
+    hdr_ok: bool,
+    hdr_wanted: bool,
+    /// An `hdr` game's frame, drawn in HDR_FORMAT and then copied into the
+    /// target clamped (`present`), with the pass that copies it.
+    hdr_frame: Option<(Tex, wgpu::BindGroup)>,
+    present_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     /// Index 0 is the built-in shader; the rest come from `defshader`.
     /// Each has one pipeline per blend mode (`draw::Blend::index`).
     pipelines: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
@@ -1382,10 +1413,18 @@ impl Gpu {
                 })
             })
             .collect();
+        let hdr = adapter.get_texture_format_features(HDR_FORMAT);
+        let hdr_ok = hdr.allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
+            && hdr.flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE | wgpu::TextureFormatFeatureFlags::FILTERABLE);
         let mut gpu = Gpu {
             device,
             queue,
             format,
+            draw_format: format,
+            hdr_ok,
+            hdr_wanted: false,
+            hdr_frame: None,
+            present_pipe: None,
             pipelines: vec![pipeline],
             pipeline_wgsl: vec![default_wgsl],
             extra_pipelines: HashMap::new(),
@@ -1514,7 +1553,7 @@ impl Gpu {
         for sh in ok {
             // A mesh-only shader keeps a slot: 2D draws with it are refused (`shader_works`).
             let (pipeline, wgsl) = match &sh.wgsl {
-                Ok(src) => (make_pipelines(&self.device, &self.pipeline_layout, self.format, src), src.clone()),
+                Ok(src) => (make_pipelines(&self.device, &self.pipeline_layout, self.draw_format, src), src.clone()),
                 Err(_) => (self.pipelines[0].clone(), self.pipeline_wgsl[0].clone()),
             };
             self.pipelines.push(pipeline);
@@ -1805,7 +1844,15 @@ impl Gpu {
         }
         self.in_frame = true;
         self.layer_next = 0;
-        let problems = self.render_frame(target, target_size, logical, background, view, overlay);
+        let problems = if self.draw_format != self.format {
+            // An hdr frame: drawn in HDR_FORMAT, then copied into the target.
+            let frame = self.hdr_frame_view(target_size);
+            let problems = self.render_frame(&frame, target_size, logical, background, view, overlay);
+            self.present(target);
+            problems
+        } else {
+            self.render_frame(target, target_size, logical, background, view, overlay)
+        };
         self.in_frame = false;
         self.layer_pool.truncate(self.layer_next);
         if let Some(t) = &mut self.timer {
@@ -1814,6 +1861,153 @@ impl Gpu {
         self.drop_unseen_canvases();
         self.end_posed_frame();
         problems
+    }
+
+    /// Draw the game's frames in HDR_FORMAT (`hdr` in its config), so
+    /// colours past white are kept until a post pass (`post: tonemap`, or
+    /// the frame's copy into the target, which clamps) brings them back; or
+    /// in the target's format again. Everything drawn in the other format
+    /// is made again. Returns a problem when the device can't draw HDR
+    /// (the game then draws in 8 bits).
+    pub fn set_hdr(&mut self, on: bool) -> Option<String> {
+        if on == self.hdr_wanted {
+            return None;
+        }
+        self.hdr_wanted = on;
+        let want = if on && self.hdr_ok { HDR_FORMAT } else { self.format };
+        if want != self.draw_format {
+            self.draw_format = want;
+            self.pipelines[0] = make_pipelines(&self.device, &self.pipeline_layout, want, &self.pipeline_wgsl[0]);
+            let shaders = std::mem::take(&mut self.shader_source);
+            let _ = self.set_shaders(&shaders);
+            self.shader_source = shaders;
+            self.extra_pipelines.clear();
+            self.builtin.clear();
+            (self.bloom_targets, self.bloom_sizes) = (Vec::new(), Vec::new());
+            (self.post_targets, self.post_size) = (Vec::new(), (0, 0));
+            self.layer_pool.clear();
+            (self.three, self.particle_gpu, self.hdr_frame) = (None, None, None);
+            let canvases: Vec<u32> = self.canvases.drain().map(|(_, c)| c.id).collect();
+            for id in canvases {
+                self.free_slot(id);
+            }
+        }
+        (on && !self.hdr_ok).then(|| "hdr: this GPU can't draw in 16-bit float colour, so the game draws in 8 bits".to_string())
+    }
+
+    /// The hdr frame, made (again) at `size`: a view to draw it.
+    fn hdr_frame_view(&mut self, size: (u32, u32)) -> wgpu::TextureView {
+        if self.hdr_frame.as_ref().is_none_or(|f| (f.0.w as u32, f.0.h as u32) != size) {
+            self.present_pipeline();
+            let layout = &self.present_pipe.as_ref().unwrap().1;
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("hdr frame"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: HDR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("present"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            });
+            let tex = Tex {
+                bind: self.bind_texture(&view),
+                w: size.0 as f32,
+                h: size.1 as f32,
+                texture: Some(texture),
+                name: None,
+                smooth: None,
+                view: Some(view),
+                wrap: Default::default(),
+                alpha: Alpha::Soft,
+            };
+            self.hdr_frame = Some((tex, bind));
+        }
+        self.hdr_frame.as_ref().unwrap().0.view.clone().unwrap()
+    }
+
+    /// The pass that copies the hdr frame into the target (PRESENT), made
+    /// the first time.
+    fn present_pipeline(&mut self) -> &(wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+        if self.present_pipe.is_none() {
+            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("present"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                        count: None,
+                    },
+                ],
+            });
+            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("present"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("present"), source: wgpu::ShaderSource::Wgsl(PRESENT.into()) });
+            let pipe = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("present"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: self.format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.present_pipe = Some((pipe, layout));
+        }
+        self.present_pipe.as_ref().unwrap()
+    }
+
+    /// Copy the hdr frame just drawn into `target`, clamped to 0..1.
+    fn present(&mut self, target: &wgpu::TextureView) {
+        let (Some((pipe, _)), Some((_, bind))) = (&self.present_pipe, &self.hdr_frame) else { return };
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("present"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                timestamp_writes: self.pass_timing(),
+                ..Default::default()
+            });
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit([enc.finish()]);
     }
 
     /// Free the posed meshes this frame did not draw (their slots stay for
@@ -1857,7 +2051,9 @@ impl Gpu {
         let c = self.canvases.get(name).ok_or_else(|| format!("canvas {name:?} isn't drawn (a canvas lives while the view draws it)"))?;
         let size = c.size;
         let texture = self.textures[c.id as usize].texture.as_ref().ok_or_else(|| format!("canvas {name:?} has no texture"))?;
-        let row = (size.0 * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        // An hdr game's canvas has 8 bytes a pixel (four half floats).
+        let half = self.draw_format == HDR_FORMAT;
+        let row = (size.0 * if half { 8 } else { 4 }).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("canvas copy"),
             size: row as u64 * size.1 as u64,
@@ -1871,8 +2067,8 @@ impl Gpu {
             wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         );
         self.queue.submit([enc.finish()]);
-        let bgra = matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
-        Ok(CanvasCopy { buf, size, row, bgra })
+        let bgra = matches!(self.draw_format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        Ok(CanvasCopy { buf, size, row, bgra, half })
     }
 
     /// Canvas `name`'s pixels as a PNG, waiting for the GPU.
@@ -1972,7 +2168,7 @@ impl Gpu {
         self.last_scale = scale;
         let hosted = self.hosted.clone();
         let linear = self.linear;
-        let (mut scene, posts, scenes3d, mut lights, layers) = {
+        let (mut scene, posts, mut scenes3d, mut lights, layers) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
             b.hosted = hosted;
@@ -1991,7 +2187,7 @@ impl Gpu {
         let px = (vw.round().max(1.0) as u32, vh.round().max(1.0) as u32);
         if !layers.is_empty() {
             let ids = self.draw_layers(layers, px, logical);
-            place_layers(&mut scene, &ids);
+            place_layers(&mut scene, &mut scenes3d, &ids);
         }
         // The dev HUD and the error overlay are drawn after post-processing.
         let hud = std::mem::take(&mut self.hud);
@@ -2035,7 +2231,7 @@ impl Gpu {
             let batches = if shader == draw::BLOOM_POST {
                 self.bloom_pass(src, px, logical, &quad, params, false)
             } else {
-                vec![Batch { normal: Some(depth), ..quad_batch(src, shader, params, &quad, draw::Blend::Alpha) }]
+                vec![Batch { normal: Some(depth), ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Alpha) }]
             };
             if i + 1 == posts.len() {
                 self.scaling = saved;
@@ -2249,7 +2445,9 @@ impl Gpu {
     fn draw_layers(&mut self, layers: Vec<draw::Layer>, px: (u32, u32), logical: (u32, u32)) -> Vec<u32> {
         let mut ids = Vec::new();
         for mut l in layers {
-            place_layers(&mut l.batches, &ids);
+            place_layers(&mut l.batches, &mut l.scenes3d, &ids);
+            // A group drawn `into` a smaller image (`into: {size: 0.5}`).
+            let px = if l.size < 1.0 { (((px.0 as f32 * l.size).round() as u32).max(1), ((px.1 as f32 * l.size).round() as u32).max(1)) } else { px };
             let out = self.take_layer_target(px);
             let view = self.layer_view(out);
             self.draw_offscreen(&view, px, logical, [0.0; 4], &l.batches, &l.lights, &l.scenes3d, &l.posts);
@@ -2291,7 +2489,7 @@ impl Gpu {
                 let passes = if shader == draw::BLOOM_POST {
                     self.bloom_pass(src, px, logical, &quad, params, true)
                 } else {
-                    vec![Batch { normal: Some(depth), ..quad_batch(src, shader, params, &quad, draw::Blend::Copy) }]
+                    vec![Batch { normal: Some(depth), ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Copy) }]
                 };
                 if i + 1 == posts.len() {
                     self.draw_batches(out, px, logical, clear, &passes, &[], &[]);
@@ -2319,17 +2517,20 @@ impl Gpu {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: self.format,
+                format: self.draw_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
+            let view = texture.create_view(&Default::default());
+            // Smooth: drawn by name with `filter: linear` (a group's `into`).
+            let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view.clone());
             let tex = Tex {
-                bind: self.bind_texture(&texture.create_view(&Default::default())),
+                bind: self.bind_texture(&view),
                 w: size.0 as f32,
                 h: size.1 as f32,
                 texture: Some(texture),
                 name: None,
-                smooth: None,
+                smooth: Some(Some(smooth)),
                 view: None,
                 wrap: Default::default(),
                 alpha: Alpha::Soft,
@@ -2355,24 +2556,39 @@ impl Gpu {
             return;
         }
         let src = match shader.checked_sub(BLOOM_SHADER) {
-            Some(k) => builtin_module_source(BLOOM_FS[k as usize]),
+            Some(k) => builtin_module_source(BUILTIN_FS[k as usize]),
             None => self.pipeline_wgsl[shader as usize].clone(),
         };
         let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("2d"), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let pipe = make_pipeline(&self.device, &self.pipeline_layout, self.format, &module, blend_state(blend));
+        let pipe = make_pipeline(&self.device, &self.pipeline_layout, self.draw_format, &module, blend_state(blend));
         self.extra_pipelines.insert((shader, blend), pipe);
+    }
+
+    /// The built-in passes' pipelines (BUILTIN_FS).
+    fn ensure_builtin(&mut self) {
+        if self.builtin.is_empty() {
+            for fs in BUILTIN_FS {
+                let src = builtin_module_source(fs);
+                self.builtin.push(make_pipelines(&self.device, &self.pipeline_layout, self.draw_format, &src));
+            }
+        }
+    }
+
+    /// The shader a post pass runs: a `defshader`'s own id, or for a
+    /// built-in step other than bloom (`draw::TONEMAP_POST`) its pass.
+    fn post_shader(&mut self, shader: u32) -> u32 {
+        if shader == draw::TONEMAP_POST {
+            self.ensure_builtin();
+            return TONEMAP_SHADER;
+        }
+        shader
     }
 
     /// Bloom's pipelines, and its frames for a `px` post size: each level
     /// half the last, down to BLOOM_LEVELS or 2 pixels, bound to the
     /// linear sampler so the passes read between texels.
     fn ensure_bloom(&mut self, px: (u32, u32)) {
-        if self.builtin.is_empty() {
-            for fs in BLOOM_FS {
-                let src = builtin_module_source(fs);
-                self.builtin.push(make_pipelines(&self.device, &self.pipeline_layout, self.format, &src));
-            }
-        }
+        self.ensure_builtin();
         let mut sizes = Vec::new();
         let (mut w, mut h) = px;
         while sizes.len() < BLOOM_LEVELS && (sizes.is_empty() || w.min(h) >= 4) {
@@ -2390,7 +2606,7 @@ impl Gpu {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: self.format,
+                format: self.draw_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
@@ -2423,7 +2639,7 @@ impl Gpu {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: self.format,
+                format: self.draw_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
@@ -2462,7 +2678,13 @@ impl Gpu {
         match id.checked_sub(POST_TEXTURE) {
             // A layer that was never drawn (a renderer without layers): nothing.
             Some(_) if id >= draw::LAYER_TEXTURE => &self.textures[0].bind,
-            Some(i) if i >= LAYER_POOL => &self.layer_pool[(i - LAYER_POOL) as usize].bind,
+            Some(i) if i >= LAYER_POOL => {
+                let t = &self.layer_pool[(i - LAYER_POOL) as usize];
+                match (linear, &t.smooth) {
+                    (true, Some(Some((smooth, _)))) => smooth,
+                    _ => &t.bind,
+                }
+            }
             Some(DEPTH_TEXTURE) => self.depth_copy.as_ref().map_or(&self.textures[draw::WHITE_TEXTURE as usize].bind, |t| &t.bind),
             Some(i) if i >= BLOOM_TEXTURE => &self.bloom_targets[(i - BLOOM_TEXTURE) as usize].bind,
             Some(i) => &self.post_targets[i as usize].bind,
@@ -2924,7 +3146,7 @@ impl Gpu {
                 bind_group_layouts: &[Some(&self.uniform_layout), Some(&self.tex_layout), Some(&layout)],
                 ..Default::default()
             });
-            let pipelines = crate::particles_gpu::pipelines(&self.device, &pl, self.format);
+            let pipelines = crate::particles_gpu::pipelines(&self.device, &pl, self.draw_format);
             let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("particle quad"),
                 contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
@@ -2999,7 +3221,7 @@ impl Gpu {
                 label: Some("3d"),
                 source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{DEFAULT_FS_3D}").into()),
             });
-            let pipelines = pipelines_3d(device, &pl, &module, self.format);
+            let pipelines = pipelines_3d(device, &pl, &module, self.draw_format);
             let shader_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d shaders"),
                 bind_group_layouts: &[Some(&layout), Some(&self.tex_layout), Some(&self.params_layout)],
@@ -3017,7 +3239,7 @@ impl Gpu {
     /// draw later on doesn't stall the frame it appears in.
     fn prepare_3d(&mut self, target_size: (u32, u32)) {
         let device = self.device.clone();
-        let format = self.format;
+        let format = self.draw_format;
         let mut sources: Vec<(u32, String)> = self
             .shaders3d
             .iter()
@@ -3409,6 +3631,8 @@ pub struct CanvasCopy {
     pub row: u32,
     /// The texture is BGRA: swap red and blue.
     pub bgra: bool,
+    /// The texture is HDR_FORMAT (linear half floats), not 8-bit sRGB.
+    pub half: bool,
 }
 
 impl CanvasCopy {
@@ -3421,6 +3645,17 @@ impl CanvasCopy {
             let data = self.buf.slice(..).get_mapped_range().map_err(|e| format!("{e:?}"))?;
             for y in 0..h {
                 let to = &mut rgba[(y * w * 4) as usize..][..(w * 4) as usize];
+                if self.half {
+                    let from = &data[(y * self.row) as usize..][..(w * 8) as usize];
+                    for (o, c) in to.iter_mut().zip(from.chunks_exact(2)) {
+                        *o = half_to_u8(u16::from_le_bytes([c[0], c[1]]));
+                    }
+                    // Alpha is stored as it is, not sRGB-encoded.
+                    for (k, a) in from.chunks_exact(8).enumerate() {
+                        to[k * 4 + 3] = (half_to_f32(u16::from_le_bytes([a[6], a[7]])).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                    continue;
+                }
                 to.copy_from_slice(&data[(y * self.row) as usize..][..(w * 4) as usize]);
                 if self.bgra {
                     to.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
@@ -3432,6 +3667,25 @@ impl CanvasCopy {
         image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), &rgba, w, h, image::ExtendedColorType::Rgba8).map_err(|e| format!("PNG: {e}"))?;
         Ok(png)
     }
+}
+
+/// A half float (IEEE binary16) as an f32.
+fn half_to_f32(h: u16) -> f32 {
+    let (sign, exp, frac) = ((h >> 15) as u32, ((h >> 10) & 0x1f) as u32, (h & 0x3ff) as u32);
+    let mag = match exp {
+        0 => frac as f32 / 1024.0 / 16384.0,
+        31 => if frac == 0 { f32::INFINITY } else { f32::NAN },
+        _ => f32::from_bits(((exp + 112) << 23) | (frac << 13)),
+    };
+    if sign == 1 { -mag } else { mag }
+}
+
+/// A linear half-float colour channel as an 8-bit sRGB one, clamped.
+fn half_to_u8(h: u16) -> u8 {
+    let c = half_to_f32(h);
+    let c = if c.is_nan() { 0.0 } else { c.clamp(0.0, 1.0) };
+    let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (s * 255.0).round() as u8
 }
 
 /// A batch's uniform slot: its shader's parameters, then its lit group's
@@ -3510,6 +3764,22 @@ const DEPTH_COPY: &str = r#"
 }
 "#;
 
+/// Copies an hdr frame into the target (`Gpu::present`): every pixel as
+/// it is, clamped to 0..1 (the target's own sRGB encoding follows).
+const PRESENT: &str = r#"
+@group(0) @binding(0) var frame: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((i << 1u) & 2u);
+    let y = f32(i & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = p.xy / vec2<f32>(textureDimensions(frame));
+    return clamp(textureSampleLevel(frame, near, uv, 0.0), vec4<f32>(0.0), vec4<f32>(1.0));
+}
+"#;
+
 /// Two triangles over a whole `logical` canvas, uv 0..1 across it.
 fn full_quad(logical: (u32, u32)) -> Vec<Vertex> {
     let (w, h) = (logical.0 as f32, logical.1 as f32);
@@ -3520,11 +3790,34 @@ fn full_quad(logical: (u32, u32)) -> Vec<Vertex> {
 
 /// Put the frames layers were drawn into (`ids`, by index in the builder's
 /// `layers`) in place of their `draw::LAYER_TEXTURE` ids.
-fn place_layers(batches: &mut [Batch], ids: &[u32]) {
-    for b in batches.iter_mut().filter(|b| b.texture >= draw::LAYER_TEXTURE) {
-        if let Some(&id) = ids.get((b.texture - draw::LAYER_TEXTURE) as usize) {
-            b.texture = id;
+/// 3D draws can name them too (a mesh's `texture` drawn `into` by a group).
+fn place_layers(batches: &mut [Batch], scenes3d: &mut [draw::Scene3d], ids: &[u32]) {
+    let place = |t: &mut u32| {
+        if *t >= draw::LAYER_TEXTURE
+            && let Some(&id) = ids.get((*t - draw::LAYER_TEXTURE) as usize)
+        {
+            *t = id;
+            return true;
         }
+        false
+    };
+    for b in batches.iter_mut() {
+        // A layer's colour is premultiplied: a sprite of it blends as such,
+        // its tint premultiplied too (a half see-through sprite halves it all).
+        if place(&mut b.texture) {
+            b.blend = match b.blend {
+                draw::Blend::Alpha => draw::Blend::Over,
+                draw::Blend::Add => draw::Blend::Plus,
+                other => other,
+            };
+            for v in &mut b.verts {
+                let a = v.color[3];
+                v.color = [v.color[0] * a, v.color[1] * a, v.color[2] * a, a];
+            }
+        }
+    }
+    for d in scenes3d.iter_mut().flat_map(|s| s.draws.iter_mut()) {
+        place(&mut d.texture);
     }
 }
 
@@ -3883,7 +4176,7 @@ impl Textures for Gpu {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    format: self.format,
+                    format: self.draw_format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 });
@@ -3920,7 +4213,7 @@ impl Textures for Gpu {
         self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new() });
         self.drawing_canvases.push((name.to_string(), Vec::new()));
         let mut problems = Vec::new();
-        let (mut batches, scenes3d, lights, posts, layers) = {
+        let (mut batches, mut scenes3d, lights, posts, layers) = {
             let mut b = draw::Builder::new(self);
             b.linear = linear;
             b.scope = scope.to_string();
@@ -3939,7 +4232,7 @@ impl Textures for Gpu {
             self.layer_next = 0;
         }
         let ids = self.draw_layers(layers, size, size);
-        place_layers(&mut batches, &ids);
+        place_layers(&mut batches, &mut scenes3d, &ids);
         let view = self.textures[id as usize].view.clone().unwrap();
         // Its posts cover the canvas.
         self.draw_offscreen(&view, size, size, background, &batches, &lights, &scenes3d, &posts);
@@ -4409,6 +4702,116 @@ mod tests {
 
     /// A `post` among a group's own commands covers that group alone (drawn
     /// into a layer, then over what is below); inside a canvas, the canvas.
+    /// `hdr`: frames keep colours past white (a tone map then shows them
+    /// apart), look the same otherwise, and canvases still copy out.
+    #[test]
+    fn hdr_frame_keeps_colours_past_white() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        if !gpu.hdr_ok {
+            eprintln!("no 16-bit float drawing; skipping");
+            return;
+        }
+        use serde_json::json;
+        let shot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((16, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        // Left: a plain grey and a half-see-through red; right: a red past white.
+        let view = |post: serde_json::Value| {
+            let mut v = vec![
+                json!({"rect": [0, 0, 4, 8], "color": [0.5, 0.5, 0.5, 1]}),
+                json!({"rect": [4, 0, 4, 8], "color": [1, 0, 0, 0.5]}),
+                json!({"rect": [8, 0, 8, 8], "color": [1.5, 0, 0, 1]}),
+                json!({"canvas": "c", "size": [2, 2], "draw": [{"rect": [0, 0, 2, 2], "color": [0.5, 0.25, 1, 1]}]}),
+            ];
+            v.extend(post.as_array().unwrap().iter().cloned());
+            json!(v)
+        };
+        let ldr = shot(&mut gpu, view(json!([])));
+        let ldr_canvas = { let c = gpu.canvas_copy("c").unwrap(); c.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {}); gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); c.png().unwrap() };
+        let ldr_tone = shot(&mut gpu, view(json!([{"post": "tonemap"}])));
+        assert!(gpu.set_hdr(true).is_none());
+        assert!(gpu.set_hdr(true).is_none(), "asking again changes nothing");
+        let hdr = shot(&mut gpu, view(json!([])));
+        let hdr_canvas = { let c = gpu.canvas_copy("c").unwrap(); assert!(c.half); c.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {}); gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); c.png().unwrap() };
+        let hdr_tone = shot(&mut gpu, view(json!([{"post": "tonemap"}])));
+        let close = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 1);
+        for (x, y) in [(1, 1), (5, 1), (12, 4)] {
+            assert!(close(hdr.get_pixel(x, y).0, ldr.get_pixel(x, y).0), "({x}, {y}): {:?} vs {:?}", hdr.get_pixel(x, y), ldr.get_pixel(x, y));
+        }
+        let px = |png: &[u8]| image::load_from_memory(png).unwrap().to_rgba8().get_pixel(0, 0).0;
+        assert!(close(px(&hdr_canvas), px(&ldr_canvas)), "{:?} vs {:?}", px(&hdr_canvas), px(&ldr_canvas));
+        // Through the tone map: in 8 bits the bright red was clipped to 1
+        // first, so it comes out dimmer than the HDR one.
+        let (l, h) = (ldr_tone.get_pixel(12, 4).0[0], hdr_tone.get_pixel(12, 4).0[0]);
+        assert!(h > l + 10, "hdr {h} vs 8-bit {l}");
+        assert!(h < 255, "the tone map rolls off below white");
+        assert!(close(hdr_tone.get_pixel(1, 1).0, ldr_tone.get_pixel(1, 1).0), "grey maps the same either way");
+        // And back to 8 bits.
+        gpu.set_hdr(false);
+        assert_eq!(shot(&mut gpu, view(json!([]))), ldr);
+    }
+
+    /// A group `into` a named image draws nothing where it stands; later
+    /// commands draw the image by name (sprites, meshes), with the group's
+    /// own posts run over it, at a share of the size if asked.
+    #[test]
+    fn group_into_draws_a_named_image() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-into-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((vec3(c.a c.a c.a) - c.rgb) c.a)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        use serde_json::json;
+        let shot = |gpu: &mut Gpu, view: serde_json::Value| {
+            let img = gpu.render_to_image((16, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (0..16).map(|x| img.get_pixel(x, 2).0).collect::<Vec<_>>()
+        };
+        let red = json!({"rect": [0, 0, 4, 8], "color": [1, 0, 0, 1]});
+        // Not drawn where it stands; the sprite shows it moved 8 px right.
+        let row = shot(&mut gpu, json!([{"group": [red], "into": "glow"}, {"sprite": "glow", "x": 8, "y": 0}]));
+        assert_eq!(row[1], [0, 0, 0, 255], "the group itself draws nothing");
+        assert_eq!(row[9], [255, 0, 0, 255], "the image, drawn by name");
+        assert_eq!(row[13], [0, 0, 0, 255], "clear past what the group drew");
+        // See-through colour comes out as it would drawn in place.
+        let half = json!({"rect": [0, 0, 4, 8], "color": [1, 0, 0, 0.5]});
+        let direct = shot(&mut gpu, json!([half]));
+        let row = shot(&mut gpu, json!([{"group": [half], "into": "glow"}, {"sprite": "glow"}]));
+        assert_eq!(row[1], direct[1]);
+        // So does a half see-through sprite of an opaque image.
+        let row = shot(&mut gpu, json!([{"group": [red], "into": "glow"}, {"sprite": "glow", "color": [1, 1, 1, 0.5]}]));
+        assert_eq!(row[1], direct[1]);
+        // Its posts run over the image.
+        let row = shot(&mut gpu, json!([{"group": [red, {"post": "invert"}], "into": "glow"}, {"sprite": "glow"}]));
+        assert_eq!(row[1], [0, 255, 255, 255]);
+        // At half size it still covers the canvas when drawn.
+        let row = shot(&mut gpu, json!([{"group": [red], "into": {"name": "glow", "size": 0.5}}, {"sprite": "glow"}]));
+        assert_eq!((row[1], row[12]), ([255, 0, 0, 255], [0, 0, 0, 255]));
+        // A mesh can wear it.
+        let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], json!([
+            {"group": [{"rect": [0, 0, 16, 16], "color": [0, 1, 0, 1]}], "into": "skin"},
+            {"camera3d": [0, 0, 3]}, {"mesh": "cube", "texture": "skin", "unlit": true}
+        ]).as_array().unwrap(), None).unwrap();
+        assert_eq!(img.get_pixel(8, 8).0, [0, 255, 0, 255]);
+        // Without a group drawn into it this frame, the name is an asset again.
+        let mut b = crate::draw::Builder::new(&mut gpu);
+        b.logical = Some((16, 8));
+        assert!(b.command(&json!({"sprite": "glow"})).is_err(), "no such image");
+        assert!(b.command(&json!({"group": [], "into": {"size": 0.5}})).is_err(), "into needs a name");
+        assert!(b.command(&json!({"group": [], "into": {"name": "x", "size": "big"}})).is_err());
+    }
+
     #[test]
     fn post_in_group_covers_the_group() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());

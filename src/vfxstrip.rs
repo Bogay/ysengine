@@ -94,6 +94,9 @@ pub fn run(dir: &Path, name: &str, out: &Path, o: &Opts, seed: Option<u64>, qual
     gpu.set_particles(&game.particles);
     gpu.vfx_quality = quality.unwrap_or(1.0);
     gpu.linear = game.config.linear;
+    if let Some(p) = gpu.set_hdr(game.config.hdr) {
+        eprintln!("{p}");
+    }
     gpu.set_font_fallbacks(&game.config.font_fallbacks);
     let img = gpu.render_to_image(size, game.config.background, view.iter(), None)?;
     if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {

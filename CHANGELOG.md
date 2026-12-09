@@ -12,6 +12,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Website deploy workflow**: Actions > Website exports `backend/website` and puts it on
   Cloudflare with `wrangler deploy`, from a branch you pick (needs the `CLOUDFLARE_API_TOKEN`
   and `CLOUDFLARE_ACCOUNT_ID` secrets; `dry_run` checks the upload only).
+- **Draw a group into an image**: a `group` with `into: name` (or `{name, size}`) draws
+  into an image the canvas's size instead of where it stands, with its own posts run over
+  it; later commands draw it by name (sprites, tilemaps, mesh textures), as a canvas.
+  Glows on chosen things only, masks and trails start here (#738).
+- **HDR**: `hdr: true` in `config` draws frames in 16-bit float colour, so colours past
+  white (a channel above 1, `blend: add` stacking, shader output) are kept for bloom and
+  post shaders, and a new built-in `post: tonemap` (ACES, `exposure` param) rolls them
+  back into range. Games without it draw as before (#738).
 - **Depth and camera in post shaders**: `depth(uv)` (how far the 3D at a point is),
   `world-at(uv)`, `screen-pos(p)` (where a world point shows, and how far) and `cam-pos`
   in `post` shaders, for fog by distance, glows hidden behind walls and lenses that leave

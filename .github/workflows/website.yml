@@ -63,17 +63,19 @@ jobs:
         with:
           node-version: 22
 
+      - name: wrangler deploy --dry-run
+        if: inputs.dry_run
+        working-directory: backend/website
+        run: npx --yes wrangler@4 deploy --dry-run
+
+      # The only step that sees the Cloudflare secrets.
       - name: wrangler deploy
+        if: ${{ !inputs.dry_run }}
         working-directory: backend/website
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ "$DRY_RUN" = true ]; then
-            npx --yes wrangler@4 deploy --dry-run
-            exit 0
-          fi
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
             exit 1
