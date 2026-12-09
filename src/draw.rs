@@ -2081,7 +2081,8 @@ impl<'a> Builder<'a> {
             .to_vec();
         let blend = if blend == Blend::Add { Blend::Plus } else { Blend::Over };
         self.cut = false;
-        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip: None, linear: false, blend, particles: None, lit: None, normal: None });
+        // A clipped group's posts stay inside its clip, as its draws do.
+        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip, linear: false, blend, particles: None, lit: None, normal: None });
         problem
     }
 

@@ -4164,6 +4164,10 @@ mod tests {
         assert_eq!(img.get_pixel(6, 1).0, [0, 0, 255, 255], "the square, moved");
         assert_eq!(img.get_pixel(13, 7).0, [0, 255, 0, 255]);
         assert_eq!(img.get_pixel(1, 5).0, [255, 255, 255, 255], "after the group: not moved");
+        // A clipped group's post stays inside the clip.
+        let img = shot(&mut gpu, json!([red, {"group": [blue, {"post": "shift"}], "clip": [0, 0, 7, 4]}]));
+        assert_eq!(img.get_pixel(6, 1).0, [0, 0, 255, 255]);
+        assert_eq!(img.get_pixel(7, 1).0, [255, 0, 0, 255], "cut at the clip");
         // A see-through draw in a layer ends up as it would without one.
         let half = json!({"rect": [0, 0, 8, 8], "color": [0, 0, 1, 0.5]});
         let plain = shot(&mut gpu, json!([red, half]));
