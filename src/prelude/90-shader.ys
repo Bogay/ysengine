@@ -3,7 +3,8 @@
 #     d =: distance(uv [0.5 0.5])
 #     =>: vec4(color.rgb (intensity * (1 - d)))
 # The arguments name the texture coordinate and the vertex color. Also in
-# scope: xy (canvas pixel), time, size. Any other free name (here
+# scope: xy (canvas pixel), time, size; in post passes depth(uv),
+# world-at(uv), screen-pos(p) and cam-pos. Any other free name (here
 # `intensity`) is a parameter, set per draw command with params: {...}.
 # `name =: param(vec2)` or `param(vec3 8)` declares a vector or array one.
 # defshader-fn defines a helper that shaders call (inlined at each call);
@@ -23,6 +24,8 @@ sh-builtins =::
   world-pos: in.world
   world-normal: normalize(in.normal)
   view-dir: normalize(u.eye.xyz - in.world)
+  # In post passes: the camera of the 3D the post covers.
+  cam-pos: u.cam_pos.xyz
 
 defn sh-fail(msg): throw(ex-info(msg {}))
 
@@ -376,6 +379,10 @@ defn sh-op(op a):
         str("vec" count(a) "<f32>(" join(", " a) ")")
         sh-fail("vector literals in shaders need 2 to 4 values")
     (op == "sample"): str("textureSample(tex, samp, " first(sh-arity(op a 1)) ")")
+    # In post passes: the 3D under a point and the camera's view of a point.
+    (op == "depth"): str("ys_depth(" first(sh-arity(op a 1)) ")")
+    (op == "world-at"): str("ys_world_at(" first(sh-arity(op a 1)) ")")
+    (op == "screen-pos"): str("ys_screen_pos(" first(sh-arity(op a 1)) ")")
     contains?(sh-arith op): sh-arith-call(op a)
     contains?(sh-compare op): sh-compare-call(op a)
     (op == "and"): sh-infix("&" a)

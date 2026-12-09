@@ -50,7 +50,9 @@ impl Assets for Mounts {
 
 /// Shared by every pipeline: uniforms, texture, and the vertex stage.
 const COMMON: &str = r#"
-struct U { size: vec2<f32>, time: f32, _pad: f32 };
+// cam_*: the camera of the 3D a post pass covers (`Gpu::post_cam`): view-
+// projection, its inverse, its position and forward (w: its far distance).
+struct U { size: vec2<f32>, time: f32, _pad: f32, cam_vp: mat4x4<f32>, cam_inv: mat4x4<f32>, cam_pos: vec4<f32>, cam_fwd: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
@@ -117,8 +119,33 @@ fn ys_unshadowed(l: YsLight, row: u32, v: vec2<f32>, d: f32) -> f32 {
     return lit / 9.0;
 }
 // A lit batch's normal map (draw::Batch::normal), laid out like `tex`.
+// In a post pass, the 3D depth under each pixel instead (`Gpu::copy_depth`).
 @group(3) @binding(0) var ys_ntex: texture_2d<f32>;
 @group(3) @binding(1) var ys_nsamp: sampler;
+
+// Post passes: the depth buffer's value at `uv` (0 near .. 1 far or
+// nothing drawn), packed in r g b, and what it means through the camera.
+fn ys_depth_raw(uv: vec2<f32>) -> f32 {
+    let d = vec2<i32>(textureDimensions(ys_ntex));
+    let p = clamp(vec2<i32>(floor(uv * vec2<f32>(d))), vec2<i32>(0, 0), d - vec2<i32>(1, 1));
+    let t = textureLoad(ys_ntex, p, 0);
+    return dot(round(t.rgb * 255.0), vec3<f32>(65536.0, 256.0, 1.0)) / 16777215.0;
+}
+fn ys_world_at(uv: vec2<f32>) -> vec3<f32> {
+    let c = u.cam_inv * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, ys_depth_raw(uv), 1.0);
+    return c.xyz / c.w;
+}
+fn ys_depth(uv: vec2<f32>) -> f32 {
+    if ys_depth_raw(uv) >= 1.0 {
+        return u.cam_fwd.w;
+    }
+    return dot(ys_world_at(uv) - u.cam_pos.xyz, u.cam_fwd.xyz);
+}
+fn ys_screen_pos(p: vec3<f32>) -> vec3<f32> {
+    let c = u.cam_vp * vec4<f32>(p, 1.0);
+    let n = c.xy / c.w;
+    return vec3<f32>((n.x + 1.0) * 0.5, (1.0 - n.y) * 0.5, dot(p - u.cam_pos.xyz, u.cam_fwd.xyz));
+}
 
 // The normal map's direction at `uv`, turned into canvas space (x right,
 // y down, z out of the screen). The image's axes on screen come from how
@@ -425,6 +452,9 @@ pub struct ShaderSource {
     pub wgsl3d: Result<String, String>,
     /// Its parameters, as the game names them in `params: {...}`.
     pub params: Arc<[draw::ShaderParam]>,
+    /// It reads the 3D depth (`depth` or `world-at`), so a post pass with it
+    /// needs the depth kept (`Gpu::begin_posts`).
+    pub reads_depth: bool,
 }
 
 /// Turn the `defshader` table into WGSL modules. Shaders that failed to
@@ -452,7 +482,10 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
         match (two, three) {
             // Broken for both: the 2D message, as before meshes took shaders.
             (Err(e), Err(_)) => problems.push(format!("shader {name}:\n{e}")),
-            (wgsl, wgsl3d) => ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into() }),
+            (wgsl, wgsl3d) => {
+                let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
+                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth })
+            }
         }
     }
     (ok, problems)
@@ -616,6 +649,18 @@ pub struct Gpu {
     /// another size, and those a frame didn't take are let go after it.
     layer_pool: Vec<Tex>,
     layer_next: usize,
+    /// `U`'s camera part for post passes (`post_cam`); set while a frame's
+    /// or layer's posts run, the default camera otherwise.
+    post_cam: [f32; POST_CAM_FLOATS],
+    /// While a frame or layer whose posts read depth is drawn: which of its
+    /// 3D scenes (by index) `copy_depth` keeps.
+    keep_depth: Option<usize>,
+    /// The kept depth, packed into an RGBA8 frame (DEPTH_TEXTURE), and the
+    /// pass that packs it (made the first time a post reads depth).
+    depth_copy: Option<Tex>,
+    depth_copy_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
+    /// The `defshader` shaders that read depth (`depth` or `world-at`).
+    depth_shaders: std::collections::HashSet<u32>,
     /// The 3D pipeline, made the first time a view draws a mesh.
     three: Option<Three>,
     /// Uploaded meshes, and the id (or why not) for each name asked for.
@@ -1031,7 +1076,58 @@ const BLOOM_TEXTURE: u32 = 16;
 /// Past POST_TEXTURE, ids from here on name `layer_pool` (and from
 /// draw::LAYER_TEXTURE on, layers not yet drawn).
 const LAYER_POOL: u32 = 0x1000;
+/// Past POST_TEXTURE, this id names `depth_copy`.
+const DEPTH_TEXTURE: u32 = 0x0F00;
 const _: () = assert!(draw::LAYER_TEXTURE > POST_TEXTURE + LAYER_POOL && draw::LAYER_TEXTURE < BLOOM_SHADER);
+
+/// Floats in COMMON's `U`: size, time, pad, then the post camera
+/// (`post_cam`: two mat4s and two vec4s).
+const U_FLOATS: usize = 4 + POST_CAM_FLOATS;
+const POST_CAM_FLOATS: usize = 16 + 16 + 4 + 4;
+
+/// `U`'s camera part for a post pass over 3D drawn by `camera` through
+/// `vp` (its view-projection on the canvas, `Scene3d::view_proj`).
+fn post_cam(camera: &crate::mesh::Camera, vp: &crate::mesh::Mat4) -> [f32; POST_CAM_FLOATS] {
+    let mut out = [0.0; POST_CAM_FLOATS];
+    out[..16].copy_from_slice(vp);
+    out[16..32].copy_from_slice(&invert4(vp).unwrap_or(crate::mesh::IDENTITY));
+    out[32..35].copy_from_slice(&camera.pos);
+    out[35] = 1.0;
+    let d = [camera.target[0] - camera.pos[0], camera.target[1] - camera.pos[1], camera.target[2] - camera.pos[2]];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6);
+    out[36..39].copy_from_slice(&[d[0] / len, d[1] / len, d[2] / len]);
+    out[39] = camera.far;
+    out
+}
+
+/// `post_cam` of the default camera over a square canvas, for passes
+/// with no 3D under them.
+fn default_post_cam() -> [f32; POST_CAM_FLOATS] {
+    let c = crate::mesh::Camera::default();
+    post_cam(&c, &c.view_proj(1.0))
+}
+
+/// The inverse of a column-major 4x4 matrix, None when it has none.
+fn invert4(m: &crate::mesh::Mat4) -> Option<crate::mesh::Mat4> {
+    let a = |r: usize, c: usize| m[c * 4 + r] as f64;
+    let mut inv = [0.0f64; 16];
+    // Cofactors, transposed (the adjugate), in column-major order.
+    for c in 0..4 {
+        for r in 0..4 {
+            let rows: Vec<usize> = (0..4).filter(|&k| k != c).collect();
+            let cols: Vec<usize> = (0..4).filter(|&k| k != r).collect();
+            let e = |i: usize, j: usize| a(rows[i], cols[j]);
+            let det3 = e(0, 0) * (e(1, 1) * e(2, 2) - e(1, 2) * e(2, 1)) - e(0, 1) * (e(1, 0) * e(2, 2) - e(1, 2) * e(2, 0))
+                + e(0, 2) * (e(1, 0) * e(2, 1) - e(1, 1) * e(2, 0));
+            inv[c * 4 + r] = if (r + c) % 2 == 0 { det3 } else { -det3 };
+        }
+    }
+    let det: f64 = (0..4).map(|k| a(0, k) * inv[k]).sum();
+    if det.abs() < 1e-30 {
+        return None;
+    }
+    Some(inv.map(|x| (x / det) as f32))
+}
 
 /// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn.
 const GLYPH_TEXTURE: u32 = 2;
@@ -1226,7 +1322,7 @@ impl Gpu {
         let pipeline = make_pipelines(&device, &layout, format, &default_wgsl);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: 16,
+            size: (U_FLOATS * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1327,6 +1423,11 @@ impl Gpu {
             post_size: (0, 0),
             layer_pool: Vec::new(),
             layer_next: 0,
+            post_cam: default_post_cam(),
+            keep_depth: None,
+            depth_copy: None,
+            depth_copy_pipe: None,
+            depth_shaders: Default::default(),
             builtin: Vec::new(),
             bloom_targets: Vec::new(),
             bloom_sizes: Vec::new(),
@@ -1399,6 +1500,7 @@ impl Gpu {
         self.shader_source = shaders.clone();
         self.pipelines.truncate(1);
         self.pipeline_wgsl.truncate(1);
+        self.depth_shaders.clear();
         self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
         self.shader_names.clear();
         let (ok, problems) = compile_shaders(shaders);
@@ -1415,6 +1517,9 @@ impl Gpu {
             self.pipelines.push(pipeline);
             self.pipeline_wgsl.push(wgsl);
             let id = (self.pipelines.len() - 1) as u32;
+            if sh.reads_depth {
+                self.depth_shaders.insert(id);
+            }
             self.shaders3d.insert(id, (sh.wgsl.err(), sh.wgsl3d));
             self.shader_names.insert(sh.name, (id, sh.params));
         }
@@ -1919,13 +2024,15 @@ impl Gpu {
             self.post_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
         let saved = self.scaling;
         self.scaling = Scaling::Stretch;
+        let depth = self.begin_posts(&posts, &scenes3d, logical);
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
+        self.keep_depth = None;
         for (i, &(shader, params)) in posts.iter().enumerate() {
             let src = POST_TEXTURE + (i % 2) as u32;
             let batches = if shader == draw::BLOOM_POST {
                 self.bloom_pass(src, px, logical, &quad, params, false)
             } else {
-                vec![quad_batch(src, shader, params, &quad, draw::Blend::Alpha)]
+                vec![Batch { normal: Some(depth), ..quad_batch(src, shader, params, &quad, draw::Blend::Alpha) }]
             };
             if i + 1 == posts.len() {
                 self.scaling = saved;
@@ -1936,6 +2043,7 @@ impl Gpu {
             }
             self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &batches, &[], &[]);
         }
+        self.end_posts();
         self.scaling = saved;
         problems
     }
@@ -2005,6 +2113,133 @@ impl Gpu {
         vec![frame, glow]
     }
 
+    /// The depth pack pass and its frame at `size` (`copy_depth`).
+    fn prepare_depth_copy(&mut self, size: (u32, u32)) {
+        if self.depth_copy_pipe.is_none() {
+            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("depth copy"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            // A plain float texture: WebGL2 can't read a depth one in a shader.
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                        count: None,
+                    },
+                ],
+            });
+            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("depth copy"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("depth copy"), source: wgpu::ShaderSource::Wgsl(DEPTH_COPY.into()) });
+            let pipe = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("depth copy"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.depth_copy_pipe = Some((pipe, layout));
+        }
+        if self.depth_copy.as_ref().is_some_and(|t| (t.w as u32, t.h as u32) == size) {
+            return;
+        }
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("depth copy"),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        self.depth_copy = Some(Tex {
+            bind: self.bind_texture(&view),
+            w: size.0 as f32,
+            h: size.1 as f32,
+            texture: Some(texture),
+            name: None,
+            smooth: None,
+            view: Some(view),
+            wrap: Default::default(),
+            alpha: Alpha::Opaque,
+        });
+    }
+
+    /// Pack the 3D depth buffer just drawn into `depth_copy`, 24 bits a
+    /// pixel in r g b, where a post pass reads it (COMMON's `ys_depth_raw`).
+    fn copy_depth(&self, enc: &mut wgpu::CommandEncoder) {
+        let (Some((pipe, layout)), Some(out), Some(three)) = (&self.depth_copy_pipe, &self.depth_copy, &self.three) else { return };
+        let Some((depth, size)) = &three.depth else { return };
+        if (out.w as u32, out.h as u32) != *size {
+            return;
+        }
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("depth copy"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("depth copy"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: out.view.as_ref().unwrap(),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(pipe);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Before drawing a frame or layer whose `posts` run over it: the camera
+    /// they see (`post_cam`), from the first of its `scenes3d` that draws
+    /// anything, and whether that scene's depth is kept for them (only when
+    /// one reads it). Returns the texture post passes bind as their depth.
+    fn begin_posts(&mut self, posts: &[(u32, [f32; draw::MAX_PARAMS])], scenes3d: &[draw::Scene3d], logical: (u32, u32)) -> u32 {
+        let first = scenes3d.iter().position(|s| !s.draws.is_empty());
+        self.post_cam = match first {
+            Some(k) => post_cam(&scenes3d[k].camera, &scenes3d[k].view_proj(logical)),
+            None => default_post_cam(),
+        };
+        self.keep_depth = first.filter(|_| posts.iter().any(|p| self.depth_shaders.contains(&p.0)));
+        if self.keep_depth.is_some() { POST_TEXTURE + DEPTH_TEXTURE } else { draw::WHITE_TEXTURE }
+    }
+
+    /// After the posts `begin_posts` set up ran.
+    fn end_posts(&mut self) {
+        self.post_cam = default_post_cam();
+        self.keep_depth = None;
+    }
+
     /// Draw `layers` (a builder's, inner ones first) each into a frame of
     /// `px` pixels from `layer_pool`, and return those frames' texture ids
     /// in the same order (see `place_layers`).
@@ -2045,13 +2280,15 @@ impl Gpu {
             let a = self.take_layer_target(px);
             let b = if posts.len() > 1 { self.take_layer_target(px) } else { a };
             let view = self.layer_view(a);
+            let depth = self.begin_posts(posts, scenes3d, logical);
             self.draw_batches(&view, px, logical, clear, batches, lights, scenes3d);
+            self.keep_depth = None;
             let mut src = a;
             for (i, &(shader, params)) in posts.iter().enumerate() {
                 let passes = if shader == draw::BLOOM_POST {
                     self.bloom_pass(src, px, logical, &quad, params, true)
                 } else {
-                    vec![quad_batch(src, shader, params, &quad, draw::Blend::Copy)]
+                    vec![Batch { normal: Some(depth), ..quad_batch(src, shader, params, &quad, draw::Blend::Copy) }]
                 };
                 if i + 1 == posts.len() {
                     self.draw_batches(out, px, logical, clear, &passes, &[], &[]);
@@ -2062,6 +2299,7 @@ impl Gpu {
                 self.draw_batches(&view, px, logical, clear, &passes, &[], &[]);
                 src = dst;
             }
+            self.end_posts();
         }
         (self.scaling, self.canvas_clear) = saved;
     }
@@ -2222,6 +2460,7 @@ impl Gpu {
             // A layer that was never drawn (a renderer without layers): nothing.
             Some(_) if id >= draw::LAYER_TEXTURE => &self.textures[0].bind,
             Some(i) if i >= LAYER_POOL => &self.layer_pool[(i - LAYER_POOL) as usize].bind,
+            Some(DEPTH_TEXTURE) => self.depth_copy.as_ref().map_or(&self.textures[draw::WHITE_TEXTURE as usize].bind, |t| &t.bind),
             Some(i) if i >= BLOOM_TEXTURE => &self.bloom_targets[(i - BLOOM_TEXTURE) as usize].bind,
             Some(i) => &self.post_targets[i as usize].bind,
             None => {
@@ -2339,8 +2578,13 @@ impl Gpu {
             }
             self.ensure_wrap(d);
         }
-        self.queue
-            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
+        let mut u = [0.0f32; U_FLOATS];
+        u[..4].copy_from_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]);
+        u[4..].copy_from_slice(&self.post_cam);
+        self.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
+        if self.keep_depth.is_some() {
+            self.prepare_depth_copy(target_size);
+        }
         let all: Vec<Vertex> = batches.iter().flat_map(|b| b.verts.iter().copied()).collect();
         let vbuf = (!all.is_empty()).then(|| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -2466,7 +2710,8 @@ impl Gpu {
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                 // Batches without a normal map never read it: any texture.
-                pass.set_bind_group(3, self.tex_bind(b.normal.filter(|_| b.lit.is_some()).unwrap_or(0), b.linear), &[]);
+                // (A post pass's is the 3D depth: lit is None there.)
+                pass.set_bind_group(3, self.tex_bind(b.normal.unwrap_or(0), b.linear), &[]);
                 pass.draw(starts[i]..starts[i + 1], 0..1);
             }
         };
@@ -2511,9 +2756,14 @@ impl Gpu {
             }
             draw_range(&mut pass, 0..scenes.first().map_or(batches.len(), |s| s.0));
         }
+        let kept = self.keep_depth.and_then(|k| scenes3d.get(k));
         for (n, &(split, scene)) in scenes.iter().enumerate() {
+            let keep = kept.is_some_and(|k| std::ptr::eq(k, scene));
             if let Some(rect) = scissor(scene.clip) {
-                self.draw_3d(&mut enc, target, [vx, vy, vw, vh], rect, logical, scene);
+                self.draw_3d(&mut enc, target, [vx, vy, vw, vh], rect, logical, scene, keep);
+                if keep {
+                    self.copy_depth(&mut enc);
+                }
             }
             let end = scenes.get(n + 1).map_or(batches.len(), |s| s.0);
             if end == split {
@@ -2786,7 +3036,8 @@ impl Gpu {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: DEPTH_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                // TEXTURE_BINDING: `copy_depth` reads it.
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             three.depth = Some((tex.create_view(&Default::default()), target_size));
@@ -2803,6 +3054,7 @@ impl Gpu {
         [sx, sy, sw, sh]: [u32; 4],
         logical: (u32, u32),
         scene: &draw::Scene3d,
+        keep_depth: bool,
     ) {
         let vp = scene.view_proj(logical);
         let l = &scene.light;
@@ -2952,7 +3204,8 @@ impl Gpu {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &three.depth.as_ref().unwrap().0,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                // Kept for `copy_depth` when a post reads it.
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if keep_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard } }),
                 stencil_ops: None,
             }),
             timestamp_writes: self.pass_timing(),
@@ -3233,6 +3486,26 @@ pub fn blend_state(blend: draw::Blend) -> wgpu::BlendState {
         },
     }
 }
+
+/// Packs the depth buffer into `Gpu::depth_copy`: one triangle over the
+/// target, each pixel's depth (0..1) as 24 bits in r g b.
+const DEPTH_COPY: &str = r#"
+@group(0) @binding(0) var depth: texture_2d<f32>;
+// Sampled through a nearest sampler, not loaded: on WebGL2 a depth texture
+// with no sampler bound is incomplete and reads 0.
+@group(0) @binding(1) var near: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((i << 1u) & 2u);
+    let y = f32(i & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = p.xy / vec2<f32>(textureDimensions(depth));
+    let z = clamp(textureSampleLevel(depth, near, uv, 0.0).r, 0.0, 1.0);
+    let v = u32(round(z * 16777215.0));
+    return vec4<f32>(f32((v >> 16u) & 255u), f32((v >> 8u) & 255u), f32(v & 255u), 255.0) / 255.0;
+}
+"#;
 
 /// Two triangles over a whole `logical` canvas, uv 0..1 across it.
 fn full_quad(logical: (u32, u32)) -> Vec<Vertex> {
@@ -4211,6 +4484,68 @@ mod tests {
         assert_eq!(img.get_pixel(3, 1).0, [255, 255, 0, 255]);
         assert_eq!(img.get_pixel(9, 1).0, [0, 255, 255, 255]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Post shaders read the 3D depth (`depth`, `world-at`) and the camera
+    /// (`screen-pos`, `cam-pos`) of the 3D they cover: the frame's, or a
+    /// group's own.
+    #[test]
+    fn post_reads_depth_and_camera() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-post-depth-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader deep(uv color):\n  =>: vec4(clamp((depth(uv) / 10) 0 1) 0 0 1)\n\
+                   defshader where(uv color):\n  p =: screen-pos([0 0 0])\n  =>: vec4(p.x p.y (p.z / 10) 1)\n\
+                   defshader surface(uv color):\n  w =: world-at(uv)\n  =>: vec4(w.z (cam-pos.z / 10) 0 1)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        assert_eq!(gpu.depth_shaders.len(), 2, "deep and surface read depth, where doesn't");
+        use serde_json::json;
+        let shot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        // A unit cube at the origin seen from 5 along z: its front face is 4.5 away.
+        let cam = json!({"camera3d": [0, 0, 5], "target": [0, 0, 0]});
+        let cube = json!({"mesh": "cube", "unlit": true});
+        // The frame is sRGB: a shader's 0.5 is stored as about 188.
+        let srgb = |x: f32| if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
+        let near = |got: u8, want: f32| (got as f32 - srgb(want) * 255.0).abs() <= 3.0;
+        let img = shot(&mut gpu, json!([cam, cube, {"post": "deep"}]));
+        assert!(near(img.get_pixel(16, 16).0[0], 0.45), "{:?}", img.get_pixel(16, 16).0);
+        assert_eq!(img.get_pixel(1, 1).0[0], 255, "nothing drawn: as far as the camera sees");
+        let img = shot(&mut gpu, json!([cam, cube, {"post": "where"}]));
+        let c = img.get_pixel(0, 0).0;
+        assert!(near(c[0], 0.5) && near(c[1], 0.5) && near(c[2], 0.5), "{c:?}");
+        let img = shot(&mut gpu, json!([cam, cube, {"post": "surface"}]));
+        let c = img.get_pixel(16, 16).0;
+        assert!(near(c[0], 0.5) && near(c[1], 0.5), "{c:?}");
+        // In a group: its own 3D; the camera given before it, moved back.
+        let far_cam = json!({"camera3d": [0, 0, 8], "target": [0, 0, 0]});
+        let img = shot(&mut gpu, json!([cam, {"group": [far_cam, cube, {"post": "deep"}]}]));
+        assert!(near(img.get_pixel(16, 16).0[0], 0.75), "{:?}", img.get_pixel(16, 16).0);
+        // A frame post with the 3D only in a group sees no depth there.
+        let img = shot(&mut gpu, json!([{"group": [cam, cube, {"post": "where"}]}, {"post": "deep"}]));
+        assert_eq!(img.get_pixel(16, 16).0[0], 255);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invert4_inverts() {
+        let c = crate::mesh::Camera { pos: [1.0, 2.0, 7.0], ..Default::default() };
+        let m = c.view_proj(1.5);
+        let i = invert4(&m).unwrap();
+        let p = crate::mesh::mul(&i, &m);
+        for (k, v) in p.iter().enumerate() {
+            let want = if k % 5 == 0 { 1.0 } else { 0.0 };
+            assert!((v - want).abs() < 1e-4, "{p:?}");
+        }
+        assert!(invert4(&[0.0; 16]).is_none());
     }
 
     /// The built-in `post: bloom` spreads light past what is brighter than

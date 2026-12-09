@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Depth and camera in post shaders**: `depth(uv)` (how far the 3D at a point is),
+  `world-at(uv)`, `screen-pos(p)` (where a world point shows, and how far) and `cam-pos`
+  in `post` shaders, for fog by distance, glows hidden behind walls and lenses that leave
+  what is in front alone. They see the 3D of the group the post is in, else the frame's
+  (#738).
 - **Post effects on part of the frame**: a `post` among a group's own commands now covers
   only that group. The group is drawn into a frame of its own, its posts (bloom too) run over
   it, and the result is drawn where the group stands, so a HUD after it stays sharp. 3D in
