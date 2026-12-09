@@ -1,13 +1,13 @@
 # The leaderboard on gay-server (experimental)
 
-`backend/leaderboard`'s API and rules ([docs/leaderboard.md](../../docs/leaderboard.md))
+`backend/ys-leaderboard`'s API and rules ([docs/leaderboard.md](../../docs/leaderboard.md))
 as a [gay-server](../../docs/server.md) app: YS for every rule, and every score a row in
 SQLite (`migrations/001-scores.sql`), so a score costs about the same at 10,000 rows as at
-10. It passes the same 42 checks as the JavaScript Worker:
+10. It passes the same 42 checks as the Cloudflare Worker:
 
 ```bash
 cargo build --release -p gay-server
-GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs
+GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/ys-leaderboard/dev.e2e.mjs
 target/release/gay-server test backend/server-leaderboard --db
 ```
 
@@ -16,7 +16,7 @@ checks there:
 
 ```bash
 target/release/gay-server build backend/server-leaderboard --target workers   # into dist/
-LEADERBOARD_DIR=backend/server-leaderboard/dist node backend/leaderboard/dev.e2e.mjs
+LEADERBOARD_DIR=backend/server-leaderboard/dist node backend/ys-leaderboard/dev.e2e.mjs
 ```
 
 Run it with the Worker's settings as environment variables:

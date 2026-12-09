@@ -10,7 +10,7 @@ headers, so the browser build can call it too:
     POST /boards/<board>/scores         {"name": n, "score": s} -> {"rank": r, "of": total}
 
 This is a stand-in for a real backend, not one: no accounts, no limits worth
-the name. backend/leaderboard is the real one, a Cloudflare Worker with the
+the name. backend/ys-leaderboard is the real one, a Cloudflare Worker with the
 same API to deploy yourself (docs/leaderboard.md).
 """
 

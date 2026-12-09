@@ -1,7 +1,7 @@
 !ys-0
 
-# The leaderboard Worker of backend/leaderboard, written in YS and run by ysc
-# (wasm) in the Worker. The same API and rules: see docs/leaderboard.md.
+# GAY Engine's leaderboard Worker, written in YS and run by ysc (wasm) in the
+# Worker. The API and rules: see docs/leaderboard.md.
 #
 #   GET  /boards/<board>?limit=N   -> [{"name": n, "score": s}, ...], best first
 #   POST /boards/<board>/scores    {"name": n, "score": s} -> {"rank": r, "of": total, "kept": true}
@@ -19,7 +19,7 @@
 # A board's Durable Object keeps the board as one value: worker.js calls
 # board(state msg now) and stores the state it gives back.
 
-# ---- rules (backend/leaderboard/src/rules.js)
+# ---- rules
 
 BOARD-NAME =: /^[A-Za-z0-9_-]{1,40}$/
 PATH =: /^\/boards\/([^\/]+)(\/scores)?\/?$/

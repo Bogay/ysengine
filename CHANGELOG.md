@@ -14,6 +14,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   in `post` shaders, for fog by distance, glows hidden behind walls and lenses that leave
   what is in front alone. They see the 3D of the group the post is in, else the frame's
   (#738).
+- **One leaderboard Worker**: the JavaScript `backend/leaderboard` is gone; `backend/ys-leaderboard`
+  (the same API, rules and settings, in YS) is the Cloudflare template now, and its `dev.e2e.mjs`
+  runs the 42 checks. Keep `rows` to about 1,000 on the Workers free plan, or use
+  `backend/server-leaderboard` built for Workers for bigger boards (docs/leaderboard.md).
 - **Post effects on part of the frame**: a `post` among a group's own commands now covers
   only that group. The group is drawn into a frame of its own, its posts (bloom too) run over
   it, and the result is drawn where the group stands, so a HUD after it stays sharp. 3D in

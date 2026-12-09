@@ -284,7 +284,7 @@ gay-engine run games/leaderboard
 
 It answers `GET /boards/<board>?limit=N` with the best scores and
 `POST /boards/<board>/scores` (`{"name" n "score" s}`) with `{"rank" r "of" total}`.
-For real use, `backend/leaderboard` is a leaderboard with the same API that
+For real use, `backend/ys-leaderboard` is a leaderboard with the same API that
 you deploy to your own Cloudflare account, with per-board score ranges, a rate
 limit and optional keys or login tokens: see [docs/leaderboard.md](../leaderboard.md).
 `npx wrangler dev` in that folder serves it on the same address as the mock.

@@ -1,13 +1,13 @@
-// node backend/leaderboard/dev.e2e.mjs: the leaderboard Worker under
+// node backend/ys-leaderboard/dev.e2e.mjs: the leaderboard Worker under
 // `wrangler dev` (Durable Objects and all, on this machine), driven over
 // HTTP the way a game's `http` effect would. It needs wrangler: set WRANGLER
-// to its path, or have it on PATH or in backend/leaderboard/node_modules
-// (`npm i wrangler` there); without it the test says so and passes.
+// to its path, or have it on PATH or in backend/ys-leaderboard/node_modules
+// (`npm i wrangler` there); without it the test says so and passes. It runs
+// build.sh first, so the first run builds ys.wasm (cargo and the wasm32 target).
 //
 // Three Workers start in turn, each with its own settings: open boards
 // (every rule of a board), a shared key (SCORE_KEY) and login tokens (JWT_KEY,
 // tokens from `gay-engine token new` when target/release/gay-engine exists).
-// LEADERBOARD_DIR=backend/ys-leaderboard runs the same checks on the YS port.
 // GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard
 // runs them on a gay-server app instead of wrangler (docs/server.md).
 import { spawn, execFileSync } from 'node:child_process';
@@ -35,8 +35,14 @@ function findWrangler() {
 const gayServer = process.env.GAY_SERVER ? resolve(process.env.GAY_SERVER) : null;
 const wrangler = gayServer ? null : findWrangler();
 if (!wrangler && !gayServer) {
-  console.log('skip: no wrangler (WRANGLER=path, or npm i wrangler in backend/leaderboard)');
+  console.log('skip: no wrangler (WRANGLER=path, or npm i wrangler in backend/ys-leaderboard)');
   process.exit(0);
+}
+
+// Build ys.wasm now, so the first `wrangler dev` doesn't spend its start-up
+// wait on cargo (its [build] step then finds it up to date).
+if (!gayServer && existsSync(join(worker, 'build.sh'))) {
+  execFileSync('sh', [join(worker, 'build.sh')], { stdio: 'inherit' });
 }
 
 const freePort = () => new Promise((ok) => {
