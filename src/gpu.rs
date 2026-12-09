@@ -1041,7 +1041,7 @@ struct U3 {
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 
-struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32>, @location(4) world: vec3<f32>, @location(5) xy: vec2<f32> };
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32>, @location(4) world: vec3<f32>, @location(5) xy: vec2<f32>, @location(6) clip: vec4<f32> };
 
 @vertex fn vs(
     @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>, @location(11) uv: vec2<f32>,
@@ -1060,10 +1060,17 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     // `offset` moves the uvs before the region places them; `repeat` is
     // the sampler's address mode.
     o.uv = uv_rect.xy + (uv + vec2<f32>(n1.w, n2.w)) * uv_rect.zw;
-    // Where on the canvas, in logical pixels (a shader's `xy`).
-    let ndc = o.pos.xy / o.pos.w;
-    o.xy = vec2<f32>((ndc.x * 0.5 + 0.5) * u.size.x, (0.5 - ndc.y * 0.5) * u.size.y);
+    // Where on the canvas, in logical pixels (a shader's `xy`): ys_xy
+    // divides the clip position per pixel, since dividing it here and
+    // interpolating the result bends across a surface seen at an angle.
+    o.clip = o.pos;
+    o.xy = ys_xy(o.pos);
     return o;
+}
+
+fn ys_xy(clip: vec4<f32>) -> vec2<f32> {
+    let ndc = clip.xy / clip.w;
+    return vec2<f32>((ndc.x * 0.5 + 0.5) * u.size.x, (0.5 - ndc.y * 0.5) * u.size.y);
 }
 
 // Light, cut out and fog the surface colour `c` (vertex colour times tint
@@ -1119,7 +1126,7 @@ fn shader_module_source_3d(body: &str, fields: &str) -> String {
         "{COMMON_3D}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
-         @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {{\n    return ys_finish3(i, ys_shader(i));\n}}\n"
+         @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {{\n    var j = i;\n    j.xy = ys_xy(i.clip);\n    return ys_finish3(i, ys_shader(j));\n}}\n"
     )
 }
 
@@ -6213,6 +6220,7 @@ mod tests {
                    defshader height(uv color):\n  =>: vec4(0 step(0 world-pos.y) 0 1)\n\
                    defshader facing(uv color):\n  =>: vec4(0 0 abs(dot(world-normal view-dir)) 1)\n\
                    defshader eye(uv color):\n  =>: vec4(0 step(2.5 cam-pos.z) 0 1)\n\
+                   defshader screen(uv color):\n  =>: vec4(0 step((size.x * 0.25) xy.x) 0 1)\n\
                    defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
         std::fs::write(dir.join("main.ys"), src).unwrap();
         let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
@@ -6247,6 +6255,12 @@ mod tests {
         // cam-pos is the scene's camera (at z 3) on meshes too.
         let e = shot(&mut gpu, serde_json::json!([{"mesh": "cube", "unlit": true, "shader": "eye", "params": {}}]));
         assert_eq!(e.get_pixel(8, 8).0, [0, 255, 0, 255]);
+        // xy is the pixel's own place on the canvas, also across a floor seen
+        // at a slant (it was divided per vertex, which bent it there).
+        let floor = shot(&mut gpu, serde_json::json!([{"mesh": "plane", "pos": [0, -1, 0], "scale": 40, "unlit": true, "shader": "screen", "params": {}}]));
+        for y in 9..16 {
+            assert_eq!((floor.get_pixel(3, y).0, floor.get_pixel(4, y).0), ([0, 0, 0, 255], [0, 255, 0, 255]), "row {y}");
+        }
         // Billboards and ribbons take shaders too.
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255])).save(dir.join("assets/w.png")).unwrap();
@@ -6259,7 +6273,7 @@ mod tests {
         gpu.set_shaders(&serde_json::json!({}));
         assert!(gpu.set_shaders(&game.shaders).is_empty());
         shot(&mut gpu, serde_json::json!([{"mesh": "cube"}]));
-        assert_eq!(gpu.three.as_ref().unwrap().shaders.len(), 4, "all four shaders are warm");
+        assert_eq!(gpu.three.as_ref().unwrap().shaders.len(), 5, "all five shaders are warm");
         // A mesh-only shader on a 2D shape: the built-in shader, and a problem said.
         let mut b2 = crate::draw::Builder::new(&mut gpu);
         let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "height"})).unwrap_err();
