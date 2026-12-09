@@ -177,7 +177,16 @@ pub struct Batch {
     /// tilemap): a texture laid out like `texture`, whose colours are
     /// surface directions the lights shade by. None: lit flat.
     pub normal: Option<u32>,
+    /// The images its shader reads by name (`image("glow" uv)`), in the
+    /// shader's slots; 0: none (reads clear).
+    pub images: [u32; IMAGE_SLOTS],
 }
+
+/// Most images one shader reads by name (`image("name" uv)`).
+pub const IMAGE_SLOTS: usize = 4;
+
+/// A `post` pass: its shader, params and the images it reads (see `Batch`).
+pub type Post = (u32, [f32; MAX_PARAMS], [u32; IMAGE_SLOTS]);
 
 /// Most `light2d` lights one frame can have: the size of the renderer's
 /// light array (src/gpu.rs). Lights past it are left out, with a message.
@@ -616,6 +625,10 @@ pub trait Textures {
     /// Whether shader `id` can draw 2D shapes (`three` false) or meshes
     /// (true): a shader that reads `world-pos` only works on meshes, and
     /// the reason when it can't.
+    /// The image names shader `id` reads (`image("name" uv)`), by slot.
+    fn shader_images(&mut self, _id: u32) -> Vec<String> {
+        Vec::new()
+    }
     fn shader_works(&mut self, _id: u32, _three: bool) -> Result<(), String> {
         Ok(())
     }
@@ -1249,7 +1262,7 @@ pub struct Builder<'a> {
     xf3: Option<crate::mesh::Mat4>,
     /// `post` commands in view order: (pipeline, params) for each
     /// full-screen pass run over the finished frame.
-    pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
+    pub posts: Vec<Post>,
     pub scene: Scene3d,
     /// The 3D scenes of clipped groups, in the order they started.
     pub clipped: Vec<Scene3d>,
@@ -1306,6 +1319,9 @@ pub struct Builder<'a> {
     /// layer each one is (`LAYER_TEXTURE + k`). Later commands draw them by
     /// that name, as they would a canvas.
     pub targets: HashMap<String, u32>,
+    /// By shader id: the images it reads, as found when it was last used
+    /// (`use_shader`), for the batches drawn with it.
+    shader_imgs: HashMap<u32, [u32; IMAGE_SLOTS]>,
     /// The canvas size, set by a renderer that draws layers: without it a
     /// group holding a `post` draws in place and its posts cover the frame.
     pub logical: Option<(u32, u32)>,
@@ -1397,7 +1413,7 @@ pub struct Layer {
     pub batches: Vec<Batch>,
     pub scenes3d: Vec<Scene3d>,
     pub lights: Vec<LightSet>,
-    pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
+    pub posts: Vec<Post>,
     /// Its frame's size as a share of the canvas's on screen (a group
     /// `into` a named image can ask for less, `into: {size: 0.5}`).
     pub size: f32,
@@ -1463,6 +1479,7 @@ impl<'a> Builder<'a> {
             batch3d: 0,
             layers: Vec::new(),
             targets: HashMap::new(),
+            shader_imgs: HashMap::new(),
             logical: None,
         }
     }
@@ -1581,13 +1598,14 @@ impl<'a> Builder<'a> {
     fn out_filtered(&mut self, texture: u32, linear: bool) -> &mut Vec<Vertex> {
         // Only lit batches shade by a normal map.
         let normal = self.normal.filter(|_| self.lit.is_some());
-        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit, normal);
+        let images = self.shader_images();
+        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit, normal, images);
         // 2D after a 3D scene starts a new batch: it draws on top.
         if std::mem::take(&mut self.cut)
-            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit, b.normal)) != Some(key)
+            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit, b.normal, b.images)) != Some(key)
         {
             let (shader, params, clip, blend, lit) = (self.shader, self.params, self.clip, self.blend, self.lit);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit, normal });
+            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit, normal, images });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -2061,12 +2079,12 @@ impl<'a> Builder<'a> {
                 && self.textures.shader(&self.sc(name)).is_none()
             {
                 let (params, problem) = builtin_params(cmd, name, keys);
-                self.posts.push((id, params));
+                self.posts.push((id, params, [0; IMAGE_SLOTS]));
                 return problem;
             }
             let problem = self.use_shader(name, cmd, false);
             if self.shader != 0 {
-                self.posts.push((self.shader, self.params));
+                self.posts.push((self.shader, self.params, self.shader_images()));
             }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
             return problem;
@@ -2114,7 +2132,7 @@ impl<'a> Builder<'a> {
         let blend = if blend == Blend::Add { Blend::Plus } else { Blend::Over };
         self.cut = false;
         // A clipped group's posts stay inside its clip, as its draws do.
-        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip, linear: false, blend, particles: None, lit: None, normal: None });
+        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip, linear: false, blend, particles: None, lit: None, normal: None, images: [0; IMAGE_SLOTS] });
         problem
     }
 
@@ -2150,6 +2168,11 @@ impl<'a> Builder<'a> {
         let k = self.layers.len() as u32;
         self.layers.push(layer);
         (k, problem)
+    }
+
+    /// The images the current shader reads (`shader_imgs`).
+    fn shader_images(&self) -> [u32; IMAGE_SLOTS] {
+        if self.shader == 0 { [0; IMAGE_SLOTS] } else { self.shader_imgs.get(&self.shader).copied().unwrap_or_default() }
     }
 
     /// An image by name: one a group was drawn `into` this frame (the
@@ -2847,6 +2870,7 @@ impl<'a> Builder<'a> {
                 particles: Some(Box::new(ParticleDraw { words: p.words, count: p.count })),
                 lit: self.lit,
                 normal: None,
+                images: [0; IMAGE_SLOTS],
             });
         }
         Some(Ok(()))
@@ -3104,6 +3128,15 @@ impl<'a> Builder<'a> {
         }
         self.shader = id;
         self.params = [0.0; MAX_PARAMS];
+        let mut images = [0; IMAGE_SLOTS];
+        let mut unseen = Vec::new();
+        for (slot, img) in self.textures.shader_images(id).iter().enumerate().take(IMAGE_SLOTS) {
+            match self.image(&self.sc(img)) {
+                Some((t, _, _)) => images[slot] = t,
+                None => unseen.push(img.clone()),
+            }
+        }
+        self.shader_imgs.insert(id, images);
         let given = cmd.get("params").filter(|g| g.is_map());
         let (mut missing, mut bad) = (Vec::new(), Vec::new());
         for p in params.iter() {
@@ -3125,7 +3158,9 @@ impl<'a> Builder<'a> {
             .map(|(k, _)| k.into_owned())
             .filter(|k| !params.iter().any(|p| &p.name == k))
             .collect();
-        if !missing.is_empty() {
+        if !unseen.is_empty() {
+            Err(format!("shader {name}: no image {} (draw a group into it first, or a canvas, or add assets/<name>.png); it reads clear", unseen.join(", ")))
+        } else if !missing.is_empty() {
             Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")))
         } else if !unknown.is_empty() {
             Err(format!("shader {name}: unknown params {}", unknown.join(", ")))

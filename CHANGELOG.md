@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Shaders read images by name**: `image("glow" uv)` in a `defshader` reads a group drawn
+  `into` that name, a canvas or an asset (up to 4 a shader), in post passes and on 2D
+  shapes, so a post can compose the frame with images drawn apart (#738).
 - **Website deploy workflow**: Actions > Website exports `backend/website` and puts it on
   Cloudflare with `wrangler deploy`, from a branch you pick (needs the `CLOUDFLARE_API_TOKEN`
   and `CLOUDFLARE_ACCOUNT_ID` secrets; `dry_run` checks the upload only).

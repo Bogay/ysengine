@@ -390,13 +390,22 @@ fn shader_module_source(body: &str, fields: &str) -> String {
     // Then the lit batches' light (see `ys_light`); the game's shader runs
     // first and its colour is lit after.
     format!(
-        "{}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+        "{}{}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
          @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy, in.uv);\n}}\n",
-        common()
+        common(),
+        if body.contains("ys_img") { IMAGES } else { "" }
     )
 }
+
+/// A shader that reads images by name (`image("glow" uv)`) gets them in
+/// group 3 after the normal map (`Gpu::image_layout`), sampled smoothly.
+const IMAGES: &str = "@group(3) @binding(2) var ys_img0: texture_2d<f32>;\n\
+@group(3) @binding(3) var ys_img1: texture_2d<f32>;\n\
+@group(3) @binding(4) var ys_img2: texture_2d<f32>;\n\
+@group(3) @binding(5) var ys_img3: texture_2d<f32>;\n\
+@group(3) @binding(6) var ys_isamp: sampler;\n";
 
 /// Lay out a shader's parameters (the prelude's list of {name field type
 /// len}) as WGSL lays out a uniform struct: each member at the next multiple
@@ -473,6 +482,8 @@ pub struct ShaderSource {
     /// It reads the 3D depth (`depth` or `world-at`), so a post pass with it
     /// needs the depth kept (`Gpu::begin_posts`).
     pub reads_depth: bool,
+    /// The images it reads by name, by slot (`image("glow" uv)`).
+    pub images: Vec<String>,
 }
 
 /// Turn the `defshader` table into WGSL modules. Shaders that failed to
@@ -502,7 +513,8 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             (Err(e), Err(_)) => problems.push(format!("shader {name}:\n{e}")),
             (wgsl, wgsl3d) => {
                 let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
-                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth })
+                let images = info.get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, images })
             }
         }
     }
@@ -605,6 +617,14 @@ pub struct Gpu {
     /// `Over`, `Plus`), by (shader id, blend), made when first drawn.
     extra_pipelines: HashMap<(u32, draw::Blend), wgpu::RenderPipeline>,
     pipeline_layout: wgpu::PipelineLayout,
+    /// For shaders that read images by name: group 3 holds the normal map
+    /// (or depth) and IMAGE_SLOTS images (`IMAGES`), and the pipelines'
+    /// layout with it; with `clear_view`, what a slot with no image reads.
+    image_layout: wgpu::BindGroupLayout,
+    image_pipeline_layout: wgpu::PipelineLayout,
+    clear_view: wgpu::TextureView,
+    /// By shader id: the images a `defshader` reads (only those that read any).
+    shader_images: HashMap<u32, Vec<String>>,
     params_layout: wgpu::BindGroupLayout,
     shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
     /// By shader id: why it can't draw 2D (None: it can), and its module
@@ -1352,6 +1372,45 @@ impl Gpu {
             bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout), Some(&tex_layout)],
             ..Default::default()
         });
+        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("images"),
+            entries: &[0u32, 1, 2, 3, 4, 5, 6].map(|binding| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: if binding == 1 || binding == 6 {
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
+                } else {
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    }
+                },
+                count: None,
+            }),
+        });
+        let image_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("images"),
+            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout), Some(&image_layout)],
+            ..Default::default()
+        });
+        let clear_view = device
+            .create_texture_with_data(
+                &queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("clear"),
+                    size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &[0; 4],
+            )
+            .create_view(&Default::default());
         let default_wgsl = format!("{}{DEFAULT_FS}", common());
         let pipeline = make_pipelines(&device, &layout, format, &default_wgsl);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1429,6 +1488,10 @@ impl Gpu {
             pipeline_wgsl: vec![default_wgsl],
             extra_pipelines: HashMap::new(),
             pipeline_layout: layout,
+            image_layout,
+            image_pipeline_layout,
+            clear_view,
+            shader_images: HashMap::new(),
             params_layout,
             shader_names: HashMap::new(),
             shaders3d: HashMap::new(),
@@ -1545,15 +1608,17 @@ impl Gpu {
         self.depth_shaders.clear();
         self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
         self.shader_names.clear();
+        self.shader_images.clear();
         let (ok, problems) = compile_shaders(shaders);
         self.shaders3d.clear();
         if let Some(t) = &mut self.three {
             t.shaders.clear();
         }
         for sh in ok {
+            let layout = if sh.images.is_empty() { &self.pipeline_layout } else { &self.image_pipeline_layout };
             // A mesh-only shader keeps a slot: 2D draws with it are refused (`shader_works`).
             let (pipeline, wgsl) = match &sh.wgsl {
-                Ok(src) => (make_pipelines(&self.device, &self.pipeline_layout, self.draw_format, src), src.clone()),
+                Ok(src) => (make_pipelines(&self.device, layout, self.draw_format, src), src.clone()),
                 Err(_) => (self.pipelines[0].clone(), self.pipeline_wgsl[0].clone()),
             };
             self.pipelines.push(pipeline);
@@ -1561,6 +1626,9 @@ impl Gpu {
             let id = (self.pipelines.len() - 1) as u32;
             if sh.reads_depth {
                 self.depth_shaders.insert(id);
+            }
+            if !sh.images.is_empty() && sh.wgsl.is_ok() {
+                self.shader_images.insert(id, sh.images);
             }
             self.shaders3d.insert(id, (sh.wgsl.err(), sh.wgsl3d));
             self.shader_names.insert(sh.name, (id, sh.params));
@@ -2168,7 +2236,7 @@ impl Gpu {
         self.last_scale = scale;
         let hosted = self.hosted.clone();
         let linear = self.linear;
-        let (mut scene, posts, mut scenes3d, mut lights, layers) = {
+        let (mut scene, mut posts, mut scenes3d, mut lights, layers) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
             b.hosted = hosted;
@@ -2188,6 +2256,7 @@ impl Gpu {
         if !layers.is_empty() {
             let ids = self.draw_layers(layers, px, logical);
             place_layers(&mut scene, &mut scenes3d, &ids);
+            place_post_images(&mut posts, &ids);
         }
         // The dev HUD and the error overlay are drawn after post-processing.
         let hud = std::mem::take(&mut self.hud);
@@ -2226,12 +2295,12 @@ impl Gpu {
         let depth = self.begin_posts(&posts, &scenes3d, logical);
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         self.keep_depth = None;
-        for (i, &(shader, params)) in posts.iter().enumerate() {
+        for (i, &(shader, params, images)) in posts.iter().enumerate() {
             let src = POST_TEXTURE + (i % 2) as u32;
             let batches = if shader == draw::BLOOM_POST {
                 self.bloom_pass(src, px, logical, &quad, params, false)
             } else {
-                vec![Batch { normal: Some(depth), ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Alpha) }]
+                vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Alpha) }]
             };
             if i + 1 == posts.len() {
                 self.scaling = saved;
@@ -2423,7 +2492,7 @@ impl Gpu {
     /// they see (`post_cam`), from the first of its `scenes3d` that draws
     /// anything, and whether that scene's depth is kept for them (only when
     /// one reads it). Returns the texture post passes bind as their depth.
-    fn begin_posts(&mut self, posts: &[(u32, [f32; draw::MAX_PARAMS])], scenes3d: &[draw::Scene3d], logical: (u32, u32)) -> u32 {
+    fn begin_posts(&mut self, posts: &[draw::Post], scenes3d: &[draw::Scene3d], logical: (u32, u32)) -> u32 {
         let first = scenes3d.iter().position(|s| !s.draws.is_empty());
         self.post_cam = match first {
             Some(k) => post_cam(&scenes3d[k].camera, &scenes3d[k].view_proj(logical)),
@@ -2446,6 +2515,7 @@ impl Gpu {
         let mut ids = Vec::new();
         for mut l in layers {
             place_layers(&mut l.batches, &mut l.scenes3d, &ids);
+            place_post_images(&mut l.posts, &ids);
             // A group drawn `into` a smaller image (`into: {size: 0.5}`).
             let px = if l.size < 1.0 { (((px.0 as f32 * l.size).round() as u32).max(1), ((px.1 as f32 * l.size).round() as u32).max(1)) } else { px };
             let out = self.take_layer_target(px);
@@ -2470,7 +2540,7 @@ impl Gpu {
         batches: &[Batch],
         lights: &[draw::LightSet],
         scenes3d: &[draw::Scene3d],
-        posts: &[(u32, [f32; draw::MAX_PARAMS])],
+        posts: &[draw::Post],
     ) {
         let saved = (self.scaling, self.canvas_clear);
         (self.scaling, self.canvas_clear) = (Scaling::Stretch, Some(clear));
@@ -2485,11 +2555,11 @@ impl Gpu {
             self.draw_batches(&view, px, logical, clear, batches, lights, scenes3d);
             self.keep_depth = None;
             let mut src = a;
-            for (i, &(shader, params)) in posts.iter().enumerate() {
+            for (i, &(shader, params, images)) in posts.iter().enumerate() {
                 let passes = if shader == draw::BLOOM_POST {
                     self.bloom_pass(src, px, logical, &quad, params, true)
                 } else {
-                    vec![Batch { normal: Some(depth), ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Copy) }]
+                    vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Copy) }]
                 };
                 if i + 1 == posts.len() {
                     self.draw_batches(out, px, logical, clear, &passes, &[], &[]);
@@ -2560,7 +2630,8 @@ impl Gpu {
             None => self.pipeline_wgsl[shader as usize].clone(),
         };
         let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("2d"), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let pipe = make_pipeline(&self.device, &self.pipeline_layout, self.draw_format, &module, blend_state(blend));
+        let layout = if self.shader_images.contains_key(&shader) { &self.image_pipeline_layout } else { &self.pipeline_layout };
+        let pipe = make_pipeline(&self.device, layout, self.draw_format, &module, blend_state(blend));
         self.extra_pipelines.insert((shader, blend), pipe);
     }
 
@@ -2749,6 +2820,36 @@ impl Gpu {
     /// or with `repeat`, the same image (its smooth copy when `linear`)
     /// with a sampler that repeats (made on first use, kept in `Tex::wrap`;
     /// `ensure_wrap` makes it before the frame is drawn).
+    /// Group 3 for a batch whose shader reads images by name: its normal
+    /// map (or a post's depth) and its images (`Batch::images`).
+    fn image_bind(&self, b: &Batch) -> wgpu::BindGroup {
+        let view = |id: u32| self.tex_view(id).unwrap_or_else(|| self.clear_view.clone());
+        let normal = view(b.normal.unwrap_or(0));
+        let images = b.images.map(|id| if id == 0 { self.clear_view.clone() } else { view(id) });
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&normal) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.linear_sampler) },
+        ];
+        for (k, v) in images.iter().enumerate() {
+            entries.push(wgpu::BindGroupEntry { binding: 2 + k as u32, resource: wgpu::BindingResource::TextureView(v) });
+        }
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("images"), layout: &self.image_layout, entries: &entries })
+    }
+
+    /// A view of texture `id` (any of `tex_bind`'s), if it has one.
+    fn tex_view(&self, id: u32) -> Option<wgpu::TextureView> {
+        let t = match id.checked_sub(POST_TEXTURE) {
+            Some(_) if id >= draw::LAYER_TEXTURE => None,
+            Some(i) if i >= LAYER_POOL => self.layer_pool.get((i - LAYER_POOL) as usize),
+            Some(DEPTH_TEXTURE) => self.depth_copy.as_ref(),
+            Some(i) if i >= BLOOM_TEXTURE => self.bloom_targets.get((i - BLOOM_TEXTURE) as usize),
+            Some(i) => self.post_targets.get(i as usize),
+            None => self.textures.get(id as usize),
+        }?;
+        t.view.clone().or_else(|| Some(t.texture.as_ref()?.create_view(&Default::default())))
+    }
+
     fn tex_bind3d(&self, d: &draw::Draw3d) -> &wgpu::BindGroup {
         let wrapped = wrap_index(d.linear, d.repeat).and_then(|i| self.textures.get(d.texture as usize)?.wrap[i].as_ref());
         wrapped.unwrap_or_else(|| self.tex_bind(d.texture, d.linear))
@@ -2936,7 +3037,11 @@ impl Gpu {
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                 // Batches without a normal map never read it: any texture.
                 // (A post pass's is the 3D depth: lit is None there.)
-                pass.set_bind_group(3, self.tex_bind(b.normal.unwrap_or(0), b.linear), &[]);
+                if self.shader_images.contains_key(&b.shader) {
+                    pass.set_bind_group(3, &self.image_bind(b), &[]);
+                } else {
+                    pass.set_bind_group(3, self.tex_bind(b.normal.unwrap_or(0), b.linear), &[]);
+                }
                 pass.draw(starts[i]..starts[i + 1], 0..1);
             }
         };
@@ -3802,6 +3907,10 @@ fn place_layers(batches: &mut [Batch], scenes3d: &mut [draw::Scene3d], ids: &[u3
         false
     };
     for b in batches.iter_mut() {
+        // Images its shader reads by name (`image("glow" uv)`).
+        for t in &mut b.images {
+            place(t);
+        }
         // A layer's colour is premultiplied: a sprite of it blends as such,
         // its tint premultiplied too (a half see-through sprite halves it all).
         if place(&mut b.texture) {
@@ -3821,10 +3930,21 @@ fn place_layers(batches: &mut [Batch], scenes3d: &mut [draw::Scene3d], ids: &[u3
     }
 }
 
+/// The same for the images post passes read by name.
+fn place_post_images(posts: &mut [draw::Post], ids: &[u32]) {
+    for t in posts.iter_mut().flat_map(|p| p.2.iter_mut()) {
+        if *t >= draw::LAYER_TEXTURE
+            && let Some(&id) = ids.get((*t - draw::LAYER_TEXTURE) as usize)
+        {
+            *t = id;
+        }
+    }
+}
+
 /// A batch that draws texture `texture` over the whole canvas with
 /// `shader` (a post pass or one of bloom's).
 fn quad_batch(texture: u32, shader: u32, params: [f32; draw::MAX_PARAMS], quad: &[Vertex], blend: draw::Blend) -> Batch {
-    Batch { texture, shader, params, verts: quad.to_vec(), clip: None, linear: false, blend, particles: None, lit: None, normal: None }
+    Batch { texture, shader, params, verts: quad.to_vec(), clip: None, linear: false, blend, particles: None, lit: None, normal: None, images: [0; draw::IMAGE_SLOTS] }
 }
 
 /// A shader's pipelines, one per blend mode, from one compiled module.
@@ -3969,6 +4089,10 @@ impl Textures for Gpu {
 
     fn shader(&mut self, name: &str) -> Option<(u32, Arc<[draw::ShaderParam]>)> {
         self.shader_names.get(name).cloned()
+    }
+
+    fn shader_images(&mut self, id: u32) -> Vec<String> {
+        self.shader_images.get(&id).cloned().unwrap_or_default()
     }
 
     fn shader_works(&mut self, id: u32, three: bool) -> Result<(), String> {
@@ -4213,7 +4337,7 @@ impl Textures for Gpu {
         self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new() });
         self.drawing_canvases.push((name.to_string(), Vec::new()));
         let mut problems = Vec::new();
-        let (mut batches, mut scenes3d, lights, posts, layers) = {
+        let (mut batches, mut scenes3d, lights, mut posts, layers) = {
             let mut b = draw::Builder::new(self);
             b.linear = linear;
             b.scope = scope.to_string();
@@ -4233,6 +4357,7 @@ impl Textures for Gpu {
         }
         let ids = self.draw_layers(layers, size, size);
         place_layers(&mut batches, &mut scenes3d, &ids);
+        place_post_images(&mut posts, &ids);
         let view = self.textures[id as usize].view.clone().unwrap();
         // Its posts cover the canvas.
         self.draw_offscreen(&view, size, size, background, &batches, &lights, &scenes3d, &posts);
@@ -4810,6 +4935,67 @@ mod tests {
         assert!(b.command(&json!({"sprite": "glow"})).is_err(), "no such image");
         assert!(b.command(&json!({"group": [], "into": {"size": 0.5}})).is_err(), "into needs a name");
         assert!(b.command(&json!({"group": [], "into": {"name": "x", "size": "big"}})).is_err());
+    }
+
+    /// Shaders read images by name: a post composing a group drawn `into`
+    /// an image over the frame, a shape reading a canvas; a name with no
+    /// image reads clear and says so.
+    #[test]
+    fn shaders_read_images_by_name() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-images-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader compose(uv color):\n  base =: sample(uv)\n  g =: image(\"glow\" uv)\n  =>: vec4((base.rgb + (g.rgb * k)) 1)\n\
+                   defshader pic(uv color):\n  =>: image(\"pic\" uv) * color\n\
+                   defshader two(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"a\" uv)\n\
+                   defshader five(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"c\" uv) + image(\"d\" uv) + image(\"e\" uv)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let (ok, problems) = compile_shaders(&game.shaders);
+        assert_eq!(ok.iter().find(|s| s.name == "two").unwrap().images, ["a", "b"], "one slot a name");
+        assert!(problems.iter().any(|p| p.contains("five") && p.contains("at most 4 images")), "{problems:?}");
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        gpu.set_shaders(&game.shaders);
+        use serde_json::json;
+        let shot = |gpu: &mut Gpu, view: serde_json::Value| {
+            let img = gpu.render_to_image((16, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (0..16).map(|x| img.get_pixel(x, 2).0).collect::<Vec<_>>()
+        };
+        // Red on the left in the frame; blue on the right only in "glow",
+        // added over the frame by the post.
+        let row = shot(&mut gpu, json!([
+            {"rect": [0, 0, 8, 8], "color": [1, 0, 0, 1]},
+            {"group": [{"rect": [8, 0, 8, 8], "color": [0, 0, 1, 1]}], "into": "glow"},
+            {"post": "compose", "params": {"k": 1}}
+        ]));
+        assert_eq!((row[2], row[12]), ([255, 0, 0, 255], [0, 0, 255, 255]));
+        let row = shot(&mut gpu, json!([
+            {"group": [{"rect": [8, 0, 8, 8], "color": [0, 0, 1, 1]}], "into": "glow"},
+            {"post": "compose", "params": {"k": 0}}
+        ]));
+        assert_eq!(row[12], [0, 0, 0, 255], "params still work");
+        // A shape reading a canvas, tinted.
+        let row = shot(&mut gpu, json!([
+            {"canvas": "pic", "size": [2, 2], "draw": [{"rect": [0, 0, 2, 2], "color": [0, 1, 0, 1]}]},
+            {"rect": [0, 0, 16, 8], "shader": "pic", "params": {}, "color": [1, 1, 1, 1]}
+        ]));
+        assert_eq!(row[5], [0, 255, 0, 255]);
+        // No such image: clear, and a message.
+        let mut b = crate::draw::Builder::new(&mut gpu);
+        b.logical = Some((16, 8));
+        let e = b.command(&json!({"post": "compose", "params": {"k": 1}})).unwrap_err();
+        assert!(e.contains("no image glow"), "{e}");
+        assert_eq!(b.posts.len(), 1, "it still runs");
+        let row = shot(&mut gpu, json!([{"rect": [0, 0, 8, 8], "color": [1, 0, 0, 1]}, {"post": "compose", "params": {"k": 1}}]));
+        assert_eq!((row[2], row[12]), ([255, 0, 0, 255], [0, 0, 0, 255]));
+        // Meshes can't read images by name.
+        assert!(gpu.shader_works(gpu.shader_names["pic"].0, true).is_err());
     }
 
     #[test]

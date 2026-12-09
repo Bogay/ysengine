@@ -4,7 +4,9 @@
 #     =>: vec4(color.rgb (intensity * (1 - d)))
 # The arguments name the texture coordinate and the vertex color. Also in
 # scope: xy (canvas pixel), time, size; in post passes depth(uv),
-# world-at(uv), screen-pos(p) and cam-pos. Any other free name (here
+# world-at(uv), screen-pos(p) and cam-pos. image("glow" uv) reads the
+# image of that name (a group drawn into it, a canvas or an asset; up to 4
+# names a shader) on 2D shapes and in post passes. Any other free name (here
 # `intensity`) is a parameter, set per draw command with params: {...}.
 # `name =: param(vec2)` or `param(vec3 8)` declares a vector or array one.
 # defshader-fn defines a helper that shaders call (inlined at each call);
@@ -249,6 +251,7 @@ defn sh-call(op args env):
     (op == "get"): sh-get(args env)
     (op == "nth"): sh-get(args env)
     (op == "count"): sh-count(args env)
+    (op == "image"): sh-image(args env)
     (op == "reduce"): sh-reduce(args env)
     (op == "reduced"): sh-fail("reduced is allowed only as the result of a reduce fn, or of an if or cond there")
     (op == "param"): sh-fail("param(...) must be the whole value of a binding, which names the parameter")
@@ -257,6 +260,21 @@ defn sh-call(op args env):
     (op == "map"): sh-fail("maps are not allowed in shaders")
     contains?(sh-unsupported op): sh-fail(str(op " is not supported in shaders"))
     else: sh-op(op sh-all(args env))
+
+# image("name" uv): the image of that name, sampled smoothly. Each name a
+# shader reads gets a slot (ys_img0 .. ys_img3, see gpu.rs IMAGE_SLOTS).
+defn sh-image(args env):
+  nm =: first(args)
+  name =: when((vector?(nm) && (first(nm) == "str")) second(nm))
+  when-not ((count(args) == 2) && string?(name) && seq(name)):
+    sh-fail: "image takes an image name in quotes and a uv, like image(\"glow\" uv)"
+  imgs =: get(deref(sh-state) "images")
+  k =: get(zipmap(imgs range(count(imgs))) name count(imgs))
+  when (k >= 4):
+    sh-fail: "a shader reads at most 4 images"
+  when (k == count(imgs)):
+    swap!: sh-state update-in vector("images") conj name
+  =>: str("textureSample(ys_img" k ", ys_isamp, " sh-compile(second(args) env) ")")
 
 defn sh-count(args env):
   arr =: get(env first(args))
@@ -404,7 +422,7 @@ defn sh-param-list(st):
   =>: mapv(fn([p] assoc(p "field" str("p_" sh-mangle(get(p "name"))))) ps)
 
 defn sh-build(f):
-  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector()}
+  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" vector()}
   args =: rest(get(f 2))
   when (count(args) > 2):
     sh-fail: "a shader takes at most two arguments: (uv color)"
@@ -415,6 +433,7 @@ defn sh-build(f):
   =>::
     wgsl:: str(apply(str lines) "  return " ret ";\n")
     params:: sh-param-list(st)
+    images:: get(st "images")
 
 # Never throws: a broken shader is reported by the engine, not fatal.
 defn shader-info(q):
