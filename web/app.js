@@ -85,6 +85,7 @@ const ABOUT = {
   terminal: 'A terminal-style dashboard drawn with ratatui widgets by the tui native plugin. Up/down pick a job, enter opens its details.',
   hexes: 'Hex grids from the hex package: point at a hex to see the way there and how far it is, click to walk it. Tab switches pointy and flat tops.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
+  kiln: 'Render recipes: embers brighter than white that alone glow, heat haze drawn as shapes, and a tone map (B, H, T switch them).',
   glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
   putty: 'Shapes as data from the sdf package: drag the ball into the box and triangle, up/down make them melt together. Hover shows the distance the CPU measures.',
   lava: 'A lava lamp raymarched in 3D by one shader: wax blobs as a signed distance field. Up/down change how many, the mouse moves the light.',

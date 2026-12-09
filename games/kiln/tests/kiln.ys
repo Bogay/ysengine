@@ -1,0 +1,14 @@
+# Kiln tests: run with `gay-engine test games/kiln`.
+
+s0 =: test-init(1)
+all =: test-step(s0 {"pressed" ["b"]})
+plain =: test-run(s0 [{"pressed" ["h"]} {"pressed" ["t"]}])
+defn posts(s): filter(\(contains?(_ "post")) get(first(view(s)) "group"))
+defn intos(s): mapv(\(get(_ "into")) filter(\(contains?(_ "into")) get(first(view(s)) "group")))
+
+=>: check(
+  expect("only the embers glow, drawn into glow" intos(s0) ["glow" {"name" "warp" "size" 0.5}])
+  expect("and the world's posts are haze then the tone map" mapv(\(get(_ "post")) posts(s0)) ["haze" "tonemap"])
+  expect("B blooms everything instead" mapv(\(get(_ "post")) posts(all)) ["bloom" "haze" "tonemap"])
+  expect("H and T turn the haze and the tone map off" mapv(\(get(_ "post")) posts(plain)) [])
+  expect("the HUD comes after the world's group" get(second(view(s0)) "rect") [0 0 640 28]))

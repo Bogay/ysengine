@@ -1,0 +1,104 @@
+!ys-0
+
+# KILN: the render pipeline as parts (docs/drawing.md, "Render recipes").
+# The kiln's embers are brighter than white (hdr), and only they glow: they
+# are drawn again into an image of their own with bloom (into: glow) that is
+# laid over the world. Heat shimmers above the fire: rings drawn into
+# another image (into: warp) tell the haze post how far to bend each pixel.
+# A tone map rolls the bright colours off, and the HUD comes after the
+# world's group, so none of it touches the text.
+#   B: bloom on the embers only / on everything (the pale wall glows too)
+#   H: heat haze on / off
+#   T: tone map on / off
+
+W =: 640
+H =: 360
+FIRE-X =: 320
+FIRE-Y =: 250
+
+defn config()::
+  title: Kiln
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14100e'
+  hdr: true
+
+# How far each pixel wavers: the red of the rings drawn into warp.
+defshader haze(uv color):
+  w =: image("warp" uv).r
+  dx =: sin((uv.y * 120) + (time * 7)) * w * strength
+  =>: sample(uv + vec2(dx 0))
+
+defn init(env)::
+  t: 0
+  all-bloom: false
+  haze: true
+  tonemap: true
+
+defn pressed?(input k): get-in(input ["pressed" k])
+
+# Flip setting k when key is pressed.
+defn toggle(s input key k): if(pressed?(input key) update-in(s [k] not) s)
+
+defn update(s input):
+  ticked =: update-in(s ["t"] inc)
+  =>: toggle(toggle(toggle(ticked input "b" "all-bloom") input "h" "haze") input "t" "tonemap")
+
+# The kiln's wall: pale stone, bright but not past white.
+defn stone(rc):
+  row col =: rc
+  x =: 90 + (col * 80) + if(even?(row) 0 40)
+  =>: hash-map("rect" vector(x (90 + (row * 34)) 74 30) "color" "#e8e2d4")
+
+defn stones():
+  floor =: hash-map("rect" [0 300 W 60] "color" "#3a2c24")
+  =>: cons(floor mapv(stone for([r range(4) c range(6)] vector(r c))))
+
+# An ember: a flicker of hot orange, past white at its hottest.
+defn ember(t k):
+  a =: (t * 0.07) + (k * 1.9)
+  heat =: 1.4 + (0.6 * det-sin(a))
+  x =: FIRE-X + (((k % 3) - 1) * 26) + (6 * det-sin(a * 0.7))
+  y =: FIRE-Y - (quot(k 3) * 18) - (4 * det-cos(a))
+  =>: hash-map("circle" vector(x y (12 - (2 * quot(k 3)))) "color" vector((2 * heat) (0.8 * heat) (0.25 * heat)))
+
+defn embers(t): mapv(\(ember t _) range(9))
+
+# Rings of heat over the fire, added up: strongest in the middle.
+defn heat-ring(r): hash-map("circle" vector(FIRE-X (FIRE-Y - 90) r) "color" [0.35 0 0 1])
+
+defn heat-rings(): mapv(heat-ring range(10 80 10))
+
+defn bloom(): hash-map("post" "bloom" "params" {"threshold" 0.9 "strength" 1.2})
+
+# Bloom on the embers only: they are drawn again, into an image of their
+# own with bloom, and that image is laid over the world.
+defn chosen-glow(s):
+  vector:
+    hash-map("group" conj(embers(s.t) bloom()) "into" "glow")
+    hash-map("sprite" "glow")
+
+defn haze-passes():
+  vector:
+    hash-map("group" heat-rings() "blend" "add" "into" {"name" "warp" "size" 0.5})
+    hash-map("post" "haze" "params" {"strength" 0.01})
+
+defn world(s):
+  glow =: if(s.all-bloom vector(bloom()) chosen-glow(s))
+  haze =: if(s.haze haze-passes() vector())
+  tone =: if(s.tonemap vector({"post" "tonemap"}) vector())
+  =>: concat(stones() embers(s.t) glow haze tone)
+
+defn label(on what): str(what if(on " on" " off"))
+
+defn help(s):
+  str("B bloom " if(s.all-bloom "all" "embers") "  " label(s.haze "H haze") "  " label(s.tonemap "T tone"))
+
+defn hud(s):
+  vector:
+    hash-map("rect" [0 0 W 28] "color" [0 0 0 0.6])
+    hash-map("text" help(s) "x" 10 "y" 8 "color" "#ffffff")
+
+defn view(s):
+  cons(hash-map("group" world(s)) hud(s))

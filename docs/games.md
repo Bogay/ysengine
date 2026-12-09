@@ -18,6 +18,10 @@
   sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
   and a trail that follows the ball. Its HUD pops and slides with [tweens](prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
+- **`games/kiln`**: [render recipes](drawing.md#render-recipes): embers brighter than white
+  (`hdr`) that alone glow (drawn `into` an image with bloom), heat haze drawn as shapes and
+  read by a post (`image("warp" uv)`), and a tone map, all in the world's group so the HUD
+  stays sharp. B, H and T switch each one.
 - **`games/lava`**: a lava lamp raymarched in 3D: wax blobs as a signed distance field, drawn by one
   `defshader` with helper functions, loops and an array parameter. Up and Down change how many
   blobs there are; the mouse moves the light.

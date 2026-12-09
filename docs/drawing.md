@@ -595,6 +595,78 @@ defn view(s)::
   `sample(uv)` is inside a group with posts.
 - It works in post passes and on 2D shapes; a shader that reads images can't draw meshes.
 
+#### Render recipes
+
+`hdr`, groups with posts, `into` and `image` are the parts the engine's own steps are made
+of, so a game can put a step together its own way. `games/kiln` shows the first two
+recipes below in one scene, each behind a key.
+
+**Bloom on chosen things.** `post: bloom` over the frame makes everything bright glow,
+pale walls too. Draw the glowing things a second time into an image with bloom, and lay the
+image over the world:
+
+```yaml
+- group:                       # the world: walls, embers
+  - # ...
+  - group:                     # the embers again, alone, with bloom
+    - # the embers
+    - post: bloom
+    into: glow
+  - sprite: glow               # over the world (premultiplied: it adds the glow)
+  - post: tonemap              # with hdr: true
+- # the HUD
+```
+
+**Heat haze and other distortion drawn as shapes.** Draw where and how much to bend into an
+image (`blend: add` so shapes add up), and read it in a post that moves `sample(uv)`:
+
+```yaml
+defshader haze(uv color):
+  w =: image("warp" uv).r
+  =>: sample(uv + vec2((sin((uv.y * 120) + (time * 7)) * w * 0.01) 0))
+```
+
+**Bloom built from parts.** The built-in step cuts out what is brighter than a threshold,
+blurs it at smaller and smaller sizes and adds it back. The same thing as defshaders,
+to change any step (here with `hdr: true`, so "bright" means past white):
+
+```yaml
+# Keep what is past white.
+defshader bright(uv color):
+  c =: sample(uv)
+  =>: c * step(1 max(c.r max(c.g c.b)))
+
+# Nine taps along dir (in pixels), weighted as a tent: run it across,
+# then down.
+defshader blur(uv color):
+  dir =: param(vec2)
+  d =: dir / size
+  =>: reduce(fn([acc i] (acc + (sample(uv + (d * (i - 4))) * ((5 - abs(i - 4)) / 25)))) vec4(0 0 0 0) range(9))
+
+# The frame plus the glow.
+defshader add-glow(uv color):
+  c =: sample(uv)
+  =>: vec4((c.rgb + (image("glow" uv).rgb * strength)) c.a)
+```
+
+```yaml
+- # the world
+- group:
+  - # the things that glow
+  - post: bright
+  - post: blur
+    params: {dir: [3, 0]}
+  - post: blur
+    params: {dir: [0, 3]}
+  into: {name: glow, size: 0.5}   # half size: a wider blur for the same taps
+- post: add-glow
+  params: {strength: 1}
+- post: tonemap
+```
+
+`post: bloom` itself stays a built-in step: it is the same idea done in about ten small
+passes without any YS, and it draws exactly as before.
+
 #### Depth and the camera in post shaders
 
 A post shader can see the 3D under the part of the frame it covers:
