@@ -653,6 +653,8 @@ links between pages, and links to other files of the repo go to GitHub. `scripts
 exports it, so a doc that links to a missing page fails the check. Its `wrangler.toml` puts the
 exported folder on Cloudflare as static assets only, with no Worker script:
 `gay-server export backend/website`, then `npx wrangler deploy` in `backend/website`.
+The **Website** workflow (Actions > Website > Run workflow) does both from a branch, given
+the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 
 ## Errors and reloads
 

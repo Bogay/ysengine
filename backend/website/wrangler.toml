@@ -2,6 +2,7 @@
 # no CPU limits): export it, then deploy the folder.
 #   target/release/gay-server export backend/website
 #   cd backend/website && npx wrangler deploy
+# or run the Website workflow (.github/workflows/website.yml), which does both.
 name = "gay-engine-website"
 compatibility_date = "2026-12-01"
 
