@@ -540,7 +540,8 @@ A post shader can see the 3D under the part of the frame it covers:
   (along the way it looks). Where no mesh was drawn it is the camera's `far`.
 - `world-at(uv)`: the world point of that surface (`[x y z]`).
 - `screen-pos(p)`: where world point `p` shows: `.xy` is its `uv` in the frame, `.z` its
-  distance in front of the camera, the same measure as `depth`.
+  distance in front of the camera, the same measure as `depth`. A point behind the camera
+  has `.z` below 0 and a mirrored `.xy`, so check `.z > 0` before using its place.
 - `cam-pos`: where the camera is.
 
 The 3D they see is the post's own: in a group with posts, the group's 3D (a scene that
@@ -567,8 +568,9 @@ defshader marker(uv color):
 ```
 
 Only a frame or group whose posts read `depth` or `world-at` keeps its depth for them (one
-small extra pass); `screen-pos` and `cam-pos` cost nothing. These four work in post passes
-only: on a shape or a mesh they read nothing useful.
+small extra pass); `screen-pos` and `cam-pos` cost nothing. `depth`, `world-at` and
+`screen-pos` work in post passes only: on a shape or a mesh they read nothing useful.
+`cam-pos` also works in a mesh's shader, where it is the scene's camera.
 
 #### Bloom
 
