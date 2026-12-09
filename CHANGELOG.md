@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Render recipes**: docs/drawing.md shows bloom on chosen things, distortion drawn as
+  shapes and bloom built from defshaders with `hdr`, `into` and `image`; `games/kiln` puts
+  the first three in one scene. `post: bloom` is unchanged (#738).
 - **Shaders read images by name**: `image("glow" uv)` in a `defshader` reads a group drawn
   `into` that name, a canvas or an asset (up to 4 a shader), in post passes and on 2D
   shapes, so a post can compose the frame with images drawn apart (#738).
