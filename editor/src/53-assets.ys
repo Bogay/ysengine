@@ -19,7 +19,7 @@
 #
 # Files can also show a package's files (docs/plugins.md, "Package
 # assets"): the source picker above the grid lists the game's plugins/,
-# then the built-in packages (engine://packages.yaml): those the game's
+# then the built-in plugins (engine://packages.yaml): those the game's
 # config requires:, then the rest, which only say how to add them.
 # A package's files are read-only here, and dragging one in names it by its
 # pack:// address. A package with exports: in its plugin.yaml shows only
@@ -102,11 +102,11 @@ defn ed-assets-rel(f): subs(get(f "stem") (count(get(f "pack")) + 8))
 # A package's manifest: its plugin.yaml, from plugins/ or built in.
 defn ed-assets-info(st p): get-in(st ["pack-info" p]) || get-in(st ["builtins" p])
 
-# Is p a built-in package (and not hidden by a plugins/ folder of that name)?
+# Is p a built-in plugin (and not hidden by a plugins/ folder of that name)?
 defn ed-assets-builtin?(st p):
   =>: boolean(and(p not(some(\(_ == p) get(st "packs" []))) contains?(get(st "builtins" {}) p)))
 
-# The built-in packages the game's config requires:.
+# The built-in plugins the game's config requires:.
 defn ed-assets-required(s):
   r =: get(get(s "game-config" {}) "requires")
   =>: if(sequential?(r) mapv(str r) [])
@@ -114,13 +114,13 @@ defn ed-assets-required(s):
 defn ed-assets-required?(s p): boolean(some(\(_ == p) ed-assets-required(s)))
 
 # What the source picker lists: the game's plugins, then the built-in
-# packages it requires, then the other built-in packages.
+# packages it requires, then the other built-in plugins.
 defn ed-assets-sources(s st):
   packs =: get(st "packs" [])
   bs =: remove(fn([b] some(\(_ == b) packs)) sort(keys(get(st "builtins" {}))))
   =>: vec(concat(packs filter(partial(ed-assets-required? s) bs) remove(partial(ed-assets-required? s) bs)))
 
-# What a built-in package the game doesn't require shows.
+# What a built-in plugin the game doesn't require shows.
 ED-ASSETS-REQUIRES =: "\nrequires: ["
 
 defn ed-assets-unused-text(st p):
@@ -134,7 +134,7 @@ defn ed-assets-pack-dir(st p):
     then: str("the built-in " p "'s assets/")
     else: str("plugins/" p "/assets/")
 
-# A built-in package's files as grid files, and its atlases by address.
+# A built-in plugin's files as grid files, and its atlases by address.
 defn ed-assets-builtin-files(st p):
   b =: get-in(st ["builtins" p])
   files =: ed-assets-pack-files-of(p "" get(b "files" []))
@@ -477,7 +477,7 @@ defn ed-assets-source-edits(s st ui):
       else: st
   p =: get(st "source")
   # Listed when picked, and again after Refresh dropped the listing. A
-  # built-in package's files come with engine://packages.yaml.
+  # built-in plugin's files come with engine://packages.yaml.
   cond:
     (p && not(contains?(get(st "pfiles" {}) p)) && ed-assets-builtin?(st p)):
       st =: assoc-in(st ["pfiles" p] ed-assets-builtin-files(st p))

@@ -1,6 +1,6 @@
 //! The `blob` ask's `package` check: what a `.gay` (a package `gay-engine pkg pack`
 //! wrote) holds, read in the host so its bytes never enter YS. A registry
-//! app (packages/registry) checks an upload with it before keeping it.
+//! app (plugins/registry) checks an upload with it before keeping it.
 //!
 //! `{"blob" {"package" handle}}` (`package-check(handle)` in the prelude) answers `{"ok" true "name" "version"
 //! "hash" "kind" "description" "engine" "requires" "files" "size"}`, or

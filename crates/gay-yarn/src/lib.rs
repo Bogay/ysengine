@@ -10,14 +10,14 @@
 //! ```
 //!
 //! A game asks for it with `requires: [yarn]`, which also loads the YS half
-//! (`packages/yarn/`): `dlg-start`, `dlg-step`, `dlg-choose` and the rest,
+//! (`plugins/yarn/`): `dlg-start`, `dlg-step`, `dlg-choose` and the rest,
 //! which keep every bit of the dialogue's state in the game's state map.
 //! These functions keep nothing: compiling is a function from the files'
 //! text to data, done at `init` and again when a file changes.
 //!
 //! This is a clean-room implementation from Yarn Spinner's public docs and
 //! its (MIT) test scripts, which `tests/yarn.rs` and `crates/gay-yarn/tests/scripts.rs` run; it
-//! copies no Yarn Spinner code. See docs/packages/yarn.md for the program's
+//! copies no Yarn Spinner code. See docs/plugins/yarn.md for the program's
 //! shape and what is and isn't supported.
 
 pub mod compile;

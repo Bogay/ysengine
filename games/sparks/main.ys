@@ -20,6 +20,7 @@ defn config()::
   width:: W
   height:: H
   tick-rate: 60
+  requires: [trail]
   background: '#0d0f17'
   plugins:
     trail: {length: 16, color: '#ffd38a', size: 5}

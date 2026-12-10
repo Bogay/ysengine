@@ -10,7 +10,7 @@ server for YS games. It gives any editor with an LSP client the same checks as t
 - **Completion**: locals in scope, then the game's definitions, the prelude's and clojure.core's, each
   with its signature and doc comment. In a [package address](plugins.md#package-assets)
   (`pack://ui/b`, `/` triggers it) it offers the game's package files instead: its `plugins/` and
-  the built-in packages it `requires:`, only what each package `exports:`.
+  the built-in plugins it `requires:`, only what each package `exports:`.
 - **Signature help** for the call the cursor is in, with the current argument marked.
 - **Hover**: a name's signature, its doc comment and where it is defined.
 - **Go to definition**: across the game's files and into the prelude.
@@ -30,7 +30,7 @@ and puts the unsaved text of the files open in your editor over them. Problems a
 the open files. A `.ys` file in no game is checked on its own, as if it were a `main.ys`.
 
 A folder with an `app.yaml` is a [gay-server app](server.md): its program (`app.yaml` `main`,
-`main.ys` by default) is checked against the server prelude and the built-in packages `app.yaml`
+`main.ys` by default) is checked against the server prelude and the built-in plugins `app.yaml`
 requires, as `gay-server lint` does, so `redirect` and `html` are known and `draw-rect` is not.
 Its prelude definitions go to a copy of the server prelude (`server-prelude-<hash>/prelude.ys`).
 

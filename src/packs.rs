@@ -1,6 +1,6 @@
 //! `pack://<pack>/<path>` addresses: a package's own assets and data files
 //! (docs/plugins.md, "Package assets"). A pack is a game's `plugins/<name>/`
-//! or a built-in `packages/<name>/` the game asks for with `requires:`; its
+//! or a built-in `plugins/<name>/` the game asks for with `requires:`; its
 //! files are laid out like a game's (`assets/`, `prefabs/`, `lang/`, ...).
 //! `pack://kenney-ui/buttons/blue` as a sprite reads
 //! `plugins/kenney-ui/assets/buttons/blue.png`, as a prefab
@@ -34,37 +34,43 @@ pub fn split(name: &str) -> Option<(&str, &str)> {
 }
 
 /// The folder a pack's files are in, for the game in `game_dir`: its own
-/// `plugins/<pack>/`, else the built-in package when the game requires it.
+/// `plugins/<pack>/`, else the built-in plugin when the game requires it.
 pub fn folder(disk: &dyn Disk, game_dir: &Path, pack: &str) -> Result<PathBuf, String> {
     let own = game_dir.join("plugins").join(pack);
     if disk.is_dir(&own) {
+        if !wanted(disk, game_dir).0.iter().any(|w| w == pack) {
+            return Err(format!("{SCHEME}{pack}/: plugins/{pack}/ isn't turned on; add it to config's requires: [{pack}] to use its files"));
+        }
         return Ok(own);
     }
     if crate::game::builtin_names().contains(&pack) {
-        if !wanted(disk, game_dir).iter().any(|w| w == pack) {
-            return Err(format!("{SCHEME}{pack}/: {pack} is a built-in package; add it to config's requires: [{pack}] to use its files"));
+        if !wanted(disk, game_dir).1.iter().any(|w| w == pack) {
+            return Err(format!("{SCHEME}{pack}/: {pack} is a built-in plugin; add it to config's requires: [{pack}] to use its files"));
         }
         return builtin_folder(game_dir, pack)
-            .ok_or_else(|| format!("{SCHEME}{pack}/: the built-in package's files aren't next to the engine (no packages/{pack}/ folder)"));
+            .ok_or_else(|| format!("{SCHEME}{pack}/: the built-in plugin's files aren't next to the engine (no plugins/{pack}/ folder)"));
     }
     Err(format!("{SCHEME}{pack}/: the game has no package {pack:?} (add it with `gay-engine pkg add`, into plugins/{pack}/)"))
 }
 
-/// Where a built-in package's files (not its code, which is in the
-/// binary) are: copied beside the game by `bundle` (`<game>/packages/`),
-/// beside the binary, or in the engine's source tree.
+/// Where a built-in plugin's files (not its code, which is in the binary)
+/// are: copied beside the game by `bundle` (`<game>/builtin-plugins/`),
+/// beside the binary (`builtin-plugins/`), or in the engine's source tree
+/// (`plugins/`).
 fn builtin_folder(game_dir: &Path, pack: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-    [Some(game_dir.join("packages")), exe.map(|e| e.join("packages")), Some(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/packages")))]
+    [Some(game_dir.join("builtin-plugins")), exe.map(|e| e.join("builtin-plugins")), Some(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/plugins")))]
         .into_iter()
         .flatten()
         .map(|d| d.join(pack))
         .find(|d| d.is_dir())
 }
 
-/// The built-in packages each game loads, by game folder, so a sound
-/// played every frame doesn't read the sources again. Game::load sets it.
-static WANTED: std::sync::Mutex<Vec<(PathBuf, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+/// The plugins each game loads, (its own, built-in), by game folder, so a
+/// sound played every frame doesn't read the sources again. Game::load
+/// sets it.
+type Wanted = (Vec<String>, Vec<String>);
+static WANTED: std::sync::Mutex<Vec<(PathBuf, Wanted)>> = std::sync::Mutex::new(Vec::new());
 
 /// Each game's override map (config `assets: {override: ...}`,
 /// src/pack_override.rs), by game folder. Game::load sets it from config().
@@ -96,37 +102,33 @@ fn warn_renamed(old: &str, new_file: &str) {
     eprintln!("warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address");
 }
 
-/// The built-in packages the game in `game_dir` loads (src/game.rs
-/// `game_texts`), as its last load found them.
-pub fn set_wanted(game_dir: &Path, packages: &[String]) {
+/// The plugins the game in `game_dir` loads, (its own plugins/<name>/
+/// folders, built-in), as its last load found them (src/game.rs
+/// `wanted_plugins`).
+pub fn set_wanted(game_dir: &Path, wanted: Wanted) {
     let mut w = WANTED.lock().unwrap_or_else(|e| e.into_inner());
     w.retain(|(d, _)| d != game_dir);
-    w.push((game_dir.to_path_buf(), packages.to_vec()));
+    w.push((game_dir.to_path_buf(), wanted));
 }
 
-/// The built-in packages the game loads: as its last load found them, or
-/// read from its sources now.
-fn wanted(disk: &dyn Disk, game_dir: &Path) -> Vec<String> {
+/// The plugins the game loads, (own, built-in): as its last load found
+/// them, or read from its config now.
+fn wanted(disk: &dyn Disk, game_dir: &Path) -> Wanted {
     if let Some((_, p)) = WANTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, _)| d == game_dir) {
         return p.clone();
     }
-    crate::game::game_texts(disk, game_dir).map(|(_, p)| p).unwrap_or_default()
+    crate::game::wanted_plugins(disk, game_dir)
 }
 
 /// Every pack the game has, by name, with its folder: its plugins, then the
-/// built-in packages it requires (those whose files are found). A plugin
+/// built-in plugins it requires (those whose files are found). A plugin
 /// of the same name hides the built-in one.
 pub fn all(disk: &dyn Disk, game_dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut out: Vec<(String, PathBuf)> = disk
-        .list(&game_dir.join("plugins"))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|p| disk.is_dir(p))
-        .filter_map(|p| Some((p.file_name()?.to_str()?.to_string(), p)))
-        .filter(|(n, _)| valid_name(n))
-        .collect();
+    let (own, builtin) = wanted(disk, game_dir);
+    let mut out: Vec<(String, PathBuf)> =
+        own.into_iter().filter(|n| valid_name(n)).map(|n| (n.clone(), game_dir.join("plugins").join(n))).filter(|(_, p)| disk.is_dir(p)).collect();
     out.sort();
-    for w in wanted(disk, game_dir) {
+    for w in builtin {
         if !out.iter().any(|(n, _)| *n == w)
             && let Some(d) = builtin_folder(game_dir, &w) {
             out.push((w, d));
@@ -201,7 +203,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/ui/assets/buttons")).unwrap();
-        std::fs::write(dir.join("main.ys"), "!ys-0\n").unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():: {requires: [ui]}\n").unwrap();
         std::fs::write(dir.join("assets/a.png"), b"own").unwrap();
         std::fs::write(dir.join("plugins/ui/assets/buttons/blue.png"), b"pack").unwrap();
         let mut a = GameAssets::of(&dir);
@@ -214,6 +216,10 @@ mod tests {
         let e = a.read("pack://hex/x.png").unwrap_err();
         assert!(e.contains("requires: [hex]"), "{e}");
         assert_eq!(all(&crate::platform::Native, &dir), [("ui".to_string(), dir.join("plugins/ui"))]);
+        // A folder config doesn't require has no addresses.
+        std::fs::create_dir_all(dir.join("plugins/idle/assets")).unwrap();
+        std::fs::write(dir.join("plugins/idle/assets/x.png"), b"idle").unwrap();
+        assert!(GameAssets::of(&dir).read("pack://idle/x.png").unwrap_err().contains("requires: [idle]"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

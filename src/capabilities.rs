@@ -1,5 +1,5 @@
 //! Config `requires:`: the capabilities a game can't run without, such as
-//! `requires: [webgpu, physics]`, the built-in packages it loads
+//! `requires: [webgpu, physics]`, the built-in plugins it loads
 //! (`requires: [hex]`, docs/plugins.md) and the native plugins it calls
 //! (`requires: [spatial]`, docs/plugins.md "Native plugins"). The engine checks them before the game
 //! starts and refuses with a message that names what is missing, instead of
@@ -30,9 +30,9 @@ fn native_missing(name: &str) -> Option<String> {
 }
 
 /// Check config `requires:` against this desktop engine. `loaded` are the
-/// plugins the game loaded (built-in packages and its own `plugins/<name>/`,
+/// plugins the game loaded (built-in plugins and its own `plugins/<name>/`,
 /// which stands in for the built-in of that name), `builtin` all the
-/// built-in packages this engine has, `native` its native plugins.
+/// built-in plugins this engine has, `native` its native plugins.
 pub fn check_requires(need: Option<&Value>, loaded: &[String], builtin: &[&str], native: &[&str]) -> Result<()> {
     let missing = |name: &str| if native.contains(&name) { None } else { native_missing(name) };
     check_requires_with(need, missing, "engine", loaded, builtin, native)
@@ -59,7 +59,11 @@ pub fn check_requires_with(
         let Some(name) = n.as_str() else {
             bail!("config requires: want capability names like physics, got {n}");
         };
-        // A native plugin's YS half can be a built-in package of the same
+        // Every folder in plugins/ (src/plugin_manifest.rs ALL_LOCAL).
+        if name == "plugins/*" {
+            continue;
+        }
+        // A native plugin's YS half can be a built-in plugin of the same
         // name (yarn): loaded, it still needs the natives.
         let is_loaded = loaded.iter().any(|l| l == name);
         if is_loaded && !native.contains(&name) {
@@ -67,13 +71,13 @@ pub fn check_requires_with(
         }
         if !is_loaded && builtin.contains(&name) {
             bail!(
-                "config requires the built-in package {name}, but it wasn't loaded: write the list on one line \
+                "config requires the built-in plugin {name}, but it wasn't loaded: write the list on one line \
                  in config(), like requires: [{name}], so the engine sees it before running the game"
             );
         }
         if !ALL.contains(&name) && !native.contains(&name) {
             bail!(
-                "config requires: unknown capability or package {name:?}; a newer GAY Engine may have it (this one knows {}{})",
+                "config requires: unknown capability or plugin {name:?}; a newer GAY Engine may have it (this one knows {}{})",
                 ALL.join(", "),
                 builtin.iter().chain(native).map(|b| format!(", {b}")).collect::<String>()
             );
@@ -109,7 +113,7 @@ mod tests {
         let e = check_requires_with(Some(&json!(["audio"])), without_audio, "browser", &[], &[], &[]).unwrap_err().to_string();
         assert_eq!(e, "this game needs audio (built without it), which this browser doesn't have");
         let e = check(json!(["teleport"])).unwrap_err().to_string();
-        assert!(e.contains("unknown capability or package \"teleport\"") && e.contains("newer GAY Engine") && e.contains("webgpu"), "{e}");
+        assert!(e.contains("unknown capability or plugin \"teleport\"") && e.contains("newer GAY Engine") && e.contains("webgpu"), "{e}");
         assert!(check(json!("physics")).unwrap_err().to_string().contains("want a list"));
         assert!(check(json!([1])).unwrap_err().to_string().contains("want capability names"));
         // The desktop engine built with its default features has them all.
@@ -124,7 +128,7 @@ mod tests {
         let check = |v: Value| check_requires_with(Some(&v), without_audio, "engine", &loaded, &["hex", "procgen"], &[]);
         assert!(check(json!(["physics", "hex"])).is_ok());
         let e = check(json!(["procgen"])).unwrap_err().to_string();
-        assert!(e.contains("built-in package procgen") && e.contains("requires: [procgen]"), "{e}");
+        assert!(e.contains("built-in plugin procgen") && e.contains("requires: [procgen]"), "{e}");
         let e = check(json!(["teleport"])).unwrap_err().to_string();
         assert!(e.contains("procgen"), "{e}");
     }

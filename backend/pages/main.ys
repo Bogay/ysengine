@@ -1,9 +1,9 @@
 !ys-0
 
-# Pages from templates (docs/packages/template.md) on gay-server: a layout,
+# Pages from templates (docs/plugins/template.md) on gay-server: a layout,
 # a page that extends it, a partial with locals, and one block alone for a
 # request that only wants the list (as htmx asks for a fragment). /shelf
-# is the same list written with the html package (docs/packages/html.md):
+# is the same list written with the html package (docs/plugins/html.md):
 # HTML as YAML data, using the template layout as its partial. /about is
 # Markdown (docs/markdown.md, md-page) with YAML front matter, read from
 # content/about.md and put into the same layout; /site.css comes from public/.

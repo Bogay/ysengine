@@ -280,7 +280,7 @@ defn get-user(req):
   more than 10 means too many tries this minute.
 
 `backend/server-leaderboard` keeps its scores this way, and `backend/cloud-saves` (the server of the
-[cloud-save](packages/cloud-save.md) package) keeps game saves with a version per slot.
+[cloud-save](plugins/cloud-save.md) package) keeps game saves with a version per slot.
 
 ### Files: blobs
 
@@ -318,7 +318,7 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   "kind" "description" "engine" "requires" "files" "size"}`, where `hash` is the files'
   `sha256-...` that `plugins.lock` keeps. It refuses (`{"ok" false "error" ..}`) a file that
   isn't a `.gay`, files that don't match the package's index, and a `plugin.yaml` without a
-  name and a whole version (`1.2.0`). The registry package uses it (packages/registry).
+  name and a whole version (`1.2.0`). The registry package uses it (plugins/registry).
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
 - `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
   `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
@@ -358,7 +358,7 @@ Done by the server, so secrets are compared and checked the safe way:
   (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`.
   Without keys the signature isn't checked, which OpenID Connect allows only for a token
   the server got straight from the provider's token endpoint over TLS: never give such a
-  call one a browser or a game sent. The auth package uses it ([docs/packages/auth.md](packages/auth.md#sign-in-with-openid-connect)).
+  call one a browser or a game sent. The auth package uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)).
 
 ### Passwords
 
@@ -462,19 +462,19 @@ Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
 
-### Built-in packages
+### Built-in plugins
 
-app.yaml `requires:` loads built-in packages before main.ys, as a game's `requires:`
+app.yaml `requires:` loads built-in plugins before main.ys, as a game's `requires:`
 does. gay-server has the ones that need no engine:
 
 | Package | What it does |
 |---|---|
-| [template](packages/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
-| [session](packages/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
-| [rate-limit](packages/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
-| [auth](packages/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
-| [registry](packages/registry.md) | a package registry for `gay-engine pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `backend/registry` is an app on it |
-| [html](packages/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
+| [template](plugins/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
+| [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
+| [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
+| [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
+| [registry](plugins/registry.md) | a package registry for `gay-engine pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `backend/registry` is an app on it |
+| [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins
 (docs/plugins.md), so `requires: [markdown]` loads nothing more; it says the app
@@ -546,7 +546,7 @@ headers htmx sends and reads:
 | `htmx-redirect(url)`, `htmx-refresh()` | a full page load of url, or a reload |
 
 The `result` helpers wrap any answer, asks included, as `after` does. With the
-[html](packages/html.md) package, a page is a tree with `block`s, and the part is one of
+[html](plugins/html.md) package, a page is a tree with `block`s, and the part is one of
 them: `htmx-view(req \(html-render(page data)) \(html-render-block(page "items" data)))`.
 
 [`backend/htmx-todo`](../backend/htmx-todo/) is a todo list in about 150 lines: adding,
@@ -572,7 +572,7 @@ blobs: .data/blobs    # the blob asks' files (with --db, beside that file)
 tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
-requires: [template]  # built-in packages to load (see "Built-in packages")
+requires: [template]  # built-in plugins to load (see "Built-in plugins")
 content: [content]    # folders of text read at load (see "Content and static files")
 static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
@@ -845,7 +845,7 @@ before the next test.
 
 `gay-server lint <app>...` checks an app's program without running it, with the rules of
 [`gay-engine lint`](lint.md) (its `-D`/`-W`/`-A`, `--strict` and `--json`, `lint.yaml`, `# lint: allow`). It knows
-what an isolate has loaded before the app: the server prelude and the built-in packages
+what an isolate has loaded before the app: the server prelude and the built-in plugins
 `app.yaml` requires, so `html`, `redirect` or `content-file` are not unknown names, while a
 typo, a name only games have (`draw-rect`) or a YAML slip such as `page: "post" req` still
 is. Defining `not-found` or `not-allowed` is not reported as shadowing the prelude.

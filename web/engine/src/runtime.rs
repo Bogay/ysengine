@@ -384,7 +384,7 @@ impl Default for YsInstance {
     }
 }
 
-/// The built-in packages' `.ys` files and `plugin.yaml` (build/prelude.rs),
+/// The built-in plugins' `.ys` files and `plugin.yaml` (build/prelude.rs),
 /// as src/game.rs has them.
 const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// Their lint.yaml and lint/*.ys files.
@@ -426,7 +426,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         let manifests: Vec<(String, String)> =
             manifests.into_iter().filter_map(|(p, t)| Some((p.strip_prefix("plugins/")?.split('/').next()?.to_string(), t))).collect();
         disk.extend(crate::plugin_manifest::wasm_stubs(&manifests));
-        // The built-in packages the game requires: their code, for the
+        // The built-in plugins the game requires: their code, for the
         // names they define, as src/files.rs does with src/game.rs's copy.
         let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, PACKAGES);
         if req.get("lint-files").is_none() {

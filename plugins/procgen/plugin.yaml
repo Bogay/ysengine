@@ -1,0 +1,7 @@
+# An optional package (docs/plugins/procgen.md): a game turns it on with
+# `requires: [procgen]`, or copies this folder into its plugins/.
+name: procgen
+version: "0.1.0"
+engine: "0.3"
+kind: ys
+description: Seeded level makers - cellular-automata caves, BSP rooms, random walks and Poisson-disc points - that return plain grids and points.

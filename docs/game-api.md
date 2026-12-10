@@ -29,32 +29,34 @@ from a `sources.json` list that `web/serve.py`, `web/build-artifact.sh` and
 
 ## Plugins
 
-Folders in a game's `plugins/` are plugins: their `*.ys` files load with
+Folders in a game's `plugins/` are plugins, and config `requires:` turns them
+on: a folder nothing requires doesn't load ([Turning plugins
+on](plugins.md#turning-plugins-on)). A required plugin's `*.ys` files load with
 `src/*.ys`, by file name, so a library plugin numbered `05-` is there for
-`src/10-world.ys`. `plugins()` and `plugin?(name)` say which a game has. An
+`src/10-world.ys`. `plugins()` and `plugin?(name)` say which a game loads. An
 optional `plugins/<name>/plugin.yaml` manifest gives its version, the engine
 and other plugins it needs (`plugin-info(name)` reads it), and config's
 `plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
 own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
-<source>` installs a plugin from a git repository, an archive or a folder and pins
-it in `plugins.lock` ([Packages](plugins.md#packages)). A plugin's own art, sounds and
+<source>` installs a plugin from a git repository, an archive or a folder, pins
+it in `plugins.lock` and adds it to `requires:` ([Packages](plugins.md#packages)). A plugin's own art, sounds and
 data files are named by address, `pack://<plugin>/<path>` ([Package
 assets](plugins.md#package-assets)). A plugin can also be a WebAssembly module, built
 from Rust or another language, whose functions YS calls (`kind: wasm`, [WebAssembly
 plugins](plugins.md#webassembly-plugins)). See [plugins.md](plugins.md).
 
-Optional packages ship with the engine in `packages/`, shaped like plugins:
-[hex](packages/hex.md) has hex grid coordinates, lines, rings and paths, and
-[procgen](packages/procgen.md) makes seeded caves, rooms, random walks and
-Poisson-disc points, and [yarn](packages/yarn.md) plays branching dialogue written in
+Built-in plugins ship with the engine in `plugins/`:
+[hex](plugins/hex.md) has hex grid coordinates, lines, rings and paths, and
+[procgen](plugins/procgen.md) makes seeded caves, rooms, random walks and
+Poisson-disc points, and [yarn](plugins/yarn.md) plays branching dialogue written in
 Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
-[avg](packages/avg.md) plays adventure stories built and verified by avgc from
-`story/*.ir.json`, [template](packages/template.md) fills text with data from
-`{{ }}` templates, [html](packages/html.md) writes HTML as YAML data, Pug-style
-(both also in gay-server apps), and [sdf](packages/sdf.md) draws 2D shapes kept as data
+[avg](plugins/avg.md) plays adventure stories built and verified by avgc from
+`story/*.ir.json`, [template](plugins/template.md) fills text with data from
+`{{ }}` templates, [html](plugins/html.md) writes HTML as YAML data, Pug-style
+(both also in gay-server apps), and [sdf](plugins/sdf.md) draws 2D shapes kept as data
 (signed distance fields, smoothly joined) and measures them for hit tests, and
-[credits](packages/credits.md) is a credits screen listing every third-party part the
-game ships with and its licence, and [windows](packages/windows.md) has helpers for games with several windows (boxes on the desktop, overlaps, shrinking windows), and [cloud-save](packages/cloud-save.md) keeps save slots
+[credits](plugins/credits.md) is a credits screen listing every third-party part the
+game ships with and its licence, and [windows](plugins/windows.md) has helpers for games with several windows (boxes on the desktop, overlaps, shrinking windows), and [cloud-save](plugins/cloud-save.md) keeps save slots
 on a server too (the gay-server app `backend/cloud-saves`), so progress follows the player to
 another device. Copy one into a game's `plugins/` to use it.
 
@@ -132,11 +134,11 @@ without their cargo features); a browser may not:
 The renderer itself is the player's choice (`?renderer=` in the browser), never the game's:
 `requires` only refuses to start where the game can't work.
 
-`requires` also names the **built-in packages** a game uses, such as `requires: [hex]`:
-optional modules that ship with the engine (in `packages/`) but load only into games that
+`requires` also names the **built-in plugins** a game uses, such as `requires: [hex]`:
+optional modules that ship with the engine (in `plugins/`) but load only into games that
 ask for them, so their names don't fill every game's namespace. Write the list on one line
 so the engine sees it before running the game. See
-[plugins.md](plugins.md#built-in-packages).
+[plugins.md](plugins.md#built-in-plugins).
 
 It names the **native plugins** a game calls too, such as `requires: [spatial]`: functions
 written in Rust and built into the engine, which YS calls like any other and which answer in
@@ -197,7 +199,7 @@ that has it, so it can place windows. A window move, resize, focus change or clo
 turn-based game. The window data is part of the recorded input, so replays and online play
 see the same windows; `shot` opens no other windows (its input has no `windows`).
 `games/portholes` shows one small world through three windows, with the
-[windows](packages/windows.md) package's helpers.
+[windows](plugins/windows.md) package's helpers.
 
 In a browser each window is a popup when the browser lets the page open one (most do only
 just after a click or key, so open windows from an update that reads a press), and otherwise a
@@ -464,7 +466,7 @@ show its own "leave site?" prompt instead.
 | `{"font-fallback" "auto"}` | draw the CJK characters a font lacks with a font the player has installed instead of the missing glyph (the browser uses its own fonts). The value picks the style, since Han characters look different in Chinese, Japanese and Korean: `auto` (the player's language), `zh-hans`, `zh-hant`, `ja`, `ko`, or `off`. They measure one em either way (see [text](prelude/text.md)). What it draws depends on the player's fonts, so use it for tools and debug text, not for a game's own art; the editor turns it on. Also honoured from `init` |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
-| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, copy, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in packages); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](prelude/fs.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, copy, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in plugins); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. With `"as" "image" "name" n` the response is a PNG or JPEG that sprites, tilemaps and meshes draw by name `n` (answer `{"ok" true "status" 200 "image" n "size" [w h]}`). See [http](prelude/http.md) |
 | `{"image-drop" "tile-5-3-12"}` | forget an image fetched with `"as" "image"` (a tile cache stays bounded). See [http](prelude/http.md#images) |
 | `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online and in hosted games. See [source](prelude/source.md) and [plugins.md](plugins.md#sources) |

@@ -13,8 +13,8 @@
   request: {path: /docs/getting-started}
   reply: {status: 200}
 
-- name: a package doc from docs/packages/ is a page
-  request: {path: /docs/packages/hex}
+- name: a package doc from docs/plugins/ is a page
+  request: {path: /docs/plugins/hex}
   reply: {status: 200}
 
 - name: docs/prelude/README.md is the prelude's index, with its modules beside it
@@ -38,9 +38,17 @@
   reply: {status: 404}
 
 - name: the docs' pictures are served beside them
-  request: {path: /docs/packages/procgen.png}
+  request: {path: /docs/plugins/procgen.png}
   reply: {status: 200, headers: {content-type: image/png}}
 
 - name: /repl/ is there (a note locally; the Website workflow puts the REPL in its place)
   request: {path: /repl/}
+  reply: {status: 200}
+
+- name: /examples/ and /apps/ are there (notes locally; the workflow puts the galleries in their place)
+  request: {path: /examples/}
+  reply: {status: 200}
+
+- name: the apps
+  request: {path: /apps/}
   reply: {status: 200}

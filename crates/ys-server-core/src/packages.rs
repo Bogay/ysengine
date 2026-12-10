@@ -1,14 +1,14 @@
-//! The built-in packages (`packages/<name>/`) a gay-server app can load with
+//! The built-in plugins (`plugins/<name>/`) a gay-server app can load with
 //! app.yaml `requires: [name]`: those that need nothing from the engine, only
 //! the server prelude. A native plugin's name (`markdown`) works there too:
 //! every isolate has the native plugins already, so it loads nothing and
 //! only says the app uses it. Each one's `.ys` files are built in, as the engine
 //! builds them into games (build/prelude.rs), so a one-file build and the
 //! Workers module have them too. A package may ship SQL migrations
-//! (`packages/<name>/migrations/*.sql`) for its own tables: they run before
+//! (`plugins/<name>/migrations/*.sql`) for its own tables: they run before
 //! the app's, once each, named `<name>/<file>`.
 
-/// A built-in package: its name, the packages its plugin.yaml `requires`,
+/// A built-in plugin: its name, the packages its plugin.yaml `requires`,
 /// and its top-level `.ys` files.
 pub struct Package {
     pub name: &'static str,
@@ -22,38 +22,38 @@ pub const PACKAGES: &[Package] = &[
     Package {
         name: "template",
         requires: &[],
-        files: &[("05-template.ys", include_str!("../../../packages/template/05-template.ys"))],
+        files: &[("05-template.ys", include_str!("../../../plugins/template/05-template.ys"))],
         migrations: &[],
     },
     Package {
         name: "html",
         requires: &["template"],
-        files: &[("10-html.ys", include_str!("../../../packages/html/10-html.ys"))],
+        files: &[("10-html.ys", include_str!("../../../plugins/html/10-html.ys"))],
         migrations: &[],
     },
     Package {
         name: "rate-limit",
         requires: &[],
-        files: &[("10-rate-limit.ys", include_str!("../../../packages/rate-limit/10-rate-limit.ys"))],
+        files: &[("10-rate-limit.ys", include_str!("../../../plugins/rate-limit/10-rate-limit.ys"))],
         migrations: &[],
     },
     Package {
         name: "session",
         requires: &[],
-        files: &[("10-session.ys", include_str!("../../../packages/session/10-session.ys"))],
+        files: &[("10-session.ys", include_str!("../../../plugins/session/10-session.ys"))],
         migrations: &[],
     },
     Package {
         name: "auth",
         requires: &["session", "rate-limit"],
-        files: &[("20-auth.ys", include_str!("../../../packages/auth/20-auth.ys"))],
-        migrations: &[("001-accounts.sql", include_str!("../../../packages/auth/migrations/001-accounts.sql"))],
+        files: &[("20-auth.ys", include_str!("../../../plugins/auth/20-auth.ys"))],
+        migrations: &[("001-accounts.sql", include_str!("../../../plugins/auth/migrations/001-accounts.sql"))],
     },
     Package {
         name: "registry",
         requires: &["auth"],
-        files: &[("30-registry.ys", include_str!("../../../packages/registry/30-registry.ys"))],
-        migrations: &[("001-registry.sql", include_str!("../../../packages/registry/migrations/001-registry.sql"))],
+        files: &[("30-registry.ys", include_str!("../../../plugins/registry/30-registry.ys"))],
+        migrations: &[("001-registry.sql", include_str!("../../../plugins/registry/migrations/001-registry.sql"))],
     },
 ];
 
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn requires_match_plugin_yaml() {
         for p in PACKAGES {
-            let path = format!("{}/../../packages/{}/plugin.yaml", env!("CARGO_MANIFEST_DIR"), p.name);
+            let path = format!("{}/../../plugins/{}/plugin.yaml", env!("CARGO_MANIFEST_DIR"), p.name);
             let text = std::fs::read_to_string(&path).unwrap();
             let v: serde_json::Value = serde_yaml_ng::from_str(&text).unwrap();
             let want: Vec<&str> = v.get("requires").and_then(|r| r.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();

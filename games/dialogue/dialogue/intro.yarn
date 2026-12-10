@@ -1,4 +1,4 @@
-// The dialogue's script, in Yarn Spinner's language (docs/packages/yarn.md).
+// The dialogue's script, in Yarn Spinner's language (docs/plugins/yarn.md).
 // The lines are English here; lang/es.yaml has them in Spanish under
 // dialogue.intro.<id>, by each line's #line: id. Markup is rich text's
 // (docs/prelude/rich.md), plus the game's own tags [hero], [npc] and

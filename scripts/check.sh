@@ -106,14 +106,14 @@ fi
 # (storage and crypto asks for real), the website's export (its links), the leaderboard's 42 HTTP checks on
 # backend/server-leaderboard, the cloud-saves flows (backend/cloud-saves/e2e.mjs),
 # channels over real streams (backend/live-board/e2e.mjs), signing in with
-# the fake GitHub (packages/auth/e2e.mjs; backend/level-hub/e2e.mjs in a
+# the fake GitHub (plugins/auth/e2e.mjs; backend/level-hub/e2e.mjs in a
 # browser), a package registry with gay-engine pkg (backend/registry/e2e.mjs),
 # both targets, and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
 # as a Cloudflare Worker.
 server_apps() {
   cargo build --release --quiet -p gay-server || return 1
   local rc=0
-  for t in backend/*/test packages/*/test-app/test packages/auth/fake-github/test crates/gay-server/tests/asks-app/test; do
+  for t in backend/*/test plugins/*/test-app/test plugins/auth/fake-github/test crates/gay-server/tests/asks-app/test; do
     [ -d "$t" ] || continue
     echo "== ${t%/test}"
     target/release/gay-server test "${t%/test}" --db || rc=1
@@ -128,8 +128,8 @@ server_apps() {
     GAY_SERVER=target/release/gay-server node backend/cloud-saves/e2e.mjs || rc=1
     echo "== backend/live-board: e2e.mjs"
     GAY_SERVER=target/release/gay-server node backend/live-board/e2e.mjs || rc=1
-    echo "== packages/auth: e2e.mjs"
-    node packages/auth/e2e.mjs || rc=1
+    echo "== plugins/auth: e2e.mjs"
+    node plugins/auth/e2e.mjs || rc=1
     echo "== backend/level-hub: e2e.mjs"
     NODE_PATH="$(npm root -g)" node backend/level-hub/e2e.mjs || rc=1
     echo "== backend/registry: e2e.mjs"
@@ -264,9 +264,9 @@ if [ $full = 1 ] || echo "${changed:-}" | grep -q '^crates/ysc/'; then
   step vm-parity scripts/vm-parity.sh
 fi
 
-# Built-in packages (packages/<name>/): their tests in a throwaway game, and
+# Built-in plugins (plugins/<name>/): their tests in a throwaway game, and
 # vendored copies in games/*/plugins/ must match. Quick, so always all of them.
-if ls -d packages/*/ >/dev/null 2>&1; then
+if ls -d plugins/*/ >/dev/null 2>&1; then
   step package-tests scripts/test-packages.sh
 fi
 

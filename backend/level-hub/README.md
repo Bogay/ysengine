@@ -1,11 +1,11 @@
 # Level hub on gay-server
 
 A site where players share levels for a game, and the game fetches them: the
-example for the [auth package](../../docs/packages/auth.md) (accounts with a
+example for the [auth package](../../docs/plugins/auth.md) (accounts with a
 password or GitHub, linking, API tokens, link codes), with
-[session](../../docs/packages/session.md) and
-[rate-limit](../../docs/packages/rate-limit.md) under it. Pages are
-server-rendered with the [html package](../../docs/packages/html.md); htmx
+[session](../../docs/plugins/session.md) and
+[rate-limit](../../docs/plugins/rate-limit.md) under it. Pages are
+server-rendered with the [html package](../../docs/plugins/html.md); htmx
 posts the upload form when it loads, and every form works without it.
 
 ```bash
@@ -18,7 +18,7 @@ NODE_PATH=$(npm root -g) node backend/level-hub/e2e.mjs  # a browser, the fake G
 
 ```bash
 FAKE_CLIENT_ID=cid FAKE_CLIENT_SECRET=sec \
-  target/release/gay-server run packages/auth/fake-github --port 9771 &
+  target/release/gay-server run plugins/auth/fake-github --port 9771 &
 GITHUB_BASE=http://127.0.0.1:9771 GITHUB_API=http://127.0.0.1:9771 \
 GITHUB_CLIENT_ID=cid GITHUB_CLIENT_SECRET=sec PUBLIC_URL=http://127.0.0.1:8787 \
   target/release/gay-server dev backend/level-hub --fetch-also 127.0.0.1:9771

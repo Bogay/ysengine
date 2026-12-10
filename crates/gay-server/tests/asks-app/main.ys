@@ -15,21 +15,21 @@ routes =::
 
 defn token(req):
   asks:
-    hex =: ask(random-hex(4))
-    tok =: str('t_' hex)
-    h =: ask(sha256(tok))
-    r =: ask(sql('INSERT INTO t (h) VALUES (?)' h))
+    hex =: ask(fetch('https://api.example.com/hex'))
+    tok =: str('t_' hex.body)
+    h =: ask(fetch("https://api.example.com/hash/$tok"))
+    r =: ask(fetch('https://api.example.com/save' hash-map('method' 'post' 'body' h.body)))
     if r.ok:
-      json(201 hash-map('token' tok 'h' h))
+      json(201 hash-map('token' tok 'h' h.body))
       json(500 hash-map())
 
 defn early(req):
   asks:
-    r =: ask(sql('SELECT 1'))
-    when empty?(r.rows):
+    r =: ask(fetch('https://api.example.com/rows'))
+    when empty?(r.body):
       json: 404 hash-map('error' 'none')
     ask: sleep(5)
-    json: hash-map('rows' r.rows)
+    json: hash-map('rows' r.body)
 
 defn each(req):
   asks:
@@ -56,8 +56,8 @@ defn plain(req):
 
 defn load(id):
   asks:
-    r =: ask(sql('SELECT ?' id))
-    =>: first(r.rows)
+    r =: ask(fetch("https://api.example.com/rows/$id"))
+    =>: first(r.body)
 
 defn nested(req):
   asks:

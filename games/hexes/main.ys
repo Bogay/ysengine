@@ -1,12 +1,12 @@
 !ys-0
 
-# HEXES: the hex package (packages/hex, docs/packages/hex.md) on a small
+# HEXES: the hex package (plugins/hex, docs/plugins/hex.md) on a small
 # map. Point at a hex to see the way there and how far it is; click to walk
 # there. The shaded hexes are those within 3 moves. Tab switches between
 # pointy tops (odd-r rows) and flat tops (odd-q columns); the map is the
 # same rows of text read the other way.
 #
-# `requires: [hex]` in config loads the built-in package.
+# `requires: [hex]` in config loads the built-in plugin.
 
 W =: 640
 H =: 400

@@ -1,6 +1,6 @@
 # backend/registry
 
-A package registry for `gay-engine pkg` ([docs/packages/registry.md](../../docs/packages/registry.md)):
+A package registry for `gay-engine pkg` ([docs/plugins/registry.md](../../docs/plugins/registry.md)):
 the registry package's routes, plus a way to get an API token.
 
 ```bash

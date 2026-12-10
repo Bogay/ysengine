@@ -1,13 +1,17 @@
 # Plugins
 
-A plugin is a folder of YAMLScript files that a game (or the editor) picks up
-by having it in its `plugins/` folder. There is nothing to register: drop the
-folder in, and the engine loads it, on the desktop, in the browser, in
-`test`, `shot`, `bench` and `bundle`, and with hot reload.
+Everything a game loads besides its own code is a **plugin**: a folder of
+YAMLScript files in the game's `plugins/`, a built-in plugin that ships
+with the engine, a [WebAssembly module](#webassembly-plugins), a
+[program that reads the outside world](#sources), or a
+[native plugin](#native-plugins) compiled into the engine. What a plugin is
+made of is its `kind` (`ys`, the default; `assets`, `wasm`, `source`,
+`native`). A **package** is the shippable form of a plugin: the `.gay` file
+that [`gay-engine pkg`](#packages) fetches, pins and publishes.
 
 ```
 games/mygame/
-  main.ys
+  main.ys              # config() says requires: [trail]
   src/10-world.ys
   plugins/
     trail/
@@ -16,17 +20,44 @@ games/mygame/
       README.md        # anything else is left alone
 ```
 
-To share a plugin between games, copy its folder into each game's
-`plugins/`, or install it with [`gay-engine pkg`](#packages), which also
-remembers where it came from and can update it. A plugin is plain YS, so it works everywhere the game does. It can
-use the prelude and draw, return effects and read input like any game code,
-but it can't add new native features. For work too slow in YS, a plugin can be a
-[WebAssembly module](#webassembly-plugins) built from Rust, C, Zig or anything that
-compiles to one, or a [native plugin](#native-plugins) built into the engine.
+## Turning plugins on
+
+A game loads exactly the plugins its config `requires:` names, and what
+those require in their own `plugin.yaml`, in turn. There is no other switch:
+a folder in `plugins/` that nothing requires doesn't load (the engine warns,
+and `gay-engine lint` says so as `unused-plugin`).
+
+```yaml
+defn config()::
+  title: Sparks
+  requires: [trail, hex, physics]   # plugins and capabilities, on one line
+```
+
+- Write the list **on one line in config() in main.ys**. The engine reads it
+  from main.ys before running any of the game's code, so it knows which
+  plugins to load first.
+- Each name is a capability (`physics`), a native plugin (`spatial`), a
+  folder in the game's `plugins/`, or a [built-in plugin](#built-in-plugins),
+  looked up in that order. A folder of the game's own stands in for the
+  built-in plugin of that name.
+- `gay-engine pkg add` adds the name it installs to the list for you.
+- `requires: [plugins/*]` turns on every folder in `plugins/`. The editor
+  uses it, so its tools and the editor plugins you install load without
+  being named one by one.
+
+The same holds on the desktop, in the browser, in `test`, `shot`, `bench`
+and `bundle`, and with hot reload. To share a plugin between games, install
+it with [`gay-engine pkg`](#packages), which also remembers where it came
+from and can update it, or copy its folder. A `ys` plugin is plain YS, so it
+works everywhere the game does. It can use the prelude and draw, return
+effects and read input like any game code, but it can't add new native
+features: for work too slow in YS, use a [WebAssembly module](#webassembly-plugins)
+built from Rust, C, Zig or anything that compiles to one, or a
+[native plugin](#native-plugins) built into the engine.
 
 ## Load order
 
-A plugin's `*.ys` files load **together with the game's `src/*.ys`, by file
+A required plugin's `*.ys` files load **together with the game's `src/*.ys`, by file
 name**, after the prelude and before `main.ys`. When a file in `src/` and a
 plugin's file have the same name, the `src/` one goes first, then plugins
 in name order. So number a plugin's files by what they need:
@@ -123,14 +154,14 @@ plugin-info("spatial")  # {"name" "spatial" "kind" "native" "version" "0.2.0" "l
 ```
 
 `"notice"` is there too when the plugin ships notice text (avg's is the licence
-of the avgc VM it includes). A built-in package with a native half (`yarn`,
+of the avgc VM it includes). A built-in plugin with a native half (`yarn`,
 `avg`) gives its manifest, with the native half's info under `"native"`.
 
 ## Packages
 
-A package is a plugin you got from somewhere else. `gay-engine pkg` fetches it
-**into** the game's `plugins/` folder and writes down where it came from in
-`plugins.lock`, next to `main.ys`. Commit both: the engine reads only the
+A package is how a plugin travels: `gay-engine pkg` fetches one **into** the
+game's `plugins/` folder, writes down where it came from in `plugins.lock`,
+next to `main.ys`, and adds its name to config's `requires:`. Commit them all: the engine reads only the
 folder, so a game with packages runs the same on the desktop, in the browser,
 in a bundle and in a replay, with no network.
 
@@ -234,7 +265,7 @@ Rules worth knowing:
 A registry lists packages by name and version, so a game can ask for
 `reg:trail@^1.2` instead of a URL. There is no official one: a registry is
 a server you run (`backend/registry` is one, a gay-server app built on the
-[registry package](packages/registry.md)) or a
+[registry package](plugins/registry.md)) or a
 folder with the same layout, for a team share or tests, which any static host
 can serve read-only.
 
@@ -293,7 +324,7 @@ What a registry serves, from its top URL or folder:
 | `index/<name>.json` | `{"name" "description" "versions" [{"version" "file" "hash" "requires" "engine" "yanked"}]}`: `file` is from the registry's top (or a full URL), `hash` the files' `sha256-...` |
 | `files/<name>/<version>.gay` | each version's `.gay` |
 | `search?q=words` | `{"packages" [{"name" "version" "description"}]}`; a folder is searched by reading its index files |
-| `PUT packages/<name>` | publish: the `.gay` as the body, with `Authorization: Bearer <token>`, `x-gay-version` and `x-gay-hash`; answers `{"ok" true}` or `{"error" ..}` |
+| `PUT plugins/<name>` | publish: the `.gay` as the body, with `Authorization: Bearer <token>`, `x-gay-version` and `x-gay-hash`; answers `{"ok" true}` or `{"error" ..}` |
 
 ### Packages online and in replays
 
@@ -323,41 +354,41 @@ asset pack promises it has no code.
 Games use a pack's files by address, `pack://<name>/<path>` (see
 [Package assets](#package-assets)).
 
-## Built-in packages
+## Built-in plugins
 
-Some optional modules ship with the engine as **built-in packages**: plugin
-folders in the repository's `packages/<name>/`, built into the engine (and the
+Some optional modules ship with the engine as **built-in plugins**: plugin
+folders in the repository's `plugins/<name>/`, built into the engine (and the
 browser's files), that load only into a game that asks for them in config's
 `requires:`, next to the capabilities:
 
 ```yaml
 defn config():
   title: Hexes
-  requires: [hex]      # loads packages/hex/ before the game's own files
+  requires: [hex]      # loads plugins/hex/ before the game's own files
 ```
 
-- **Write the list on one line** (`requires: [hex, procgen]`). The engine reads
-  it from the game's source before running any of it, so it can load the
-  package's code first; a `requires:` that config() builds some other way stops
+- **Write the list on one line in main.ys** (`requires: [hex, procgen]`). The
+  engine reads it before running any of the game, so it can load the
+  plugin's code first; a `requires:` that config() builds some other way stops
   the game with an error that says so.
-- A built-in package loads exactly like a plugin in `plugins/<name>/`: its
+- A built-in plugin loads exactly like a plugin in `plugins/<name>/`: its
   files join the game's by file name, `plugins()` and `plugin-info` list it,
-  and `plugins:` in config holds its settings. The built-in packages it
+  and `plugins:` in config holds its settings. The built-in plugins it
   `requires` in its own `plugin.yaml` load too.
 - **The game's own copy wins:** a game with a `plugins/hex/` folder (say, a
   vendored copy, or one with local changes) uses that and not the built-in.
-- Asking for a name that is neither a capability nor a built-in package is
+- Asking for a name that is neither a capability nor a built-in plugin is
   an error, as for any unknown capability: a newer engine may have it.
 - The same works in the browser and in bundles (`bundle` and `bundle --web`).
 
-A built-in package is laid out as any plugin: `plugin.yaml` (name, version,
+A built-in plugin is laid out as any plugin: `plugin.yaml` (name, version,
 description), top-level `NN-name.ys` files, and `tests/` and a README beside
 them (subfolders don't load). Keep its public names prefixed with its name.
 Copied into a game's `plugins/`, it works there too.
 
 ## Package assets
 
-A plugin or built-in package can carry art, sounds, fonts and data files,
+A plugin or built-in plugin can carry art, sounds, fonts and data files,
 laid out as a game's are:
 
 ```
@@ -398,9 +429,9 @@ images, config's `icon`, tile sheets and particle sprites. In code,
   exported files unless its **internal** toggle is on.
 - The editor's Code tool and the [LSP](lsp.md) complete `pack://` addresses
   from the game's packages (only what each `exports:`).
-- A package is the game's `plugins/<name>/`, or a built-in package the game
+- A package is the game's `plugins/<name>/`, or a built-in plugin the game
   `requires:`. An address naming any other package is an error that says
-  which, and how to add it. A built-in package's files are found next to the
+  which, and how to add it. A built-in plugin's files are found next to the
   game (where `bundle` puts them), next to the engine binary, or in the
   engine's source tree.
 - It works the same in the browser, in hosted games (`host-asset("edit"
@@ -540,7 +571,9 @@ most often); they never stop the game.
 
 The [editor](editor.md) is a GAY Engine game too, so its plugins are the
 folders in `editor/plugins/`, built into the binary with the rest of the
-editor (or read from `gay-engine edit <dir> --editor DIR`).
+editor (or read from `gay-engine edit <dir> --editor DIR`). The editor's
+config says `requires: [plugins/*]`, so every folder there loads, and its
+plugins keep loading by file name among the editor's own files.
 
 **Your own editor plugins** (an importer you got from someone, say) go in the
 editor's folder in your data folder, where every `gay-engine edit` loads them
@@ -751,17 +784,17 @@ This engine has these:
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
 | `nav` | `nav-grid(rows passable opts)`, `nav-path(nav from to opts)`, `nav-flow(nav goals opts)`, `nav-step(flow cell blocked)`, `nav-dist(flow cell)`, `nav-cuts?(nav cells goals starts opts)`, `nav-reach(nav from budget opts)`, `nav-set(nav cells cost)`, `nav-cost(nav cell)` | [pathfinding.md](pathfinding.md) |
 | `tui` | `tui(ui opts)`, `tui-hit(r x y)`, `tui-row(r id x y)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
-| `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
+| `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [plugins/yarn.md](plugins/yarn.md) |
 | `table` | `table-csv(text opts)`, `table-of(data)`, `table-query(t q)`, `table-page(t idx from n cols)`, `table-row(t i)`, `table-column(t col idx)`, `table-stats(t col idx)`, `table-group(t idx by opts)`, `table-hist(t col idx opts)`, `table-xy(t idx x y opts)`, `table-csv-out(t idx cols)`, `table-text(v)` | [table.md](table.md) |
 | `synth` | `synth-sfx(params)`, `synth-preset(kind seed)`, `synth-mutate(params amount seed)`, `synth-tone(opts)`, `synth-mix(parts opts)`, `synth-echo(samples opts)`, `synth-freq(note)` | [synth.md](synth.md) |
-| `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [packages/avg.md](packages/avg.md) |
+| `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [plugins/avg.md](plugins/avg.md) |
 | `blender` | none: a source (`find`, `inspect`, `export`) that runs Blender to export `.blend` files to glTF, for the editor's Blender import | [blender.md](blender.md) |
 | `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
 
-A native plugin can come with a built-in package of the same name, its YS half:
-`requires: [yarn]` loads both, the Rust parser and `packages/yarn/`'s `dlg-*`
+A native plugin can come with a built-in plugin of the same name, its YS half:
+`requires: [yarn]` loads both, the Rust parser and `plugins/yarn/`'s `dlg-*`
 functions that run what it parses, and `requires: [avg]` loads avgc's story VM and
-`packages/avg/`'s `avg-*` runner.
+`plugins/avg/`'s `avg-*` runner.
 
 - They run on the desktop and in the browser alike. A plugin that has a YS
   reference (the spatial hash's is `crates/gay-spatial/reference.ys`) can be
@@ -794,7 +827,7 @@ own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
    (`web/engine`) both get it from there: no JavaScript to write.
 3. Test it in its crate, and against a YS reference if it has one
    (`crates/ysc-host/tests/spatial.rs`; `crates/ysc-host/tests/nav.rs` loads the
-   prelude and a built-in package to test against those).
+   prelude and a built-in plugin to test against those).
 4. Say what it is: `version` and `license` (an SPDX id) give back its crate's
    (`Some(env!("CARGO_PKG_VERSION"))`, `Some(env!("CARGO_PKG_LICENSE"))`), and
    `notice` any text it must ship with that the build's third-party notices

@@ -175,14 +175,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way, and so is a game nested
         # in another's folder (games/wickline/machine/, which wickline hosts): any folder under games/.
-        # A built-in package's file, as a game's sources.json names it.
-        # A built-in package's file, as a game's sources.json names it, or
+        # A built-in plugin's file, as a game's sources.json names it
+        # (plugins/<name>/..., when the game has no plugins/<name>/ of its own), or
         # one of its assets (pack://<name>/<path>, web/engine.js assetUrl).
-        m = re.fullmatch(r'/(?:games(?:/[\w-]+)+|editor)/packages/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
-        if m and m.group(1) not in ('.', '..') and '..' not in m.group(2).split('/') and os.path.isfile(os.path.join('packages', m.group(1), m.group(2))):
-            body = open(os.path.join('packages', m.group(1), m.group(2)), 'rb').read()
+        m = re.fullmatch(r'/(games(?:/[\w-]+)+|editor)/plugins/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
+        if (m and m.group(2) not in ('.', '..') and '..' not in m.group(3).split('/')
+                and not os.path.isdir(os.path.join(m.group(1), 'plugins', m.group(2)))
+                and os.path.isfile(os.path.join('plugins', m.group(2), m.group(3)))):
+            body = open(os.path.join('plugins', m.group(2), m.group(3)), 'rb').read()
             self.send_response(200)
-            self.send_header('Content-Type', self.guess_type(m.group(2)) if m.group(2).startswith('assets/') else 'text/plain; charset=utf-8')
+            self.send_header('Content-Type', self.guess_type(m.group(3)) if m.group(3).startswith('assets/') else 'text/plain; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)

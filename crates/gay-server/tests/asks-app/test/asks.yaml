@@ -1,20 +1,21 @@
 - name: token
   request: {path: /token}
   answers:
-  - ask: {random: {bytes: 4}}
-    answer: abcd
-  - answer: HASH
-  - answer: {ok: true, rows: [], changes: 1}
+  - ask: {fetch: {url: https://api.example.com/hex}}
+    answer: {ok: true, status: 200, body: abcd}
+  - ask: {fetch: {url: https://api.example.com/hash/t_abcd}}
+    answer: {ok: true, status: 200, body: HASH}
+  - answer: {ok: true, status: 200, body: null}
   reply: {status: 201, json: {token: t_abcd, h: HASH}}
 - name: early return
   request: {path: /early}
   answers:
-  - answer: {ok: true, rows: []}
+  - answer: {ok: true, status: 200, body: []}
   reply: {status: 404}
 - name: no early return
   request: {path: /early}
   answers:
-  - answer: {ok: true, rows: [{a: 1}]}
+  - answer: {ok: true, status: 200, body: [{a: 1}]}
   - ask: {sleep: 5}
     answer: null
   reply: {status: 200, json: {rows: [{a: 1}]}}
@@ -44,7 +45,7 @@
 - name: nested
   request: {path: /nested}
   answers:
-  - answer: {ok: true, rows: [{x: 7}]}
+  - answer: {ok: true, status: 200, body: [{x: 7}]}
   reply: {status: 200, json: {row: {x: 7}}}
 - name: big plain loops
   request: {path: /big}

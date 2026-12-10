@@ -53,8 +53,8 @@ clear message where one is missing instead of running without it:
 The names are `webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`, `gamepad`
 and `clipboard` ([`config()`](game-api.md#config-optional) says what each means in the browser). A name the
 running engine doesn't know stops the game too (*config requires: unknown capability or
-package "x"; a newer GAY Engine may have it*). The same list names built-in packages
-(`packages/<name>/`, docs/plugins.md) and native plugins (`spatial`, `tui`, `nav`, `yarn`, `table`), which follow the same rule, so a new capability needs no format change: name
+package "x"; a newer GAY Engine may have it*). The same list names built-in plugins
+(`plugins/<name>/`, docs/plugins.md) and native plugins (`spatial`, `tui`, `nav`, `yarn`, `table`), which follow the same rule, so a new capability needs no format change: name
 the engine that added it in `engine` as well. Names are public: one is never removed or
 renamed within a major version.
 

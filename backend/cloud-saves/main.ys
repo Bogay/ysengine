@@ -1,6 +1,6 @@
 !ys-0
 
-# Cloud saves for GAY Engine games (docs/packages/cloud-save.md): a game's
+# Cloud saves for GAY Engine games (docs/plugins/cloud-save.md): a game's
 # save slots kept on a server, so a player's progress follows them to another
 # machine or the browser. The cloud-save package is the client.
 #

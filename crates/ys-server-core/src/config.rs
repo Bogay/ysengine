@@ -48,7 +48,7 @@ pub struct AppConfig {
     pub metrics: Option<String>,
     /// When to call main.ys's `scheduled(event)`: cron expressions, in UTC.
     pub cron: Vec<Cron>,
-    /// Built-in packages to load before main.ys (src packages.rs).
+    /// Built-in plugins to load before main.ys (src packages.rs).
     pub requires: Vec<String>,
     /// Folders of text the app reads as data (src files.rs), relative to the app.
     pub content: Vec<String>,

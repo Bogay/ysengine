@@ -1,4 +1,4 @@
-# The hex package's own tests (a copy of packages/hex/tests/hex.ys, so check.sh
+# The hex package's own tests (a copy of plugins/hex/tests/hex.ys, so check.sh
 # runs them with the game).
 
 lay =: hex-layout("pointy" 10 [100 50])

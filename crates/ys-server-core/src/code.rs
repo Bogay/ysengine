@@ -40,7 +40,7 @@ pub fn prelude() -> &'static str {
 /// program on disk is `main` (None: not there). The request is the one the
 /// engine takes (`op`, `files`, `only`, `file`, ...), naming the program as
 /// app.yaml `main` does; the analysis reads a folder as a game's, so it sees
-/// the program as main.ys and the packages as packages/<name>/<file>, and
+/// the program as main.ys and the packages as plugins/<name>/<file>, and
 /// the answer names them back as the app does.
 pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Value, String> {
     let own = config.main.as_str();
@@ -72,7 +72,7 @@ pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Val
     }
     for (file, text) in packages::files_for(&config.requires)? {
         let name = packages::PACKAGES.iter().find(|p| p.files.iter().any(|f| f.0 == file)).map_or("package", |p| p.name);
-        disk.push((format!("packages/{name}/{file}"), packages::as_ys(text)));
+        disk.push((format!("plugins/{name}/{file}"), packages::as_ys(text)));
     }
     let mut a = ysc_host::code::answer(&req, &disk, prelude()).map_err(|e| e.to_string())?;
     if let Some(Value::Array(problems)) = a.get_mut("problems") {

@@ -286,6 +286,14 @@ pub const RULES: &[Rule] = &[
         explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay-engine lint`, the LSP and the desktop editor).",
     },
     Rule {
+        id: "unused-plugin",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "a folder in plugins/ that config `requires:` doesn't name, so it never loads",
+        explain: "A game loads only the plugins its config `requires:` names in main.ys, and what those require in their plugin.yaml (docs/plugins.md, \"Turning plugins on\"). Add the folder's name to `requires: [...]`, or remove the folder. Only where the host can see the game's folder (`gay-engine lint`, the LSP and the desktop editor).",
+    },
+    Rule {
         id: "unknown-effect",
         group: "engine",
         kind: "engine",

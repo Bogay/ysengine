@@ -19,7 +19,7 @@
 # every Cargo.toml [package] version and its entry in each Cargo.lock (the browser
 # takes its version from web/engine's; a Rust test checks it matches), editors/vscode's
 # package.json and package-lock.json, and the `since` of config keys added since the last
-# release (src/config_keys.rs), and the `engine:` of the built-in plugins (packages/*,
+# release (src/config_keys.rs), and the `engine:` of the built-in plugins (plugins/*,
 # editor/plugins/*) and of the built-in editor (editor/main.ys) to the new major.minor. File formats (src/version.rs FILE_FORMAT, RECORDING_FORMAT)
 # are separate numbers and stay as they are.
 set -euo pipefail
@@ -176,7 +176,7 @@ for path in ["editors/vscode/package.json", "editors/vscode/package-lock.json"]:
     edit(path, text)
 
 # The built-in plugins name the engine's release line (a Rust test checks they do).
-for path in subprocess.run(["git", "ls-files", "packages/*/plugin.yaml", "editor/plugins/*/plugin.yaml"],
+for path in subprocess.run(["git", "ls-files", "plugins/*/plugin.yaml", "editor/plugins/*/plugin.yaml"],
                            capture_output=True, text=True, check=True).stdout.split():
     text = pathlib.Path(path).read_text()
     edit(path, re.sub(r'^engine: "[0-9.]+"$', 'engine: "' + ".".join(new.split(".")[:2]) + '"', text, flags=re.M))

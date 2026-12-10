@@ -60,8 +60,8 @@ client.
 | measure and wrap text | `text-width`, `text-wrap` | [text](text.md) |
 | coloured and styled text (`[b]`, `[color]`) | `rich-text`, `rich-layout` | [rich](rich.md) |
 | translate the game | `tr`, string tables in `lang/` | [lang](lang.md) |
-| fill text or HTML from `{{ }}` templates | `template-render` (config `requires: [template]`) | [docs/packages/template.md](../packages/template.md) |
-| write HTML as YAML data (Pug-style), escaped | `html-string`, `html-render` (config `requires: [html]`) | [docs/packages/html.md](../packages/html.md) |
+| fill text or HTML from `{{ }}` templates | `template-render` (config `requires: [template]`) | [docs/plugins/template.md](../plugins/template.md) |
+| write HTML as YAML data (Pug-style), escaped | `html-string`, `html-render` (config `requires: [html]`) | [docs/plugins/html.md](../plugins/html.md) |
 | mix, lighten or convert colours | `color-mix`, `color-lighten`, `color-darken`, `hsl` | [color](color.md) |
 
 ### Movement, collision and space
@@ -95,10 +95,10 @@ client.
 | fast paths and flow fields for many units | `nav-*` (config `requires: [nav]`) | [docs/pathfinding.md](../pathfinding.md) |
 | who is near whom, for many entities | `spatial-grid`, `grid-near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
 | keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
-| hex grids | `hex-*` (config `requires: [hex]`) | [docs/packages/hex.md](../packages/hex.md) |
-| generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/packages/procgen.md](../packages/procgen.md) |
-| smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/packages/sdf.md](../packages/sdf.md) |
-| boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/packages/windows.md](../packages/windows.md) |
+| hex grids | `hex-*` (config `requires: [hex]`) | [docs/plugins/hex.md](../plugins/hex.md) |
+| generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/plugins/procgen.md](../plugins/procgen.md) |
+| smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/plugins/sdf.md](../plugins/sdf.md) |
+| boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/plugins/windows.md](../plugins/windows.md) |
 
 ### Looks and feel
 
@@ -130,7 +130,7 @@ client.
 | terminal-style screens | `tui` (config `requires: [tui]`) | [docs/tui.md](../tui.md) |
 | tables from CSV, filters, statistics | `table-*` (config `requires: [table]`) | [docs/table.md](../table.md) |
 | Markdown | `md-*` (config `requires: [markdown]`) | [docs/markdown.md](../markdown.md) |
-| dialogue from Yarn scripts | `dlg-*` (config `requires: [yarn]`) | [docs/packages/yarn.md](../packages/yarn.md) |
+| dialogue from Yarn scripts | `dlg-*` (config `requires: [yarn]`) | [docs/plugins/yarn.md](../plugins/yarn.md) |
 
 ### Online and the outside world
 

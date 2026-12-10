@@ -427,6 +427,11 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
         }
         r["packages"] = Value::Object(pk);
     }
+    // The plugin folders config requires: doesn't turn on (unused-plugin).
+    #[cfg(not(target_arch = "wasm32"))]
+    if lint && r.get("unused-plugins").is_none() && root.join("main.ys").is_file() {
+        r["unused-plugins"] = crate::game::unused_plugins(&crate::platform::Native, root).into();
+    }
     // The keys config() may return, for the unknown-config-key rule.
     if lint && r.get("config-keys").is_none() {
         r["config-keys"] = crate::config_keys::KEYS.iter().map(|k| k.name).collect();
@@ -493,7 +498,7 @@ pub fn code_paths(root: &Path) -> Vec<String> {
 
 /// A `complete` request for a package address (`pack://...`) with the
 /// game's addresses in it (`addresses`, src/fs_check.rs `pack_completions`):
-/// its plugins' files under `root` and the built-in packages `texts` (its
+/// its plugins' files under `root` and the built-in plugins `texts` (its
 /// sources) require.
 pub fn with_addresses(r: &Value, root: &Path, texts: &[(String, String)]) -> Value {
     let wants = r.get("op").and_then(Value::as_str) == Some("complete")

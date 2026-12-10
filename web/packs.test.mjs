@@ -9,10 +9,10 @@ const check = (what, got, want) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
 };
 
-const names = ['src/a.ys', 'plugins/ui/plugin.yaml', 'packages/hex/05-hex.ys', 'packages/hex/plugin.yaml'];
+const names = ['src/a.ys', 'plugins/ui/plugin.yaml', 'plugins/hex/05-hex.ys', 'plugins/hex/plugin.yaml'];
 check('a plain name is the game\'s', packDir('hero.png', names), undefined);
 check('a plugin\'s asset', packDir('pack://ui/buttons/blue.png', names), 'plugins/ui/assets/buttons/blue.png');
-check('a built-in package\'s asset', packDir('pack://hex/tile.png', names), 'packages/hex/assets/tile.png');
+check('a built-in plugin\'s asset', packDir('pack://hex/tile.png', names), 'plugins/hex/assets/tile.png');
 check('a package the game lacks', packDir('pack://nope/x.png', names), null);
 for (const bad of ['pack://ui/../x.png', 'pack://ui//x.png', 'pack://ui/', 'pack://../x', 'pack://ui/a\\b.png', 'pack://ui/%2e%2e/%2e%2e/x.png', 'pack://ui/C:x.png', 'pack://ui/a?b.png', 'pack://ui/a#b.png']) {
   check(`refused: ${bad}`, packDir(bad, names), null);
@@ -40,8 +40,8 @@ check('data with the replacement', overrideData(map, [], { 'pack://ui/blue': 1, 
   { 'pack://ui/blue': 2, 'my-blue': 2, 'pack://ui/click': 3 });
 
 // A hosted game's files in memory join the listed sources in load order.
-check('memory files join the sources', mergeSourceNames(['src/20-b.ys', 'packages/hex/05-hex.ys', 'packages/hex/plugin.yaml'], ['main.ys', 'src/10-a.ys', 'src/20-b.ys', 'data/x.json', 'plugins/p/05-p.ys']),
-  ['packages/hex/05-hex.ys', 'plugins/p/05-p.ys', 'src/10-a.ys', 'src/20-b.ys', 'packages/hex/plugin.yaml']);
+check('memory files join the sources', mergeSourceNames(['src/20-b.ys', 'plugins/hex/05-hex.ys', 'plugins/hex/plugin.yaml'], ['main.ys', 'src/10-a.ys', 'src/20-b.ys', 'data/x.json', 'plugins/p/05-p.ys']),
+  ['plugins/hex/05-hex.ys', 'plugins/p/05-p.ys', 'src/10-a.ys', 'src/20-b.ys', 'plugins/hex/plugin.yaml']);
 check('no sources.json, only memory', mergeSourceNames([], ['src/b.ys', 'src/a.ys']), ['src/a.ys', 'src/b.ys']);
 
 if (failed) {

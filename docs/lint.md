@@ -64,6 +64,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `last-on-vector` | perf | `last(mapv(f xs))`: `peek` gives a vector's last item in one step |
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
 | `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
+| `unused-plugin` | engine | a folder in `plugins/` that config `requires:` doesn't name, so it never loads |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
 | `unknown-effect` | engine | a map handed to `fx` with no effect key, with the nearest one (`fx(s {"soudn" "hit"})` → `sound`); only maps written out in the call |
 | `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |
@@ -204,7 +205,7 @@ The forms it can name: `defn`, `defn-`, `def`, `fn`, `let`, `when`, `do`, `loop`
 
 ### Rules that come with a package
 
-A package (a game's `plugins/<name>/`, a built-in package the game requires, or one from
+A package (a game's `plugins/<name>/`, a built-in plugin the game requires, or one from
 `gay-engine pkg`) can carry its own `lint.yaml`, with `custom` and `lint-as`, and `lint/*.ys` rule
 functions. They apply to every game that uses the package. Its rules are named after it
 (`id: no-burst` in the `fx` package is `fx/no-burst`, and an id of another package's prefix is

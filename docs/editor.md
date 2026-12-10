@@ -46,7 +46,7 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   editor's own save slot and comes back next time (see
   [accessibility](accessibility.md#in-the-editor)). Its **Third-party notices** lists
   everything the engine ships (its plugins, crates and fonts) with their licences and
-  texts, in the [credits package](packages/credits.md)'s view.
+  texts, in the [credits package](plugins/credits.md)'s view.
 - **Scenes** (top left): the scenes in `scenes/`. Click one to open it; with
   unsaved changes it asks first (Save, Discard or Cancel). **New** makes an
   empty scene file, **Rename** renames the open one's file, **Delete** deletes
@@ -202,7 +202,7 @@ still selects and moves things):
   dropped. Refresh reads the folder again.
   A picker above the thumbnails switches to a package's `assets/` (shown
   with its version and licence): the game's `plugins/`, then the
-  [built-in packages](plugins.md#built-in-packages) its config
+  [built-in plugins](plugins.md#built-in-plugins) its config
   `requires:`, then the other built-in ones, marked *(built-in)*. One the
   game doesn't require shows how to add it instead of its files. Its files are
   read-only (no Slice, Terrains or Clip) and a dropped one names its
@@ -660,7 +660,7 @@ prelude and clojure.core define:
   tab takes one, escape closes the list. Typing a
   [package address](plugins.md#package-assets) (`pack://ui/b`) lists the
   game's package files by address instead (images, sounds, fonts, meshes and
-  data files of its `plugins/` and the built-in packages it `requires:`,
+  data files of its `plugins/` and the built-in plugins it `requires:`,
   only what a package `exports:`), each with what it is and its file.
 - The strip under the code shows the **signature** and first doc line of the
   call the cursor is in (`clamp(x lo hi) - Clamp x into [lo, hi].`), or the
