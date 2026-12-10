@@ -437,6 +437,8 @@ mod tests {
         fs::create_dir_all(g.join("lang")).unwrap();
         fs::create_dir_all(g.join("plugins/ui/prefabs")).unwrap();
         fs::create_dir_all(g.join("plugins/ui/lang")).unwrap();
+        // The ui plugin's data joins because config requires it.
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {requires: [ui]}\n").unwrap();
         fs::write(g.join("prefabs/button.yaml"), "look: {rect: [1, 1]}\n").unwrap();
         fs::write(g.join("plugins/ui/prefabs/button.yaml"), "look: {sprite: pack://ui/blue}\n").unwrap();
         fs::write(g.join("lang/en.yaml"), "ui.ok: Fine\n").unwrap();

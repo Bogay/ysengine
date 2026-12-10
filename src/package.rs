@@ -594,6 +594,7 @@ impl Lock {
     /// same package files, wherever they were fetched from; online play and
     /// recordings compare it (docs/plugins.md, "Packages online and in
     /// replays").
+    #[cfg(test)]
     pub fn id(&self) -> Option<String> {
         self.id_of(None)
     }

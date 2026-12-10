@@ -405,6 +405,7 @@ pub fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<
 /// Check a game's manifests, each `(folder, parsed manifest)`, against the
 /// plugins it has (`plugins`, the folder names). Gives `{name: manifest}`
 /// for [`line`] and the warnings; the first problem is the error.
+#[cfg(test)]
 pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(Value, Vec<String>), String> {
     check_all_with(manifests, plugins, &[])
 }
