@@ -31,6 +31,20 @@ pub fn http_hosts(config: &str) -> Result<String, JsError> {
     Ok(json!({"hosts": hosts, "warnings": warnings}).to_string())
 }
 
+/// config `servers` (JSON text; `null` when it has none) with the page's
+/// overrides (JSON text of `[[name url] ..]`, from `?server.NAME=URL`):
+/// `{"servers" {..} "hosts" [..] "warnings" [..]}`: what init sees as
+/// env.servers, and the hosts they add to the http allow-list.
+#[wasm_bindgen(js_name = httpServers)]
+pub fn http_servers(config: &str, overrides: &str) -> Result<String, JsError> {
+    let v = parse("config servers", config)?;
+    let o: Vec<(String, String)> = serde_json::from_value(parse("server overrides", overrides)?).map_err(|e| JsError::new(&format!("server overrides: {e}")))?;
+    let mut warnings = Vec::new();
+    let servers = http::servers(Some(&v), &o, &mut |w| warnings.push(format!("config: {w}")));
+    let hosts = http::server_hosts(&servers);
+    Ok(json!({"servers": servers, "hosts": hosts, "warnings": warnings}).to_string())
+}
+
 /// Check an http effect (JSON text) against the allow-list (JSON text of a
 /// list of hosts, from [`http_hosts`]): `{"request" {id post url body
 /// headers timeout}}` to send, with `headers` as `[name value]` pairs and

@@ -42,6 +42,33 @@ Redirects are not followed (a 3xx comes back as the answer), so a request
 never ends up on a host the list doesn't name. A URL can't carry a user or
 password; send a token in a header instead.
 
+## Servers
+
+A game that talks to its own server (a gay-server app, a Worker) names it in
+`config()` with the address it has while you develop, and reads the address
+from `env.servers` instead of writing it into the code:
+
+```yaml
+defn config()::
+  servers: {hall: "http://localhost:8787"}
+
+defn init(env)::
+  hall: get-in(env ["servers" "hall"])
+```
+
+Then the same game can be pointed at a deployed copy without a change:
+`gay-engine run my-game --server hall=https://hall.example.dev` on the desktop
+(repeat `--server` for more), or `?server.hall=https://hall.example.dev` in the
+browser page's address. An override names a server the game lists; any other
+is left out, with a warning.
+
+- Each `http://` or `https://` server's host and port join the allowed hosts,
+  so `http` needn't list them. `ws://` and `wss://` addresses are allowed too,
+  for a game to hand on (to `?net=` or the lobby, say); they add no host.
+- `env.servers` is there only when the config lists servers.
+- Online, give every machine the same servers if the state keeps an address,
+  since each machine's `init` sees its own.
+
 ## Effects and answers
 
 | Effect | Meaning |

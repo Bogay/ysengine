@@ -103,6 +103,10 @@ pub struct Config {
     /// `http: [host ...]`: the hosts `http` effects may reach (src/http.rs).
     /// Empty: requests are off.
     pub http: Vec<String>,
+    /// `servers: {hall: "http://localhost:8787"}`, with `--server` overrides
+    /// in place (src/http.rs servers): `env.servers`. Their http(s) hosts are
+    /// in `http` too.
+    pub servers: serde_json::Map<String, Value>,
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
     /// when `--vfx-quality` doesn't say. Only pixels depend on it.
     pub vfx_quality: Option<f64>,
@@ -134,6 +138,9 @@ impl Config {
     /// key's value. Unknown keys and wrong types are `config_keys::check`'s.
     fn read(v: &Value, warn: &mut Vec<String>) -> Config {
         let num = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
+        let servers = crate::http::servers(v.get("servers"), crate::http::server_overrides(), &mut |w| warn.push(w));
+        let mut http = crate::http::host_list(v.get("http"), &mut |w| warn.push(w));
+        http.extend(crate::http::server_hosts(&servers));
         Config {
             title: v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine").to_string(),
             width: num("width", 800) as u32,
@@ -159,7 +166,8 @@ impl Config {
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             looks: crate::windowfx::Looks::of(v),
             window_moves: v.get("window-moves").and_then(Value::as_bool).unwrap_or(false),
-            http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
+            http,
+            servers,
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),
             rollback: match v.get("netcode").and_then(Value::as_str) {
@@ -1069,6 +1077,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
             "vfx": self.env_scenes("vfx"),
             "input": self.env_input(),
         });
+        // config servers with --server overrides in place; left out when the
+        // game lists none, so older games' env is as it was.
+        if !self.config.servers.is_empty() {
+            env["servers"] = Value::Object(self.config.servers.clone());
+        }
         // dialogue/*.yarn as text, for the yarn package (docs/plugins/yarn.md);
         // left out when there is none, so older games' env is as it was.
         let dialogue = self.scenes.get(scenes::DIALOGUE);
@@ -5051,6 +5064,26 @@ defn view(s): vector()
 
         fn saved(&self, slot: &str, data: Option<&Value>) {
             self.saved.borrow_mut().push((slot.to_string(), data.cloned()));
+        }
+    }
+
+    /// config servers reach init as env.servers, and their hosts the http
+    /// allow-list; a game without them has no env.servers.
+    #[test]
+    fn config_servers_are_in_env_and_the_allow_list() {
+        for (cfg, want) in [
+            ("  servers: {hall: \"http://localhost:8787\"}\n  http: [api.example.com]\n", json!({"hall": "http://localhost:8787"})),
+            ("  http: [api.example.com]\n", Value::Null),
+        ] {
+            let dir = PathBuf::from("/nowhere/gay-engine-servers-game");
+            let mut platform = Memory::default();
+            let main = format!("!ys-0\ndefn config()::\n{cfg}\ndefn init(env)::\n  servers:: get(env \"servers\")\n\ndefn update(s in): s\n\ndefn view(s):: []\n");
+            platform.files.insert(dir.join("main.ys"), main.into_bytes());
+            let mut game = Game::open_on(Box::new(platform), &dir, 1, Saves::memory(Map::new()), Value::Null, Value::Null).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["servers"], want);
+            let hosts: &[&str] = if want.is_null() { &["api.example.com"] } else { &["api.example.com", "localhost:8787"] };
+            assert_eq!(game.config.http, hosts);
         }
     }
 
