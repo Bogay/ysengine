@@ -592,14 +592,54 @@ fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Resu
     Ok((name, checked))
 }
 
-/// Warn about plugins a package requires that the game doesn't have.
-fn warn_requires(game: &Path, name: &str, m: Option<&Value>) {
-    let Some(m) = m else { return };
+/// Whether `r`, a name a plugin requires, needs no folder: a built-in
+/// plugin, a capability or a native plugin.
+fn needs_no_folder(r: &str) -> bool {
+    crate::game::builtin_names().contains(&r) || crate::capabilities::ALL.contains(&r) || ysc_host::plugins::names().contains(&r)
+}
+
+/// Fetch what the plugin `name`, just added from `src` (`subdir` in it),
+/// requires that the game doesn't have (docs/plugins.md, "Dependencies"):
+/// from the same source when it has a folder of that name beside this
+/// one (`plugins/geom` next to `plugins/trail`), else from the game's
+/// registry when it names one; else a warning. `seen` stops a loop.
+fn add_deps(game: &Path, name: &str, m: Option<&Value>, src: &Source, subdir: &str, seen: &mut std::collections::BTreeSet<String>) -> Result<()> {
+    let Some(m) = m else { return Ok(()) };
+    seen.insert(name.to_string());
     for r in m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        if !game.join("plugins").join(r).is_dir() {
-            eprintln!("warning: {name} needs the plugin {r}, which this game doesn't have: add it with `gay-engine pkg add`");
+        if needs_no_folder(r) || game.join("plugins").join(r).is_dir() || seen.contains(r) {
+            continue;
         }
+        // Beside it in the same source: a sibling of its --subdir, or of
+        // the folder it came from.
+        let slash = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        let beside = match (src, Path::new(subdir).parent()) {
+            (_, Some(p)) if !subdir.is_empty() => Some((src.clone(), slash(&p.join(r)))),
+            (Source::Path { path }, _) if subdir.is_empty() => Path::new(path).parent().map(|p| (Source::Path { path: slash(&p.join(r)) }, String::new())),
+            _ => None,
+        };
+        if let Some((from, sub)) = beside
+            && let Ok((files, resolved)) = fetch(game, &from, &sub)
+            && let Ok((got, dm)) = manifest(&files, Some(r), None)
+            && got == r
+        {
+            let hash = package::tree_hash(&files);
+            let e = Entry { source: from.text(), resolved: resolved.clone(), subdir: sub.clone(), version: None, hash, extra: Default::default() };
+            let version = put_in(game, r, &files, dm.as_ref(), e, false)?;
+            println!("added {r}{} from {resolved} (required by {name})", version.map(|v| format!(" {v}")).unwrap_or_default());
+            add_deps(game, r, dm.as_ref(), &from, &sub, seen)?;
+            continue;
+        }
+        if let Ok(reg) = crate::registry::choose(None, Some(game)) {
+            add_reg(game, r, "", &reg, false, None, Some(name), seen)?;
+            continue;
+        }
+        eprintln!(
+            "warning: {name} needs the plugin {r}, which this game doesn't have and {} has no plugins/{r} beside it: add it with `gay-engine pkg add`",
+            src.text()
+        );
     }
+    Ok(())
 }
 
 /// Turn the plugin `name` on in the game's config: add it to the one-line
@@ -694,7 +734,8 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
     }
     let version = put_in(game, &name, &files, m.as_ref(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: None, hash, extra: Default::default() }, o.force)?;
     println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
-    warn_requires(game, &name, m.as_ref());
+    let subdir = read_lock(game)?.packages.get(&name).map(|e| e.subdir.clone()).unwrap_or_default();
+    add_deps(game, &name, m.as_ref(), &src, &subdir, &mut Default::default())?;
     turn_on(game, &name)
 }
 
@@ -849,9 +890,12 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             version.as_deref().unwrap_or("?"),
             format_args!(" ({resolved})")
         );
-        warn_requires(game, &name, m.as_ref());
+        let subdir = e.subdir.clone();
         lock.packages.insert(name.clone(), Entry { resolved, version, hash, ..e });
         write_lock(game, &lock)?;
+        let mut seen = lock.packages.keys().filter(|k| **k != name).cloned().collect();
+        add_deps(game, &name, m.as_ref(), &src, &subdir, &mut seen)?;
+        lock = read_lock(game)?;
     }
     Ok(())
 }
@@ -993,9 +1037,16 @@ fn list(game: &Path) -> Result<()> {
     if names.is_empty() {
         println!("no plugins");
     }
+    // Why each loads: config's requires: or the plugins that require it.
+    let r = crate::game::resolved_plugins(&crate::platform::Native, game);
+    let why = |name: &str| match r.by.iter().find(|(p, _)| p == name) {
+        None => "  (off: not in requires:)".to_string(),
+        Some((_, by)) if by.iter().all(|b| b == plugin_manifest::BY_GAME) => String::new(),
+        Some((_, by)) => format!("  (required by {})", by.join(", ")),
+    };
     for name in names {
         let Some(e) = lock.packages.get(&name) else {
-            println!("{name}  (local plugin, not from pkg)");
+            println!("{name}  (local plugin, not from pkg){}", why(&name));
             continue;
         };
         let state = match changed(game, &name, e)? {
@@ -1003,7 +1054,7 @@ fn list(game: &Path) -> Result<()> {
             Some(true) => " [changed]",
             Some(false) => "",
         };
-        println!("{name} {}  {}{state}", e.version.as_deref().unwrap_or("-"), e.resolved);
+        println!("{name} {}  {}{state}{}", e.version.as_deref().unwrap_or("-"), e.resolved, why(&name));
     }
     Ok(())
 }
@@ -1316,6 +1367,30 @@ mod tests {
         run(args(&["remove", gs, "trail"])).unwrap();
         assert!(!g.0.join("plugins/trail").exists());
         assert!(!g.0.join(LOCK_FILE).exists());
+    }
+
+    #[test]
+    fn a_folder_package_brings_what_it_requires_from_beside_it() {
+        let g = game();
+        fs::write(g.0.join("main.ys"), "!ys-0\ndefn config():: {requires: []}\n").unwrap();
+        let src = TempDir::new().unwrap();
+        let trail = pkg_dir(&src.0, "trail", "1.0");
+        pkg_dir(&src.0, "geom", "1.0");
+        pkg_dir(&src.0, "vec", "2.0");
+        fs::write(trail.join("plugin.yaml"), "name: trail\nversion: \"1.0\"\nrequires: [geom, hex]\n").unwrap();
+        fs::write(src.0.join("geom/plugin.yaml"), "name: geom\nversion: \"1.0\"\nrequires: [vec]\n").unwrap();
+        let gs = g.0.to_str().unwrap();
+        run(args(&["add", gs, trail.to_str().unwrap()])).unwrap();
+        // geom from beside trail, vec from beside geom; hex is built in.
+        let lock = read_lock(&g.0).unwrap();
+        assert_eq!(lock.packages.keys().collect::<Vec<_>>(), ["geom", "trail", "vec"]);
+        assert!(lock.packages["vec"].source.ends_with("/vec"), "{}", lock.packages["vec"].source);
+        assert!(!g.0.join("plugins/hex").exists());
+        // Only trail is named in requires:; the rest come with it.
+        assert!(fs::read_to_string(g.0.join("main.ys")).unwrap().contains("requires: [trail]"));
+        let r = crate::game::resolved_plugins(&crate::platform::Native, &g.0);
+        assert_eq!(r.local, ["geom", "trail", "vec"]);
+        assert_eq!(r.by.iter().find(|(n, _)| n == "vec").unwrap().1, ["geom"]);
     }
 
     #[test]

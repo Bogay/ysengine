@@ -406,13 +406,19 @@ pub fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<
 /// plugins it has (`plugins`, the folder names). Gives `{name: manifest}`
 /// for [`line`] and the warnings; the first problem is the error.
 pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(Value, Vec<String>), String> {
+    check_all_with(manifests, plugins, &[])
+}
+
+/// [`check_all`], where a manifest's `requires:` may also name `others`:
+/// capabilities and native plugins, which need no folder.
+pub fn check_all_with(manifests: &[(String, Value)], plugins: &[String], others: &[&str]) -> Result<(Value, Vec<String>), String> {
     let mut info = Map::new();
     let mut warnings = Vec::new();
     for (name, v) in manifests {
         let (m, w) = check(name, v)?;
         warnings.extend(w);
         for r in m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            if !plugins.iter().any(|p| p == r) {
+            if !plugins.iter().any(|p| p == r) && !others.contains(&r) {
                 return Err(format!(
                     "{}: plugin {name} needs the plugin {r}, which this game doesn't have: add its folder as plugins/{r}",
                     shown(name)
@@ -421,21 +427,37 @@ pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(V
         }
         info.insert(name.clone(), m);
     }
-    // The versions they need, now that every manifest is read.
+    // The versions they need, now that every manifest is read: the one
+    // copy must be as new as the newest any of them asks for.
+    let mut asks: Vec<(String, Vec<(String, String)>)> = Vec::new();
     for (name, v) in manifests {
         for (r, want) in requires_of(&shown(name), v.get("requires"))? {
             let Some(want) = want else { continue };
-            let have = info.get(&r).and_then(|m| m.get("version")).and_then(Value::as_str);
-            let new_enough = have.and_then(crate::version::parse).is_some_and(|h| Some(h) >= crate::version::parse(&want));
-            if !new_enough {
-                return Err(format!(
-                    "{}: plugin {name} needs {r} {want} or newer, but plugins/{r} is {}: update it (`gay-engine pkg update`)",
-                    shown(name),
-                    have.map(|h| format!("version {h}")).unwrap_or_else(|| "without a version".into())
-                ));
+            match asks.iter_mut().find(|(n, _)| *n == r) {
+                Some((_, a)) => a.push((name.clone(), want)),
+                None => asks.push((r, vec![(name.clone(), want)])),
             }
         }
     }
+    for (r, wants) in &asks {
+        let have = info.get(r).and_then(|m| m.get("version")).and_then(Value::as_str);
+        let short: Vec<&(String, String)> =
+            wants.iter().filter(|(_, want)| !have.and_then(crate::version::parse).is_some_and(|h| Some(h) >= crate::version::parse(want))).collect();
+        if short.is_empty() {
+            continue;
+        }
+        let who: Vec<String> = wants.iter().map(|(n, want)| format!("{n} needs {want} or newer")).collect();
+        return Err(format!(
+            "{}: plugins/{r} is {}, but {}: a game has one copy of each plugin, so update it to the newest they need (`gay-engine pkg update {r}`)",
+            shown(&short[0].0),
+            have.map(|h| format!("version {h}")).unwrap_or_else(|| "without a version".into()),
+            who.join(", ")
+        ));
+    }
+    // A load order exists: no plugins that require each other.
+    let deps: Vec<(String, Vec<String>)> =
+        info.iter().map(|(n, m)| (n.clone(), m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())).collect();
+    plugin_order(plugins, &deps)?;
     Ok((Value::Object(info), warnings))
 }
 
@@ -453,7 +475,9 @@ pub struct Setup {
 /// that have one (`manifests`, (folder name, text)). A plugin is a folder
 /// with .ys files or a manifest. A bad manifest is the error. src/game.rs
 /// `plugin_setup` and the browser (web/engine/src/rules.rs) both use it.
-pub fn setup(sources: &[String], manifests: &[(String, String)]) -> Result<Setup, String> {
+/// `others` are the names a manifest's `requires:` may give that aren't
+/// plugin folders: capabilities and native plugins.
+pub fn setup(sources: &[String], manifests: &[(String, String)], others: &[&str]) -> Result<Setup, String> {
     let mut files = sources.to_vec();
     let mut parsed = Vec::new();
     for (name, text) in manifests {
@@ -461,7 +485,7 @@ pub fn setup(sources: &[String], manifests: &[(String, String)]) -> Result<Setup
         files.push(format!("plugins/{name}/{FILE}"));
     }
     let names = names(files.iter().map(String::as_str));
-    let (info, warnings) = check_all(&parsed, &names)?;
+    let (info, warnings) = check_all_with(&parsed, &names, others)?;
     no_code_in_assets(sources, &info)?;
     Ok(Setup { line: line(&names, &info), names, warnings })
 }
@@ -509,7 +533,8 @@ pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 /// the game's code. Names are as written; the caller keeps the packages.
 pub fn requires_in_source(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for line in text.lines() {
+    // Not in a comment, such as "# (requires: [hex], docs/...)".
+    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
         let mut rest = line;
         while let Some(i) = rest.find("requires") {
             let after = rest[i + "requires".len()..].trim_start_matches(['"', '\'']).trim_start();
@@ -542,34 +567,160 @@ pub const ALL_LOCAL: &str = "plugins/*";
 /// that name. Other names (capabilities, native plugins) are left to
 /// src/capabilities.rs. Returns (the game's own, built-in), each sorted.
 pub fn wanted(main: &str, own: &[(String, Option<String>)], packages: &[(&str, &str, &str)]) -> (Vec<String>, Vec<String>) {
-    let mut todo = requires_in_source(main);
-    if todo.iter().any(|n| n == ALL_LOCAL) {
-        todo.extend(own.iter().map(|(n, _)| n.clone()));
+    let r = resolve(main, own, packages);
+    (r.local, r.builtin)
+}
+
+/// What a game's `requires:` turns on ([`resolve`]).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Resolved {
+    /// The game's own plugins/<name>/ folders it loads, sorted.
+    pub local: Vec<String>,
+    /// The built-in plugins it loads, sorted.
+    pub builtin: Vec<String>,
+    /// Who asked for each plugin it loads: [`BY_GAME`] for config
+    /// `requires:`, else the plugins that require it; sorted by plugin.
+    pub by: Vec<(String, Vec<String>)>,
+}
+
+/// In [`Resolved::by`], the game's own config `requires:`.
+pub const BY_GAME: &str = "main.ys";
+
+/// [`wanted`], with who asked for each plugin.
+pub fn resolve(main: &str, own: &[(String, Option<String>)], packages: &[(&str, &str, &str)]) -> Resolved {
+    let mut todo: Vec<(String, String)> = requires_in_source(main).into_iter().map(|n| (n, BY_GAME.to_string())).collect();
+    if todo.iter().any(|(n, _)| n == ALL_LOCAL) {
+        todo.extend(own.iter().map(|(n, _)| (n.clone(), BY_GAME.to_string())));
     }
-    let (mut local, mut builtin): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
-    while let Some(n) = todo.pop() {
-        if local.contains(&n) || builtin.contains(&n) {
-            continue;
-        }
-        let manifest = if let Some((_, text)) = own.iter().find(|(o, _)| *o == n) {
-            local.push(n.clone());
+    let mut r = Resolved::default();
+    let mut by: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    // Breadth first, so `by` lists the game before the plugins.
+    todo.reverse();
+    while let Some((n, asker)) = todo.pop() {
+        let seen = r.local.contains(&n) || r.builtin.contains(&n);
+        let manifest = if seen {
+            None
+        } else if let Some((_, text)) = own.iter().find(|(o, _)| *o == n) {
+            r.local.push(n.clone());
             text.clone()
         } else if packages.iter().any(|(p, _, _)| *p == n) {
-            builtin.push(n.clone());
+            r.builtin.push(n.clone());
             packages.iter().find(|(p, f, _)| *p == n && *f == FILE).map(|(_, _, t)| t.to_string())
         } else {
             continue;
         };
+        let askers = by.entry(n.clone()).or_default();
+        if !askers.contains(&asker) {
+            askers.push(asker);
+        }
         if let Some(text) = manifest
             && let Ok(v) = parse(&n, &text)
             && let Ok(reqs) = requires_of(&shown(&n), v.get("requires"))
         {
-            todo.extend(reqs.into_iter().map(|(r, _)| r));
+            let mut more: Vec<(String, String)> = reqs.into_iter().map(|(d, _)| (d, n.clone())).collect();
+            more.reverse();
+            todo.splice(0..0, more);
         }
     }
-    local.sort();
-    builtin.sort();
-    (local, builtin)
+    r.local.sort();
+    r.builtin.sort();
+    r.by = by.into_iter().collect();
+    r
+}
+
+/// Each plugin's name and the plugins it requires, from `manifests`
+/// ((name, text); one that doesn't read requires nothing here: [`setup`]
+/// reports it).
+pub fn deps_of(manifests: &[(String, String)]) -> Vec<(String, Vec<String>)> {
+    manifests
+        .iter()
+        .map(|(n, t)| {
+            let reqs = parse(n, t).ok().and_then(|v| requires_of(&shown(n), v.get("requires")).ok()).unwrap_or_default();
+            (n.clone(), reqs.into_iter().map(|(r, _)| r).collect())
+        })
+        .collect()
+}
+
+/// The plugins `names` in load order (docs/plugins.md, "Load order"): each
+/// after the ones it requires (`deps`, as [`deps_of`] gives them; a name
+/// not among `names` is left out), ties by name. Two or more plugins that
+/// require each other are the error, which names the cycle.
+pub fn plugin_order(names: &[String], deps: &[(String, Vec<String>)]) -> Result<Vec<String>, String> {
+    let mut sorted = names.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    let needs = |n: &str| -> Vec<String> {
+        let mut d: Vec<String> = deps.iter().filter(|(m, _)| m == n).flat_map(|(_, d)| d.iter().cloned()).filter(|d| sorted.contains(d)).collect();
+        d.sort();
+        d.dedup();
+        d
+    };
+    // Depth first: a plugin goes in once everything it requires is in.
+    // `path` holds the plugins being visited, so meeting one again is a cycle.
+    fn visit(n: &str, needs: &dyn Fn(&str) -> Vec<String>, path: &mut Vec<String>, out: &mut Vec<String>) -> Result<(), String> {
+        if out.iter().any(|o| o == n) {
+            return Ok(());
+        }
+        if let Some(at) = path.iter().position(|p| p == n) {
+            let mut cycle = path[at..].to_vec();
+            cycle.push(n.to_string());
+            return Err(format!(
+                "plugins {} require each other, so none can load first: take one out of the other's requires: in its {FILE}",
+                cycle.join(" -> ")
+            ));
+        }
+        path.push(n.to_string());
+        for d in needs(n) {
+            visit(&d, needs, path, out)?;
+        }
+        path.pop();
+        out.push(n.to_string());
+        Ok(())
+    }
+    let mut out = Vec::new();
+    for n in &sorted {
+        visit(n, &needs, &mut Vec::new(), &mut out)?;
+    }
+    Ok(out)
+}
+
+/// Where a game's source file (`path`, relative to the game folder) loads
+/// among the others: sort by this. By default the plugins load first, in
+/// `order` ([`plugin_order`]), each one's files by file name, then the
+/// game's src/ by file name. With `by_file_name` (the editor, whose
+/// `requires:` names [`ALL_LOCAL`]) every file loads by file name, src/
+/// first on a tie, so an editor tool (`60-ruler.ys`) loads after the
+/// editor's helpers (`src/40-view.ys`).
+pub fn source_key(path: &str, order: &[String], by_file_name: bool) -> (usize, String, bool, String) {
+    let file = path.rsplit('/').next().unwrap_or(path).to_string();
+    let plugin = path.strip_prefix("plugins/").and_then(|r| r.split_once('/')).map(|(p, _)| p);
+    if by_file_name {
+        return (0, file, plugin.is_some(), path.to_string());
+    }
+    let rank = match plugin {
+        Some(p) => order.iter().position(|o| o == p).unwrap_or(order.len()),
+        None => order.len() + 1,
+    };
+    (rank, file, false, path.to_string())
+}
+
+/// `files` (a game's source files, relative to its folder) in load order
+/// ([`source_key`]), given its plugins' manifests ((name, text)) and its
+/// main.ys text. The browser sorts what sources.json lists with it.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn in_load_order(files: &[String], manifests: &[(String, String)], main: &str) -> Vec<String> {
+    let names = names(files.iter().map(String::as_str));
+    let order = plugin_order(&names, &deps_of(manifests)).unwrap_or_else(|_| names.clone());
+    let by_name = by_file_name(main);
+    let mut out = files.to_vec();
+    out.sort_by_key(|f| source_key(f, &order, by_name));
+    out
+}
+
+/// Whether the game's sources load by file name ([`source_key`]): its
+/// main.ys `requires:` names [`ALL_LOCAL`], as the editor's does.
+pub fn by_file_name(main: &str) -> bool {
+    requires_in_source(main).iter().any(|n| n == ALL_LOCAL)
 }
 
 /// The game's own plugin folders among `files` (paths relative to the game
@@ -598,9 +749,16 @@ fn own_in(files: &[(String, String)]) -> Vec<(String, Option<String>)> {
 /// own plugins that config `requires:` doesn't turn on. Returns the
 /// built-in plugins' names. A plugins/<name>/ folder of the game's own
 /// replaces a built-in one.
-pub fn add_builtin_texts(files: &mut Vec<(String, String)>, packages: &[(&str, &str, &str)]) -> Vec<String> {
+pub fn add_builtin_texts(files: &mut Vec<(String, String)>, manifests: &[(String, String)], packages: &[(&str, &str, &str)]) -> Vec<String> {
     let main = files.iter().find(|(n, _)| n == "main.ys").map(|(_, t)| t.clone()).unwrap_or_default();
-    let (local, wanted) = wanted(&main, &own_in(files), packages);
+    let mut own = own_in(files);
+    for (n, t) in manifests {
+        match own.iter_mut().find(|(o, _)| o == n) {
+            Some(e) => e.1 = Some(t.clone()),
+            None => own.push((n.clone(), Some(t.clone()))),
+        }
+    }
+    let (local, wanted) = wanted(&main, &own, packages);
     files.retain(|(n, _)| n.strip_prefix("plugins/").and_then(|r| r.split_once('/')).is_none_or(|(p, _)| local.iter().any(|l| l == p)));
     for (p, f, t) in packages {
         if f.ends_with(".ys") && wanted.iter().any(|w| w == p) {
@@ -860,21 +1018,60 @@ mod tests {
     fn builtin_code_and_lint_files() {
         let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", "defn hex-a(): 1"), ("hex", FILE, "name: hex"), ("yarn", "10-yarn.ys", "y")];
         let mut files = vec![("main.ys".to_string(), "defn config():: {requires: [hex]}".to_string())];
-        assert_eq!(add_builtin_texts(&mut files, pk), ["hex"]);
+        assert_eq!(add_builtin_texts(&mut files, &[], pk), ["hex"]);
         assert_eq!(files[1], ("plugins/hex/05-hex.ys".to_string(), "defn hex-a(): 1".to_string()));
         assert_eq!(files.len(), 2);
         // The game's own plugins/hex wins.
         let mut own = vec![("main.ys".to_string(), "requires: [hex]".to_string()), ("plugins/hex/a.ys".to_string(), String::new())];
-        assert!(add_builtin_texts(&mut own, pk).is_empty());
+        assert!(add_builtin_texts(&mut own, &[], pk).is_empty());
         assert_eq!(own.len(), 2);
         // A plugin folder config doesn't require is left out.
         let mut idle = vec![("main.ys".to_string(), "requires: []".to_string()), ("plugins/idle/a.ys".to_string(), String::new())];
-        add_builtin_texts(&mut idle, pk);
+        add_builtin_texts(&mut idle, &[], pk);
         assert_eq!(idle.len(), 1);
+        // One a required plugin requires, from its manifest, is kept.
+        let mut dep = vec![("main.ys".to_string(), "requires: [trail]".to_string()), ("plugins/trail/a.ys".to_string(), String::new()), ("plugins/geom/b.ys".to_string(), String::new())];
+        add_builtin_texts(&mut dep, &[("trail".to_string(), "requires: [geom]".to_string())], pk);
+        assert_eq!(dep.len(), 3);
         let lint: &[(&str, &str, &str)] = &[("hex", "lint.yaml", "rules: {}"), ("hex", "lint/odd.ys", "defn odd(m): nil"), ("yarn", "lint.yaml", "x")];
         let got = builtin_lint(&["hex".to_string()], lint);
         assert_eq!(got, [("hex".to_string(), Some("rules: {}"), vec![("hex/lint/odd.ys".to_string(), "defn odd(m): nil")])]);
         assert_eq!(names(["plugins/hex/a.ys", "plugins/b/x.ys"]), ["b", "hex"]);
+    }
+
+    #[test]
+    fn plugins_load_after_what_they_require() {
+        let names: Vec<String> = ["auth", "html", "rate-limit", "session", "template"].map(String::from).to_vec();
+        let deps = deps_of(&[
+            ("auth".into(), "requires: [session, rate-limit]".into()),
+            ("html".into(), "requires: [template]".into()),
+            ("session".into(), "".into()),
+        ]);
+        assert_eq!(plugin_order(&names, &deps).unwrap(), ["rate-limit", "session", "auth", "template", "html"]);
+        // A name not among them is left out; a cycle is the error.
+        assert_eq!(plugin_order(&["html".to_string()], &deps).unwrap(), ["html"]);
+        let cyc = deps_of(&[("a".into(), "requires: [b]".into()), ("b".into(), "requires: [c]".into()), ("c".into(), "requires: [a]".into())]);
+        let e = plugin_order(&["a".into(), "b".into(), "c".into()], &cyc).unwrap_err();
+        assert!(e.contains("a -> b -> c -> a"), "{e}");
+        // Sources: plugins in that order, each by file name, then src/; the
+        // editor (plugins/* in requires) keeps file-name order.
+        let files: Vec<String> = ["src/00-game.ys", "plugins/html/01-html.ys", "plugins/template/90-t.ys", "plugins/template/10-t.ys"].map(String::from).to_vec();
+        let ms = [("html".to_string(), "requires: [template]".to_string())];
+        let want = ["plugins/template/10-t.ys", "plugins/template/90-t.ys", "plugins/html/01-html.ys", "src/00-game.ys"];
+        assert_eq!(in_load_order(&files, &ms, "requires: [html]"), want);
+        let want = ["src/00-game.ys", "plugins/html/01-html.ys", "plugins/template/10-t.ys", "plugins/template/90-t.ys"];
+        assert_eq!(in_load_order(&files, &ms, "requires: [plugins/*]"), want);
+    }
+
+    #[test]
+    fn resolve_says_who_asked_for_each_plugin() {
+        let own = [("trail".to_string(), Some("requires: [geom]".to_string())), ("geom".to_string(), None), ("idle".to_string(), None)];
+        let packages: &[(&str, &str, &str)] = &[("hex", FILE, "requires: [geom]")];
+        let r = resolve("defn config():: {requires: [trail, hex]}", &own, packages);
+        assert_eq!((r.local.clone(), r.builtin.clone()), (vec!["geom".to_string(), "trail".to_string()], vec!["hex".to_string()]));
+        let by = |n: &str| r.by.iter().find(|(p, _)| p == n).map(|(_, b)| b.clone()).unwrap_or_default();
+        assert_eq!(by("trail"), [BY_GAME]);
+        assert_eq!(by("geom"), ["trail", "hex"]);
     }
 
     #[test]
@@ -885,7 +1082,7 @@ mod tests {
         let (info, _) = check_all(&[needs("1.2"), math("1.3.0")], &have).unwrap();
         assert_eq!(info["trail"]["requires"], json!(["math"]));
         let e = check_all(&[needs("1.4"), math("1.3")], &have).unwrap_err();
-        assert!(e.contains("needs math 1.4 or newer") && e.contains("version 1.3"), "{e}");
+        assert!(e.contains("trail needs 1.4 or newer") && e.contains("plugins/math is version 1.3"), "{e}");
         let e = check_all(&[needs("1.0")], &have).unwrap_err();
         assert!(e.contains("without a version"), "{e}");
         assert!(check("trail", &yaml("requires: [{version: \"1.0\"}]")).unwrap_err().contains("needs a name"));
@@ -919,14 +1116,14 @@ mod tests {
     fn an_assets_plugin_has_no_code() {
         let ui = ("ui".to_string(), "kind: assets\nversion: \"1.0\"\n".to_string());
         // Only a manifest (and the pack's files, which aren't sources): fine.
-        let s = setup(&["main.ys".into()], std::slice::from_ref(&ui)).unwrap();
+        let s = setup(&["main.ys".into()], std::slice::from_ref(&ui), &[]).unwrap();
         assert_eq!(s.names, ["ui"]);
         // A .ys file in it is refused, naming the file.
-        let e = setup(&["plugins/ui/skin.ys".into()], std::slice::from_ref(&ui)).err().unwrap();
+        let e = setup(&["plugins/ui/skin.ys".into()], std::slice::from_ref(&ui), &[]).err().unwrap();
         assert!(e.contains("plugins/ui/skin.ys") && e.contains("kind: assets") && e.contains("plugins/ui/plugin.yaml"), "{e}");
         // Another plugin's code is fine, and a kind: ys plugin may carry assets.
         let trail = ("trail".to_string(), "kind: ys\n".to_string());
-        assert!(setup(&["plugins/trail/t.ys".into(), "plugins/uix/a.ys".into()], &[ui, trail]).is_ok());
+        assert!(setup(&["plugins/trail/t.ys".into(), "plugins/uix/a.ys".into()], &[ui, trail], &[]).is_ok());
     }
 
     #[test]
