@@ -357,6 +357,10 @@ Done by the server, so secrets are compared and checked the safe way:
   keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
+- `did-signed(doc did key-id message sig)`: does `sig` (Ed25519, base64url) sign `message`
+  with the key `key-id` that `did`'s DID document `doc` (as `fetch` gave it) lists for
+  signing? `{"ok" true "multibase" key}` or `{"ok" false "error" ..}`. The registry package
+  checks signed yanks with it.
 - `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})`: an OpenID
   Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking
   `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"`

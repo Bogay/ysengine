@@ -12,6 +12,7 @@
 //!   gay-engine pkg search <words> [--registry URL]
 //!   gay-engine pkg publish <plugin-dir> [--registry URL]
 //!   gay-engine pkg login <registry>         (the API token on stdin)
+//!   gay-engine pkg yank <owner>/<name>@<version> [--undo] [--registry URL]
 //!
 //! `--editor` in place of the game folder works on the editor's own
 //! plugins, which every `gay-engine edit` loads ([`editor_root`]).
@@ -49,6 +50,7 @@ const USAGE: &str = "usage:
   gay-engine pkg search <words> [--registry URL]
   gay-engine pkg publish <plugin-dir> [--registry URL]    (token: pkg login, or GAY_REGISTRY_TOKEN)
   gay-engine pkg login <registry>                         (reads the API token from standard input)
+  gay-engine pkg yank <owner>/<name>@<version> [--undo] [--registry URL]   (signed with the owner's key; --undo puts it back)
 --editor in place of <game-dir>: the editor's own plugins, which every gay-engine edit loads
 sources: github:owner/repo@tag (a GitHub release's .gay file; no @tag: the newest release),
          reg:name@^1.2 from a registry (--registry, GAY_REGISTRY or plugins.yaml registry:),
@@ -70,6 +72,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let mut editor = false;
     let mut registry = None;
     let mut sign = false;
+    let mut undo = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--registry" => registry = Some(args.next().ok_or_else(|| anyhow!("--registry needs a URL or folder"))?),
@@ -80,6 +83,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             "--hash" => hash = Some(args.next().ok_or_else(|| anyhow!("--hash needs sha256-..."))?),
             "--force" => force = true,
             "--sign" => sign = true,
+            "--undo" => undo = true,
             "--fix-addresses" => fix = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -120,6 +124,18 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             crate::registry::Reg::Folder(_) => None,
         };
         println!("{}", crate::registry::publish(&reg, &packed, token.as_deref())?);
+        return Ok(());
+    }
+    if cmd == "yank" {
+        let [what] = &pos[..] else { bail!("pkg yank: give <owner>/<name>@<version>\n{USAGE}") };
+        let (id, version) = what.split_once('@').ok_or_else(|| anyhow!("pkg yank: give <owner>/<name>@<version>, such as bogay.dev/trail@1.2.0"))?;
+        let (domain, _) = package::parse_id(id).map_err(|e| anyhow!("{e}"))?;
+        let reg = crate::registry::choose(registry.as_deref(), None)?;
+        let signed = match &reg {
+            crate::registry::Reg::Http(_) => Some((crate::registry::token(&reg)?, yank_signature(&domain, id, version, !undo)?)),
+            crate::registry::Reg::Folder(_) => None,
+        };
+        println!("{}", crate::registry::yank(&reg, id, version, !undo, signed)?);
         return Ok(());
     }
     if cmd == "login" {
@@ -721,6 +737,18 @@ fn signing_key(domain: &str) -> Result<ed25519_dalek::SigningKey> {
 /// The keychain entry of `domain`'s signing key.
 fn key_id(domain: &str) -> String {
     format!("signing {}", package::did_of(domain))
+}
+
+/// The owner's signature on a yank of `id` `version` (`yanked` false: put
+/// it back), now: the body a registry takes ([`package::yank_message`]).
+fn yank_signature(domain: &str, id: &str, version: &str, yanked: bool) -> Result<Value> {
+    use base64::Engine as _;
+    use ed25519_dalek::Signer;
+    let key = signing_key(domain)?;
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let sig = key.sign(&package::yank_message(id, version, yanked, time));
+    let did = package::did_of(domain);
+    Ok(serde_json::json!({"yanked": yanked, "time": time, "key": format!("{did}#{}", package::KEY_FRAGMENT), "did": did, "sig": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sig.to_bytes())}))
 }
 
 /// `pkg key new <domain>` makes a signing key and keeps it in the OS
@@ -2164,14 +2192,11 @@ mod tests {
         // update takes a newer version in the range, and skips a yanked one.
         publish(&reg.0, &pkg_with(&src.0, "trail", "1.4.0", "")).unwrap();
         publish(&reg.0, &pkg_with(&src.0, "trail", "1.5.0", "")).unwrap();
-        let ip = reg.0.join("index/example.org/trail.json");
-        let mut index: Value = crate::load::trusted_json(&fs::read_to_string(&ip).unwrap()).unwrap();
-        for v in index["versions"].as_array_mut().unwrap() {
-            if v["version"] == "1.5.0" {
-                v["yanked"] = Value::Bool(true);
-            }
-        }
-        fs::write(&ip, index.to_string()).unwrap();
+        let r = reg.0.to_str().unwrap();
+        run(args(&["yank", "example.org/trail@1.4.0", "--registry", r])).unwrap();
+        run(args(&["yank", "example.org/trail@1.4.0", "--undo", "--registry", r])).unwrap();
+        run(args(&["yank", "example.org/trail@1.5.0", "--registry", r])).unwrap();
+        assert!(run(args(&["yank", "example.org/trail@9.9.9", "--registry", r])).is_err());
         run(args(&["update", gs, "trail"])).unwrap();
         assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.4.0"));
         run(args(&["update", gs])).unwrap();

@@ -324,3 +324,38 @@ pub fn publish(reg: &Reg, p: &Packed, token: Option<&str>) -> Result<String> {
         }
     }
 }
+
+/// `pkg yank`: take a version back (`yanked` false: put it back). An
+/// https registry gets the owner's signature (`signed`: the token and
+/// the body, [`crate::pkg`]'s `yank_signature`); a folder registry's index
+/// is written. What happened, for people.
+pub fn yank(reg: &Reg, id: &str, version: &str, yanked: bool, signed: Option<(String, Value)>) -> Result<String> {
+    let what = if yanked { "yanked" } else { "put back" };
+    match reg {
+        Reg::Http(base) => {
+            let (tok, body) = signed.ok_or_else(|| anyhow!("yanking at {base} needs an API token and the owner's signature"))?;
+            let url = format!("{base}/packages/{id}/{version}/yank");
+            let mut r = agent(&url)
+                .post(&url)
+                .header("authorization", &format!("Bearer {tok}"))
+                .header("content-type", "application/json")
+                .send(body.to_string().as_bytes())
+                .map_err(|e| anyhow!("{url}: {e}"))?;
+            let status = r.status().as_u16();
+            let answer = r.body_mut().with_config().limit(MAX_ANSWER).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
+            if !(200..300).contains(&status) {
+                bail!("the registry refused to yank {id} {version}: {status} {}", why(&answer));
+            }
+            Ok(format!("{what} {id} {version} at {base}"))
+        }
+        Reg::Folder(dir) => {
+            index(reg, id)?;
+            let ip = dir.join("index").join(format!("{id}.json"));
+            let Json(mut v) = load::<Json>(&fs::read(&ip)?).map_err(|e| anyhow!("{}: {e}", ip.display()))?;
+            let entry = v["versions"].as_array_mut().and_then(|vs| vs.iter_mut().find(|e| e["version"] == version)).ok_or_else(|| anyhow!("{id} has no version {version} in {}", dir.display()))?;
+            entry["yanked"] = json!(yanked);
+            fs::write(&ip, serde_json::to_string_pretty(&v)? + "\n").with_context(|| format!("writing {}", ip.display()))?;
+            Ok(format!("{what} {id} {version} in {}", dir.display()))
+        }
+    }
+}

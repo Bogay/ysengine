@@ -197,19 +197,24 @@ async function checks(base, where) {
   check(`${where}: its files`, existsSync(join(game, 'plugins/trail/10-trail.ys')), true);
   check(`${where}: its owner in the lock`, /"owner": "did:web:example.org"/.test(readFileSync(join(game, 'plugins.lock'), 'utf8')), true);
 
-  // Yanking: an account that published for the owner; the newest version
-  // that isn't yanked is picked.
-  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: carol.token });
-  check(`${where}: only an owner's publisher yanks`, s, 404);
+  // Yanking: the owner signs it (pkg yank), whichever account sends it;
+  // the newest version that isn't yanked is picked.
   [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: ann.token });
-  check(`${where}: yank 1.1.0`, [s, a], [200, { ok: true, yanked: true }]);
+  check(`${where}: an unsigned yank, even from a publisher`, [s, /is signed by did:web:example.org/.test(a.error)], [400, true]);
+  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: ann.token,
+    body: { yanked: true, time: Date.now() - 3_600_000, did: 'did:web:example.org', key: 'did:web:example.org#gay-1', sig: 'AAAA' } });
+  check(`${where}: a yank signed an hour ago`, [s, /too long ago/.test(a.error)], [400, true]);
+  [code, out] = pkg(['yank', 'wrongkey.example/trail@1.1.0', ...reg], { GAY_REGISTRY_TOKEN: carol.token });
+  check(`${where}: a yank the owner's DID document doesn't back`, [code !== 0, /signature/.test(out)], [true, true]);
+  [code, out] = pkg(['yank', `${ID}@1.1.0`, ...reg], { GAY_REGISTRY_TOKEN: carol.token });
+  check(`${where}: pkg yank ${ID}@1.1.0`, [code, out.trim()], [0, `yanked ${ID} 1.1.0 at ${base}`]);
   const game2 = join(state, `game2-${where}`);
   mkdirSync(game2, { recursive: true });
   writeFileSync(join(game2, 'main.ys'), '!ys-0\ndefn init(): {}\n');
   [code, out] = pkg(['add', game2, `reg:${ID}@^1`, ...reg]);
   check(`${where}: a yanked version isn't picked`, [code, out.includes(`added trail 1.0.0 from ${base}`)], [0, true]);
-  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: ann.token, body: { yanked: false } });
-  check(`${where}: and put back`, a, { ok: true, yanked: false });
+  [code, out] = pkg(['yank', `${ID}@1.1.0`, '--undo', ...reg], { GAY_REGISTRY_TOKEN: carol.token });
+  check(`${where}: and put back`, [code, out.trim()], [0, `put back ${ID} 1.1.0 at ${base}`]);
 
   // Owners: the accounts that published what example.org signed.
   [s, a] = await call('GET', '/owners/example.org');
