@@ -952,7 +952,8 @@ mod tests {
         fs::create_dir_all(g.join("assets/sub")).unwrap();
         fs::create_dir_all(g.join("data")).unwrap();
         fs::create_dir_all(g.join("saves")).unwrap();
-        fs::write(g.join("main.ys"), "!ys-0\n").unwrap();
+        // Its plugin loads only because config requires it.
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {requires: [trail]}\n").unwrap();
         fs::create_dir_all(g.join("src")).unwrap();
         fs::write(g.join("src/util.ys"), "!ys-0\n").unwrap();
         fs::create_dir_all(g.join("plugins/trail")).unwrap();

@@ -488,8 +488,8 @@ pub fn no_code_in_assets(sources: &[String], info: &Value) -> Result<(), String>
 }
 
 /// The plugin folders among a game's files (paths relative to the game
-/// folder: `plugins/<name>/<file>`, or `plugins/<name>/<file>` for a
-/// built-in plugin), sorted, each once.
+/// folder: `plugins/<name>/<file>`, the game's own or a built-in one),
+/// sorted, each once.
 pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = files
         .into_iter()

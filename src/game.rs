@@ -2726,8 +2726,9 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 /// `gay-engine lsp`, `gay-engine lint`).
 pub fn add_builtin_texts(dir: &Path, files: &mut Vec<(String, String)>) {
     crate::plugin_manifest::add_builtin_texts(files, PACKAGES);
+    let (local, _) = wanted_plugins(&crate::platform::Native, dir);
     let manifests: Vec<(String, String)> =
-        own_plugins(&crate::platform::Native, dir).into_iter().filter(|(n, _)| wanted_plugins(&crate::platform::Native, dir).0.contains(n)).filter_map(|(n, t)| Some((n, t?))).collect();
+        own_plugins(&crate::platform::Native, dir).into_iter().filter(|(n, _)| local.contains(n)).filter_map(|(n, t)| Some((n, t?))).collect();
     files.extend(crate::plugin_manifest::wasm_stubs(&manifests));
 }
 
