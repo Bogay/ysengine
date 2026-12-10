@@ -1,0 +1,7 @@
+# An optional package (docs/packages/windows.md): a game turns it on with
+# `requires: [windows]`, or copies this folder into its plugins/.
+name: windows
+version: "0.1.0"
+engine: "0.3"
+kind: ys
+description: Helpers for games with several windows - window boxes on the desktop, the mouse on the desktop, desktop and window points, overlaps, shrinking and following windows, and the window effects.

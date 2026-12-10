@@ -54,7 +54,7 @@ Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
 (both also in gay-server apps), and [sdf](packages/sdf.md) draws 2D shapes kept as data
 (signed distance fields, smoothly joined) and measures them for hit tests, and
 [credits](packages/credits.md) is a credits screen listing every third-party part the
-game ships with and its licence, and [cloud-save](packages/cloud-save.md) keeps save slots
+game ships with and its licence, and [windows](packages/windows.md) has helpers for games with several windows (boxes on the desktop, overlaps, shrinking windows), and [cloud-save](packages/cloud-save.md) keeps save slots
 on a server too (the gay-server app `backend/cloud-saves`), so progress follows the player to
 another device. Copy one into a game's `plugins/` to use it.
 
@@ -196,7 +196,8 @@ game with `window-moves: true` in its config runs through X11 (XWayland) on a Wa
 that has it, so it can place windows. A window move, resize, focus change or close wakes a
 turn-based game. The window data is part of the recorded input, so replays and online play
 see the same windows; `shot` and the browser open no other windows yet (their input has no
-`windows`). `games/portholes` shows one small world through three windows.
+`windows`). `games/portholes` shows one small world through three windows, with the
+[windows](packages/windows.md) package's helpers.
 
 ### Window looks
 

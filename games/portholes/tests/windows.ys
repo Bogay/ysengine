@@ -1,0 +1,49 @@
+# The windows package's own tests: a copy of packages/windows/tests/windows.ys,
+# so they run with the game.
+
+
+in =:: {"windows": {"main": {"xy": [100, 50], "size": [300, 200], "focused": true},
+                    "pond": {"xy": [350, 100], "size": [200, 150], "canvas": "pond"},
+                    "lost": {"size": [80, 60]}},
+        "monitors": [{"xy": [0, 0], "size": [1920, 1080], "scale": 1, "primary": true}],
+        "window-moves": true, "window-closed": ["old"],
+        "mouse": {"window": "pond", "x": 10, "y": 20}}
+bare =:: {"mouse": {"x": 5, "y": 6}}
+
+=>: check(
+  expect("a window's box" window-box(in "pond") [350 100 200 150])
+  expect("one with no place has none" window-box(in "lost") nil)
+  expect("nor one that isn't there" window-box(in "gone") nil)
+  expect("boxes of the placed ones" window-boxes(in) {"main" [100 50 300 200] "pond" [350 100 200 150]})
+  truthy("moves" window-moves? in)
+  expect("no moves without windows" window-moves?(bare) false)
+  truthy("closed" \(window-closed?(_ "old")) in)
+  expect("not closed" window-closed?(in "pond") false)
+  expect("the window under the mouse" window-under-mouse(in) "pond")
+  expect("main without one" window-under-mouse(bare) "main")
+  expect("the mouse on the desktop" window-mouse(in) [360 120])
+  expect("unknown without places" window-mouse(bare) nil)
+  expect("the primary monitor" window-monitor(in) [0 0 1920 1080])
+  expect("desktop to window" window-to(in "pond" [360 120]) [10 20])
+  expect("window to desktop" window-from(in "main" [10 20]) [110 70])
+  truthy("inside" \(window-contains?([0 0 10 10] _)) [9 9])
+  expect("the far edge is outside" window-contains?([0 0 10 10] [10 5]) false)
+  expect("an overlap" window-overlap([100 50 300 200] [350 100 200 150]) [350 100 50 150])
+  expect("none apart" window-overlap([0 0 10 10] [20 0 10 10]) nil)
+  expect("touching is not overlapping" window-overlap([0 0 10 10] [10 0 10 10]) nil)
+  expect("bounds" window-bounds([[100 50 300 200] [350 100 200 150]]) [100 50 450 200])
+  expect("no bounds of nothing" window-bounds([]) nil)
+  expect("centre" window-center([10 20 100 50]) [60 45])
+  expect("shrink keeps the centre" window-shrink([0 0 100 80] 10 [20 20]) [10 10 80 60])
+  expect("down to the least size" window-shrink([0 0 100 80] 45 [30 20]) [35 30 30 20])
+  expect("grow" window-shrink([10 10 20 20] -5 [1 1]) [5 5 30 30])
+  expect("push the left side" window-push([100 100 50 50] "left" 10) [90 100 60 50])
+  expect("push the bottom" window-push([100 100 50 50] "bottom" 10) [100 100 50 60])
+  expect("pull the top in" window-push([100 100 50 50] "top" -10) [100 110 50 40])
+  near("follow a step" window-follow([0 0 10 10] [105 5] 30) [30 0 10 10])
+  expect("arrive" window-follow([0 0 10 10] [10 10] 30) [5 5 10 10])
+  expect("clamp inside" window-clamp([-20 900 100 300] [0 0 1920 1080]) [0 780 100 300])
+  expect("open" window-open("pond" "pond-canvas" {"xy" [1 2]}) {"window" {"id" "pond" "canvas" "pond-canvas" "xy" [1 2]}})
+  expect("place" window-place("main" [5 6 70 80]) {"window" {"id" "main" "xy" [5 6] "size" [70 80]}})
+  expect("set" window-set("pond" {"title" "Pond"}) {"window" {"id" "pond" "title" "Pond"}})
+  expect("shut" window-shut("pond") {"window-close" "pond"}))
