@@ -181,10 +181,10 @@ impl Folder {
                 let (s, e) = read_span(start, end, size, cap);
                 read_answer(&up.body[u.start + s as usize..u.start + e as usize], s, size)
             }
-            Ask::Package(handle) => {
+            Ask::Package { handle, did } => {
                 let Some(up) = up else { return Ok(failed(format!("no upload {handle:?}: only a request's own asks can check its uploads"))) };
                 match upload(&up.list, &handle) {
-                    Ok(u) => ys_server_core::gaypkg::check(&up.body[u.start..u.end]),
+                    Ok(u) => ys_server_core::gaypkg::check(&up.body[u.start..u.end], did.as_ref()),
                     Err(a) => a,
                 }
             }

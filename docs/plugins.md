@@ -245,7 +245,7 @@ in a bundle and in a replay, with no network.
 
 ```bash
 gay-engine pkg add games/mygame github:someone/gay-trail@v1.2   # the .gay file of a GitHub release
-gay-engine pkg add games/mygame reg:trail@^1.2        # the newest 1.x from a registry (below)
+gay-engine pkg add games/mygame reg:bogay.dev/trail@^1.2       # the newest 1.x from a registry (below)
 gay-engine pkg add games/mygame git+https://github.com/someone/gay-trail#main
 gay-engine pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
 gay-engine pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
@@ -264,7 +264,7 @@ Sources, the first two the usual ones:
 | source | what it fetches |
 | --- | --- |
 | `github:someone/gay-trail@v1.2` | the package file of the GitHub release tagged `v1.2` (no `@tag`, or `@latest`: the newest release): its one `.gay` asset, else its one `.zip` or `.tgz`; with several, the one named after the repository (`gay-trail-1.2.gay`), else an error that lists them (add that one by its URL). One download over https, no git needed. The lock keeps the asset's URL as `resolved`; `pkg update` looks for a newer release only for a source without a tag. `GITHUB_TOKEN`, when set, raises GitHub's limit of 60 lookups an hour; `GAY_GITHUB_API` names another API server (GitHub Enterprise). A private repository's releases need `git+https://` instead. |
-| `reg:trail@^1.2` | the newest version of `trail` in a registry that fits the range, and what it `requires` (below). |
+| `reg:bogay.dev/trail@^1.2` | the newest version of `bogay.dev/trail` (a full id: owner and name) in a registry that fits the range, and what it `requires` (below). |
 | `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too (`git+http://` only from this machine). Runs your `git`, so private repositories work with your own credentials; with `--subdir`, only that folder is read. Files come out as committed, whatever your `core.autocrlf`, so the hash is the same on every machine. |
 | `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
 | `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
@@ -397,7 +397,8 @@ gay-engine pkg pack plugins/trail --sign    # adds .gay/signature.json
 ```
 
 `GAY_SIGNING_KEY` (the key's 32-byte seed, base64url) signs in place of the
-keychain, for CI. `pkg publish` signs a plugin that has an `id:`. The
+keychain, for CI. `pkg publish` always signs: a registry takes only signed
+packages ([Registries](#registries)). The
 signature (`.gay/signature.json`) signs the id, the version and the hash of
 the files, so it fits only the files it came with.
 
@@ -439,16 +440,19 @@ Rules worth knowing:
 
 ### Registries
 
-A registry lists packages by name and version, so a game can ask for
-`reg:trail@^1.2` instead of a URL. There is no official one: a registry is
+A registry lists packages by their full id and version, so a game can ask
+for `reg:bogay.dev/trail@^1.2` instead of a URL. Every name in a registry has
+its owner's domain in front ([Owners and signatures](#owners-and-signatures));
+names without one (`hex`, `synth`) are the built-in plugins'. The package
+installs as its short name, `plugins/trail/`. There is no official one: a registry is
 a server you run (`backend/registry` is one, a gay-server app built on the
 [registry package](plugins/registry.md)) or a
 folder with the same layout, for a team share or tests, which any static host
 can serve read-only.
 
 ```bash
-gay-engine pkg add games/mygame reg:trail@^1.2 --registry https://reg.example.org
-GAY_REGISTRY=https://reg.example.org gay-engine pkg add games/mygame reg:trail
+gay-engine pkg add games/mygame reg:bogay.dev/trail@^1.2 --registry https://reg.example.org
+GAY_REGISTRY=https://reg.example.org gay-engine pkg add games/mygame reg:bogay.dev/trail
 gay-engine pkg search "particle trail" --registry https://reg.example.org
 gay-engine pkg login https://reg.example.org < token.txt    # keep your API token in the OS keychain
 gay-engine pkg publish plugins/trail --registry https://reg.example.org
@@ -468,18 +472,23 @@ Ranges follow Cargo: `^1.2` is 1.2.0 up to 2.0.0 (`^0.2` stays in 0.2.x),
 exactly that and `1.2` any 1.2.x; no range is any version. `pkg add` takes the
 newest version that fits, isn't yanked and runs on this engine (a version's
 `engine`), checks its files against the hash the registry lists, and then adds
-what the package `requires` that the game doesn't have, from the same registry:
-`requires: [geom]` takes the newest `geom`, `{name: geom, version: "1.1"}` the
-newest from 1.1. A plugin the game already has is kept, with a warning when it
-is older than a package needs. The lock keeps the range as the `source`, the
+what the package `requires` by full id that the game doesn't have, from the
+same registry: `requires: [bogay.dev/geom]` takes the newest `bogay.dev/geom`,
+`{name: bogay.dev/geom, version: "1.1"}` the newest from 1.1 (a short name is
+a built-in plugin). A plugin the game already has is kept, with a warning
+when it is older than a package needs. Every registry package is signed by
+its owner, and `pkg add` checks that against the owner's DID document, as for
+any signed package. The lock keeps the range as the `source`, the
 file it resolved to and the registry:
 
 ```yaml
   "trail":
-    source: "reg:trail@^1.2"
-    resolved: "https://reg.example.org/files/trail/1.4.0.gay"
+    source: "reg:bogay.dev/trail@^1.2"
+    resolved: "https://reg.example.org/files/bogay.dev/trail/1.4.0.gay"
     version: "1.4.0"
     hash: "sha256-..."
+    "owner": "did:web:bogay.dev"
+    "key": "z6Mk..."
     "registry": "https://reg.example.org"
 ```
 
@@ -487,9 +496,14 @@ file it resolved to and the registry:
 yanked version still installs from a lock); `pkg update` asks the registry for
 the newest version in the range.
 
-`pkg publish <plugin-folder>` packs the folder as `pkg pack` does and sends
-it. The package needs a `plugin.yaml` with a name and a whole version
-(`1.2.0`), and a version is published once. An `https://` registry wants an
+`pkg publish <plugin-folder>` packs and signs the folder as `pkg pack --sign`
+does and sends it. The package needs a `plugin.yaml` with a name, an `id:`
+(`bogay.dev/trail`) and a whole version (`1.2.0`), and a version is published
+once. The registry checks the signature against the owner's DID document
+before it keeps the file, so only whoever holds `bogay.dev`'s key can publish
+`bogay.dev/...`; an account and its token only say who sent it. A new id that
+matches another once case, `-`, `_` and `.` are left out (`bogay.dev/tra-il`
+next to `bogay.dev/trail`) is refused. An `https://` registry wants an
 API token: `pkg login <registry>` reads it from standard input into the OS
 keychain, or set `GAY_REGISTRY_TOKEN`. A folder registry needs none: publish
 writes the file and its index entry.
@@ -498,10 +512,10 @@ What a registry serves, from its top URL or folder:
 
 | path | what |
 | --- | --- |
-| `index/<name>.json` | `{"name" "description" "versions" [{"version" "file" "hash" "requires" "engine" "yanked"}]}`: `file` is from the registry's top (or a full URL), `hash` the files' `sha256-...` |
-| `files/<name>/<version>.gay` | each version's `.gay` |
+| `index/<owner>/<name>.json` | `{"name" "description" "versions" [{"version" "file" "hash" "requires" "engine" "yanked"}]}`: `name` is the full id, `file` is from the registry's top (or a full URL), `hash` the files' `sha256-...` |
+| `files/<owner>/<name>/<version>.gay` | each version's `.gay` |
 | `search?q=words` | `{"packages" [{"name" "version" "description"}]}`; a folder is searched by reading its index files |
-| `PUT plugins/<name>` | publish: the `.gay` as the body, with `Authorization: Bearer <token>`, `x-gay-version` and `x-gay-hash`; answers `{"ok" true}` or `{"error" ..}` |
+| `PUT packages/<owner>/<name>` | publish: the signed `.gay` as the body, with `Authorization: Bearer <token>`, `x-gay-version` and `x-gay-hash`; answers `{"ok" true}` or `{"error" ..}` |
 
 ### Packages online and in replays
 

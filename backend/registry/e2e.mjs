@@ -1,7 +1,9 @@
 // node backend/registry/e2e.mjs: the registry app on gay-server and on
 // wrangler dev, driven by gay-engine pkg (publish, search, add reg:, update)
 // and by fetch (what pkg doesn't send: other accounts, yanks, owners, a
-// wrong name or version, a file that isn't a package).
+// wrong name or version, a file that isn't a package, a bad signature).
+// A DID server here gives example.org's DID document (the test key, a seed
+// of 32 sevens) to the registry and to pkg.
 // GAY_SERVER and GAY_ENGINE name the binaries (target/release/... by
 // default), WRANGLER the wrangler to run; without them the test says so and
 // passes. scripts/check.sh runs it.
@@ -81,12 +83,44 @@ function pkg(args, env = {}) {
 
 const state = mkdtempSync(join(tmpdir(), 'registry-e2e-'));
 
-// trail 1.0.0 (test/trail), 1.1.0 and 2.0.0, each a folder pkg publish packs.
-function version(v) {
-  const dir = join(state, `trail-${v}`);
+// The test signing key (base64url of 32 sevens) and its public half.
+const SIGNING_KEY = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc';
+const TEST_KEY = 'z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z';
+const OTHER_KEY = 'z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+
+// <domain>/did.json: the test key, except wrongkey.example's. Its own
+// process: pkg runs synchronously here, while the registry asks it.
+async function didServer(port) {
+  const code = `
+    const did = (d, key) => ({ id: 'did:web:' + d, verificationMethod: [{ id: 'did:web:' + d + '#gay-1', type: 'Multikey',
+      controller: 'did:web:' + d, publicKeyMultibase: key }], assertionMethod: ['did:web:' + d + '#gay-1'] });
+    require('node:http').createServer((req, res) => {
+      const m = req.url.match(/^\\/([a-z0-9.-]+)\\/did\\.json$/);
+      if (!m) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(did(m[1], m[1] === 'wrongkey.example' ? '${OTHER_KEY}' : '${TEST_KEY}')));
+    }).listen(${port}, '127.0.0.1');`;
+  const child = spawn(process.execPath, ['-e', code], { stdio: 'inherit' });
+  const until = Date.now() + 10_000;
+  for (;;) {
+    try {
+      await fetch(`http://127.0.0.1:${port}/x`);
+      return child;
+    } catch {
+      if (Date.now() > until) throw new Error('the DID server did not start');
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+  }
+}
+
+// trail 1.0.0 (test/trail), 1.1.0 and 2.0.0, each a folder pkg publish packs;
+// `id` gives it another plugin.yaml id:.
+function version(v, id) {
+  const dir = join(state, `trail-${v}${id ? `-${id.replace(/\W/g, '')}` : ''}`);
   rmSync(dir, { recursive: true, force: true });
   cpSync(join(here, 'test/trail'), dir, { recursive: true });
-  const yaml = readFileSync(join(dir, 'plugin.yaml'), 'utf8').replace('"1.0.0"', `"${v}"`);
+  let yaml = readFileSync(join(dir, 'plugin.yaml'), 'utf8').replace('"1.0.0"', `"${v}"`);
+  if (id) yaml = yaml.replace('id: example.org/trail', `id: ${id}\nprefix: trail`).replace('name: trail', `name: ${id.split('/')[1]}`);
   writeFileSync(join(dir, 'plugin.yaml'), yaml);
   return dir;
 }
@@ -108,80 +142,96 @@ async function checks(base, where) {
   const [s1, ann] = await call('POST', '/api/accounts', { body: { name: 'ann', password: 'correct horse' } });
   check(`${where}: an account and its token`, [s1, ann.ok], [201, true]);
   const [, bob] = await call('POST', '/api/accounts', { body: { name: 'bob', password: 'correct horse' } });
+  const [, carol] = await call('POST', '/api/accounts', { body: { name: 'carol', password: 'correct horse' } });
   const [s2, again] = await call('POST', '/api/tokens', { body: { name: 'ann', password: 'correct horse' } });
   check(`${where}: another token for the same account`, [s2, again.name], [200, 'ann']);
 
-  // gay-engine pkg publish: packs, sends, and the registry checks it again.
+  // gay-engine pkg publish: signs, packs, sends, and the registry checks
+  // the signature against example.org's DID document.
   const reg = ['--registry', base];
+  const ID = 'example.org/trail';
   let [code, out] = pkg(['publish', join(here, 'test/trail'), ...reg]);
   check(`${where}: pkg publish wants a token`, [code !== 0, /token/.test(out)], [true, true]);
   [code, out] = pkg(['publish', join(here, 'test/trail'), ...reg], { GAY_REGISTRY_TOKEN: ann.token });
-  check(`${where}: pkg publish trail 1.0.0`, [code, out.trim()], [0, `published trail 1.0.0 to ${base}`]);
+  check(`${where}: pkg publish ${ID} 1.0.0`, [code, out.trim()], [0, `published ${ID} 1.0.0 to ${base}`]);
   [code, out] = pkg(['publish', join(here, 'test/trail'), ...reg], { GAY_REGISTRY_TOKEN: ann.token });
   check(`${where}: a version only once`, [code !== 0, /published already/.test(out)], [true, true]);
   [code, out] = pkg(['publish', version('1.1.0'), ...reg], { GAY_REGISTRY_TOKEN: bob.token });
-  check(`${where}: another account can't publish it`, [code !== 0, /belongs to other accounts/.test(out)], [true, true]);
-  [code] = pkg(['publish', version('1.1.0'), ...reg], { GAY_REGISTRY_TOKEN: ann.token });
-  check(`${where}: pkg publish trail 1.1.0`, code, 0);
+  check(`${where}: the owner's signature is what counts, not the account`, [code, out.trim()], [0, `published ${ID} 1.1.0 to ${base}`]);
+  [code, out] = pkg(['publish', version('1.0.0', 'wrongkey.example/trail'), ...reg], { GAY_REGISTRY_TOKEN: ann.token });
+  check(`${where}: a signature the owner's DID document doesn't back`, [code !== 0, /signature does not check out/.test(out)], [true, true]);
+  [code, out] = pkg(['publish', version('1.0.0', 'example.org/tra-il'), ...reg], { GAY_REGISTRY_TOKEN: ann.token });
+  check(`${where}: a look-alike name`, [code !== 0, /looks too much like example.org\/trail/.test(out)], [true, true]);
 
   // What pkg wouldn't send.
   const gay = new Uint8Array(readFileSync(join(here, 'test/trail-1.0.0.gay')));
-  let [s, a] = await call('PUT', '/packages/Trail', { token: ann.token, body: gay });
-  check(`${where}: a package's name is what it calls itself`, [s, a.error], [400, 'the package calls itself trail, not Trail']);
-  [s, a] = await call('PUT', '/packages/trail', { token: ann.token, body: gay, headers: { 'x-gay-version': '9.0.0' } });
+  let [s, a] = await call('PUT', '/packages/example.org/Trail', { token: ann.token, body: gay });
+  check(`${where}: a package's id is what it calls itself`, [s, a.error], [400, 'the package is example.org/trail, not example.org/Trail (plugin.yaml id:)']);
+  [s, a] = await call('PUT', `/packages/${ID}`, { token: ann.token, body: gay, headers: { 'x-gay-version': '9.0.0' } });
   check(`${where}: x-gay-version has to match`, [s, a.error], [400, 'the package is version 1.0.0, not 9.0.0']);
-  [s, a] = await call('PUT', '/packages/trail', { token: ann.token, body: new TextEncoder().encode('not a zip') });
+  [s, a] = await call('PUT', `/packages/${ID}`, { token: ann.token, body: new TextEncoder().encode('not a zip') });
   check(`${where}: a file that isn't a package`, [s, a.ok], [400, false]);
-  [s] = await call('PUT', '/packages/trail', { body: gay });
+  const unsigned = join(state, 'unsigned.gay');
+  pkg(['pack', version('3.0.0'), '--out', unsigned]);
+  [s, a] = await call('PUT', `/packages/${ID}`, { token: ann.token, body: new Uint8Array(readFileSync(unsigned)) });
+  check(`${where}: an unsigned package`, [s, /is not signed/.test(a.error)], [400, true]);
+  [s] = await call('PUT', `/packages/${ID}`, { body: gay });
   check(`${where}: publishing takes a token`, s, 401);
 
   // Reading: the index, search, files.
-  [s, a] = await call('GET', '/index/trail.json');
+  [s, a] = await call('GET', `/index/${ID}.json`);
   check(`${where}: the index`, [s, a.name, a.versions.map((v) => [v.version, v.file, v.yanked, v.engine])],
-    [200, 'trail', [['1.0.0', 'files/trail/1.0.0.gay', false, '0.3'], ['1.1.0', 'files/trail/1.1.0.gay', false, '0.3']]]);
-  const [sf, file, fh] = await call('GET', '/files/trail/1.0.0.gay');
+    [200, ID, [['1.0.0', `files/${ID}/1.0.0.gay`, false, '0.3'], ['1.1.0', `files/${ID}/1.1.0.gay`, false, '0.3']]]);
+  const [sf, file, fh] = await call('GET', `/files/${ID}/1.0.0.gay`);
   check(`${where}: the file, unchanged and cached for good`, [sf, Buffer.from(file).equals(Buffer.from(gay)), fh.get('cache-control')],
     [200, true, 'public, max-age=31536000, immutable']);
   [code, out] = pkg(['search', 'dotted', ...reg]);
-  check(`${where}: pkg search`, [code, out.trim().split('\n')[0].split(/\s+/).slice(0, 2)], [0, ['trail', '1.1.0']]);
+  check(`${where}: pkg search`, [code, out.trim().split('\n')[0].split(/\s+/).slice(0, 2)], [0, [ID, '1.1.0']]);
 
-  // pkg add reg: and update, into a game.
+  // pkg add reg: and update, into a game; the lock names the owner.
   const game = join(state, `game-${where}`);
   mkdirSync(game, { recursive: true });
   writeFileSync(join(game, 'main.ys'), '!ys-0\ndefn init(): {}\n');
-  [code, out] = pkg(['add', game, 'reg:trail@^1', ...reg]);
-  check(`${where}: pkg add reg:trail@^1`, [code, out.trim()], [0, `added trail 1.1.0 from ${base}`]);
+  [code, out] = pkg(['add', game, `reg:${ID}@^1`, ...reg]);
+  check(`${where}: pkg add reg:${ID}@^1`, [code, out.includes(`added trail 1.1.0 from ${base}`)], [0, true]);
   check(`${where}: its files`, existsSync(join(game, 'plugins/trail/10-trail.ys')), true);
+  check(`${where}: its owner in the lock`, /"owner": "did:web:example.org"/.test(readFileSync(join(game, 'plugins.lock'), 'utf8')), true);
 
-  // Yanking: the newest version that isn't yanked is picked.
-  [s, a] = await call('POST', '/packages/trail/1.1.0/yank', { token: bob.token });
-  check(`${where}: only an owner yanks`, s, 404);
-  [s, a] = await call('POST', '/packages/trail/1.1.0/yank', { token: ann.token });
+  // Yanking: an account that published for the owner; the newest version
+  // that isn't yanked is picked.
+  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: carol.token });
+  check(`${where}: only an owner's publisher yanks`, s, 404);
+  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: ann.token });
   check(`${where}: yank 1.1.0`, [s, a], [200, { ok: true, yanked: true }]);
   const game2 = join(state, `game2-${where}`);
   mkdirSync(game2, { recursive: true });
   writeFileSync(join(game2, 'main.ys'), '!ys-0\ndefn init(): {}\n');
-  [code, out] = pkg(['add', game2, 'reg:trail@^1', ...reg]);
-  check(`${where}: a yanked version isn't picked`, [code, out.trim()], [0, `added trail 1.0.0 from ${base}`]);
-  [s, a] = await call('POST', '/packages/trail/1.1.0/yank', { token: ann.token, body: { yanked: false } });
+  [code, out] = pkg(['add', game2, `reg:${ID}@^1`, ...reg]);
+  check(`${where}: a yanked version isn't picked`, [code, out.includes(`added trail 1.0.0 from ${base}`)], [0, true]);
+  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: ann.token, body: { yanked: false } });
   check(`${where}: and put back`, a, { ok: true, yanked: false });
 
-  // Owners.
-  [s, a] = await call('POST', '/packages/trail/owners', { token: ann.token, body: { name: 'bob' } });
-  check(`${where}: an owner adds one`, [s, a], [200, { ok: true }]);
-  [s, a] = await call('GET', '/packages/trail/owners');
-  check(`${where}: the owners`, a, { owners: ['ann', 'bob'] });
+  // Owners: the accounts that published what example.org signed.
+  [s, a] = await call('GET', '/owners/example.org');
+  check(`${where}: the owner's publishers`, a, { owner: 'did:web:example.org', accounts: ['ann', 'bob'] });
   [code, out] = pkg(['publish', version('2.0.0'), ...reg], { GAY_REGISTRY_TOKEN: bob.token });
-  check(`${where}: and they can publish`, [code, out.trim()], [0, `published trail 2.0.0 to ${base}`]);
+  check(`${where}: 2.0.0`, [code, out.trim()], [0, `published ${ID} 2.0.0 to ${base}`]);
   [code, out] = pkg(['update', game2, ...reg]);
   check(`${where}: update stays in ^1`, [code, /1\.1\.0/.test(out)], [0, true]);
 }
 
+const dport = await freePort();
+const dids = await didServer(dport);
+const didWeb = `http://127.0.0.1:${dport}`;
+// pkg signs with the test key and asks this DID server.
+process.env.GAY_SIGNING_KEY = SIGNING_KEY;
+process.env.GAY_DID_WEB = didWeb;
+
 try {
   const port = await freePort();
   const app = `http://127.0.0.1:${port}`;
-  const stop = await start('gay-server', gayServer, ['run', here, '--port', String(port), '--db', join(state, 'app.sqlite'), '--quiet'],
-    { base: app, env: process.env });
+  const stop = await start('gay-server', gayServer, ['run', here, '--port', String(port), '--db', join(state, 'app.sqlite'), '--quiet', '--fetch-also', `127.0.0.1:${dport}`],
+    { base: app, env: { ...process.env, DID_WEB: didWeb } });
   try {
     await checks(app, 'gay-server');
   } finally {
@@ -196,7 +246,8 @@ try {
     execFileSync(gayServer, ['build', here, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     const wport = await freePort();
     const wapp = `http://127.0.0.1:${wport}`;
-    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false'];
+    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false',
+      '--var', `DID_WEB:${didWeb}`, '--var', `GAY_FETCH_ALSO:127.0.0.1:${dport}`];
     const wstop = await start('Worker (wrangler dev)', wrangler, args,
       { cwd: dist, base: wapp, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
     try {
@@ -206,6 +257,7 @@ try {
     }
   }
 } finally {
+  dids.kill();
   rmSync(state, { recursive: true, force: true });
 }
 console.log(failed ? `${failed} failed` : 'all passed');

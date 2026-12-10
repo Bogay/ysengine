@@ -5,12 +5,15 @@
 //! or a folder with the same layout, which `pkg publish` can write and any
 //! static host can serve:
 //!
-//! - `index/<name>.json`: the package's versions ([`package::RegIndex`]);
-//! - `files/<name>/<version>.gay`: each version's `.gay` (an index entry's
+//! Packages go by their full id, `<owner's domain>/<name>`
+//! (`bogay.dev/trail`); names without an owner are the built-in plugins'.
+//!
+//! - `index/<owner>/<name>.json`: the package's versions ([`package::RegIndex`]);
+//! - `files/<owner>/<name>/<version>.gay`: each version's `.gay` (an index entry's
 //!   `file`, from the registry's top, or a full URL);
 //! - `search?q=`: `{"packages" [{"name" "version" "description"}]}` (a
 //!   folder is searched by reading its index files);
-//! - `PUT plugins/<name>`: publish a `.gay`, with `Authorization: Bearer
+//! - `PUT packages/<owner>/<name>`: publish a signed `.gay`, with `Authorization: Bearer
 //!   <token>` and the version and tree hash in `x-gay-version` and
 //!   `x-gay-hash`; answers `{"ok" true ..}` or `{"error" ..}`.
 //!
@@ -124,11 +127,9 @@ fn why(body: &[u8]) -> String {
     }
 }
 
-/// A package's index in the registry.
+/// A package's index in the registry, by its full id (`bogay.dev/trail`).
 pub fn index(reg: &Reg, name: &str) -> Result<RegIndex> {
-    if !package::valid_name(name) {
-        bail!("{name:?} is not a package name");
-    }
+    package::parse_id(name).map_err(|e| anyhow!("{e}"))?;
     let (body, at) = match reg {
         Reg::Http(base) => {
             let url = format!("{base}/index/{name}.json");
@@ -196,11 +197,19 @@ pub fn search(reg: &Reg, q: &str) -> Result<Vec<(String, String, String)>> {
         Reg::Folder(dir) => {
             let q = q.to_lowercase();
             let mut out = Vec::new();
-            let mut files: Vec<PathBuf> = fs::read_dir(dir.join("index")).into_iter().flatten().flatten().map(|e| e.path()).collect();
-            files.sort();
-            for p in files {
-                let Some(name) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".json")) else { continue };
-                let Ok(i) = index(reg, name) else { continue };
+            // index/<owner>/<name>.json
+            let mut ids: Vec<String> = Vec::new();
+            for owner in fs::read_dir(dir.join("index")).into_iter().flatten().flatten() {
+                let o = owner.file_name().to_string_lossy().into_owned();
+                for f in fs::read_dir(owner.path()).into_iter().flatten().flatten() {
+                    if let Some(n) = f.file_name().to_str().and_then(|n| n.strip_suffix(".json")) {
+                        ids.push(format!("{o}/{n}"));
+                    }
+                }
+            }
+            ids.sort();
+            for id in ids {
+                let Ok(i) = index(reg, &id) else { continue };
                 let desc = i.description.clone().unwrap_or_default();
                 if !i.name.to_lowercase().contains(&q) && !desc.to_lowercase().contains(&q) {
                     continue;
@@ -217,6 +226,7 @@ pub fn search(reg: &Reg, q: &str) -> Result<Vec<(String, String, String)>> {
 
 /// A packed `.gay` ready to publish.
 pub struct Packed {
+    /// Its full id, `<owner>/<name>`.
     pub name: String,
     pub version: String,
     pub hash: String,
@@ -283,6 +293,7 @@ pub fn publish(reg: &Reg, p: &Packed, token: Option<&str>) -> Result<String> {
         Reg::Folder(dir) => {
             let file = format!("files/{}/{}.gay", p.name, p.version);
             let ip = dir.join("index").join(format!("{}.json", p.name));
+            fs::create_dir_all(ip.parent().unwrap_or(dir))?;
             let mut v = if ip.exists() {
                 let i = index(reg, &p.name)?;
                 if i.versions.iter().any(|x| x.version.to_string() == p.version) {
@@ -308,7 +319,6 @@ pub fn publish(reg: &Reg, p: &Packed, token: Option<&str>) -> Result<String> {
             let out = dir.join(&file);
             fs::create_dir_all(out.parent().unwrap_or(dir)).with_context(|| format!("making {}", out.display()))?;
             fs::write(&out, &p.bytes).with_context(|| format!("writing {}", out.display()))?;
-            fs::create_dir_all(dir.join("index"))?;
             fs::write(&ip, serde_json::to_string_pretty(&v)? + "\n").with_context(|| format!("writing {}", ip.display()))?;
             Ok(format!("published {} {} to {}", p.name, p.version, dir.display()))
         }

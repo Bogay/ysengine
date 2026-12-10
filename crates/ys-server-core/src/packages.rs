@@ -53,7 +53,10 @@ pub const PACKAGES: &[Package] = &[
         name: "registry",
         requires: &["auth"],
         files: &[("30-registry.ys", include_str!("../../../plugins/registry/30-registry.ys"))],
-        migrations: &[("001-registry.sql", include_str!("../../../plugins/registry/migrations/001-registry.sql"))],
+        migrations: &[
+            ("001-registry.sql", include_str!("../../../plugins/registry/migrations/001-registry.sql")),
+            ("002-owners.sql", include_str!("../../../plugins/registry/migrations/002-owners.sql")),
+        ],
     },
 ];
 

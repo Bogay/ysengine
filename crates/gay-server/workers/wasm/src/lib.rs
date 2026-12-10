@@ -392,11 +392,11 @@ fn blob_job(a: BlobAsk, i: usize, config: &AppConfig, uploads: &[Upload]) -> Res
             let job = json!({"i": i, "blob": {"op": "slice", "start": u.start as u64 + s, "end": u.start as u64 + e}});
             return Ok((job, Some(Finish::Slice { start: s, end: e, size })));
         }
-        BlobAsk::Package(handle) => {
+        BlobAsk::Package { handle, did } => {
             // The whole upload comes back from worker.js and is read here.
             let u = blobs::upload(uploads, &handle)?;
             let job = json!({"i": i, "blob": {"op": "slice", "start": u.start, "end": u.end}});
-            return Ok((job, Some(Finish::Package)));
+            return Ok((job, Some(Finish::Package { did })));
         }
     };
     Ok((json!({"i": i, "blob": b}), None))
@@ -406,8 +406,9 @@ fn blob_job(a: BlobAsk, i: usize, config: &AppConfig, uploads: &[Upload]) -> Res
 enum Finish {
     /// `{"bytes" b64}` of a slice of the body: a read-upload's answer.
     Slice { start: u64, end: u64, size: u64 },
-    /// `{"bytes" b64}` of a whole upload: a `.gay` to check (`package-check`).
-    Package,
+    /// `{"bytes" b64}` of a whole upload: a `.gay` to check (`package-check`),
+    /// and its signature against this DID document when there is one.
+    Package { did: Option<Json> },
     /// `{"status" n "text" t}` or `{"error" why}`: [`http::answer`].
     Fetch,
     /// `{"derived" hex}` of a new password's PBKDF2: its PHC string.
@@ -428,10 +429,10 @@ impl Finish {
                 Some(b) => json!({"ok": true, "bytes": b, "start": start, "end": end, "size": size}),
                 None => failed(format!("blob read-upload: {}", text(a.get("error")))),
             },
-            Finish::Package => {
+            Finish::Package { did } => {
                 use base64::Engine as _;
                 match a.get("bytes").and_then(Json::as_str).map(|b| base64::engine::general_purpose::STANDARD.decode(b)) {
-                    Some(Ok(bytes)) => ys_server_core::gaypkg::check(&bytes),
+                    Some(Ok(bytes)) => ys_server_core::gaypkg::check(&bytes, did.as_ref()),
                     Some(Err(e)) => failed(format!("package-check: {e}")),
                     None => failed(format!("package-check: {}", text(a.get("error")))),
                 }
