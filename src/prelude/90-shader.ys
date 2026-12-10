@@ -421,12 +421,24 @@ defn sh-param-list(st):
   ps =: sort-by(fn([p] get(p "name")) concat(floats typed))
   =>: mapv(fn([p] assoc(p "field" str("p_" sh-mangle(get(p "name"))))) ps)
 
-defn sh-build(f):
+# The params the other part of the shader declared with param(...), so
+# this part reads them by the same type without declaring them again.
+defn sh-shared(env typed):
+  =>: reduce(sh-shared-one env typed)
+
+defn sh-shared-one(env kv):
+  k =: first(kv)
+  t =: get(second(kv) "type")
+  n =: get(second(kv) "len")
+  field =: str("ys_params.p_" sh-mangle(k))
+  =>: assoc(env k (if (n > 0) {"array" field "len" n "type" t} field))
+
+defn sh-build(f typed):
   reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" vector()}
   args =: rest(get(f 2))
   when (count(args) > 2):
     sh-fail: "a shader takes at most two arguments: (uv color)"
-  env =: merge(sh-builtins zipmap(args vector("in.uv" "in.color")))
+  env =: sh-shared(merge(sh-builtins zipmap(args vector("in.uv" "in.color"))) typed)
   ret =: sh-do(drop(3 f) env)
   st =: deref(sh-state)
   lines =: map(fn([l] str(l "\n")) get(st "stmts"))
@@ -434,6 +446,7 @@ defn sh-build(f):
     wgsl:: str(apply(str lines) "  return " ret ";\n")
     params:: sh-param-list(st)
     images:: get(st "images")
+    typed:: get(st "typed")
 
 # The vertex part of a mesh shader (defshader-vertex): one argument, the
 # vertex's world position, and the world position to draw it at. It sees
@@ -444,12 +457,12 @@ sh-vertex-builtins =::
   size: u.size
   cam-pos: u.eye.xyz
 
-defn sh-vertex-build(f):
+defn sh-vertex-build(f typed):
   reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" vector()}
   args =: rest(get(f 2))
   when-not (count(args) == 1):
     sh-fail: "a vertex part takes one argument: its vertex's world position, like defshader-vertex warp(pos)"
-  env =: merge(sh-builtins sh-vertex-builtins {first(args) "ys_wpos"})
+  env =: sh-shared(merge(sh-builtins sh-vertex-builtins {first(args) "ys_wpos"}) typed)
   ret =: sh-do(drop(3 f) env)
   st =: deref(sh-state)
   when seq(get(st "images")):
@@ -460,22 +473,35 @@ defn sh-vertex-build(f):
   =>::
     wgsl:: body
     params:: sh-param-list(st)
+    typed:: get(st "typed")
 
-defn shader-vertex-info(q):
-  =>: (try (sh-vertex-build (sh-form q)) (catch Exception e {"error" (or (ex-message e) (str e))}))
-
-# Keep a shader's vertex part when its fragment part is (re)defined, and
-# the other way round, so the two can come in either order.
-defn sh-put(m name info):
-  v =: get(get(m name) "vertex")
-  =>: assoc(m name (if v assoc(info "vertex" v) info))
-
-defn sh-put-vertex(m name info):
-  =>: assoc(m name assoc(get(m name {}) "vertex" info))
+defn sh-vertex-info(q typed):
+  =>: (try (sh-vertex-build (sh-form q) typed) (catch Exception e {"error" (or (ex-message e) (str e))}))
 
 # Never throws: a broken shader is reported by the engine, not fatal.
-defn shader-info(q):
-  =>: (try (sh-build (sh-form q)) (catch Exception e {"error" (or (ex-message e) (str e))}))
+defn sh-info(q typed):
+  =>: (try (sh-build (sh-form q) typed) (catch Exception e {"error" (or (ex-message e) (str e))}))
+
+# A fragment part alone (the sdf package builds shaders with it).
+defn shader-info(q): sh-info(q {})
+
+# Each shader's quoted parts, by name: {"fs" form "vs" form}.
+sh-parts =: atom({})
+
+# Define one part of shader `name` ("fs" for defshader, "vs" for
+# defshader-vertex) and compile both again, so the two can come in either
+# order and a param declared in one part counts in the other.
+defn sh-define(name part q):
+  swap!: sh-parts assoc-in vector(name part) q
+  parts =: get(deref(sh-parts) name)
+  fq =: get(parts "fs")
+  vq =: get(parts "vs")
+  # Each part alone first, for what it declares.
+  ftyped =: if(fq get(sh-info(fq {}) "typed" {}) {})
+  vtyped =: if(vq get(sh-vertex-info(vq {}) "typed" {}) {})
+  info =: if(fq sh-info(fq vtyped) {})
+  info2 =: if(vq assoc(info "vertex" sh-vertex-info(vq ftyped)) info)
+  swap!: engine-shaders assoc name info2
 
 defn sh-fn-build(f):
   args =: vec(rest(get(f 2)))
@@ -497,8 +523,7 @@ defmacro defshader-fn [sig & body]:
 
 defmacro defshader [sig & body]:
   form =: apply(list quote(defn) quote(fs) vec(rest(sig)) body)
-  info =: list(quote(shader-info) list(quote(quote) form))
-  =>: list(quote(swap!) quote(engine-shaders) quote(sh-put) str(first(sig)) info)
+  =>: list(quote(sh-define) str(first(sig)) "fs" list(quote(quote) form))
 
 # defshader-vertex name(pos): body - moves a mesh's vertices before it is
 # drawn: pos is where the vertex is in the world (after the command's pos,
@@ -508,5 +533,4 @@ defmacro defshader [sig & body]:
 # culling for the draws that use it.
 defmacro defshader-vertex [sig & body]:
   form =: apply(list quote(defn) quote(vs) vec(rest(sig)) body)
-  info =: list(quote(shader-vertex-info) list(quote(quote) form))
-  =>: list(quote(swap!) quote(engine-shaders) quote(sh-put-vertex) str(first(sig)) info)
+  =>: list(quote(sh-define) str(first(sig)) "vs" list(quote(quote) form))
