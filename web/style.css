@@ -5,6 +5,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg);
 header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px var(--gutter-r) 8px var(--gutter-l);
   border-bottom: 1px solid var(--line); }
 header label { color: var(--dim); display: flex; gap: 6px; align-items: center; }
+header a.home { color: inherit; text-decoration: none; }
 button, select { background: var(--panel); color: var(--fg); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
 button:hover { border-color: var(--acc); }

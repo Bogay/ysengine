@@ -40,3 +40,7 @@
 - name: the docs' pictures are served beside them
   request: {path: /docs/packages/procgen.png}
   reply: {status: 200, headers: {content-type: image/png}}
+
+- name: /repl/ is there (a note locally; the Website workflow puts the REPL in its place)
+  request: {path: /repl/}
+  reply: {status: 200}

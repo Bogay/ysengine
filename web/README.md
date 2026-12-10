@@ -10,6 +10,7 @@ scripts/build-web.sh engine   # the engine's module (web/engine): YS runtime, wg
 scripts/build-web.sh physics  # needed by games that use physics (tumble, dominoes)
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
+web/build-artifact.sh --site  # the same as a whole page in out/site-repl/: the project website's /repl/
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
 # http://localhost:8000/web/edit.html#tumble is the scene editor (docs/editor.md)
 ```
