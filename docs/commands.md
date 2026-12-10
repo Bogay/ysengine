@@ -92,7 +92,7 @@ draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with ne
 gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
 online with desktop players. Three pages: `web/index.html` (the studio: every file of a
 game in tabs, edits that reach the running game as you type, the scene editor as its Scene
-mode, and a REPL into it), `web/play.html` (the player alone, what `bundle --web`
+mode, and below a REPL into it, its log, a profiler, memory and frame times), `web/play.html` (the player alone, what `bundle --web`
 ships) and `web/edit.html` (the [scene editor](editor.md)). A game's other windows open as
 popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one (see
 [Windows](game-api.md#windows)).

@@ -12,7 +12,10 @@
 //   - Scene mode runs the scene editor on the studio's files: it sees the
 //     studio's edits, its saves become edits that reach the game, and an
 //     effect file opens in the VFX graph;
-//   - Revert all puts every file back.
+//   - Revert all puts every file back;
+//   - the Profiler lists functions with their places, Memory and Frames
+//     show the state's size and the tick times, and an error in the Log
+//     links its place.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -54,7 +57,8 @@ try {
     const v = window.studio.view;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: t } });
   }, text);
-  const waitOut = (re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById('out').innerText), re.source, { timeout: 60000 });
+  // What the game and the studio say goes in the Log pane.
+  const waitOut = (re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById('log').innerText), re.source, { timeout: 60000 });
 
   await page.goto(`${base}index.html#hello`);
   await ready();
@@ -107,7 +111,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#tree [aria-current="true"]')?.dataset.path === 'src/extra.ys' && !window.studio.view.state.doc.toString().includes('defn'));
   await type('!ys-0\n\ndefn extra(): 42\n');
   // Both reloads (the new file, then its text) are done once the game's sources have it.
-  await page.waitForFunction(() => window.game.sources.some((s) => s.text.includes('defn extra')) && /reloaded \(\d+ ms\)[^]*reloaded \(\d+ ms\)/.test(document.getElementById('out').innerText), null, { timeout: 60000 });
+  await page.waitForFunction(() => window.game.sources.some((s) => s.text.includes('defn extra')) && /reloaded \(\d+ ms\)[^]*reloaded \(\d+ ms\)/.test(document.getElementById('log').innerText), null, { timeout: 60000 });
   await page.evaluate(() => window.studio.flush(false));
   await page.evaluate(() => window.game.exclusive(() => {}));
   await page.fill('#in', 'extra()');
@@ -127,7 +131,7 @@ try {
   await waitOut(/sent to the game as a scene edit: scenes\/level\.yaml/);
   check('the scene edit reached the game', await page.evaluate(() => window.game.scenes.scenes.level.camera.smoothing === 3));
   await type('camera: [');
-  await page.waitForFunction(() => /level\.yaml/.test([...document.querySelectorAll('#out .err')].map((d) => d.textContent).join('\n')), null, { timeout: 30000 });
+  await page.waitForFunction(() => /level\.yaml/.test([...document.querySelectorAll('#log .err')].map((d) => d.textContent).join('\n')), null, { timeout: 30000 });
   check('a broken scene file keeps the scenes the game has', await page.evaluate(() => window.game.scenes.scenes.level?.camera?.smoothing === 3));
   check('the game is still running', await page.evaluate(() => !window.game.error));
 
@@ -220,6 +224,45 @@ try {
   check('Format lays the file out as gay-engine fmt does', formatted === hello, JSON.stringify(formatted.slice(-40)));
   await page.waitForFunction(() => window.studio.project.edits.size === 0, null, { timeout: 10000 }).catch(() => {});
   check('formatted back to the site\'s text, so no edit is left', await page.evaluate(() => window.studio.project.edits.size === 0));
+
+  // The bottom panel: Log, Profiler, Memory and Frames.
+  await page.click('#profiler-tab');
+  await page.click('#profile-start');
+  await page.waitForTimeout(1500);
+  await page.click('#profile-stop');
+  await page.waitForFunction(() => document.querySelectorAll('#profile-rows tr').length > 1, null, { timeout: 30000 }).catch(() => {});
+  const prof = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#profile-rows tr').length - 1,
+    places: [...document.querySelectorAll('#profile-rows a.place')].map((a) => a.textContent),
+    note: document.getElementById('profile-note').textContent,
+  }));
+  check('the profiler lists functions', prof.rows > 0, JSON.stringify(prof));
+  check('with links to their lines in the game', prof.places.some((p) => /^main\.ys:\d+$/.test(p)), JSON.stringify(prof.places.slice(0, 5)) + await page.evaluate(() => document.getElementById('profile-rows').innerText.slice(0, 600)));
+  if (prof.places.length) {
+    const at = prof.places.find((p) => /^main\.ys:/.test(p));
+    await page.click(`#profile-rows a.place >> text="${at}"`);
+    const line = Number(at.split(':')[1]);
+    check('a click opens the line', await page.evaluate((n) => window.studio.view.state.doc.lineAt(window.studio.view.state.selection.main.head).number === n, line));
+  }
+  await page.click('#memory-tab');
+  check('Memory shows the state\'s size', await page.waitForFunction(() => /^state \d/.test(document.getElementById('memory-note').textContent), null, { timeout: 15000 }).then(() => true, () => false),
+    await page.textContent('#memory-note'));
+  await page.click('#memory-largest');
+  check('and its largest parts', await page.waitForFunction(() => document.getElementById('memory-parts').textContent.length > 0, null, { timeout: 15000 }).then(() => true, () => false));
+  await page.click('#frames-tab');
+  check('Frames shows the tick times', await page.waitForFunction(() => /\d+ ticks · tick p50/.test(document.getElementById('frames-note').textContent), null, { timeout: 15000 }).then(() => true, () => false),
+    await page.textContent('#frames-note'));
+  // A YS error names its place, which opens the line.
+  await page.evaluate(() => window.studio.openFile('main.ys'));
+  const good = await page.evaluate(() => window.studio.view.state.doc.toString());
+  await type(`${good.trimEnd()}\n\ndefn view(s): nope-not-a-fn(s)\n`);
+  await page.click('#repl-tab');
+  const linked = await page.waitForFunction(() => [...document.querySelectorAll('#log .err a.place')].map((a) => a.textContent), null, { timeout: 30000 })
+    .then((h) => h.jsonValue(), () => []);
+  check('an error in the Log links its place', linked.some((p) => p.startsWith('main.ys:')), JSON.stringify(linked));
+  check('and the Log tab counts it while hidden', /^Log \d+/.test(await page.textContent('#log-tab')), await page.textContent('#log-tab'));
+  await type(good);
+  await page.evaluate(() => window.studio.flush(true));
 
   // An effect file opens in the VFX graph.
   await page.goto(`${base}index.html#sparks`);

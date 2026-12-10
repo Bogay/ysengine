@@ -148,7 +148,7 @@ try {
 /** The page's "drawing with ..." note and any "the GPU stopped" lines. */
 function notes(p) {
   return p.evaluate(() => {
-    const lines = [...document.querySelectorAll('#out > div')].map((d) => d.textContent);
+    const lines = [...document.querySelectorAll('#log > div')].map((d) => d.textContent);
     return {
       drawing: lines.find((l) => l.startsWith('drawing with ')) ?? '',
       stopped: lines.some((l) => l.startsWith('draw: the GPU stopped drawing')),
