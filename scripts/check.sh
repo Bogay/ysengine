@@ -92,7 +92,7 @@ crate_tests() {
     local name; name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)
     # Its own workspace, built for wasm32 only (the core-wasm step below).
     [ "$name" = gay-game-core ] && continue
-    local feats=(); [ "$name" = ysc ] && feats=(--features cli)
+    local feats=(); [ "$name" = gay-ys ] && feats=(--features cli)
     echo "== $name"
     cargo test "$@" -p "$name" "${feats[@]}" || rc=1
   done
