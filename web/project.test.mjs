@@ -1,7 +1,7 @@
 // node web/project.test.mjs: the studio's projects (web/project.js) and how
 // its edits reach a game (web/engine.js overlayYaml, sceneDiff,
 // mergeSceneEdit).
-import { MemoryStore, Project, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
+import { Copies, MemoryStore, Project, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
 import { mergeSceneEdit, overlayYaml, sceneDiff } from './engine.js';
 import { ProjectFolder } from './project-folder.js';
 
@@ -53,6 +53,31 @@ check('pathTree', pathTree(['main.ys', 'src/a.ys', 'src/b.ys', 'assets/x/y.png']
   dirs: { src: { dirs: {}, files: ['src/a.ys', 'src/b.ys'] }, assets: { dirs: { x: { dirs: {}, files: ['assets/x/y.png'] } }, files: [] } },
   files: ['main.ys'],
 });
+
+// A folder without files.json lists its code from sources.json (a bundle).
+{
+  const bundle = { 'sources.json': JSON.stringify(['src/a.ys']), 'main.ys': 'm' };
+  const f = async (url) => {
+    const path = new URL(url).pathname.replace(/^\/b\//, '');
+    return path in bundle ? { ok: true, status: 200, json: async () => JSON.parse(bundle[path]), text: async () => bundle[path] } : { ok: false, status: 404 };
+  };
+  check('no files.json: sources.json\'s files', (await new Project('b', 'http://x/b/', new MemoryStore(), f).open()).paths(), ['main.ys', 'src/a.ys']);
+}
+
+// The studio's copies.
+{
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const c = new Copies(storage);
+  const a = c.add('pong', 'My Pong!', 1);
+  const b = c.add('pong', 'my pong', 2);
+  check('copies get names from their titles, unique', [a.id, b.id, a.title], ['my-pong', 'my-pong-2', 'My Pong!']);
+  check('and are kept', new Copies(storage).all().map((x) => [x.id, x.from]), [['my-pong', 'pong'], ['my-pong-2', 'pong']]);
+  c.remove('my-pong');
+  check('remove', [c.get('my-pong'), c.get('my-pong-2')?.from], [null, 'pong']);
+  mem.set(Copies.KEY, 'not json');
+  check('a broken list is no copies', c.all(), []);
+}
 
 // The project as the scene editor's folder (web/project-folder.js).
 {

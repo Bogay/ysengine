@@ -10,6 +10,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { createPrivateKey, sign } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +88,16 @@ const state = mkdtempSync(join(tmpdir(), 'registry-e2e-'));
 const SIGNING_KEY = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc';
 const TEST_KEY = 'z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z';
 const OTHER_KEY = 'z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+
+// A yank signed with the test key, as gay-engine pkg yank sends it
+// (src/package.rs yank_message).
+function signedYank(id, version, yanked) {
+  const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(SIGNING_KEY, 'base64url')]);
+  const key = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  const time = Date.now();
+  const sig = sign(null, Buffer.from(`gay-package-yank 1\n${id}\n${version}\n${yanked}\n${time}\n`), key).toString('base64url');
+  return { yanked, time, did: 'did:web:example.org', key: 'did:web:example.org#gay-1', sig };
+}
 
 // <domain>/did.json: the test key, except wrongkey.example's. Its own
 // process: pkg runs synchronously here, while the registry asks it.
@@ -182,8 +193,12 @@ async function checks(base, where) {
   [s, a] = await call('GET', `/index/${ID}.json`);
   check(`${where}: the index`, [s, a.name, a.versions.map((v) => [v.version, v.file, v.yanked, v.engine])],
     [200, ID, [['1.0.0', `files/${ID}/1.0.0.gay`, false, '0.3'], ['1.1.0', `files/${ID}/1.1.0.gay`, false, '0.3']]]);
+  // What pkg publish sent: test/trail packed and signed by this gay-engine
+  // (test/trail-1.0.0.gay is the same unless the .gay format moved on).
+  const sent = join(state, 'sent.gay');
+  pkg(['pack', join(here, 'test/trail'), '--sign', '--out', sent]);
   const [sf, file, fh] = await call('GET', `/files/${ID}/1.0.0.gay`);
-  check(`${where}: the file, unchanged and cached for good`, [sf, Buffer.from(file).equals(Buffer.from(gay)), fh.get('cache-control')],
+  check(`${where}: the file, unchanged and cached for good`, [sf, Buffer.from(file).equals(readFileSync(sent)), fh.get('cache-control')],
     [200, true, 'public, max-age=31536000, immutable']);
   [code, out] = pkg(['search', 'dotted', ...reg]);
   check(`${where}: pkg search`, [code, out.trim().split('\n')[0].split(/\s+/).slice(0, 2)], [0, [ID, '1.1.0']]);
@@ -215,6 +230,14 @@ async function checks(base, where) {
   check(`${where}: a yanked version isn't picked`, [code, out.includes(`added trail 1.0.0 from ${base}`)], [0, true]);
   [code, out] = pkg(['yank', `${ID}@1.1.0`, '--undo', ...reg], { GAY_REGISTRY_TOKEN: carol.token });
   check(`${where}: and put back`, [code, out.trim()], [0, `put back ${ID} 1.1.0 at ${base}`]);
+  // A signed yank works once: sent again, it is a replay.
+  const body = signedYank(ID, '1.1.0', true);
+  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: ann.token, body });
+  check(`${where}: a signed yank`, [s, a], [200, { ok: true, yanked: true }]);
+  [s, a] = await call('POST', `/packages/${ID}/1.1.0/yank`, { token: ann.token, body });
+  check(`${where}: sent again, a replay`, [s, /used already/.test(a.error)], [409, true]);
+  [code] = pkg(['yank', `${ID}@1.1.0`, '--undo', ...reg], { GAY_REGISTRY_TOKEN: carol.token });
+  check(`${where}: put back again`, code, 0);
 
   // Owners: the accounts that published what example.org signed.
   [s, a] = await call('GET', '/owners/example.org');

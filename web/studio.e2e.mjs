@@ -12,8 +12,13 @@
 //   - Scene mode runs the scene editor on the studio's files: it sees the
 //     studio's edits, its saves become edits that reach the game, and an
 //     effect file opens in the VFX graph;
-//   - Revert all puts every file back.
-import { spawn } from 'node:child_process';
+//   - Revert all puts every file back;
+//   - the Profiler lists functions with their places, Memory and Frames
+//     show the state's size and the tick times, and an error in the Log
+//     links its place;
+//   - a copy of a game keeps its own edits, Download .zip has every file
+//     with the edits, and a game folder opens by URL.
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { readdirSync, existsSync } from 'node:fs';
@@ -54,7 +59,8 @@ try {
     const v = window.studio.view;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: t } });
   }, text);
-  const waitOut = (re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById('out').innerText), re.source, { timeout: 60000 });
+  // What the game and the studio say goes in the Log pane.
+  const waitOut = (re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById('log').innerText), re.source, { timeout: 60000 });
 
   await page.goto(`${base}index.html#hello`);
   await ready();
@@ -107,7 +113,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#tree [aria-current="true"]')?.dataset.path === 'src/extra.ys' && !window.studio.view.state.doc.toString().includes('defn'));
   await type('!ys-0\n\ndefn extra(): 42\n');
   // Both reloads (the new file, then its text) are done once the game's sources have it.
-  await page.waitForFunction(() => window.game.sources.some((s) => s.text.includes('defn extra')) && /reloaded \(\d+ ms\)[^]*reloaded \(\d+ ms\)/.test(document.getElementById('out').innerText), null, { timeout: 60000 });
+  await page.waitForFunction(() => window.game.sources.some((s) => s.text.includes('defn extra')) && /reloaded \(\d+ ms\)[^]*reloaded \(\d+ ms\)/.test(document.getElementById('log').innerText), null, { timeout: 60000 });
   await page.evaluate(() => window.studio.flush(false));
   await page.evaluate(() => window.game.exclusive(() => {}));
   await page.fill('#in', 'extra()');
@@ -127,7 +133,7 @@ try {
   await waitOut(/sent to the game as a scene edit: scenes\/level\.yaml/);
   check('the scene edit reached the game', await page.evaluate(() => window.game.scenes.scenes.level.camera.smoothing === 3));
   await type('camera: [');
-  await page.waitForFunction(() => /level\.yaml/.test([...document.querySelectorAll('#out .err')].map((d) => d.textContent).join('\n')), null, { timeout: 30000 });
+  await page.waitForFunction(() => /level\.yaml/.test([...document.querySelectorAll('#log .err')].map((d) => d.textContent).join('\n')), null, { timeout: 30000 });
   check('a broken scene file keeps the scenes the game has', await page.evaluate(() => window.game.scenes.scenes.level?.camera?.smoothing === 3));
   check('the game is still running', await page.evaluate(() => !window.game.error));
 
@@ -221,6 +227,45 @@ try {
   await page.waitForFunction(() => window.studio.project.edits.size === 0, null, { timeout: 10000 }).catch(() => {});
   check('formatted back to the site\'s text, so no edit is left', await page.evaluate(() => window.studio.project.edits.size === 0));
 
+  // The bottom panel: Log, Profiler, Memory and Frames.
+  await page.click('#profiler-tab');
+  await page.click('#profile-start');
+  await page.waitForTimeout(1500);
+  await page.click('#profile-stop');
+  await page.waitForFunction(() => document.querySelectorAll('#profile-rows tr').length > 1, null, { timeout: 30000 }).catch(() => {});
+  const prof = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#profile-rows tr').length - 1,
+    places: [...document.querySelectorAll('#profile-rows a.place')].map((a) => a.textContent),
+    note: document.getElementById('profile-note').textContent,
+  }));
+  check('the profiler lists functions', prof.rows > 0, JSON.stringify(prof));
+  check('with links to their lines in the game', prof.places.some((p) => /^main\.ys:\d+$/.test(p)), JSON.stringify(prof.places.slice(0, 5)) + await page.evaluate(() => document.getElementById('profile-rows').innerText.slice(0, 600)));
+  if (prof.places.length) {
+    const at = prof.places.find((p) => /^main\.ys:/.test(p));
+    await page.click(`#profile-rows a.place >> text="${at}"`);
+    const line = Number(at.split(':')[1]);
+    check('a click opens the line', await page.evaluate((n) => window.studio.view.state.doc.lineAt(window.studio.view.state.selection.main.head).number === n, line));
+  }
+  await page.click('#memory-tab');
+  check('Memory shows the state\'s size', await page.waitForFunction(() => /^state \d/.test(document.getElementById('memory-note').textContent), null, { timeout: 15000 }).then(() => true, () => false),
+    await page.textContent('#memory-note'));
+  await page.click('#memory-largest');
+  check('and its largest parts', await page.waitForFunction(() => document.getElementById('memory-parts').textContent.length > 0, null, { timeout: 15000 }).then(() => true, () => false));
+  await page.click('#frames-tab');
+  check('Frames shows the tick times', await page.waitForFunction(() => /\d+ ticks · tick p50/.test(document.getElementById('frames-note').textContent), null, { timeout: 15000 }).then(() => true, () => false),
+    await page.textContent('#frames-note'));
+  // A YS error names its place, which opens the line.
+  await page.evaluate(() => window.studio.openFile('main.ys'));
+  const good = await page.evaluate(() => window.studio.view.state.doc.toString());
+  await type(`${good.trimEnd()}\n\ndefn view(s): nope-not-a-fn(s)\n`);
+  await page.click('#repl-tab');
+  const linked = await page.waitForFunction(() => [...document.querySelectorAll('#log .err a.place')].map((a) => a.textContent), null, { timeout: 30000 })
+    .then((h) => h.jsonValue(), () => []);
+  check('an error in the Log links its place', linked.some((p) => p.startsWith('main.ys:')), JSON.stringify(linked));
+  check('and the Log tab counts it while hidden', /^Log \d+/.test(await page.textContent('#log-tab')), await page.textContent('#log-tab'));
+  await type(good);
+  await page.evaluate(() => window.studio.flush(true));
+
   // An effect file opens in the VFX graph.
   await page.goto(`${base}index.html#sparks`);
   await page.waitForFunction(() => window.studio.project?.name === 'sparks' && window.game?.name === 'sparks');
@@ -235,6 +280,51 @@ try {
   });
   check('it opens in the VFX graph', fx.every((r) => r?.ok === true) && fx[1].tool === 'vfx-graph', JSON.stringify(fx).slice(0, 300));
   await page.click('#mode-play');
+
+  // Copies: a game of your own from one in the list.
+  await page.goto(`${base}index.html#hello`);
+  await page.waitForFunction(() => window.studio.project?.name === 'hello' && window.game?.name === 'hello');
+  await ready();
+  await page.evaluate(() => window.studio.openFile('main.ys'));
+  const hello0 = await page.evaluate(() => window.studio.view.state.doc.toString());
+  await type(hello0.replace("'#7cc4ff'", "'#00ff00'"));
+  await page.evaluate(() => window.studio.flush(false));
+  const made = await page.evaluate(() => window.studio.copyGame('My Hello'));
+  await page.waitForFunction(() => window.studio.project?.name === 'copy/my-hello' && window.game?.hasState);
+  check('a copy opens under its own name', made?.id === 'my-hello' && await page.evaluate(() => location.hash === '#copy/my-hello'), JSON.stringify(made));
+  check('with the edits made so far', (await page.evaluate(() => window.studio.project.read('main.ys'))).includes("'#00ff00'"));
+  check('and runs them', await page.evaluate(() => window.game.ys.eval('color-of(S)').then((r) => r.data)) === '#00ff00');
+  await page.evaluate(() => window.studio.openFile('main.ys'));
+  await type(hello0.replace("'#7cc4ff'", "'#0000ff'"));
+  await page.evaluate(() => window.studio.flush(false));
+  await page.goto(`${base}index.html#hello`);
+  await page.waitForFunction(() => window.studio.project?.name === 'hello' && window.game?.hasState);
+  check('the game keeps its own edits', (await page.evaluate(() => window.studio.project.read('main.ys'))).includes("'#00ff00'"));
+  await page.click('#open-games');
+  check('the game list shows the copy', await page.isVisible('#copy-list [data-name="copy/my-hello"]'));
+  await page.click('#copy-list [data-name="copy/my-hello"]');
+  await page.waitForFunction(() => window.studio.project?.name === 'copy/my-hello' && window.game?.hasState);
+  check('and the copy keeps its', (await page.evaluate(() => window.studio.project.read('main.ys'))).includes("'#0000ff'"));
+
+  // Download .zip: every file, with the edits.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download-zip')]);
+  const zipPath = await download.path();
+  const unzipped = spawnSync('python3', ['-I', '-c', 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps([z.namelist(), z.read("main.ys").decode()]))', zipPath], { encoding: 'utf8' });
+  const [names, zippedMain] = JSON.parse(unzipped.stdout || '[[], ""]');
+  check('the zip is named for the game', download.suggestedFilename() === 'copy-my-hello.zip', download.suggestedFilename());
+  check('and has its files, with the edits', names.includes('main.ys') && zippedMain.includes("'#0000ff'"), JSON.stringify(names));
+  await page.evaluate(() => window.studio.removeCopy('my-hello'));
+  await page.waitForFunction(() => window.studio.project?.name === 'hello');
+  check('a deleted copy is gone, its game opens', await page.evaluate(() => !JSON.parse(localStorage.getItem('gay-engine-studio-copies')).length));
+  await page.evaluate(() => window.studio.project.revertAll());
+
+  // Open a folder by URL.
+  const folder = new URL('../games/pong/', base).href;
+  await page.goto(`${base}index.html?open=${encodeURIComponent(folder)}`);
+  await page.waitForFunction((u) => window.studio.project?.name === `url:${u}` && window.game?.hasState, folder, { timeout: 120000 });
+  check('a folder opens by URL', await page.evaluate(() => !window.game.error && window.studio.project.paths().includes('main.ys')));
+  check('and the address names it', await page.evaluate((u) => decodeURIComponent(location.hash) === `#url:${u}` && !location.search.includes('open='), folder));
+  check('its saves are its own, not the listed game\'s', await page.evaluate(() => window.game.name.startsWith('url-') && window.game.name !== 'pong'));
 
   check('no uncaught page errors', !errors.length, JSON.stringify(errors));
 } finally {

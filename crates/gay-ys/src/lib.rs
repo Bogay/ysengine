@@ -3,8 +3,7 @@
 //! It reads the Clojure that YS compiles to, compiles each form into a tree
 //! of slot-resolved expressions and runs it. The same code builds natively
 //! (the desktop engine) and as wasm (the browser), so both run games bit for
-//! bit alike. See `/mnt/project-files/ys-compiler/design.md` in the project
-//! and `crates/gay-ys/README.md`.
+//! bit alike. See `crates/gay-ys/README.md`.
 //!
 //! - [`Runtime`] is one instance: its own namespace, vars and log. The
 //!   editor and every game it hosts each get one.

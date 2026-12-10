@@ -14,6 +14,7 @@
   <label title="Changes reach the running game as you type; off: only on Ctrl+S"><input type="checkbox" id="auto" checked> live</label>
   <button id="restart" type="button">Restart</button>
   <button id="pause" type="button">Pause</button>
+  <button id="download-zip" type="button" title="Download the game's files, with your edits, as a zip">Download .zip</button>
   <span class="modes" role="tablist" aria-label="Game pane">
     <button id="mode-play" type="button" role="tab" aria-selected="true" title="Run the game (F5)">Play</button>
     <button id="mode-scene" type="button" role="tab" aria-selected="false" title="The scene editor on this game's files, with your edits (F6)">Scene</button>
@@ -46,8 +47,12 @@
   </section>
   <section class="console">
     <div class="console-tabs" role="tablist">
-      <button id="repl-tab" type="button" role="tab" aria-selected="true">REPL</button>
+      <button id="repl-tab" type="button" role="tab" aria-selected="true" title="The REPL: YS in the game's runtime">Console</button>
+      <button id="log-tab" type="button" role="tab" aria-selected="false" title="What the game and the studio say; a place in an error opens its line">Log</button>
       <button id="problems-tab" type="button" role="tab" aria-selected="false" title="The engine's lint on the game's code, as you type">Problems</button>
+      <button id="profiler-tab" type="button" role="tab" aria-selected="false" title="Where the game's time goes, function by function">Profiler</button>
+      <button id="memory-tab" type="button" role="tab" aria-selected="false" title="The game state's size and its largest parts">Memory</button>
+      <button id="frames-tab" type="button" role="tab" aria-selected="false" title="Each tick's time, and the spikes">Frames</button>
       <span class="hint">F12 or Ctrl+click: go to definition · Ctrl+Space: complete · Shift+Alt+F: format</span>
     </div>
     <div id="repl-pane">
@@ -55,7 +60,28 @@
       <div id="out"></div>
       <textarea id="in" rows="1" spellcheck="false" placeholder="S" aria-label="REPL input"></textarea>
     </div>
+    <div id="log-pane" class="pane" hidden>
+      <div class="pane-title"><span>the game's log, the studio's notes and errors</span><button id="log-clear" type="button" class="small">Clear</button></div>
+      <div id="log"></div>
+    </div>
     <div id="problems" hidden></div>
+    <div id="profiler-pane" class="pane" hidden>
+      <div class="pane-title"><span id="profile-note"></span>
+        <button id="profile-start" type="button" class="small">Start</button>
+        <button id="profile-stop" type="button" class="small" hidden>Stop</button>
+        <button id="profile-save" type="button" class="small" hidden>Save files</button></div>
+      <div class="scroll"><table id="profile-rows"></table></div>
+    </div>
+    <div id="memory-pane" class="pane" hidden>
+      <div class="pane-title"><span id="memory-note">sampling once every half second while this shows…</span>
+        <button id="memory-largest" type="button" class="small" title="The state's largest parts, with their paths">Largest parts</button></div>
+      <canvas id="memory-chart" class="chart" aria-label="The state's size over time"></canvas>
+      <div id="memory-parts" class="scroll"></div>
+    </div>
+    <div id="frames-pane" class="pane" hidden>
+      <div class="pane-title"><span id="frames-note"></span><span id="frames-pick" class="dim"></span></div>
+      <canvas id="frames-chart" class="chart tall" aria-label="Each tick's time; red ones are spikes; the dashed line is the tick budget"></canvas>
+    </div>
   </section>
 </main>
 <dialog id="games" aria-label="Games">
@@ -63,6 +89,17 @@
     <input id="game-filter" placeholder="Find a game" spellcheck="false" autocomplete="off" aria-label="Find a game">
     <button id="close-games" type="button">Close</button>
   </div>
+  <form id="copy-form" class="dialog-row">
+    <label for="copy-title">Copy this game</label>
+    <input id="copy-title" placeholder="My platformer" spellcheck="false" autocomplete="off">
+    <button type="submit" title="A copy of the open game, with its edits so far, whose edits are its own: start a new game from it">Make a copy</button>
+  </form>
+  <form id="open-url-form" class="dialog-row">
+    <label for="open-url">Open a folder</label>
+    <input id="open-url" placeholder="https://…/games/pong/" spellcheck="false" autocomplete="off">
+    <button type="submit" title="A game folder served with files.json (web/serve.py, web/build-artifact.sh) or sources.json (gay-engine bundle --web)">Open</button>
+  </form>
+  <div id="copy-list"></div>
   <div id="game-list"></div>
 </dialog>
 <script type="module" src="studio.js"></script>

@@ -29,7 +29,18 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and
   the REPL below. **Games** lists every game in `games/`, from `games.json`: each game's
   `title` and `about` from its `config()` (`web/sources.py` games_list; `serve.py` serves
-  it, `build-artifact.sh` writes it). Edits reach the running game as you type (or on
+  it, `build-artifact.sh` writes it).
+
+  **Your own games.** In the **Games** list, **Make a copy** starts a game of your own from
+  the open one: a copy runs on that game's folder (so its images and sounds are there) with
+  edits of its own, kept apart from the game's (`#copy/<id>`; the list is `web/project.js`
+  Copies, in localStorage). **Open a folder** (or `index.html?open=<URL>`, `#url:<URL>`)
+  opens any game folder by URL: one served with `files.json` (`web/serve.py`,
+  `web/build-artifact.sh`), or only its code from `sources.json` (a `gay-engine bundle --web`
+  folder); another site must allow it (CORS). **Download .zip** saves the files with your
+  edits (`web/zip.js`), to run with `gay-engine run` or to open in the desktop editor.
+
+  Edits reach the running game as you type (or on
   Ctrl+S with **live** off), by what the file is (`web/project.js` fileKind):
   - code (`main.ys`, `src/*.ys`, `plugins/<name>/*.ys` and `plugin.yaml`) reloads,
     keeping the state, as `gay-engine run` does;
@@ -65,6 +76,20 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   graph**; in Scene mode a click on one in the tree does the same. Both send the editor
   [commands](../docs/editor.md#commands-for-agents-and-scripts) (`Game.command`, answered by
   its `cmd-reply` effect; `window.studio.sceneCommand` sends any).
+- **The bottom panel** (`web/panels.js`):
+  - **Console**: the REPL (below).
+  - **Log**: what the game logs and what the studio says (reloads, scene edits, errors).
+    A place in a line (`main.ys:12:3`, `scenes/level.yaml:4`) is a link that opens the file
+    there; the tab counts errors that come while it is hidden.
+  - **Problems**: the lint, as above.
+  - **Profiler**: **Start**, play, **Stop**: each function's calls, self and total time, slowest
+    first, with links to their lines (the report `gay-engine run --profile-out` writes);
+    **Save files** downloads `profile.json`, `flame.folded` and `trace.json`.
+  - **Memory**: the state's size and the page's heap twice a second while it shows, as a chart;
+    **Largest parts** lists the state's biggest parts by path (`web/memory.js`).
+  - **Frames**: each of the last 600 ticks' time (`web/frames.js`) as bars, spikes in red, the
+    tick budget dashed, the frame time as a line, and p50/p95/max; a click on the chart
+    shows that tick's times.
 - **REPL.** It runs in the same YS runtime as the game, so `main.ys` and prelude
   functions are in scope. `S` is the current state. A `defn` you type there takes
   effect on the next frame, so `defn view(s):: ...` patches a running game.

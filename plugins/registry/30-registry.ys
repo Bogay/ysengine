@@ -240,8 +240,16 @@ defn registry-yank-check(req b y doc):
   ask did-signed(doc get(b 'did') get(b 'key') registry-yank-message(req y get(b 'time')) get(b 'sig')):
     fn(v):
       if get(v 'ok'):
-        registry-yank-do(req y)
+        registry-yank-once(req b y)
         registry-fail(400 get(v 'error'))
+
+# Each signed yank once: a signature seen in the last 11 minutes is a replay.
+defn registry-yank-once(req b y):
+  ask kv-add(str('registry-yank:' get(b 'sig')) 1 660):
+    fn(r):
+      if (get(r 'value') == 1):
+        registry-yank-do(req y)
+        registry-fail(409 'this signed yank was used already, sign a new one')
 
 defn registry-yank-do(req y):
   ask sql('UPDATE registry_versions SET yanked = ? WHERE id = ? AND version = ?' if(y 1 0) registry-id(req) req.params.version):

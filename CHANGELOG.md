@@ -60,6 +60,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   in a Problems tab; completion, hover help, go to definition (F12 / Ctrl+click, the prelude
   opens read-only) and Format (`gay-engine fmt`), all from the same analyser as the editor's
   Code tool and the LSP.
+- **Studio copies, folders by URL and zips**: **Make a copy** of a game starts one of your own
+  (it keeps its own edits), **Open a folder** opens any game folder by URL (`?open=URL`), and
+  **Download .zip** saves the game's files with your edits.
+- **Studio bottom panel**: Console (the REPL), Log (the game's log and errors, with places that
+  open their lines), Problems, Profiler (start/stop, functions slowest first with links, save the
+  report, flame and trace files), Memory (the state's size over time and its largest parts) and
+  Frames (each tick's time, spikes and the budget).
+- Browser profiler: functions from a hot-reloaded file kept their place (they showed as `engine`).
 - **Studio Scene mode**: the scene editor runs in the studio's game pane on the studio's files
   (F6 / **Scene**): it sees the edits made in the code editor, its saves become edits that reach
   the running game, and a scene or effect file opens in it (**Open in Scene**, **VFX graph**).
