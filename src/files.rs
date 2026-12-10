@@ -26,7 +26,7 @@
 //! - any failure → `{"error" "message"}`
 //!
 //! Paths are relative and `/`-separated, with no `..`, inside the root: the
-//! game's folder under `run`, the folder given to `gay-engine edit <dir>`.
+//! game's folder under `run`, the folder given to `gay edit <dir>`.
 //! Paths that start with `user://` are in the player's own folder for the
 //! game instead (`Files::user`): `<game>/user/` under `run`, the player's
 //! data folder (next to the saves) in a bundle, whose own folder takes no
@@ -48,7 +48,7 @@ use std::time::SystemTime;
 /// name`): its pixels as a PNG, or why not (src/gpu.rs `canvas_png`).
 pub type CanvasPng<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
 
-/// Where there is no renderer (`gay-engine test`, the editor's `--cmd`
+/// Where there is no renderer (`gay test`, the editor's `--cmd`
 /// without a GPU), no canvas is drawn.
 pub fn no_canvases(name: &str) -> Result<Vec<u8>, String> {
     Err(format!("canvas {name:?}: no renderer here, so no canvas is drawn"))
@@ -74,7 +74,7 @@ pub struct Files {
     /// The root itself takes no writes (a bundle's game folder, which may be
     /// read-only or replaced by an update); `user://` paths still do.
     pub root_read_only: bool,
-    /// This is the editor game's folder (`gay-engine edit`): only there do
+    /// This is the editor game's folder (`gay edit`): only there do
     /// `{"fs" "pkg"}` requests run, since they fetch with git and HTTP and
     /// write code into plugins/. A game under `run` can't send them.
     pub editing: bool,
@@ -245,7 +245,7 @@ impl Files {
             // pkg fetches with git and HTTP: the desktop's (the browser's
             // game core has neither).
             #[cfg(not(target_arch = "wasm32"))]
-            Op::Pkg if !self.editing => return Err("pkg: packages change only in the editor (gay-engine edit) or with gay-engine pkg".into()),
+            Op::Pkg if !self.editing => return Err("pkg: packages change only in the editor (gay edit) or with gay pkg".into()),
             #[cfg(not(target_arch = "wasm32"))]
             Op::Pkg => return crate::pkg::answer(&self.root, r),
             #[cfg(target_arch = "wasm32")]
@@ -462,7 +462,7 @@ fn rule_files(dir: &Path, shown: &str) -> Value {
 }
 
 /// Answer a `code` request (crates/gay-ys-host/src/code.rs) about the game in
-/// root from its files on disk, for `gay-engine lint`.
+/// root from its files on disk, for `gay lint`.
 pub fn code_answer(root: &Path, r: &Value) -> Result<Value, String> {
     Files::new(root, Access::Read).code(r)
 }
@@ -487,7 +487,7 @@ pub fn load_findings(root: &Path) -> Vec<String> {
 }
 
 /// The game's YS files under root, relative to it: main.ys, src/*.ys and
-/// plugins/<name>/*.ys (the files `code` requests read; `gay-engine lsp`
+/// plugins/<name>/*.ys (the files `code` requests read; `gay lsp`
 /// reads the same).
 pub fn code_paths(root: &Path) -> Vec<String> {
     let mut paths = Vec::new();

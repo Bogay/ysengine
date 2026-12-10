@@ -3,11 +3,11 @@
 //!
 //! A rule has a kebab-case id (`unknown-name`) and a group (`correctness`).
 //! Its level is, first match wins: a command-line override of the rule,
-//! then of its group (`gay-engine lint -D perf`); the game's `lint.yaml`
+//! then of its group (`gay lint -D perf`); the game's `lint.yaml`
 //! for the file's path (`paths`), then for all files (`rules`, then
 //! `groups`); the rule's own default. `off` drops it; `info`, `warning` and
 //! `error` are the severity it is reported with. Only errors fail
-//! `gay-engine lint`.
+//! `gay lint`.
 //!
 //! ```yaml
 //! # lint.yaml, in the game folder
@@ -75,7 +75,7 @@ pub const GROUPS: &[Group] = &[
     Group { id: "complexity", level: Level::Warning, what: "code that does something simple in a roundabout way" },
     Group { id: "perf", level: Level::Warning, what: "code that is slow, mostly in the browser" },
     Group { id: "engine", level: Level::Warning, what: "misuse of the engine's effects, config and prelude" },
-    Group { id: "layout", level: Level::Warning, what: "whitespace and line length (gay-engine lint only; gay-engine fmt fixes most)" },
+    Group { id: "layout", level: Level::Warning, what: "whitespace and line length (gay lint only; gay fmt fixes most)" },
     Group { id: "pedantic", level: Level::Off, what: "stricter rules, off unless turned on" },
 ];
 
@@ -283,7 +283,7 @@ pub const RULES: &[Rule] = &[
         kind: "engine",
         level: None,
         summary: "a key in a literal `config()` map that the engine doesn't read",
-        explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay-engine lint`, the LSP and the desktop editor).",
+        explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay lint`, the LSP and the desktop editor).",
     },
     Rule {
         id: "unused-plugin",
@@ -291,7 +291,7 @@ pub const RULES: &[Rule] = &[
         kind: "engine",
         level: None,
         summary: "a folder in plugins/ that config `requires:` doesn't name, so it never loads",
-        explain: "A game loads only the plugins its config `requires:` names in main.ys, and what those require in their plugin.yaml (docs/plugins.md, \"Turning plugins on\"). Add the folder's name to `requires: [...]`, or remove the folder. Only where the host can see the game's folder (`gay-engine lint`, the LSP and the desktop editor).",
+        explain: "A game loads only the plugins its config `requires:` names in main.ys, and what those require in their plugin.yaml (docs/plugins.md, \"Turning plugins on\"). Add the folder's name to `requires: [...]`, or remove the folder. Only where the host can see the game's folder (`gay lint`, the LSP and the desktop editor).",
     },
     Rule {
         id: "plugin-prefix",
@@ -299,7 +299,7 @@ pub const RULES: &[Rule] = &[
         kind: "engine",
         level: None,
         summary: "a public name in one of the game's plugins that doesn't start with the plugin's prefix",
-        explain: "Every plugin shares one namespace with the game, the prelude and the other plugins, so a plugin's public names start with its prefix: `trail/push` or `trail-push` in plugins/trail (docs/plugins.md, \"Names\"). The prefix is the plugin's name, or what `prefix:` in its plugin.yaml says (a name or a list). `defn-` names are private and exempt. `gay-engine pkg publish` refuses a plugin with such names. Only for the game's own plugins/ folders.",
+        explain: "Every plugin shares one namespace with the game, the prelude and the other plugins, so a plugin's public names start with its prefix: `trail/push` or `trail-push` in plugins/trail (docs/plugins.md, \"Names\"). The prefix is the plugin's name, or what `prefix:` in its plugin.yaml says (a name or a list). `defn-` names are private and exempt. `gay pkg publish` refuses a plugin with such names. Only for the game's own plugins/ folders.",
     },
     Rule {
         id: "unknown-effect",
@@ -315,7 +315,7 @@ pub const RULES: &[Rule] = &[
         kind: "style",
         level: None,
         summary: "`if(c true false)` for `boolean(c)`, `if(c false true)` for `not(c)`",
-        explain: "Write `boolean(c)` or `not(c)`. `gay-engine lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
+        explain: "Write `boolean(c)` or `not(c)`. `gay lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
     },
     Rule {
         id: "when-for-if-nil",
@@ -323,7 +323,7 @@ pub const RULES: &[Rule] = &[
         kind: "style",
         level: Some(Level::Off),
         summary: "`if(c x nil)` for `when(c x)`",
-        explain: "`when` says there is no else. `gay-engine lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
+        explain: "`when` says there is no else. `gay lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
     },
     Rule {
         id: "vec-of-map",
@@ -331,7 +331,7 @@ pub const RULES: &[Rule] = &[
         kind: "style",
         level: None,
         summary: "`vec(map(...))` for `mapv(...)`, `vec(filter(...))` for `filterv(...)`",
-        explain: "`mapv` and `filterv` make the vector in one step, without a lazy sequence between. `gay-engine lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
+        explain: "`mapv` and `filterv` make the vector in one step, without a lazy sequence between. `gay lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
     },
     Rule {
         id: "get-in",
@@ -339,7 +339,7 @@ pub const RULES: &[Rule] = &[
         kind: "style",
         level: None,
         summary: "`get(get(m a) b)` for `get-in(m [a b])`",
-        explain: "`get-in` reads a path in one call, and takes a default for the whole path. `gay-engine lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
+        explain: "`get-in` reads a path in one call, and takes a default for the whole path. `gay lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
     },
     Rule {
         id: "seq-for-not-empty",
@@ -363,7 +363,7 @@ pub const RULES: &[Rule] = &[
         kind: "complexity",
         level: None,
         summary: "a `do` around one form",
-        explain: "`do` runs several forms for their effects; around one it does nothing. `gay-engine lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
+        explain: "`do` runs several forms for their effects; around one it does nothing. `gay lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
     },
     Rule {
         id: "redundant-str",
@@ -371,7 +371,7 @@ pub const RULES: &[Rule] = &[
         kind: "complexity",
         level: None,
         summary: "`str(\"text\")` for the string itself",
-        explain: "`str` of one string literal is that string. `gay-engine lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
+        explain: "`str` of one string literal is that string. `gay lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
     },
     Rule {
         id: "reduce-conj",
@@ -379,7 +379,7 @@ pub const RULES: &[Rule] = &[
         kind: "complexity",
         level: None,
         summary: "`reduce(conj acc xs)` for `into(acc xs)`",
-        explain: "`into` does the same, faster (it builds the collection in place). `gay-engine lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
+        explain: "`into` does the same, faster (it builds the collection in place). `gay lint --fix` (or the editor's code action) rewrites it when the call is on one line.",
     },
     Rule {
         id: "nested-when",
@@ -395,7 +395,7 @@ pub const RULES: &[Rule] = &[
         kind: "layout",
         level: None,
         summary: "spaces or tabs at the end of a line",
-        explain: "Invisible, and noise in diffs. `gay-engine fmt` removes them (not inside `|` and `>` text blocks, where they are text).",
+        explain: "Invisible, and noise in diffs. `gay fmt` removes them (not inside `|` and `>` text blocks, where they are text).",
     },
     Rule {
         id: "crlf",
@@ -403,7 +403,7 @@ pub const RULES: &[Rule] = &[
         kind: "layout",
         level: None,
         summary: "CRLF (\\r\\n) line ends",
-        explain: "Use LF line ends, as the rest of the engine's files do. `gay-engine fmt` turns them into LF.",
+        explain: "Use LF line ends, as the rest of the engine's files do. `gay fmt` turns them into LF.",
     },
     Rule {
         id: "final-newline",
@@ -411,7 +411,7 @@ pub const RULES: &[Rule] = &[
         kind: "layout",
         level: None,
         summary: "no newline at the end of the file",
-        explain: "Tools that join or append files expect one. `gay-engine fmt` adds it.",
+        explain: "Tools that join or append files expect one. `gay fmt` adds it.",
     },
     Rule {
         id: "trailing-blank-lines",
@@ -419,7 +419,7 @@ pub const RULES: &[Rule] = &[
         kind: "layout",
         level: None,
         summary: "blank lines at the end of the file",
-        explain: "`gay-engine fmt` removes them.",
+        explain: "`gay fmt` removes them.",
     },
     Rule {
         id: "long-line",
@@ -427,7 +427,7 @@ pub const RULES: &[Rule] = &[
         kind: "layout",
         level: None,
         summary: "a line longer than the limit (only with one)",
-        explain: "Only checked with a limit: `gay-engine lint --max-line N`, or `long-line: {max: N}` in lint.yaml.",
+        explain: "Only checked with a limit: `gay lint --max-line N`, or `long-line: {max: N}` in lint.yaml.",
     },
     Rule {
         id: "lint-config",
@@ -435,7 +435,7 @@ pub const RULES: &[Rule] = &[
         kind: "config",
         level: Some(Level::Warning),
         summary: "lint.yaml names a rule, group or level that doesn't exist",
-        explain: "The rest of lint.yaml still applies. `gay-engine lint --rules` lists the rules and groups.",
+        explain: "The rest of lint.yaml still applies. `gay lint --rules` lists the rules and groups.",
     },
 ];
 

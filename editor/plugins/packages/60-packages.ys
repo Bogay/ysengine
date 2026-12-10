@@ -4,7 +4,7 @@
 # "packages" in the Tool menu: the game's plugins and packages, each with
 # its version, where it came from and whether it was changed since it was
 # installed, and buttons to update or remove one, update them all, or add
-# one from a source (what `gay-engine pkg add` takes: a git URL, an https
+# one from a source (what `gay pkg add` takes: a git URL, an https
 # .gay, .zip or .tgz, or a folder or .gay file on this machine).
 #
 # Each action is an {"fs" "pkg"} request (src/pkg.rs `answer`), which only

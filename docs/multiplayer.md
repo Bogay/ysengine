@@ -1,21 +1,21 @@
 # Online multiplayer
 
 ```bash
-gay-engine serve                                            # a relay, on port 7878
-gay-engine run games/pong --net ws://localhost:7878/pong    # player 1
-gay-engine run games/pong --net ws://localhost:7878/pong    # player 2, on any machine
+gay serve                                            # a relay, on port 7878
+gay run games/pong --net ws://localhost:7878/pong    # player 1
+gay run games/pong --net ws://localhost:7878/pong    # player 2, on any machine
 ```
 
 In a browser, the player page takes the same URL:
 `web/play.html?net=ws://localhost:7878/pong#pong` (or the `index.html` of a
-`gay-engine bundle --web` export). Desktop and browser players can share a room.
+`gay bundle --web` export). Desktop and browser players can share a room.
 
 ## The lobby
 
 Instead of agreeing on a room name, players can start in the relay's lobby:
 
 ```bash
-gay-engine run games/pong --relay ws://localhost:7878
+gay run games/pong --relay ws://localhost:7878
 # in a browser: web/play.html?relay=ws://localhost:7878#pong
 ```
 
@@ -82,7 +82,7 @@ In lockstep nothing is ever rolled back, so each tick runs exactly once, and
 everyone plays at the pace of the slowest machine. A real-time game on ysc can
 opt into [rollback](#rollback) instead.
 
-The relay (`gay-engine serve`) pairs players into rooms and forwards inputs. It
+The relay (`gay serve`) pairs players into rooms and forwards inputs. It
 never runs the game, so one small relay serves any number of games and rooms.
 
 | | |
@@ -124,7 +124,7 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
   to try a game both ways (`&netcode=` in the browser).
 - **Keep `update` cheap.** Up to `rollback-window` ticks run again in one frame
   when a guess was wrong, so a rollback costs about `window` times an update
-  without `view`, plus a snapshot per tick. `gay-engine bench --rollback` times it
+  without `view`, plus a snapshot per tick. `gay bench --rollback` times it
   for each sample game ([performance](performance.md#what-rollback-costs-bench---rollback)):
   8 ticks take 0.6 ms for pong, 2.8 ms for tumble (2D physics) and at most 8.4 ms
   for any game in `games/` on the desktop, and the browser's ysc is 1.0 to 1.3
@@ -280,7 +280,7 @@ ends the match:
      for a minute), so a short outage costs a pause, nothing more.
    - The desktop engine also keeps the secret in a small file in the temporary
      directory, and the browser in `localStorage`, both by room URL and game. So
-     `gay-engine run --net URL` with the same URL again, or reloading
+     `gay run --net URL` with the same URL again, or reloading
      `play.html?net=URL`, puts the player back in their seat. (A game joined from
      the lobby reconnects by itself, but a restarted engine starts in the lobby.)
 3. **Catch-up from the input log.** The relay keeps every input it forwards in a
@@ -298,7 +298,7 @@ The log costs the relay memory (about 150 bytes an input, so roughly 1 MB a
 minute for two players at 60 ticks a second), and replaying costs the returning
 player time (a YS tick is a few milliseconds, so ten minutes of play takes a
 minute or two to replay). Past 64 MiB the relay drops a room's log, and from
-then on a disconnect ends that game as before. `gay-engine serve` also caps the
+then on a disconnect ends that game as before. `gay serve` also caps the
 logs of all its rooms together at 512 MiB: past that, a room that would grow its
 log drops it instead. (A Cloudflare room keeps its log in its own storage.)
 
@@ -365,8 +365,8 @@ between two players grows by about twice it. It is off by default and is a test
 option only.
 
 ```bash
-gay-engine serve --host 127.0.0.1 --lag 100 --jitter 30
-gay-engine run games/pong --net ws://127.0.0.1:7878/pong   # twice
+gay serve --host 127.0.0.1 --lag 100 --jitter 30
+gay run games/pong --net ws://127.0.0.1:7878/pong   # twice
 # or the same, scripted, with the desync check on both machines:
 node web/net-physics.e2e.mjs --game pong --peers dd --lag 100 --jitter 30 --ticks 1200
 ```
@@ -396,9 +396,9 @@ defn config()::
 ```
 
 ```bash
-gay-engine serve
-gay-engine run games/campfire --net ws://localhost:7878/fire --name Ann
-gay-engine run games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
+gay serve
+gay run games/campfire --net ws://localhost:7878/fire --name Ann
+gay run games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
 # or in a browser: web/play.html?net=ws://localhost:7878/fire&name=Cy#campfire
 ```
 
@@ -459,7 +459,7 @@ run it:
 
 `web/open-seats.e2e.mjs` checks it with a desktop and browsers: Ann plays alone,
 Bob drops in from a page and matches her state hash, leaves, and Cy takes his seat
-on a later tick and matches again. It passes on `gay-engine serve` and on the
+on a later tick and matches again. It passes on `gay serve` and on the
 Worker under `wrangler dev`.
 
 ## Spectators
@@ -467,7 +467,7 @@ Worker under `wrangler dev`.
 A spectator watches a room's game without playing in it:
 
 ```bash
-gay-engine run games/pong --net ws://localhost:7878/pong-1 --watch
+gay run games/pong --net ws://localhost:7878/pong-1 --watch
 # or in a browser: web/play.html?net=ws://localhost:7878/pong-1&watch=1#pong
 ```
 
@@ -690,7 +690,7 @@ whether the players are on the desktop or in a browser.
 
 ## Hosting a relay
 
-`gay-engine serve` listens on every interface (`--host 0.0.0.0`, the default), so
+`gay serve` listens on every interface (`--host 0.0.0.0`, the default), so
 players on other machines can connect with `ws://<relay's address>:7878/<room>`.
 Without `--token` or `--jwt-key`, anyone who can reach that port can join any room,
 and `serve` prints a warning saying so. That is fine on a LAN you trust. On a
@@ -734,16 +734,16 @@ players on the same machine (handy for testing).
 
 WebSockets run on TCP, so when one packet is lost, everything behind it waits
 until it is resent. In lockstep that is every player freezing for a moment,
-which shows on Wi-Fi and phone networks. So `gay-engine serve` also speaks
+which shows on Wi-Fi and phone networks. So `gay serve` also speaks
 WebTransport (HTTP/3 over QUIC, on UDP), and sends inputs as datagrams that
 nobody waits for: each one repeats the last few inputs, so a lost datagram
 is covered by the next.
 
 ```bash
-gay-engine serve                     # WebSocket on TCP 7878, WebTransport on UDP 7878
-gay-engine serve --wt-port 4433      # WebTransport on another UDP port
-gay-engine serve --cert cert.pem --key key.pem   # with a real certificate
-gay-engine serve --no-wt             # WebSocket only
+gay serve                     # WebSocket on TCP 7878, WebTransport on UDP 7878
+gay serve --wt-port 4433      # WebTransport on another UDP port
+gay serve --cert cert.pem --key key.pem   # with a real certificate
+gay serve --no-wt             # WebSocket only
 ```
 
 Players change nothing: they still connect with `ws://host:7878/room` (or
@@ -808,17 +808,17 @@ own: it only holds the key that checks the signature (`src/auth.rs`).
 
 ```bash
 # Once: a key pair. The secret half signs login tokens; the relay gets the public half.
-gay-engine token keygen > keys.txt        # ed25519-secret:...  and  ed25519:...
+gay token keygen > keys.txt        # ed25519-secret:...  and  ed25519:...
 grep '^ed25519:' keys.txt > relay.key
 grep '^ed25519-secret:' keys.txt > signing.key
 
 # The relay: only players with a login token signed by that key get a seat.
-gay-engine serve --jwt-key relay.key
+gay serve --jwt-key relay.key
 
 # A login token for each player (24 hours unless --hours says otherwise).
-gay-engine token new --key signing.key --id test:ann --name Ann
-gay-engine run games/pong --net "ws://localhost:7878/pong?login=<Ann's token>"
-GAY_LOGIN=<Bob's token> gay-engine run games/pong --relay ws://localhost:7878
+gay token new --key signing.key --id test:ann --name Ann
+gay run games/pong --net "ws://localhost:7878/pong?login=<Ann's token>"
+GAY_LOGIN=<Bob's token> gay run games/pong --relay ws://localhost:7878
 # in a browser: web/play.html?login=<token>&net=ws://localhost:7878/pong#pong
 ```
 
@@ -857,7 +857,7 @@ GAY_LOGIN=<Bob's token> gay-engine run games/pong --relay ws://localhost:7878
 
 ### Signing players in
 
-`gay-engine token new` is for testing and for running a relay among friends: whoever
+`gay token new` is for testing and for running a relay among friends: whoever
 holds the signing key hands out tokens. A public relay needs a **login service**
 that signs a player in (with GitHub, say) and then issues them a login token the
 same way: `auth::claims` and `auth::issue` in `src/auth.rs`, or any JWT library

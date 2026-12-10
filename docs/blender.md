@@ -121,7 +121,7 @@ The editor's `--cmd` mode has the same steps for agents and scripts:
 Each command may say `blender: /path/to/blender` to use that program.
 
 ```bash
-gay-engine edit games/mygame --cmd '{cmd: blender-import, file: blender/robot.blend}'
+gay edit games/mygame --cmd '{cmd: blender-import, file: blender/robot.blend}'
 ```
 
 Warnings say what the engine won't show: no mesh objects; an armature with no
@@ -142,4 +142,4 @@ editor needs it.
 
 `cargo test -p gay-blender` with `GAY_BLENDER_TESTS=1` runs a real Blender
 (make a model, inspect it, export it); the editor's side is
-`editor/tests/blender-import.ys` (`gay-engine test editor blender-import`).
+`editor/tests/blender-import.ys` (`gay test editor blender-import`).

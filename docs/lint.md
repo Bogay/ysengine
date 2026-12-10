@@ -1,17 +1,17 @@
 # Lint: checking YS without running it
 
-`gay-engine lint` checks a game's YS the way the scene editor's Code tool and
-[`gay-engine lsp`](lsp.md) do, from the command line, for CI and scripts:
+`gay lint` checks a game's YS the way the scene editor's Code tool and
+[`gay lsp`](lsp.md) do, from the command line, for CI and scripts:
 
 ```bash
-gay-engine lint games/pong games/delve      # one line per problem; exit 1 on an error
-gay-engine lint games/pong --strict         # warnings fail too
-gay-engine lint games/pong -D suspicious    # this run: the suspicious group is an error
-gay-engine lint games/pong -A unused-local  # ...and this rule is off
-gay-engine lint games/pong --max-line 120   # also flag lines longer than 120 characters
-gay-engine lint games/pong --json           # {"dir": ..., "problems": [...]} per game
-gay-engine lint --rules                     # every rule and group, with its default level
-gay-engine lint --explain unused-local      # what a rule checks and why
+gay lint games/pong games/delve      # one line per problem; exit 1 on an error
+gay lint games/pong --strict         # warnings fail too
+gay lint games/pong -D suspicious    # this run: the suspicious group is an error
+gay lint games/pong -A unused-local  # ...and this rule is off
+gay lint games/pong --max-line 120   # also flag lines longer than 120 characters
+gay lint games/pong --json           # {"dir": ..., "problems": [...]} per game
+gay lint --rules                     # every rule and group, with its default level
+gay lint --explain unused-local      # what a rule checks and why
 ```
 
 Each line reads `games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
@@ -26,7 +26,7 @@ they load a game, so a name nothing defines shows before the line that uses it r
 ## Rules and groups
 
 Every rule has an id and belongs to a group. A group sets its rules' default level: `off`, `info`,
-`warning` or `error`. Only errors make `gay-engine lint` fail.
+`warning` or `error`. Only errors make `gay lint` fail.
 
 | Group | Default | What |
 |---|---|---|
@@ -36,7 +36,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `complexity` | warning | code that does something simple in a roundabout way |
 | `perf` | warning | code that is slow, mostly in the browser |
 | `engine` | warning | misuse of the engine's effects, config and prelude |
-| `layout` | warning | whitespace and line length (`gay-engine lint` only; `gay-engine fmt` fixes most) |
+| `layout` | warning | whitespace and line length (`gay lint` only; `gay fmt` fixes most) |
 | `pedantic` | off | stricter rules, off unless turned on |
 
 | Rule | Group | What |
@@ -87,12 +87,12 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 
 The `layout` rules are the command's own: the editor and the language server leave them out, so
 they don't flag a space while you type (`--no-layout` leaves them out here too). More groups fill
-in as rules are added; `gay-engine lint --rules` is always the full list.
+in as rules are added; `gay lint --rules` is always the full list.
 
 ## Fixes
 
 Rules marked (fix) above come with a rewrite of the call as written, offered when the call is on
-one line. `gay-engine lint --fix` makes them and then reports what is left; the LSP offers each as
+one line. `gay lint --fix` makes them and then reports what is left; the LSP offers each as
 a quick fix (code action) on its problem, and the editor's Code tool as a Fix button (and Fix all)
 ([docs/editor.md](editor.md)). A fix is offered and made only when the file compiles
 to the same code once that rewrite is allowed for, so a fix never changes what the game does.
@@ -128,7 +128,7 @@ rules its packages define. Options (`max`) go under the top-level `rules` only.
 
 A game, or a project built on the engine, can write its own rules in `lint.yaml`, in the shape
 of [ast-grep](https://ast-grep.github.io/) and Semgrep rules. They run wherever the lint runs:
-`gay-engine lint`, the LSP, the editor (desktop and browser), and at load for `correctness` ones.
+`gay lint`, the LSP, the editor (desktop and browser), and at load for `correctness` ones.
 
 ```yaml
 custom:
@@ -150,7 +150,7 @@ custom:
 - **`message`** may name the one-form metavariables (`$IMG`); they show as the code they matched.
   `$$$` is left as written.
 - **`fix`** is a YS template with the same metavariables, filled from the source when the call is
-  written on one line as `name(...)`. The LSP offers it as a quick fix. `gay-engine lint --fix`
+  written on one line as `name(...)`. The LSP offers it as a quick fix. `gay lint --fix`
   doesn't make custom fixes, since nothing proves they keep the meaning.
 
 A custom rule's level is set like any other's: `rules: {my-game/no-raw-draw: off}`, its group,
@@ -207,7 +207,7 @@ The forms it can name: `defn`, `defn-`, `def`, `fn`, `let`, `when`, `do`, `loop`
 ### Rules that come with a package
 
 A package (a game's `plugins/<name>/`, a built-in plugin the game requires, or one from
-`gay-engine pkg`) can carry its own `lint.yaml`, with `custom` and `lint-as`, and `lint/*.ys` rule
+`gay pkg`) can carry its own `lint.yaml`, with `custom` and `lint-as`, and `lint/*.ys` rule
 functions. They apply to every game that uses the package. Its rules are named after it
 (`id: no-burst` in the `fx` package is `fx/no-burst`, and an id of another package's prefix is
 refused), its rule functions run in a runtime of their own, and the game's own `lint.yaml` wins:

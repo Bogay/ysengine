@@ -72,7 +72,7 @@ export class ProjectFolder extends Folder {
   async write(parts, text) {
     const path = parts.join('/');
     if (this.isDir(path)) throw new Error('is a folder');
-    if (typeof text !== 'string') throw new Error('the studio keeps text files only: change images and other files in the desktop editor (gay-engine edit)');
+    if (typeof text !== 'string') throw new Error('the studio keeps text files only: change images and other files in the desktop editor (gay edit)');
     await this.project.write(path, text);
     this.changed([path]);
   }

@@ -1,6 +1,6 @@
 # ---- net: online multiplayer (docs/prelude/net.md) ----
 #
-# In an online game (`gay-engine run --net URL`) every machine runs the same
+# In an online game (`gay run --net URL`) every machine runs the same
 # game on the same inputs: update gets {"dt" "tick" "players" [input ...]},
 # one input per player in player order, and init gets env.net = {"me" n
 # "players" n}. These read both, and also work offline, where the input is

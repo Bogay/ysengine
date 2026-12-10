@@ -1,4 +1,4 @@
-# Terrace and its WebAssembly plugin: run with `gay-engine test games/terrace`.
+# Terrace and its WebAssembly plugin: run with `gay test games/terrace`.
 # Every call into the plugin runs twice here, so a function that kept state
 # between calls would fail (docs/plugins.md, "WebAssembly plugins").
 

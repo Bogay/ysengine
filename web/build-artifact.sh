@@ -59,7 +59,7 @@ for n, d, rel in game_packs(sys.argv[1]): print(d + "\t" + rel)' "$g" | while IF
   python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import game_scenes
 print(json.dumps(game_scenes(sys.argv[1])))' "$g" > "$out/$g/scenes.json"
   # The rest of the game folder, listed in files.json for fs reads in the page's
-  # in-memory folder, as `gay-engine bundle --web` ships it (src/bundle.rs web).
+  # in-memory folder, as `gay bundle --web` ships it (src/bundle.rs web).
   python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import game_files
 print(json.dumps(game_files(sys.argv[1])))' "$g" > "$out/$g/files.json"
   python3 -c 'import json, sys; print("\n".join(f for f, _ in json.load(open(sys.argv[1]))))' "$out/$g/files.json" | while read -r f; do

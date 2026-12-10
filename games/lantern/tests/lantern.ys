@@ -1,4 +1,4 @@
-# Lantern tests: run with `gay-engine test games/lantern`.
+# Lantern tests: run with `gay test games/lantern`.
 
 s0 =: test-init(1)
 v0 =: test-view(s0)

@@ -228,7 +228,7 @@ defn ldtk-cmd-written(s c got data):
 LDTK-INIT-TOP =:: |
   # ldtk-import settings for FILE (docs/ldtk.md). Import again after
   # changing this file or the project:
-  #   gay-engine edit . --cmd '{cmd: ldtk-import, file: FILE}'
+  #   gay edit . --cmd '{cmd: ldtk-import, file: FILE}'
 
   # Scene file names: {level}, or {world}-{level} for Multi-Worlds projects.
   scenes: 'PATTERN'

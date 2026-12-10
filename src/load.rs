@@ -117,13 +117,13 @@ input_kinds! {
     /// `plugins/<name>/plugin.yaml`: a plugin's manifest
     /// (src/plugin_manifest.rs).
     PluginManifest = "plugin-manifest",
-    /// `plugins.lock`: the packages `gay-engine pkg` installed
+    /// `plugins.lock`: the packages `gay pkg` installed
     /// (src/package.rs).
     PackageLock = "package-lock",
-    /// A package's `.zip` or `.tgz` as `gay-engine pkg` downloads it
+    /// A package's `.zip` or `.tgz` as `gay pkg` downloads it
     /// (src/load_archive.rs).
     PackageArchive = "package-archive",
-    /// A package registry's answers to `gay-engine pkg` (`index/<name>.json`,
+    /// A package registry's answers to `gay pkg` (`index/<name>.json`,
     /// search, publish) and a game's `plugins.yaml` naming its registry
     /// (src/package.rs `reg_index_from`, src/registry.rs).
     Registry = "registry",
@@ -191,7 +191,7 @@ input_kinds! {
     /// An app appended to a gay-server binary (`gay-server build`): its files.
     ServerBundle = "server-bundle",
 
-    // ---- gay-engine script (docs/scripts.md)
+    // ---- gay script (docs/scripts.md)
     /// A script's `<name>.test.yaml`: command lines, scripted answers, how
     /// each run ends.
     ScriptTest = "script-test",

@@ -17,7 +17,7 @@ defn view(s):
 
 The hosted game is an ordinary game folder, run as it is: its own `init`,
 `update` and `view`, its own assets, shaders, physics and sounds. It runs in a
-process of its own (`gay-engine host <dir>`), so the two games' names can't
+process of its own (`gay host <dir>`), so the two games' names can't
 clash. In the browser it runs in its own ysc instance. Its draw commands go straight to
 the renderer: they never pass through your game's YS.
 
@@ -29,7 +29,7 @@ Each names the game by an `id` you pick.
   is relative to your game's own folder (as your `fs` paths are). It may go
   up with `..` (`"../tumble"` for a game beside yours) but not out of the
   root folder (the current directory under `run`, the page's root in the
-  browser) and your game's folder. Under `gay-engine edit` it is relative to
+  browser) and your game's folder. Under `gay edit` it is relative to
   the edited folder, with no `..`. Until 0.3 a `dir` not found in your game's
   folder but found in the root folder is taken from there, with a warning:
   move the folder, or name it from your game's folder. `opts` may hold
@@ -80,7 +80,7 @@ Each names the game by an `id` you pick.
 - `host-movie(id out [opts])` renders a movie of what it played since it was
   opened or restarted (back to the tick a `host-scrub` left it at): the same
   updates replayed from the start in a fresh copy of the game, with the same
-  files in memory and scene overrides, as `gay-engine movie` renders a
+  files in memory and scene overrides, as `gay movie` renders a
   recording (frame by frame, with the sound mixed in). `out` is relative to
   its folder: a `.mp4`/`.webm`/... video when `ffmpeg` is on the PATH (else a
   folder of PNG frames of that name, with `audio.wav`), a `.gif`, or a

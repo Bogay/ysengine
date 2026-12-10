@@ -37,9 +37,9 @@ pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 pub const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 pub const DRIVER: &str = include_str!("driver.ys");
 /// (file name, source, guide) for each prelude module, in file-name order
-/// (build/prelude.rs; `gay-engine doc` shows the guides).
+/// (build/prelude.rs; `gay doc` shows the guides).
 pub const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
-/// expect/near/check, for `gay-engine test` and the prelude tests.
+/// expect/near/check, for `gay test` and the prelude tests.
 pub const TEST_ASSERT: &str = include_str!("test-assert.ys");
 
 /// What a rollback frame keeps of the engine's side of a tick: everything
@@ -537,7 +537,7 @@ pub struct Game {
     /// The inputs come from a recording (`replay`, `shot --input`), which
     /// brings the dialogs' answers: no note that a request waits unanswered.
     pub recorded: bool,
-    /// `gay-engine edit <dir>`: `{"dir": "<dir>"}` (with `"server-app"
+    /// `gay edit <dir>`: `{"dir": "<dir>"}` (with `"server-app"
     /// {"main" ..}` for a gay-server app's folder), passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -582,7 +582,7 @@ impl Game {
         Ok(game)
     }
 
-    /// Open the editor game in `dir` for `gay-engine edit <root>`: its `fs`
+    /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
     /// effects work in `root` (writable), and init sees env.edit.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_edit(dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
@@ -1066,7 +1066,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
-    /// The env init gets (`gay-engine dump` prints it).
+    /// The env init gets (`gay dump` prints it).
     pub fn env(&self) -> Value {
         let mut env = json!({
             "seed": self.seed % 2147483648,
@@ -2003,7 +2003,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.ys.set_step_limit(ms);
     }
 
-    /// Evaluate extra YS against the loaded game (used by `gay-engine test`).
+    /// Evaluate extra YS against the loaded game (used by `gay test`).
     pub fn eval(&self, src: &str) -> Result<Value, YsError> {
         self.ys.eval(src)
     }
@@ -2798,7 +2798,7 @@ pub fn plugin_problem(disk: &dyn Disk, dir: &Path) -> Option<String> {
         let overrides = manifest(n).is_some_and(|m| m.get("override") == Some(&serde_json::Value::Bool(true)));
         if fetched && !overrides && PACKAGES.iter().any(|(p, _, _)| p == n) {
             return Some(format!(
-                "plugins/{n}/ came from `gay-engine pkg` and has the name of the built-in plugin {n}: a fetched plugin replaces a built-in one only when its plugin.yaml says override: true"
+                "plugins/{n}/ came from `gay pkg` and has the name of the built-in plugin {n}: a fetched plugin replaces a built-in one only when its plugin.yaml says override: true"
             ));
         }
     }
@@ -2889,7 +2889,7 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 /// by path relative to the game folder) ask for, as plugins/<name>/<file>,
 /// and the functions of the game's `kind: wasm` plugins (in `dir`) as
 /// stand-in YS files, for code analysis (the Code tool,
-/// `gay-engine lsp`, `gay-engine lint`).
+/// `gay lsp`, `gay lint`).
 pub fn add_builtin_texts(dir: &Path, files: &mut Vec<(String, String)>) {
     let own: Vec<(String, String)> = own_plugins(&crate::platform::Native, dir).into_iter().filter_map(|(n, t)| Some((n, t?))).collect();
     crate::plugin_manifest::add_builtin_texts(files, &own, PACKAGES);

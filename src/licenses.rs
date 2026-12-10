@@ -1,6 +1,6 @@
-//! `gay-engine licenses`: GAY Engine's own license and the third-party
+//! `gay licenses`: GAY Engine's own license and the third-party
 //! notices (notices.yaml at the repo root, rendered to text by build.rs, see
-//! build/notices.rs). `gay-engine bundle` puts the same files in every bundle.
+//! build/notices.rs). `gay bundle` puts the same files in every bundle.
 
 use anyhow::{bail, Result};
 
@@ -51,10 +51,10 @@ fn plugins_text() -> String {
     out
 }
 
-const USAGE: &str = "usage: gay-engine licenses [--self | --web] [--yaml]\n  \
+const USAGE: &str = "usage: gay licenses [--self | --web] [--yaml]\n  \
     (no flag) third-party notices for this binary\n  \
     --self    GAY Engine's own license\n  \
-    --web     third-party notices for a web export (gay-engine bundle --web)\n  \
+    --web     third-party notices for a web export (gay bundle --web)\n  \
     --yaml    the notices as YAML data (notices.yaml): both lists, or with --web only the web export's";
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {

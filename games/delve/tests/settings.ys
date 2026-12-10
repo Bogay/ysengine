@@ -1,4 +1,4 @@
-# Delve's sound settings: run with `gay-engine test games/delve`.
+# Delve's sound settings: run with `gay test games/delve`.
 
 s0 =: test-init(1)
 # M turns the music off: the level is set and saved.

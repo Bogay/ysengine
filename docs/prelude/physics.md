@@ -241,7 +241,7 @@ The browser engine runs the same Rust code, compiled to wasm in `web/physics`:
 scripts/build-web.sh physics     # writes web/physics/pkg (needs wasm32 and wasm-bindgen-cli)
 ```
 
-`gay-engine bundle --web` and `web/build-artifact.sh` include it when it is
+`gay bundle --web` and `web/build-artifact.sh` include it when it is
 built. Without it, a game that returns a `physics` effect stops with an error
 in the browser.
 

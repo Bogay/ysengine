@@ -1,4 +1,4 @@
-# A package registry for gay-engine pkg (docs/plugins/registry.md;
+# A package registry for gay pkg (docs/plugins/registry.md;
 # backend/registry/README.md): accounts and tokens from the auth package,
 # the routes from the registry package, files as blobs.
 requires: [registry]

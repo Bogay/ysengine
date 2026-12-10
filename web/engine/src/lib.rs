@@ -57,7 +57,7 @@ mod fs_check;
 mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
-// Zips and tarballs the studio opens (web/studio.js), read as `gay-engine pkg` reads packages.
+// Zips and tarballs the studio opens (web/studio.js), read as `gay pkg` reads packages.
 #[path = "../../../src/load_archive.rs"]
 mod load_archive;
 // The multiplayer protocol and its wire format, as on the desktop.

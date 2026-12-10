@@ -14,7 +14,7 @@ The engine follows [Semantic Versioning](https://semver.org) the way Cargo reads
 Every change that a game author could notice goes into [CHANGELOG.md](../CHANGELOG.md),
 with breaking ones marked and a note on what to change.
 
-`gay-engine --version` prints the version and the file formats it reads. A game sees
+`gay --version` prints the version and the file formats it reads. A game sees
 the version as `env.engine` in `init`, and can say which one it was made for. `env.platform` is
 `"desktop"` for the engine binary (`run`, `shot`, `test`, `replay`, `dump`, bundles) and `"web"` in
 the browser (the REPL page and `bundle --web`), for hiding a Quit button on the web, say. `test`
@@ -69,10 +69,10 @@ in any release.
 - **Effects and draw commands:** the keys documented in [the game API](game-api.md), [drawing.md](drawing.md), [3d.md](3d.md) and in
   [docs/prelude](prelude/) (`save`, `sound`, `log`, `physics`, `fs`, `net`, `rect`,
   `sprite`, `text`, `group`, `mesh`, and the rest).
-- **The prelude:** every function and value that `gay-engine doc` lists without
+- **The prelude:** every function and value that `gay doc` lists without
   `--private`. Names with `-impl-`, `defn-` functions, the `engine-*` names that the
   driver uses, and anything only `--private` shows are internal.
-- **Command-line commands and flags** listed by `gay-engine` with no arguments.
+- **Command-line commands and flags** listed by `gay` with no arguments.
 - **The file formats below.**
 
 Not covered: the Rust code (the crate is a program, not a library), the editor's own
@@ -96,7 +96,7 @@ version, so a file can stay readable across many engine releases.
 | save slots (`saves/<slot>.json`) | the game's own | see [Save data](#save-data) |
 | `data/*.json`, `data/*.yaml` | the game's own | the engine doesn't look inside |
 
-These data files share one number (`gay-engine --version` prints it), so a kind whose
+These data files share one number (`gay --version` prints it), so a kind whose
 meaning didn't change reads its newer number exactly as its older one.
 
 What each format changed:

@@ -37,7 +37,7 @@ order](plugins.md#load-order)). `plugins()` and `plugin?(name)` say which a game
 optional `plugins/<name>/plugin.yaml` manifest gives its version, the engine
 and other plugins it needs (`plugin-info(name)` reads it), and config's
 `plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
-own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
+own plugins (`editor/plugins/`) can add tools to it. `gay pkg add <game>
 <source>` installs a plugin from a git repository, an archive or a folder, pins
 it in `plugins.lock` and adds it to `requires:` ([Packages](plugins.md#packages)). A plugin's own art, sounds and
 data files are named by address, `pack://<plugin>/<path>` ([Package
@@ -110,7 +110,7 @@ when the game starts: changing them during a hot reload warns that a restart is 
 
 `engine` makes a game fail with a clear error on an engine older than it needs
 (`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a
-newer release line, which may have changed what it uses. `gay-engine --version` prints
+newer release line, which may have changed what it uses. `gay --version` prints
 the running version, and `init` sees it as `env.engine` (and `env.platform` is `"desktop"` or `"web"`). What each release promises is in
 [stability.md](stability.md).
 
@@ -267,7 +267,7 @@ like `"0.1.0"`), plus:
   keeps unknown top-level keys of a scene file when it saves, but not its comments.
 - `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
   `{name: data}` (see [Scene files](#scene-files)).
-- `edit`: only for the editor game under `gay-engine edit <dir>`: `{"dir" "<dir>"}`,
+- `edit`: only for the editor game under `gay edit <dir>`: `{"dir" "<dir>"}`,
   the folder its [fs](prelude/fs.md) effects work in. In the browser studio's Scene mode it
   also has `"embedded" true`.
 
@@ -286,7 +286,7 @@ YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
 merged in); map keys are always strings. The engine never looks inside them;
 the [scene](prelude/scene.md), [sprite](prelude/sprite.md),
 [terrain](prelude/terrain.md), [particle file](prelude/particle-file.md) and [vfx](prelude/vfx.md) prelude modules read them, and
-`gay-engine edit <dir>` opens them in the [scene editor](editor.md). The
+`gay edit <dir>` opens them in the [scene editor](editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `parent`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
 `layers`, `joints`, `camera` and `size`.
@@ -620,7 +620,7 @@ a timer as text, steering) before you write your own:
 
 `defshader` is in [drawing.md](drawing.md#shaders-defshader).
 
-`gay-engine doc` turns the comments in these modules (and in your game) into a
+`gay doc` turns the comments in these modules (and in your game) into a
 searchable HTML reference with every definition, its signature and a link to
 its source; see [doc-comments.md](doc-comments.md).
 

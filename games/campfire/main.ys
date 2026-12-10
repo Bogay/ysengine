@@ -3,9 +3,9 @@
 # CAMPFIRE: open seats (docs/multiplayer.md#open-seats). Every player is a
 # spark by the fire, moved with the arrow keys. Players come and go while it
 # runs, and nobody waits for anyone:
-#   gay-engine serve
-#   gay-engine run games/campfire --net ws://localhost:7878/fire --name Ann
-#   gay-engine run games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
+#   gay serve
+#   gay run games/campfire --net ws://localhost:7878/fire --name Ann
+#   gay run games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
 # Closing the window leaves the fire; the others stay. Alone (no --net),
 # you are the only spark.
 

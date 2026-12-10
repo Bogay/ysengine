@@ -1,4 +1,4 @@
-# Juice tests: run with `gay-engine test games/juice`.
+# Juice tests: run with `gay test games/juice`.
 # The HUD moves with tweens (74-tween.ys).
 
 s0 =: test-init(1)

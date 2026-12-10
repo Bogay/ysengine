@@ -1,6 +1,6 @@
 # registry (gay-server package)
 
-A package registry for `gay-engine pkg`: what `pkg search`, `pkg add reg:`,
+A package registry for `gay pkg`: what `pkg search`, `pkg add reg:`,
 `pkg update` and `pkg publish` talk to ([docs/plugins.md](../plugins.md#registries)).
 It runs on gay-server and on Cloudflare Workers. `backend/registry` is a whole app
 built on it.
@@ -27,7 +27,7 @@ routes =: vec(concat(REGISTRY-ROUTES MY-ROUTES))
 | `GET /search?q=words` | `{"packages" [{"name" "version" "description"}]}`: ids or descriptions that hold the words, with the newest version that isn't yanked; 50 at most |
 | `GET /files/<owner>/<name>/<version>.gay` | the file, `cache-control: public, max-age=31536000, immutable` (a version never changes) |
 | `PUT /packages/<owner>/<name>` | publish: the signed `.gay` as the body, an API token (`need-token`). 201 `{"ok" true "name" "version" "hash"}` |
-| `POST /packages/<owner>/<name>/<version>/yank` | the owner yanks a version (`gay-engine pkg yank`): the body is `{"yanked" "time" "did" "key" "sig"}`, the owner's Ed25519 signature (base64url) over `gay-package-yank 1\n<id>\n<version>\n<true or false>\n<time>\n`, with `time` (Unix ms) within 10 minutes of the server's; each signature works once (a replay is a 409); `"yanked" false` puts it back |
+| `POST /packages/<owner>/<name>/<version>/yank` | the owner yanks a version (`gay pkg yank`): the body is `{"yanked" "time" "did" "key" "sig"}`, the owner's Ed25519 signature (base64url) over `gay-package-yank 1\n<id>\n<version>\n<true or false>\n<time>\n`, with `time` (Unix ms) within 10 minutes of the server's; each signature works once (a replay is a 409); `"yanked" false` puts it back |
 | `GET /owners/<owner>` | `{"owner" "did:web:<owner>" "accounts" [names]}`: the accounts that published what the owner signed |
 
 The accounts and API tokens are the [auth](auth.md) package's: the app decides how
@@ -40,13 +40,13 @@ Packages go by their full id, `<owner>/<name>` (`bogay.dev/trail`), where the
 owner is a domain and its DID is `did:web:<domain>` (docs/plugins.md, "Owners
 and signatures"). The server checks the file itself before it keeps it, with
 `package-check(handle)` ([docs/server.md](../server.md), "Files: blobs"), the
-same checks `gay-engine pkg` makes: a `.gay` with its index, every file's hash,
+same checks `gay pkg` makes: a `.gay` with its index, every file's hash,
 a `plugin.yaml` with a valid name, `id:` and a whole version (`1.2.0`), and a
 valid manifest. Then:
 
 - the package's id must be the one in the path, and `x-gay-version` and `x-gay-hash`,
   when sent, must match it (400);
-- it must be signed (`.gay/signature.json`, which `gay-engine pkg publish` writes) by
+- it must be signed (`.gay/signature.json`, which `gay pkg publish` writes) by
   `did:web:<owner>`, and the signature must fit the owner's key: the server fetches
   `https://<owner>/.well-known/did.json` and checks it with `package-check(handle doc)`
   (400). The signature is the owner's say-so, so any account may send it; the account

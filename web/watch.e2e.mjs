@@ -2,7 +2,7 @@
 //
 // Spectators (#485, docs/multiplayer.md#spectators) across the desktop and
 // the browser, with games/pong (fixed seats, rollback by default):
-//   1. Ann opens the room on the desktop (gay-engine run --net) and waits.
+//   1. Ann opens the room on the desktop (gay run --net) and waits.
 //   2. Wes starts watching it on the desktop (--watch) before it starts.
 //   3. Bob joins from a browser page: the room starts, Ann and Bob play.
 //   4. Vi opens a page with &watch=1 in the middle of the game: she catches
@@ -14,7 +14,7 @@
 // (the Worker under `wrangler dev`, say) instead of starting `gay-engine
 // serve`. --netcode lockstep plays pong lockstep everywhere.
 //
-// Needs target/release/gay-engine, web/engine/pkg (scripts/build-web.sh
+// Needs target/release/gay, web/engine/pkg (scripts/build-web.sh
 // engine), Playwright with Chromium, Xvfb and ImageMagick's import.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -32,7 +32,7 @@ for (let a = process.argv.slice(2); a.length;) {
 }
 if (!['', 'lockstep', 'rollback'].includes(opts.netcode)) { console.error(`--netcode ${opts.netcode}: use lockstep or rollback`); process.exit(2); }
 const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
-const bin = `${root}target/release/gay-engine`;
+const bin = `${root}target/release/gay`;
 for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/engine/pkg`, 'scripts/build-web.sh engine']]) {
   if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
 }

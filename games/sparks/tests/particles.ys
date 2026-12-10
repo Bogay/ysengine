@@ -1,4 +1,4 @@
-# Sparks particle files: run with `gay-engine test games/sparks`.
+# Sparks particle files: run with `gay test games/sparks`.
 
 systems =: engine-env.particles
 defn problems(kv): particle-check-with(second(kv) {"animations" engine-env.animations})

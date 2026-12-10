@@ -1,7 +1,7 @@
 {
   "name": "gay-engine-ys",
   "displayName": "GAY Engine YS",
-  "description": "YS (YAMLScript) for GAY Engine games: problems as you type, completion, signature help, hover and go to definition from `gay-engine lsp`.",
+  "description": "YS (YAMLScript) for GAY Engine games: problems as you type, completion, signature help, hover and go to definition from `gay lsp`.",
   "version": "0.3.0",
   "publisher": "gay-engine",
   "license": "MIT",
@@ -41,8 +41,8 @@
       "properties": {
         "gayEngine.path": {
           "type": "string",
-          "default": "gay-engine",
-          "description": "The gay-engine binary that runs `gay-engine lsp` (a path, or a name on PATH)."
+          "default": "gay",
+          "description": "The gay binary that runs `gay lsp` (a path, or a name on PATH)."
         }
       }
     },

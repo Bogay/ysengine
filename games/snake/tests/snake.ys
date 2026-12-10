@@ -1,4 +1,4 @@
-# Snake tests: run with `gay-engine test games/snake`.
+# Snake tests: run with `gay test games/snake`.
 
 s0 =: test-init(7)
 

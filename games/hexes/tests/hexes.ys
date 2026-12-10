@@ -1,4 +1,4 @@
-# The hexes demo: run with `gay-engine test games/hexes`.
+# The hexes demo: run with `gay test games/hexes`.
 
 s0 =: test-init(1)
 click =: hash-map("mouse" hash-map("x" 0 "y" 0 "pressed" true))

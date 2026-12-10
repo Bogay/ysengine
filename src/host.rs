@@ -2,7 +2,7 @@
 //! itself and shows it with the `viewport` draw command.
 //!
 //! A hosted game runs in its own process (so a crash or an endless loop in
-//! it leaves its host running): `gay-engine host <dir>` holds a `Game` and answers JSON lines
+//! it leaves its host running): `gay host <dir>` holds a `Game` and answers JSON lines
 //! on stdin/stdout, one reply per request (`serve_child`). The engine that
 //! hosts it (`Hosts`) drives it from the `game` effects of its own game:
 //!
@@ -32,7 +32,7 @@
 //! `movie` renders the take: every update the hosted game ran since it was
 //! opened or restarted (back to the tick a scrub left it at), replayed from
 //! the start in a fresh copy of the game, with the same files in memory and
-//! scene overrides, by `gay-engine movie`'s code (src/movie.rs) on a thread
+//! scene overrides, by `gay movie`'s code (src/movie.rs) on a thread
 //! of the hosted game's process, so the game plays on meanwhile. `out` is
 //! relative to the game's folder; a video without ffmpeg on the PATH becomes
 //! a folder of PNG frames. Its progress comes back as `movie`: `{"status"
@@ -64,11 +64,11 @@ const MAX_STEPS: usize = 5;
 
 //------------------------------------------------------------------- child
 
-/// `gay-engine host <dir> [--seed N] [--mute]`: run a hosted game, reading
+/// `gay host <dir> [--seed N] [--mute]`: run a hosted game, reading
 /// requests (one JSON object per line) on stdin and answering each with one
 /// line on stdout. Anything the game prints goes to stderr.
 pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let usage = "usage: gay-engine host <game-dir> [--seed N] [--mute]";
+    let usage = "usage: gay host <game-dir> [--seed N] [--mute]";
     let dir = PathBuf::from(args.next().context(usage)?);
     let (mut seed, mut mute) = (1u64, false);
     while let Some(a) = args.next() {
@@ -697,7 +697,7 @@ const CARRIED: [&str; 4] = ["files", "time-limit", crate::scenes::INPUT, "edit"]
 pub struct Hosts {
     games: BTreeMap<String, Host>,
     /// Where `dir` in an open effect starts from: the folder being edited
-    /// under `gay-engine edit <dir>` (game.files.root), else the current
+    /// under `gay edit <dir>` (game.files.root), else the current
     /// directory (`run`, `replay`, `shot`).
     pub root: PathBuf,
     /// The hosting game's own folder, which `dir` in an open effect starts
@@ -1333,7 +1333,7 @@ impl Hosts {
     }
 
     /// Where an open effect's `dir` is: relative to the hosting game's own
-    /// folder (as its `fs` paths are; under `gay-engine edit`, the edited
+    /// folder (as its `fs` paths are; under `gay edit`, the edited
     /// folder's root). It may go up with `..` (games/studio opens
     /// `../tumble`) but must stay inside the root folder (the current
     /// directory under `run`) or the game's own folder. Until 0.3 a `dir`
@@ -1581,7 +1581,7 @@ fn lexical(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Start `gay-engine host <dir>` (this same executable).
+/// Start `gay host <dir>` (this same executable).
 fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool) -> Result<Proc> {
     if !in_memory && !dir.join("main.ys").is_file() {
         bail!("no game at {} (no main.ys)", dir.display());

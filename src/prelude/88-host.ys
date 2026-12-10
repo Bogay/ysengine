@@ -79,7 +79,7 @@ defn host-state-of(in id): get(host-status(in id) "state")
 
 # Render a movie of what it played since it was opened or restarted (back to
 # the tick a scrub left it at): the same updates replayed from the start, as
-# `gay-engine movie` would, into `out` (relative to its folder: a .mp4,
+# `gay movie` would, into `out` (relative to its folder: a .mp4,
 # .webm, ... video when ffmpeg is on the PATH, else a folder of PNG frames,
 # with the sound beside them; a .gif; or a folder). opts may give "fps",
 # "scale", "from", "to" (seconds of its game time) and "mute". It renders on

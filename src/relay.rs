@@ -1,7 +1,7 @@
 //! The relay's rooms and wire format, with no networking: who sits where,
 //! when a room starts, and which messages go out.
 //!
-//! Two relays share this file. `gay-engine serve` (src/net.rs) runs it on
+//! Two relays share this file. `gay serve` (src/net.rs) runs it on
 //! threads with tungstenite, and the Cloudflare Worker in `relay/cloudflare`
 //! includes it with `#[path]` and runs it in a Durable Object. Keeping the
 //! rules here keeps the two relays speaking exactly the same protocol, so it
@@ -828,7 +828,7 @@ impl Room {
     fn other_packs_error(&self, name: &str, hello: &Hello) -> Value {
         error(format!(
             "room {name} plays with packages {} and your game has {}; everyone in a room needs \
-             the same plugins.lock and plugins/ (gay-engine pkg install, or the same version of the game)",
+             the same plugins.lock and plugins/ (gay pkg install, or the same version of the game)",
             self.packs, hello.packs
         ))
     }

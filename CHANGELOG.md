@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The command is `gay` now.** **Breaking:** the binary that was
+  `gay-engine` is `gay` (`gay run games/pong`, `gay test`, `gay pkg`, ...);
+  the package, crate and `--version` text stay `gay-engine`, and release
+  archives keep their `gay-engine-<version>-<target>` names with `gay` inside.
+  Script shebangs read `#!/usr/bin/env -S gay script`; the LSP still knows the
+  old `gay-engine script` line. Editor setups that name `gay-engine` (VS Code's
+  `gayEngine.path` default, Neovim, Helix) now use `gay`.
+
 - **The YS runtime crates got publishable names.** `ysc` is taken on
   crates.io, so the runtime's crates are now `gay-ys` (was `ysc`, folder
   crates/gay-ys, binary `gay-ys`), `gay-ys-front` (was `ys-front`),

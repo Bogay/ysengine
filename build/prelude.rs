@@ -1,7 +1,7 @@
 //! The prelude for a build script: `src/prelude/*.ys` (in file-name order)
 //! as one `prelude.ys` in OUT_DIR, which src/game.rs embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
-//! user guide (`docs/prelude/<name>.md`, if there is one) for `gay-engine doc`.
+//! user guide (`docs/prelude/<name>.md`, if there is one) for `gay doc`.
 //! It also lists the built-in plugins (`plugins/<name>/`) as `packages.rs`,
 //! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
 //! Each package's lint.yaml and lint/*.ys go in `packages_lint.rs`.

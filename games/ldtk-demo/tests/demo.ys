@@ -1,4 +1,4 @@
-# LDtk demo tests: run with `gay-engine test games/ldtk-demo`. The levels are
+# LDtk demo tests: run with `gay test games/ldtk-demo`. The levels are
 # the scenes ldtk-import wrote from ldtk/world.ldtk.
 
 defn at(s pos): assoc-in(s ["entities" "player" "pos"] pos)

@@ -105,7 +105,7 @@
 //!
 //! A game started with a relay but no room plays through `Lobby` (below).
 //!
-//! `gay-engine serve` runs the relay; its rules (seating, refusals, what is
+//! `gay serve` runs the relay; its rules (seating, refusals, what is
 //! forwarded) are in src/relay.rs, which the Cloudflare Worker relay
 //! (relay/cloudflare) shares. The client side is `Client` (a
 //! background thread holding the socket) and `Lockstep` (which inputs are
@@ -1116,7 +1116,7 @@ struct Relay {
     lag: relay::Lag,
 }
 
-const SERVE_USAGE: &str = "usage: gay-engine serve [--port N] [--host ADDR] [--token T] \
+const SERVE_USAGE: &str = "usage: gay serve [--port N] [--host ADDR] [--token T] \
     [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] \
     [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats SECONDS] \
     [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]";
@@ -1130,7 +1130,7 @@ pub fn read_keys(arg: &str) -> Result<String> {
     Ok(arg.to_string())
 }
 
-/// `gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY]
+/// `gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY]
 /// [--rejoin-timeout S] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S]`:
 /// the relay. It pairs players into rooms and forwards each one's inputs
 /// to the others; it never runs a game. With `--token`, only clients that
@@ -1254,12 +1254,12 @@ fn open_relay_warning(host: &str, gated: bool) -> Option<String> {
 }
 
 const TOKEN_USAGE: &str = "usage:
-  gay-engine token keygen [--hs256]
-  gay-engine token new --id ID [--name NAME] [--hours N] [--key KEY|FILE] [--issuer ISS] [--audience AUD]
-  gay-engine token check TOKEN [--key KEY|FILE] [--issuer ISS] [--audience AUD]
+  gay token keygen [--hs256]
+  gay token new --id ID [--name NAME] [--hours N] [--key KEY|FILE] [--issuer ISS] [--audience AUD]
+  gay token check TOKEN [--key KEY|FILE] [--issuer ISS] [--audience AUD]
 (--key defaults to GAY_JWT_KEY)";
 
-/// `gay-engine token`: make signing keys and login tokens, for testing a
+/// `gay token`: make signing keys and login tokens, for testing a
 /// relay with accounts or running one yourself (see src/auth.rs). A login
 /// service would do the same as `new` once a player has signed in.
 pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
@@ -1281,7 +1281,7 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
     }
     let key = || -> Result<String> {
         let k = opt.get("key").cloned().or_else(|| std::env::var("GAY_JWT_KEY").ok().filter(|k| !k.is_empty()));
-        read_keys(&k.context("give the signing key with --key KEY|FILE or GAY_JWT_KEY (gay-engine token keygen makes one)")?)
+        read_keys(&k.context("give the signing key with --key KEY|FILE or GAY_JWT_KEY (gay token keygen makes one)")?)
     };
     match cmd.as_str() {
         "keygen" => {
@@ -1291,7 +1291,7 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
             let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
             let secret = if hs256 { format!("hs256:{b64}") } else { format!("ed25519-secret:{b64}") };
             let public = auth::Key::parse(&secret)?.public_text();
-            println!("# Signs login tokens (gay-engine token new --key, or a login service). Keep it secret.");
+            println!("# Signs login tokens (gay token new --key, or a login service). Keep it secret.");
             println!("{secret}");
             if hs256 {
                 println!("# An hs256 secret also checks tokens: the relay needs this same text as --jwt-key.");

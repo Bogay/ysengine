@@ -1,4 +1,4 @@
-//! `gay-engine fmt <game-dir|file.ys>... [--check]`: lay out YS files without
+//! `gay fmt <game-dir|file.ys>... [--check]`: lay out YS files without
 //! changing what they mean (crates/gay-ys-host/src/format.rs): trailing
 //! whitespace, CRLF line ends and the end of the file. Each result is checked
 //! to compile to the same code, or the file is left alone.
@@ -6,7 +6,7 @@
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "usage: gay-engine fmt <game-dir|file.ys>... [--check]
+const USAGE: &str = "usage: gay fmt <game-dir|file.ys>... [--check]
   Remove trailing whitespace, turn CRLF into LF and end each file with one newline,
   in a game's main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys (or the files named).
   A change is kept only when the file compiles to the same code as before.

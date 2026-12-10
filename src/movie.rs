@@ -1,4 +1,4 @@
-//! `gay-engine movie <dir> --input REC --out DIR|F.gif|F.mp4`: play a recording
+//! `gay movie <dir> --input REC --out DIR|F.gif|F.mp4`: play a recording
 //! headless, as `shot` does, and write its frames as a PNG sequence, a GIF, or
 //! a video through `ffmpeg`. Recordings replay exactly, so every frame is the
 //! one the player saw, whatever the machine's speed.

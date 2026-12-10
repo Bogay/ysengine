@@ -226,7 +226,7 @@ try {
   await type(hello.replace('SPEED =: 220', 'SPEED =: 220   ') + '\n\n');
   await page.evaluate(() => window.studio.formatActive());
   const formatted = await page.evaluate(() => window.studio.view.state.doc.toString());
-  check('Format lays the file out as gay-engine fmt does', formatted === hello, JSON.stringify(formatted.slice(-40)));
+  check('Format lays the file out as gay fmt does', formatted === hello, JSON.stringify(formatted.slice(-40)));
   await page.waitForFunction(() => window.studio.project.edits.size === 0, null, { timeout: 10000 }).catch(() => {});
   check('formatted back to the site\'s text, so no edit is left', await page.evaluate(() => window.studio.project.edits.size === 0));
 

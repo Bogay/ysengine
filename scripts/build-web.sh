@@ -7,7 +7,7 @@
 #                               the separate modules it replaced, build it too.
 #   web/physics/pkg/   physics: Rapier (src/physics), loaded by games that use it;
 #                               without it physics games stop
-# After it, `gay-engine bundle <game> --web`, web/build-artifact.sh and
+# After it, `gay bundle <game> --web`, web/build-artifact.sh and
 # `python3 web/serve.py` have all of it.
 #
 #   scripts/build-web.sh               # build both, install tools if needed

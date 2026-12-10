@@ -1,4 +1,4 @@
-# Pong tests: run with `gay-engine test games/pong`.
+# Pong tests: run with `gay test games/pong`.
 
 s0 =: test-init(3)
 served =: test-update(s0 {"pressed" ["space"]})

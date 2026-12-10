@@ -1,7 +1,7 @@
 # GAY Engine commands. `just` lists them; every recipe also works without just,
 # by running the command it shows (scripts/ or cargo).
 
-bin := "./target/release/gay-engine"
+bin := "./target/release/gay"
 
 [private]
 default:

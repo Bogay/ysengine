@@ -1,5 +1,5 @@
 //! The aseprite-import editor plugin end to end on games/aseprite-demo:
-//! `gay-engine edit <dir> --cmd` imports its two exports into a copy of the
+//! `gay edit <dir> --cmd` imports its two exports into a copy of the
 //! game without the generated files, writes exactly the files the repo has,
 //! changes nothing on a second import, tells a hand edit, refuses a missing
 //! sheet image, and the game then runs.
@@ -38,7 +38,7 @@ fn game(tag: &str) -> PathBuf {
 
 /// Run editor commands: whether all went well, and one reply per command.
 fn cmds(dir: &Path, cmds: &str) -> (bool, Vec<Value>) {
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("edit")
         .arg(dir)
@@ -80,7 +80,7 @@ fn imports_the_demo_as_the_repo_has_it() {
     assert!(std::fs::read_to_string(&run).unwrap().contains("fps: 10"));
 
     // The game runs on what was written.
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("shot")
         .arg(&dir)

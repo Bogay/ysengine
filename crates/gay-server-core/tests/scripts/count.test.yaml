@@ -1,4 +1,4 @@
-# gay-engine script --test crates/gay-server-core/tests/scripts/count.ys
+# gay script --test crates/gay-server-core/tests/scripts/count.ys
 - name: two files
   args: [notes]
   answers:

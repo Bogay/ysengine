@@ -1,4 +1,4 @@
-# Pixels tests: run with `gay-engine test games/pixels`.
+# Pixels tests: run with `gay test games/pixels`.
 
 s0 =: test-init(1)
 wide =: test-step(s0 {"screen" {"width" 240 "height" 100}})

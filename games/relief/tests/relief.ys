@@ -1,6 +1,6 @@
 !ys-0
 
-# Relief tests: run with `gay-engine test games/relief`.
+# Relief tests: run with `gay test games/relief`.
 
 s0 =: test-init(1)
 v0 =: test-view(s0)

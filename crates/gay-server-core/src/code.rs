@@ -2,7 +2,7 @@
 //! (crates/gay-ys-host/src/code.rs): what an isolate loads before the app
 //! ([`isolate::PRELUDE`], [`isolate::SERVER_PRELUDE`] and the built-in
 //! packages app.yaml `requires:`) in place of the game prelude. Used by
-//! `gay-server lint`, and by `gay-engine lsp` and the editor's Code tool for
+//! `gay-server lint`, and by `gay lsp` and the editor's Code tool for
 //! a folder with an app.yaml, so all three know `html`, `redirect` or
 //! `content-file` and none of them knows `draw-rect`.
 
@@ -46,7 +46,7 @@ pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Val
     answer_with(req, config.main.as_str(), main, &config.requires, prelude())
 }
 
-/// What `gay-engine script` has loaded when a script runs: the server's
+/// What `gay script` has loaded when a script runs: the server's
 /// prelude, the script prelude, and the names the host defines natively.
 pub fn script_prelude() -> &'static str {
     static P: OnceLock<String> = OnceLock::new();

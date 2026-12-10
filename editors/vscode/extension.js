@@ -1,4 +1,4 @@
-// Starts `gay-engine lsp` for .ys files (see docs/lsp.md).
+// Starts `gay lsp` for .ys files (see docs/lsp.md).
 const vscode = require('vscode');
 const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
 
@@ -6,7 +6,7 @@ let client;
 
 // A client for the binary gayEngine.path names now.
 function makeClient() {
-  const command = vscode.workspace.getConfiguration('gayEngine').get('path') || 'gay-engine';
+  const command = vscode.workspace.getConfiguration('gayEngine').get('path') || 'gay';
   const server = { command, args: ['lsp'], transport: TransportKind.stdio };
   return new LanguageClient('gayEngine', 'GAY Engine', server, {
     documentSelector: [{ scheme: 'file', language: 'ys' }],

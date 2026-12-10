@@ -1,5 +1,5 @@
 # Delve's made levels (4-6, from the procgen package): run with
-# `gay-engine test games/delve levels`.
+# `gay test games/delve levels`.
 
 s0 =: test-init(7)
 deep =: map(\(load-level(s0 _)) range(3 6))

@@ -42,7 +42,7 @@ scripts/check.sh --full     # also every game and the editor, clippy and the bro
 `out/check/`. Steps that need something missing (node, Playwright) say `skip`. The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
-Then look at the change working, not only the tests: `gay-engine shot` for pixels without a
+Then look at the change working, not only the tests: `gay shot` for pixels without a
 display, a window under `xvfb-run` on a machine without one, or the browser through
 `python3 web/serve.py`. Agents working in this repo use the `/verify` skill
 (`.claude/skills/verify/SKILL.md`), which does both steps.
@@ -50,8 +50,8 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 ## Tests
 
 - `cargo test` runs the Rust tests and every game's `tests/*.ys`.
-- `gay-engine test games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
-  `gay-engine test editor` runs the editor's.
+- `gay test games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
+  `gay test editor` runs the editor's.
 - Some tests compare with files in `src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
   rewrites them when a change is intended. Look at the diff before committing it.
 - `scripts/perf.sh` checks for slowdowns against `perf/baseline-ysc.json`; see
@@ -85,7 +85,7 @@ every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 `ENGINE_VERSION` in `web/engine.js`, the VS Code extension), builds the engine and the
 REPL bundle in `out/artifact/`, regenerates `notices.yaml` (`scripts/notices.sh`: the third-party
 license list every build and bundle ships; it goes in the release commit when it changed), checks
-`gay-engine --version`, and commits
+`gay --version`, and commits
 `Release <version>`. Then push it, merge it, and tag the merged commit `v<version>`
 yourself. `--skip-checks`, `--no-build`, `--no-commit` and `--date` cover reruns; if a
 step after the edits fails, it prints the `git checkout` that starts over. A full run
@@ -115,7 +115,7 @@ tab, and runs only when started by hand (Actions > Release > Run workflow):
    tags the commit `v<version>` (annotated), and makes a GitHub Release with those files,
    `SHA256SUMS` and the version's CHANGELOG section as its notes. It also attaches
    `gay-engine-web-pkg-<version>.tar.gz` (web/engine/pkg and web/physics/pkg) and its `.sha256`:
-   `gay-engine bundle --web` downloads it for engines without a checkout, so check the release
+   `gay bundle --web` downloads it for engines without a checkout, so check the release
    lists both files (without them that engine's web export fails). It stops if the commit has no
    `## <version>` CHANGELOG section, if the tag already points elsewhere, or if the release
    exists; a rerun after a failed run keeps an existing tag on the same commit. `dry_run`
@@ -123,7 +123,7 @@ tab, and runs only when started by hand (Actions > Release > Run workflow):
 
 ## Docs
 
-- A new prelude function gets a `#` comment above its definition (`gay-engine doc` turns
+- A new prelude function gets a `#` comment above its definition (`gay doc` turns
   them into the HTML reference; see [docs/doc-comments.md](docs/doc-comments.md)) and a
   line in its module's page in `docs/prelude/`.
 - New commands go in docs/commands.md; effects, draw commands, input fields and config keys in

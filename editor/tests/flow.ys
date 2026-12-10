@@ -1,5 +1,5 @@
 !ys-0
-# The editor's update, driven like the engine drives it: `gay-engine test editor`.
+# The editor's update, driven like the engine drives it: `gay test editor`.
 
 doc =::
   entities:

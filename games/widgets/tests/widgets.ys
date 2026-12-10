@@ -1,4 +1,4 @@
-# Widgets tests: run with `gay-engine test games/widgets`.
+# Widgets tests: run with `gay test games/widgets`.
 
 s0 =: test-init(1)
 # The menu has the focus from the start: down then enter opens Settings.

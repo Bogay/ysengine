@@ -65,7 +65,7 @@ the state there.
 
 | | Saves | Data files |
 |---|---|---|
-| `gay-engine run` | `<game>/saves/<slot>.json` (gitignored under `games/`) | `<game>/data/*.json`, `*.yaml`, `*.yml` |
+| `gay run` | `<game>/saves/<slot>.json` (gitignored under `games/`) | `<game>/data/*.json`, `*.yaml`, `*.yml` |
 | desktop bundle | the player's data folder: `$XDG_DATA_HOME/<name>/saves/` (else `~/.local/share/<name>/saves/`) on Linux, `~/Library/Application Support/<name>/saves/` on macOS, `%APPDATA%\<name>\saves\` on Windows; printed when the game starts | `game/data/*.json`, `*.yaml`, `*.yml` |
 | `replay`, `shot` | the slots in the recording's header, or `shot --saves DIR`; never written | same |
 | browser | `localStorage["gay-engine:<game>:<slot>"]` | `data.json`, which `web/serve.py` and `web/build-artifact.sh` join from `data/*.json` and `data/*.yaml` |

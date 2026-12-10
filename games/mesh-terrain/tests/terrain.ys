@@ -1,4 +1,4 @@
-# Mesh terrain tests: run with `gay-engine test games/mesh-terrain`.
+# Mesh terrain tests: run with `gay test games/mesh-terrain`.
 
 s0 =: test-init(3)
 fx0 =: engine-split(init(assoc(engine-env "seed" 3))).1

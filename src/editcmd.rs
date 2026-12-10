@@ -1,7 +1,7 @@
-//! `gay-engine edit <dir> --cmd CMDS`: the scene editor without a window,
+//! `gay edit <dir> --cmd CMDS`: the scene editor without a window,
 //! driven by commands (for agents and scripts).
 //!
-//! The editor game runs as under `gay-engine edit`, with its game hosted
+//! The editor game runs as under `gay edit`, with its game hosted
 //! beside it, but nothing is shown. Each command goes to the editor's
 //! update as `input.cmd`, and the editor answers it with a `cmd-reply`
 //! effect (editor/src/90-cmd.ys) through the same functions its panels

@@ -54,7 +54,7 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
   over regions, written in code or kept as clip files (`animations/<name>.yaml`)
   that scene entities can play from their `look`. `games/sprites` shows all of this.
 - The scene editor's Assets tool slices a sheet into regions and sets their
-  pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
+  pivots (grid or hand-drawn), and `gay edit <dir> --cmd` has the same
   as the `slice` command: see [editor.md](editor.md#slicing-a-sprite-sheet).
 
 ## Canvases

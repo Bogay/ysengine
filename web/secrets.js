@@ -80,8 +80,8 @@ export function newKey(crypto = globalThis.crypto) {
   return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-const PRF_SALT = new TextEncoder().encode('gay-engine secrets v1');
-const WRAP_INFO = new TextEncoder().encode('gay-engine secrets wrap v1');
+const PRF_SALT = new TextEncoder().encode('gay secrets v1');
+const WRAP_INFO = new TextEncoder().encode('gay secrets wrap v1');
 
 /** A passkey that unlocks one game's data key through the PRF extension. */
 export class Passkey {

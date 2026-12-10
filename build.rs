@@ -2,7 +2,7 @@
 //! order) into one `prelude.ys` that `src/game.rs` embeds (`build/prelude.rs`,
 //! shared with crates/game-core), and lists the
 //! editor game's files (`editor/main.ys`, `editor/src/*.ys`, `editor/assets/`) for
-//! `gay-engine edit` to embed (`editor_files.rs`). It also writes the
+//! `gay edit` to embed (`editor_files.rs`). It also writes the
 //! third-party notices for this build (`notices.txt`, see `build/notices.rs`).
 
 use std::{env, fs, path::Path};

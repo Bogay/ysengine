@@ -1,12 +1,12 @@
 !ys-0
 
-# A package registry: what gay-engine pkg search, add reg:, update and
+# A package registry: what gay pkg search, add reg:, update and
 # publish talk to. The registry package serves the protocol
 # (docs/plugins.md "Registries"); this app adds accounts and tokens.
 #
-#   gay-server dev backend/registry          then: gay-engine pkg login --registry http://127.0.0.1:8787
+#   gay-server dev backend/registry          then: gay pkg login --registry http://127.0.0.1:8787
 #   gay-server test backend/registry --db
-#   node backend/registry/e2e.mjs            (gay-engine pkg against both targets)
+#   node backend/registry/e2e.mjs            (gay pkg against both targets)
 
 SITE-ROUTES =::
 - [GET,  /,             home]
@@ -19,10 +19,10 @@ defn home(req):
   text: |
     A package registry for GAY Engine.
 
-    gay-engine pkg search WORDS --registry URL
-    gay-engine pkg add reg:NAME@^1 --registry URL
-    gay-engine pkg login --registry URL   (a token from POST /api/tokens)
-    gay-engine pkg publish DIR --registry URL
+    gay pkg search WORDS --registry URL
+    gay pkg add reg:NAME@^1 --registry URL
+    gay pkg login --registry URL   (a token from POST /api/tokens)
+    gay pkg publish DIR --registry URL
 
     POST /api/accounts {"name", "password"} makes an account and answers a token;
     POST /api/tokens {"name", "password", "label"} answers a new one.

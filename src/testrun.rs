@@ -1,4 +1,4 @@
-//! `gay-engine test <game-dir>`: run `<game-dir>/tests/*.ys` headlessly.
+//! `gay test <game-dir>`: run `<game-dir>/tests/*.ys` headlessly.
 //!
 //! Each test file is plain YS evaluated after the game's `main.ys` and the
 //! prelude, so it can call the game's functions directly. The assertions
@@ -22,11 +22,11 @@ thread_local! {
 /// `engine-test-picks(view picks)` (`test-picks` in src/test-game.ys): the
 /// answers the engine would give pick effects `picks` against `view`, as a
 /// run without a GPU gives them, with mesh picks read from the game's
-/// `assets/`. An error outside `gay-engine test`.
+/// `assets/`. An error outside `gay test`.
 fn test_picks(a: &[gay_ys_host::gay_ys::value::Value]) -> gay_ys_host::gay_ys::eval::R<gay_ys_host::gay_ys::value::Value> {
     use gay_ys_host::gay_ys::value::{from_json, to_json};
     let Some((dir, logical)) = TESTING.with(|t| t.borrow().clone()) else {
-        return gay_ys_host::gay_ys::eval::err("engine-test-picks works only in gay-engine test");
+        return gay_ys_host::gay_ys::eval::err("engine-test-picks works only in gay test");
     };
     let view = to_json(&a[0]);
     let picks: Vec<Value> = match to_json(a.get(1).unwrap_or(&gay_ys_host::gay_ys::value::Value::Nil)) {

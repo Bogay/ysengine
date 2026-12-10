@@ -1,6 +1,6 @@
 !ys-0
 
-# Lava tests: run with `gay-engine test games/lava`.
+# Lava tests: run with `gay test games/lava`.
 
 s0 =: test-init(1)
 params =: get(first(test-view(s0)) "params")

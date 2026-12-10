@@ -1,4 +1,4 @@
-//! `gay-engine bench`: a headless performance regression check.
+//! `gay bench`: a headless performance regression check.
 //!
 //! It times every game in `games/` (load, then update ticks on the game's
 //! recorded input or on idle input) plus the boundary cases of
@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const USAGE: &str = "usage: gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute] [--gpu]";
+const USAGE: &str = "usage: gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute] [--gpu]";
 
 struct Opts {
     games: PathBuf,
@@ -631,7 +631,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         let mut out = Map::new();
         out.insert(
             "about".into(),
-            json!("Written by `gay-engine bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial eval (=>: 1) on the same machine and runtime; that is what the check compares. See docs/performance.md."),
+            json!("Written by `gay bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial eval (=>: 1) on the same machine and runtime; that is what the check compares. See docs/performance.md."),
         );
         out.insert(
             "machine".into(),
@@ -686,7 +686,7 @@ struct RollbackCost {
     rollback: f64,
 }
 
-/// `gay-engine bench --rollback`: for each game, what the pieces of a
+/// `gay bench --rollback`: for each game, what the pieces of a
 /// rollback cost. Not compared against a baseline; it prints a table.
 fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
     let o = parse(args)?;

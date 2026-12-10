@@ -271,15 +271,15 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          got=$(target/release/gay-engine --version)
+          got=$(target/release/gay --version)
           echo "$got"
-          [[ "$got" == *"$VERSION"* ]] || { echo "::error::gay-engine --version says '$got', not $VERSION"; exit 1; }
+          [[ "$got" == *"$VERSION"* ]] || { echo "::error::gay --version says '$got', not $VERSION"; exit 1; }
       - name: Package
         env:
           NAME: gay-engine-${{ needs.plan.outputs.version }}-${{ matrix.target }}
         run: |
           mkdir -p "dist/$NAME"
-          exe=gay-engine; [ "$RUNNER_OS" = Windows ] && exe=gay-engine.exe
+          exe=gay; [ "$RUNNER_OS" = Windows ] && exe=gay.exe
           cp "target/release/$exe" README.md CHANGELOG.md LICENSE "dist/$NAME/"
           cp -r licenses games "dist/$NAME/"
           cd dist
@@ -292,9 +292,9 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           # The crates the binary and the browser module are built from (notices.yaml), as
-          # `gay-engine sbom --engine` writes them: one file each, attached to the release.
-          target/release/gay-engine sbom --engine --out "dist/gay-engine-$VERSION.cdx.json"
-          target/release/gay-engine sbom --engine --web --out "dist/gay-engine-$VERSION-web.cdx.json"
+          # `gay sbom --engine` writes them: one file each, attached to the release.
+          target/release/gay sbom --engine --out "dist/gay-engine-$VERSION.cdx.json"
+          target/release/gay sbom --engine --web --out "dist/gay-engine-$VERSION-web.cdx.json"
       - uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.target }}
@@ -322,7 +322,7 @@ jobs:
           mv out/artifact "dist/$NAME"
           tar czf "dist/$NAME.tar.gz" -C dist "$NAME"
           rm -rf "dist/$NAME"
-      - name: Package the wasm packages for `gay-engine bundle --web`
+      - name: Package the wasm packages for `gay bundle --web`
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
@@ -375,7 +375,7 @@ jobs:
           Downloads: the engine for Linux (x86_64), macOS (Apple silicon) and Windows (x86_64), each with
           the example games, and the browser REPL bundle (\`-web\`, as web/build-artifact.sh makes it; its server
           must send the COOP/COEP headers that web/serve.py sends), and the browser wasm packages
-          (\`-web-pkg-\`, which \`gay-engine bundle --web\` downloads and checks by itself). Checksums are in SHA256SUMS.
+          (\`-web-pkg-\`, which \`gay bundle --web\` downloads and checks by itself). Checksums are in SHA256SUMS.
           \`gay-engine-$VERSION.cdx.json\` and \`-web.cdx.json\` are CycloneDX SBOMs of what the engine and the browser
           module are built from.
           EOF

@@ -1,6 +1,6 @@
 # ldtk-import settings for ldtk/world.ldtk (docs/ldtk.md). Import again after
 # changing this file or the project:
-#   gay-engine edit games/ldtk-demo --cmd '{cmd: ldtk-import, file: ldtk/world.ldtk}'
+#   gay edit games/ldtk-demo --cmd '{cmd: ldtk-import, file: ldtk/world.ldtk}'
 # or with the editor's ldtk-import tool (Import, or Watch).
 
 scenes: '{level}'

@@ -1,4 +1,4 @@
-# Swarm with the spatial plugin: run with `gay-engine test games/swarm`.
+# Swarm with the spatial plugin: run with `gay test games/swarm`.
 
 s0 =: test-init(1)
 s1 =: test-run(s0 [hash-map("dt" (1 / 60) "mouse" hash-map("x" 320 "y" 180))])

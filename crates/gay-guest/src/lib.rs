@@ -13,7 +13,7 @@
 //! Guest functions must be pure: rollback and time travel run a tick again,
 //! and a function that keeps state between calls (in a module's memory)
 //! would answer differently the second time. [`check_twice`] turns on the
-//! check `gay-engine test` runs: every call runs twice, and a different
+//! check `gay test` runs: every call runs twice, and a different
 //! second answer is an error.
 
 use gay_guest_abi::Val;
@@ -83,7 +83,7 @@ fn short(v: &Value) -> String {
 }
 
 /// Run every guest call twice and make a different second answer an error
-/// (on this thread), as `gay-engine test` does; gives what it was.
+/// (on this thread), as `gay test` does; gives what it was.
 pub fn check_twice(on: bool) -> bool {
     TWICE.with(|t| t.replace(on))
 }

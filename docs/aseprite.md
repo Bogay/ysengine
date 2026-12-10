@@ -25,7 +25,7 @@ per-frame pivot points aren't read either).
    anywhere in the game (say `aseprite/hero.json`).
 4. Import from the editor's **aseprite-import** tool, and turn on **Watch**:
    from then on, exporting again imports again, and the editor (and the game,
-   in Play or `gay-engine run`) shows the new frames and clips.
+   in Play or `gay run`) shows the new frames and clips.
 5. Commit the generated atlas and clips with the export, so the game runs
    without the importer (bundles, the browser, CI).
 
@@ -73,7 +73,7 @@ again, and the list at the top picks another one.
 
 ## Commands
 
-From an agent, a script or a terminal (`gay-engine edit <dir> --cmd`, see
+From an agent, a script or a terminal (`gay edit <dir> --cmd`, see
 [the editor](editor.md#commands-for-agents-and-scripts)):
 
 | Command | Does |
@@ -83,7 +83,7 @@ From an agent, a script or a terminal (`gay-engine edit <dir> --cmd`, see
 | `{cmd: aseprite-import, file: ..., dry-run: true}` | The same reply, writing nothing |
 
 ```bash
-gay-engine edit games/mygame --cmd '[{cmd: aseprite-import, file: aseprite/hero.json},
+gay edit games/mygame --cmd '[{cmd: aseprite-import, file: aseprite/hero.json},
   {cmd: aseprite-import, file: aseprite/ui.json}]'
 ```
 
@@ -180,6 +180,6 @@ exports into an empty copy and checks the files match the ones in the repo.
 The sprites were made for the demo, with their JSON in the shape Aseprite 1.3's export writes.
 
 ```bash
-gay-engine edit games/aseprite-demo --cmd '{cmd: aseprite-info, file: aseprite/hero.json}'
-gay-engine run games/aseprite-demo
+gay edit games/aseprite-demo --cmd '{cmd: aseprite-info, file: aseprite/hero.json}'
+gay run games/aseprite-demo
 ```

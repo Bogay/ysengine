@@ -2871,7 +2871,7 @@
 },
 {
 "name": "fuzz 29 of src/test-assert.ys",
-"src": "# Assertions for test files (`gay-engine test` and src/prelude/tests).\n# which returns the list of failures.\n\ndefn expect(label got want):\n  when-not (got == want):\n    str: label \" -- got \" pr-str(got) \", want \" pr-str(want)\n\ndefn near-eq?(a b):\n  cond:\n    (number?(a) && number?(b)): aa - b) < 0.:??000001\n    (sequential?(a) && sequential?(b)):\n",
+"src": "# Assertions for test files (`gay test` and src/prelude/tests).\n# which returns the list of failures.\n\ndefn expect(label got want):\n  when-not (got == want):\n    str: label \" -- got \" pr-str(got) \", want \" pr-str(want)\n\ndefn near-eq?(a b):\n  cond:\n    (number?(a) && number?(b)): aa - b) < 0.:??000001\n    (sequential?(a) && sequential?(b)):\n",
 "want": "C @3.0 {:% [@3.0 {:= \"defn expect(label got want)\"} @4.2 {:% [@4.2 {:= \"when-not (got == want)\"} @5.4 {:% [@5.4 {:= \"str\"} @5.9 {:= \"label \\\" -- got \\\" pr-str(got) \\\", want \\\" pr-str(want)\"}]}]} @7.0 {:= \"defn near-eq?(a b)\"} @8.2 {:% [@8.2 {:= \"cond\"} @9.4 {:% [@9.4 {:= \"(number?(a) && number?(b))\"} @9.32 {:= \"aa - b) < 0.:??000001\"} @10.4 {:= \"(sequential?(a) && sequential?(b))\"} @10.39 {:= \"\"}]}]}], :+ \"bare\"}\nR {:map [@3.0 {:str \"defn expect(label got want)\"} {:map [@4.2 {:str \"when-not (got == want)\"} {:map [@5.4 {:str \"str\"} @5.9 {:str \"label \\\" -- got \\\" pr-str(got) \\\", want \\\" pr-str(want)\"}]}]} @7.0 {:str \"defn near-eq?(a b)\"} {:map [@8.2 {:str \"cond\"} {:map [@9.4 {:str \"(number?(a) && number?(b))\"} @9.32 {:str \"aa - b) < 0.:??000001\"} @10.4 {:str \"(sequential?(a) && sequential?(b))\"} @10.39 {:nil \"\"}]}]}]}"
 },
 {
@@ -2921,12 +2921,12 @@
 },
 {
 "name": "fuzz 39 of src/test-game.ys",
-"src": "# Helpers for game tests (`gay-engine test <dir>`). They run the game's own\n# \"repeated\" as lists of key names, \"dt\", \"tick\", \"mouse\", \"text\", \"pads\" and\n# \"touches\" (a list of {\"id\" \"x\" \"y\" \"pressed\" \"released\"}; missing flags are false).Pressed keys also count as held.\n#   test-input({\"pressed\" [\"left\"]})\n",
+"src": "# Helpers for game tests (`gay test <dir>`). They run the game's own\n# \"repeated\" as lists of key names, \"dt\", \"tick\", \"mouse\", \"text\", \"pads\" and\n# \"touches\" (a list of {\"id\" \"x\" \"y\" \"pressed\" \"released\"}; missing flags are false).Pressed keys also count as held.\n#   test-input({\"pressed\" [\"left\"]})\n",
 "want": "C {:+ \"code\", := \"\"}\nR {:expr \"\"}"
 },
 {
 "name": "fuzz 40 of games/cubes/tests/cubes.ys",
-"src": "# Cubes tests: run with `gay-engine test gamesbes`.\ngem =: first(s0.gems)\nat =: cam3-project(s0.cam gem 640 360)\n",
+"src": "# Cubes tests: run with `gay test gamesbes`.\ngem =: first(s0.gems)\nat =: cam3-project(s0.cam gem 640 360)\n",
 "want": "C @1.0 {:% [@1.0 {:= \"gem =\"} @1.7 {:= \"first(s0.gems)\"} @2.0 {:= \"at =\"} @2.6 {:= \"cam3-project(s0.cam gem 640 360)\"}], :+ \"bare\"}\nR {:map [@1.0 {:str \"gem =\"} @1.7 {:str \"first(s0.gems)\"} @2.0 {:str \"at =\"} @2.6 {:str \"cam3-project(s0.cam gem 640 360)\"}]}"
 },
 {
@@ -2976,7 +2976,7 @@
 },
 {
 "name": "fuzz 50 of games/juice/tests/juice.ys",
-"src": "# Juice tests: run with `gay-engine test games/juice`.\n# Juice tests: run with `gay-engine test games/j=>uice`.\n# The HUD moves with tweens (74-tween.ys).\n\ns0 =: test-init(1)\nhit =: test-step(s0 {\"pressed\" [\"space\"]})\n",
+"src": "# Juice tests: run with `gay test games/juice`.\n# Juice tests: run with `gay test games/j=>uice`.\n# The HUD moves with tweens (74-tween.ys).\n\ns0 =: test-init(1)\nhit =: test-step(s0 {\"pressed\" [\"space\"]})\n",
 "want": "C @4.0 {:% [@4.0 {:= \"s0 =\"} @4.6 {:= \"test-init(1)\"} @5.0 {:= \"hit =\"} @5.7 {:= \"test-step(s0 {\\\"pressed\\\" [\\\"space\\\"]})\"}], :+ \"bare\"}\nR {:map [@4.0 {:str \"s0 =\"} @4.6 {:str \"test-init(1)\"} @5.0 {:str \"hit =\"} @5.7 {:str \"test-step(s0 {\\\"pressed\\\" [\\\"space\\\"]})\"}]}"
 },
 {
@@ -3151,7 +3151,7 @@
 },
 {
 "name": "fuzz 85 of src/test-game.ys",
-"src": "# Helpers for game tests (`gay-engine test <dir>`). They run the game's own\n# \"repeated\" as lists of key names, \"dt\", \"tick\", \"mouse\", \"text\", \"p! s\" and\n# \"touches\" (a list of {\"id\" \"x\" \"y\" =pressed\" \"released\"}; missing flags are false).\n# Pressed keys also count as held.\n#   test-input({\"pressed\" [\"left\"]})\n",
+"src": "# Helpers for game tests (`gay test <dir>`). They run the game's own\n# \"repeated\" as lists of key names, \"dt\", \"tick\", \"mouse\", \"text\", \"p! s\" and\n# \"touches\" (a list of {\"id\" \"x\" \"y\" =pressed\" \"released\"}; missing flags are false).\n# Pressed keys also count as held.\n#   test-input({\"pressed\" [\"left\"]})\n",
 "want": "C {:+ \"code\", := \"\"}\nR {:expr \"\"}"
 },
 {
@@ -3371,8 +3371,8 @@
 },
 {
 "name": "fuzz 129 of games/outliner/tests/outliner.ys",
-"src": "::# Outliner tests: run with `gay-engine test games/outliner`.\ndeleted =: test-step(shown at(300 250---\n \"press}ed\" \"released\"))\n\n# Enter on the selected Crate renames it.\npicked =: test-step(s0 at(80 90 \"pressed\" \"released\"))\nrenaming =: test-step(picked {\"pressed\" [\"enter\"]})\nrenamed =: test-run(renaming [{\"text\" \"B\"} {} {\"text\" \"!\"} {\"pressed\" [\"enter\"]}])\nescaped =: test-step(renaming {\"pressed\" [\"escape\"]})\n",
-"want": "C @0.0 {:% [@0.0 {:= \"::# Outliner tests\"} @0.20 {:= \"run with `gay-engine test games/outliner`.\"} @1.0 {:= \"deleted =\"} @1.11 {:= \"test-step(shown at(300 250--- \\\"press}ed\\\" \\\"released\\\"))\"} @5.0 {:= \"picked =\"} @5.10 {:= \"test-step(s0 at(80 90 \\\"pressed\\\" \\\"released\\\"))\"} @6.0 {:= \"renaming =\"} @6.12 {:= \"test-step(picked {\\\"pressed\\\" [\\\"enter\\\"]})\"} @7.0 {:= \"renamed =\"} @7.11 {:= \"test-run(renaming [{\\\"text\\\" \\\"B\\\"} {} {\\\"text\\\" \\\"!\\\"} {\\\"pressed\\\" [\\\"enter\\\"]}])\"} @8.0 {:= \"escaped =\"} @8.11 {:= \"test-step(renaming {\\\"pressed\\\" [\\\"escape\\\"]})\"}], :+ \"bare\"}\nR {:map [@0.0 {:str \"::# Outliner tests\"} @0.20 {:str \"run with `gay-engine test games/outliner`.\"} @1.0 {:str \"deleted =\"} @1.11 {:str \"test-step(shown at(300 250--- \\\"press}ed\\\" \\\"released\\\"))\"} @5.0 {:str \"picked =\"} @5.10 {:str \"test-step(s0 at(80 90 \\\"pressed\\\" \\\"released\\\"))\"} @6.0 {:str \"renaming =\"} @6.12 {:str \"test-step(picked {\\\"pressed\\\" [\\\"enter\\\"]})\"} @7.0 {:str \"renamed =\"} @7.11 {:str \"test-run(renaming [{\\\"text\\\" \\\"B\\\"} {} {\\\"text\\\" \\\"!\\\"} {\\\"pressed\\\" [\\\"enter\\\"]}])\"} @8.0 {:str \"escaped =\"} @8.11 {:str \"test-step(renaming {\\\"pressed\\\" [\\\"escape\\\"]})\"}]}"
+"src": "::# Outliner tests: run with `gay test games/outliner`.\ndeleted =: test-step(shown at(300 250---\n \"press}ed\" \"released\"))\n\n# Enter on the selected Crate renames it.\npicked =: test-step(s0 at(80 90 \"pressed\" \"released\"))\nrenaming =: test-step(picked {\"pressed\" [\"enter\"]})\nrenamed =: test-run(renaming [{\"text\" \"B\"} {} {\"text\" \"!\"} {\"pressed\" [\"enter\"]}])\nescaped =: test-step(renaming {\"pressed\" [\"escape\"]})\n",
+"want": "C @0.0 {:% [@0.0 {:= \"::# Outliner tests\"} @0.20 {:= \"run with `gay test games/outliner`.\"} @1.0 {:= \"deleted =\"} @1.11 {:= \"test-step(shown at(300 250--- \\\"press}ed\\\" \\\"released\\\"))\"} @5.0 {:= \"picked =\"} @5.10 {:= \"test-step(s0 at(80 90 \\\"pressed\\\" \\\"released\\\"))\"} @6.0 {:= \"renaming =\"} @6.12 {:= \"test-step(picked {\\\"pressed\\\" [\\\"enter\\\"]})\"} @7.0 {:= \"renamed =\"} @7.11 {:= \"test-run(renaming [{\\\"text\\\" \\\"B\\\"} {} {\\\"text\\\" \\\"!\\\"} {\\\"pressed\\\" [\\\"enter\\\"]}])\"} @8.0 {:= \"escaped =\"} @8.11 {:= \"test-step(renaming {\\\"pressed\\\" [\\\"escape\\\"]})\"}], :+ \"bare\"}\nR {:map [@0.0 {:str \"::# Outliner tests\"} @0.20 {:str \"run with `gay test games/outliner`.\"} @1.0 {:str \"deleted =\"} @1.11 {:str \"test-step(shown at(300 250--- \\\"press}ed\\\" \\\"released\\\"))\"} @5.0 {:str \"picked =\"} @5.10 {:str \"test-step(s0 at(80 90 \\\"pressed\\\" \\\"released\\\"))\"} @6.0 {:str \"renaming =\"} @6.12 {:str \"test-step(picked {\\\"pressed\\\" [\\\"enter\\\"]})\"} @7.0 {:str \"renamed =\"} @7.11 {:str \"test-run(renaming [{\\\"text\\\" \\\"B\\\"} {} {\\\"text\\\" \\\"!\\\"} {\\\"pressed\\\" [\\\"enter\\\"]}])\"} @8.0 {:str \"escaped =\"} @8.11 {:str \"test-step(renaming {\\\"pressed\\\" [\\\"escape\\\"]})\"}]}"
 },
 {
 "name": "fuzz 130 of upstream: compiler #95 Constructing a sequence with code mode",
@@ -4011,7 +4011,7 @@
 },
 {
 "name": "fuzz 257 of games/snake/tests/snake.ys",
-"src": "# Snake tests: run with `gay-engine test games/snake`.\n\n# :One step is 0.12 s, so 8 ticks at 1/60 s move the snake one cell.\nmoved😀 =: test-idle(s0 8)\nturned =: test-run(s0 cons({\"pressed\" [\"up\"]} repeat(7 {})))\n\n# Food right in front of the head.\nhungry =: assoc(s0 \"food\" [11, 7] \"timer\" 0.119)\nfed =: test-update(hungry {})\n\n# Head about to run into its own body.\ncoiled =: assoc(s0 \"snake\" [[5, 5], [6, 5], [6, 6], [5, 6], [4, 6]] \"dir---\n\" [0, 1] \"next\" [0, 1] \"timer\" 0.119 \"score\" 3)\n",
+"src": "# Snake tests: run with `gay test games/snake`.\n\n# :One step is 0.12 s, so 8 ticks at 1/60 s move the snake one cell.\nmoved😀 =: test-idle(s0 8)\nturned =: test-run(s0 cons({\"pressed\" [\"up\"]} repeat(7 {})))\n\n# Food right in front of the head.\nhungry =: assoc(s0 \"food\" [11, 7] \"timer\" 0.119)\nfed =: test-update(hungry {})\n\n# Head about to run into its own body.\ncoiled =: assoc(s0 \"snake\" [[5, 5], [6, 5], [6, 6], [5, 6], [4, 6]] \"dir---\n\" [0, 1] \"next\" [0, 1] \"timer\" 0.119 \"score\" 3)\n",
 "want": "PARSE ERROR go-yaml load error in scanner (while scanning a simple key) at L13.C1-L14.C1: could not find expected ':'"
 },
 {
@@ -4156,7 +4156,7 @@
 },
 {
 "name": "fuzz 286 of games/sprites/tests/sprites.ys",
-"src": "# Sprites tests: run with `gay-engine test games/sprites`.\nright =: hash-map(\"keys\" {\"right\" true})\nran =: test-run(s0 repeat(9 right))\nidle =: test-idle(s0 9)\ndefn regions(s): map(\\(get(_ \"region\")) filter(\\(get(_ \"sprite\")) test-view(s)))\ncoin =:: {\"frames\": [\"c9\"], \"fps\": 1, \"sheet\": \"sheet\"}\nedited😀=: test-edit(ran {\"animations\" {\"coin\" coin}})\n",
+"src": "# Sprites tests: run with `gay test games/sprites`.\nright =: hash-map(\"keys\" {\"right\" true})\nran =: test-run(s0 repeat(9 right))\nidle =: test-idle(s0 9)\ndefn regions(s): map(\\(get(_ \"region\")) filter(\\(get(_ \"sprite\")) test-view(s)))\ncoin =:: {\"frames\": [\"c9\"], \"fps\": 1, \"sheet\": \"sheet\"}\nedited😀=: test-edit(ran {\"animations\" {\"coin\" coin}})\n",
 "want": "C @1.0 {:% [@1.0 {:= \"right =\"} @1.9 {:= \"hash-map(\\\"keys\\\" {\\\"right\\\" true})\"} @2.0 {:= \"ran =\"} @2.7 {:= \"test-run(s0 repeat(9 right))\"} @3.0 {:= \"idle =\"} @3.8 {:= \"test-idle(s0 9)\"} @4.0 {:= \"defn regions(s)\"} @4.17 {:= \"map(\\\\(get(_ \\\"region\\\")) filter(\\\\(get(_ \\\"sprite\\\")) test-view(s)))\"} @5.0 {:= \"coin =:\"} @5.9 {:%% [@5.10 {:$ \"frames\"} @5.20 {:-- [@5.21 {:$ \"c9\"}]} @5.28 {:$ \"fps\"} @5.35 {:= \"1\"} @5.38 {:$ \"sheet\"} @5.47 {:$ \"sheet\"}]} @6.0 {:= \"edited😀=\"} @6.10 {:= \"test-edit(ran {\\\"animations\\\" {\\\"coin\\\" coin}})\"}], :+ \"bare\"}\nR {:map [@1.0 {:str \"right =\"} @1.9 {:str \"hash-map(\\\"keys\\\" {\\\"right\\\" true})\"} @2.0 {:str \"ran =\"} @2.7 {:str \"test-run(s0 repeat(9 right))\"} @3.0 {:str \"idle =\"} @3.8 {:str \"test-idle(s0 9)\"} @4.0 {:str \"defn regions(s)\"} @4.17 {:str \"map(\\\\(get(_ \\\"region\\\")) filter(\\\\(get(_ \\\"sprite\\\")) test-view(s)))\"} @5.0 {:str \"coin =:\"} {:map [@5.10 {:str \"frames\"} {:seq [@5.21 {:str \"c9\"}]} @5.28 {:str \"fps\"} @5.35 {:int \"1\"} @5.38 {:str \"sheet\"} @5.47 {:str \"sheet\"}]} @6.0 {:str \"edited😀=\"} @6.10 {:str \"test-edit(ran {\\\"animations\\\" {\\\"coin\\\" coin}})\"}]}"
 },
 {

@@ -1,4 +1,4 @@
-# Helpers for game tests (`gay-engine test <dir>`). They run the game's own
+# Helpers for game tests (`gay test <dir>`). They run the game's own
 # init/update/view, the way the engine does, without a window or GPU.
 # engine-env and engine-test-dt are set by the test runner.
 

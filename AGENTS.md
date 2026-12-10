@@ -9,12 +9,12 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
 - The game API (`config`, `init`, `update` input and effects, `view` draw commands, scene files,
   plugins, the prelude list): docs/game-api.md. Drawing details: docs/drawing.md; 3D: docs/3d.md;
   physics: docs/physics.md.
-- Every `gay-engine` command and option, dev tools, the browser pages: docs/commands.md.
+- Every `gay` command and option, dev tools, the browser pages: docs/commands.md.
   Bundles: docs/sharing.md. Licences and notices: docs/notices.md.
 - How ysc runs YS and the YAMLScript traps: docs/yamlscript.md (and crates/gay-ys/README.md).
 - The sample games: docs/games.md. Limits: docs/known-limits.md.
-- Command-line tools in YS (`gay-engine script FILE.ys`): docs/scripts.md.
-- Driving the scene editor without a window: `gay-engine edit <dir> --cmd CMDS` (docs/editor.md,
+- Command-line tools in YS (`gay script FILE.ys`): docs/scripts.md.
+- Driving the scene editor without a window: `gay edit <dir> --cmd CMDS` (docs/editor.md,
   "Commands for agents and scripts").
 
 Tests read some docs, so keep them in step with the code:
@@ -64,14 +64,14 @@ The container has no GPU and no display:
 Headless rendering (no display needed) is the quickest way to check pixels:
 
 ```bash
-./target/release/gay-engine shot games/pong --out out/pong.png --ticks 30
+./target/release/gay shot games/pong --out out/pong.png --ticks 30
 ```
 
 To run a game in a window, start it under Xvfb. You can drive it with `xdotool` and capture it with ImageMagick's `import`:
 
 ```bash
 xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
-  timeout 10 ./target/release/gay-engine run games/delve &
+  timeout 10 ./target/release/gay run games/delve &
   sleep 5
   xdotool key Right; sleep 1
   import -window root out/delve.png

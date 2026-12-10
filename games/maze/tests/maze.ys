@@ -1,4 +1,4 @@
-# Maze tests: run with `gay-engine test games/maze`.
+# Maze tests: run with `gay test games/maze`.
 
 s0 =: test-init(1)
 file =: get(get(engine-env "scenes") "level")

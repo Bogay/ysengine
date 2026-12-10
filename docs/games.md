@@ -4,7 +4,7 @@
   (M turns the music off, V lowers the volume; both are saved). Levels are written as YAML text blocks.
   `config()` sets `tick-rate: 0`, so `update` runs once per key press.
   `games/delve/demo.jsonl` is a recorded playthrough:
-  `gay-engine replay games/delve games/delve/demo.jsonl`.
+  `gay replay games/delve games/delve/demo.jsonl`.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
@@ -73,7 +73,7 @@
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and
   two ghosts that share one flow field (`tilemap-flow`) where mud costs 3. Click a cell to see
   the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
-  paint it with `gay-engine edit games/maze` (the Tiles tool). Its grass is a terrain of
+  paint it with `gay edit games/maze` (the Tiles tool). Its grass is a terrain of
   `tilesets/ground.yaml`, so each grass cell draws the edge or corner tile that fits its neighbours.
 - **`games/ldtk-demo`**: a top-down world of three rooms made in [LDtk](https://ldtk.io) (its
   "Typical TopDown" sample) and imported with the editor's `ldtk-import` tool: IntGrid walls for
@@ -94,7 +94,7 @@
 - **`games/tumble`**: 2D physics. A character runs and jumps (`phys-move`), pushes crates, crosses
   a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
   with a click and blasts them with a right click (an area query).
-  `gay-engine replay games/tumble games/tumble/demo.jsonl` plays a recording.
+  `gay replay games/tumble games/tumble/demo.jsonl` plays a recording.
 - **`games/rig`**: parent and child entities. A tank (a physics body) carries a turret that
   aims at the mouse, a muzzle that fires, wheels, a plow that pushes crates (a kinematic child
   body) and a name tag that follows without turning; click a gem to attach it to the turret,

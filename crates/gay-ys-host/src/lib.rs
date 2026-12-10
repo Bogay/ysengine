@@ -48,7 +48,7 @@ pub struct Instance {
 }
 
 /// Run every `kind: wasm` plugin call twice on this thread, and make a
-/// different second answer an error (`gay-engine test` does, so a plugin
+/// different second answer an error (`gay test` does, so a plugin
 /// function that keeps state between calls fails the game's tests instead
 /// of desyncing rollback later). Gives what it was.
 pub fn wasm_check_twice(on: bool) -> bool {

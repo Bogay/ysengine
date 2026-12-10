@@ -1,4 +1,4 @@
-//! `gay-engine doc`: a static HTML reference, in the spirit of rustdoc, built
+//! `gay doc`: a static HTML reference, in the spirit of rustdoc, built
 //! from the comments in YAMLScript source.
 //!
 //! YS drops comments when it parses, so this reads the text itself. The
@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use crate::game::PRELUDE_DOCS;
 
-const USAGE: &str = "usage: gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
+const USAGE: &str = "usage: gay doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
   Writes an HTML reference for the prelude and the given games (default: out/doc).
   --private      include internal definitions (-impl- names, defn-)
   --no-prelude   only the given games

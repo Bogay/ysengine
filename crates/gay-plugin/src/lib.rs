@@ -84,7 +84,7 @@ pub trait NativePlugin: Sync {
     }
 
     /// Its lint rules: checks of the code that calls its functions, which
-    /// `gay-engine lint`, the LSP and the editor run with the built-in ones.
+    /// `gay lint`, the LSP and the editor run with the built-in ones.
     fn rules(&self) -> &'static [NativeRule] {
         &[]
     }

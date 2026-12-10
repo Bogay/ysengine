@@ -13,14 +13,14 @@ You only need a text editor and a terminal. If something in the first step fails
 ```bash
 git clone https://github.com/Bogay/ysengine && cd ysengine
 cargo build --release              # a few minutes the first time
-./target/release/gay-engine run games/hello
+./target/release/gay run games/hello
 ```
 
 A window opens with a blue square that the arrow keys move. Close it.
 
 On Linux the build needs `libasound2-dev` and `libudev-dev` first (see [Quick
-start](../README.md#quick-start)). The rest of this guide writes `gay-engine` for
-`./target/release/gay-engine`; `cargo install --path .` puts it on your `PATH` if you prefer.
+start](../README.md#quick-start)). The rest of this guide writes `gay` for
+`./target/release/gay`; `cargo install --path .` puts it on your `PATH` if you prefer.
 
 ## 2. The smallest game: a paddle
 
@@ -60,7 +60,7 @@ defn view(s)::
 Then run it:
 
 ```bash
-gay-engine run games/catch
+gay run games/catch
 ```
 
 What each part does:
@@ -268,7 +268,7 @@ module has helpers for volume, pitch and music. Other effects are listed under
 writes the final state:
 
 ```bash
-gay-engine shot games/catch --out out/catch.png --ticks 400 --at 100 --state out/catch.json
+gay shot games/catch --out out/catch.png --ticks 400 --at 100 --state out/catch.json
 ```
 
 It prints `[sound] coin` for each sound instead of playing it, and saves
@@ -295,7 +295,7 @@ coin =: hash-map("x" (s0.x + 10) "y" (H - 30))
 ```
 
 ```bash
-gay-engine test games/catch
+gay test games/catch
 ```
 
 prints `ok    tests/catch.ys`. [testing.md](testing.md) lists every helper.
@@ -321,11 +321,11 @@ REPL runs YS inside the running game, so typing `S` shows the state and `:set as
 ## 10. Share it
 
 ```bash
-gay-engine bundle games/catch --out catch.zip          # for desktop players
-gay-engine bundle games/catch --web --out catch-web    # a static website
+gay bundle games/catch --out catch.zip          # for desktop players
+gay bundle games/catch --web --out catch-web    # a static website
 ```
 
-The desktop bundle holds the engine and the game: unzip it and run `gay-engine` in it (it
+The desktop bundle holds the engine and the game: unzip it and run `gay` in it (it
 plays the game next to it). The web bundle is a folder of static files that any web host
 can serve. See [Sharing a game](sharing.md#sharing-a-game).
 
@@ -345,7 +345,7 @@ or under `GAY_ENGINE_CACHE`) for the next export.
 ```bash
 cargo install --git https://github.com/Bogay/ysengine --tag v0.3.0   # or a release download
 cd my-game-repo
-gay-engine bundle . --web --out dist     # downloads the browser engine once
+gay bundle . --web --out dist     # downloads the browser engine once
 python3 -m http.server -d dist           # or any static host
 ```
 
@@ -366,9 +366,9 @@ it from. `GAY_ENGINE_WEB_URL` points the download at a mirror folder holding the
 - [The game API](game-api.md#the-game-api) has every draw command, input field and effect.
 - The [prelude](prelude/README.md) has helpers for collisions, timers, tweens, cameras,
   tilemaps, particles, UI widgets, saves and more. Its page lists them by task, so look
-  there before writing a helper of your own. `gay-engine doc` writes a searchable
+  there before writing a helper of your own. `gay doc` writes a searchable
   reference of all of them to `out/doc/index.html`.
-- [The scene editor](editor.md) (`gay-engine edit games/catch`) places entities in scene
+- [The scene editor](editor.md) (`gay edit games/catch`) places entities in scene
   files instead of code.
 - [lsp.md](lsp.md) sets up completion and error checking in VS Code and other editors.
 - The sample games in `games/` are small and commented: `hello`, `snake` and `pong` are good

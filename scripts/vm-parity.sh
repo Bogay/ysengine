@@ -6,7 +6,7 @@
 #   scripts/vm-parity.sh [--ticks N] [--no-tests] [DIR[:INPUT.jsonl] ...]
 #
 # 1. ysc's own tests on the tree evaluator (cargo test runs them on the VM).
-# 2. Every game, editor and plugin test suite (gay-engine test) on the tree
+# 2. Every game, editor and plugin test suite (gay test) on the tree
 #    evaluator.
 # 3. Each game (DIR, default games/*) run headless for N ticks (default 300)
 #    on both cores: the final picture and state must match byte for byte.
@@ -31,7 +31,7 @@ done
 out=out/vm-parity
 mkdir -p "$out"
 rc=0
-bin=target/release/gay-engine
+bin=target/release/gay
 cargo build --release --quiet || exit 1
 
 if [ $tests = 1 ]; then

@@ -39,7 +39,7 @@ and moved to the Worker by changing its URL.
 ```bash
 cd backend/ys-leaderboard
 npx wrangler dev                       # http://localhost:8787, storage in .wrangler/
-gay-engine run games/leaderboard       # in another terminal
+gay run games/leaderboard       # in another terminal
 ```
 
 `games/leaderboard` posts to `http://localhost:8787/boards/mash`, the address
@@ -160,11 +160,11 @@ drive-by requests to a public URL, nothing more.
 ### Login tokens
 
 The Worker can take the same signed login tokens as the relay's
-[player accounts](multiplayer.md#player-accounts) (`gay-engine token`, or a login
+[player accounts](multiplayer.md#player-accounts) (`gay token`, or a login
 service of your own):
 
 ```bash
-gay-engine token keygen                  # prints ed25519-secret:... and ed25519:...
+gay token keygen                  # prints ed25519-secret:... and ed25519:...
 npx wrangler secret put JWT_KEY          # paste the ed25519:... (public) line
 ```
 
@@ -172,7 +172,7 @@ A POST then needs `Authorization: Bearer <login token>`. The board takes the
 player's name from the token (its `name` claim) and ignores the one in the body,
 and a `keep = "best"` board keeps one score per account (`sub`). `JWT_ISSUER`
 and `JWT_AUDIENCE`, as variables or secrets, also require an issuer or audience.
-`JWT_KEY` takes the same text as `gay-engine serve --jwt-key`: `ed25519:` public
+`JWT_KEY` takes the same text as `gay serve --jwt-key`: `ed25519:` public
 keys and `hs256:` shared secrets, several separated by commas. A `JWT_KEY` that
 doesn't parse refuses every score (500) rather than letting everyone in. When
 `JWT_KEY` is set, `SCORE_KEY` isn't used.

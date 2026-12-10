@@ -115,7 +115,7 @@ const b64url = (text) => {
 
 /**
  * JWT_KEY's keys (hs256:<secret> or ed25519:<public key>, as
- * `gay-engine serve --jwt-key`) and a token: {"error" why} when a key
+ * `gay serve --jwt-key`) and a token: {"error" why} when a key
  * can't be used, {"token" false} with no token, {"bad" true} for text that
  * isn't a JWT, else {"trusted" bool "alg" a "claims" {...}}.
  */

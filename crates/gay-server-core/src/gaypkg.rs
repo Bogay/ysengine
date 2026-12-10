@@ -1,4 +1,4 @@
-//! The `blob` ask's `package` check: what a `.gay` (a package `gay-engine pkg pack`
+//! The `blob` ask's `package` check: what a `.gay` (a package `gay pkg pack`
 //! wrote) holds, read in the host so its bytes never enter YS. A registry
 //! app (plugins/registry) checks an upload with it before keeping it.
 //!
@@ -6,13 +6,13 @@
 //! "hash" "kind" "description" "engine" "requires" "files" "size"}`, or
 //! `{"ok" false "error" why}`: not a `.gay`, files that don't match its
 //! index, no plugin.yaml with a name and a whole version (1.2.0), or a
-//! manifest `gay-engine pkg add` would refuse.
+//! manifest `gay pkg add` would refuse.
 //!
 //! The answer also has `"id"` (plugin.yaml `id:`, `<domain>/<name>`, or nil),
 //! `"owner"` (that domain) and `"signed"`: nil, or `{"did" "key"}` from its
 //! `.gay/signature.json`, read but not yet checked. With `"did-document"`
 //! (the owner's, which the app fetched), the signature is checked against
-//! it, as `gay-engine pkg add` does: one that doesn't fit is `{"ok" false}`,
+//! it, as `gay pkg add` does: one that doesn't fit is `{"ok" false}`,
 //! one that does gives `"signed" {"did" "key" "verified" true "multibase"}`.
 
 use crate::load::load;
@@ -35,7 +35,7 @@ pub fn check(bytes: &[u8], did: Option<&Json>) -> Json {
 
 fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
     if crate::load_archive::zip_comment(bytes).as_deref() != Some(package::GAY_COMMENT) {
-        return Err("not a .gay package (make one with gay-engine pkg pack)".into());
+        return Err("not a .gay package (make one with gay pkg pack)".into());
     }
     let Files(files) = load::<Files>(bytes).map_err(|e| e.to_string())?;
     let size: usize = files.iter().map(|(_, b)| b.len()).sum();
@@ -84,7 +84,7 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
         }
     };
     if did.is_some() && sig_bytes.is_none() {
-        return Err(format!("{name} is not signed (pack it with gay-engine pkg pack --sign, or pkg publish)"));
+        return Err(format!("{name} is not signed (pack it with gay pkg pack --sign, or pkg publish)"));
     }
     let text = |k: &str| raw.get(k).and_then(Json::as_str).map(str::to_string);
     Ok(json!({

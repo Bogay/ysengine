@@ -680,7 +680,7 @@ async function goToDef(path, pos) {
   await openFile(d.file, { line: d.line, col: d.col ?? 1 });
 }
 
-/** Lay out the shown .ys file as `gay-engine fmt` does; one undo step. */
+/** Lay out the shown .ys file as `gay fmt` does; one undo step. */
 async function formatActive() {
   const path = shownPath;
   if (!intel || !path?.endsWith('.ys') || !editable(path) || extra.has(path)) return;

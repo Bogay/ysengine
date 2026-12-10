@@ -7,7 +7,7 @@ memory stays flat. Not part of scripts/check.sh: a run takes an hour.
     scripts/soak.py --no-windows     # the relay and its bot rooms only
 
 What runs (under a private Xvfb display, rendering with lavapipe):
-  * a relay (`gay-engine serve --stats`),
+  * a relay (`gay serve --stats`),
   * an online game (pong by default): two windowed clients in one room for
     the whole run, fed random keys with xdotool,
   * a solo game (tumble by default, Rapier physics): random keys and clicks,
@@ -57,7 +57,7 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(ROOT, "target", "release", "gay-engine")
+BIN = os.path.join(ROOT, "target", "release", "gay")
 VERSION = 1  # relay::VERSION
 stop = threading.Event()
 counts = {"rooms": 0, "rejoins": 0, "abandoned": 0, "lonely": 0, "lists": 0, "errors": 0}

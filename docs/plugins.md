@@ -7,7 +7,7 @@ with the engine, a [WebAssembly module](#webassembly-plugins), a
 [native plugin](#native-plugins) compiled into the engine. What a plugin is
 made of is its `kind` (`ys`, the default; `assets`, `wasm`, `source`,
 `native`). A **package** is the shippable form of a plugin: the `.gay` file
-that [`gay-engine pkg`](#packages) fetches, pins and publishes.
+that [`gay pkg`](#packages) fetches, pins and publishes.
 
 ```
 games/mygame/
@@ -25,7 +25,7 @@ games/mygame/
 A game loads exactly the plugins its config `requires:` names, and what
 those require in their own `plugin.yaml`, in turn. There is no other switch:
 a folder in `plugins/` that nothing requires doesn't load (the engine warns,
-and `gay-engine lint` says so as `unused-plugin`).
+and `gay lint` says so as `unused-plugin`).
 
 ```yaml
 defn config()::
@@ -40,14 +40,14 @@ defn config()::
   folder in the game's `plugins/`, or a [built-in plugin](#built-in-plugins),
   looked up in that order. A folder of the game's own stands in for the
   built-in plugin of that name.
-- `gay-engine pkg add` adds the name it installs to the list for you.
+- `gay pkg add` adds the name it installs to the list for you.
 - `requires: [plugins/*]` turns on every folder in `plugins/`. The editor
   uses it, so its tools and the editor plugins you install load without
   being named one by one.
 
 The same holds on the desktop, in the browser, in `test`, `shot`, `bench`
 and `bundle`, and with hot reload. To share a plugin between games, install
-it with [`gay-engine pkg`](#packages), which also remembers where it came
+it with [`gay pkg`](#packages), which also remembers where it came
 from and can update it, or copy its folder. A `ys` plugin is plain YS, so it
 works everywhere the game does. It can use the prelude and draw, return
 effects and read input like any game code, but it can't add new native
@@ -72,7 +72,7 @@ file, its tools' and its own, in one file-name order (`src/` first on a
 tie), so a tool such as `60-ruler.ys` loads after the editor's
 `src/40-view.ys` whose helpers it uses ([Editor tools](#editor-tools)).
 
-The code tools (`gay-engine lint`, `gay-engine lsp`, the editor's Code tool)
+The code tools (`gay lint`, `gay lsp`, the editor's Code tool)
 read the files in the same order, so a name a plugin uses before its
 definition loads is flagged where the engine would fail.
 
@@ -106,7 +106,7 @@ A game names only the plugins it uses itself. What they need comes along:
   folder means. A folder of your own may stand in for a built-in plugin of
   the same name (a copy you edit), but one `pkg` fetched may only when its
   `plugin.yaml` says `override: true`.
-- `gay-engine pkg add` fetches what a plugin requires too (see
+- `gay pkg add` fetches what a plugin requires too (see
   [Packages](#packages)), and `pkg list` says who pulled each one in.
 
 ## Names
@@ -132,8 +132,8 @@ defn- step(t): t                    # defn- is private: no prefix needed
   `prefix: [ase, ed-aseprite-import]` lets the aseprite-import editor tool
   use `ase-...` for its own names and `ed-aseprite-import-...` for its
   [editor hooks](#editor-tools).
-- `gay-engine lint` warns about a public name in the game's own plugins that
-  doesn't take a prefix (`plugin-prefix`), and `gay-engine pkg publish`
+- `gay lint` warns about a public name in the game's own plugins that
+  doesn't take a prefix (`plugin-prefix`), and `gay pkg publish`
   refuses one.
 - **Two plugins that define the same name stop the game** with an error that
   names both files, instead of one silently replacing the other. A plugin
@@ -237,26 +237,26 @@ of the avgc VM it includes). A built-in plugin with a native half (`yarn`,
 
 ## Packages
 
-A package is how a plugin travels: `gay-engine pkg` fetches one **into** the
+A package is how a plugin travels: `gay pkg` fetches one **into** the
 game's `plugins/` folder, writes down where it came from in `plugins.lock`,
 next to `main.ys`, and adds its name to config's `requires:`. Commit them all: the engine reads only the
 folder, so a game with packages runs the same on the desktop, in the browser,
 in a bundle and in a replay, with no network.
 
 ```bash
-gay-engine pkg add games/mygame github:someone/gay-trail@v1.2   # the .gay file of a GitHub release
-gay-engine pkg add games/mygame reg:bogay.dev/trail@^1.2       # the newest 1.x from a registry (below)
-gay-engine pkg add games/mygame git+https://github.com/someone/gay-trail#main
-gay-engine pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
-gay-engine pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
-gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
-gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
-gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing], who requires it
-gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
-gay-engine pkg update games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
-gay-engine pkg verify games/mygame    # do the folders still match the lock?
-gay-engine pkg install games/mygame   # fetch the locked version of any missing folder
-gay-engine pkg remove games/mygame trail
+gay pkg add games/mygame github:someone/gay-trail@v1.2   # the .gay file of a GitHub release
+gay pkg add games/mygame reg:bogay.dev/trail@^1.2       # the newest 1.x from a registry (below)
+gay pkg add games/mygame git+https://github.com/someone/gay-trail#main
+gay pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
+gay pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
+gay pkg add games/mygame ../shared/trail       # a folder, or a .gay file
+gay pkg pack plugins/trail                     # writes trail-1.2.gay to share
+gay pkg list games/mygame      # each plugin: version, where from, [changed] / [missing], who requires it
+gay pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
+gay pkg update games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
+gay pkg verify games/mygame    # do the folders still match the lock?
+gay pkg install games/mygame   # fetch the locked version of any missing folder
+gay pkg remove games/mygame trail
 ```
 
 Sources, the first two the usual ones:
@@ -279,7 +279,7 @@ game's registry when it names one, each with its own entry in
 load because it requires them. `pkg list` shows `(required by trail)` beside
 them, and `(off: not in requires:)` beside a folder nothing turns on.
 
-To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest
+To share a plugin, `gay pkg pack <plugin-folder>` checks its manifest
 and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
 folder under `<name>-<version>/`, the same bytes every time for the same files.
 It prints the files' hash, which others can pass to `pkg add --hash`. On
@@ -307,7 +307,7 @@ the lock's hash is always worked out from the files, and the `.gay/` folder
 is not installed. A `.gay` from a newer engine (`gay-package 2`) is refused
 with a message that says so.
 
-`gay-engine pkg show <source>` shows what a package holds without installing
+`gay pkg show <source>` shows what a package holds without installing
 it: its name, version, kind, licence, description, hash and every file with
 its size. It takes anything `pkg add` takes, such as a `.gay` file or URL.
 
@@ -364,7 +364,7 @@ registered purl type yet.
 
 ### SBOM
 
-`gay-engine sbom <game>` prints a [CycloneDX](https://cyclonedx.org/) 1.6
+`gay sbom <game>` prints a [CycloneDX](https://cyclonedx.org/) 1.6
 JSON software bill of materials (`--out FILE` writes it): every plugin the
 game loads, its own and the built-in and native ones it requires, each with
 its version, licence, purl, kind (`gay:kind`), where it came from
@@ -376,8 +376,8 @@ Engine with the third-party crates and files it is built from
 requires what, starting from the game. The same files give the same SBOM:
 there is no timestamp, and the serial number comes from the content.
 
-`gay-engine bundle` puts the game's SBOM in every bundle as `sbom.cdx.json`,
-and `gay-engine sbom --engine` (`--web`) describes the engine alone; each
+`gay bundle` puts the game's SBOM in every bundle as `sbom.cdx.json`,
+and `gay sbom --engine` (`--web`) describes the engine alone; each
 release has both as `gay-engine-<version>.cdx.json` and
 `gay-engine-<version>-web.cdx.json`. Matching an SBOM against vulnerability
 databases (OSV) is for later.
@@ -391,9 +391,9 @@ GitHub account decides who owns a name. The owner signs a package when
 packing it, and `pkg add` checks the signature against that file:
 
 ```bash
-gay-engine pkg key new bogay.dev        # an Ed25519 key, kept in the OS keychain
-gay-engine pkg key show bogay.dev       # the did.json to put at https://bogay.dev/.well-known/did.json
-gay-engine pkg pack plugins/trail --sign    # adds .gay/signature.json
+gay pkg key new bogay.dev        # an Ed25519 key, kept in the OS keychain
+gay pkg key show bogay.dev       # the did.json to put at https://bogay.dev/.well-known/did.json
+gay pkg pack plugins/trail --sign    # adds .gay/signature.json
 ```
 
 `GAY_SIGNING_KEY` (the key's 32-byte seed, base64url) signs in place of the
@@ -451,12 +451,12 @@ folder with the same layout, for a team share or tests, which any static host
 can serve read-only.
 
 ```bash
-gay-engine pkg add games/mygame reg:bogay.dev/trail@^1.2 --registry https://reg.example.org
-GAY_REGISTRY=https://reg.example.org gay-engine pkg add games/mygame reg:bogay.dev/trail
-gay-engine pkg search "particle trail" --registry https://reg.example.org
-gay-engine pkg login https://reg.example.org < token.txt    # keep your API token in the OS keychain
-gay-engine pkg publish plugins/trail --registry https://reg.example.org
-gay-engine pkg publish plugins/trail --registry ../team-registry           # a folder
+gay pkg add games/mygame reg:bogay.dev/trail@^1.2 --registry https://reg.example.org
+GAY_REGISTRY=https://reg.example.org gay pkg add games/mygame reg:bogay.dev/trail
+gay pkg search "particle trail" --registry https://reg.example.org
+gay pkg login https://reg.example.org < token.txt    # keep your API token in the OS keychain
+gay pkg publish plugins/trail --registry https://reg.example.org
+gay pkg publish plugins/trail --registry ../team-registry           # a folder
 ```
 
 The registry is `--registry`, else `GAY_REGISTRY`, else `registry:` in the
@@ -496,7 +496,7 @@ file it resolved to and the registry:
 yanked version still installs from a lock); `pkg update` asks the registry for
 the newest version in the range.
 
-`gay-engine pkg yank bogay.dev/trail@1.2.0` takes a version back (`--undo` puts
+`gay pkg yank bogay.dev/trail@1.2.0` takes a version back (`--undo` puts
 it back). Like a publish, it is signed with the owner's key, and the registry
 checks the signature against the owner's DID document, so only the owner can
 yank, from any account; the signature is good for a few minutes.
@@ -685,7 +685,7 @@ data file (prefab, scene, ...) moved this way is in `env` under both
 addresses. The game's own override of the old address (above) comes first,
 and its override of the new address applies to the old one too.
 
-`gay-engine pkg update <game> --fix-addresses` (naming packages or not)
+`gay pkg update <game> --fix-addresses` (naming packages or not)
 updates them and then writes the new addresses into the game's own files
 (main.ys, and the `.ys` and `.yaml` files in `src/` and the data folders),
 printing each changed line as a diff:
@@ -725,7 +725,7 @@ start with a kind's folder (`assets/`, `prefabs/`, `scenes/`, ...). Without
 
 This is checked, not enforced: the engine still loads an internal file when
 asked, since a package's own prefabs and code name its files the same way a
-game does. Instead, loading the game and `gay-engine pkg verify` warn about
+game does. Instead, loading the game and `gay pkg verify` warn about
 each internal address the game's own files name (its code, scenes, prefabs
 and other data, and the override map in `config()`):
 
@@ -768,19 +768,19 @@ most often); they never stop the game.
 
 The [editor](editor.md) is a GAY Engine game too, so its plugins are the
 folders in `editor/plugins/`, built into the binary with the rest of the
-editor (or read from `gay-engine edit <dir> --editor DIR`). The editor's
+editor (or read from `gay edit <dir> --editor DIR`). The editor's
 config says `requires: [plugins/*]`, so every folder there loads, and its
 plugins keep loading by file name among the editor's own files.
 
 **Your own editor plugins** (an importer you got from someone, say) go in the
-editor's folder in your data folder, where every `gay-engine edit` loads them
+editor's folder in your data folder, where every `gay edit` loads them
 too, and an engine update leaves them alone. `pkg` takes `--editor` in place
 of a game folder for that:
 
 ```bash
-gay-engine pkg add --editor git+https://github.com/someone/gay-tiled-import#v1
-gay-engine pkg list --editor
-gay-engine pkg update --editor
+gay pkg add --editor git+https://github.com/someone/gay-tiled-import#v1
+gay pkg list --editor
+gay pkg update --editor
 ```
 
 The folder is `<data>/GAY Engine editor/plugins/` (with its `plugins.lock`
@@ -790,8 +790,8 @@ like a plugin the editor ships with is left out, with a warning. They load
 into the stock editor only: `--editor DIR` runs DIR's plugins as they are.
 
 An editor plugin can read and write every folder you edit, so install only
-ones you trust. Each `gay-engine edit` says on the terminal which of them
-`pkg` didn't install, or were changed since it did (`gay-engine pkg verify
+ones you trust. Each `gay edit` says on the terminal which of them
+`pkg` didn't install, or were changed since it did (`gay pkg verify
 --editor` checks them against the lock).
 
 A plugin that defines any of the tool hooks for its own name (the list is at
@@ -821,7 +821,7 @@ Watch uses it to keep importing while you use other tools). On its own it
 doesn't make the plugin a tool.
 
 Test editor plugins like the rest of the editor: `editor/tests/ruler.ys`,
-run with `gay-engine test editor ruler`.
+run with `gay test editor ruler`.
 
 An editor plugin's own assets don't load yet; a game plugin's do (see
 [Package assets](#package-assets)).
@@ -856,7 +856,7 @@ YS calls them by the plugin's name, a `-` and the function's, with `_` as `-`:
 `terra-fbm(x y 5)`, `terra-hull(points)`; a module function `grid_near` in
 plugin `noise` is `noise-grid-near`. `functions:` can also be a plain list
 (`functions: [fbm, hull]`); `args` and `doc` are what the editor and
-`gay-engine lsp` show, and `args` also gives lint the number of arguments (a
+`gay lsp` show, and `args` also gives lint the number of arguments (a
 word each; any other `args`, or none, takes any number). The module is
 `<name>.wasm` in the plugin's folder unless `module:` names another file there
 (`module: bin/terra.wasm`). `games/terrace` is a whole example, the plugin's
@@ -882,7 +882,7 @@ Rust source in `games/terrace/plugin-src`.
 - **Pure functions.** A function must give the same answer for the same
   arguments: rollback and time travel run ticks again, and a function that kept
   state between calls in the module's memory (a counter, a random generator)
-  would answer differently the second time and desync. `gay-engine test` calls
+  would answer differently the second time and desync. `gay test` calls
   every plugin function twice and fails the test file when the second answer
   differs (`plugin function tally-next gave 1 and then 2 for the same arguments`).
   A cache that gives the same answers is fine.
@@ -1231,7 +1231,7 @@ of its crates is left unused there.
   `web/engine/Cargo.lock` while it builds with them; `git checkout` the two to
   go back.
 - The third-party notices of an engine and a browser module built this way
-  (`gay-engine licenses`, bundles' `THIRD_PARTY_NOTICES`, `engine://notices.yaml`)
+  (`gay licenses`, bundles' `THIRD_PARTY_NOTICES`, `engine://notices.yaml`)
   are made while they build, from the lockfile with the app's crates, so the
   plugin crates and their dependencies are listed with their licences, and the
   plugins under `plugins:` with what `version`, `license` and `notice` say.
@@ -1239,7 +1239,7 @@ of its crates is left unused there.
   (`GAY_PLUGINS_DIR`, through cargo's `[env]`), so use its flags rather than
   writing the `[patch]` by hand.
 - An engine and its browser module built this way have the plugins everywhere:
-  `requires:`, the editor's completion and lint rules, and `gay-engine bundle
+  `requires:`, the editor's completion and lint rules, and `gay bundle
   --web`, which copies the module built last. A stock engine still stops a game
   that `requires:` one with *unknown capability or package*.
 

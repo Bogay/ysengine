@@ -1,4 +1,4 @@
-# Easel tests: run with `gay-engine test games/easel`.
+# Easel tests: run with `gay test games/easel`.
 
 s0 =: test-init(1)
 click =: hash-map("mouse" {"x" 30 "y" 40 "down" true})

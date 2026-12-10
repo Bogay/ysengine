@@ -42,7 +42,7 @@ defn ed-toolbar-play(ui s x y):
   ui =: ui-button(ui "play-fwd" [(x + 192) y 28 28] ">")
   ui =: ui-slider(ui "play-scrub" [(x + 228) y 260 28] cur {"min" lo "max" max((lo + 1) hi) "step" 1 "disabled" (hi <= lo)})
   ui =: ui-label(ui str("tick " cur " (" lo ".." hi ")") (x + 496) (y + 6))
-  # Render what was played so far as a movie (desktop: gay-engine movie).
+  # Render what was played so far as a movie (desktop: gay movie).
   mv =: get(s "play-movie")
   ui =: ui-button(ui "play-movie" [(x + 640) y 70 28] "Movie" {"disabled" (get(mv "status") == "rendering")})
   ui =: ui-tooltip(ui "play-movie-tip" [(x + 640) y 70 28] "Render what you played since Play into movies/ in the game's folder, frame by frame, with sound")

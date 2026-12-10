@@ -70,7 +70,7 @@ export class Folder {
     if (req.op === 'pkg') {
       // The editor's Packages tool fetches with git and HTTP (src/pkg.rs),
       // which a page can't do.
-      throw new Error('pkg: packages change in the desktop editor (gay-engine edit) or with gay-engine pkg');
+      throw new Error('pkg: packages change in the desktop editor (gay edit) or with gay pkg');
     }
     if (req.op === 'code') {
       // The editor's Code tool (src/files.rs `code`): the engine that owns

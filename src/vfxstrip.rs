@@ -1,4 +1,4 @@
-//! `gay-engine vfx-strip <game-dir> <system> --out FILE.png`: a contact sheet
+//! `gay vfx-strip <game-dir> <system> --out FILE.png`: a contact sheet
 //! of a particle system, drawn at several ages side by side into one PNG,
 //! with no window. Reviews and agents read an effect from it the way they
 //! read a `shot`.

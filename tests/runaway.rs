@@ -53,7 +53,7 @@ fn game(tag: &str, phase: &str, body: &str) -> PathBuf {
 }
 
 fn engine() -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_gay-engine"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_gay"));
     c.current_dir(root());
     c
 }

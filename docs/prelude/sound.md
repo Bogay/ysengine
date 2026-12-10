@@ -208,7 +208,7 @@ desktop measured steps exactly 125 ms apart with `"at"`, against 114 and 142 ms 
 
 | | Sound |
 |---|---|
-| `gay-engine run` | the default audio device, through rodio |
+| `gay run` | the default audio device, through rodio |
 | `run --mute`, `replay`, `shot` | silent; each effect prints `[sound] name` or `[music] name`; a voice prints `[sound] name id=car loop` when it starts and `[sound-stop] car` when stopped |
 | no audio device, or built with `--no-default-features` | the same as muted, with one note at start |
 | browser | WebAudio, after the first click or key press on the page; `:mute` in the REPL toggles it |

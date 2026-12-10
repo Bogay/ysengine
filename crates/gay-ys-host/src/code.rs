@@ -1,4 +1,4 @@
-//! Code tooling for the editor's Code tool (and `gay-engine edit --cmd`):
+//! Code tooling for the editor's Code tool (and `gay edit --cmd`):
 //! problems (lint), completions and where a name is defined, worked out from
 //! a game's YS without running it.
 //!
@@ -24,7 +24,7 @@
 //! - `layout` (only when a `lint` request asks with `layout`): how the text is
 //!   laid out, not what it means: trailing spaces or tabs, CRLF line ends, a
 //!   missing final newline, blank lines at the end, and lines longer than
-//!   `max-line` characters when it is given. `gay-engine lint` asks for them.
+//!   `max-line` characters when it is given. `gay lint` asks for them.
 //!
 //! The desktop (src/files.rs) and the browser (web/engine) both answer the
 //! editor's `{"fs" "code" ...}` requests with [`request`], so both see the
@@ -742,7 +742,7 @@ fn find_ops(lines: &[Vec<char>], line: u32, a: &str, b: &str) -> Option<(u32, u3
 }
 
 fn analyze_file(path: &str, text: &str) -> FileInfo {
-    // A script's `#!/usr/bin/env -S gay-engine script` line comes first.
+    // A script's `#!/usr/bin/env -S gay script` line comes first.
     let t = text.trim_start_matches('\u{feff}');
     let after_shebang = if t.starts_with("#!") { t.split_once('\n').map_or("", |(_, rest)| rest) } else { t };
     let headed = after_shebang.starts_with("!ys");
@@ -1200,7 +1200,7 @@ fn core_json(name: &str, doc: &str) -> Json {
 /// `|`/`>` block scalars, where they are text), CRLF line ends, a missing final
 /// newline, blank lines at the end, and (with max_line) lines longer than that
 /// many characters. They don't change what
-/// the code means; `gay-engine fmt` fixes all but the long lines.
+/// the code means; `gay fmt` fixes all but the long lines.
 fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -> Vec<Problem> {
     let mut out = Vec::new();
     let p = |rule: &'static str, line: usize, col: usize, end: usize, msg: String| Problem {
@@ -1293,9 +1293,9 @@ pub enum CodeError {
 ///   `{"refs" [{file line col end decl}]}`: where the game (and, for a
 ///   prelude definition, the prelude) uses what name means there
 /// - `rules` → `{"groups" [{id level what}] "rules" [{id group kind level
-///   summary explain}]}`: every rule (`gay-engine lint --rules`)
+///   summary explain}]}`: every rule (`gay lint --rules`)
 /// - `format` `text` → `{"text" formatted "changed" bool}`: the text laid
-///   out by [`crate::format::format`] (`gay-engine fmt`); an error when it
+///   out by [`crate::format::format`] (`gay fmt`); an error when it
 ///   can't be checked (a syntax error) or would change the code
 /// - `prelude` → `{"text" prelude}` (what `prelude.ys` lines refer to)
 pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Result<Json, CodeError> {
@@ -1419,7 +1419,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 for q in &ps {
                     let mut j = q.json();
                     // A rewrite that keeps the meaning (style.rs), for
-                    // `gay-engine lint --fix` and the LSP's code actions.
+                    // `gay lint --fix` and the LSP's code actions.
                     if matches!(j["group"].as_str(), Some("style" | "complexity"))
                         && let Some(f) = crate::style::fix_for(text, q.rule(), q.line)
                     {

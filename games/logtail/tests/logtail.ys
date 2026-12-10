@@ -1,4 +1,4 @@
-# Logtail tests: `gay-engine test games/logtail`. The source's answers are
+# Logtail tests: `gay test games/logtail`. The source's answers are
 # plain input (input.sources), so a test hands them in; tests never run it.
 
 s0 =: test-init(1)

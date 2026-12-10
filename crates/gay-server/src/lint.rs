@@ -1,5 +1,5 @@
 //! `gay-server lint <app>...`: the engine's lint (crates/gay-ys-host/src/code.rs,
-//! the same rules and lint.yaml as `gay-engine lint`) for a server app. It
+//! the same rules and lint.yaml as `gay lint`) for a server app. It
 //! knows what an isolate loads before the app (gay-server-core code.rs):
 //! the server prelude, and the built-in plugins app.yaml `requires:`, in
 //! place of the game prelude, so `html`, `redirect` or `content-file` are
@@ -13,7 +13,7 @@ use gay_ys_host::rules;
 pub const USAGE: &str = "usage: gay-server lint <app>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json]
   Check each app's main program (app.yaml `main`, main.ys by default) without running it,
   against the server prelude and the packages app.yaml requires, with the rule levels in
-  the app's lint.yaml. The rules are gay-engine lint's: gay-engine lint --rules lists them.
+  the app's lint.yaml. The rules are gay lint's: gay lint --rules lists them.
   Prints one line per problem (app/file:line:col: severity rule: message).
   -D NAME        make a rule or a group an error (-W a warning, -A off), over lint.yaml
   --max-line N   also flag lines longer than N characters
@@ -46,7 +46,7 @@ pub fn parse(args: &[String]) -> Result<(Vec<std::path::PathBuf>, Options), Stri
             "-D" | "--deny" | "-W" | "--warn" | "-A" | "--allow" => {
                 let name = it.next().ok_or(format!("{a} needs a rule or group\n{USAGE}"))?;
                 if rules::rule(name).is_none() && rules::group(name).is_none() && !name.contains('/') {
-                    return Err(format!("{a}: no rule or group is called {name} (gay-engine lint --rules lists them)"));
+                    return Err(format!("{a}: no rule or group is called {name} (gay lint --rules lists them)"));
                 }
                 let level = match a.as_str() {
                     "-D" | "--deny" => "error",

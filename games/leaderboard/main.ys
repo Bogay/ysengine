@@ -5,7 +5,7 @@
 # with a POST, and the top ten come back with a GET.
 #
 #   scripts/mock-leaderboard.py           the server, in another terminal
-#   gay-engine run games/leaderboard
+#   gay run games/leaderboard
 #
 # or, for the real one (docs/leaderboard.md), in backend/ys-leaderboard:
 #   npx wrangler dev                      the same address, Durable Objects and all

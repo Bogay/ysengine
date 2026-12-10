@@ -1,4 +1,4 @@
-# Cubes tests: run with `gay-engine test games/cubes`.
+# Cubes tests: run with `gay test games/cubes`.
 
 s0 =: test-init(7)
 gem =: first(s0.gems)

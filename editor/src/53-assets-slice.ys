@@ -20,7 +20,7 @@
 # [x y w h] "pivot" [px py]}}) "sel" "grid" ({"cell" "offset" "gap"
 # "name"}) "zoom" (nil: fit) "pan" "drag" "pan-at" "name-draft" "saving".
 #
-# `gay-engine edit <dir> --cmd` has the same as the slice command
+# `gay edit <dir> --cmd` has the same as the slice command
 # (90-cmd.ys), through the helpers below.
 
 ED-SLICE-ZOOM-MIN =: 0.25

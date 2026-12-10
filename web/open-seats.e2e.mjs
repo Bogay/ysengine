@@ -2,7 +2,7 @@
 //
 // Open seats (#485, docs/multiplayer.md#open-seats) across the desktop and
 // the browser, with games/campfire (`seats: open`):
-//   1. Ann starts the room alone on the desktop (gay-engine run --net, in
+//   1. Ann starts the room alone on the desktop (gay run --net, in
 //      its own Xvfb display) and plays on her own.
 //   2. Bob drops in from a browser page while she plays: he gets the next
 //      seat, catches up from the relay's log, and the desync check matches
@@ -12,12 +12,12 @@
 //      tick past Bob's leaving, so Ann's game went on without him.
 // Screenshots of Ann's window and Cy's page go to --out (out/ by default).
 // --relay plays through a relay already running (the Worker under
-// `wrangler dev`, say) instead of starting `gay-engine serve`.
+// `wrangler dev`, say) instead of starting `gay serve`.
 // --netcode rollback plays campfire with rollback netcode on both machines
 // (campfire's config says lockstep), so a newcomer catches up and guesses
 // as a rollback game does.
 //
-// Needs target/release/gay-engine, web/engine/pkg (scripts/build-web.sh
+// Needs target/release/gay, web/engine/pkg (scripts/build-web.sh
 // engine), Playwright with Chromium, Xvfb, xdotool and ImageMagick's import.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -35,7 +35,7 @@ for (let a = process.argv.slice(2); a.length;) {
 }
 if (!['', 'lockstep', 'rollback'].includes(opts.netcode)) { console.error(`--netcode ${opts.netcode}: use lockstep or rollback`); process.exit(2); }
 const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
-const bin = `${root}target/release/gay-engine`;
+const bin = `${root}target/release/gay`;
 for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/engine/pkg`, 'scripts/build-web.sh engine']]) {
   if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
 }

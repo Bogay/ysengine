@@ -1,6 +1,6 @@
 # gay-server: HTTP APIs in YS (experimental)
 
-`gay-server` runs a folder of YS that answers HTTP, the way `gay-engine` runs a folder
+`gay-server` runs a folder of YS that answers HTTP, the way `gay` runs a folder
 that is a game. It is its own small binary: ysc (the engine's YS runtime) behind hyper,
 with no window, GPU, sound or JavaScript. The same app also builds into a
 [Cloudflare Worker](#on-cloudflare-workers). The design and the plan for what comes next
@@ -314,15 +314,15 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
 - `blob-read(key start end)`: bytes `start..end` (end exclusive, at most `limits.body-kb`
   of them; `blob-read(key)` from the start) as base64: `{"ok" true "bytes" b64 "start" s
   "end" e "size" whole}`. `upload-read(handle start end)` does the same for an upload.
-- `package-check(handle)`: what a `.gay` package (`gay-engine pkg pack`) uploaded as `handle`
-  holds, read in the host as `gay-engine pkg` reads it: `{"ok" true "name" "version" "hash"
+- `package-check(handle)`: what a `.gay` package (`gay pkg pack`) uploaded as `handle`
+  holds, read in the host as `gay pkg` reads it: `{"ok" true "name" "version" "hash"
   "kind" "description" "engine" "requires" "files" "size"}`, where `hash` is the files'
   `sha256-...` that `plugins.lock` keeps. It refuses (`{"ok" false "error" ..}`) a file that
   isn't a `.gay`, files that don't match the package's index, and a `plugin.yaml` without a
   name and a whole version (`1.2.0`). It also gives `"id"` (plugin.yaml `id:`), `"owner"`
   (its domain) and `"signed"`: nil, or `{"did" "key"}` from a signed package's
   `.gay/signature.json`. `package-check(handle doc)`, with the owner's DID document (as
-  `fetch` gave it), also checks the signature, as `gay-engine pkg add` does: an unsigned
+  `fetch` gave it), also checks the signature, as `gay pkg add` does: an unsigned
   package or a signature that doesn't fit is `{"ok" false}`, one that fits gives `"signed"`
   `"verified" true` and the key's `"multibase"`. The registry package uses it (plugins/registry).
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
@@ -354,7 +354,7 @@ Done by the server, so secrets are compared and checked the safe way:
 - `random-hex(n)`: n random bytes as hex.
 - `verify-jwt(keys token)`, `verify-jwt(keys token {"issuer" i "audience" a})`: a login
   token checked as the relay checks them (signature, expiry, issuer, audience, account;
-  keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
+  keys as `gay token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
   `{"ok" false "error" ..}`.
 - `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
 - `did-signed(doc did key-id message sig)`: does `sig` (Ed25519, base64url) sign `message`
@@ -483,7 +483,7 @@ does. gay-server has the ones that need no engine:
 | [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
 | [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
-| [registry](plugins/registry.md) | a package registry for `gay-engine pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `backend/registry` is an app on it |
+| [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `backend/registry` is an app on it |
 | [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins
@@ -854,7 +854,7 @@ before the next test.
 ## Lint
 
 `gay-server lint <app>...` checks an app's program without running it, with the rules of
-[`gay-engine lint`](lint.md) (its `-D`/`-W`/`-A`, `--strict` and `--json`, `lint.yaml`, `# lint: allow`). It knows
+[`gay lint`](lint.md) (its `-D`/`-W`/`-A`, `--strict` and `--json`, `lint.yaml`, `# lint: allow`). It knows
 what an isolate has loaded before the app: the server prelude and the built-in plugins
 `app.yaml` requires, so `html`, `redirect` or `content-file` are not unknown names, while a
 typo, a name only games have (`draw-rect`) or a YAML slip such as `page: "post" req` still
@@ -865,7 +865,7 @@ gay-server lint backend/docs-site            # one line per problem; exit 1 on a
 gay-server lint backend/docs-site --strict   # warnings fail too
 ```
 
-`gay-engine lint`, `gay-engine lsp` and the editor's Code tool (`gay-engine edit backend/hello`)
+`gay lint`, `gay lsp` and the editor's Code tool (`gay edit backend/hello`)
 check a folder with an `app.yaml` the same way: problems, completion, hover and go to definition
 see the server prelude, not the game's. The editor shows only the Code tool for an app; run it
 with `gay-server dev`.

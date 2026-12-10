@@ -1,21 +1,21 @@
-//! `gay-engine pkg`: get plugins from somewhere, pin them, check them.
+//! `gay pkg`: get plugins from somewhere, pin them, check them.
 //!
-//!   gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
-//!   gay-engine pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
-//!   gay-engine pkg install <game-dir>
-//!   gay-engine pkg verify <game-dir>
-//!   gay-engine pkg list <game-dir>
-//!   gay-engine pkg remove <game-dir> <NAME>
-//!   gay-engine pkg pack <plugin-dir> [--out FILE.gay] [--sign]
-//!   gay-engine pkg key new|show <domain> [--force]  (the signing key; show: the did.json to publish)
-//!   gay-engine pkg show <source> [--subdir DIR]
-//!   gay-engine pkg search <words> [--registry URL]
-//!   gay-engine pkg publish <plugin-dir> [--registry URL]
-//!   gay-engine pkg login <registry>         (the API token on stdin)
-//!   gay-engine pkg yank <owner>/<name>@<version> [--undo] [--registry URL]
+//!   gay pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
+//!   gay pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
+//!   gay pkg install <game-dir>
+//!   gay pkg verify <game-dir>
+//!   gay pkg list <game-dir>
+//!   gay pkg remove <game-dir> <NAME>
+//!   gay pkg pack <plugin-dir> [--out FILE.gay] [--sign]
+//!   gay pkg key new|show <domain> [--force]  (the signing key; show: the did.json to publish)
+//!   gay pkg show <source> [--subdir DIR]
+//!   gay pkg search <words> [--registry URL]
+//!   gay pkg publish <plugin-dir> [--registry URL]
+//!   gay pkg login <registry>         (the API token on stdin)
+//!   gay pkg yank <owner>/<name>@<version> [--undo] [--registry URL]
 //!
 //! `--editor` in place of the game folder works on the editor's own
-//! plugins, which every `gay-engine edit` loads ([`editor_root`]).
+//! plugins, which every `gay edit` loads ([`editor_root`]).
 //!
 //! A package is copied into `plugins/<name>/` and recorded in
 //! `plugins.lock` (src/package.rs): nothing is fetched while a game runs.
@@ -37,21 +37,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const USAGE: &str = "usage:
-  gay-engine pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force] [--registry URL]
-  gay-engine pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
-  gay-engine pkg install <game-dir>
-  gay-engine pkg verify <game-dir>
-  gay-engine pkg list <game-dir>
-  gay-engine pkg remove <game-dir> <NAME>
-  gay-engine pkg pack <plugin-dir> [--out FILE.gay] [--sign] (--sign: .gay/signature.json, signed by the id:'s owner)
-  gay-engine pkg key new|show <domain> [--force]          (the did:web signing key, in the OS keychain or GAY_SIGNING_KEY;
+  gay pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force] [--registry URL]
+  gay pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
+  gay pkg install <game-dir>
+  gay pkg verify <game-dir>
+  gay pkg list <game-dir>
+  gay pkg remove <game-dir> <NAME>
+  gay pkg pack <plugin-dir> [--out FILE.gay] [--sign] (--sign: .gay/signature.json, signed by the id:'s owner)
+  gay pkg key new|show <domain> [--force]          (the did:web signing key, in the OS keychain or GAY_SIGNING_KEY;
                                                            show: the did.json to put at https://<domain>/.well-known/did.json)
-  gay-engine pkg show <source> [--subdir DIR]
-  gay-engine pkg search <words> [--registry URL]
-  gay-engine pkg publish <plugin-dir> [--registry URL]    (token: pkg login, or GAY_REGISTRY_TOKEN)
-  gay-engine pkg login <registry>                         (reads the API token from standard input)
-  gay-engine pkg yank <owner>/<name>@<version> [--undo] [--registry URL]   (signed with the owner's key; --undo puts it back)
---editor in place of <game-dir>: the editor's own plugins, which every gay-engine edit loads
+  gay pkg show <source> [--subdir DIR]
+  gay pkg search <words> [--registry URL]
+  gay pkg publish <plugin-dir> [--registry URL]    (token: pkg login, or GAY_REGISTRY_TOKEN)
+  gay pkg login <registry>                         (reads the API token from standard input)
+  gay pkg yank <owner>/<name>@<version> [--undo] [--registry URL]   (signed with the owner's key; --undo puts it back)
+--editor in place of <game-dir>: the editor's own plugins, which every gay edit loads
 sources: github:owner/repo@tag (a GitHub release's .gay file; no @tag: the newest release),
          reg:name@^1.2 from a registry (--registry, GAY_REGISTRY or plugins.yaml registry:),
          git+https://host/repo#tag-branch-or-commit, git+ssh://..., git+file://...,
@@ -188,7 +188,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
 
 /// The editor's own folder in the user's data folder (`<data>/GAY Engine
 /// editor`, beside its saves): `plugins/` there holds editor plugins that
-/// every `gay-engine edit` loads, with their `plugins.lock`.
+/// every `gay edit` loads, with their `plugins.lock`.
 pub fn editor_root() -> Option<PathBuf> {
     crate::save::user_dir(EDITOR_DATA)?.parent().map(Path::to_path_buf)
 }
@@ -245,7 +245,7 @@ pub fn packages_json(game: &Path) -> Result<Value> {
 /// An editor request `{"fs": "pkg", "op": ..}` on the folder being edited
 /// (src/files.rs): "list" answers `{"packages": [...]}` (packages_json);
 /// "add" (`source`, and `subdir` / `name` optionally), "update" (`name`, or
-/// every package), "install" and "remove" (`name`) do what `gay-engine pkg`
+/// every package), "install" and "remove" (`name`) do what `gay pkg`
 /// does and answer with the new list. They run while the editor waits, so a
 /// fetch holds its frame. Nothing is replaced that was edited since it was
 /// installed unless `force` is true.
@@ -677,8 +677,8 @@ fn same_owner(name: &str, old: &Entry, new: &Entry) -> Result<()> {
     let get = |e: &Entry, k: &str| e.extra.get(k).and_then(Value::as_str).map(str::to_string);
     let Some(was) = get(old, "owner") else { return Ok(()) };
     match get(new, "owner") {
-        None => bail!("{name} was signed by {was}, but this version isn't signed: it may not be theirs (`gay-engine pkg remove {name}` first to take it anyway)"),
-        Some(now) if now != was => bail!("{name} was signed by {was}, but this version by {now}: it isn't the same owner's (`gay-engine pkg remove {name}` first to take it anyway)"),
+        None => bail!("{name} was signed by {was}, but this version isn't signed: it may not be theirs (`gay pkg remove {name}` first to take it anyway)"),
+        Some(now) if now != was => bail!("{name} was signed by {was}, but this version by {now}: it isn't the same owner's (`gay pkg remove {name}` first to take it anyway)"),
         Some(_) => {}
     }
     if get(old, "key") != get(new, "key") {
@@ -708,7 +708,7 @@ fn did_document(did: &str) -> Result<Value> {
     let status = resp.status().as_u16();
     let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
     if status != 200 {
-        bail!("{did}'s DID document ({url}): {status}; its owner publishes it with `gay-engine pkg key show {domain}`");
+        bail!("{did}'s DID document ({url}): {status}; its owner publishes it with `gay pkg key show {domain}`");
     }
     let crate::load::Json(v) = load::<crate::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
     Ok(v)
@@ -724,7 +724,7 @@ fn signing_key(domain: &str) -> Result<ed25519_dalek::SigningKey> {
             let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no signing key: set GAY_SIGNING_KEY (the OS keychain can't be reached: {e})"))?;
             match keys.get(&key_id(domain)) {
                 Ok(Some(k)) => k,
-                Ok(None) => bail!("no signing key for {domain}: run `gay-engine pkg key new {domain}` (or set GAY_SIGNING_KEY)"),
+                Ok(None) => bail!("no signing key for {domain}: run `gay pkg key new {domain}` (or set GAY_SIGNING_KEY)"),
                 Err(e) => bail!("the OS keychain: {e} (or set GAY_SIGNING_KEY)"),
             }
         }
@@ -880,7 +880,7 @@ fn add_deps(game: &Path, name: &str, requires: &[plugin_manifest::Required], src
             continue;
         }
         eprintln!(
-            "warning: {name} needs the plugin {}, which this game doesn't have and {} has no plugins/{r} beside it: add it with `gay-engine pkg add`",
+            "warning: {name} needs the plugin {}, which this game doesn't have and {} has no plugins/{r} beside it: add it with `gay pkg add`",
             id.as_deref().unwrap_or(r),
             src.text()
         );
@@ -1106,13 +1106,13 @@ fn add_requires(game: &Path, name: &str, p: &package::Published, reg: &crate::re
             if let (Some(min), Some(have)) = (min, &have)
                 && package::Version::parse(have) < package::Version::parse(min)
             {
-                eprintln!("warning: {name} needs {r} {min} or newer, but this game has {r} {have}: `gay-engine pkg update {r}`");
+                eprintln!("warning: {name} needs {r} {min} or newer, but this game has {r} {have}: `gay pkg update {r}`");
             }
             continue;
         }
         if !id.contains('/') {
             if !needs_no_folder(r) {
-                eprintln!("warning: {name} needs {r}, which isn't a built-in plugin: add it with `gay-engine pkg add`");
+                eprintln!("warning: {name} needs {r}, which isn't a built-in plugin: add it with `gay pkg add`");
             }
             continue;
         }
@@ -1225,7 +1225,7 @@ fn verify(game: &Path) -> Result<()> {
     let mut bad = Vec::new();
     for (name, e) in &lock.packages {
         match changed(game, name, e)? {
-            None => bad.push(format!("{name}: plugins/{name} is missing (`gay-engine pkg install` gets it)")),
+            None => bad.push(format!("{name}: plugins/{name} is missing (`gay pkg install` gets it)")),
             Some(true) => bad.push(format!("{name}: plugins/{name} was changed since it was installed")),
             Some(false) => println!("ok {name}"),
         }

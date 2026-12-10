@@ -31,7 +31,7 @@ Conventions:
 - **Keys are strings.** State comes back from JSON, so use `"x"`, not `:x`.
 - **Doc comments.** Start the file with `# ---- name: one-line summary ----`
   and the module's notes, then a blank line. Put `#` lines directly above
-  each public definition (no blank line between); `gay-engine doc` shows them
+  each public definition (no blank line between); `gay doc` shows them
   (see `docs/doc-comments.md`). `# ---- heading` blocks start sections.
 - **Tests** go in `tests/<name>.ys` and run with `cargo test prelude_tests`.
   A test file ends with `=>: check(expect(label got want) near(label got want) ...)`

@@ -409,7 +409,7 @@ export class Game {
     // game's own as the page fetches them: code, scene files and data.
     this.overlay = null;
     this.sceneEditPending = null;   // input.scene-edit for the next update (filesEdited)
-    // Editor commands from the page (command(), as `gay-engine edit --cmd`
+    // Editor commands from the page (command(), as `gay edit --cmd`
     // sends them): one at a time in input.cmd, answered by a cmd-reply effect.
     this.cmds = [];
     this.cmdSent = false;
@@ -678,7 +678,7 @@ export class Game {
 
   /**
    * scenes/, prefabs/, animations/, tilesets/ and particles/*.yaml plus input.yaml (src/scenes.rs), as one scenes.json:
-   * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
+   * parsed by `gay bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
@@ -782,7 +782,7 @@ export class Game {
 
   /** The studio changed scene files in the overlay: read them again, and
    *  send what changed to the game as input.scene-edit in its next update
-   *  (scene-edited, as `gay-engine run` does when the files change on disk).
+   *  (scene-edited, as `gay run` does when the files change on disk).
    *  Answers that edit, or null when nothing changed. */
   async filesEdited() {
     return this.exclusive(async () => {
@@ -1828,7 +1828,7 @@ export class Game {
   }
 
   /** Where user:// paths are (src/files.rs Files::user): the game's user/
-   *  folder through serve.py, like `gay-engine run`; else the page's
+   *  folder through serve.py, like `gay run`; else the page's
    *  private storage (OPFS), under gay-engine/<game>/user, which stays
    *  across visits like the save slots; else memory. The editor game has
    *  none; a hosted game without serve.py keeps them in memory, like its
@@ -1900,7 +1900,7 @@ export class Game {
     return files;
   }
 
-  /** The game folder's files that `gay-engine bundle --web` ships, from its
+  /** The game folder's files that `gay bundle --web` ships, from its
    *  game/files.json ([path, size] pairs), each fetched on its first read
    *  (fs.js Shipped). None where there is no files.json (the REPL's games). */
   async shippedFiles() {

@@ -1,5 +1,5 @@
 // node backend/registry/e2e.mjs: the registry app on gay-server and on
-// wrangler dev, driven by gay-engine pkg (publish, search, add reg:, update)
+// wrangler dev, driven by gay pkg (publish, search, add reg:, update)
 // and by fetch (what pkg doesn't send: other accounts, yanks, owners, a
 // wrong name or version, a file that isn't a package, a bad signature).
 // A DID server here gives example.org's DID document (the test key, a seed
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../..');
 const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
-const gayEngine = resolve(process.env.GAY_ENGINE || join(root, 'target/release/gay-engine'));
+const gayEngine = resolve(process.env.GAY_ENGINE || join(root, 'target/release/gay'));
 for (const bin of [gayServer, gayEngine]) {
   if (!existsSync(bin)) {
     console.log(`skip: no ${bin} (cargo build --release)`);
@@ -72,7 +72,7 @@ async function start(name, cmd, args, opts) {
   };
 }
 
-// gay-engine pkg ...: [exit code, output].
+// gay pkg ...: [exit code, output].
 function pkg(args, env = {}) {
   try {
     const out = execFileSync(gayEngine, ['pkg', ...args], { encoding: 'utf8', env: { ...process.env, RUST_BACKTRACE: '0', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -89,7 +89,7 @@ const SIGNING_KEY = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc';
 const TEST_KEY = 'z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z';
 const OTHER_KEY = 'z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
 
-// A yank signed with the test key, as gay-engine pkg yank sends it
+// A yank signed with the test key, as gay pkg yank sends it
 // (src/package.rs yank_message).
 function signedYank(id, version, yanked) {
   const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(SIGNING_KEY, 'base64url')]);
@@ -157,7 +157,7 @@ async function checks(base, where) {
   const [s2, again] = await call('POST', '/api/tokens', { body: { name: 'ann', password: 'correct horse' } });
   check(`${where}: another token for the same account`, [s2, again.name], [200, 'ann']);
 
-  // gay-engine pkg publish: signs, packs, sends, and the registry checks
+  // gay pkg publish: signs, packs, sends, and the registry checks
   // the signature against example.org's DID document.
   const reg = ['--registry', base];
   const ID = 'example.org/trail';

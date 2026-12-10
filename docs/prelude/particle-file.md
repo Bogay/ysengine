@@ -47,7 +47,7 @@ attribute) and `boom` (flat shorthand).
   `input.scene-edit` under `"particles"` (`{name system-or-null}`), like the
   other scene files; the editor's live overrides cover them too. They are not
   in the state, so a game that wants the latest keeps them itself.
-- `gay-engine bundle` carries `particles/` (in `scenes.json`, as for scenes).
+- `gay bundle` carries `particles/` (in `scenes.json`, as for scenes).
 - A file may say `format: 1`; a newer format stops the game with an error that
   names the file (docs/stability.md).
 - A key the engine doesn't know (at the top of the file, in a block's settings or
@@ -328,14 +328,14 @@ What changes in a 3D file:
 `vfx-quality` (0 to 1) is the share of particles drawn: each particle is kept or
 dropped by its own hash, so lowering it thins an effect evenly and the same
 particles stay. Set it in `config` (`vfx-quality: 0.5`) or with
-`gay-engine run --vfx-quality 0.5`; in the browser, `?vfx-quality=0.5`. Canvas
+`gay run --vfx-quality 0.5`; in the browser, `?vfx-quality=0.5`. Canvas
 2D draws at most half (0.5) unless the page asks for more. `shot`, `movie`,
 `vfx-strip` and tests draw everything (1) unless given `--vfx-quality`.
 
 ### Contact sheets
 
 ```bash
-gay-engine vfx-strip games/sparks fire --out out/fire.png
+gay vfx-strip games/sparks fire --out out/fire.png
 ```
 
 draws the system at several ages side by side into one PNG, each cell labelled

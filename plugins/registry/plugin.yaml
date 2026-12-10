@@ -5,4 +5,4 @@ version: "0.1.0"
 engine: "0.3"
 kind: ys
 requires: [auth]
-description: A package registry for gay-engine pkg - index, search, files, publish with a checked .gay, yank and owners - on gay-server or Cloudflare Workers.
+description: A package registry for gay pkg - index, search, files, publish with a checked .gay, yank and owners - on gay-server or Cloudflare Workers.

@@ -1,4 +1,4 @@
-//! `gay-engine lsp`: a Language Server Protocol server for YS games, over
+//! `gay lsp`: a Language Server Protocol server for YS games, over
 //! stdin and stdout, so editors such as VS Code, Neovim, Helix and Zed get
 //! the Code tool's analysis (gay_ys_host::code): problems as you type,
 //! completion, signature help, hover and go to definition.
@@ -25,10 +25,10 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use gay_ys_host::code;
 
-const USAGE: &str = "usage: gay-engine lsp [--stdio]
+const USAGE: &str = "usage: gay lsp [--stdio]
 
 Runs a Language Server Protocol server for YS games on stdin and stdout.
-Point your editor's LSP client at `gay-engine lsp` for *.ys files (see docs/lsp.md).";
+Point your editor's LSP client at `gay lsp` for *.ys files (see docs/lsp.md).";
 
 /// How many completions one request returns; the list is marked incomplete,
 /// so the editor asks again as the name grows.
@@ -137,10 +137,11 @@ pub struct Server {
     shut_down: bool,
 }
 
-/// Does the text start with a `gay-engine script` line (`#!...gay-engine script`)?
+/// Does the text start with a `gay script` line (`#!...gay script`, or the
+/// older `gay-engine script`)?
 pub fn is_script(text: &str) -> bool {
     let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
-    first.starts_with("#!") && first.contains("gay-engine script")
+    first.starts_with("#!") && (first.contains("gay script") || first.contains("gay-engine script"))
 }
 
 impl Server {
@@ -308,7 +309,7 @@ impl Server {
 
     /// Ask the analysis about the game (or server app) the file at path is in.
     fn ask(&self, path: &Path, mut req: Value) -> Result<Value, String> {
-        // A script (`#!/usr/bin/env -S gay-engine script`): the file alone,
+        // A script (`#!/usr/bin/env -S gay script`): the file alone,
         // with the server and script preludes (docs/scripts.md).
         if let Some(text) = self.text_of(path).filter(|t| is_script(t)) {
             // Named as its place names it (main.ys, when it is in no game).
@@ -483,7 +484,7 @@ impl Server {
         Some(Value::Array(locs))
     }
 
-    /// `gay-engine fmt` on the document: one edit over the whole text, none
+    /// `gay fmt` on the document: one edit over the whole text, none
     /// when it is formatted already (or is the read-only prelude). A text
     /// that can't be formatted safely is a failed request with the reason.
     fn formatting(&self, p: &Value) -> Result<Value, (i64, String)> {
@@ -925,7 +926,7 @@ mod tests {
     #[test]
     fn checks_a_script_with_the_script_prelude() {
         let d = tmp("script");
-        let text = "#!/usr/bin/env -S gay-engine script\n!ys-0\ndefn main(p):\n  asks:\n    t =: ask(read-file(p))\n    say: yaml/dump(t) ARGV\n    warn: draw-rect(1)\n";
+        let text = "#!/usr/bin/env -S gay script\n!ys-0\ndefn main(p):\n  asks:\n    t =: ask(read-file(p))\n    say: yaml/dump(t) ARGV\n    warn: draw-rect(1)\n";
         std::fs::write(d.join("tool.ys"), text).unwrap();
         let mut s = Server::new(None);
         let uri = path_to_uri(&d.join("tool.ys"));

@@ -17,7 +17,7 @@ fn bundled_game_without_a_display_logs_why() {
     let data = std::env::temp_dir().join(format!("gay-crash-data-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     let _ = std::fs::remove_dir_all(&out);
-    let made = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let made = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .args(["bundle", "games/hello", "--out"])
         .arg(&out)
@@ -25,7 +25,7 @@ fn bundled_game_without_a_display_logs_why() {
         .unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     // The bundle starts its game with no arguments; there is no display.
-    let run = Command::new(out.join("gay-engine"))
+    let run = Command::new(out.join("gay"))
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("WAYLAND_SOCKET")

@@ -19,7 +19,7 @@ fn tmp(name: &str) -> PathBuf {
 #[test]
 fn bundled_game_saves_in_the_user_data_folder() {
     let out = tmp("bundle");
-    let made = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let made = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .args(["bundle", "games/hello", "--out"])
         .arg(&out)
@@ -32,7 +32,7 @@ fn bundled_game_saves_in_the_user_data_folder() {
     std::fs::write(out.join("game/saves/main.json"), "{\"best\": 7}").unwrap();
     let data = tmp("data");
     // No display: the game stops after opening its saves, before the window.
-    let run = Command::new(out.join("gay-engine"))
+    let run = Command::new(out.join("gay"))
         .env("XDG_DATA_HOME", &data)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
@@ -54,7 +54,7 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), "!ys-0\n\ndefn init(env):\n  no-such-function(1)\n\ndefn update(state input): state\n\ndefn view(state): vector()\n").unwrap();
     let png = dir.join("shot.png");
-    let run = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let run = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("shot")
         .arg(&dir)
@@ -69,7 +69,7 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
     assert!(png.is_file(), "the picture with the error is still saved");
 
     // A working game still passes.
-    let ok = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let ok = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .args(["shot", "games/hello", "--out"])
         .arg(dir.join("hello.png"))
@@ -80,7 +80,7 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
     let small = image::image_dimensions(dir.join("hello.png")).unwrap();
 
     // --scale draws the picture that many times as big.
-    let big = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let big = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .args(["shot", "games/hello", "--scale", "2", "--out"])
         .arg(dir.join("hello-2x.png"))
@@ -89,7 +89,7 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
         .unwrap();
     assert!(big.status.success(), "{}", String::from_utf8_lossy(&big.stderr));
     assert_eq!(image::image_dimensions(dir.join("hello-2x.png")).unwrap(), (small.0 * 2, small.1 * 2));
-    let bad = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let bad = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .args(["shot", "games/hello", "--scale", "0", "--out"])
         .arg(dir.join("hello-0.png"))
@@ -105,7 +105,7 @@ fn movie_writes_frames_a_gif_and_a_video() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let movie = |out: &Path, more: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        Command::new(env!("CARGO_BIN_EXE_gay"))
             .current_dir(root())
             .args(["movie", "games/tumble", "--input", "games/tumble/demo.jsonl", "--out"])
             .arg(out)
@@ -174,7 +174,7 @@ fn movie_mixes_the_sound_in() {
     }
     std::fs::write(dir.join("serve.jsonl"), rec).unwrap();
     let movie = |out: &Path, more: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        Command::new(env!("CARGO_BIN_EXE_gay"))
             .current_dir(root())
             .args(["movie", "games/pong", "--input"])
             .arg(dir.join("serve.jsonl"))

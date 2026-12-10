@@ -1,5 +1,5 @@
 !ys-0
-# Aseprite demo tests: run with `gay-engine test games/aseprite-demo`.
+# Aseprite demo tests: run with `gay test games/aseprite-demo`.
 # The clips are the ones aseprite-import wrote from aseprite/hero.json.
 
 s0 =: test-init(1)

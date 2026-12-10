@@ -152,7 +152,7 @@ mod tests {
     }
 
     /// The built-in editor's config names this engine's release line, so
-    /// `gay-engine edit` warns only about the game (#646; scripts/release.sh bumps it).
+    /// `gay edit` warns only about the game (#646; scripts/release.sh bumps it).
     // Reads the engine's files: not where gay-server-core includes this file.
     #[cfg(not(server_core))]
     #[test]

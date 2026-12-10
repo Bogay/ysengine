@@ -1,4 +1,4 @@
-//! package-check (the registry's publish): a .gay checked as gay-engine pkg does.
+//! package-check (the registry's publish): a .gay checked as gay pkg does.
 //! The flows over HTTP are in backend/registry/e2e.mjs.
 
 use serde_json::json;

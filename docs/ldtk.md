@@ -16,7 +16,7 @@ editor's tools, path preview).
    prefab each entity uses and which IntGrid values are solid.
 3. Import from the editor's **ldtk-import** tool, and turn on **Watch**: from
    then on, saving in LDtk imports again, and the editor (and the game, in
-   Play or `gay-engine run`) reloads the changed levels.
+   Play or `gay run`) reloads the changed levels.
 4. The game knows only scenes: it spawns `scenes/<level>.yaml`, finds
    entities by id, prefab or tag, reads LDtk's fields from `props`, walls from
    the IntGrid layer (`scene-tilemaps`, `tilemap-move`, `scene-path`), and
@@ -57,7 +57,7 @@ again, and the list at the top picks another one.
 
 ## Commands
 
-From an agent, a script or a terminal (`gay-engine edit <dir> --cmd`, see
+From an agent, a script or a terminal (`gay edit <dir> --cmd`, see
 [the editor](editor.md#commands-for-agents-and-scripts)):
 
 | Command | Does |
@@ -68,7 +68,7 @@ From an agent, a script or a terminal (`gay-engine edit <dir> --cmd`, see
 | `{cmd: ldtk-init, file: ldtk/world.ldtk}` | Write a starter `ldtk/import.yaml`; `force: true` replaces one that is there |
 
 ```bash
-gay-engine edit games/mygame --cmd '[{cmd: ldtk-import, file: ldtk/world.ldtk},
+gay edit games/mygame --cmd '[{cmd: ldtk-import, file: ldtk/world.ldtk},
   {cmd: open, scene: Level_0}, {cmd: shot, out: out/level0.png}]'
 ```
 
@@ -119,8 +119,8 @@ warns about them.
 
 `games/ldtk-demo` is LDtk's "Typical TopDown" sample (MIT; its licence is in
 `games/ldtk-demo/assets/LDtk-LICENSE.txt`) as a small game: three rooms, keys,
-doors and buttons. Run it with `gay-engine run games/ldtk-demo`, or open it in
-the editor (`gay-engine edit games/ldtk-demo`) and pick **ldtk-import**.
+doors and buttons. Run it with `gay run games/ldtk-demo`, or open it in
+the editor (`gay edit games/ldtk-demo`) and pick **ldtk-import**.
 
 - `ldtk/world.ldtk` is the project as LDtk saved it, with its tileset pointed
   at `../assets/TopDown_by_deepnight.png`.
@@ -140,7 +140,7 @@ the editor (`gay-engine edit games/ldtk-demo`) and pick **ldtk-import**.
 
 To try the round trip, open the project in LDtk, move a door or paint a wall,
 and save with the editor's Watch on: the scene reloads in the editor, and a
-running `gay-engine run games/ldtk-demo` reloads the level.
+running `gay run games/ldtk-demo` reloads the level.
 
 ## Not done
 

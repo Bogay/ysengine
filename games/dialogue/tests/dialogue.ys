@@ -1,4 +1,4 @@
-# Dialogue tests: run with `gay-engine test games/dialogue`.
+# Dialogue tests: run with `gay test games/dialogue`.
 
 s0 =: test-init(1)
 # Half a second types 20 characters; space shows the rest, then moves on.

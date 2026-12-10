@@ -18,7 +18,7 @@
 //! `$$$` any number of forms. `inside` and `not-inside` take a pattern, or
 //! `defn NAME` for the body of that function. The message may name the
 //! metavariables (`$X`). A fix is a YS template using them, offered as the
-//! LSP's quick fix on a call written on one line; `gay-engine lint --fix`
+//! LSP's quick fix on a call written on one line; `gay lint --fix`
 //! doesn't make custom fixes, since nothing proves they keep the meaning.
 
 use serde_json::Value as Json;

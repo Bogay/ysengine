@@ -1,4 +1,4 @@
-# The trail plugin and its settings: run with `gay-engine test games/sparks trail`.
+# The trail plugin and its settings: run with `gay test games/sparks trail`.
 
 s0 =: test-init(7)
 moves =: map(\(hash-map("mouse" hash-map("x" (_ * 10) "y" 50))) range(1 21))

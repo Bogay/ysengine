@@ -34,7 +34,7 @@
 # "pan-at" "naming" (a new tileset's name, being typed) "tname" (a new
 # terrain's name).
 #
-# `gay-engine edit <dir> --cmd` has terrain-bits (90-cmd.ys), through the
+# `gay edit <dir> --cmd` has terrain-bits (90-cmd.ys), through the
 # helpers below.
 
 # The bit of each of a tile's nine parts, by row then column (0 is the

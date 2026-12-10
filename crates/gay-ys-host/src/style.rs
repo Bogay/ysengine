@@ -6,7 +6,7 @@
 //! (`vec(map(f xs))` to `mapv(f xs)`), offered only when the call is on one
 //! line and the rewritten file compiles to the same code once the rule's
 //! own rewrite is applied to the old code ([`same_meaning`]). That is what
-//! `gay-engine lint --fix` applies and the LSP offers as a code action.
+//! `gay lint --fix` applies and the LSP offers as a code action.
 
 use crate::traps::Trap;
 use std::collections::HashMap;

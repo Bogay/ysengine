@@ -1,7 +1,7 @@
-//! `gay-engine bundle`: package one game so it runs without the repo.
+//! `gay bundle`: package one game so it runs without the repo.
 //!
-//!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--engine FILE]
-//!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]
+//!   gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]
+//!   gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]
 //!
 //! The game's `bundle.ignore` (gitignore syntax, see [`Ignore`]) leaves files out
 //! of both; the summary says how many each line removed.
@@ -91,7 +91,7 @@ struct Opts {
     engine: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage:\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]";
+const USAGE: &str = "usage:\n  gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]";
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     let game = PathBuf::from(args.next().context(USAGE)?);
@@ -272,7 +272,7 @@ impl Engine {
     fn this() -> Result<Engine> {
         let exe = std::env::current_exe().context("finding the gay-engine binary")?;
         let bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
-        let file_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay-engine").to_string();
+        let file_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay").to_string();
         Ok(Engine { file_name, bytes, os: Os::this(), unchecked: None })
     }
 
@@ -1218,7 +1218,7 @@ mod tests {
         // on this system, so it is taken with a note).
         #[cfg(unix)]
         {
-            let win = dir.join("gay-engine.exe");
+            let win = dir.join("gay.exe");
             fs::write(&win, b"MZ\x90\x00not really").unwrap();
             let engine = Engine::given(&win).unwrap();
             assert_eq!(engine.os, Os::Windows);
@@ -1226,7 +1226,7 @@ mod tests {
             let out = tmp("engine-out-win");
             run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", win.to_str().unwrap()])).unwrap();
             let readme = fs::read_to_string(out.join("README.txt")).unwrap();
-            assert!(readme.contains("%APPDATA%") && readme.contains("Start gay-engine.exe"), "{readme}");
+            assert!(readme.contains("%APPDATA%") && readme.contains("Start gay.exe"), "{readme}");
             let _ = fs::remove_dir_all(&out);
         }
         let _ = fs::remove_dir_all(&out);

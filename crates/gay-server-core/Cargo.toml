@@ -31,7 +31,7 @@ unicode-normalization = "0.1"
 rsa = { version = "0.9", default-features = false, features = ["sha2"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 # The package-check ask reads a .gay (a zip) with src/load_archive.rs and
-# src/package.rs, as gay-engine pkg does (the registry app checks uploads).
+# src/package.rs, as gay pkg does (the registry app checks uploads).
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"

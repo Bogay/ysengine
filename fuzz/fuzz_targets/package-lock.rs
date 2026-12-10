@@ -1,4 +1,4 @@
-//! `plugins.lock`: the packages `gay-engine pkg` installed, read and written back.
+//! `plugins.lock`: the packages `gay pkg` installed, read and written back.
 //! The case itself is gay_fuzz_cases::run (crates/fuzz-cases).
 #![no_main]
 use gay_fuzz_cases::{run, InputKind};

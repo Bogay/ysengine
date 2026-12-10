@@ -1,6 +1,6 @@
 !ys-0
 
-# The scene editor, built into the engine: `gay-engine edit games/tumble`.
+# The scene editor, built into the engine: `gay edit games/tumble`.
 # It is a GAY Engine game itself (dogfooding): the game being edited runs
 # beside it in its own process (88-host.ys) and shows in the middle; the
 # scene files are read and written with fs effects (87-fs.ys); the panels
@@ -82,7 +82,7 @@ defn init(env):
     # Under the browser studio's Scene mode (web/edit.js?studio).
     embedded:: boolean(get-in(env ["edit" "embedded"]))
     cam-overlay: true
-  # Without env.edit this editor is not running under `gay-engine edit`:
+  # Without env.edit this editor is not running under `gay edit`:
   # it is hosted by another editor (editing editor/ itself) or run as a
   # plain game, so it has no folder and no game of its own; it shows its
   # panels as a preview.
@@ -90,7 +90,7 @@ defn init(env):
   cond:
     app: ed-server-app-init(s get(app "main" "main.ys") prefs)
     get(env "edit"): apply(fx s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() ed-lang-list() fs-list("fx-plist" "particles") fs-list("fx-vlist" "vfx") host-open(GAME ".") ed-watch() ed-input-read("input-file") concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
-    else: apply(fx merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true}) concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
+    else: apply(fx merge(s {"msg" "preview - no folder or game here (not under gay edit)" "preview" true}) concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
 
 # A gay-server app (an app.yaml in the folder, docs/server.md): no game to
 # host or play and no scenes, so the editor opens its program in the Code

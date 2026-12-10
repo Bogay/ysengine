@@ -1,6 +1,6 @@
 !ys-0
 
-# Umbra tests: run with `gay-engine test games/umbra`.
+# Umbra tests: run with `gay test games/umbra`.
 
 s0 =: test-init(1)
 v0 =: test-view(s0)

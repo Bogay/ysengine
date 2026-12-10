@@ -1,4 +1,4 @@
-# Sprites tests: run with `gay-engine test games/sprites`.
+# Sprites tests: run with `gay test games/sprites`.
 
 s0 =: test-init(1)
 right =: hash-map("keys" {"right" true})

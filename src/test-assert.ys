@@ -1,4 +1,4 @@
-# Assertions for test files (`gay-engine test` and src/prelude/tests).
+# Assertions for test files (`gay test` and src/prelude/tests).
 # Each returns nil on success or a failure message; a test file ends with
 #   =>: check(expect(...) near(...) ...)
 # which returns the list of failures.
