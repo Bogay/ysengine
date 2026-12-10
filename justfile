@@ -47,9 +47,9 @@ web *args:
 serve: web
     python3 web/serve.py
 
-# Bundle the browser REPL into out/artifact/ for static hosting
-artifact:
-    web/build-artifact.sh
+# Bundle the browser REPL into out/artifact/ for static hosting (--site: out/site-repl/, the website's /repl/)
+artifact *args:
+    web/build-artifact.sh {{args}}
 
 # --- release ---------------------------------------------------------------------
 

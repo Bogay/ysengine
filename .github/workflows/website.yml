@@ -2,7 +2,9 @@
 # (Actions > Website > Run workflow). It runs only when started by hand, like Release.
 #
 # It builds gay-server, exports the site to backend/website/dist/site (static files
-# only; exporting fails on a broken link between the docs) and runs `wrangler deploy`
+# only; exporting fails on a broken link between the docs), builds the browser REPL
+# into its /repl/ (web/build-artifact.sh --site, in place of the note the export
+# copies there from public/repl/) and runs `wrangler deploy`
 # with backend/website/wrangler.toml, which puts that folder on Cloudflare as static
 # assets, with no Worker script.
 #
@@ -18,6 +20,10 @@ on:
         description: "The branch, tag or commit to deploy"
         type: string
         default: main
+      repl:
+        description: "Build the browser REPL into /repl/ (about 10 minutes; off leaves the note)"
+        type: boolean
+        default: true
       dry_run:
         description: "Build and export only; check the upload with wrangler deploy --dry-run"
         type: boolean
@@ -57,6 +63,17 @@ jobs:
           rm -rf backend/website/dist
           target/release/gay-server export backend/website
           echo "Exported $(find backend/website/dist/site -type f | wc -l) files from $(git rev-parse --short HEAD)." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Installs the wasm32 target and wasm-bindgen-cli, builds the engine's
+      # wasm module and the physics, and bundles the REPL with every games/ game.
+      - name: Build the browser REPL
+        if: inputs.repl
+        run: |
+          web/build-artifact.sh --site > /dev/null
+          rm -rf backend/website/dist/site/repl
+          cp -r out/site-repl backend/website/dist/site/repl
+          echo "REPL: $(find out/site-repl -type f | wc -l) files, $(du -sh out/site-repl | cut -f1)." \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@v4

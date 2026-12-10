@@ -5,11 +5,24 @@
 # src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
+#
+#   web/build-artifact.sh          # out/artifact/, the page as a fragment
+#   web/build-artifact.sh --site   # out/site-repl/, a whole page whose title links to
+#                                  # the site's home: the project website's /repl/
+#                                  # (the Website workflow copies it there)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+site=0
+for a in "$@"; do
+  case "$a" in
+    --site) site=1 ;;
+    *) echo "usage: web/build-artifact.sh [--site]" >&2; exit 2 ;;
+  esac
+done
 # The engine's module and the physics; the REPL's games need both.
 scripts/build-web.sh
 out=out/artifact
+[ "$site" = 0 ] || out=out/site-repl
 rm -rf "$out" && mkdir -p "$out/src"
 cp web/*.js web/style.css "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
@@ -52,9 +65,18 @@ print(json.dumps(game_files(sys.argv[1])))' "$g" > "$out/$g/files.json"
     [ -e "$out/$g/$f" ] || { mkdir -p "$(dirname "$out/$g/$f")" && cp "$g/$f" "$out/$g/$f"; }
   done
 done
-python3 - "$out/index.html" <<'PY'
+python3 - "$out/index.html" "$site" <<'PY'
 import re, sys
 html = open('web/index.html').read()
+if sys.argv[2] == '1':
+    # A whole page on the website: the root is its own folder, and the
+    # header's name goes back to the site's home.
+    for a, b in [('</title>', '</title>\n<meta name="ysweb-root" content="./">'),
+                 ('<strong>GAY Engine</strong>', '<a href="/" class="home"><strong>GAY Engine</strong></a>')]:
+        assert a in html, f'web/index.html has no {a}'
+        html = html.replace(a, b, 1)
+    open(sys.argv[1], 'w').write(html)
+    sys.exit()
 head = re.search(r'<head>(.*)</head>', html, re.S).group(1)
 body = re.search(r'<body>(.*)</body>', html, re.S).group(1)
 head = '\n'.join(l for l in head.strip().splitlines()
