@@ -1,5 +1,5 @@
-# The windows package's own tests (a copy of packages/windows/tests/windows.ys, so check.sh
-# runs them with the game.
+# The windows package's own tests: a copy of packages/windows/tests/windows.ys,
+# so they run with the game.
 
 
 in =:: {"windows": {"main": {"xy": [100, 50], "size": [300, 200], "focused": true},
