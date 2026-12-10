@@ -191,8 +191,8 @@ defn config()::
 On the desktop transparency needs a compositor: macOS and Windows have one, and on Linux
 Wayland does, as do X11 desktops that run one. On Windows the engine presents through
 DirectComposition on DX12 for it; a driver that can only draw opaque windows gives a one-line
-warning and an opaque window. In the browser the canvas is see-through, so the page shows
-behind it. `shot` of a transparent game saves a PNG with alpha. `games/pebble` is a desktop pet
+warning and an opaque window. In the browser the canvas is see-through on WebGPU, so the page
+shows behind it; WebGL2 canvases are opaque (a one-line note in the log). `shot` of a transparent game saves a PNG with alpha. `games/pebble` is a desktop pet
 built this way.
 
 ## `init(env)`

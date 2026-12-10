@@ -338,16 +338,16 @@ impl Renderer {
         self.gpu.linear = mode == "linear";
     }
 
-    /// The game's `hdr` config: draw in 16-bit float colour. Returns why
-    /// not when this GPU can't (the game then draws in 8 bits).
     /// The game's `transparent` config: the canvas shows the page behind
     /// it where the frame is clear. Returns why not when this canvas can
     /// only be opaque.
     #[wasm_bindgen(js_name = setTransparent)]
     pub fn set_transparent(&mut self, on: bool) -> Option<String> {
-        let mode = if on { gpu::see_through_mode(&self.alpha_modes) } else { Some(wgpu::CompositeAlphaMode::Opaque) };
+        // Off: the canvas's own default (the first mode it offers, as
+        // get_default_config chose), which may not be Opaque.
+        let mode = if on { gpu::see_through_mode(&self.alpha_modes) } else { self.alpha_modes.first().copied() };
         let Some(mode) = mode else {
-            return Some("transparent: this canvas can only be opaque".to_string());
+            return on.then(|| "transparent: this canvas can only be opaque".to_string());
         };
         self.gpu.transparent = on;
         if self.config.alpha_mode != mode {
@@ -357,6 +357,8 @@ impl Renderer {
         None
     }
 
+    /// The game's `hdr` config: draw in 16-bit float colour. Returns why
+    /// not when this GPU can't (the game then draws in 8 bits).
     #[wasm_bindgen(js_name = setHdr)]
     pub fn set_hdr(&mut self, on: bool) -> Option<String> {
         self.gpu.set_hdr(on)
