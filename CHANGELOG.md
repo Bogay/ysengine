@@ -20,6 +20,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   plugins that define the same name now stop the game with an error naming
   both files (it was a warning). See docs/plugins.md, "Names".
 
+- **Servers** (`config` `servers: {hall: "http://localhost:8787"}`): a game names the servers
+  it talks to, reads their addresses from `env.servers`, and `--server hall=https://...`
+  (desktop) or `?server.hall=https://...` (browser) points one at a deployed copy with no code
+  change. Their hosts join the `http` allow-list. See docs/prelude/http.md, "Servers".
 - **Asks blocks in gay-server apps**: `asks:` writes several asks as lines in order
   (`r =: ask(sql(..))`) instead of nesting a function per ask; a reply on a line of its own
   returns early, and `for-asks`, `each-ask` and `map-asks` go through lists one item at a
