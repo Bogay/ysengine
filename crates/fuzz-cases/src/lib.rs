@@ -1152,11 +1152,20 @@ fn plugin(data: &[u8]) -> Result<(), Finding> {
     })
 }
 
-/// `plugins.lock`: a lock that reads must write back the same.
+/// `plugins.lock`: a lock that reads must write back the same (an entry
+/// without a purl gets one when written, so compare them without).
 fn package_lock(data: &[u8]) -> Result<(), Finding> {
     let Some(text) = std::str::from_utf8(data).ok() else { return Ok(()) };
     let Ok(lock) = package::parse_lock(text) else { return Ok(()) };
-    let again = package::parse_lock(&lock.text()).map_err(|e| Finding(format!("a lock that read fails once written: {e}\n{}", lock.text())))?;
+    let mut again = package::parse_lock(&lock.text()).map_err(|e| Finding(format!("a lock that read fails once written: {e}\n{}", lock.text())))?;
+    if again.text() != lock.text() {
+        return Err(Finding(format!("a lock writes different text once read back:\n{}", lock.text())));
+    }
+    for (name, e) in again.packages.iter_mut() {
+        if lock.packages.get(name).is_some_and(|l| l.purl.is_none()) {
+            e.purl = None;
+        }
+    }
     if again != lock {
         return Err(Finding(format!("a lock reads back different once written:\n{}", lock.text())));
     }

@@ -431,6 +431,25 @@ pub fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<
     Ok(out)
 }
 
+/// The capabilities (`caps`, src/capabilities.rs `ALL`) that the manifests
+/// of the plugins a game loads (`loaded`) require, each with the first
+/// plugin that asks, in plugin order: `[(capability, plugin)]`. The game's
+/// own `requires:` is checked apart; a dependency that needs `physics`
+/// gets the same startup check as a game that does (docs/plugins.md,
+/// "Dependencies"). A manifest that doesn't read is left to [`setup`].
+pub fn capabilities_of(manifests: &[(String, String)], loaded: &[String], caps: &[&str]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (name, text) in manifests.iter().filter(|(n, _)| loaded.contains(n)) {
+        let Ok(v) = parse(name, text) else { continue };
+        for (r, _) in requires_of(name, v.get("requires")).unwrap_or_default() {
+            if caps.contains(&r.as_str()) && !out.iter().any(|(c, _)| *c == r) {
+                out.push((r, name.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// Check a game's manifests, each `(folder, parsed manifest)`, against the
 /// plugins it has (`plugins`, the folder names). Gives `{name: manifest}`
 /// for [`line`] and the warnings; the first problem is the error.
@@ -879,6 +898,22 @@ mod tests {
 
     fn yaml(s: &str) -> Value {
         parse("t", s).unwrap()
+    }
+
+    #[test]
+    fn the_capabilities_plugins_require_name_who_asked() {
+        let ms = vec![
+            ("geom".to_string(), "requires: [physics, trail]\n".to_string()),
+            ("trail".to_string(), "requires: [audio, {name: physics}]\n".to_string()),
+            ("off".to_string(), "requires: [gamepad]\n".to_string()),
+            ("bad".to_string(), "requires: 3\n".to_string()),
+        ];
+        let loaded = vec!["geom".to_string(), "trail".to_string(), "bad".to_string()];
+        let caps = &["physics", "audio", "gamepad"];
+        assert_eq!(
+            capabilities_of(&ms, &loaded, caps),
+            vec![("physics".to_string(), "geom".to_string()), ("audio".to_string(), "trail".to_string())]
+        );
     }
 
     #[test]

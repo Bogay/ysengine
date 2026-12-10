@@ -92,6 +92,23 @@ pub fn check_requires_with(
     Ok(())
 }
 
+/// Check the capabilities that a game's plugins require (`needs`,
+/// `(capability, plugin)` from src/plugin_manifest.rs `capabilities_of`)
+/// against this desktop engine.
+pub fn check_plugin_needs(needs: &[(String, String)]) -> Result<()> {
+    check_plugin_needs_with(needs, native_missing, "engine")
+}
+
+/// [`check_plugin_needs`] with `missing` and `host` as in
+/// [`check_requires_with`]: the error names the plugin that asked.
+pub fn check_plugin_needs_with(needs: &[(String, String)], missing: impl Fn(&str) -> Option<String>, host: &str) -> Result<()> {
+    let lacks: Vec<String> = needs.iter().filter_map(|(c, by)| missing(c).map(|why| format!("{c} ({why}; the plugin {by} requires it)"))).collect();
+    if !lacks.is_empty() {
+        bail!("this game needs {}, which this {host} doesn't have", lacks.join(", "));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +133,11 @@ mod tests {
         assert!(e.contains("unknown capability or plugin \"teleport\"") && e.contains("newer GAY Engine") && e.contains("webgpu"), "{e}");
         assert!(check(json!("physics")).unwrap_err().to_string().contains("want a list"));
         assert!(check(json!([1])).unwrap_err().to_string().contains("want capability names"));
+        // What a plugin's manifest requires, checked the same way.
+        let needs = vec![("physics".to_string(), "geom".to_string()), ("audio".to_string(), "chime".to_string())];
+        let e = check_plugin_needs_with(&needs, without_audio, "browser").unwrap_err().to_string();
+        assert_eq!(e, "this game needs audio (built without it; the plugin chime requires it), which this browser doesn't have");
+        assert!(check_plugin_needs_with(&needs[..1], without_audio, "engine").is_ok());
         // The desktop engine built with its default features has them all.
         if cfg!(all(feature = "audio", feature = "gamepad", feature = "clipboard")) {
             assert!(check_requires(Some(&json!(ALL)), &[], &[], &[]).is_ok());
