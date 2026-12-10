@@ -190,7 +190,8 @@ defn weather(req):
 - `fetch(url)`, `fetch(url {"method" "post" "body" data "headers" {..} "timeout" secs})`:
   answers `{"ok" "status" "body"}` (the body parsed as JSON, or nil with `"text"`), or
   `{"ok" false "status" 0 "error" ..}`. Only hosts listed in `app.yaml` `fetch:` can be
-  reached (and in `dev`/`run`, hosts given with `--fetch-also HOST`, such as a fake OAuth
+  reached (`did:web` there lets through one URL on any domain, `https://<domain>/.well-known/did.json`,
+  a package owner's DID document) (and in `dev`/`run`, hosts given with `--fetch-also HOST`, such as a fake OAuth
   provider on localhost; `GAY_FETCH_ALSO = "host,host"` on a Worker), redirects are not
   followed, and it sends GET, and POST with a JSON body or, with `"form" {name value}` in
   place of `"body"`, form fields (`application/x-www-form-urlencoded`, which OAuth token
@@ -318,7 +319,12 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   "kind" "description" "engine" "requires" "files" "size"}`, where `hash` is the files'
   `sha256-...` that `plugins.lock` keeps. It refuses (`{"ok" false "error" ..}`) a file that
   isn't a `.gay`, files that don't match the package's index, and a `plugin.yaml` without a
-  name and a whole version (`1.2.0`). The registry package uses it (plugins/registry).
+  name and a whole version (`1.2.0`). It also gives `"id"` (plugin.yaml `id:`), `"owner"`
+  (its domain) and `"signed"`: nil, or `{"did" "key"}` from a signed package's
+  `.gay/signature.json`. `package-check(handle doc)`, with the owner's DID document (as
+  `fetch` gave it), also checks the signature, as `gay-engine pkg add` does: an unsigned
+  package or a signature that doesn't fit is `{"ok" false}`, one that fits gives `"signed"`
+  `"verified" true` and the key's `"multibase"`. The registry package uses it (plugins/registry).
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
 - `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
   `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`

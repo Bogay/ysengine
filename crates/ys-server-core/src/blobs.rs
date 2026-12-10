@@ -17,7 +17,9 @@
 //!   "end" e "size" whole}`
 //! - `{"blob" {"package" handle}}`: what the `.gay` uploaded as `handle`
 //!   holds, checked as `gay-engine pkg` does ([`crate::gaypkg`]): `{"ok"
-//!   true "name" "version" "hash" ..}` (`package-check` in the prelude)
+//!   true "name" "version" "hash" ..}` (`package-check` in the prelude);
+//!   with `"did-document" doc`, its signature is checked against the
+//!   owner's DID document too
 //!
 //! A missing blob answers `{"ok" false "missing" true "error" ..}`.
 
@@ -47,8 +49,9 @@ pub enum Ask {
     Text(String),
     Read { key: String, start: u64, end: Option<u64> },
     ReadUpload { handle: String, start: u64, end: Option<u64> },
-    /// Check the `.gay` uploaded as this handle ([`crate::gaypkg`]).
-    Package(String),
+    /// Check the `.gay` uploaded as this handle ([`crate::gaypkg`]), and
+    /// its signature against `did`, its owner's DID document, when given.
+    Package { handle: String, did: Option<Value> },
 }
 
 /// A key: 1 to 512 bytes, parts between `/` not empty, `.` or `..`, no
@@ -134,7 +137,11 @@ pub fn parse(v: &Value) -> Result<Ask, String> {
     }
     if m.contains_key("package") {
         let handle = text_of(m, "package")?.ok_or("blob package wants an upload's handle")?.to_string();
-        return Ok(Ask::Package(handle));
+        let did = m.get("did-document").filter(|d| !d.is_null()).cloned();
+        if did.as_ref().is_some_and(|d| !d.is_object()) {
+            return Err("blob package: did-document is a DID document (a map)".into());
+        }
+        return Ok(Ask::Package { handle, did });
     }
     if m.contains_key("list") {
         let prefix = text_of(m, "list")?.unwrap_or("").to_string();

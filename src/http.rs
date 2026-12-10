@@ -328,8 +328,20 @@ pub fn failed(msg: impl std::fmt::Display) -> Value {
 
 /// Does the allow-list let `url` through? Entries are `host` (any port),
 /// `host:port`, or `*.domain` (any subdomain of it, not the domain itself).
+/// `did:web` lets through one URL on any host: a `did:web` owner's DID
+/// document, `https://<domain>/.well-known/did.json` (a package registry
+/// checks signatures with it).
 pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
     let Some(host) = url.host_str() else { return false };
+    if allow.iter().any(|e| e.trim() == DID_WEB)
+        && url.scheme() == "https"
+        && url.port().is_none()
+        && url.path() == "/.well-known/did.json"
+        && url.query().is_none()
+        && matches!(url.host(), Some(url::Host::Domain(d)) if public_name(d))
+    {
+        return true;
+    }
     let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
     let port = url.port_or_known_default();
     allow.iter().any(|entry| {
@@ -342,6 +354,20 @@ pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
         };
         port_ok && name_ok
     })
+}
+
+/// The allow-list entry for `did:web` DID documents ([`host_allowed`]).
+pub const DID_WEB: &str = "did:web";
+
+/// Could `d` be a public domain, as a `did:web` owner's is? Not a name this
+/// machine or its network keeps for itself (`localhost`, `*.local`,
+/// `*.internal`, a name without a dot), which `did:web` would otherwise
+/// let a registry be pointed at. (DNS can still say anything; the path,
+/// https and no redirects keep that to one fixed GET.)
+fn public_name(d: &str) -> bool {
+    let d = d.trim_end_matches('.').to_ascii_lowercase();
+    let private = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "localdomain"];
+    d.contains('.') && !private.iter().any(|p| d == *p || d.ends_with(&format!(".{p}")))
 }
 
 /// `host:port` into its parts (an IPv6 entry is `[::1]:8080`).
@@ -919,6 +945,11 @@ mod tests {
         assert!(err(get("http://example.com/"), &["example.com:443"]).contains("not in config"));
         assert!(err(get("https://api.example.com/"), &[]).contains("requests are off"));
         assert!(err(get("https://evil.com./"), &["*."]).contains("not in config"), "an empty wildcard allows nothing");
+        // did:web: any domain's DID document, nothing else.
+        ok(get("https://bogay.dev/.well-known/did.json"), &["did:web"]);
+        for bad in ["https://bogay.dev/.well-known/did.json?x=1", "http://bogay.dev/.well-known/did.json", "https://bogay.dev:8443/.well-known/did.json", "https://bogay.dev/admin", "https://127.0.0.1/.well-known/did.json", "https://localhost/.well-known/did.json", "https://a.localhost/.well-known/did.json", "https://metadata.google.internal/.well-known/did.json", "https://printer.local/.well-known/did.json", "https://intranet/.well-known/did.json", "https://[::1]/.well-known/did.json"] {
+            assert!(err(get(bad), &["did:web"]).contains("not in config"), "{bad}");
+        }
     }
 
     #[test]

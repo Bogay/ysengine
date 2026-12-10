@@ -7,6 +7,13 @@
 //! `{"ok" false "error" why}`: not a `.gay`, files that don't match its
 //! index, no plugin.yaml with a name and a whole version (1.2.0), or a
 //! manifest `gay-engine pkg add` would refuse.
+//!
+//! The answer also has `"id"` (plugin.yaml `id:`, `<domain>/<name>`, or nil),
+//! `"owner"` (that domain) and `"signed"`: nil, or `{"did" "key"}` from its
+//! `.gay/signature.json`, read but not yet checked. With `"did-document"`
+//! (the owner's, which the app fetched), the signature is checked against
+//! it, as `gay-engine pkg add` does: one that doesn't fit is `{"ok" false}`,
+//! one that does gives `"signed" {"did" "key" "verified" true "multibase"}`.
 
 use crate::load::load;
 use crate::load_archive::Files;
@@ -17,21 +24,24 @@ fn failed(e: impl std::fmt::Display) -> Json {
     json!({"ok": false, "error": e.to_string()})
 }
 
-/// What the `.gay` in `bytes` holds, as the ask answers.
-pub fn check(bytes: &[u8]) -> Json {
-    match read(bytes) {
+/// What the `.gay` in `bytes` holds, as the ask answers; `did`: the
+/// owner's DID document, to check its signature with.
+pub fn check(bytes: &[u8], did: Option<&Json>) -> Json {
+    match read(bytes, did) {
         Ok(v) => v,
         Err(e) => failed(e),
     }
 }
 
-fn read(bytes: &[u8]) -> Result<Json, String> {
+fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
     if crate::load_archive::zip_comment(bytes).as_deref() != Some(package::GAY_COMMENT) {
         return Err("not a .gay package (make one with gay-engine pkg pack)".into());
     }
     let Files(files) = load::<Files>(bytes).map_err(|e| e.to_string())?;
     let size: usize = files.iter().map(|(_, b)| b.len()).sum();
-    let (files, index) = package::split_meta(package::strip_top(files));
+    let files = package::strip_top(files);
+    let sig_bytes = files.iter().find(|(p, _)| p == package::SIGNATURE).map(|(_, b)| b.clone());
+    let (files, index) = package::split_meta(files);
     let index = index.ok_or_else(|| format!("the package has no {}", package::INDEX))?;
     package::check_index(&index, &files)?;
     let raw = files.iter().find(|(p, _)| p == plugin_manifest::FILE).ok_or_else(|| format!("the package has no {}", plugin_manifest::FILE))?;
@@ -49,19 +59,42 @@ fn read(bytes: &[u8]) -> Result<Json, String> {
     {
         return Err(format!("{name} is kind: assets, which can't have code, but it has {p}"));
     }
-    let requires: Vec<Json> = plugin_manifest::requires_of(plugin_manifest::FILE, raw.get("requires"))?
+    let requires: Vec<Json> = plugin_manifest::requires_with_ids(plugin_manifest::FILE, raw.get("requires"))?
         .into_iter()
-        .map(|(n, v)| match v {
-            Some(v) => json!({"name": n, "version": v}),
-            None => json!(n),
+        .map(|(n, v, id)| match v {
+            Some(v) => json!({"name": id.unwrap_or(n), "version": v}),
+            None => json!(id.unwrap_or(n)),
         })
         .collect();
+    let id = m.get("id").and_then(Json::as_str).map(str::to_string);
+    let owner = id.as_deref().and_then(|i| package::parse_id(i).ok()).map(|(d, _)| d);
+    let hash = package::tree_hash(&files);
+    let signed = match &sig_bytes {
+        None => Json::Null,
+        Some(b) => {
+            let crate::load::Json(v) = load::<crate::load::Json>(&b[..]).map_err(|e| format!("{}: {e}", package::SIGNATURE))?;
+            let s = package::signature_from(&v)?;
+            match did {
+                None => json!({"did": s.did, "key": s.key}),
+                Some(doc) => {
+                    let mb = package::verify_signature(&s, id.as_deref(), Some(version), &hash, doc)?;
+                    json!({"did": s.did, "key": s.key, "verified": true, "multibase": mb})
+                }
+            }
+        }
+    };
+    if did.is_some() && sig_bytes.is_none() {
+        return Err(format!("{name} is not signed (pack it with gay-engine pkg pack --sign, or pkg publish)"));
+    }
     let text = |k: &str| raw.get(k).and_then(Json::as_str).map(str::to_string);
     Ok(json!({
         "ok": true,
         "name": name,
         "version": version,
-        "hash": package::tree_hash(&files),
+        "hash": hash,
+        "id": id,
+        "owner": owner,
+        "signed": signed,
         "kind": kind,
         "description": text("description"),
         "engine": text("engine"),

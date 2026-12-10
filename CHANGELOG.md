@@ -9,6 +9,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Registries take signed packages by owner.** **Breaking:** registry names
+  are full ids, `reg:bogay.dev/trail@^1`, and install as `plugins/trail/`;
+  names without an owner are the built-in plugins'. `pkg publish` needs `id:`
+  in plugin.yaml and always signs; the registry fetches the owner's
+  `https://<domain>/.well-known/did.json` and refuses a package whose
+  signature doesn't fit it, so only the domain's key holder can publish under
+  it, and refuses a look-alike of another id (case, `-`, `_`, `.` aside).
+  Routes and folder layout gain the owner (`/index/<owner>/<name>.json`,
+  `PUT /packages/<owner>/<name>`, `GET /owners/<owner>`); the old flat-name
+  tables are dropped (002-owners.sql). Registry packages' `requires:` name
+  dependencies by full id. `package-check(handle doc)` checks a signature on
+  gay-server, and `fetch: [did:web]` lets an app fetch DID documents. A
+  registry package's purl is `pkg:gay/<owner>/<name>@<v>?did=...`.
+
 - **Plugin owners and signed packages.** `plugin.yaml` takes `id:
   bogay.dev/trail`, the plugin's full name with its owner's domain, and
   `requires:` may name a plugin by it (a folder of that name with another

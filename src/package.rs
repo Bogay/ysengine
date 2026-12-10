@@ -42,7 +42,8 @@ pub enum Source {
     /// A folder or archive file on this machine, as written (relative to
     /// the game's folder).
     Path { path: String },
-    /// A package by name from a registry (`reg:trail@^1.2`): the newest
+    /// A package by its full id from a registry (`reg:bogay.dev/trail@^1.2`;
+    /// unscoped names are the built-in plugins'): the newest
     /// version that fits `range` ("" for any). Which registry is not part of
     /// the source: `--registry`, `GAY_REGISTRY` or the game's plugins.yaml
     /// says, and the lock keeps it beside the entry.
@@ -80,8 +81,8 @@ pub fn parse_source(s: &str) -> Result<Source, String> {
     }
     if let Some(r) = s.strip_prefix("reg:") {
         let (name, range) = r.split_once('@').unwrap_or((r, ""));
-        if !valid_name(name) {
-            return Err(format!("{s}: a registry source is reg:<name> or reg:<name>@<range>, such as reg:trail@^1.2"));
+        if parse_id(name).is_err() {
+            return Err(format!("{s}: a registry source is reg:<owner>/<name> or reg:<owner>/<name>@<range>, such as reg:bogay.dev/trail@^1.2 (names without an owner are the built-in plugins')"));
         }
         Range::parse(range).map_err(|e| format!("{s}: {e}"))?;
         return Ok(Source::Registry { name: name.to_string(), range: range.trim().to_string() });
@@ -187,7 +188,7 @@ pub fn valid_name(name: &str) -> bool {
 /// extension or a trailing `-1.2.0` / `-v1.2`.
 pub fn name_from_source(src: &Source) -> Option<String> {
     let s = match src {
-        Source::Registry { name, .. } => return Some(name.clone()),
+        Source::Registry { name, .. } => return Some(short_name(name).to_string()),
         Source::GitHub { repo, .. } => repo.as_str(),
         Source::Git { url, .. } => url.as_str(),
         Source::Archive { url } => url.split(['?', '#']).next().unwrap_or(url),
@@ -335,7 +336,8 @@ pub struct Published {
     pub file: String,
     /// [`tree_hash`] of its files.
     pub hash: String,
-    /// The plugins it requires: name, and the oldest version it needs.
+    /// The plugins it requires: name (a full id when it gave one), and the
+    /// oldest version it needs.
     pub requires: Vec<(String, Option<String>)>,
     /// The GAY Engine it needs (its plugin.yaml `engine`).
     pub engine: Option<String>,
@@ -356,7 +358,7 @@ pub struct RegIndex {
 /// Check a registry index (InputKind::Registry, read with load::Json).
 pub fn reg_index_from(v: &Value) -> Result<RegIndex, String> {
     let m = v.as_object().ok_or("a registry index should be a map with name and versions")?;
-    let name = m.get("name").and_then(Value::as_str).filter(|n| valid_name(n)).ok_or("a registry index needs the package's name")?.to_string();
+    let name = m.get("name").and_then(Value::as_str).filter(|n| parse_id(n).is_ok()).ok_or("a registry index needs the package's full name (owner/name)")?.to_string();
     let description = m.get("description").and_then(Value::as_str).map(str::to_string);
     let mut versions = Vec::new();
     for e in m.get("versions").and_then(Value::as_array).ok_or_else(|| format!("{name}: the index has no versions list"))? {
@@ -365,7 +367,7 @@ pub fn reg_index_from(v: &Value) -> Result<RegIndex, String> {
         let version = text("version").and_then(Version::parse_full).ok_or_else(|| at("version"))?;
         let file = text("file").filter(|f| !f.is_empty()).ok_or_else(|| at("file"))?.to_string();
         let hash = text("hash").filter(|h| h.starts_with("sha256-")).ok_or_else(|| at("hash"))?.to_string();
-        let requires = crate::plugin_manifest::requires_of(&format!("{name} {version}"), e.get("requires"))?;
+        let requires = crate::plugin_manifest::requires_with_ids(&format!("{name} {version}"), e.get("requires"))?.into_iter().map(|(n, v, id)| (id.unwrap_or(n), v)).collect();
         let engine = text("engine").map(str::to_string);
         let yanked = e.get("yanked").and_then(Value::as_bool).unwrap_or(false);
         versions.push(Published { version, file, hash, requires, engine, yanked });
@@ -567,7 +569,7 @@ pub const SIGNATURE: &str = ".gay/signature.json";
 /// The id of a key `pkg key new` makes, in its owner's DID document.
 pub const KEY_FRAGMENT: &str = "gay-1";
 
-pub use crate::plugin_manifest::parse_id;
+pub use crate::plugin_manifest::{parse_id, short_name};
 
 /// The `did:web` DID of a domain.
 pub fn did_of(domain: &str) -> String {
@@ -751,7 +753,7 @@ fn base58_decode(s: &str) -> Option<Vec<u8>> {
 /// lock's `source` is what fetches. `tag` is the git tag the source named,
 /// when `pkg` saw that it was one.
 ///
-/// - a registry: `pkg:gay/trail@1.2.0?repository_url=<registry>`
+/// - a registry: `pkg:gay/bogay.dev/trail@1.2.0?did=did:web:bogay.dev&repository_url=<registry>`
 /// - git on GitHub or Bitbucket: `pkg:github/someone/gay-trail@v1.2?vcs_url=git%2Bhttps://github.com/someone/gay-trail%40<commit>#plugins/trail`
 ///   by tag, `pkg:github/someone/gay-trail@<commit>` by branch or commit
 /// - git anywhere else: `pkg:git/<host>/<path>/<repo>@...`, the same way
@@ -762,9 +764,11 @@ pub fn purl(name: &str, e: &Entry, tag: Option<&str>) -> String {
     let version = e.version.as_deref();
     let generic = |q: &[(&str, String)]| purl_text("generic", &[], name, version, q, "");
     match (parse_source(&e.source), parse_source(&e.resolved)) {
-        (Ok(Source::Registry { .. }), _) => {
-            let q: Vec<(&str, String)> = e.extra.get("registry").and_then(Value::as_str).map(|r| ("repository_url", r.to_string())).into_iter().collect();
-            purl_text("gay", &[], name, version, &q, "")
+        (Ok(Source::Registry { name: id, .. }), _) => {
+            let mut q: Vec<(&str, String)> = e.extra.get("owner").and_then(Value::as_str).map(|d| ("did", d.to_string())).into_iter().collect();
+            q.extend(e.extra.get("registry").and_then(Value::as_str).map(|r| ("repository_url", r.to_string())));
+            let owner = parse_id(&id).map(|(d, _)| d).unwrap_or_default();
+            purl_text("gay", &[owner], name, version, &q, "")
         }
         (_, Ok(Source::Git { url, rev: Some(commit) })) => {
             let vcs = vec![("vcs_url", format!("git+{url}@{commit}"))];
@@ -1193,9 +1197,11 @@ mod tests {
         let zip = "https://example.org/t.zip";
         assert_eq!(purl("trail", &e(zip, zip, "", None), None), format!("pkg:generic/trail?download_url={zip}"));
         assert_eq!(purl("trail", &e("path:../t", "path:../t", "", Some("0.1")), None), "pkg:generic/trail@0.1");
-        let mut reg = e("reg:trail@^1", "https://r.example/f/trail-1.2.0.gay", "", Some("1.2.0"));
+        let mut reg = e("reg:bogay.dev/trail@^1", "https://r.example/f/trail-1.2.0.gay", "", Some("1.2.0"));
         reg.extra.insert("registry".into(), json!("https://r.example"));
-        assert_eq!(purl("trail", &reg, None), "pkg:gay/trail@1.2.0?repository_url=https://r.example");
+        assert_eq!(purl("trail", &reg, None), "pkg:gay/bogay.dev/trail@1.2.0?repository_url=https://r.example");
+        reg.extra.insert("owner".into(), json!("did:web:bogay.dev"));
+        assert_eq!(purl("trail", &reg, None), "pkg:gay/bogay.dev/trail@1.2.0?did=did:web:bogay.dev&repository_url=https://r.example");
         assert_eq!(purl_text("gay", &[], "a b", Some("1@2"), &[], "/x/../y/"), "pkg:gay/a%20b@1%402#x/y");
     }
 
@@ -1277,15 +1283,16 @@ mod tests {
 
     #[test]
     fn a_registry_index_picks_the_newest_that_fits() {
-        let i = reg_index_from(&json!({"name": "trail", "versions": [
+        assert!(reg_index_from(&json!({"name": "trail", "versions": []})).is_err(), "a registry name has its owner");
+        let i = reg_index_from(&json!({"name": "bogay.dev/trail", "versions": [
             {"version": "1.0.0", "file": "f/1.gay", "hash": "sha256-a"},
-            {"version": "1.4.0", "file": "f/4.gay", "hash": "sha256-b", "requires": ["geom", {"name": "ui", "version": "2.1"}]},
+            {"version": "1.4.0", "file": "f/4.gay", "hash": "sha256-b", "requires": ["geom", {"name": "bogay.dev/ui", "version": "2.1"}]},
             {"version": "1.5.0", "file": "f/5.gay", "hash": "sha256-c", "yanked": true},
             {"version": "1.6.0", "file": "f/6.gay", "hash": "sha256-d", "engine": "99.0"},
         ]})).unwrap();
         let pick = |r: &str| i.pick(&Range::parse(r).unwrap()).map(|p| p.version.to_string());
         assert_eq!(pick("^1").unwrap(), "1.4.0", "1.5.0 is yanked, 1.6.0 needs a newer engine");
-        assert_eq!(i.versions[1].requires, vec![("geom".to_string(), None), ("ui".to_string(), Some("2.1".to_string()))]);
+        assert_eq!(i.versions[1].requires, vec![("geom".to_string(), None), ("bogay.dev/ui".to_string(), Some("2.1".to_string()))]);
         assert!(pick("~1.6").unwrap_err().contains("newer"));
         assert!(pick("~1.5").unwrap_err().contains("no version"));
         assert_eq!(pick("1.0.0").unwrap(), "1.0.0");
@@ -1293,9 +1300,10 @@ mod tests {
             json!({"name": "t", "versions": [{"version": "1.2.0", "file": "f", "hash": "md5-a"}]}), json!({"name": "t", "versions": [{"version": "1.2.0", "hash": "sha256-a"}]})] {
             assert!(reg_index_from(&bad).is_err(), "{bad}");
         }
-        assert_eq!(parse_source("reg:trail@^1.2").unwrap(), Source::Registry { name: "trail".into(), range: "^1.2".into() });
-        assert_eq!(parse_source("reg:trail").unwrap().text(), "reg:trail");
+        assert_eq!(parse_source("reg:bogay.dev/trail@^1.2").unwrap(), Source::Registry { name: "bogay.dev/trail".into(), range: "^1.2".into() });
+        assert!(parse_source("reg:trail@^1.2").is_err(), "unscoped names are the built-ins'");
+        assert_eq!(parse_source("reg:bogay.dev/trail").unwrap().text(), "reg:bogay.dev/trail");
         assert!(parse_source("reg:trail@^x").is_err() && parse_source("reg:../t").is_err());
-        assert_eq!(name_from_source(&parse_source("reg:trail@1").unwrap()).as_deref(), Some("trail"));
+        assert_eq!(name_from_source(&parse_source("reg:bogay.dev/trail@1").unwrap()).as_deref(), Some("trail"));
     }
 }

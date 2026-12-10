@@ -6,11 +6,15 @@
   reply: {status: 200}
 
 - name: no such package
+  request: {path: /index/example.org/trail.json}
+  reply: {status: 404, json: {ok: false, error: no package example.org/trail}}
+
+- name: an index has its owner
   request: {path: /index/trail.json}
-  reply: {status: 404, json: {ok: false, error: no package trail}}
+  reply: {status: 404}
 
 - name: an index file has to be .json
-  request: {path: /index/trail}
+  request: {path: /index/example.org/trail}
   reply: {status: 404}
 
 - name: nothing to find yet
@@ -18,13 +22,13 @@
   reply: {status: 200, json: {packages: []}}
 
 - name: no such file
-  request: {path: /files/trail/1.0.0.gay}
+  request: {path: /files/example.org/trail/1.0.0.gay}
   reply: {status: 404}
 
 - name: publishing takes a token
   request:
     method: PUT
-    path: /packages/trail
+    path: /packages/example.org/trail
     upload: {file: test/trail-1.0.0.gay}
   reply: {status: 401}
 
@@ -41,5 +45,5 @@
   reply: {status: 200}
 
 - name: no owners yet
-  request: {path: /packages/trail/owners}
+  request: {path: /owners/example.org}
   reply: {status: 404}
