@@ -1,4 +1,5 @@
 name: trail
+id: example.org/trail
 version: "1.0.0"
 engine: "0.3"
 kind: ys
