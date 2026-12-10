@@ -27,7 +27,7 @@ routes =: vec(concat(REGISTRY-ROUTES MY-ROUTES))
 | `GET /search?q=words` | `{"packages" [{"name" "version" "description"}]}`: ids or descriptions that hold the words, with the newest version that isn't yanked; 50 at most |
 | `GET /files/<owner>/<name>/<version>.gay` | the file, `cache-control: public, max-age=31536000, immutable` (a version never changes) |
 | `PUT /packages/<owner>/<name>` | publish: the signed `.gay` as the body, an API token (`need-token`). 201 `{"ok" true "name" "version" "hash"}` |
-| `POST /packages/<owner>/<name>/<version>/yank` | the owner yanks a version (`gay-engine pkg yank`): the body is `{"yanked" "time" "did" "key" "sig"}`, the owner's Ed25519 signature (base64url) over `gay-package-yank 1\n<id>\n<version>\n<true or false>\n<time>\n`, with `time` (Unix ms) within 10 minutes of the server's; `"yanked" false` puts it back |
+| `POST /packages/<owner>/<name>/<version>/yank` | the owner yanks a version (`gay-engine pkg yank`): the body is `{"yanked" "time" "did" "key" "sig"}`, the owner's Ed25519 signature (base64url) over `gay-package-yank 1\n<id>\n<version>\n<true or false>\n<time>\n`, with `time` (Unix ms) within 10 minutes of the server's; each signature works once (a replay is a 409); `"yanked" false` puts it back |
 | `GET /owners/<owner>` | `{"owner" "did:web:<owner>" "accounts" [names]}`: the accounts that published what the owner signed |
 
 The accounts and API tokens are the [auth](auth.md) package's: the app decides how
