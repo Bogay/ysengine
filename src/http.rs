@@ -131,7 +131,7 @@ pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn
     }
     for (name, url) in overrides {
         if !out.contains_key(name) {
-            warn(format!("--server {name}: the game has no server named {name:?} in config servers"));
+            warn(format!("server {name} (--server or ?server.{name}=): the game has no server named {name:?} in config servers"));
         } else if check(name, url, warn) {
             out.insert(name.clone(), json!(url));
         }
