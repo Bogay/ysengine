@@ -1,3 +1,9 @@
 # A todo list with htmx (docs/server.md, "htmx").
 requires: [html]
 db: .data/todo.sqlite
+limits:
+  body-kb: 4
+# KEEP_DAYS: when set (the project website sets it), the nightly run at 04:00
+# UTC (main.ys scheduled) empties the list.
+env: [KEEP_DAYS]
+cron: ['0 4 * * *']

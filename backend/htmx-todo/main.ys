@@ -15,6 +15,7 @@
 #   without htmx, Enter loads /?q= instead.
 # - An empty title answers into #error instead (HX-Retarget, HX-Reswap),
 #   and "Clear done" asks htmx to reload the page (HX-Refresh).
+# - KEEP_DAYS (set on the project website) empties the list every night.
 
 routes =::
 - [GET,    /,                  home]
@@ -108,12 +109,21 @@ defn list(req):
         \(view("page" data))
         \(html-render-block(get(views "page") "items" data hash-map("partials" views)))
 
+TITLE-MAX =: 200
+
+defn title-error(title):
+  cond:
+    empty?(title): "A todo needs a title."
+    (count(title) > TITLE-MAX): "A title is at most $TITLE-MAX characters."
+    else: nil
+
 defn add(req):
   title =: clojure::string/trim(str(get(req.body "title" "")))
-  if empty?(title):
+  err =: title-error(title)
+  if err:
     if htmx?(req):
-      htmx-retarget: htmx-reswap(html("A todo needs a title.") "innerHTML") "#error"
-      html: 422 "A todo needs a title."
+      htmx-retarget: htmx-reswap(html(err) "innerHTML") "#error"
+      html: 422 err
     ask sql('INSERT INTO todos (title) VALUES (?)' title):
       fn(r):
         t =: hash-map("id" r.last-id "title" title "done" false)
@@ -143,3 +153,11 @@ defn counter(req):
 defn clear(req):
   ask sql('DELETE FROM todos WHERE done = 1'):
     \(if(htmx?(req) htmx-refresh() redirect(303 "/")))
+
+# The nightly run (app.yaml cron). With KEEP_DAYS set, as on the project
+# website, where anyone can add to the list, it empties the list (todos have
+# no dates); unset, it does nothing.
+defn scheduled(event):
+  if get(event.env "KEEP_DAYS"):
+    ask sql('DELETE FROM todos'): \(_.ok)
+    =>: nil

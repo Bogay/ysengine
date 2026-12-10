@@ -10,7 +10,9 @@
 # or, for the real one (docs/leaderboard.md), in backend/ys-leaderboard:
 #   npx wrangler dev                      the same address, Durable Objects and all
 #
-# Requests are off unless config() lists the host (http below). An answer
+# The server's address is config() `servers: leaderboard`, which also allows
+# requests to it; `--server leaderboard=URL` (or ?server.leaderboard=URL in
+# the browser) points the game at another one, as the project website does. An answer
 # comes in a later input (input.http), so the game keeps running while a
 # request is out, and --record keeps the answers, so a replay plays the same
 # without the server. Without the server the board says it can't reach it.
@@ -19,7 +21,6 @@
 
 W =: 480
 H =: 360
-BOARD =: 'http://localhost:8787/boards/mash'
 ROUND =: 5
 
 defn config()::
@@ -29,11 +30,12 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#141820'
-  http: [localhost:8787]
+  servers: {leaderboard: 'http://localhost:8787'}
 
 defn init(env):
   s =:: {mode: ready, count: 0, left: 0, name: '', top: null, rank: null, status: loading the board...}
-  =>: fx(s http-get("top" str(BOARD "?limit=10")))
+  s =: assoc(s "board" str(get-in(env ["servers" "leaderboard"]) "/boards/mash"))
+  =>: fx(s http-get("top" str(s.board "?limit=10")))
 
 # ---- answers
 
@@ -55,9 +57,9 @@ defn no-board(err):
 defn send-score(s name):
   task-run s "send":
     vector:
-      task-fx(http-post("sent" str(BOARD "/scores") {"name" name "score" s.count}))
+      task-fx(http-post("sent" str(s.board "/scores") {"name" name "score" s.count}))
       task-await("http" "sent")
-      task-fx(http-get("top" str(BOARD "?limit=10")))
+      task-fx(http-get("top" str(s.board "?limit=10")))
 
 defn on-task(s e):
   cond:
