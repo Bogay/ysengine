@@ -65,6 +65,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
 | `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
 | `unused-plugin` | engine | a folder in `plugins/` that config `requires:` doesn't name, so it never loads |
+| `plugin-prefix` | engine | a public name in one of the game's plugins that doesn't start with the plugin's prefix (`trail/push`, `trail-push`; `prefix:` in plugin.yaml) |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
 | `unknown-effect` | engine | a map handed to `fx` with no effect key, with the nearest one (`fx(s {"soudn" "hit"})` → `sound`); only maps written out in the call |
 | `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |

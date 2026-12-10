@@ -1131,7 +1131,34 @@ fn pack_bytes_for_registry(dir: &Path) -> Result<crate::registry::Packed> {
     if package::Version::parse_full(&p.version).is_none() {
         bail!("{}: version {:?} should be major.minor.patch, such as 1.2.0, to publish", p.name, p.version);
     }
+    unprefixed_names(dir, &p.name)?;
     Ok(crate::registry::Packed { name: p.name, version: p.version, hash: p.hash, bytes: p.bytes, requires: p.requires, engine: p.engine, description: p.description })
+}
+
+/// A published plugin's public names all take its prefix (docs/plugins.md,
+/// "Names"; the lint's `plugin-prefix`, a warning in a game's own
+/// plugins): the first that doesn't is the error.
+fn unprefixed_names(dir: &Path, name: &str) -> Result<()> {
+    let manifest = fs::read_to_string(dir.join(plugin_manifest::FILE)).unwrap_or_default();
+    let v = plugin_manifest::parse(name, &manifest).map_err(|e| anyhow!("{e}"))?;
+    let ok = plugin_manifest::prefix_of(plugin_manifest::FILE, name, v.get("prefix")).map_err(|e| anyhow!("{e}"))?;
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ys")).collect();
+    files.sort();
+    for f in files {
+        let text = fs::read_to_string(&f)?;
+        for (line, _, n) in ysc_host::code::public_names(&text) {
+            let low = n.to_ascii_lowercase();
+            if !ok.iter().any(|p| low.starts_with(&format!("{p}/")) || low.starts_with(&format!("{p}-"))) {
+                bail!(
+                    "{}:{line}: {n} is public but doesn't start with {}/: every plugin shares one namespace, so a published one's public names take its prefix (rename it, make it private with defn-, or set prefix: in {})",
+                    f.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default(),
+                    ok[0],
+                    plugin_manifest::FILE
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 fn pack_bytes(dir: &Path) -> Result<PackedDir> {
@@ -1755,6 +1782,11 @@ mod tests {
         assert!(e.contains("already"), "{e}");
         let e = publish(&reg.0, &pkg_with(&src.0, "ruler", "1.2", "")).unwrap_err().to_string();
         assert!(e.contains("major.minor.patch"), "{e}");
+        // Its public names take its prefix.
+        let loose = pkg_with(&src.0, "loose", "1.0.0", "");
+        fs::write(loose.join("06-more.ys"), "!ys-0\ndefn loose/ok(): 1\ndefn- helper(): 2\ndefn stray(): 3\n").unwrap();
+        let e = publish(&reg.0, &loose).unwrap_err().to_string();
+        assert!(e.contains("06-more.ys:4: stray is public") && e.contains("loose/"), "{e}");
         let found = crate::registry::search(&crate::registry::Reg::parse(reg.0.to_str().unwrap()).unwrap(), "TRAIL").unwrap();
         assert_eq!(found, vec![("trail".to_string(), "2.0.0".to_string(), "trail things".to_string())]);
 

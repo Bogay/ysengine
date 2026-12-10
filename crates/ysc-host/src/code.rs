@@ -1364,6 +1364,37 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 let p = Problem { file: "main.ys".to_string(), line, col: 1, end: 1, severity: level.name(), kind: "engine", msg, rule: "unused-plugin" };
                 problems.push(p.json());
             }
+            // The game's own plugins' public names, against the prefixes
+            // the host passes in (src/plugin_manifest.rs `prefixes`).
+            if let Some(Json::Object(pre)) = req.get("plugin-prefixes") {
+                for (path, text) in sources {
+                    let Some((plugin, _)) = path.strip_prefix("plugins/").and_then(|r| r.split_once('/')) else { continue };
+                    let Some(ok) = pre.get(plugin).and_then(Json::as_array) else { continue };
+                    if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
+                        continue;
+                    }
+                    let level = config.level(path, "plugin-prefix");
+                    let allows = crate::rules::Allows::new(text);
+                    let rule = crate::rules::rule("plugin-prefix");
+                    let ok: Vec<&str> = ok.iter().filter_map(Json::as_str).collect();
+                    for (line, col, name) in public_names(text) {
+                        // `trail-push`, `trail/push`, or a constant `TRAIL-MAX`.
+                        let low = name.to_ascii_lowercase();
+                        if level == crate::rules::Level::Off || ok.iter().any(|p| low.starts_with(&format!("{p}/")) || low.starts_with(&format!("{p}-"))) {
+                            continue;
+                        }
+                        if rule.is_some_and(|r| allows.allows(line, r)) {
+                            continue;
+                        }
+                        let msg = format!(
+                            "{name} is public in plugin {plugin}, which shares one namespace with the game and every plugin: name it {}/{name}, or make it private with defn-",
+                            ok.first().copied().unwrap_or(plugin)
+                        );
+                        let end = col + name.chars().count() as u32;
+                        problems.push(Problem { file: path.clone(), line, col, end, severity: level.name(), kind: "engine", msg, rule: "plugin-prefix" }.json());
+                    }
+                }
+            }
             let mut defs = Vec::new();
             for (path, info) in &p.files {
                 if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
@@ -1600,6 +1631,31 @@ pub fn unchecked_files(req: &Json) -> Vec<String> {
     let paths: Vec<String> = g.keys().cloned().collect();
     let used = load_order(&paths);
     g.keys().filter(|p| !used.contains(p)).cloned().collect()
+}
+
+/// The public names a file defines at its top level, with their line and
+/// column: `defn name`, `defmacro name` and `name =:`, not `defn- name`
+/// (private) or `=>:`.
+pub fn public_names(text: &str) -> Vec<(u32, u32, String)> {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || "-/?!+*<>_.".contains(c);
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let (rest, col) = match ["defn ", "defmacro "].iter().find_map(|p| line.strip_prefix(p).map(|r| (r, p.len()))) {
+            Some((r, n)) => (r.trim_start(), n + (r.len() - r.trim_start().len()) + 1),
+            None => (line, 1),
+        };
+        let name: String = rest.chars().take_while(|&c| is_name(c)).collect();
+        let first_ok = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
+        if !first_ok {
+            continue;
+        }
+        let after = rest[name.len()..].trim_start();
+        let defines = col > 1 || after.starts_with("=:");
+        if defines {
+            out.push((i as u32 + 1, col as u32, name));
+        }
+    }
+    out
 }
 
 /// The game's source files among paths (relative to the game folder):

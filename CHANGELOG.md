@@ -16,10 +16,25 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   first line runs `gay-engine script`. See docs/scripts.md.
 - **Lint looks inside asks blocks**: names in `asks:` and `for-asks` bodies are checked in
   gay-server apps too.
+- **Plugin names: slash names, `prefix:`, and clashes stop the game.** A
+  definition's name may take a `prefix/` (`defn trail/push(t p): ...`,
+  `trail/max =: 64`; the one addition to the YS language, in ys-front), and
+  plugins name their public functions that way or with `trail-`. A
+  plugin.yaml `prefix:` (a name or a list) sets other prefixes; the editor's
+  own plugins name theirs and their `ed-<tool>-` hooks. The new lint rule
+  `plugin-prefix` warns about a public name in the game's own plugins
+  without one, and `pkg publish` refuses such a plugin. **Breaking:** two
+  plugins that define the same name now stop the game with an error naming
+  both files (it was a warning). See docs/plugins.md, "Names".
+
 - **Servers** (`config` `servers: {hall: "http://localhost:8787"}`): a game names the servers
   it talks to, reads their addresses from `env.servers`, and `--server hall=https://...`
   (desktop) or `?server.hall=https://...` (browser) points one at a deployed copy with no code
   change. Their hosts join the `http` allow-list. See docs/prelude/http.md, "Servers".
+- **Website server apps**: the Website workflow (input `servers`) deploys backend/cloud-saves
+  and the examples' gloamwell-hall, quillmoot-server and fernreach-post as Workers
+  (scripts/website-servers.sh) and lists them in the site's /servers.json for the galleries.
+  backend/cloud-saves gets `KEEP_DAYS`, a nightly clean-up for public demo servers.
 - **Asks blocks in gay-server apps**: `asks:` writes several asks as lines in order
   (`r =: ask(sql(..))`) instead of nesting a function per ask; a reply on a line of its own
   returns early, and `for-asks`, `each-ask` and `map-asks` go through lists one item at a

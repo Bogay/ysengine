@@ -50,7 +50,7 @@ regexes! {
         r"((?:\[.*\]|\{{.*\}}|{SYMW}|_).*?) +((?:\|\|\|?|[-+*/.]|\*\*)?)="
     ));
     /// `defn foo(args)`
-    DFNK = whole(&format!(r"(defn-?) +({})(?:\((.*)\))?", ysym()));
+    DFNK = whole(&format!(r"(defn-?) +({}|{})(?:\((.*)\))?", fsym(), ysym()));
     /// `fn(args)`, `fn name(args)`
     AFNK = whole(&format!(r"(fn)( +{})?(?:\((.*)\))?", ysym()));
     /// A leading `+` or `:` that only escapes a YAML indicator.

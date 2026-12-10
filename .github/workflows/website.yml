@@ -8,12 +8,17 @@
 # Bogay/gay-engine-examples into /examples/ and /apps/ (its tools/gallery.py, with
 # the engine built here), deploys the multiplayer relay (relay/cloudflare, its own
 # Worker) and writes its wss:// address into the site's /servers.json, where the
-# galleries find it for games with `online: relay`, and runs `wrangler deploy`
+# galleries find it for games with `online: relay`, deploys the example server apps
+# (cloud-saves and the examples' gloamwell-hall, quillmoot-server and fernreach-post,
+# each its own Worker, by scripts/website-servers.sh) and adds their addresses to
+# /servers.json, where the galleries pass them to games as ?server.NAME=URL, and runs `wrangler deploy`
 # with backend/website/wrangler.toml, which puts that folder on Cloudflare as static
 # assets, with no Worker script.
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
-#   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template;
+#                          for the server apps, add "D1: Edit" to it too, and turn
+#                          on R2 once in the dashboard (fernreach-post keeps files there)
 #   CLOUDFLARE_ACCOUNT_ID  the account id from the Cloudflare dashboard
 # and, while Bogay/gay-engine-examples is private, one more:
 #   EXAMPLES_DEPLOY_KEY    the private half of an SSH key whose public half is a
@@ -45,6 +50,10 @@ on:
         default: main
       relay:
         description: "Deploy the multiplayer relay Worker (relay/cloudflare) and point the galleries' online games at it"
+        type: boolean
+        default: true
+      servers:
+        description: "Deploy the example server apps (cloud-saves, gloamwell-hall, quillmoot-server, fernreach-post) as Workers and point the galleries' games at them"
         type: boolean
         default: true
       dry_run:
@@ -203,12 +212,46 @@ jobs:
           printf '{"relay": "wss://%s"}\n' "$host" > ../../backend/website/dist/site/servers.json
           echo "Relay: wss://$host" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The example server apps: cloud-saves from this repo, the rest from
+      # gay-engine-examples when the galleries are built. Each is a Worker of its
+      # own, with its D1 database (and R2 bucket) made on its first deploy, and
+      # KEEP_DAYS=1 (a nightly clean-up). Their addresses join the relay's in
+      # /servers.json. An app that fails is a warning: the site deploys without it.
+      - name: Server apps - wrangler deploy --dry-run
+        if: inputs.servers && inputs.dry_run
+        run: |
+          rustup target add wasm32-unknown-unknown
+          apps="cloud-saves=backend/cloud-saves"
+          for a in gloamwell-hall quillmoot-server fernreach-post; do
+            if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
+          done
+          scripts/website-servers.sh --dry-run backend/website/dist/site/servers.json $apps
+
+      - name: Server apps - wrangler deploy
+        if: inputs.servers && !inputs.dry_run
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
+            exit 1
+          fi
+          rustup target add wasm32-unknown-unknown
+          apps="cloud-saves=backend/cloud-saves"
+          for a in gloamwell-hall quillmoot-server fernreach-post; do
+            if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
+          done
+          scripts/website-servers.sh backend/website/dist/site/servers.json $apps
+          echo "/servers.json: $(tr -d '\n' < backend/website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: wrangler deploy --dry-run
         if: inputs.dry_run
         working-directory: backend/website
         run: npx --yes wrangler@4 deploy --dry-run
 
-      # With the relay's deploy, the only steps that see the Cloudflare secrets.
+      # With the relay's and the server apps' deploys, the only steps that see the
+      # Cloudflare secrets.
       - name: wrangler deploy
         if: ${{ !inputs.dry_run }}
         working-directory: backend/website

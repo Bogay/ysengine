@@ -440,6 +440,11 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     {
         r["plugin-order"] = order.into();
     }
+    // What the game's own plugins' public names start with (plugin-prefix).
+    #[cfg(not(target_arch = "wasm32"))]
+    if lint && r.get("plugin-prefixes").is_none() && root.join("main.ys").is_file() {
+        r["plugin-prefixes"] = Value::Object(crate::game::plugin_prefixes(&crate::platform::Native, root));
+    }
     // The keys config() may return, for the unknown-config-key rule.
     if lint && r.get("config-keys").is_none() {
         r["config-keys"] = crate::config_keys::KEYS.iter().map(|k| k.name).collect();
