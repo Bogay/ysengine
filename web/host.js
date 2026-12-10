@@ -243,6 +243,7 @@ class HostedGame {
     this.game.memFiles = memFiles;
     // The studio's Scene mode: the edited game runs with the studio's edits.
     this.game.overlay = parent.hostOverlay?.(gameUrl) ?? null;
+    this.game.fileUrls = parent.hostFileUrls?.(gameUrl) ?? null;
     if (this.game.overlay && typeof this.game.overlay['main.ys'] === 'string' && typeof memFiles?.['main.ys'] !== 'string') text = this.game.overlay['main.ys'];
     this.setOverrides(effect, {});
     try {
@@ -263,6 +264,7 @@ class HostedGame {
       const g = this.game;
       if (!g) return;
       g.overlay = this.hosts.parent.hostOverlay?.(g.gameUrl) ?? g.overlay;
+      g.fileUrls = this.hosts.parent.hostFileUrls?.(g.gameUrl) ?? g.fileUrls;
       let text = g.memFiles?.['main.ys'] ?? g.overlay?.['main.ys'];
       if (typeof text !== 'string') {
         const r = await fetch(new URL('main.ys', g.gameUrl), { cache: 'no-cache' });
