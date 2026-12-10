@@ -1,6 +1,6 @@
 //! WebAssembly plugin functions, with test modules written in WAT.
 
-use ysc::value::Value;
+use gay_ys::value::Value;
 
 /// A module that has every kind of function the loader knows.
 const TEST: &str = r#"
@@ -56,14 +56,14 @@ const TEST: &str = r#"
 
 const FNS: &[&str] = &["echo", "fail", "junk", "add", "addi", "half", "sum", "spin", "count", "grow", "trap"];
 
-fn rt() -> ysc::Runtime {
-    let mut rt = ysc::Runtime::new();
+fn rt() -> gay_ys::Runtime {
+    let mut rt = gay_ys::Runtime::new();
     let wasm = wat::parse_str(TEST).unwrap();
     gay_wasm::install(&mut rt, &gay_wasm::engine(), "t", &wasm, FNS, None).unwrap();
     rt
 }
 
-fn run(rt: &mut ysc::Runtime, code: &str) -> Result<Value, String> {
+fn run(rt: &mut gay_ys::Runtime, code: &str) -> Result<Value, String> {
     rt.load(code).map_err(|e| e.to_string())
 }
 
@@ -97,10 +97,10 @@ fn long_calls_run_in_slices_and_stop_at_the_time_limit() {
     let mut rt = rt();
     // About 7 instructions a round: dozens of slices.
     let n: i64 = 10_000_000;
-    let got = ysc::eval::with_time_limit(60_000.0, || run(&mut rt, &format!("(t-sum {n})")));
+    let got = gay_ys::eval::with_time_limit(60_000.0, || run(&mut rt, &format!("(t-sum {n})")));
     assert_eq!(got, Ok(Value::Int(n * (n - 1) / 2)));
     let t = std::time::Instant::now();
-    let e = ysc::eval::with_time_limit(200.0, || run(&mut rt, "(t-spin)")).unwrap_err();
+    let e = gay_ys::eval::with_time_limit(200.0, || run(&mut rt, "(t-spin)")).unwrap_err();
     assert!(e.contains("stopped after 200 ms"), "{e}");
     assert!(t.elapsed().as_millis() < 2000, "stopped late: {:?}", t.elapsed());
     // The module still answers afterwards.
@@ -146,7 +146,7 @@ fn bad_modules_dont_load() {
 
 #[test]
 fn hot_reload_keeps_the_names_a_game_holds() {
-    let mut rt = ysc::Runtime::new();
+    let mut rt = gay_ys::Runtime::new();
     let engine = gay_wasm::engine();
     let v1 = wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "v") (result i32) (i32.const 1)))"#).unwrap();
     let v2 = wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "v") (result i32) (i32.const 2)))"#).unwrap();

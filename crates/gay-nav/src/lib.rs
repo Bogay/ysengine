@@ -31,11 +31,11 @@
 use gay_plugin::{NativeFunction, NativePlugin};
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
-use ysc::eval::{R, call, err};
-use ysc::map::Map;
-use ysc::value::{Value, pr_str};
+use gay_ys::eval::{R, call, err};
+use gay_ys::map::Map;
+use gay_ys::value::{Value, pr_str};
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Nav;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -515,7 +515,7 @@ fn is_seq(v: &Value) -> bool {
 
 fn items(fname: &str, what: &str, v: &Value) -> R<Vec<Value>> {
     match v {
-        Value::Nil | Value::Vec(_) | Value::List(_) | Value::Set(_) => ysc::core::seq_vec(v),
+        Value::Nil | Value::Vec(_) | Value::List(_) | Value::Set(_) => gay_ys::core::seq_vec(v),
         other => err(format!("{fname}: want {what} as a list, got {} ({})", other.type_name(), show(other))),
     }
 }
@@ -638,7 +638,7 @@ fn nav_grid(a: &[Value]) -> R<Value> {
     let open = |tile: &Value| -> R<bool> {
         Ok(match &passable {
             Value::Nil => true,
-            Value::Vec(_) | Value::List(_) => ysc::core::seq_vec(&passable)?.contains(tile),
+            Value::Vec(_) | Value::List(_) => gay_ys::core::seq_vec(&passable)?.contains(tile),
             p @ (Value::Fn(_) | Value::Map(_) | Value::Set(_) | Value::Var(_)) => call(p, std::slice::from_ref(tile))?.truthy(),
             p => p == tile,
         })
@@ -831,8 +831,8 @@ const A_FLOW: &str = "a flow field from nav-flow";
 struct Flow<'a> {
     at: Field,
     diagonal: bool,
-    dist: &'a ysc::Vector,
-    next: &'a ysc::Vector,
+    dist: &'a gay_ys::Vector,
+    next: &'a gay_ys::Vector,
 }
 
 fn flow<'a>(fname: &str, v: &'a Value) -> R<Flow<'a>> {
@@ -859,7 +859,7 @@ impl Flow<'_> {
 
 enum Taken<'a> {
     Cells(Vec<(i64, i64)>),
-    Set(&'a ysc::value::Set),
+    Set(&'a gay_ys::value::Set),
 }
 
 impl Taken<'_> {
@@ -929,7 +929,7 @@ fn nav_step(a: &[Value]) -> R<Value> {
 
 /// The cost of entering the cell under a world point, read from the grid's
 /// cost vector in place (None: closed or off the grid).
-fn cost_at(fname: &str, at: &Field, cv: &ysc::Vector, cell: f64, x: f64, y: f64) -> R<Option<Num>> {
+fn cost_at(fname: &str, at: &Field, cv: &gay_ys::Vector, cell: f64, x: f64, y: f64) -> R<Option<Num>> {
     let c = ((x / cell).floor(), (y / cell).floor());
     if !(c.0.abs() < FAR as f64 && c.1.abs() < FAR as f64) {
         return Ok(None);

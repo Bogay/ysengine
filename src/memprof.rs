@@ -1,5 +1,5 @@
 //! The game memory profiler: how big the game's state is, how much memory
-//! the program holds (ysc's counting allocator, crates/ysc/src/mem.rs), how
+//! the program holds (ysc's counting allocator, crates/gay-ys/src/mem.rs), how
 //! much the time-travel history keeps, which parts of the state are the
 //! biggest, and whether the state keeps growing.
 //!
@@ -63,7 +63,7 @@ impl Watch {
     pub fn set(&mut self, on: bool) {
         if on && !self.on {
             self.samples.clear();
-            ysc_host::ysc::mem::reset_peak();
+            gay_ys_host::gay_ys::mem::reset_peak();
         }
         self.on = on;
     }
@@ -130,7 +130,7 @@ pub fn sample(game: &mut Game, now: bool) {
     let s = Sample {
         tick: game.tick,
         state_bytes: game.state_bytes(),
-        heap_bytes: ysc_host::ysc::mem::live(),
+        heap_bytes: gay_ys_host::gay_ys::mem::live(),
         history_bytes: game.kept_bytes(),
         history_states: game.kept_count(),
     };
@@ -146,8 +146,8 @@ pub fn section(game: &mut Game) -> Value {
     let rate = game.config.tick_rate;
     let g = game.mem.growth();
     let samples: Vec<Value> = game.mem.samples.iter().map(Sample::to_json).collect();
-    let mem = ysc_host::ysc::mem::limit();
-    let (counts, largest) = ysc_host::memory::census_json(&census, s.state_bytes);
+    let mem = gay_ys_host::gay_ys::mem::limit();
+    let (counts, largest) = gay_ys_host::memory::census_json(&census, s.state_bytes);
     let warning = g.growing.then(|| {
         format!(
             "the state grew from {} to {} over the last {} ticks ({}/tick) and is still growing: something keeps adding to it (see largest)",
@@ -160,7 +160,7 @@ pub fn section(game: &mut Game) -> Value {
         "state-bytes": s.state_bytes,
         "state-values": counts,
         "heap-bytes": s.heap_bytes,
-        "heap-peak-bytes": ysc_host::ysc::mem::peak(),
+        "heap-peak-bytes": gay_ys_host::gay_ys::mem::peak(),
         "heap-limit-bytes": mem,
         "history-bytes": s.history_bytes,
         "history-states": s.history_states,

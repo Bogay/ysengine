@@ -258,4 +258,4 @@ defn update(s in):
 The editor's `{cmd: lint}` ([editor commands](editor.md#commands-for-agents-and-scripts)) gives the
 same problems as JSON, each with `file`, `line`, `col`, `end`, `severity` (the level), `kind`,
 `rule`, `group` and `msg`; `layout: true` and `max-line` add the layout rules. The Code tool's
-`{"fs" "code" "op" "rules"}` request lists the rules (crates/ysc-host/src/rules.rs).
+`{"fs" "code" "op" "rules"}` request lists the rules (crates/gay-ys-host/src/rules.rs).

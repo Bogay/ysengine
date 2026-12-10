@@ -1,14 +1,14 @@
-//! `gay-server lint <app>...`: the engine's lint (crates/ysc-host/src/code.rs,
+//! `gay-server lint <app>...`: the engine's lint (crates/gay-ys-host/src/code.rs,
 //! the same rules and lint.yaml as `gay-engine lint`) for a server app. It
-//! knows what an isolate loads before the app (ys-server-core code.rs):
+//! knows what an isolate loads before the app (gay-server-core code.rs):
 //! the server prelude, and the built-in plugins app.yaml `requires:`, in
 //! place of the game prelude, so `html`, `redirect` or `content-file` are
 //! not "unknown". Only the app's own program is reported on.
 
 use serde_json::{Value, json};
 use std::path::Path;
-use ys_server_core::{code, config::AppConfig, isolate};
-use ysc_host::rules;
+use gay_server_core::{code, config::AppConfig, isolate};
+use gay_ys_host::rules;
 
 pub const USAGE: &str = "usage: gay-server lint <app>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json]
   Check each app's main program (app.yaml `main`, main.ys by default) without running it,
@@ -86,8 +86,8 @@ pub fn check(dir: &Path, o: &Options) -> Result<Vec<Value>, String> {
     if !o.overrides.is_empty() {
         req["overrides"] = Value::Object(o.overrides.clone());
     }
-    if let Ok(text) = std::fs::read_to_string(dir.join(ysc_host::code::LINT_FILE)) {
-        req["config"] = ys_server_core::load::lint_config(&text);
+    if let Ok(text) = std::fs::read_to_string(dir.join(gay_ys_host::code::LINT_FILE)) {
+        req["config"] = gay_server_core::load::lint_config(&text);
     }
     let a = code::answer(&req, &config, Some(&src))?;
     let problems = a["problems"].as_array().cloned().unwrap_or_default();

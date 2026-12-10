@@ -1,4 +1,4 @@
-//! `--profile`: ysc's per-function profile (crates/ysc/src/profile.rs) as
+//! `--profile`: ysc's per-function profile (crates/gay-ys/src/profile.rs) as
 //! the engine shows it, with places in the game's files and the prelude's
 //! modules, and the table `run --profile` and `shot --profile` print.
 //!
@@ -56,7 +56,7 @@ impl Row {
     }
 }
 
-/// Rows from ysc-host's JSON rows, each runtime place (`file`, `line`)
+/// Rows from gay-ys-host's JSON rows, each runtime place (`file`, `line`)
 /// mapped by `place` (None: the engine's own code). Rows that land on the
 /// same function and place add up; most self time first.
 pub fn rows(json: &Value, place: impl Fn(&str, u32) -> Option<(String, u32)>) -> Vec<Row> {
@@ -135,7 +135,7 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// From ysc-host's `profile_take_all` JSON, each runtime place mapped
+    /// From gay-ys-host's `profile_take_all` JSON, each runtime place mapped
     /// by `place` (None: the engine's own code) as in [`rows`].
     pub fn from_json(v: &Value, place: impl Fn(&str, u32) -> Option<(String, u32)>) -> Profile {
         let rows = rows(&v["functions"], &place);

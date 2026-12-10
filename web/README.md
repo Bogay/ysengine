@@ -39,7 +39,7 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   - data (`data/`, `lang/`) is read at start, so the game starts again.
 
   **Code intelligence** (`web/code-intel.js`) runs the engine's own analyser (the `code` ops of
-  `crates/ysc-host/src/code.rs`, which the editor's Code tool, `gay-engine lint` and the LSP use)
+  `crates/gay-ys-host/src/code.rs`, which the editor's Code tool, `gay-engine lint` and the LSP use)
   in the wasm module, on the files as typed: problems are underlined as you type and listed in
   the **Problems** tab (a click goes to the line; the game's `lint.yaml` applies), Ctrl+Space
   completes names (locals, the game's, the prelude's, clojure.core's), hovering a name shows its
@@ -90,7 +90,7 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
 ## How it works
 
 There is no ahead-of-time step. The page runs the engine's own YS compiler and runtime
-(ys-front and ysc, in `web/engine`'s wasm module), so hot reload and the REPL behave as they do
+(gay-ys-front and ysc, in `web/engine`'s wasm module), so hot reload and the REPL behave as they do
 natively.
 
 ```
@@ -101,7 +101,7 @@ page (studio.js, engine.js)
     gpu.js ── wgpu renderer ◄── the view, as packed bytes
 ```
 
-`web/engine` compiles the engine's own Rust (crates/ysc-host, src/draw.rs, src/gpu.rs,
+`web/engine` compiles the engine's own Rust (crates/gay-ys-host, src/draw.rs, src/gpu.rs,
 src/yaml_out.rs, ...) unchanged into one module of 7.6 MB (2.3 MB gzipped), which
 every page loads once. Physics (`web/physics`) is a second module that only games
 using it load.

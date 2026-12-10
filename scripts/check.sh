@@ -79,7 +79,7 @@ test_profile=(--release)
 # also run with gay-server's (json-order, serde_json's preserve_order), which
 # the engine's own build doesn't have (#714): tests must not lean on key order.
 # ysc runs with its `cli` feature, as its tests always have. --no-fail-fast, so one failing test binary doesn't hide the rest.
-step rust-tests cargo test "${test_profile[@]}" --workspace --features ysc/cli --no-fail-fast
+step rust-tests cargo test "${test_profile[@]}" --workspace --features gay-ys/cli --no-fail-fast
 
 # With --full, the crates (crates/*) once more, one package per cargo call, so
 # no crate's features leak into another's build: a crate that only builds or
@@ -161,8 +161,8 @@ fi
 # grepped for.
 parse_guard_allowed=(
   src/load.rs src/load_media.rs src/load_archive.rs   # the loader
-  crates/ysc/src/core.rs          # ys::json/load; the http fuzz case covers it
-  crates/ysc/src/main.rs          # the ysc CLI, a developer tool
+  crates/gay-ys/src/core.rs          # ys::json/load; the http fuzz case covers it
+  crates/gay-ys/src/main.rs          # the ysc CLI, a developer tool
   build/notices.rs                # cargo metadata's output
   crates/gay-avg/src/lib.rs       # a story IR (InputKind::Story; the story fuzz case covers it)
 )
@@ -187,9 +187,9 @@ if [ $full = 1 ]; then
   step parse-guard parse_guard
 fi
 
-# --- ysc, the Rust YS runtime (crates/ysc; rust-tests above runs its tests) ---
+# --- ysc, the Rust YS runtime (crates/gay-ys; rust-tests above runs its tests) ---
 if [ $full = 1 ]; then
-  step ysc-clippy cargo clippy --release --quiet -p ysc --features cli -- -D warnings
+  step ysc-clippy cargo clippy --release --quiet -p gay-ys --features cli -- -D warnings
 fi
 
 # --- Web unit tests ------------------------------------------------------------
@@ -260,7 +260,7 @@ fi
 
 # The register VM against the tree evaluator (scripts/vm-parity.sh, a few
 # minutes): with --full, or when ysc changed.
-if [ $full = 1 ] || echo "${changed:-}" | grep -q '^crates/ysc/'; then
+if [ $full = 1 ] || echo "${changed:-}" | grep -q '^crates/gay-ys/'; then
   step vm-parity scripts/vm-parity.sh
 fi
 

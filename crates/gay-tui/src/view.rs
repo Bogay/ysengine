@@ -23,9 +23,9 @@ use ratatui_core::style::Modifier;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use unicode_segmentation::UnicodeSegmentation;
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::Value;
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::Value;
 
 /// One cell as the view needs it.
 #[derive(Clone)]

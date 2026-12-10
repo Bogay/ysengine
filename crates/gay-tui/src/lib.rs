@@ -41,10 +41,10 @@ use opts::Opts;
 use ratatui_core::layout::{Position, Rect};
 use ratatui_core::terminal::{Terminal, TerminalOptions, Viewport};
 use ratatui_core::buffer::Cell;
-use ysc::eval::{R, err};
-use ysc::value::Value;
+use gay_ys::eval::{R, err};
+use gay_ys::value::Value;
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Tui;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -170,7 +170,7 @@ fn tui(a: &[Value]) -> R<Value> {
     let cursor = d.cursor.filter(|p| p.x < o.cols && p.y < o.rows).map(|p| (p.x, p.y));
     let pos = |c: Option<(u16, u16)>| c.map_or(Value::Nil, |(x, y)| Value::vec(vec![Value::Int(x as i64), Value::Int(y as i64)]));
     let rect = |r: &Rect| Value::vec([r.x, r.y, r.width, r.height].map(|n| Value::Int(n as i64)).to_vec());
-    let map = |pairs: Vec<(Value, Value)>| Value::map(ysc::map::Map::from_distinct(pairs));
+    let map = |pairs: Vec<(Value, Value)>| Value::map(gay_ys::map::Map::from_distinct(pairs));
     let areas = map(d.out.areas.iter().map(|(id, r, _)| (id.clone(), rect(r))).collect());
     let states = map(d.out.states.iter().map(|(id, s)| (id.clone(), map(s.iter().map(|(k, v)| (Value::str(k), v.clone())).collect()))).collect());
     // For tui-hit: [layer id] per area, in the order drawn, and the layers.
@@ -243,7 +243,7 @@ fn tui_hit(a: &[Value]) -> R<Value> {
         }
     }
     let cell = Value::vec(vec![Value::Int(p.x as i64), Value::Int(p.y as i64)]);
-    Ok(Value::map(ysc::map::Map::from_distinct(vec![(Value::str("cell"), cell), (Value::str("ids"), Value::vec(ids))])))
+    Ok(Value::map(gay_ys::map::Map::from_distinct(vec![(Value::str("cell"), cell), (Value::str("ids"), Value::vec(ids))])))
 }
 
 fn tui_row(a: &[Value]) -> R<Value> {
@@ -268,7 +268,7 @@ fn tui_row(a: &[Value]) -> R<Value> {
 fn tui_view(a: &[Value]) -> R<Value> {
     const F: &str = "tui-view";
     let g = view::from_grid(F, &a[0])?;
-    let empty = Value::map(ysc::map::Map::from_distinct(vec![]));
+    let empty = Value::map(gay_ys::map::Map::from_distinct(vec![]));
     let o = Opts::read_with(F, a.get(1).filter(|v| !matches!(v, Value::Nil)).unwrap_or(&empty), Some((g.cols, g.rows, g.cell)))?;
     Ok(view::view(&g.cells, g.cursor, &o))
 }
@@ -282,11 +282,11 @@ fn tui_text(a: &[Value]) -> R<Value> {
 /// Test helpers: ysc's errors aren't `Debug`, so `unwrap` can't show them.
 #[cfg(test)]
 pub(crate) mod t {
-    use ysc::eval::{Flow, R};
+    use gay_ys::eval::{Flow, R};
 
     pub fn message(e: &Flow) -> String {
         match e {
-            Flow::Throw(t) => ysc::core::ex_message(&t.value),
+            Flow::Throw(t) => gay_ys::core::ex_message(&t.value),
             Flow::Recur => "recur".into(),
         }
     }

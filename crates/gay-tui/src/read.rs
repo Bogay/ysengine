@@ -5,9 +5,9 @@
 
 use ratatui_core::style::{Color, Modifier, Style};
 use ratatui_core::text::{Line, Span, Text};
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::{Value, pr_str};
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::{Value, pr_str};
 
 /// A key's name: a string or a keyword.
 pub fn key_name(k: &Value) -> Option<&str> {
@@ -340,7 +340,7 @@ pub fn text(path: &str, v: &Value) -> R<Text<'static>> {
 mod tests {
     use super::*;
     use crate::t::Check;
-    use ysc::value::from_json;
+    use gay_ys::value::from_json;
 
     fn v(j: serde_json::Value) -> Value {
         from_json(&j)

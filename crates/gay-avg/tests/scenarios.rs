@@ -12,22 +12,22 @@ use gay_plugin::NativePlugin;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use ysc::value::{Value, from_json, to_json};
+use gay_ys::value::{Value, from_json, to_json};
 
 /// A native call that must work.
-fn ok(r: ysc::eval::R<Value>) -> Value {
-    r.unwrap_or_else(|e| panic!("{}", ysc::eval::flow_msg(&e)))
+fn ok(r: gay_ys::eval::R<Value>) -> Value {
+    r.unwrap_or_else(|e| panic!("{}", gay_ys::eval::flow_msg(&e)))
 }
 
 /// A native call that must fail: its message.
-fn fails(r: ysc::eval::R<Value>) -> String {
+fn fails(r: gay_ys::eval::R<Value>) -> String {
     match r {
-        Ok(v) => panic!("worked: {}", ysc::value::pr_str(&v)),
-        Err(e) => ysc::eval::flow_msg(&e),
+        Ok(v) => panic!("worked: {}", gay_ys::value::pr_str(&v)),
+        Err(e) => gay_ys::eval::flow_msg(&e),
     }
 }
 
-fn native(name: &str) -> ysc::eval::NativeFn {
+fn native(name: &str) -> gay_ys::eval::NativeFn {
     gay_avg::Avg.functions().iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no {name}")).f
 }
 
@@ -88,7 +88,7 @@ fn through_plugin(ir: &str, sc: &Json) -> Run {
         if steps > 100_000 {
             return Err("ran too long".into());
         }
-        let r = step(&[ir.clone(), state.clone(), answer.clone(), opts.clone()]).map_err(|e| ysc::eval::flow_msg(&e))?;
+        let r = step(&[ir.clone(), state.clone(), answer.clone(), opts.clone()]).map_err(|e| gay_ys::eval::flow_msg(&e))?;
         transcript.extend(pending.take());
         let r = to_json(&r);
         state = from_json(&r["state"]);

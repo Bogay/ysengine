@@ -8,5 +8,5 @@ publish = false
 
 [dependencies]
 gay-plugin = { path = "../gay-plugin" }
-ysc = { path = "../ysc", default-features = false }
+gay-ys = { path = "../gay-ys", default-features = false }
 libm = "0.2"

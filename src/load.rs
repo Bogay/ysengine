@@ -53,9 +53,9 @@ macro_rules! input_kinds {
 input_kinds! {
     // ---- YS source and the tools that read it
     /// YS source: the YAML scanner, parser and composer, and the compile to
-    /// Clojure (crates/ys-front).
+    /// Clojure (crates/gay-ys-front).
     Ys = "front",
-    /// The Clojure that ys-front gives ysc, through ysc's reader.
+    /// The Clojure that gay-ys-front gives ysc, through ysc's reader.
     Clojure = "reader",
     /// YS compiled and run on ysc, as the REPL and the Code tool run it.
     Eval = "eval",
@@ -64,7 +64,7 @@ input_kinds! {
     /// LSP messages from the editor: Content-Length framing and the body.
     Lsp = "lsp",
     /// `lint.yaml`: the lint's rule levels for a game
-    /// (crates/ysc-host/src/rules.rs checks it).
+    /// (crates/gay-ys-host/src/rules.rs checks it).
     LintConfig = "lint-config",
 
     // ---- Game files (src/scenes.rs, src/save.rs and the assets)
@@ -309,7 +309,7 @@ impl Fuzzable for Yaml {
 }
 
 /// A game's `lint.yaml` as the lint takes it (`config` in a lint request,
-/// crates/ysc-host/src/rules.rs): the map, or `{"error" why}` when it
+/// crates/gay-ys-host/src/rules.rs): the map, or `{"error" why}` when it
 /// doesn't parse, so the lint reports it and goes on.
 pub fn lint_config(text: &str) -> Value {
     match load::<Yaml>(text) {
@@ -419,12 +419,12 @@ fn yaml_key(k: serde_yaml_ng::Value) -> Result<String, LoadError> {
     })
 }
 
-/// `ysc::value::ORDERED` (crates/ysc), the key of an [`ordered_map`].
+/// `gay_ys::value::ORDERED` (crates/gay-ys), the key of an [`ordered_map`].
 pub const ORDERED: &str = "\u{0}ordered";
 
 /// A map that keeps its keys' order through the engine's JSON, which sorts
 /// them: `{ORDERED [k1 v1 k2 v2 ...]}`, which ysc turns back into a map in
-/// that order (`ysc::value::from_json`). A key written twice keeps its
+/// that order (`gay_ys::value::from_json`). A key written twice keeps its
 /// first place and its last value, as YS's own maps do.
 fn ordered_map(pairs: Vec<Value>) -> Value {
     json!({ ORDERED: pairs })
@@ -617,7 +617,7 @@ mod mesh_verts_tests {
         // Without it, the maps come sorted as before.
         let plain = load::<FsRead>(FsInput { bytes: br#"{"z": 1, "a": 2}"#.to_vec(), as_: Some("json"), shown: "f", ordered: false }).unwrap();
         assert_eq!(plain.0["data"], json!({"a": 2, "z": 1}));
-        assert_eq!(ORDERED, ysc_host::ysc::value::ORDERED);
+        assert_eq!(ORDERED, gay_ys_host::gay_ys::value::ORDERED);
     }
 
     #[test]

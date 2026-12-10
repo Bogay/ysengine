@@ -39,8 +39,8 @@ seed() {
     # The reader also gets the Clojure the front end makes of the repo's YS.
     local files
     files=$(ls games/*/*.ys games/*/src/*.ys src/prelude/*.ys editor/src/*.ys \
-        src/*.ys crates/ys-front/tests/*.ys 2>/dev/null || true)
-    cargo run -q -p ys-front --example compile -- $files | python3 -c '
+        src/*.ys crates/gay-ys-front/tests/*.ys 2>/dev/null || true)
+    cargo run -q -p gay-ys-front --example compile -- $files | python3 -c '
 import sys, pathlib
 out = pathlib.Path(sys.argv[1])
 for block in sys.stdin.read().split("=== ")[1:]:
@@ -52,7 +52,7 @@ for block in sys.stdin.read().split("=== ")[1:]:
     python3 - "$c" <<'PY'
 import json, sys, hashlib, pathlib
 c = pathlib.Path(sys.argv[1])
-for g in ["crates/ys-front/tests/upstream.json", "crates/ys-front/tests/compile.json"]:
+for g in ["crates/gay-ys-front/tests/upstream.json", "crates/gay-ys-front/tests/compile.json"]:
     p = pathlib.Path(g)
     if not p.exists():
         continue

@@ -19,9 +19,9 @@ use crate::read::{self, show};
 use ratatui_core::buffer::Cell;
 use ratatui_core::layout::Position;
 use unicode_width::UnicodeWidthStr;
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::Value;
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::Value;
 
 /// How many cells a cell's symbol covers: 1, or 2 for a wide character.
 pub fn width(symbol: &str) -> usize {

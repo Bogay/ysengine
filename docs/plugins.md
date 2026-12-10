@@ -1019,11 +1019,11 @@ own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
    (`crates/gay-spatial/src/lib.rs` is the example). Prefix the names with the
    plugin's subject, as for any plugin.
 2. Add it to the workspace (`Cargo.toml`), as an optional dependency and a
-   feature of `crates/ysc-host` (on by default), and to the list in
-   `crates/ysc-host/src/plugins.rs`. The desktop engine and the browser's module
+   feature of `crates/gay-ys-host` (on by default), and to the list in
+   `crates/gay-ys-host/src/plugins.rs`. The desktop engine and the browser's module
    (`web/engine`) both get it from there: no JavaScript to write.
 3. Test it in its crate, and against a YS reference if it has one
-   (`crates/ysc-host/tests/spatial.rs`; `crates/ysc-host/tests/nav.rs` loads the
+   (`crates/gay-ys-host/tests/spatial.rs`; `crates/gay-ys-host/tests/nav.rs` loads the
    prelude and a built-in plugin to test against those).
 4. Say what it is: `version` and `license` (an SPDX id) give back its crate's
    (`Some(env!("CARGO_PKG_VERSION"))`, `Some(env!("CARGO_PKG_LICENSE"))`), and

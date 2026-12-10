@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-use ysc_host::ysc::value::{to_json as ysc_to_json, Value as YscValue};
+use gay_ys_host::gay_ys::value::{to_json as ysc_to_json, Value as YscValue};
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
 pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
@@ -205,20 +205,20 @@ impl Config {
     }
 }
 
-/// Set the memory limit for game code (`ysc::mem`): `mb` from a game's
+/// Set the memory limit for game code (`gay_ys::mem`): `mb` from a game's
 /// config `memory-limit`, or the default. A run, an editor, a hosted game
 /// and a bundle each have one game per process, so the limit is that
 /// game's (plus the engine's own heap, which is small beside a runaway).
 pub fn set_memory_limit(mb: Option<usize>) {
-    let mb = mb.unwrap_or(ysc_host::MEMORY_LIMIT_MB);
-    ysc_host::ysc::mem::set_limit(Some(mb << 20));
+    let mb = mb.unwrap_or(gay_ys_host::MEMORY_LIMIT_MB);
+    gay_ys_host::gay_ys::mem::set_limit(Some(mb << 20));
 }
 
 /// Config `memory-limit` (MB): a game that needs more than the default.
 /// Only where the engine set a limit (not in tests). A bad value is
 /// added to `warn`.
 fn apply_memory_limit(v: &Value, warn: &mut Vec<String>) {
-    if ysc_host::ysc::mem::limit().is_none() {
+    if gay_ys_host::gay_ys::mem::limit().is_none() {
         return;
     }
     let mb = match v.get("memory-limit") {
@@ -378,8 +378,8 @@ pub struct Game {
     /// compiled, to name the file and line of an error during a tick.
     source_map: SourceMap,
     /// Per-file definitions and `init` shape from the last successful load (ysc only).
-    file_defs: HashMap<String, ysc_host::FileDefs>,
-    init_shape: Option<ysc_host::InitShape>,
+    file_defs: HashMap<String, gay_ys_host::FileDefs>,
+    init_shape: Option<gay_ys_host::InitShape>,
     /// `--profile` is on (ysc), and the rows a full restart's old runtime
     /// counted, added to the next `profile_take`.
     profiling: bool,
@@ -765,7 +765,7 @@ impl Game {
                     let mut defs = HashMap::new();
                     let mut init_shape = None;
                     for (name, text) in &texts {
-                        if let Ok(info) = ysc_host::inspect_defs(text) {
+                        if let Ok(info) = gay_ys_host::inspect_defs(text) {
                             if info.init_shape.is_some() {
                                 init_shape = info.init_shape.clone();
                             }
@@ -850,7 +850,7 @@ impl Game {
                         v.get("requires"),
                         &self.plugins,
                         &builtin_names(),
-                        &ysc_host::plugins::names(),
+                        &gay_ys_host::plugins::names(),
                     )
                 {
                     self.error = Some(format!("config(): {e}"));
@@ -879,8 +879,8 @@ impl Game {
                     // game's, or in the editor the folder being edited.
                     let root = self.files.root.clone();
                     self.sources.backends = Box::new(move |name| match procs.get(name) {
-                        Some(spec) => Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn ysc_host::plugins::source::SourceBackend>),
-                        None => ysc_host::plugins::source_backend_in(name, &root),
+                        Some(spec) => Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn gay_ys_host::plugins::source::SourceBackend>),
+                        None => gay_ys_host::plugins::source_backend_in(name, &root),
                     });
                 }
                 self.raw_config = if v.is_object() { v } else { json!({}) };
@@ -1811,10 +1811,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let mut inspected = Vec::with_capacity(changed.len());
         let mut merge_init = false;
         for (name, text) in &changed {
-            let info = match ysc_host::inspect_defs(text) {
+            let info = match gay_ys_host::inspect_defs(text) {
                 Ok(info) => info,
                 Err(_) => {
-                    let err = match ysc_host::compile_spanned(text, name) {
+                    let err = match gay_ys_host::compile_spanned(text, name) {
                         Err(e) => e.to_string(),
                         Ok(_) => "compile error".to_string(),
                     };
@@ -2010,7 +2010,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Define a native function in the game's runtime (see
     /// `Ysc::define_native`).
-    pub fn define_native(&self, name: &'static str, f: ysc_host::ysc::eval::NativeFn, min_args: u8) {
+    pub fn define_native(&self, name: &'static str, f: gay_ys_host::gay_ys::eval::NativeFn, min_args: u8) {
         self.ys.ysc().define_native(name, f, min_args);
     }
 
@@ -2388,7 +2388,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Counts of the current state's values and its `top` largest parts
     /// (src/memprof.rs).
-    pub fn state_census(&self, top: usize, depth: usize) -> ysc_host::ysc::census::Census {
+    pub fn state_census(&self, top: usize, depth: usize) -> gay_ys_host::gay_ys::census::Census {
         self.ys.ysc().global_census("engine-current", top, depth).unwrap_or_default()
     }
 
@@ -2501,7 +2501,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     }
 
     /// Turn ysc's debugger on, change it, or turn it off, and answer its
-    /// state (ysc_host::Instance::debug; breakpoints name the game's files).
+    /// state (gay_ys_host::Instance::debug; breakpoints name the game's files).
     pub fn debug(&mut self, cfg: &Value) -> Value {
         let y = self.ys.ysc();
         let mut cfg = cfg.clone();
@@ -2618,7 +2618,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
 fn prelude_defs() -> &'static std::collections::HashSet<String> {
     static DEFS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     DEFS.get_or_init(|| {
-        ysc_host::inspect_defs(&format!("!ys-0\n{PRELUDE}=>: nil\n")).map(|d| d.defs).unwrap_or_default()
+        gay_ys_host::inspect_defs(&format!("!ys-0\n{PRELUDE}=>: nil\n")).map(|d| d.defs).unwrap_or_default()
     })
 }
 
@@ -2632,7 +2632,7 @@ const HOOKS: &[&str] = &["init", "update", "view", "config", "scene-edited"];
 /// warnings (the prelude's names and the hooks) and the error: two plugins
 /// defining one name stop the game. A game's own files may replace prelude
 /// names on purpose, so only plugins are checked.
-pub fn plugin_clashes(prelude: &std::collections::HashSet<String>, defs: &HashMap<String, ysc_host::FileDefs>) -> (Vec<String>, Option<String>) {
+pub fn plugin_clashes(prelude: &std::collections::HashSet<String>, defs: &HashMap<String, gay_ys_host::FileDefs>) -> (Vec<String>, Option<String>) {
     let plugin_of = |file: &str| {
         file.strip_prefix("plugins/").and_then(|r| r.split_once('/')).map(|(p, _)| p.to_string())
     };
@@ -2734,7 +2734,7 @@ pub fn plugin_problem(disk: &dyn Disk, dir: &Path) -> Option<String> {
     use crate::plugin_manifest as pm;
     let main = disk.read_to_string(&dir.join("main.ys")).unwrap_or_default();
     let own = own_plugins(disk, dir);
-    let natives = ysc_host::plugins::names();
+    let natives = gay_ys_host::plugins::names();
     for (n, _) in &own {
         let what = if crate::capabilities::ALL.contains(&n.as_str()) {
             "capability"
@@ -2834,7 +2834,7 @@ fn load_order(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> (Vec<S
 }
 
 /// The plugins the game in `dir` loads, in load order, for the code
-/// analysis (`plugin-order` in a `code` request, crates/ysc-host/src/code.rs
+/// analysis (`plugin-order` in a `code` request, crates/gay-ys-host/src/code.rs
 /// `load_order_in`); None for the editor, which loads by file name.
 pub fn plugin_load_order(disk: &dyn Disk, dir: &Path) -> Option<Vec<String>> {
     let (order, by_name) = load_order(disk, dir, PACKAGES);
@@ -2962,7 +2962,7 @@ fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> R
 /// is a folder with .ys files or a manifest. A bad manifest is the error.
 pub fn plugin_setup<'a>(disk: &dyn Disk, dir: &Path, sources: impl IntoIterator<Item = &'a str>, packages: &[String]) -> Result<PluginSetup, String> {
     let sources: Vec<String> = sources.into_iter().map(str::to_string).collect();
-    let natives = ysc_host::plugins::names();
+    let natives = gay_ys_host::plugins::names();
     let others: Vec<&str> = crate::capabilities::ALL.iter().copied().chain(natives.iter().copied()).collect();
     crate::plugin_manifest::setup(&sources, &package_manifests(disk, dir, packages)?, &others)
 }
@@ -3017,10 +3017,10 @@ fn watched(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
 }
 
 /// A `kind: wasm` plugin's functions as the runtime takes them.
-pub fn wasm_functions(spec: &crate::plugin_manifest::WasmSpec) -> Vec<ysc_host::WasmFunction> {
+pub fn wasm_functions(spec: &crate::plugin_manifest::WasmSpec) -> Vec<gay_ys_host::WasmFunction> {
     spec.functions
         .iter()
-        .map(|f| ysc_host::WasmFunction { export: f.export.clone(), name: f.name.clone(), args: f.args.clone(), doc: f.doc.clone() })
+        .map(|f| gay_ys_host::WasmFunction { export: f.export.clone(), name: f.name.clone(), args: f.args.clone(), doc: f.doc.clone() })
         .collect()
 }
 
@@ -3084,7 +3084,7 @@ mod tests {
 
     #[test]
     fn plugins_that_reuse_a_name_are_warned_about_or_stopped() {
-        let file = |names: &[&str]| ysc_host::FileDefs { defs: names.iter().map(|n| n.to_string()).collect(), ..Default::default() };
+        let file = |names: &[&str]| gay_ys_host::FileDefs { defs: names.iter().map(|n| n.to_string()).collect(), ..Default::default() };
         let mut defs = HashMap::new();
         defs.insert("main.ys".to_string(), file(&["update", "clamp"]));
         defs.insert("src/10-a.ys".to_string(), file(&["trail-push"]));
@@ -3623,7 +3623,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gay-no-exit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        // ysc has no host interop at all (crates/ysc/README.md): a game can't
+        // ysc has no host interop at all (crates/gay-ys/README.md): a game can't
         // read the environment or the clock.
         let init = "home: x\n  up: true";
         let src = |call: &str| {
@@ -5371,7 +5371,7 @@ mod view_draw {
             // And from the bytes the browser's renderer gets (src/packed.rs).
             let View::Ysc(v) = &game.view else { unreachable!() };
             let mut bytes = Vec::new();
-            ysc_host::pack::pack(v, &mut bytes);
+            gay_ys_host::pack::pack(v, &mut bytes);
             assert_eq!(drawn(crate::packed::commands(&bytes)), drawn(json.iter()), "{} packed", dir.display());
             checked += 1;
         }
@@ -5392,7 +5392,7 @@ mod view_draw {
             ys.eval(&format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n")).unwrap();
             let mut input = json!({});
             crate::fill_input(&mut input, 1.0 / 60.0, 0);
-            let inp = ysc_host::ysc::value::from_json(&input);
+            let inp = gay_ys_host::gay_ys::value::from_json(&input);
             let (mut tc, mut tj, mut td, mut tv) = (0.0, 0.0, 0.0, 0.0);
             let reps = 200;
             for _ in 0..reps {

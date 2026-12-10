@@ -21,10 +21,10 @@ pub mod search;
 
 use gay_plugin::{NativeFunction, NativePlugin};
 use serde_json::json;
-use ysc::eval::{R, err};
-use ysc::value::{Value, from_json};
+use gay_ys::eval::{R, err};
+use gay_ys::value::{Value, from_json};
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Markdown;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -148,8 +148,8 @@ fn md_page(a: &[Value]) -> R<Value> {
                     ("raw-html", Value::Nil) => {}
                     ("md-links", Value::Str(s)) => o.md_links = Some(s.to_string()),
                     ("md-links", Value::Nil) => {}
-                    ("raw-html", other) => return err(format!("{F}: \"raw-html\" wants true or false, got {}", ysc::value::pr_str(other))),
-                    ("md-links", other) => return err(format!("{F}: \"md-links\" wants the text to put in place of .md, got {}", ysc::value::pr_str(other))),
+                    ("raw-html", other) => return err(format!("{F}: \"raw-html\" wants true or false, got {}", gay_ys::value::pr_str(other))),
+                    ("md-links", other) => return err(format!("{F}: \"md-links\" wants the text to put in place of .md, got {}", gay_ys::value::pr_str(other))),
                     (k, _) => return err(format!("{F}: unknown option {k:?} (options: \"raw-html\", \"md-links\")")),
                 }
             }
@@ -170,7 +170,7 @@ fn opt_int(opts: Option<&Value>, key: &str, default: usize) -> R<usize> {
         None | Some(Value::Nil) => Ok(default),
         Some(Value::Int(i)) if *i >= 0 => Ok(*i as usize),
         Some(Value::Float(f)) if *f >= 0.0 && f.is_finite() => Ok(*f as usize),
-        Some(other) => err(format!("md-search: opts \"{key}\" wants a number 0 or more, got {}", ysc::value::pr_str(other))),
+        Some(other) => err(format!("md-search: opts \"{key}\" wants a number 0 or more, got {}", gay_ys::value::pr_str(other))),
     }
 }
 

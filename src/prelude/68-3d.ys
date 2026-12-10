@@ -32,7 +32,7 @@ defn m4-impl-cell(a b c r):
   =>: (get(a r) * get(b k)) + (get(a (4 + r)) * get(b (k + 1))) + (get(a (8 + r)) * get(b (k + 2))) + (get(a (12 + r)) * get(b (k + 3)))
 
 # m4-mul and m4-compose are ysc natives (gay.m4/mul and gay.m4/compose in
-# crates/ysc/src/core.rs, #550): in YS they cost about 100 us a posed part.
+# crates/gay-ys/src/core.rs, #550): in YS they cost about 100 us a posed part.
 # The natives do the same arithmetic, in the same order, as these YS
 # definitions, which the prelude's tests compare them with.
 defn m4-impl-mul-ys(a b):

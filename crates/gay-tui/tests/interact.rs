@@ -4,8 +4,8 @@
 use gay_plugin::NativePlugin;
 use gay_tui::Tui;
 use serde_json::{Value as Json, json};
-use ysc::eval::{Flow, R};
-use ysc::value::{Value, from_json, to_json};
+use gay_ys::eval::{Flow, R};
+use gay_ys::value::{Value, from_json, to_json};
 
 fn call(name: &str, args: &[Value]) -> R<Value> {
     let f = Tui.functions().iter().find(|f| f.name == name).unwrap();
@@ -15,14 +15,14 @@ fn call(name: &str, args: &[Value]) -> R<Value> {
 fn ok(r: R<Value>) -> Value {
     match r {
         Ok(v) => v,
-        Err(Flow::Throw(t)) => panic!("{}", ysc::core::ex_message(&t.value)),
+        Err(Flow::Throw(t)) => panic!("{}", gay_ys::core::ex_message(&t.value)),
         Err(Flow::Recur) => panic!("recur"),
     }
 }
 
 fn msg(r: R<Value>) -> String {
     match r {
-        Err(Flow::Throw(t)) => ysc::core::ex_message(&t.value),
+        Err(Flow::Throw(t)) => gay_ys::core::ex_message(&t.value),
         _ => panic!("expected an error"),
     }
 }

@@ -1,0 +1,53 @@
+[package]
+name = "gay-server-core"
+version = "0.3.0"
+edition = "2024"
+description = "gay-server's core with no I/O: the request protocol on ysc isolates, routes, app.yaml, crypto asks. Builds for wasm32 (the Workers target) as well as natively."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-ys = { path = "../gay-ys", default-features = false }
+gay-ys-host = { path = "../gay-ys-host" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+serde = "1"
+# src/load.rs (included) reads app.yaml and test files.
+serde_yaml_ng = "0.10"
+# src/http.rs (included): the fetch ask's checks (allow-list, headers).
+url = "2"
+# Crypto asks: src/auth.rs (included) and its crates, as the engine has them.
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+hmac = "0.12"
+sha2 = "0.10"
+thiserror = "2"
+# password-hash / password-check: argon2id natively (and verifying it on
+# Workers), PBKDF2-SHA256 built on hmac + sha2; passwords NFC first.
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+unicode-normalization = "0.1"
+# id-token with a provider's keys (JWKS): RS256 and ES256 signatures, pure
+# Rust so the Workers module has them too.
+rsa = { version = "0.9", default-features = false, features = ["sha2"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+# The package-check ask reads a .gay (a zip) with src/load_archive.rs and
+# src/package.rs, as gay-engine pkg does (the registry app checks uploads).
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+anyhow = "1"
+
+[features]
+# JSON objects keep the order YS built them in (ysc's json-order, which is
+# serde_json's preserve_order), as gay-server answers. On by default; the
+# engine, which pulls this crate in for its lint and LSP (code.rs), turns it
+# off: Cargo unifies features, so it would change map order for all of
+# gay-engine (sorted keys there, #685 leaked it).
+default = ["json-order"]
+json-order = ["gay-ys/json-order"]
+
+# src/http.rs sends requests natively with ureq, trusting the system's
+# certificates (rustls-native-certs, as the engine does).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+rustls-native-certs = "0.8"

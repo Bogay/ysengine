@@ -3,7 +3,7 @@
 # that passes holds for all of them, not just the ones a test or the fuzzer
 # picked. The proofs live beside the code, in `#[cfg(kani)] mod proofs`:
 #
-#   crates/ysc/src/reader.rs     a \u escape never panics and reads hex right
+#   crates/gay-ys/src/reader.rs     a \u escape never panics and reads hex right
 #
 #   scripts/kani.sh                 # every proof (scripts/check.sh --full)
 #   scripts/kani.sh ysc unicode     # one crate's proofs matching a name

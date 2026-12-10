@@ -108,10 +108,10 @@ mod yaml_out;
 mod ys;
 mod ysc_backend;
 
-/// Counts the heap in use, for the memory limit of game code (`ysc::mem`,
+/// Counts the heap in use, for the memory limit of game code (`gay_ys::mem`,
 /// `game::set_memory_limit`).
 #[global_allocator]
-static GLOBAL: ysc_host::ysc::mem::Counting<mimalloc::MiMalloc> = ysc_host::ysc::mem::Counting(mimalloc::MiMalloc);
+static GLOBAL: gay_ys_host::gay_ys::mem::Counting<mimalloc::MiMalloc> = gay_ys_host::gay_ys::mem::Counting(mimalloc::MiMalloc);
 
 use anyhow::{bail, Context, Result};
 use audio::Audio;

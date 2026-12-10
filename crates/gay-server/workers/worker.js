@@ -117,7 +117,7 @@ class Core {
     return this.step((x) => x.gs_resume(k, ...this.put(JSON.stringify(answers))));
   }
 
-  /** A blob-reply's {status, headers, range}: crates/ys-server-core/src/blobs.rs reply_head. */
+  /** A blob-reply's {status, headers, range}: crates/gay-server-core/src/blobs.rs reply_head. */
   blobHead(input) {
     return JSON.parse(this.out(this.x.gs_blob_head(...this.put(JSON.stringify(input))), 'a blob reply'));
   }
@@ -475,7 +475,7 @@ const fromHex = (h) => new Uint8Array(h.match(/../g)?.map((x) => parseInt(x, 16)
 const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 
 /** A password's PBKDF2-SHA256 (32 bytes) in WebCrypto: {derived: hex}. The
- * module builds or checks the hash from it (crates/ys-server-core/src/password.rs). */
+ * module builds or checks the hash from it (crates/gay-server-core/src/password.rs). */
 async function pbkdf2(p) {
   try {
     const key = await crypto.subtle.importKey('raw', enc.encode(p.password), 'PBKDF2', false, ['deriveBits']);

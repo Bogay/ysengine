@@ -43,7 +43,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use ysc_host::plugins::source::{Events, Json, SourceBackend};
+use gay_ys_host::plugins::source::{Events, Json, SourceBackend};
 
 /// The most times a minute a source's program is started.
 pub const MAX_STARTS: usize = 3;
@@ -318,7 +318,7 @@ impl Drop for ProcessSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ysc_host::plugins::source::{Emit, Event};
+    use gay_ys_host::plugins::source::{Emit, Event};
 
     /// A source in Python: `echo` answers its args, `fail` fails, `die`
     /// exits; the stream `count` sends 1..n then fails "done".

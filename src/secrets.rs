@@ -49,7 +49,7 @@ fn secrets_dir() -> Option<PathBuf> {
 /// `<folder>-<8 hex digits of a SHA-256 of the whole path>.json`.
 fn file_name(dir: &Path) -> String {
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let hash = ysc_host::ysc::sha(&dir.to_string_lossy());
+    let hash = gay_ys_host::gay_ys::sha(&dir.to_string_lossy());
     format!("{}-{}.json", crate::save::folder_name(&name), &hash[..8])
 }
 

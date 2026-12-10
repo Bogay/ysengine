@@ -1,4 +1,4 @@
-//! The Clojure that ys-front gives ysc, through ysc's reader.
+//! The Clojure that gay-ys-front gives ysc, through ysc's reader.
 //! The case itself is gay_fuzz_cases::run (crates/fuzz-cases).
 #![no_main]
 use gay_fuzz_cases::{run, InputKind};

@@ -18,7 +18,7 @@ use std::process::exit;
 
 // Counts allocations for each isolate's memory limit (app.yaml limits.memory-mb).
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 const USAGE: &str = "usage:
   gay-server dev <app> [options]       reload on save, errors in replies
@@ -104,7 +104,7 @@ fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
         return;
     }
     if matches!(args.first().map(String::as_str), Some("-V" | "--version")) {
-        println!("gay-server {} ({})", env!("CARGO_PKG_VERSION"), ysc_host::version());
+        println!("gay-server {} ({})", env!("CARGO_PKG_VERSION"), gay_ys_host::version());
         return;
     }
     let dir = gay_server::bundle::unpack(bundle).unwrap_or_else(|e| {
@@ -138,7 +138,7 @@ fn db(args: &[String]) {
         None => {
             let p = dir.join("app.yaml");
             let config = match std::fs::read_to_string(&p) {
-                Ok(t) => ys_server_core::isolate::config_from_text(&t).unwrap_or_else(|e| die(e)),
+                Ok(t) => gay_server_core::isolate::config_from_text(&t).unwrap_or_else(|e| die(e)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
                 Err(e) => die(format!("{}: {e}", p.display())),
             };
@@ -168,7 +168,7 @@ fn main() {
     }
     let cmd = args.first().map(String::as_str).unwrap_or("");
     if cmd == "--version" || cmd == "-V" {
-        println!("gay-server {} ({})", env!("CARGO_PKG_VERSION"), ysc_host::version());
+        println!("gay-server {} ({})", env!("CARGO_PKG_VERSION"), gay_ys_host::version());
         return;
     }
     if matches!(cmd, "" | "-h" | "--help" | "help") {

@@ -1,5 +1,5 @@
-//! The ysc runtime (crates/ysc) behind the engine's `eval(YS) -> JSON` call,
-//! through crates/ysc-host (shared with the browser, web/engine). Each `Ys`
+//! The ysc runtime (crates/gay-ys) behind the engine's `eval(YS) -> JSON` call,
+//! through crates/gay-ys-host (shared with the browser, web/engine). Each `Ys`
 //! gets its own instance, so games (and the games an editor hosts) never see
 //! each other's names.
 //!
@@ -10,32 +10,32 @@ use serde_json::Value;
 use std::cell::RefCell;
 
 /// ysc's evaluator recurses on the native stack. Its depth budget
-/// (`ysc::eval::STACK_BUDGET`) is sized for at least 8 MB, which the main
+/// (`gay_ys::eval::STACK_BUDGET`) is sized for at least 8 MB, which the main
 /// thread has but test and helper threads don't, so every call runs on a
 /// stack of its own this big (only touched pages cost memory).
 const STACK: usize = 32 << 20;
 
 pub struct Ysc {
-    rt: RefCell<ysc_host::Instance>,
+    rt: RefCell<gay_ys_host::Instance>,
 }
 
 impl Ysc {
     pub fn new() -> Ysc {
-        let mut ys = on_big_stack(ysc_host::Instance::new);
+        let mut ys = on_big_stack(gay_ys_host::Instance::new);
         crate::yaml_fns::install(&mut ys);
         Ysc { rt: RefCell::new(ys) }
     }
 
     /// Define a native function under its full name, for a host that adds
     /// its own (`gay-engine test`'s `engine-test-picks`).
-    pub fn define_native(&self, name: &'static str, f: ysc_host::ysc::eval::NativeFn, min_args: u8) {
+    pub fn define_native(&self, name: &'static str, f: gay_ys_host::gay_ys::eval::NativeFn, min_args: u8) {
         self.rt.borrow_mut().define_native(name, f, min_args);
     }
 
     /// `ysc <crate version>`: part of compiled-code keys and the online
     /// version gate.
     pub fn version() -> String {
-        ysc_host::version()
+        gay_ys_host::version()
     }
 
     /// Compile a YS program and run it; its value as JSON.
@@ -45,7 +45,7 @@ impl Ysc {
     }
 
     /// `eval` for a game step (init, a tick, a redraw): it stops after
-    /// `ysc_host::CALL_LIMIT_MS` instead of the longer limit for loading code.
+    /// `gay_ys_host::CALL_LIMIT_MS` instead of the longer limit for loading code.
     pub fn eval_step(&self, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
         let ms = rt.call_limit();
@@ -59,7 +59,7 @@ impl Ysc {
 
     /// `eval_step` giving the ysc value itself, without JSON.
     #[cfg(test)]
-    pub fn eval_value(&self, src: &str) -> Result<ysc_host::ysc::value::Value, YsError> {
+    pub fn eval_value(&self, src: &str) -> Result<gay_ys_host::gay_ys::value::Value, YsError> {
         let mut rt = self.rt.borrow_mut();
         let ms = rt.call_limit();
         on_big_stack(|| rt.eval_value_within(src, ms)).map_err(YsError::from)
@@ -85,8 +85,8 @@ impl Ysc {
 }
 
 impl Ysc {
-    /// Load a `kind: wasm` plugin's module (see `ysc_host::Instance::load_wasm`).
-    pub fn load_wasm(&self, plugin: &str, wasm: &[u8], functions: &[ysc_host::WasmFunction]) -> Result<(), String> {
+    /// Load a `kind: wasm` plugin's module (see `gay_ys_host::Instance::load_wasm`).
+    pub fn load_wasm(&self, plugin: &str, wasm: &[u8], functions: &[gay_ys_host::WasmFunction]) -> Result<(), String> {
         self.rt.borrow_mut().load_wasm(plugin, wasm, functions)
     }
 
@@ -105,8 +105,8 @@ impl Ysc {
     pub fn call_values(
         &self,
         name: &str,
-        args: &[ysc_host::ysc::value::Value],
-    ) -> Result<ysc_host::ysc::value::Value, YsError> {
+        args: &[gay_ys_host::gay_ys::value::Value],
+    ) -> Result<gay_ys_host::gay_ys::value::Value, YsError> {
         let mut rt = self.rt.borrow_mut();
         on_big_stack(|| rt.call_values(name, args)).map_err(YsError::from)
     }
@@ -117,17 +117,17 @@ impl Ysc {
     }
 
     /// Counts and largest parts of what a global var holds
-    /// (`ysc::Runtime::global_census`).
-    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<ysc_host::ysc::census::Census> {
+    /// (`gay_ys::Runtime::global_census`).
+    pub fn global_census(&self, name: &str, top: usize, depth: usize) -> Option<gay_ys_host::gay_ys::census::Census> {
         self.rt.borrow().global_census(name, top, depth)
     }
 
-    /// Turn the profiler on (from zero) or off (ysc_host::Instance::profile).
+    /// Turn the profiler on (from zero) or off (gay_ys_host::Instance::profile).
     pub fn profile(&self, on: bool) {
         self.rt.borrow_mut().profile(on);
     }
 
-    /// The rows, the call tree and the timeline (ysc_host::Instance::profile_take_all).
+    /// The rows, the call tree and the timeline (gay_ys_host::Instance::profile_take_all).
     pub fn profile_take_all(&self) -> Value {
         self.rt.borrow_mut().profile_take_all()
     }
@@ -150,17 +150,17 @@ impl Ysc {
     }
 
     /// Approximate heap bytes of one entry of a global map, alone or on top of
-    /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
+    /// an earlier entry (see `gay_ys::Runtime::global_entry_bytes`).
     pub fn global_entry_bytes(
         &self,
         name: &str,
-        key: &ysc_host::ysc::value::Value,
-        prev: Option<&ysc_host::ysc::value::Value>,
+        key: &gay_ys_host::gay_ys::value::Value,
+        prev: Option<&gay_ys_host::gay_ys::value::Value>,
     ) -> usize {
         self.rt.borrow().global_entry_bytes(name, key, prev)
     }
 
-    /// Turn the debugger on, change it or turn it off (ysc_host::Instance::debug).
+    /// Turn the debugger on, change it or turn it off (gay_ys_host::Instance::debug).
     pub fn debug(&self, cfg: &Value) -> Value {
         self.rt.borrow_mut().debug(cfg)
     }

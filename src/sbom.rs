@@ -104,10 +104,10 @@ pub fn game_sbom(dir: &Path, web: bool) -> Result<Value> {
         c["purl"] = crate::fs_check::builtin_purl(n, str_of(v.as_ref(), "version")).into();
         plugins.push((n.clone(), m, c));
     }
-    let natives = ysc_host::plugins::all();
+    let natives = gay_ys_host::plugins::all();
     for n in pm::requires_in_source(&main) {
         if let Some(p) = natives.iter().find(|p| p.name() == n) {
-            let info = ysc_host::plugins::info(*p);
+            let info = gay_ys_host::plugins::info(*p);
             let mut c = plugin_component(&n, Some(&info), "native");
             c["purl"] = crate::fs_check::builtin_purl(&n, str_of(Some(&info), "version")).into();
             if !plugins.iter().any(|(p, _, _)| *p == n) {

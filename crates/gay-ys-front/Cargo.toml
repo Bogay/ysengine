@@ -1,0 +1,19 @@
+[package]
+name = "gay-ys-front"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.85"
+description = "GAY Engine's YS front end: YAML to the YS AST (a Rust port of YAMLScript 0.3.7's parser, composer and resolver)"
+license = "MIT AND Apache-2.0"
+publish = false
+
+# A member of the root workspace. Builds natively and for wasm32.
+
+[dependencies]
+thiserror = "2"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
+
+[dev-dependencies]
+# The runtime the compiled Clojure is for (tests/runtime.rs).
+gay-ys = { path = "../gay-ys", default-features = false }
+serde_json = "1"

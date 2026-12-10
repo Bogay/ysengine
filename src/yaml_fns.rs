@@ -4,12 +4,12 @@
 //! so text a game makes reads back the same and matches what a save writes.
 //! The desktop and the browser's module both install them in every runtime.
 
-use ysc_host::ysc;
-use ysc::eval::{R, err};
-use ysc::value::Value;
+use gay_ys_host::gay_ys;
+use gay_ys::eval::{R, err};
+use gay_ys::value::Value;
 
 /// Put `yaml/load` and `yaml/dump` into `ys`.
-pub fn install(ys: &mut ysc_host::Instance) {
+pub fn install(ys: &mut gay_ys_host::Instance) {
     ys.define_native("ys.v0.yaml/load", yaml_load, 1);
     ys.define_native("ys.v0.yaml/dump", yaml_dump, 1);
 }
@@ -21,7 +21,7 @@ fn yaml_load(a: &[Value]) -> R<Value> {
         return err("yaml/load takes a string");
     };
     match crate::load::load::<crate::load::Yaml>(text) {
-        Ok(y) => Ok(ysc::value::from_json(&y.0)),
+        Ok(y) => Ok(gay_ys::value::from_json(&y.0)),
         Err(e) => err(format!("yaml/load: {e}")),
     }
 }
@@ -29,7 +29,7 @@ fn yaml_load(a: &[Value]) -> R<Value> {
 /// Data as YAML text, ending in a newline, written as the `fs` effect
 /// writes a `yaml` file.
 fn yaml_dump(a: &[Value]) -> R<Value> {
-    Ok(Value::str(&crate::yaml_out::to_yaml(&ysc::value::to_json(&a[0]))))
+    Ok(Value::str(&crate::yaml_out::to_yaml(&gay_ys::value::to_json(&a[0]))))
 }
 
 #[cfg(test)]
@@ -37,7 +37,7 @@ mod tests {
     use super::*;
 
     fn run(src: &str) -> serde_json::Value {
-        let mut ys = ysc_host::Instance::new();
+        let mut ys = gay_ys_host::Instance::new();
         install(&mut ys);
         ys.eval(src).unwrap()
     }

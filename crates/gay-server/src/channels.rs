@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Notify};
-use ys_server_core::asks::failed;
-use ys_server_core::channels::{Ask, LIST_MAX, PER_SUBSCRIBER, QUEUE, QUEUE_BYTES};
+use gay_server_core::asks::failed;
+use gay_server_core::channels::{Ask, LIST_MAX, PER_SUBSCRIBER, QUEUE, QUEUE_BYTES};
 
 /// Every channel of the server.
 #[derive(Default)]

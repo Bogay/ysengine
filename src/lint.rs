@@ -1,14 +1,14 @@
 //! `gay-engine lint <game-dir>...`: check games' YS without running them and
 //! exit non-zero on a problem, for CI and scripts. The checks are the
-//! editor's Code tool's and `gay-engine lsp`'s (crates/ysc-host/src/code.rs),
+//! editor's Code tool's and `gay-engine lsp`'s (crates/gay-ys-host/src/code.rs),
 //! plus the `layout` ones (trailing whitespace, line ends, the final newline,
 //! and with `--max-line` long lines). Each rule's level comes from the
-//! game's `lint.yaml` and `-D`/`-W`/`-A` (crates/ysc-host/src/rules.rs).
+//! game's `lint.yaml` and `-D`/`-W`/`-A` (crates/gay-ys-host/src/rules.rs).
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use ysc_host::rules;
+use gay_ys_host::rules;
 
 const USAGE: &str = "usage: gay-engine lint <game-dir|script.ys>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json] [--fix]
        gay-engine lint --rules | --explain RULE
@@ -111,7 +111,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 /// The problems in the game in dir.
 fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: &serde_json::Map<String, Value>) -> Result<Vec<Value>> {
     // A script (`gay-engine script FILE`): the file, against the server
-    // prelude and the script prelude (ys-server-core code.rs).
+    // prelude and the script prelude (gay-server-core code.rs).
     if dir.is_file() {
         let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text = std::fs::read_to_string(dir)?;
@@ -123,7 +123,7 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
             req["overrides"] = Value::Object(overrides.clone());
         }
         let req = crate::files::with_lint_config(&req, root_of(dir));
-        let a = crate::ysc_backend::on_big_stack(|| ys_server_core::code::script_answer(&req, &name, Some(&text))).map_err(anyhow::Error::msg)?;
+        let a = crate::ysc_backend::on_big_stack(|| gay_server_core::code::script_answer(&req, &name, Some(&text))).map_err(anyhow::Error::msg)?;
         return Ok(a["problems"].as_array().cloned().unwrap_or_default());
     }
     // A gay-server app (app.yaml here) is checked as `gay-server lint` does:
@@ -158,7 +158,7 @@ fn fix_game(dir: &std::path::Path, layout: bool, max_line: Option<u64>, override
     let mut done = 0;
     for _ in 0..5 {
         let problems = check(dir, layout, max_line, overrides)?;
-        let mut by_file: std::collections::BTreeMap<String, Vec<ysc_host::style::Fix>> = Default::default();
+        let mut by_file: std::collections::BTreeMap<String, Vec<gay_ys_host::style::Fix>> = Default::default();
         for p in &problems {
             let f = &p["fix"];
             // Only fixes that keep the meaning (a custom rule's may not).
@@ -166,15 +166,15 @@ fn fix_game(dir: &std::path::Path, layout: bool, max_line: Option<u64>, override
                 continue;
             }
             if let (Some(file), Some(line), Some(col), Some(end), Some(text)) = (p["file"].as_str(), f["line"].as_u64(), f["col"].as_u64(), f["end"].as_u64(), f["text"].as_str()) {
-                by_file.entry(file.to_string()).or_default().push(ysc_host::style::Fix { line: line as u32, col: col as u32, end: end as u32, text: text.to_string() });
+                by_file.entry(file.to_string()).or_default().push(gay_ys_host::style::Fix { line: line as u32, col: col as u32, end: end as u32, text: text.to_string() });
             }
         }
         let mut round = 0;
         for (file, fixes) in by_file {
             let path = root_of(dir).join(&file);
             let old = std::fs::read_to_string(&path)?;
-            let new = ysc_host::style::apply(&old, &fixes);
-            if new != old && ysc_host::style::same_meaning(&old, &new) {
+            let new = gay_ys_host::style::apply(&old, &fixes);
+            if new != old && gay_ys_host::style::same_meaning(&old, &new) {
                 let tmp = path.with_extension("ys.fix-tmp");
                 std::fs::write(&tmp, &new)?;
                 std::fs::rename(&tmp, &path)?;
@@ -199,7 +199,7 @@ fn list_rules() -> String {
     for r in rules::RULES {
         out.push_str(&format!("  {:<22} {:<12} {:<8} {}\n", r.id, r.group, rules::default_level(r).name(), r.summary));
     }
-    let plugin = ysc_host::plugins::rules();
+    let plugin = gay_ys_host::plugins::rules();
     if !plugin.is_empty() {
         out.push_str("\nNative plugins' rules (group, default level):\n");
         for (id, r) in plugin {
@@ -213,7 +213,7 @@ fn list_rules() -> String {
 
 /// `--explain id`.
 fn explain(id: &str) -> Result<String> {
-    let (group, level, summary, more) = match (rules::rule(id), ysc_host::plugins::rule(id)) {
+    let (group, level, summary, more) = match (rules::rule(id), gay_ys_host::plugins::rule(id)) {
         (Some(r), _) => (r.group, rules::default_level(r), r.summary, r.explain),
         (None, Some(r)) => (r.group, rules::group(r.group).map_or(rules::Level::Warning, |g| g.level), r.summary, r.explain),
         _ => bail!("no rule is called {id} (gay-engine lint --rules lists them)"),
@@ -390,9 +390,9 @@ mod tests {
             .collect();
         listed.sort();
         listed.dedup();
-        let known = ysc_host::effects::EFFECTS;
+        let known = gay_ys_host::effects::EFFECTS;
         for k in &listed {
-            assert!(known.contains(k), "docs/game-api.md lists the {k} effect, which crates/ysc-host/src/effects.rs doesn't know");
+            assert!(known.contains(k), "docs/game-api.md lists the {k} effect, which crates/gay-ys-host/src/effects.rs doesn't know");
         }
         // Documented elsewhere: mesh-free beside mesh-make, locale in docs/prelude/lang.md.
         for k in known {

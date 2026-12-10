@@ -1,6 +1,6 @@
 // The studio's code intelligence (web/studio.js): problems (lint),
 // completions, where a name is defined, hover help and formatting, from the
-// engine's own analyser (crates/ysc-host/src/code.rs, the `code` ops the
+// engine's own analyser (crates/gay-ys-host/src/code.rs, the `code` ops the
 // editor's Code tool and `gay-engine lint` use), run in the engine's wasm
 // module on the studio's files as they are typed, not as they are saved.
 import { codeRequest } from './ysc.js';

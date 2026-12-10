@@ -2058,7 +2058,7 @@ export class Game {
     this.timedTick(t0);
   }
 
-  /** ysc's debugger (crates/ysc-host/src/debug.rs): turn it on, change it
+  /** ysc's debugger (crates/gay-ys-host/src/debug.rs): turn it on, change it
    *  or off with cfg ({on, breakpoints, "break-next"}), then step ("into",
    *  "over", "out", "back", "continue", "pause") and ask for a value
    *  ({name, path}); answers {state, value}. Game::debug in src/game.rs. */

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 // As gay-server's main.rs: counts allocations for limits.memory-mb.
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 fn tmp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("gay-export-{name}-{}", std::process::id()));

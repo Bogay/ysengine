@@ -835,7 +835,7 @@ fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Resu
 /// Whether `r`, a name a plugin requires, needs no folder: a built-in
 /// plugin, a capability or a native plugin.
 fn needs_no_folder(r: &str) -> bool {
-    crate::game::builtin_names().contains(&r) || crate::capabilities::ALL.contains(&r) || ysc_host::plugins::names().contains(&r)
+    crate::game::builtin_names().contains(&r) || crate::capabilities::ALL.contains(&r) || gay_ys_host::plugins::names().contains(&r)
 }
 
 /// Fetch what the plugin `name`, just added from `src` (`subdir` in it),
@@ -1449,7 +1449,7 @@ fn unprefixed_names(dir: &Path, name: &str) -> Result<()> {
     files.sort();
     for f in files {
         let text = fs::read_to_string(&f)?;
-        for (line, _, n) in ysc_host::code::public_names(&text) {
+        for (line, _, n) in gay_ys_host::code::public_names(&text) {
             let low = n.to_ascii_lowercase();
             if !ok.iter().any(|p| low.starts_with(&format!("{p}/")) || low.starts_with(&format!("{p}-"))) {
                 bail!(

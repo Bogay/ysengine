@@ -2,7 +2,7 @@
 //! the LSP and the editor run them with the built-in ones.
 
 use gay_plugin::{LintCtx, LintHit, NativeRule, lint_map};
-use ysc::value::Value;
+use gay_ys::value::Value;
 
 pub static RULES: &[NativeRule] = &[NativeRule {
     id: "bad-script",

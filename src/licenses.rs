@@ -131,7 +131,7 @@ mod tests {
     fn the_notices_list_the_native_plugins() {
         let d: Value = serde_yaml_ng::from_str(&notices_yaml()).unwrap();
         let names: Vec<&str> = d["plugins"].as_sequence().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
-        assert_eq!(names.len(), ysc_host::plugins::all().len());
+        assert_eq!(names.len(), gay_ys_host::plugins::all().len());
         assert!(names.contains(&"spatial"), "{names:?}");
         let spatial = d["plugins"].as_sequence().unwrap().iter().find(|p| p["name"].as_str() == Some("spatial")).unwrap();
         assert!(spatial["purl"].as_str().unwrap().starts_with("pkg:gay/spatial@"), "{spatial:?}");

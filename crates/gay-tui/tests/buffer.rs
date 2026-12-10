@@ -5,8 +5,8 @@ use gay_plugin::NativePlugin;
 use gay_tui::Tui;
 use proptest::prelude::*;
 use serde_json::{Value as Json, json};
-use ysc::eval::{Flow, R};
-use ysc::value::{Value, from_json, pr_str};
+use gay_ys::eval::{Flow, R};
+use gay_ys::value::{Value, from_json, pr_str};
 
 fn call(name: &str, args: &[Value]) -> R<Value> {
     let f = Tui.functions().iter().find(|f| f.name == name).unwrap();
@@ -15,7 +15,7 @@ fn call(name: &str, args: &[Value]) -> R<Value> {
 
 fn message(e: Flow) -> String {
     match e {
-        Flow::Throw(t) => ysc::core::ex_message(&t.value),
+        Flow::Throw(t) => gay_ys::core::ex_message(&t.value),
         Flow::Recur => "recur".into(),
     }
 }

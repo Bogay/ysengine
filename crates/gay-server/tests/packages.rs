@@ -6,7 +6,7 @@ use gay_server::server::{start, Options, Running};
 use std::path::PathBuf;
 
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 fn serve() -> Running {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/session/test-app");

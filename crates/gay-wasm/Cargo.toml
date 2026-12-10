@@ -7,7 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-ysc = { path = "../ysc", default-features = false }
+gay-ys = { path = "../gay-ys", default-features = false }
 gay-guest = { path = "../gay-guest" }
 gay-guest-abi = { path = "../gay-guest-abi" }
 # auto-dispatch: without it wasmi's tail-call dispatch overflows V8's stack

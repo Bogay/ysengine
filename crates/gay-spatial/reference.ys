@@ -1,7 +1,7 @@
 !ys-0
 
 # The spatial hash in YS: the reference the native plugin (src/lib.rs) must
-# match, value for value. crates/ysc-host/tests/spatial.rs runs both on the
+# match, value for value. crates/gay-ys-host/tests/spatial.rs runs both on the
 # same entities. A game can copy this file into plugins/spatial/ and call the
 # same functions, to read or change them.
 #

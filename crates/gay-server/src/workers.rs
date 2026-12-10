@@ -4,18 +4,18 @@
 //!
 //! - `worker.js`: the Worker (crates/gay-server/workers/worker.js), the same
 //!   for every app: it reads requests and does the asks (fetch, sleep, D1).
-//! - `gay-server.wasm`: crates/gay-server/workers/wasm, ys-server-core as a
+//! - `gay-server.wasm`: crates/gay-server/workers/wasm, gay-server-core as a
 //!   wasm module: routes, YS, crypto, the fetch allow-list.
 //! - `app.js`: the app as data: app.yaml, main.ys, the `content:` folders'
 //!   files, and migrations/*.sql split into statements (D1 runs a migration
-//!   as one batch; ys-server-core's [`split_sql`]).
+//!   as one batch; gay-server-core's [`split_sql`]).
 //! - `public/`: the `static:` folder, as Cloudflare's static assets.
 //! - `wrangler.toml`, written only when the folder has none, so edits stay
 //!   (app.yaml `cron` becomes its `[triggers] crons`).
 
 use crate::isolate::{App, Isolate};
 use crate::storage::migrations;
-use ys_server_core::sql::split_sql;
+use gay_server_core::sql::split_sql;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -87,7 +87,7 @@ bucket_name = \"{name}-blobs\"
 "
     );
     // The packages it requires count too: the registry package keeps files.
-    let package_blobs = ys_server_core::packages::files_for(&app.config.requires)
+    let package_blobs = gay_server_core::packages::files_for(&app.config.requires)
         .map(|fs| fs.iter().any(|(_, src)| src.contains("blob-")))
         .unwrap_or(false);
     if app.main_src.contains("blob") || package_blobs {

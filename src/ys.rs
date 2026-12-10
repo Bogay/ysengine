@@ -1,4 +1,4 @@
-//! The YS runtime: ysc, the engine's own (crates/ysc, through
+//! The YS runtime: ysc, the engine's own (crates/gay-ys, through
 //! src/ysc_backend.rs). Until 0.3.0 the engine could also run games on the
 //! stock `libys` shared library (`--runtime libys`); that is gone, and
 //! `--runtime` takes only `ysc`.
@@ -77,13 +77,13 @@ impl Ys {
 pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// An error raised by YS code (compile or runtime): the engine's message
-/// text. `ysc_host::Error` has the kind and place behind it.
+/// text. `gay_ys_host::Error` has the kind and place behind it.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{0}")]
 pub struct YsError(pub String);
 
-impl From<ysc_host::Error> for YsError {
-    fn from(e: ysc_host::Error) -> YsError {
+impl From<gay_ys_host::Error> for YsError {
+    fn from(e: gay_ys_host::Error) -> YsError {
         YsError(e.to_string())
     }
 }

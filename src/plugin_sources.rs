@@ -36,7 +36,7 @@
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use ysc_host::plugins::source::{Emit, Event, Events, SourceBackend};
+use gay_ys_host::plugins::source::{Emit, Event, Events, SourceBackend};
 
 /// The most bytes (as JSON) of an answer, or of one tick's events of a stream.
 pub const MAX_ANSWER: usize = 256 << 10;
@@ -258,7 +258,7 @@ impl Default for Sources {
             mode: Mode::Quiet,
             allowed: Vec::new(),
             desktop_only: Vec::new(),
-            backends: Box::new(ysc_host::plugins::source_backend),
+            backends: Box::new(gay_ys_host::plugins::source_backend),
             workers: HashMap::new(),
             calls: HashMap::new(),
             streams: HashMap::new(),
@@ -525,7 +525,7 @@ fn json_len(v: &Value) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ysc_host::plugins::source::Json;
+    use gay_ys_host::plugins::source::Json;
 
     /// A source for these tests: `echo` answers its args, `slow` waits for
     /// `args` ms first, `boom` panics, `big` answers `args` bytes of text;

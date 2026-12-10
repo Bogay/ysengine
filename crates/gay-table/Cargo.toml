@@ -11,4 +11,4 @@ publish = false
 # Pure Rust, no std-only system calls, so it builds for wasm32 too.
 csv = "1"
 gay-plugin = { path = "../gay-plugin" }
-ysc = { path = "../ysc", default-features = false }
+gay-ys = { path = "../gay-ys", default-features = false }

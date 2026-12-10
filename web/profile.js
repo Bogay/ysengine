@@ -1,12 +1,12 @@
 // The profile files in the browser, as src/profiler.rs makes them on the
 // desktop: the report (`--profile-out`), collapsed stacks (`--flame
 // x.folded`) and Chrome trace events (`--trace`), from ysc's
-// profile_take_all (crates/ysc-host). docs/performance.md, "For agents".
+// profile_take_all (crates/gay-ys-host). docs/performance.md, "For agents".
 
 /** Calls the timeline keeps (the last ones), as on the desktop. */
 export const TRACE_CALLS = 500_000;
 
-/** ysc-host's profile_take_all JSON, each place mapped by place(file,
+/** gay-ys-host's profile_take_all JSON, each place mapped by place(file,
  *  line) -> {file, line} (null: the engine's own code). Paths that land
  *  on the same place add up. */
 export function makeProfile(all, place) {

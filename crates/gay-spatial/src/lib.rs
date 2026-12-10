@@ -12,7 +12,7 @@
 //! YS reference in `reference.ys` done in Rust: the same grid value, the same
 //! cells and the same float maths, so they give identical lists, in the same
 //! sorted order on every machine (lockstep and rollback peers agree tick for
-//! tick). `crates/ysc-host/tests/spatial.rs` checks the two against each
+//! tick). `crates/gay-ys-host/tests/spatial.rs` checks the two against each
 //! other. A game can copy `reference.ys` into a plugin instead, to read or change it.
 //!
 //! Entity `i` (a map with `x` and `y`, a map with `pos` `[x y]`, or a
@@ -39,11 +39,11 @@
 
 use gay_plugin::{NativeFunction, NativePlugin};
 use std::collections::HashMap;
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::{Value, pr_str};
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::{Value, pr_str};
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Spatial;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -322,10 +322,10 @@ fn spatial_grid(a: &[Value]) -> R<Value> {
 /// A grid value's parts, checked, read in place.
 struct GridValue<'a> {
     cell: f64,
-    xs: &'a ysc::Vector,
-    ys: &'a ysc::Vector,
-    order: &'a ysc::Vector,
-    keys: &'a ysc::Vector,
+    xs: &'a gay_ys::Vector,
+    ys: &'a gay_ys::Vector,
+    order: &'a gay_ys::Vector,
+    keys: &'a gay_ys::Vector,
     cells: &'a Map,
 }
 

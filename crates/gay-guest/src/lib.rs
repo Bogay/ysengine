@@ -19,8 +19,8 @@
 use gay_guest_abi::Val;
 use std::cell::RefCell;
 use std::rc::Rc;
-use ysc::eval::{BoundKind, Function, R, err};
-use ysc::value::Value;
+use gay_ys::eval::{BoundKind, Function, R, err};
+use gay_ys::value::Value;
 
 /// One function a guest plugin gives YS.
 #[derive(Clone, Debug, Default)]
@@ -60,7 +60,7 @@ fn guest_call(args: &[Value]) -> R<Value> {
     if TWICE.with(|t| t.get()) {
         let b = g.call(index, &args[2..])?;
         // (Printed too: NaN is not = to itself, but the same NaN twice is pure.)
-        if a != b && ysc::value::pr_str(&a) != ysc::value::pr_str(&b) {
+        if a != b && gay_ys::value::pr_str(&a) != gay_ys::value::pr_str(&b) {
             let name = names.get(index).map_or("?", String::as_str);
             return err(format!(
                 "plugin function {name} gave {} and then {} for the same arguments: plugin functions must not keep \
@@ -75,7 +75,7 @@ fn guest_call(args: &[Value]) -> R<Value> {
 
 /// A value for an error message, cut short.
 fn short(v: &Value) -> String {
-    let s = ysc::value::pr_str(v);
+    let s = gay_ys::value::pr_str(v);
     match s.char_indices().nth(60) {
         Some((i, _)) => format!("{}...", &s[..i]),
         None => s,
@@ -90,7 +90,7 @@ pub fn check_twice(on: bool) -> bool {
 
 /// Register `guest` in a new slot, or in slot `replace` on a hot reload,
 /// and define each of `exports` in `rt`'s core names. Gives the slot.
-pub fn install(rt: &mut ysc::Runtime, exports: &[Export], guest: Rc<dyn Guest>, replace: Option<usize>) -> usize {
+pub fn install(rt: &mut gay_ys::Runtime, exports: &[Export], guest: Rc<dyn Guest>, replace: Option<usize>) -> usize {
     let loaded: Loaded = (guest, exports.iter().map(|e| e.name.clone()).collect());
     let slot = GUESTS.with(|g| {
         let mut g = g.borrow_mut();
@@ -152,7 +152,7 @@ pub fn from_val(v: Val) -> Value {
         Val::Kw(s) => Value::kw(&s),
         Val::Vec(xs) => Value::vec(xs.into_iter().map(from_val).collect()),
         Val::Map(kv) => {
-            let mut m = ysc::map::Map::default();
+            let mut m = gay_ys::map::Map::default();
             for (k, x) in kv {
                 m.insert(from_val(k), from_val(x));
             }
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn exports_are_functions_and_reload_swaps_the_code() {
-        let mut rt = ysc::Runtime::new();
+        let mut rt = gay_ys::Runtime::new();
         let slot = install(&mut rt, &exports(), fake(0), None);
         rt.load("(def held fake-add)").unwrap();
         assert_eq!(rt.load("(fake-add 1 2 3)").unwrap(), Value::Int(6));
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn check_twice_catches_state_between_calls() {
-        let mut rt = ysc::Runtime::new();
+        let mut rt = gay_ys::Runtime::new();
         install(&mut rt, &exports(), fake(0), None);
         let was = check_twice(true);
         assert_eq!(rt.load("(fake-add 1 2)").unwrap(), Value::Int(3));
@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn values_map_both_ways() {
-        let mut rt = ysc::Runtime::new();
+        let mut rt = gay_ys::Runtime::new();
         let v = rt.load(r#"{:k [1 2.5 "s" nil true] "m" {:x 'sym} :l (list 1) :s #{3}}"#).unwrap();
         let back = from_val(to_val(&v).ok().unwrap());
         let want = rt.load(r#"{:k [1 2.5 "s" nil true] "m" {:x "sym"} :l [1] :s [3]}"#).unwrap();

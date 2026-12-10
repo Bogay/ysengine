@@ -27,11 +27,11 @@ mod presets;
 
 use dsp::{Part, Rng, Sfx, Tone, Vowel, Wave};
 use gay_plugin::{NativeFunction, NativePlugin};
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::{Value, pr_str};
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::{Value, pr_str};
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Synth;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -485,7 +485,7 @@ fn vowels_of(fname: &str, v: &Value) -> R<Vec<Vowel>> {
     let bad = || format!("{fname}: formant is a vowel ({}) or a list of them, got {}", Vowel::NAMES, show(v));
     let names: Vec<Value> = match v {
         Value::Str(_) | Value::Kw(_) => vec![v.clone()],
-        Value::Vec(_) | Value::List(_) => ysc::core::seq_vec(v)?,
+        Value::Vec(_) | Value::List(_) => gay_ys::core::seq_vec(v)?,
         _ => return err(bad()),
     };
     if names.is_empty() || names.len() > MAX_VOWELS {
@@ -578,7 +578,7 @@ fn synth_mix(a: &[Value]) -> R<Value> {
         Ok(())
     })?;
     let list: Vec<Value> = match &a[0] {
-        v @ (Value::Vec(_) | Value::List(_)) => ysc::core::seq_vec(v)?,
+        v @ (Value::Vec(_) | Value::List(_)) => gay_ys::core::seq_vec(v)?,
         other => return err(format!("{F}: wants a list of parts, got {} ({})", other.type_name(), show(other))),
     };
     let mut parts = Vec::with_capacity(list.len());
@@ -677,7 +677,7 @@ mod tests {
     #[test]
     fn bad_arguments_say_what_is_wrong() {
         let e = |r: R<Value>| match r {
-            Err(ysc::eval::Flow::Throw(t)) => pr_str(&t.value),
+            Err(gay_ys::eval::Flow::Throw(t)) => pr_str(&t.value),
             Err(_) => panic!("not an error"),
             Ok(v) => panic!("no error: {}", show(&v)),
         };

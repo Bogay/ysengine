@@ -153,7 +153,7 @@ mod tests {
 
     /// The built-in editor's config names this engine's release line, so
     /// `gay-engine edit` warns only about the game (#646; scripts/release.sh bumps it).
-    // Reads the engine's files: not where ys-server-core includes this file.
+    // Reads the engine's files: not where gay-server-core includes this file.
     #[cfg(not(server_core))]
     #[test]
     fn the_editor_names_this_engine() {
@@ -165,7 +165,7 @@ mod tests {
 
     /// The browser's module has the same version (its VERSION is its own
     /// crate's), and the scene prelude the same format.
-    // Reads the engine's files: not where ys-server-core includes this file.
+    // Reads the engine's files: not where gay-server-core includes this file.
     #[cfg(not(server_core))]
     #[test]
     fn web_engine_matches() {

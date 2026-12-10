@@ -11,7 +11,7 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
   physics: docs/physics.md.
 - Every `gay-engine` command and option, dev tools, the browser pages: docs/commands.md.
   Bundles: docs/sharing.md. Licences and notices: docs/notices.md.
-- How ysc runs YS and the YAMLScript traps: docs/yamlscript.md (and crates/ysc/README.md).
+- How ysc runs YS and the YAMLScript traps: docs/yamlscript.md (and crates/gay-ys/README.md).
 - The sample games: docs/games.md. Limits: docs/known-limits.md.
 - Command-line tools in YS (`gay-engine script FILE.ys`): docs/scripts.md.
 - Driving the scene editor without a window: `gay-engine edit <dir> --cmd CMDS` (docs/editor.md,
@@ -20,13 +20,13 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
 Tests read some docs, so keep them in step with the code:
 - docs/game-api.md's `config()` block lists every key in `src/config_keys.rs`.
 - docs/game-api.md's effects table (`| Effect | Meaning |`) lists every effect in
-  `crates/ysc-host/src/effects.rs` (checked in `src/lint.rs`).
+  `crates/gay-ys-host/src/effects.rs` (checked in `src/lint.rs`).
 - docs/game-api.md and docs/stability.md name every capability in `src/capabilities.rs`.
 - docs/lint.md has a row for every lint rule.
 
 ## Setup
 
-- Games run on ysc, the engine's own YS runtime (crates/ysc), and nothing else (0.3.0 removed libys;
+- Games run on ysc, the engine's own YS runtime (crates/gay-ys), and nothing else (0.3.0 removed libys;
   0.2.0 was the last release with `--runtime libys`). Nothing in the repo uses libys any more.
 - In cloud sessions the environment setup script installs the packages below and pre-builds.
 

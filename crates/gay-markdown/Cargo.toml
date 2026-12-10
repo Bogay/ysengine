@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 gay-plugin = { path = "../gay-plugin" }
-ysc = { path = "../ysc", default-features = false }
+gay-ys = { path = "../gay-ys", default-features = false }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # Only the parser and its HTML writer: no command-line tool (getopts).
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

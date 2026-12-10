@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build what the browser needs (`just web`):
 #   web/engine/pkg/    engine:  the engine as one wasm module: its own YS runtime
-#                               (crates/ys-front + crates/ysc), the wgpu renderer
+#                               (crates/gay-ys-front + crates/gay-ys), the wgpu renderer
 #                               (src/gpu.rs + src/draw.rs, with crates/gay-particles),
 #                               which every page needs to draw. `ysc`, `render` and `particles`,
 #                               the separate modules it replaced, build it too.

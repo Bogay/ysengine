@@ -2,7 +2,7 @@
 //! The design is /mnt/project-files/ys-server/design.md; the guide is
 //! docs/server.md.
 //!
-//! The parts with no I/O are crates/ys-server-core (isolates, routes,
+//! The parts with no I/O are crates/gay-server-core (isolates, routes,
 //! app.yaml, crypto), shared with the Workers target. Here:
 //!
 //! - [`server`]: worker threads, one isolate each, behind hyper; asks run
@@ -15,7 +15,7 @@
 //! - [`export`]: `gay-server export`, the app as a static site.
 //! - [`lint`]: `gay-server lint`, the engine's lint with the server prelude.
 
-pub use ys_server_core::{auth, config, crypto, http, isolate, load, request, router};
+pub use gay_server_core::{auth, config, crypto, http, isolate, load, request, router};
 
 pub mod asks;
 pub mod blobs;

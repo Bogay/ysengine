@@ -23,17 +23,17 @@ fn fine_clock() -> f64 {
     performance_now()
 }
 
-/// The clock of the runtime's time limit (ysc_host::EVAL_LIMIT_MS and
+/// The clock of the runtime's time limit (gay_ys_host::EVAL_LIMIT_MS and
 /// CALL_LIMIT_MS): an endless loop stops with an error instead of freezing
 /// the tab.
 fn clock() -> f64 {
     date_now()
 }
 
-/// Counts the wasm memory in use, for the memory limit (`ysc::mem`): a
+/// Counts the wasm memory in use, for the memory limit (`gay_ys::mem`): a
 /// runaway allocation stops the game instead of crashing the tab.
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<Talc> = ysc::mem::Counting(Talc(talc::wasm::new_wasm_dynamic_allocator()));
+static GLOBAL: gay_ys::mem::Counting<Talc> = gay_ys::mem::Counting(Talc(talc::wasm::new_wasm_dynamic_allocator()));
 
 /// The page's allocator, talc: much faster than Rust's default wasm one
 /// (dlmalloc). Called, not inlined at every allocation, which would add
@@ -63,14 +63,14 @@ unsafe impl std::alloc::GlobalAlloc for Talc {
 /// The memory limit for game code on this page, in MB, as on the desktop:
 /// every runtime of the page (the editor and its hosted games) shares the
 /// one wasm memory, so the limit is the page's.
-const MEMORY_LIMIT_MB: usize = ysc_host::MEMORY_LIMIT_MB;
+const MEMORY_LIMIT_MB: usize = gay_ys_host::MEMORY_LIMIT_MB;
 
 /// Set the page's memory limit in MB (0: the default).
 #[wasm_bindgen]
 pub fn set_memory_limit(mb: u32) {
     // wasm32 memory tops out at 4 GB, and 4096 MB in bytes overflows usize.
     let mb = if mb == 0 { MEMORY_LIMIT_MB } else { (mb as usize).min(4095) };
-    ysc::mem::set_limit(Some(mb << 20));
+    gay_ys::mem::set_limit(Some(mb << 20));
 }
 
 /// Run function bodies on ysc's register VM (on, the default) or the tree
@@ -79,19 +79,19 @@ pub fn set_memory_limit(mb: u32) {
 /// the memory limit.
 #[wasm_bindgen]
 pub fn set_vm(on: bool) {
-    ysc::vm::set_enabled(on);
+    gay_ys::vm::set_enabled(on);
 }
 
 /// Is the register VM on (`set_vm`)?
 #[wasm_bindgen]
 pub fn vm_enabled() -> bool {
-    ysc::vm::enabled()
+    gay_ys::vm::enabled()
 }
 
 /// Bytes of the page's wasm memory the runtimes hold now.
 #[wasm_bindgen]
 pub fn memory_used() -> f64 {
-    ysc::mem::live() as f64
+    gay_ys::mem::live() as f64
 }
 
 /// The prelude modules (src/prelude/*.ys) this module was built with, in
@@ -108,24 +108,24 @@ pub fn prelude_modules() -> String {
 /// [`memory_reset_peak`] (the profile report's `heap-peak-bytes`).
 #[wasm_bindgen]
 pub fn memory_peak() -> f64 {
-    ysc::mem::peak() as f64
+    gay_ys::mem::peak() as f64
 }
 
 /// Start the peak again from now (the profiler turned on).
 #[wasm_bindgen]
 pub fn memory_reset_peak() {
-    ysc::mem::reset_peak();
+    gay_ys::mem::reset_peak();
 }
 
 /// The page's memory limit in bytes.
 #[wasm_bindgen]
 pub fn memory_limit() -> f64 {
-    ysc::mem::limit().map_or(0.0, |b| b as f64)
+    gay_ys::mem::limit().map_or(0.0, |b| b as f64)
 }
 
 #[wasm_bindgen]
 pub struct YsInstance {
-    inner: ysc_host::Instance,
+    inner: gay_ys_host::Instance,
     /// The view of the last `call_view`, packed (src/packed.rs).
     view: Vec<u8>,
 }
@@ -139,11 +139,11 @@ fn answer(r: Result<Value, Error>) -> String {
         Err(Error::Host(e)) => json!({ "err": e, "kind": "host" }).to_string(),
         Err(Error::Ys(e)) => {
             let kind = match e.kind() {
-                ysc_host::ErrorKind::Compile => "compile",
-                ysc_host::ErrorKind::Runtime => "runtime",
-                ysc_host::ErrorKind::Timeout => "timeout",
-                ysc_host::ErrorKind::StackOverflow => "stack-overflow",
-                ysc_host::ErrorKind::OutOfMemory => "out-of-memory",
+                gay_ys_host::ErrorKind::Compile => "compile",
+                gay_ys_host::ErrorKind::Runtime => "runtime",
+                gay_ys_host::ErrorKind::Timeout => "timeout",
+                gay_ys_host::ErrorKind::StackOverflow => "stack-overflow",
+                gay_ys_host::ErrorKind::OutOfMemory => "out-of-memory",
             };
             json!({ "err": e.to_string(), "kind": kind }).to_string()
         }
@@ -157,19 +157,19 @@ enum Error {
     #[error("{0}")]
     Host(String),
     #[error(transparent)]
-    Ys(#[from] ysc_host::Error),
+    Ys(#[from] gay_ys_host::Error),
 }
 
 #[wasm_bindgen]
 impl YsInstance {
     #[wasm_bindgen(constructor)]
     pub fn new() -> YsInstance {
-        ysc::eval::set_clock(clock);
-        ysc::eval::set_profile_clock(fine_clock);
-        if ysc::mem::limit().is_none() {
+        gay_ys::eval::set_clock(clock);
+        gay_ys::eval::set_profile_clock(fine_clock);
+        if gay_ys::mem::limit().is_none() {
             set_memory_limit(0);
         }
-        let mut inner = ysc_host::Instance::new();
+        let mut inner = gay_ys_host::Instance::new();
         crate::yaml_fns::install(&mut inner);
         YsInstance {
             inner,
@@ -178,7 +178,7 @@ impl YsInstance {
     }
 
     /// How long one call (a tick, an init) may run, in ms, before it stops
-    /// with a "timeout" error; at most ysc_host::CALL_LIMIT_MS (a hosted
+    /// with a "timeout" error; at most gay_ys_host::CALL_LIMIT_MS (a hosted
     /// game's `time-limit`, web/host.js).
     pub fn set_call_limit(&mut self, ms: f64) {
         self.inner.set_call_limit(ms);
@@ -188,12 +188,12 @@ impl YsInstance {
     /// its functions (`[{"export", "name", "args", "doc"}]`, rules.rs
     /// `wasmPlugins`); again for a hot reload.
     pub fn load_wasm(&mut self, plugin: &str, wasm: &[u8], functions_json: &str) -> String {
-        let fns: Vec<ysc_host::WasmFunction> = serde_json::from_str::<Vec<Value>>(functions_json)
+        let fns: Vec<gay_ys_host::WasmFunction> = serde_json::from_str::<Vec<Value>>(functions_json)
             .unwrap_or_default()
             .iter()
             .map(|f| {
                 let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-                ysc_host::WasmFunction { export: s("export"), name: s("name"), args: s("args"), doc: s("doc") }
+                gay_ys_host::WasmFunction { export: s("export"), name: s("name"), args: s("args"), doc: s("doc") }
             })
             .collect();
         answer(self.inner.load_wasm(plugin, wasm, &fns).map(|()| Value::Null).map_err(Error::Host))
@@ -218,13 +218,13 @@ impl YsInstance {
 
     /// Inspect top-level definitions, macros, and `init` shape in a YS file.
     pub fn inspect_defs(&self, src: &str) -> String {
-        answer(ysc_host::inspect_defs(src).map_err(Error::from).map(|info| {
+        answer(gay_ys_host::inspect_defs(src).map_err(Error::from).map(|info| {
             let defs: Vec<String> = info.defs.into_iter().collect();
             let init_shape = info.init_shape.map(|s| match s {
-                ysc_host::InitShape::MapKeys(keys) => {
+                gay_ys_host::InitShape::MapKeys(keys) => {
                     json!({ "keys": keys.into_iter().collect::<Vec<_>>() })
                 }
-                ysc_host::InitShape::Body(b) => json!({ "body": b }),
+                gay_ys_host::InitShape::Body(b) => json!({ "body": b }),
             });
             json!({
                 "defs": defs,
@@ -278,21 +278,21 @@ impl YsInstance {
         self.view.clear();
         let r = match serde_json::from_str::<Vec<Value>>(args) {
             Ok(a) => {
-                let a: Vec<_> = a.iter().map(ysc::value::from_json).collect();
+                let a: Vec<_> = a.iter().map(gay_ys::value::from_json).collect();
                 self.inner.call_values(name, &a).map_err(Error::from)
             }
             Err(e) => Err(Error::Host(format!("bad arguments: {e}"))),
         };
         answer(r.map(|v| {
-            let ysc::value::Value::Map(m) = &v else {
-                ysc_host::pack::pack(&ysc::value::Value::Nil, &mut self.view);
-                return ysc::value::to_json(&v);
+            let gay_ys::value::Value::Map(m) = &v else {
+                gay_ys_host::pack::pack(&gay_ys::value::Value::Nil, &mut self.view);
+                return gay_ys::value::to_json(&v);
             };
-            let is_view = |k: &ysc::value::Value| matches!(k, ysc::value::Value::Str(s) if &**s == "view");
+            let is_view = |k: &gay_ys::value::Value| matches!(k, gay_ys::value::Value::Str(s) if &**s == "view");
             let view = m.iter().find(|(k, _)| is_view(k)).map(|(_, v)| v);
-            ysc_host::pack::pack(view.unwrap_or(&ysc::value::Value::Nil), &mut self.view);
-            let rest: ysc::map::Map = m.iter().filter(|(k, _)| !is_view(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-            ysc::value::to_json(&ysc::value::Value::map(rest))
+            gay_ys_host::pack::pack(view.unwrap_or(&gay_ys::value::Value::Nil), &mut self.view);
+            let rest: gay_ys::map::Map = m.iter().filter(|(k, _)| !is_view(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+            gay_ys::value::to_json(&gay_ys::value::Value::map(rest))
         }))
     }
 
@@ -312,13 +312,13 @@ impl YsInstance {
     }
 
     /// The profile rows counted since it was turned on or last taken, as
-    /// JSON text (see ysc_host::Instance::profile_take).
+    /// JSON text (see gay_ys_host::Instance::profile_take).
     pub fn profile_take(&mut self) -> String {
         self.inner.profile_take().to_string()
     }
 
     /// The rows, the call tree and the timeline as JSON text (see
-    /// ysc_host::Instance::profile_take_all).
+    /// gay_ys_host::Instance::profile_take_all).
     pub fn profile_take_all(&mut self) -> String {
         self.inner.profile_take_all().to_string()
     }
@@ -343,13 +343,13 @@ impl YsInstance {
     }
 
     /// The state's size, counts and `top` largest parts as JSON text
-    /// (ysc_host::Instance::state_memory).
+    /// (gay_ys_host::Instance::state_memory).
     pub fn state_memory(&self, top: u32, depth: u32) -> String {
         self.inner.state_memory(top as usize, depth as usize).to_string()
     }
 
     /// Turn the debugger on, change it or turn it off; answers its state as
-    /// JSON text (ysc_host::Instance::debug).
+    /// JSON text (gay_ys_host::Instance::debug).
     pub fn debug(&mut self, cfg: &str) -> String {
         match serde_json::from_str::<Value>(cfg) {
             Ok(c) => self.inner.debug(&c).to_string(),
@@ -392,11 +392,11 @@ const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "
 
 /// The editor's Code tool: answer an `{"fs" "code" ...}` request (JSON)
 /// for a game whose files are `files` (JSON {path: text}), with the
-/// engine's prelude (crates/ysc-host/src/code.rs).
+/// engine's prelude (crates/gay-ys-host/src/code.rs).
 #[wasm_bindgen]
 pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
-    // A rule function's time limit (crates/ysc-host/src/rulefns.rs) needs the clock.
-    ysc::eval::set_clock(clock);
+    // A rule function's time limit (crates/gay-ys-host/src/rulefns.rs) needs the clock.
+    gay_ys::eval::set_clock(clock);
     answer((|| {
         let req: Value = serde_json::from_str(req).map_err(|e| Error::Host(format!("code: {e}")))?;
         let files: serde_json::Map<String, Value> =
@@ -406,7 +406,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         // The game's lint.yaml (web/fs.js gameSources reads it) becomes the
         // lint's config, as src/files.rs `with_lint_config` does.
         let mut req = req;
-        if let Some(i) = disk.iter().position(|(p, _)| p == ysc_host::code::LINT_FILE) {
+        if let Some(i) = disk.iter().position(|(p, _)| p == gay_ys_host::code::LINT_FILE) {
             let (_, text) = disk.remove(i);
             if req.get("config").is_none() {
                 req["config"] = crate::load::lint_config(&text);
@@ -444,7 +444,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
                 let rest = &p["plugins/".len()..];
                 let Some((name, file)) = rest.split_once('/') else { continue };
                 let e = pk.entry(name.to_string()).or_insert_with(|| serde_json::json!({"config": null, "files": []}));
-                if file == ysc_host::code::LINT_FILE {
+                if file == gay_ys_host::code::LINT_FILE {
                     e["config"] = crate::load::lint_config(t);
                 } else if let Some(a) = e["files"].as_array_mut() {
                     a.push(serde_json::json!([format!("{name}/{file}"), t]));
@@ -468,12 +468,12 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
                 req["plugin-order"] = order.into();
             }
         }
-        ysc_host::code::answer(&req, &disk, prelude).map_err(|e| Error::Host(e.to_string()))
+        gay_ys_host::code::answer(&req, &disk, prelude).map_err(|e| Error::Host(e.to_string()))
     })())
 }
 
 /// `ysc <version>`.
 #[wasm_bindgen]
 pub fn version() -> String {
-    ysc_host::version()
+    gay_ys_host::version()
 }

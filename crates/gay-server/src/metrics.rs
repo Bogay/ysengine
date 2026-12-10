@@ -146,7 +146,7 @@ impl Metrics {
         counter("gay_server_later_failures_total", "Asks done with later that failed.", "counter", &[(String::new(), g(&self.later_failures))]);
         counter("gay_server_channels", "Pub/sub channels with subscribers.", "gauge", &[(String::new(), channels.0.to_string())]);
         counter("gay_server_channel_subscribers", "Requests subscribed to a channel.", "gauge", &[(String::new(), channels.1.to_string())]);
-        counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), ysc::mem::live().to_string())]);
+        counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), gay_ys::mem::live().to_string())]);
         o
     }
 }

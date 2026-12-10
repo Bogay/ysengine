@@ -1,7 +1,7 @@
 //! A view packed into bytes, read in place through [`Node`].
 //!
 //! In the browser the view goes from the YS runtime to the renderer (both in
-//! web/engine's wasm module) as these bytes instead of JSON text (ysc perf F1). crates/ysc-host/src/pack.rs writes
+//! web/engine's wasm module) as these bytes instead of JSON text (ysc perf F1). crates/gay-ys-host/src/pack.rs writes
 //! them; the page's code that reads a view in JS unpacks them through
 //! web/engine's `unpackView`.
 //!

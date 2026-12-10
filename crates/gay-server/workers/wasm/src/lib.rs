@@ -1,4 +1,4 @@
-//! gay-server's core (crates/ys-server-core) as a plain wasm module for a
+//! gay-server's core (crates/gay-server-core) as a plain wasm module for a
 //! Cloudflare Worker: no wasm-bindgen, JSON in and out through the module's
 //! memory, and one import (`env.gs_random`, the Worker's
 //! `crypto.getRandomValues`). worker.js is the JavaScript side.
@@ -39,19 +39,19 @@
 use serde_json::{json, Map, Value as Json};
 use std::cell::RefCell;
 use std::rc::Rc;
-use ys_server_core::blobs::{self, Ask as BlobAsk, Source};
-use ys_server_core::request::Upload;
+use gay_server_core::blobs::{self, Ask as BlobAsk, Source};
+use gay_server_core::request::Upload;
 use std::collections::HashMap;
-use ys_server_core::asks::{failed, reword, sort, Sorted};
-use ys_server_core::config::AppConfig;
-use ys_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Reply, Step};
-use ys_server_core::load::{load, Json as JsonIn};
-use ys_server_core::request::{build, Incoming};
-use ys_server_core::router::is_upload;
-use ys_server_core::load::{PasswordAlg, PasswordHash};
-use ys_server_core::password::{self, Own};
-use ys_server_core::{crypto, http};
-use ysc::value::Value;
+use gay_server_core::asks::{failed, reword, sort, Sorted};
+use gay_server_core::config::AppConfig;
+use gay_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Reply, Step};
+use gay_server_core::load::{load, Json as JsonIn};
+use gay_server_core::request::{build, Incoming};
+use gay_server_core::router::is_upload;
+use gay_server_core::load::{PasswordAlg, PasswordHash};
+use gay_server_core::password::{self, Own};
+use gay_server_core::{crypto, http};
+use gay_ys::value::Value;
 
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
@@ -344,7 +344,7 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64, uploads: &[Upload]) -> 
             "body": r.body,
             "content-type": http::content_type(&r),
             "timeout-ms": r.timeout.as_secs_f64() * 1000.0,
-            "user-agent": format!("gay-engine/{}", ys_server_core::version::VERSION),
+            "user-agent": format!("gay-engine/{}", gay_server_core::version::VERSION),
         }}), Some(Finish::Fetch))),
         Sorted::Password(e) => return password_job(&e, i),
         Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
@@ -353,7 +353,7 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64, uploads: &[Upload]) -> 
         Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
         Sorted::Store(e) => {
             // D1 would run a second statement; SQLite refuses it.
-            if let Some(a) = ys_server_core::sql::more_than_one(&e) {
+            if let Some(a) = gay_server_core::sql::more_than_one(&e) {
                 return Err(a);
             }
             let mut j = e;
@@ -432,7 +432,7 @@ impl Finish {
             Finish::Package { did } => {
                 use base64::Engine as _;
                 match a.get("bytes").and_then(Json::as_str).map(|b| base64::engine::general_purpose::STANDARD.decode(b)) {
-                    Some(Ok(bytes)) => ys_server_core::gaypkg::check(&bytes, did.as_ref()),
+                    Some(Ok(bytes)) => gay_server_core::gaypkg::check(&bytes, did.as_ref()),
                     Some(Err(e)) => failed(format!("package-check: {e}")),
                     None => failed(format!("package-check: {}", text(a.get("error")))),
                 }

@@ -53,13 +53,13 @@ pub mod load_archive;
 #[allow(dead_code)]
 mod package;
 
-#[path = "../../ys-server-core/src/config.rs"]
+#[path = "../../gay-server-core/src/config.rs"]
 #[allow(dead_code)]
 mod server_config;
-#[path = "../../ys-server-core/src/script_test.rs"]
+#[path = "../../gay-server-core/src/script_test.rs"]
 #[allow(dead_code)]
 mod script_test;
-#[path = "../../ys-server-core/src/router.rs"]
+#[path = "../../gay-server-core/src/router.rs"]
 #[allow(dead_code)]
 mod router;
 
@@ -83,7 +83,7 @@ impl std::fmt::Display for Finding {
 // set_memory_limit), which needs the counting allocator the engine has: a
 // runaway program stops with an error instead of taking all memory.
 #[global_allocator]
-static GLOBAL: ysc_host::ysc::mem::Counting<std::alloc::System> = ysc_host::ysc::mem::Counting(std::alloc::System);
+static GLOBAL: gay_ys_host::gay_ys::mem::Counting<std::alloc::System> = gay_ys_host::gay_ys::mem::Counting(std::alloc::System);
 
 /// Inputs bigger than this are skipped: runs stay fast and crashes small.
 pub const MAX_INPUT: usize = 64 << 10;
@@ -93,8 +93,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
     if data.len() > MAX_INPUT {
         return Ok(());
     }
-    if ysc_host::ysc::mem::limit().is_none() {
-        ysc_host::ysc::mem::set_limit(Some(ysc_host::MEMORY_LIMIT_MB << 20));
+    if gay_ys_host::gay_ys::mem::limit().is_none() {
+        gay_ys_host::gay_ys::mem::set_limit(Some(gay_ys_host::MEMORY_LIMIT_MB << 20));
     }
     // A panic the loader catches (load::catching) is an error, as in the
     // engine: let it pass libFuzzer's hook, which aborts on any panic.
@@ -111,18 +111,18 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
     match kind {
         InputKind::Ys => {
             let Some(src) = text() else { return Ok(()) };
-            let _ = ys_front::read(src);
-            let _ = ys_front::compile(src);
-            let _ = ys_front::compile_blocks_mapped(src);
+            let _ = gay_ys_front::read(src);
+            let _ = gay_ys_front::compile(src);
+            let _ = gay_ys_front::compile_blocks_mapped(src);
         }
         InputKind::Clojure => {
             let Some(src) = text() else { return Ok(()) };
-            let _ = ysc_host::ysc::reader::read_all_with_positions(src, 0);
-            let _ = ysc_host::ysc::reader::read_all_with_offsets(src);
+            let _ = gay_ys_host::gay_ys::reader::read_all_with_positions(src, 0);
+            let _ = gay_ys_host::gay_ys::reader::read_all_with_offsets(src);
         }
         InputKind::Eval => {
             let Some(src) = text().filter(|s| s.len() <= 4096) else { return Ok(()) };
-            let mut ys = ysc_host::Instance::new();
+            let mut ys = gay_ys_host::Instance::new();
             let _ = big_stack(|| ys.eval_within(src, 20.0));
         }
         InputKind::Code => code(data),
@@ -448,7 +448,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
     let mut out = glob(&[&format!("fuzz/seeds/{}", kind.name())], &[]);
     out.extend(match kind {
         InputKind::Ys | InputKind::Eval | InputKind::Code => {
-            glob(&["games/*/", "games/*/src", "src/prelude", "editor/src", "src", "crates/ys-front/tests"], &["ys"])
+            glob(&["games/*/", "games/*/src", "src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
         }
         // fuzz.sh compiles the YS seeds to Clojure for the reader.
         InputKind::Clojure | InputKind::Lsp => vec![],
@@ -493,7 +493,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Jwks => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
-        InputKind::ScriptTest => glob(&["crates/ys-server-core/tests/scripts"], &["yaml"]),
+        InputKind::ScriptTest => glob(&["crates/gay-server-core/tests/scripts"], &["yaml"]),
     });
     out
 }
@@ -754,7 +754,7 @@ fn yaml(data: &[u8]) -> Option<Value> {
 thread_local! {
     // Never dropped: ysc's Runtime enters its own thread-locals when it
     // drops, and at thread exit those may be gone already.
-    static YS: RefCell<Option<std::mem::ManuallyDrop<ysc_host::Instance>>> = const { RefCell::new(None) };
+    static YS: RefCell<Option<std::mem::ManuallyDrop<gay_ys_host::Instance>>> = const { RefCell::new(None) };
 }
 
 const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
@@ -764,12 +764,12 @@ const ASEPRITE: &str = include_str!("../../../editor/plugins/aseprite-import/20-
 
 /// Run `f` on this thread's ysc with the prelude and the probes loaded
 /// (once per thread: the probes are pure, so inputs don't see each other).
-fn with_ys<R>(f: impl FnOnce(&mut ysc_host::Instance) -> R) -> R {
+fn with_ys<R>(f: impl FnOnce(&mut gay_ys_host::Instance) -> R) -> R {
     YS.with(|cell| {
         let mut slot = cell.borrow_mut();
         let ys = slot.get_or_insert_with(|| {
             big_stack(|| {
-                let mut ys = ysc_host::Instance::new();
+                let mut ys = gay_ys_host::Instance::new();
                 ys.eval(&format!("!ys-0\n{PRELUDE}=>: nil\n")).expect("the prelude loads");
                 ys.eval_file("ldtk-convert.ys", LDTK).expect("ldtk-convert loads");
                 ys.eval_file("aseprite-convert.ys", ASEPRITE).expect("aseprite-convert loads");
@@ -833,9 +833,9 @@ fn lang(table: Value) {
 /// calls them: compiled, then every line's and command's text filled in.
 /// Errors are fine; a panic or a hang is the finding.
 fn yarn(data: &[u8]) {
-    use ysc_host::ysc::value::{Value as V, to_json};
+    use gay_ys_host::gay_ys::value::{Value as V, to_json};
     let Some(text) = std::str::from_utf8(data).ok() else { return };
-    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the yarn feature")).f;
+    let native = |name: &str| gay_ys_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the yarn feature")).f;
     let Ok(prog) = native("yarn-compile")(&[V::str(text)]) else { return };
     let prog = to_json(&prog);
     let ops = prog["nodes"].as_object().into_iter().flat_map(|n| n.values()).flat_map(|n| n["code"].as_array().cloned().unwrap_or_default());
@@ -856,9 +856,9 @@ fn yarn(data: &[u8]) {
 /// each event or idle), the state going out to YS data and back each step.
 /// Errors are fine; a panic or a hang is the finding.
 fn story(data: &[u8]) {
-    use ysc_host::ysc::value::{Value as V, from_json, to_json};
+    use gay_ys_host::gay_ys::value::{Value as V, from_json, to_json};
     let Some(text) = std::str::from_utf8(data).ok() else { return };
-    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the avg feature")).f;
+    let native = |name: &str| gay_ys_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the avg feature")).f;
     let ir = V::str(text);
     if native("avg-story")(&[ir.clone()]).is_err() {
         return;
@@ -890,17 +890,17 @@ fn story(data: &[u8]) {
 /// result written out and read back. Errors are fine; a panic, a hang or a
 /// table that doesn't read back the same is the finding.
 fn csv(data: &[u8]) {
-    use ysc_host::ysc::value::{Value as V, pr_str};
+    use gay_ys_host::gay_ys::value::{Value as V, pr_str};
     let Some(text) = std::str::from_utf8(data).ok() else {
         return;
     };
     let native = |name: &str| {
-        ysc_host::plugins::function(name)
-            .unwrap_or_else(|| panic!("no {name}: build ysc-host with the table feature"))
+        gay_ys_host::plugins::function(name)
+            .unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the table feature"))
             .f
     };
     let opts = |pairs: Vec<(&str, V)>| {
-        V::map(ysc_host::ysc::map::Map::from_distinct(
+        V::map(gay_ys_host::gay_ys::map::Map::from_distinct(
             pairs.into_iter().map(|(k, v)| (V::str(k), v)).collect(),
         ))
     };
@@ -991,7 +991,7 @@ const PLUGIN_CALL_MS: f64 = 250.0;
 /// arguments would end the game.
 fn plugin_call(data: &[u8]) {
     use gay_guest_abi::Val;
-    use ysc_host::ysc::value::Value as V;
+    use gay_ys_host::gay_ys::value::Value as V;
     fn with_answers(v: Val, answers: &[V]) -> V {
         match v {
             Val::Kw(k) if k == "$" => answers.last().cloned().unwrap_or(V::Nil),
@@ -1011,7 +1011,7 @@ fn plugin_call(data: &[u8]) {
         rest = after;
         // Only the native plugins' own functions, and only with what they
         // take at least (fewer is refused before the function runs).
-        let Some(f) = ysc_host::plugins::all().iter().flat_map(|p| p.functions()).find(|f| f.name == name) else { return };
+        let Some(f) = gay_ys_host::plugins::all().iter().flat_map(|p| p.functions()).find(|f| f.name == name) else { return };
         let args: Vec<V> = match args {
             Val::Vec(xs) => xs.into_iter().map(|x| with_answers(x, &answers)).collect(),
             one => vec![with_answers(one, &answers)],
@@ -1028,7 +1028,7 @@ fn plugin_call(data: &[u8]) {
         });
         if std::env::var_os("FUZZ_CASES_VERBOSE").is_some() {
             let shown = match &answer {
-                Ok(v) => ysc_host::ysc::value::pr_str(v),
+                Ok(v) => gay_ys_host::gay_ys::value::pr_str(v),
                 Err(e) => format!("ERROR {e}"),
             };
             eprintln!("{name}: {}", shown.chars().take(160).collect::<String>());
@@ -1038,34 +1038,34 @@ fn plugin_call(data: &[u8]) {
     }
 }
 
-/// A `kind: wasm` plugin's module, loaded as the engine loads one (ysc-host
+/// A `kind: wasm` plugin's module, loaded as the engine loads one (gay-ys-host
 /// `load_wasm`: no imports, capped memory and tables, fuel), and each
 /// function it exports called with a few kinds of arguments.
 fn wasm_module(data: &[u8]) {
-    use ysc_host::ysc::value::Value as V;
+    use gay_ys_host::gay_ys::value::Value as V;
     thread_local! {
         // One runtime for every module, as a game keeps one through hot
         // reloads: each load takes the last one's place (never dropped, as YS).
-        static WASM_YS: RefCell<Option<std::mem::ManuallyDrop<ysc_host::Instance>>> = const { RefCell::new(None) };
+        static WASM_YS: RefCell<Option<std::mem::ManuallyDrop<gay_ys_host::Instance>>> = const { RefCell::new(None) };
     }
     // Its exports, from an engine of its own: a wasmi engine keeps the code
     // of every module it compiled (a few KB each), and this one is dropped.
-    // ysc-host's engine (load_wasm) keeps them, as it does over a game's hot
+    // gay-ys-host's engine (load_wasm) keeps them, as it does over a game's hot
     // reloads, so a long run here grows by that much per input.
     let engine = gay_wasm::engine();
     let Ok(module) = big_stack(|| wasmi::Module::new(&engine, data)) else { return };
-    let fns: Vec<ysc_host::WasmFunction> = module
+    let fns: Vec<gay_ys_host::WasmFunction> = module
         .exports()
         .filter(|e| e.ty().func().is_some())
         .take(8)
         .enumerate()
-        .map(|(i, e)| ysc_host::WasmFunction { export: e.name().to_string(), name: format!("fuzz-wasm-{i}"), ..Default::default() })
+        .map(|(i, e)| gay_ys_host::WasmFunction { export: e.name().to_string(), name: format!("fuzz-wasm-{i}"), ..Default::default() })
         .collect();
     drop(module);
     drop(engine);
     WASM_YS.with(|cell| {
         let mut slot = cell.borrow_mut();
-        let ys = slot.get_or_insert_with(|| std::mem::ManuallyDrop::new(ysc_host::Instance::new()));
+        let ys = slot.get_or_insert_with(|| std::mem::ManuallyDrop::new(gay_ys_host::Instance::new()));
         ys.set_call_limit(PLUGIN_CALL_MS);
         if big_stack(|| ys.load_wasm("fuzz", data, &fns)).is_err() {
             return;
@@ -1107,10 +1107,10 @@ fn wasm_answer(data: &[u8]) -> Result<(), Finding> {
 /// them: parsed, searched for a word of its own, counted and written as
 /// HTML, and as a web site calls md-page. Errors are fine; a panic or a hang is the finding.
 fn markdown(data: &[u8]) {
-    use ysc_host::ysc::map::Map;
-    use ysc_host::ysc::value::Value as V;
+    use gay_ys_host::gay_ys::map::Map;
+    use gay_ys_host::gay_ys::value::Value as V;
     let Some(text) = std::str::from_utf8(data).ok() else { return };
-    let native = |name: &str| ysc_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build ysc-host with the markdown feature")).f;
+    let native = |name: &str| gay_ys_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the markdown feature")).f;
     let t = V::str(text);
     let _ = native("md-parse")(std::slice::from_ref(&t));
     let _ = native("md-words")(std::slice::from_ref(&t));
@@ -1242,7 +1242,7 @@ fn code(data: &[u8]) {
         json!({"op": "def-of", "name": name, "file": "main.ys", "line": line}),
         json!({"op": "refs", "name": name, "file": "main.ys", "line": line, "col": at as u32 % 40}),
     ] {
-        let _ = big_stack(|| ysc_host::code::request(&req, &sources, PRELUDE));
+        let _ = big_stack(|| gay_ys_host::code::request(&req, &sources, PRELUDE));
     }
 }
 
@@ -1253,7 +1253,7 @@ fn lint_config(data: &[u8]) -> Result<(), Finding> {
     let config = load::lint_config(text);
     let sources = vec![("main.ys".to_string(), "defn f(a):\n  b =: 1  \n  =>: nosuch(a)\n".to_string())];
     let req = json!({"op": "lint", "layout": true, "config": config, "overrides": config.get("rules").cloned().unwrap_or(Value::Null)});
-    match big_stack(|| ysc_host::code::request(&req, &sources, PRELUDE)) {
+    match big_stack(|| gay_ys_host::code::request(&req, &sources, PRELUDE)) {
         Ok(a) if a["problems"].is_array() => Ok(()),
         other => Err(Finding(format!("lint with this lint.yaml gave no problems list: {other:?}"))),
     }

@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The YS runtime crates got publishable names.** `ysc` is taken on
+  crates.io, so the runtime's crates are now `gay-ys` (was `ysc`, folder
+  crates/gay-ys, binary `gay-ys`), `gay-ys-front` (was `ys-front`),
+  `gay-ys-host` (was `ysc-host`) and `gay-server-core` (was
+  `ys-server-core`). Native plugins that depend on `ysc` by path or git
+  change the dependency to `gay-ys` and `use ysc::` to `use gay_ys::`
+  (`gay_plugin::gay_ys` is the re-export). The runtime is still called ysc
+  in docs, and the `GAY_YSC_VM` switch and the wire `runtime: ysc` are
+  unchanged.
+
 - **Yanks are signed by the owner.** `gay-engine pkg yank <owner>/<name>@<version>
   [--undo]` signs the yank with the owner's key, and the registry checks it
   against the owner's DID document (a new `did-signed` ask on gay-server);

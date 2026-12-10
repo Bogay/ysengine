@@ -44,11 +44,11 @@ use gay_plugin::{NativeFunction, NativePlugin};
 pub mod lint;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::{Value, pr_str};
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::{Value, pr_str};
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Table;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -490,7 +490,7 @@ fn value_has(v: &Value, needle: &str) -> bool {
 struct T<'a> {
     columns: Vec<String>,
     kinds: Vec<Kind>,
-    data: Vec<&'a ysc::Vector>,
+    data: Vec<&'a gay_ys::Vector>,
     rows: usize,
 }
 
