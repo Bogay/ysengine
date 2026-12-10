@@ -2302,6 +2302,8 @@ impl Gpu {
 
     /// Draw every canvas again the next time it is drawn: a file it may
     /// have been drawn without (still loading in a browser) has arrived.
+    /// Only the browser loads files late (web/engine/src/render.rs).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn redraw_canvases(&mut self) {
         for c in self.canvases.values_mut() {
             c.key = 0;
