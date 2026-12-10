@@ -73,6 +73,16 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         }
     }
     m.insert("name".into(), json!(name));
+    match m.get("id") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(id)) => {
+            let (_, short) = parse_id(id).map_err(|e| format!("{file}: id: {e}"))?;
+            if short != name {
+                return Err(format!("{file}: id is {id}, but the plugin's folder is plugins/{name}: the part after / is the folder's name"));
+            }
+        }
+        Some(other) => return Err(format!("{file}: id should be text, like id: bogay.dev/{name}, got {other}")),
+    }
     for key in ["version", "description", "license", "repository"] {
         match m.get(key) {
             None | Some(Value::Null) | Some(Value::String(_)) => {}
@@ -398,10 +408,43 @@ pub fn prefixes(names: &[String], manifests: &[(String, String)]) -> Map<String,
     out
 }
 
+/// A package's full id, `<domain>/<name>` (plugin.yaml `id:`): the domain
+/// that owns it, as a `did:web` DID, and its short name, which is its
+/// folder, code prefix and `pack://` name.
+pub fn parse_id(id: &str) -> Result<(String, String), String> {
+    let bad = || format!("{id:?} is not a plugin id: write <domain>/<name>, such as bogay.dev/trail");
+    let (domain, name) = id.split_once('/').ok_or_else(bad)?;
+    let label_ok = |l: &str| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    // The name as a package's folder may have it (src/package.rs valid_name).
+    let name_ok = name.len() <= 64 && name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    if domain.len() > 253 || !domain.contains('.') || !domain.split('.').all(label_ok) || !name_ok {
+        return Err(bad());
+    }
+    Ok((domain.to_string(), name.to_string()))
+}
+
+/// The short name in a name or full id (`bogay.dev/trail`: `trail`).
+pub fn short_name(name: &str) -> &str {
+    match name.split_once('/') {
+        Some((d, n)) if d.contains('.') => n,
+        _ => name,
+    }
+}
+
 /// The plugins a manifest's `requires` lists, each with the oldest version
 /// it needs: `requires: [trail, {name: geom, version: "1.2"}]`.
 pub fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<String>)>, String> {
-    let ok_name = |s: &str| !s.is_empty() && !s.contains(['/', '\\']);
+    Ok(requires_with_ids(file, v)?.into_iter().map(|(n, v, _)| (n, v)).collect())
+}
+
+/// One `requires` entry: short name, oldest version, the full id it was named by.
+pub type Required = (String, Option<String>, Option<String>);
+
+/// [`requires_of`] with the full id each one was named by, if any:
+/// `requires: [bogay.dev/trail]` gives `("trail", None, Some("bogay.dev/trail"))`.
+pub fn requires_with_ids(file: &str, v: Option<&Value>) -> Result<Vec<Required>, String> {
+    let ok_name = |s: &str| !s.is_empty() && (!s.contains(['/', '\\']) || parse_id(s).is_ok());
+    let named = |s: &str, v: Option<String>| (short_name(s).to_string(), v, s.contains('/').then(|| s.to_string()));
     let a = match v {
         None | Some(Value::Null) => return Ok(vec![]),
         Some(Value::Array(a)) => a,
@@ -410,7 +453,7 @@ pub fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<
     let mut out = Vec::new();
     for r in a {
         match r {
-            Value::String(s) if ok_name(s) => out.push((s.clone(), None)),
+            Value::String(s) if ok_name(s) => out.push(named(s, None)),
             Value::Object(o) => {
                 let name = o.get("name").and_then(Value::as_str).filter(|s| ok_name(s));
                 let version = match o.get("version") {
@@ -421,7 +464,7 @@ pub fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<
                     }
                 };
                 match name {
-                    Some(n) => out.push((n.to_string(), version)),
+                    Some(n) => out.push(named(n, version)),
                     None => return Err(format!("{file}: requires: each map needs a name, like {{name: trail, version: \"1.2\"}}")),
                 }
             }
@@ -581,6 +624,11 @@ pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 /// the engine sees which built-in plugins to load before running any of
 /// the game's code. Names are as written; the caller keeps the packages.
 pub fn requires_in_source(text: &str) -> Vec<String> {
+    requires_named_in_source(text).into_iter().map(|n| short_name(&n).to_string()).collect()
+}
+
+/// [`requires_in_source`] as written, full ids (`bogay.dev/trail`) kept.
+pub fn requires_named_in_source(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     // Not in a comment, such as "# (requires: [hex], docs/...)".
     for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {

@@ -558,6 +558,191 @@ pub struct Entry {
     pub extra: Map<String, Value>,
 }
 
+//------------------------------------------------------- owners and signatures
+
+/// A package's signature in its `.gay` (docs/plugins.md, "Owners and
+/// signatures"): `{format, id, version, hash, did, key, sig}`.
+pub const SIGNATURE: &str = ".gay/signature.json";
+
+/// The id of a key `pkg key new` makes, in its owner's DID document.
+pub const KEY_FRAGMENT: &str = "gay-1";
+
+pub use crate::plugin_manifest::parse_id;
+
+/// The `did:web` DID of a domain.
+pub fn did_of(domain: &str) -> String {
+    format!("did:web:{domain}")
+}
+
+/// What a package signature signs: its id, version and files' hash.
+pub fn signed_message(id: &str, version: &str, hash: &str) -> Vec<u8> {
+    format!("gay-package-signature 1\n{id}\n{version}\n{hash}\n").into_bytes()
+}
+
+/// A package's signature, as `.gay/signature.json` has it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Signature {
+    pub id: String,
+    pub version: String,
+    pub hash: String,
+    /// `did:web:<domain>`.
+    pub did: String,
+    /// The key's id in the DID document (`did:web:<domain>#gay-1`).
+    pub key: String,
+    pub sig: Vec<u8>,
+}
+
+impl Signature {
+    /// The file's text.
+    pub fn text(&self) -> String {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let v = json!({"format": 1, "id": self.id, "version": self.version, "hash": self.hash, "did": self.did, "key": self.key, "sig": URL_SAFE_NO_PAD.encode(&self.sig)});
+        format!("{}\n", serde_json::to_string_pretty(&v).unwrap_or_default())
+    }
+}
+
+/// Read `.gay/signature.json`'s data.
+pub fn signature_from(v: &Value) -> Result<Signature, String> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let t = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{SIGNATURE}: {k} is missing"));
+    if v.get("format").and_then(Value::as_u64) != Some(1) {
+        return Err(format!("{SIGNATURE}: format should be 1 (a newer engine may read this one)"));
+    }
+    let sig = URL_SAFE_NO_PAD.decode(t("sig")?).map_err(|_| format!("{SIGNATURE}: sig is not base64url"))?;
+    let s = Signature { id: t("id")?, version: t("version")?, hash: t("hash")?, did: t("did")?, key: t("key")?, sig };
+    let (domain, _) = parse_id(&s.id).map_err(|e| format!("{SIGNATURE}: {e}"))?;
+    if s.did != did_of(&domain) {
+        return Err(format!("{SIGNATURE}: {} is signed by {}, not by its owner {}", s.id, s.did, did_of(&domain)));
+    }
+    if !s.key.starts_with(&format!("{}#", s.did)) {
+        return Err(format!("{SIGNATURE}: the key {} is not one of {}'s", s.key, s.did));
+    }
+    Ok(s)
+}
+
+/// Check `s` against the package it came with (its manifest's `id` and
+/// `version`, its files' `hash`) and its owner's DID document `doc`
+/// (`https://<domain>/.well-known/did.json`). Gives the key, multibase.
+pub fn verify_signature(s: &Signature, id: Option<&str>, version: Option<&str>, hash: &str, doc: &Value) -> Result<String, String> {
+    if id != Some(s.id.as_str()) {
+        return Err(format!("the signature is for {}, but the package's plugin.yaml says id: {}", s.id, id.unwrap_or("(none)")));
+    }
+    if version != Some(s.version.as_str()) || hash != s.hash {
+        return Err(format!("the signature is for {} {} with files {}, not these ({} {hash})", s.id, s.version, s.hash, version.unwrap_or("?")));
+    }
+    let pk = did_key(doc, &s.did, &s.key)?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&pk).map_err(|_| format!("{}: not an Ed25519 key", s.key))?;
+    let sig = ed25519_dalek::Signature::from_slice(&s.sig).map_err(|_| "the signature is not an Ed25519 signature".to_string())?;
+    key.verify_strict(&signed_message(&s.id, &s.version, &s.hash), &sig)
+        .map_err(|_| format!("the signature of {} {} doesn't match {}'s key {}", s.id, s.version, s.did, s.key))?;
+    Ok(multibase_key(&pk))
+}
+
+/// The Ed25519 key `key` in the DID document `doc` of `did`: a
+/// `Multikey` or `Ed25519VerificationKey2020` (`publicKeyMultibase`) or a
+/// `JsonWebKey2020` (`publicKeyJwk`, OKP Ed25519), which the document must
+/// list for signing (`assertionMethod`) when it lists any.
+pub fn did_key(doc: &Value, did: &str, key: &str) -> Result<[u8; 32], String> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    if doc.get("id").and_then(Value::as_str) != Some(did) {
+        return Err(format!("the DID document is not {did}'s"));
+    }
+    let full = |id: &str| if id.starts_with('#') { format!("{did}{id}") } else { id.to_string() };
+    if let Some(a) = doc.get("assertionMethod").and_then(Value::as_array) {
+        let listed = a.iter().any(|m| m.as_str().or_else(|| m.get("id").and_then(Value::as_str)).is_some_and(|i| full(i) == key));
+        if !listed {
+            return Err(format!("{did}'s DID document doesn't list {key} under assertionMethod"));
+        }
+    }
+    let mut methods: Vec<&Value> = doc.get("verificationMethod").and_then(Value::as_array).into_iter().flatten().collect();
+    methods.extend(doc.get("assertionMethod").and_then(Value::as_array).into_iter().flatten().filter(|m| m.is_object()));
+    let m = methods
+        .into_iter()
+        .find(|m| m.get("id").and_then(Value::as_str).is_some_and(|i| full(i) == key))
+        .ok_or_else(|| format!("{did}'s DID document has no key {key}"))?;
+    if let Some(mb) = m.get("publicKeyMultibase").and_then(Value::as_str) {
+        let b = mb.strip_prefix('z').and_then(base58_decode).ok_or_else(|| format!("{key}: publicKeyMultibase is not base58btc (z...)"))?;
+        return match b.as_slice() {
+            [0xed, 0x01, rest @ ..] if rest.len() == 32 => Ok(rest.try_into().unwrap_or([0; 32])),
+            _ if b.len() == 32 => Ok(b.as_slice().try_into().unwrap_or([0; 32])),
+            _ => Err(format!("{key}: not an Ed25519 public key")),
+        };
+    }
+    if let Some(j) = m.get("publicKeyJwk") {
+        let x = j.get("x").and_then(Value::as_str).and_then(|x| URL_SAFE_NO_PAD.decode(x).ok());
+        return match (j.get("kty").and_then(Value::as_str), j.get("crv").and_then(Value::as_str), x) {
+            (Some("OKP"), Some("Ed25519"), Some(x)) if x.len() == 32 => Ok(x.as_slice().try_into().unwrap_or([0; 32])),
+            _ => Err(format!("{key}: not an Ed25519 key (kty OKP, crv Ed25519)")),
+        };
+    }
+    Err(format!("{key}: no publicKeyMultibase or publicKeyJwk"))
+}
+
+/// An Ed25519 public key as a multibase Multikey (`z6Mk...`).
+pub fn multibase_key(pk: &[u8; 32]) -> String {
+    let mut b = vec![0xed, 0x01];
+    b.extend_from_slice(pk);
+    format!("z{}", base58_encode(&b))
+}
+
+/// The DID document that publishes `pk` as `did:web:<domain>`'s signing
+/// key, for `https://<domain>/.well-known/did.json`.
+pub fn did_document(domain: &str, pk: &[u8; 32]) -> Value {
+    let did = did_of(domain);
+    let key = format!("{did}#{KEY_FRAGMENT}");
+    json!({
+        "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+        "id": did,
+        "verificationMethod": [{"id": key, "type": "Multikey", "controller": did, "publicKeyMultibase": multibase_key(pk)}],
+        "assertionMethod": [key],
+    })
+}
+
+const B58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+fn base58_encode(b: &[u8]) -> String {
+    let zeros = b.iter().take_while(|&&x| x == 0).count();
+    let mut digits: Vec<u8> = Vec::new();
+    for &byte in b {
+        let mut carry = byte as u32;
+        for d in digits.iter_mut() {
+            carry += (*d as u32) << 8;
+            *d = (carry % 58) as u8;
+            carry /= 58;
+        }
+        while carry > 0 {
+            digits.push((carry % 58) as u8);
+            carry /= 58;
+        }
+    }
+    let mut s = "1".repeat(zeros);
+    s.extend(digits.iter().rev().map(|&d| B58[d as usize] as char));
+    s
+}
+
+fn base58_decode(s: &str) -> Option<Vec<u8>> {
+    if s.len() > 128 {
+        return None;
+    }
+    let zeros = s.bytes().take_while(|&c| c == b'1').count();
+    let mut bytes: Vec<u8> = Vec::new();
+    for c in s.bytes() {
+        let mut carry = B58.iter().position(|&x| x == c)? as u32;
+        for b in bytes.iter_mut() {
+            carry += (*b as u32) * 58;
+            *b = (carry & 0xff) as u8;
+            carry >>= 8;
+        }
+        while carry > 0 {
+            bytes.push((carry & 0xff) as u8);
+            carry >>= 8;
+        }
+    }
+    let mut out = vec![0; zeros];
+    out.extend(bytes.iter().rev());
+    Some(out)
+}
+
 //------------------------------------------------------------- purl
 
 /// The package URL (purl, ECMA-427) of the package `name` whose lock entry
@@ -911,6 +1096,50 @@ mod tests {
         let c = vec![("a".to_string(), b"b".to_vec())];
         let d = vec![("ab".to_string(), b"".to_vec())];
         assert_ne!(tree_hash(&c), tree_hash(&d));
+    }
+
+    #[test]
+    fn ids_and_signatures() {
+        assert_eq!(parse_id("bogay.dev/trail").unwrap(), ("bogay.dev".to_string(), "trail".to_string()));
+        assert_eq!(parse_id("someone.github.io/gay-trail").unwrap().0, "someone.github.io");
+        for bad in ["trail", "bogay/trail", "Bogay.dev/trail", "bogay.dev/", "-x.dev/t", "a.dev/b/c", "a..dev/t"] {
+            assert!(parse_id(bad).is_err(), "{bad}");
+        }
+        assert_eq!((crate::plugin_manifest::short_name("bogay.dev/trail"), crate::plugin_manifest::short_name("trail"), crate::plugin_manifest::short_name("plugins/*")), ("trail", "trail", "plugins/*"));
+        // Base58 round trips, leading zeros too.
+        for b in [&[][..], &[0, 0, 1, 2], &[255; 34]] {
+            assert_eq!(base58_decode(&base58_encode(b)).unwrap(), b);
+        }
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        assert!(multibase_key(&pk).starts_with("z6Mk"), "{}", multibase_key(&pk));
+        let doc = did_document("bogay.dev", &pk);
+        let key = "did:web:bogay.dev#gay-1";
+        assert_eq!(did_key(&doc, "did:web:bogay.dev", key).unwrap(), pk);
+        use ed25519_dalek::Signer;
+        let sig = sk.sign(&signed_message("bogay.dev/trail", "1.2.0", "sha256-x")).to_bytes().to_vec();
+        let s = Signature { id: "bogay.dev/trail".into(), version: "1.2.0".into(), hash: "sha256-x".into(), did: "did:web:bogay.dev".into(), key: key.into(), sig };
+        let crate::load::Json(v) = crate::load::load::<crate::load::Json>(s.text().as_bytes()).unwrap();
+        let back = signature_from(&v).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(verify_signature(&s, Some("bogay.dev/trail"), Some("1.2.0"), "sha256-x", &doc).unwrap(), multibase_key(&pk));
+        assert!(verify_signature(&s, Some("bogay.dev/trail"), Some("1.2.0"), "sha256-y", &doc).unwrap_err().contains("not these"));
+        assert!(verify_signature(&s, Some("alice.dev/trail"), Some("1.2.0"), "sha256-x", &doc).unwrap_err().contains("id:"));
+        let other = did_document("bogay.dev", &ed25519_dalek::SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes());
+        assert!(verify_signature(&s, Some("bogay.dev/trail"), Some("1.2.0"), "sha256-x", &other).unwrap_err().contains("doesn't match"));
+        assert!(did_key(&doc, "did:web:alice.dev", key).is_err());
+        // A JWK works too; a key not listed for signing doesn't.
+        use base64::Engine as _;
+        let x = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pk);
+        let jwk = json!({"id": "did:web:bogay.dev", "verificationMethod": [{"id": "#k", "type": "JsonWebKey2020", "publicKeyJwk": {"kty": "OKP", "crv": "Ed25519", "x": x}}]});
+        assert_eq!(did_key(&jwk, "did:web:bogay.dev", "did:web:bogay.dev#k").unwrap(), pk);
+        let mut unlisted = doc.clone();
+        unlisted["assertionMethod"] = json!([]);
+        assert!(did_key(&unlisted, "did:web:bogay.dev", key).unwrap_err().contains("assertionMethod"));
+        // Someone else's DID can't sign bogay.dev's package.
+        let mut v2 = v.clone();
+        v2["did"] = json!("did:web:alice.dev");
+        assert!(signature_from(&v2).unwrap_err().contains("not by its owner"));
     }
 
     #[test]

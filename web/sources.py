@@ -19,8 +19,15 @@ def requires_in_source(text):
         if line.lstrip().startswith('#'):
             continue
         for m in re.finditer(r'requires["\']*\s*:*\s*\[([^\]]*)\]', line):
-            out += [i.strip('"\'') for i in re.split(r'[,\s]+', m.group(1)) if i.strip('"\'')]
+            out += [short_name(i.strip('"\'')) for i in re.split(r'[,\s]+', m.group(1)) if i.strip('"\'')]
     return out
+
+
+def short_name(name):
+    """A plugin's short name from a name or full id (bogay.dev/trail: trail),
+    as src/plugin_manifest.rs short_name."""
+    d, slash, n = name.partition('/')
+    return n if slash and '.' in d else name
 
 
 def builtin_files(name):
@@ -39,10 +46,10 @@ def manifest_requires(path):
     block = False
     for line in open(path, encoding='utf-8'):
         if line.startswith('requires'):
-            out += [r for r in re.findall(r'[\w.-]+', line.split(':', 1)[1]) if r not in ('name', 'version')]
+            out += [short_name(r) for r in re.findall(r'[\w./-]+', line.split(':', 1)[1]) if r not in ('name', 'version')]
             block = True
         elif block and line[:1] in ' \t-#\n':
-            out += [r for r in re.findall(r'[\w.-]+', line.split('#', 1)[0]) if r not in ('name', 'version')]
+            out += [short_name(r) for r in re.findall(r'[\w./-]+', line.split('#', 1)[0]) if r not in ('name', 'version')]
         else:
             block = False
     return out
