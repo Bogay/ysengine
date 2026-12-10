@@ -2160,7 +2160,8 @@ export class Game {
       const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
       return m ? { ...r, file: m.name, line: m.line } : { ...r, file: 'engine', line: 0 };
     }
-    if (r.file !== 'prelude') return { ...r, file: 'engine', line: 0 };
+    // A hot reload compiles each changed file under its own name: the place is the file's already.
+    if (r.file !== 'prelude') return this.loadedFiles?.has(r.file) || this.sources?.some((f) => f.name === r.file) ? r : { ...r, file: 'engine', line: 0 };
     const modules = this.preludeModules();
     if (!modules) return r;   // prelude:LINE
     const p = preludePlace(modules, r.line);
