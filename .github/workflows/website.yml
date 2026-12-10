@@ -5,7 +5,7 @@
 # only; exporting fails on a broken link between the docs), builds the browser REPL
 # into its /repl/ (web/build-artifact.sh --site, in place of the note the export
 # copies there from public/repl/), builds the example games and apps of
-# Bogay/gay-engine-examples into /examples/ and /apps/ (its tools/gallery.py, with
+# Bogay/gay-engine-examples into /examples/ and /apps/ (its tools/gallery.ys, with
 # the engine built here), deploys the multiplayer relay (relay/cloudflare, its own
 # Worker) and writes its wss:// address into the site's /servers.json, where the
 # galleries find it for games with `online: relay`, deploys the example server apps
@@ -169,9 +169,18 @@ jobs:
           rm -rf "$site/examples" "$site/apps"
           export GE=$PWD/target/release/gay-engine
           set -o pipefail
-          python3 "$EX/tools/gallery.py" --out "$site/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
+          # tools/gallery.ys runs from the examples' top folder (older examples
+          # revs only have tools/gallery.py), so --out is an absolute path.
+          gallery() {
+            if [ -f "$EX/tools/gallery.ys" ]; then
+              (cd "$EX" && "$GE" script tools/gallery.ys "$@")
+            else
+              python3 "$EX/tools/gallery.py" "$@"
+            fi
+          }
+          gallery --out "$PWD/$site/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
             | tee gallery-games.log
-          python3 "$EX/tools/gallery.py" --out "$site/apps" --kind app --site --smoke $EXAMPLES_LINKS \
+          gallery --out "$PWD/$site/apps" --kind app --site --smoke $EXAMPLES_LINKS \
             --ge "gaugeloft=$EX/.engine/target/release/gay-engine" 2>&1 | tee gallery-apps.log
           for k in games apps; do
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
