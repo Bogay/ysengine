@@ -82,7 +82,7 @@ defn ed-toolbar-items(ui s r):
       ui =: ui-dropdown(ui "add-what" [(x + 446) y 150 28] ed-add-items(s) get(s "add" 0))
       ui =: ui-button(ui "add" [(x + 604) y 60 28] "Add" {"disabled" nil?(s.hist)})
       # The Tool menu, once there is more than the Select tool (25-tools.ys).
-      ui =: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
+      ui =: if((count(ed-tools-for(s)) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools-for(s) ed-tool-index(s)) ui)
       # The Timeline panel along the bottom (45-timeline.ys).
       ui =: ui-toggle(ui "tl-open" [(x + 814) y 100 28] "Timeline" boolean(get(ed-tl(s) "open")))
       ui =: ui-tooltip(ui "tl-open-tip" [(x + 814) y 100 28] "Animate entities with timeline clips (animations/)")

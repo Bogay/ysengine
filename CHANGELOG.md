@@ -44,6 +44,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   in a Problems tab; completion, hover help, go to definition (F12 / Ctrl+click, the prelude
   opens read-only) and Format (`gay-engine fmt`), all from the same analyser as the editor's
   Code tool and the LSP.
+- **Studio Scene mode**: the scene editor runs in the studio's game pane on the studio's files
+  (F6 / **Scene**): it sees the edits made in the code editor, its saves become edits that reach
+  the running game, and a scene or effect file opens in it (**Open in Scene**, **VFX graph**).
+  The embedded editor (`env.edit.embedded`) has no Code tool. In the browser, `Game.command`
+  sends the editor a command and resolves with its reply, as `gay-engine edit --cmd` does.
 - **`about` config key**: a sentence or two on the game, for game lists such as the studio's.
   Every game in `games/` has one.
 - **SBOM: `gay-engine sbom`.** A CycloneDX 1.6 JSON bill of materials for a

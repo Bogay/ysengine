@@ -9,6 +9,9 @@
 //   - a new src/*.ys file loads, and the REPL sees what it defines;
 //   - an edit to a scene file reaches the running game as a scene edit, and
 //     a scene file that doesn't parse leaves the game's scenes as they were;
+//   - Scene mode runs the scene editor on the studio's files: it sees the
+//     studio's edits, its saves become edits that reach the game, and an
+//     effect file opens in the VFX graph;
 //   - Revert all puts every file back.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -128,6 +131,36 @@ try {
   check('a broken scene file keeps the scenes the game has', await page.evaluate(() => window.game.scenes.scenes.level?.camera?.smoothing === 3));
   check('the game is still running', await page.evaluate(() => !window.game.error));
 
+  // Scene mode: the scene editor on the studio's files.
+  await type(level.replace('smoothing: 8', 'smoothing: 5'));
+  await page.evaluate(() => window.studio.flush(false));
+  await page.click('#mode-scene');
+  await page.evaluate(() => window.studio.sceneEditor());
+  check('Scene mode pauses the game', await page.evaluate(() => window.game.paused));
+  const noCode = await page.evaluate(() => window.studio.sceneCommand({ cmd: 'tool', tool: 'code' }));
+  check('the embedded editor has no Code tool', noCode?.ok === false && /no tool/.test(noCode.error ?? ''), JSON.stringify(noCode));
+  const opened = await page.evaluate(() => window.studio.sceneCommand({ cmd: 'open', scene: 'level' }));
+  check('a command opens the level', opened?.ok === true, JSON.stringify(opened));
+  const hostedSees = await page.waitForFunction(() => {
+    const g = document.querySelector('#scene iframe').contentWindow.game;
+    const h = [...(g.hosts.games?.values() ?? [])][0]?.game;
+    return h?.overlay?.['scenes/level.yaml']?.includes('smoothing: 5');
+  }, null, { timeout: 60000 }).then(() => true, () => false);
+  check('the game the editor runs has the studio\'s edits', hostedSees);
+  const saved = await page.evaluate(async () => [
+    await window.studio.sceneCommand({ cmd: 'add', entity: { id: 'studio-gem', pos: [48, 48] } }),
+    await window.studio.sceneCommand({ cmd: 'save' }),
+  ]);
+  check('the editor adds and saves', saved.every((r) => r?.ok === true), JSON.stringify(saved));
+  const savedText = await page.evaluate(() => window.studio.project.read('scenes/level.yaml'));
+  check('its save is a studio edit', savedText.includes('studio-gem'), savedText.slice(0, 200));
+  check('made over the studio\'s own edit', savedText.includes('smoothing: 5'));
+  await page.click('#mode-play');
+  check('Play mode runs the game again', await page.evaluate(() => !window.game.paused));
+  check('the saved scene reached the game', await page.waitForFunction(() => (window.game.scenes.scenes.level?.entities ?? []).some((e) => e.id === 'studio-gem'), null, { timeout: 30000 }).then(() => true, () => false));
+  check('the open tab shows the save', await page.evaluate(() => window.studio.view.state.doc.toString().includes('studio-gem')));
+  check('a scene file offers Open in Scene', await page.evaluate(() => !document.getElementById('in-scene').hidden && document.getElementById('in-scene').textContent === 'Open in Scene'));
+
   // Revert all.
   await page.click('#revert-all');
   await page.click('#revert-all');
@@ -187,6 +220,21 @@ try {
   check('Format lays the file out as gay-engine fmt does', formatted === hello, JSON.stringify(formatted.slice(-40)));
   await page.waitForFunction(() => window.studio.project.edits.size === 0, null, { timeout: 10000 }).catch(() => {});
   check('formatted back to the site\'s text, so no edit is left', await page.evaluate(() => window.studio.project.edits.size === 0));
+
+  // An effect file opens in the VFX graph.
+  await page.goto(`${base}index.html#sparks`);
+  await page.waitForFunction(() => window.studio.project?.name === 'sparks' && window.game?.name === 'sparks');
+  await ready();
+  await page.evaluate(() => window.studio.openFile('particles/fire.yaml'));
+  check('an effect file offers the VFX graph', await page.textContent('#in-scene') === 'VFX graph');
+  const fx = await page.evaluate(async () => {
+    const replies = [];
+    const g = await window.studio.sceneEditor();
+    for (const c of [{ cmd: 'vfx-show', vfx: 'particles/fire' }, { cmd: 'tool', tool: 'vfx-graph' }]) replies.push(await g.command(c));
+    return replies;
+  });
+  check('it opens in the VFX graph', fx.every((r) => r?.ok === true) && fx[1].tool === 'vfx-graph', JSON.stringify(fx).slice(0, 300));
+  await page.click('#mode-play');
 
   check('no uncaught page errors', !errors.length, JSON.stringify(errors));
 } finally {

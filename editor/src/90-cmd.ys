@@ -179,10 +179,10 @@ defn ed-cmd-select(s c):
 # Pick a tool, as the toolbar's Tool menu does (a shot then shows its panel).
 defn ed-cmd-tool(s c):
   t =: str(get(c "tool" ""))
-  i =: first(keep-indexed(\(when((_2 == t) _1)) ed-tools()))
+  i =: first(keep-indexed(\(when((_2 == t) _1)) ed-tools-for(s)))
   if i:
     then: ed-cmd-ok(ed-pick-tool(s i) c hash-map("tool" t))
-    else: ed-cmd-fail(s c str("no tool " pr-str(t) " (tools " ed-cmd-names(ed-tools()) ")"))
+    else: ed-cmd-fail(s c str("no tool " pr-str(t) " (tools " ed-cmd-names(ed-tools-for(s)) ")"))
 
 # Make a prefab from an entity, as the Assets tool's New from selected does:
 # prefabs/<name>.yaml gets its look, body, tags and props, and the entity

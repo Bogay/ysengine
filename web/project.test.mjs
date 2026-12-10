@@ -3,6 +3,7 @@
 // mergeSceneEdit).
 import { MemoryStore, Project, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
 import { mergeSceneEdit, overlayYaml, sceneDiff } from './engine.js';
+import { ProjectFolder } from './project-folder.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -52,6 +53,27 @@ check('pathTree', pathTree(['main.ys', 'src/a.ys', 'src/b.ys', 'assets/x/y.png']
   dirs: { src: { dirs: {}, files: ['src/a.ys', 'src/b.ys'] }, assets: { dirs: { x: { dirs: {}, files: ['assets/x/y.png'] } }, files: [] } },
   files: ['main.ys'],
 });
+
+// The project as the scene editor's folder (web/project-folder.js).
+{
+  const told = [];
+  const f = new ProjectFolder(await new Project('f', 'http://x/g/', new MemoryStore(), fetchFn).open(), (paths) => told.push(...paths));
+  const names = (es) => es.map((e) => `${e.name}${e.dir ? '/' : ''}`).sort();
+  check('list: the project\'s files and folders', names(await f.list([])), ['assets/', 'main.ys', 'scenes/']);
+  check('read: the site\'s text', await f.read(['scenes', 'level.yaml']), 'a: 1\n');
+  await f.write(['scenes', 'level.yaml'], 'a: 2\n');
+  check('a write is an edit, and the studio hears of it', [await f.project.read('scenes/level.yaml'), told], ['a: 2\n', ['scenes/level.yaml']]);
+  check('bytes are refused', await f.write(['assets', 'b.png'], new Uint8Array(1)).then(() => 'wrote', (e) => /text files only/.test(e.message)), true);
+  check('a missing file is not found', await f.read(['nope.yaml']).then(() => 'read', (e) => e.name), 'NotFoundError');
+  await f.mkdir(['scenes', 'more']);
+  check('mkdir makes an empty folder', names(await f.list(['scenes'])), ['level.yaml', 'more/']);
+  await f.write(['scenes', 'two.yaml'], 'b: 1\n');
+  await f.rename(['scenes', 'two.yaml'], ['scenes', 'three.yaml']);
+  check('a new file renames', [f.project.has('scenes/two.yaml'), await f.project.read('scenes/three.yaml')], [false, 'b: 1\n']);
+  check('the site\'s files don\'t', await f.rename(['main.ys'], ['x.ys']).then(() => 'renamed', (e) => /site's files/.test(e.message)), true);
+  await f.remove(['scenes', 'three.yaml']);
+  check('a new file is removed', f.project.has('scenes/three.yaml'), false);
+}
 
 // Edits over scenes.json's texts, where web/sources.py puts each file.
 const yaml = { scenes: { level: 'old' }, prefabs: {}, lang: { en: 'hi: Hi' }, data: { 'a.yaml': 'x' }, dialogue: { intro: 'old' } };

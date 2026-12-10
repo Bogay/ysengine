@@ -79,6 +79,8 @@ defn init(env):
     game-config: {}
     tool: select
     tools: {}
+    # Under the browser studio's Scene mode (web/edit.js?studio).
+    embedded:: boolean(get-in(env ["edit" "embedded"]))
     cam-overlay: true
   # Without env.edit this editor is not running under `gay-engine edit`:
   # it is hosted by another editor (editing editor/ itself) or run as a

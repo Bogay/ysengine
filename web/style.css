@@ -14,7 +14,11 @@ button { cursor: pointer; }
 button:hover { border-color: var(--acc); }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 button.small { padding: 1px 8px; font-size: 12px; }
-#open-editor { color: inherit; font-size: 13px; white-space: nowrap; }
+.modes { display: inline-flex; }
+.modes button { border-radius: 0; }
+.modes button:first-child { border-radius: 4px 0 0 4px; }
+.modes button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+.modes button[aria-selected="true"] { background: #23304a; border-color: var(--acc); }
 #status { color: var(--dim); margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; }
 main { flex: 1; min-height: 0; display: grid;
   grid-template-columns: 200px minmax(0, 1.15fr) minmax(320px, 1fr);
@@ -77,6 +81,7 @@ main { flex: 1; min-height: 0; display: grid;
 #binary img { max-width: 100%; image-rendering: pixelated; background: repeating-conic-gradient(#222 0 25%, #333 0 50%) 0 0 / 16px 16px; }
 .note { color: var(--dim); font-size: 12px; margin: 0; padding: 4px 10px; border-top: 1px solid var(--line); min-height: 25px; }
 .canvas-wrap { flex: 1; min-height: 0; padding: 10px; display: flex; justify-content: center; align-items: center; }
+.canvas-wrap[hidden] { display: none; }
 canvas { max-width: 100%; max-height: 100%; image-rendering: pixelated; background: #000;
   border: 1px solid var(--line); outline: none; }
 canvas:focus { border-color: var(--acc); }
@@ -100,11 +105,13 @@ dialog::backdrop { background: #0008; }
 .game-item[aria-current] { box-shadow: inset 3px 0 var(--acc); }
 .game-item p { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
 .dim { color: var(--dim); font-size: 12px; }
-#editor-overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: #0b0c10; }
-#editor-overlay[hidden] { display: none; }
-#editor-overlay .editor-bar { display: flex; gap: 12px; align-items: center; padding: 6px var(--gutter-r) 6px var(--gutter-l);
-  border-bottom: 1px solid var(--line); color: var(--dim); }
-#editor-overlay iframe { flex: 1; width: 100%; border: 0; display: block; }
+/* Scene mode: the scene editor (edit.html?studio in a frame) takes the code
+   editor's place too. */
+body.scene-mode main { grid-template-areas: "files play play" "files console console"; }
+body.scene-mode .editor, body.scene-mode #pause, body.scene-mode #restart, body.scene-mode header label { display: none; }
+#scene { flex: 1; min-height: 0; display: flex; }
+#scene[hidden] { display: none; }
+#scene iframe { flex: 1; width: 100%; border: 0; display: block; background: #0b0c10; }
 @media (max-width: 900px) {
   body { display: block; height: auto; }
   main { display: flex; flex-direction: column; }
