@@ -1,7 +1,8 @@
 # registry: a package registry for gay-engine pkg (docs/plugins/registry.md,
 # docs/plugins.md "Registries"). It keeps its own tables
 # (plugins/registry/migrations), each .gay as a blob, and builds on auth:
-# publishing and yanking take an API token (need-token).
+# publishing and yanking take an API token (need-token), and the owner's
+# signature.
 #
 # Packages go by their full id, <owner's domain>/<name> (bogay.dev/trail).
 # The owner signs each version (gay-engine pkg publish), and the registry
@@ -202,17 +203,52 @@ defn registry-inserted(id version p r):
 
 # ---- yanking and owners
 
-# POST /packages/<owner>/<name>/<version>/yank: an account that published
-# for the owner takes a version back (it stays installable from a lock);
-# {"yanked": false} puts it back.
+# POST /packages/<owner>/<name>/<version>/yank: the owner takes a version
+# back (it stays installable from a lock); {"yanked": false} puts it back.
+# The owner signs it (gay-engine pkg yank): the body has "yanked", "time"
+# (Unix ms, within REGISTRY-YANK-MS of now), "did", "key" and "sig" over
+# package::yank_message, checked against the owner's DID document. The
+# account only says who sent it.
+REGISTRY-YANK-MS =: 600000
+
 defn registry-yank(req):
-  y =: if(map?(req.body) get(req.body 'yanked' true) true)
-  q =: 'UPDATE registry_versions SET yanked = ? WHERE id = ? AND version = ? AND EXISTS (SELECT 1 FROM registry_owners o WHERE o.owner = ? AND o.account = ?)'
-  ask sql(q if(y 1 0) registry-id(req) req.params.version req.params.owner get(req.account 'id')):
+  b =: if(map?(req.body) req.body {})
+  y =: boolean(get(b 'yanked' true))
+  time =: get(b 'time')
+  did =: str('did:web:' req.params.owner)
+  cond:
+    not(get(b 'sig')): registry-fail(400 str('a yank is signed by ' did ' (gay-engine pkg yank)'))
+    (get(b 'did') != did): registry-fail(400 str('a yank of ' registry-id(req) ' is signed by ' did ', not ' get(b 'did')))
+    not(number?(time)): registry-fail(400 'a yank has its time (Unix ms)')
+    (registry-gap(req.now time) > REGISTRY-YANK-MS): registry-fail(400 'the yank was signed too long ago, or ahead; sign it again')
+    else: registry-yank-signed(req b y)
+
+defn registry-gap(a b): if((a > b) (a - b) (b - a))
+
+defn registry-yank-message(req y time):
+  str("gay-package-yank 1\n" registry-id(req) "\n" req.params.version "\n" if(y 'true' 'false') "\n" time "\n")
+
+defn registry-yank-signed(req b y):
+  url =: registry-did-url(req req.params.owner)
+  ask fetch(url):
+    fn(r):
+      if ((get(r 'status') == 200) && map?(get(r 'body'))):
+        registry-yank-check(req b y get(r 'body'))
+        registry-fail(400 str('no DID document of the owner at ' url ' (' get(r 'status') ' ' get(r 'error' '') ')'))
+
+defn registry-yank-check(req b y doc):
+  ask did-signed(doc get(b 'did') get(b 'key') registry-yank-message(req y get(b 'time')) get(b 'sig')):
+    fn(v):
+      if get(v 'ok'):
+        registry-yank-do(req y)
+        registry-fail(400 get(v 'error'))
+
+defn registry-yank-do(req y):
+  ask sql('UPDATE registry_versions SET yanked = ? WHERE id = ? AND version = ?' if(y 1 0) registry-id(req) req.params.version):
     fn(r):
       if (get(r 'changes' 0) > 0):
-        json(hash-map('ok' true 'yanked' boolean(y)))
-        registry-fail(404 'no such version of a package of yours')
+        json(hash-map('ok' true 'yanked' y))
+        registry-fail(404 'no such version')
 
 # GET /owners/<owner>: {"owner" did "accounts" [names]}, the accounts that
 # published packages the owner signed.

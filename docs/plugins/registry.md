@@ -27,7 +27,7 @@ routes =: vec(concat(REGISTRY-ROUTES MY-ROUTES))
 | `GET /search?q=words` | `{"packages" [{"name" "version" "description"}]}`: ids or descriptions that hold the words, with the newest version that isn't yanked; 50 at most |
 | `GET /files/<owner>/<name>/<version>.gay` | the file, `cache-control: public, max-age=31536000, immutable` (a version never changes) |
 | `PUT /packages/<owner>/<name>` | publish: the signed `.gay` as the body, an API token (`need-token`). 201 `{"ok" true "name" "version" "hash"}` |
-| `POST /packages/<owner>/<name>/<version>/yank` | an account that published for the owner yanks a version; `{"yanked": false}` puts it back |
+| `POST /packages/<owner>/<name>/<version>/yank` | the owner yanks a version (`gay-engine pkg yank`): the body is `{"yanked" "time" "did" "key" "sig"}`, the owner's Ed25519 signature (base64url) over `gay-package-yank 1\n<id>\n<version>\n<true or false>\n<time>\n`, with `time` (Unix ms) within 10 minutes of the server's; `"yanked" false` puts it back |
 | `GET /owners/<owner>` | `{"owner" "did:web:<owner>" "accounts" [names]}`: the accounts that published what the owner signed |
 
 The accounts and API tokens are the [auth](auth.md) package's: the app decides how
@@ -50,7 +50,8 @@ valid manifest. Then:
   `did:web:<owner>`, and the signature must fit the owner's key: the server fetches
   `https://<owner>/.well-known/did.json` and checks it with `package-check(handle doc)`
   (400). The signature is the owner's say-so, so any account may send it; the account
-  is kept as one of the owner's publishers, who may yank the owner's versions;
+  is kept as one of the owner's publishers (`GET /owners/<owner>`); yanking takes the
+  owner's signature too, never only an account;
 - an id that matches another once case, `-`, `_` and `.` are left out is a 409 (a
   look-alike: `bogay.dev/tra-il` beside `bogay.dev/trail`);
 - each version is published once (409). Publish a new version instead; yank a bad one.

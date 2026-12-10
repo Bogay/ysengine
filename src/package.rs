@@ -632,12 +632,25 @@ pub fn verify_signature(s: &Signature, id: Option<&str>, version: Option<&str>, 
     if version != Some(s.version.as_str()) || hash != s.hash {
         return Err(format!("the signature is for {} {} with files {}, not these ({} {hash})", s.id, s.version, s.hash, version.unwrap_or("?")));
     }
-    let pk = did_key(doc, &s.did, &s.key)?;
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&pk).map_err(|_| format!("{}: not an Ed25519 key", s.key))?;
-    let sig = ed25519_dalek::Signature::from_slice(&s.sig).map_err(|_| "the signature is not an Ed25519 signature".to_string())?;
-    key.verify_strict(&signed_message(&s.id, &s.version, &s.hash), &sig)
-        .map_err(|_| format!("the signature of {} {} doesn't match {}'s key {}", s.id, s.version, s.did, s.key))?;
+    verify_did_signed(doc, &s.did, &s.key, &signed_message(&s.id, &s.version, &s.hash), &s.sig)
+        .map_err(|e| format!("the signature of {} {}: {e}", s.id, s.version))
+}
+
+/// Check that `sig` (Ed25519) signs `message` with the key `key` that
+/// `did`'s DID document `doc` lists for signing. The key, as multibase.
+pub fn verify_did_signed(doc: &Value, did: &str, key: &str, message: &[u8], sig: &[u8]) -> Result<String, String> {
+    let pk = did_key(doc, did, key)?;
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk).map_err(|_| format!("{key}: not an Ed25519 key"))?;
+    let sig = ed25519_dalek::Signature::from_slice(sig).map_err(|_| "not an Ed25519 signature".to_string())?;
+    vk.verify_strict(message, &sig).map_err(|_| format!("it doesn't match {did}'s key {key}"))?;
     Ok(multibase_key(&pk))
+}
+
+/// What the owner signs to yank (or, `yanked` false, put back) a version
+/// of the package `id`, at `time_ms` (Unix ms; a registry takes it for a
+/// few minutes): `gay-package-yank 1\n{id}\n{version}\n{true|false}\n{time}\n`.
+pub fn yank_message(id: &str, version: &str, yanked: bool, time_ms: u64) -> Vec<u8> {
+    format!("gay-package-yank 1\n{id}\n{version}\n{yanked}\n{time_ms}\n").into_bytes()
 }
 
 /// The Ed25519 key `key` in the DID document `doc` of `did`: a

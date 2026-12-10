@@ -16,6 +16,11 @@
 //!   `hs256:` or `ed25519-secret:` key: `{"ok" true "token" t}`.
 //! - `{"id-token" {..}}`: an OpenID Connect ID token's claims, checked
 //!   ([`crate::oidc`]).
+//! - `{"did-signed" {"did-document" doc "did" did "key" key-id "message" t
+//!   "sig" b64url}}`: does the Ed25519 signature `sig` sign `t` with the key
+//!   `key-id` that `did`'s DID document lists for signing? `{"ok" true
+//!   "multibase" key}` or `{"ok" false "error" why}` (a package registry's
+//!   signed yanks).
 
 use crate::auth::{issue, parse_keys, Verifier};
 use hmac::{Hmac, Mac};
@@ -131,6 +136,16 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             }
         }
         "id-token" => crate::oidc::check(body, now_ms),
+        "did-signed" => {
+            use base64::Engine;
+            let t = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or("");
+            let Some(doc) = body.get("did-document").filter(|d| d.is_object()) else { return Some(failed("did-signed wants a did-document")) };
+            let Ok(sig) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(t("sig").trim_end_matches('=')) else { return Some(failed("did-signed: sig is not base64url")) };
+            match crate::package::verify_did_signed(doc, t("did"), t("key"), t("message").as_bytes(), &sig) {
+                Ok(mb) => json!({"ok": true, "multibase": mb}),
+                Err(e) => failed(format!("the signature: {e}")),
+            }
+        }
         _ => return None,
     })
 }
@@ -138,6 +153,23 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn did_signed_checks_a_signature_against_a_did_document() {
+        use base64::Engine;
+        use ed25519_dalek::Signer;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let doc = crate::package::did_document("example.org", &key.verifying_key().to_bytes());
+        let msg = crate::package::yank_message("example.org/trail", "1.0.0", true, 1_000);
+        let sig = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.sign(&msg).to_bytes());
+        let ask = |message: &str, sig: &str| {
+            perform(&json!({"did-signed": {"did-document": doc, "did": "did:web:example.org", "key": "did:web:example.org#gay-1", "message": message, "sig": sig}}), 0).unwrap()
+        };
+        let good = std::str::from_utf8(&msg).unwrap();
+        assert_eq!(ask(good, &sig)["ok"], true);
+        assert_eq!(ask(&good.replace("true", "false"), &sig)["ok"], false, "another message");
+        assert_eq!(ask(good, "AAAA")["ok"], false, "not a signature");
+    }
 
     #[test]
     fn hashes_and_compares() {

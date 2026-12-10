@@ -496,6 +496,11 @@ file it resolved to and the registry:
 yanked version still installs from a lock); `pkg update` asks the registry for
 the newest version in the range.
 
+`gay-engine pkg yank bogay.dev/trail@1.2.0` takes a version back (`--undo` puts
+it back). Like a publish, it is signed with the owner's key, and the registry
+checks the signature against the owner's DID document, so only the owner can
+yank, from any account; the signature is good for a few minutes.
+
 `pkg publish <plugin-folder>` packs and signs the folder as `pkg pack --sign`
 does and sends it. The package needs a `plugin.yaml` with a name, an `id:`
 (`bogay.dev/trail`) and a whole version (`1.2.0`), and a version is published

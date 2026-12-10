@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Yanks are signed by the owner.** `gay-engine pkg yank <owner>/<name>@<version>
+  [--undo]` signs the yank with the owner's key, and the registry checks it
+  against the owner's DID document (a new `did-signed` ask on gay-server);
+  an account that only uploaded the owner's signed package can no longer
+  yank. A folder registry's index is edited in place.
+
 - **Registries take signed packages by owner.** **Breaking:** registry names
   are full ids, `reg:bogay.dev/trail@^1`, and install as `plugins/trail/`;
   names without an owner are the built-in plugins'. `pkg publish` needs `id:`
