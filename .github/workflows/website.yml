@@ -185,7 +185,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            ${{ env.EX }}/.engine/target/release/gay-engine
+            ${{ env.EX }}/.engine/target/release/gay
             ${{ env.EX }}/.engine/web/engine/pkg
           key: ${{ steps.gauge.outputs.key }}
 
@@ -212,7 +212,7 @@ jobs:
           gallery --out "$PWD/$site/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
             | tee gallery-games.log
           gallery --out "$PWD/$site/apps" --kind app --site --smoke $EXAMPLES_LINKS \
-            --ge "gaugeloft=$EX/.engine/target/release/gay-engine" 2>&1 | tee gallery-apps.log
+            --ge "gaugeloft=$EX/.engine/target/release/gay" 2>&1 | tee gallery-apps.log
           for k in games apps; do
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
