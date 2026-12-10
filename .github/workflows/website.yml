@@ -4,13 +4,22 @@
 # It builds gay-server, exports the site to backend/website/dist/site (static files
 # only; exporting fails on a broken link between the docs), builds the browser REPL
 # into its /repl/ (web/build-artifact.sh --site, in place of the note the export
-# copies there from public/repl/) and runs `wrangler deploy`
+# copies there from public/repl/), builds the example games and apps of
+# Bogay/gay-engine-examples into /examples/ and /apps/ (its tools/gallery.py, with
+# the engine built here) and runs `wrangler deploy`
 # with backend/website/wrangler.toml, which puts that folder on Cloudflare as static
 # assets, with no Worker script.
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template
 #   CLOUDFLARE_ACCOUNT_ID  the account id from the Cloudflare dashboard
+# and, while Bogay/gay-engine-examples is private, one more:
+#   EXAMPLES_DEPLOY_KEY    the private half of an SSH key whose public half is a
+#                          read-only deploy key of gay-engine-examples
+#                          (ssh-keygen -t ed25519 -N "" -f examples_key; add
+#                          examples_key.pub there under Settings > Deploy keys,
+#                          examples_key here). Without it the repo is cloned
+#                          over HTTPS with no sign-in, which works once it is public.
 name: Website
 
 on:
@@ -24,6 +33,14 @@ on:
         description: "Build the browser REPL into /repl/ (about 10 minutes; off leaves the note)"
         type: boolean
         default: true
+      galleries:
+        description: "Build the example games and apps into /examples/ and /apps/ (about 25 minutes; off leaves the notes)"
+        type: boolean
+        default: true
+      examples_ref:
+        description: "The gay-engine-examples branch, tag or commit to build"
+        type: string
+        default: main
       dry_run:
         description: "Build and export only; check the upload with wrangler deploy --dry-run"
         type: boolean
@@ -43,12 +60,14 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+          # Gaugeloft's engine is an older rev of this repo (a worktree, below).
+          fetch-depth: ${{ inputs.galleries && '0' || '1' }}
 
       - name: Install Rust
         run: |
@@ -75,6 +94,73 @@ jobs:
           cp -r out/site-repl backend/website/dist/site/repl
           echo "REPL: $(find out/site-repl -type f | wc -l) files, $(du -sh out/site-repl | cut -f1)." \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Each example's web export, screenshot and friction log. The screenshot run is
+      # also the smoke test: a game that doesn't start loses its Play button (--smoke).
+      - name: Install what the engine needs to build and take screenshots
+        if: inputs.galleries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --user pyyaml
+
+      - name: Build gay-engine and the browser's wasm
+        if: inputs.galleries
+        run: |
+          cargo build --release --locked -p gay-engine
+          scripts/build-web.sh
+
+      # The examples repo uses SHA-256 object names; plain git handles that.
+      - name: Clone gay-engine-examples
+        if: inputs.galleries
+        env:
+          KEY: ${{ secrets.EXAMPLES_DEPLOY_KEY }}
+          REF: ${{ inputs.examples_ref }}
+        run: |
+          ex="$RUNNER_TEMP/examples"
+          if [ -n "$KEY" ]; then
+            install -d -m 700 ~/.ssh
+            (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/examples_key")
+            # GitHub's published host key (docs: "GitHub's SSH key fingerprints").
+            echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
+            export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/examples_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+            url=git@github.com:Bogay/gay-engine-examples.git
+            # Private: the gallery leaves out its links to the repo on GitHub.
+            echo "EXAMPLES_LINKS=--no-repo-links" >> "$GITHUB_ENV"
+          else
+            url=https://github.com/Bogay/gay-engine-examples
+          fi
+          git init -q --object-format=sha256 "$ex"
+          git -C "$ex" fetch -q --depth 1 "$url" "$REF"
+          git -C "$ex" checkout -q --detach FETCH_HEAD
+          rm -f "$RUNNER_TEMP/examples_key"
+          echo "EX=$ex" >> "$GITHUB_ENV"
+          echo "Examples: $(git -C "$ex" rev-parse --short HEAD) ($REF)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Gaugeloft has a native plugin of its own, so it runs on an engine built with
+      # it (gaugeloft/native/build-engine.sh), at the engine rev that script pins.
+      - name: Build Gaugeloft's engine
+        if: inputs.galleries
+        run: |
+          rev=$(sed -n 's/^REV=${GAUGELOFT_ENGINE_REV:-\([0-9a-f]*\)}$/\1/p' "$EX/gaugeloft/native/build-engine.sh")
+          [ -n "$rev" ] || { echo "::error::can't read the engine rev from gaugeloft/native/build-engine.sh"; exit 1; }
+          git worktree add -q --detach "$EX/.engine" "$rev"
+          "$EX/gaugeloft/native/build-engine.sh" --web
+
+      - name: Build the galleries
+        if: inputs.galleries
+        run: |
+          site=backend/website/dist/site
+          rm -rf "$site/examples" "$site/apps"
+          export GE=$PWD/target/release/gay-engine
+          set -o pipefail
+          python3 "$EX/tools/gallery.py" --out "$site/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
+            | tee gallery-games.log
+          python3 "$EX/tools/gallery.py" --out "$site/apps" --kind app --site --smoke $EXAMPLES_LINKS \
+            --ge "gaugeloft=$EX/.engine/target/release/gay-engine" 2>&1 | tee gallery-apps.log
+          for k in games apps; do
+            echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
       - uses: actions/setup-node@v4
         with:
