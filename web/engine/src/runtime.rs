@@ -428,7 +428,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         disk.extend(crate::plugin_manifest::wasm_stubs(&manifests));
         // The built-in plugins the game requires: their code, for the
         // names they define, as src/files.rs does with src/game.rs's copy.
-        let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, PACKAGES);
+        let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, &manifests, PACKAGES);
         if req.get("lint-files").is_none() {
             req["lint-files"] = lint.iter().filter(|(p, _)| p.starts_with("lint/")).map(|(p, t)| serde_json::json!([p, t])).collect();
         }
@@ -451,6 +451,16 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
                 pk.entry(name).or_insert_with(|| serde_json::json!({"config": config.map(crate::load::lint_config), "files": files}));
             }
             req["packages"] = Value::Object(pk);
+        }
+        // The order the game loads its plugins in (src/game.rs `sources`).
+        let main = disk.iter().find(|(p, _)| p == "main.ys").map(|(_, t)| t.clone()).unwrap_or_default();
+        if req.get("plugin-order").is_none() && !crate::plugin_manifest::by_file_name(&main) {
+            let mut all = manifests.clone();
+            all.extend(PACKAGES.iter().filter(|(p, f, _)| *f == crate::plugin_manifest::FILE && wanted.iter().any(|w| w == p)).map(|(p, _, t)| (p.to_string(), t.to_string())));
+            let names = crate::plugin_manifest::names(disk.iter().map(|(p, _)| p.as_str()));
+            if let Ok(order) = crate::plugin_manifest::plugin_order(&names, &crate::plugin_manifest::deps_of(&all)) {
+                req["plugin-order"] = order.into();
+            }
         }
         ysc_host::code::answer(&req, &disk, prelude).map_err(|e| Error::Host(e.to_string()))
     })())

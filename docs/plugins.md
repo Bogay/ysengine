@@ -57,19 +57,54 @@ built from Rust, C, Zig or anything that compiles to one, or a
 
 ## Load order
 
-A required plugin's `*.ys` files load **together with the game's `src/*.ys`, by file
-name**, after the prelude and before `main.ys`. When a file in `src/` and a
-plugin's file have the same name, the `src/` one goes first, then plugins
-in name order. So number a plugin's files by what they need:
+Plugins load after the prelude and before the game's own code. **Each plugin
+loads after the plugins it requires** (its `plugin.yaml` `requires:`); plugins
+that don't depend on each other go by name. Then the game's `src/*.ys` load
+by file name, then `main.ys`. Inside one plugin its files load by file name.
 
-- A **library** that the game's own files call loads first: `05-trail.ys`
-  comes before `src/10-world.ys`.
-- A plugin that **uses the game's helpers** loads after them: an editor tool
-  is `60-ruler.ys`, after the editor's `src/40-view.ys`.
+So a plugin needs no `05-` prefix to load before the game or before the
+plugins that use it: say what it needs in `requires:` and the engine puts it
+first. Plugins that require each other, in a circle, stop the game with an
+error that names the circle (`plugins a -> b -> a require each other`).
+
+The editor is the one exception: its `requires: [plugins/*]` keeps every
+file, its tools' and its own, in one file-name order (`src/` first on a
+tie), so a tool such as `60-ruler.ys` loads after the editor's
+`src/40-view.ys` whose helpers it uses ([Editor tools](#editor-tools)).
+
+The code tools (`gay-engine lint`, `gay-engine lsp`, the editor's Code tool)
+read the files in the same order, so a name a plugin uses before its
+definition loads is flagged where the engine would fail.
 
 Only the files directly in `plugins/<name>/` load; subfolders are not read.
 Errors name the plugin's file and its own line numbers
 (`plugins/trail/05-trail.ys: ... L3`).
+
+## Dependencies
+
+A game names only the plugins it uses itself. What they need comes along:
+
+- **One copy of each plugin.** A game never loads two versions of one
+  plugin: all YS code shares one namespace. A plugin that changes in a way
+  that breaks its users ships under a new name (`hex2`) with new function
+  names (`hex2-...`), so the two can load side by side.
+- **Minimum versions.** `requires: [{name: math, version: "1.2"}]` in a
+  plugin's manifest asks for math 1.2 or newer. The one copy must be at
+  least the newest version any plugin asks for; if it isn't, the error names
+  every plugin that asked.
+- A manifest's `requires:` can name capabilities (`physics`) and native
+  plugins too, like config's.
+- **What a dependency can't turn on.** A `kind: source` or `kind: wasm`
+  plugin, and a native plugin, load only when the game's own `requires:`
+  names it: a plugin you add can't start a program or load native code the
+  game didn't ask for. The error says what to add.
+- **Names stay put.** A folder in `plugins/` named like a capability or a
+  native plugin is an error, so a new engine feature never changes what a
+  folder means. A folder of your own may stand in for a built-in plugin of
+  the same name (a copy you edit), but one `pkg` fetched may only when its
+  `plugin.yaml` says `override: true`.
+- `gay-engine pkg add` fetches what a plugin requires too (see
+  [Packages](#packages)), and `pkg list` says who pulled each one in.
 
 ## Names
 
@@ -102,18 +137,20 @@ engine: "0.2"        # the GAY Engine it needs, the same rule as config engine:
 kind: ys             # ys (the default): YAMLScript files, as described here;
                      # assets: no code at all, only assets and data (below)
                      # source: a program that answers source effects (Sources)
-requires: [math]     # other plugins it needs, by folder name
+requires: [math]     # other plugins (and capabilities) it needs; they load first
 description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
 license_file: LICENSE   # optional: the file in the folder with its licence and notice text
 repository: https://github.com/someone/gay-trail   # optional: where it lives
 renamed: {old/path: new/path}   # optional: files the package moved (below)
 exports: [buttons/**, click]    # optional: its public files (below); without it, all are
+override: true       # optional: a fetched plugin that stands in for the built-in of its name
 ```
 
 An entry in `requires` can also ask for the oldest version it works with:
 `requires: [{name: math, version: "1.2"}]`. The game stops with an error that
-names both plugins when `plugins/math` is older, or has no version.
+names every plugin that asked when `plugins/math` is older than the newest
+of them, or has no version ([Dependencies](#dependencies)).
 
 The engine reads it everywhere plugins load (desktop, browser, `test`, `shot`,
 `bench`, `bundle`, hot reload, the editor's plugins), and stops the game with an
@@ -121,7 +158,9 @@ error that names the file when:
 
 - `engine` is newer than the running engine (`plugin trail needs GAY Engine 0.3
   or newer, but this is 0.1.0`). One from an older release line warns.
-- a plugin in `requires` is not in the game's `plugins/` folder.
+- a plugin in `requires` is not in the game's `plugins/` folder (nor a
+  built-in plugin, a capability or a native plugin), or plugins require
+  each other in a circle ([Load order](#load-order)).
 - `kind` is not `ys`, `assets`, `source` or `wasm`. `kind: component` is kept for
   WebAssembly component plugins ([#489](https://github.com/Bogay/ysengine/issues/489)),
   which this engine can't run yet (plain modules run: [`kind: wasm`](#webassembly-plugins));
@@ -172,7 +211,7 @@ gay-engine pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-
 gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
 gay-engine pkg add games/mygame reg:trail@^1.2        # the newest 1.x from a registry (below)
 gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
-gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing]
+gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing], who requires it
 gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
 gay-engine pkg update games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
 gay-engine pkg verify games/mygame    # do the folders still match the lock?
@@ -188,6 +227,16 @@ Sources:
 | `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
 | `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
 | `reg:trail@^1.2` | the newest version of `trail` in a registry that fits the range, and what it `requires` (below). |
+
+What a package requires comes with it. A built-in plugin, a capability or a
+native plugin needs nothing, and a folder the game already has is kept. Any
+other comes from the same source when it has a folder of that name beside
+the package (`plugins/geom` next to `--subdir plugins/trail` in a git
+repository, or `../shared/geom` next to `../shared/trail`), else from the
+game's registry when it names one, each with its own entry in
+`plugins.lock`. Only the package you add goes into `requires:`; the others
+load because it requires them. `pkg list` shows `(required by trail)` beside
+them, and `(off: not in requires:)` beside a folder nothing turns on.
 
 To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest
 and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
@@ -329,9 +378,10 @@ What a registry serves, from its top URL or folder:
 ### Packages online and in replays
 
 A package's files reach the game's state like the game's own, so players in
-one room, and a replay, need the same ones. The engine sums up `plugins.lock`
-as one id (16 hex digits from each package's name and hash, in name order),
-the same wherever the packages were fetched from:
+one room, and a replay, need the same ones. The engine sums up the packages
+in `plugins.lock` that the game loads (a folder `requires:` leaves off
+doesn't count) as one id (16 hex digits from each package's name and hash,
+in name order), the same wherever the packages were fetched from:
 
 - **Online**, each `hello` carries it as `packs` (desktop and browser), and
   the relay turns away a player whose id differs from the room's, naming
@@ -372,7 +422,7 @@ defn config():
   plugin's code first; a `requires:` that config() builds some other way stops
   the game with an error that says so.
 - A built-in plugin loads exactly like a plugin in `plugins/<name>/`: its
-  files join the game's by file name, `plugins()` and `plugin-info` list it,
+  files load in the plugins' [order](#load-order), `plugins()` and `plugin-info` list it,
   and `plugins:` in config holds its settings. The built-in plugins it
   `requires` in its own `plugin.yaml` load too.
 - **The game's own copy wins:** a game with a `plugins/hex/` folder (say, a

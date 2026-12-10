@@ -13,9 +13,11 @@ ALL_LOCAL = 'plugins/*'
 
 def requires_in_source(text):
     """The names in one-line `requires: [a, b]` lists (src/plugin_manifest.rs
-    requires_in_source)."""
+    requires_in_source), not in comment lines."""
     out = []
     for line in text.splitlines():
+        if line.lstrip().startswith('#'):
+            continue
         for m in re.finditer(r'requires["\']*\s*:*\s*\[([^\]]*)\]', line):
             out += [i.strip('"\'') for i in re.split(r'[,\s]+', m.group(1)) if i.strip('"\'')]
     return out
@@ -80,10 +82,10 @@ def wanted_plugins(game_dir):
 
 def game_sources(game_dir):
     """The game's src/*.ys and the plugins/<name>/*.ys files of the plugins
-    it requires, in load order (src/game.rs `sources`: by file name, src/
-    first on a tie, then plugins by name), as paths relative to the game
-    folder, then the plugins' plugin.yaml manifests; main.ys loads after the
-    code. Built-in plugins come in as plugins/<name>/<file> too, which
+    it requires, by file name (src/ first on a tie), as paths relative to
+    the game folder, then the plugins' plugin.yaml manifests; the page puts
+    the code in load order from the manifests (web/engine.js orderSources)
+    and loads main.ys after it. Built-in plugins come in as plugins/<name>/<file> too, which
     serve.py and build-artifact.sh serve from the repository's plugins/."""
     def ys_in(rel):
         d = os.path.join(game_dir, rel)

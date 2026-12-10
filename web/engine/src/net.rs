@@ -120,13 +120,17 @@ pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtim
 }
 
 /// What the id of the game's package files is the SHA-256 of, from its
-/// plugins.lock text (netcode::packs_text): "" when it has no packages or
-/// the lock doesn't read.
+/// plugins.lock text (netcode::packs_text) over the plugins it loads
+/// (`loaded_json`, a JSON list of names; all when absent): "" when it has
+/// no packages or the lock doesn't read.
 #[wasm_bindgen(js_name = netPacksText)]
-pub fn packs_text(lock: &str) -> String {
+pub fn packs_text(lock: &str, loaded_json: Option<String>) -> String {
     let Ok(v) = crate::load::load::<crate::load::Yaml>(lock) else { return String::new() };
     let Some(m) = v.0.get("packages").and_then(Value::as_object) else { return String::new() };
-    netcode::packs_text(m.iter().filter_map(|(n, e)| Some((n.as_str(), e.get("hash")?.as_str()?))))
+    // Only the plugins the game loads (src/package.rs Lock::id_of), when given.
+    let loaded: Option<Vec<String>> = loaded_json.and_then(|j| serde_json::from_str(&j).ok());
+    let on = |n: &String| loaded.as_ref().is_none_or(|l| l.contains(n));
+    netcode::packs_text(m.iter().filter(|(n, _)| on(n)).filter_map(|(n, e)| Some((n.as_str(), e.get("hash")?.as_str()?))))
 }
 
 /// The `hello` that takes our seat back (JSON).
