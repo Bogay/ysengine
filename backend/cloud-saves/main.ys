@@ -25,7 +25,9 @@
 # when unset), SIGNUP_KEY (when set, POST /accounts without a code needs it
 # as the bearer), PER_MINUTE (new accounts and code tries per address and
 # minute, 10), SLOTS (slots per account, over all its games, 64), SLOT_KB
-# (the largest slot, as JSON, 60).
+# (the largest slot, as JSON, 60), KEEP_DAYS (when set, a nightly run at 04:00
+# UTC deletes slots no one wrote for that many days, and old link codes: for
+# a public demo server; unset keeps everything).
 #
 #   gay-server dev backend/cloud-saves
 
@@ -204,6 +206,20 @@ defn forget-as(req):
       if r.ok:
         answer(200 hash-map('deleted' get(first(r.results) 'changes')))
         oops()
+
+# ---- the nightly clean-up (app.yaml cron), only with KEEP_DAYS
+
+DAY-MS =: 86400000
+
+defn scheduled(event):
+  days =: setting(event.env 'KEEP_DAYS' nil)
+  if days:
+    ask sql-batch([['DELETE FROM saves WHERE at < ?' (event.time - (days * DAY-MS))] ['DELETE FROM codes WHERE expires < ?' event.time]]):
+      fn(r):
+        when-not r.ok:
+          say: "the clean-up failed: $(r.error)"
+        =>: r.ok
+    =>: nil
 
 # ---- saves
 

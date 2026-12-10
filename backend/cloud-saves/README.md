@@ -13,5 +13,5 @@ node backend/cloud-saves/e2e.mjs                        # every flow over HTTP
 ```
 
 `games/keepsake` talks to it on port 8788. The API and the settings
-(`ALLOW_ORIGIN`, `SIGNUP_KEY`, `PER_MINUTE`, `SLOTS`, `SLOT_KB`) are in
+(`ALLOW_ORIGIN`, `SIGNUP_KEY`, `PER_MINUTE`, `SLOTS`, `SLOT_KB`, `KEEP_DAYS`) are in
 [docs/plugins/cloud-save.md](../../docs/plugins/cloud-save.md#the-server).

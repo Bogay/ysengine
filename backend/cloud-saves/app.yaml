@@ -1,7 +1,9 @@
 # Cloud saves for GAY Engine games (docs/plugins/cloud-save.md).
 port: 8788
-env: [ALLOW_ORIGIN, SIGNUP_KEY, PER_MINUTE, SLOTS, SLOT_KB]
+env: [ALLOW_ORIGIN, SIGNUP_KEY, PER_MINUTE, SLOTS, SLOT_KB, KEEP_DAYS]
 db: .data/cloud-saves.sqlite
 requires: [rate-limit]
 limits:
   body-kb: 64
+# The nightly clean-up (main.ys scheduled), which does something only with KEEP_DAYS.
+cron: ['0 4 * * *']
