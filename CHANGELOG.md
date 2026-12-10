@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Asks blocks in gay-server apps**: `asks:` writes several asks as lines in order
+  (`r =: ask(sql(..))`) instead of nesting a function per ask; a reply on a line of its own
+  returns early, and `for-asks`, `each-ask` and `map-asks` go through lists one item at a
+  time. `ask(effect)` and `ask-all(effects)` without a function answer inside a block.
+  backend/cloud-saves uses them. See docs/server.md, "Asks blocks".
 - **Breaking: plugins load in dependency order.** A game's plugins load
   before its `src/*.ys`, each after the plugins its `plugin.yaml` requires
   (ties by name), instead of every file merging by file name; the editor

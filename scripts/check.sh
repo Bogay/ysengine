@@ -113,7 +113,7 @@ fi
 server_apps() {
   cargo build --release --quiet -p gay-server || return 1
   local rc=0
-  for t in backend/*/test plugins/*/test-app/test plugins/auth/fake-github/test; do
+  for t in backend/*/test plugins/*/test-app/test plugins/auth/fake-github/test crates/gay-server/tests/asks-app/test; do
     [ -d "$t" ] || continue
     echo "== ${t%/test}"
     target/release/gay-server test "${t%/test}" --db || rc=1
