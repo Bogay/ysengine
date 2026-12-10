@@ -99,6 +99,9 @@ try {
   await page.fill('#new-file-name', 'src/extra.ys');
   await page.press('#new-file-name', 'Enter');
   await page.waitForFunction(() => window.studio.project.isNew('src/extra.ys'));
+  // The new file's tab shows its starter text before typing, or the typing
+  // lands in main.ys's editor and the starter text replaces it.
+  await page.waitForFunction(() => document.querySelector('#tree [aria-current="true"]')?.dataset.path === 'src/extra.ys' && !window.studio.view.state.doc.toString().includes('defn'));
   await type('!ys-0\n\ndefn extra(): 42\n');
   // Both reloads (the new file, then its text) are done once the game's sources have it.
   await page.waitForFunction(() => window.game.sources.some((s) => s.text.includes('defn extra')) && /reloaded \(\d+ ms\)[^]*reloaded \(\d+ ms\)/.test(document.getElementById('out').innerText), null, { timeout: 60000 });

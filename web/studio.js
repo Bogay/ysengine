@@ -344,6 +344,13 @@ function flush(run) {
   return applying;
 }
 
+/** Run `fn` after the edits already on their way: two reloads at once could
+ *  finish out of order, and the older files would win. */
+function queued(fn) {
+  applying = applying.then(fn).catch((e) => print(String(e?.message ?? e), 'err'));
+  return applying;
+}
+
 /** Hand changed files to the running game, by what they are (fileKind). */
 async function apply(paths) {
   if (!game) return;
@@ -385,7 +392,7 @@ $('revert').onclick = async () => {
   else await openFile(path);
   renderTree();
   renderTabs();
-  await apply([path]);
+  await queued(() => apply([path]));
 };
 let revertArmed = false;
 $('revert-all').onclick = async () => {
@@ -406,7 +413,7 @@ $('revert-all').onclick = async () => {
   renderTree();
   renderTabs();
   if (active) await openFile(active);
-  await apply(paths);
+  await queued(() => apply(paths));
 };
 
 $('new-file').onclick = () => {
@@ -424,7 +431,7 @@ $('new-file-form').onsubmit = async (e) => {
   $('new-file-name').value = '';
   $('new-file-form').hidden = true;
   await openFile(path);
-  await apply([path]);
+  await queued(() => apply([path]));
 };
 
 // ---- opening a game ----
