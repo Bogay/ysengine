@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **SBOM: `gay-engine sbom`.** A CycloneDX 1.6 JSON bill of materials for a
+  game: every plugin it loads (its own, built-in and native) with version,
+  licence, purl, kind and a SHA-256 of its files, the `.wasm` modules and
+  source programs inside them, and GAY Engine with the crates it is built
+  from; `dependencies` say who requires what. `--engine` describes the engine
+  alone, `--web` the browser module. Bundles carry the game's as
+  `sbom.cdx.json`, and releases attach the engine's. The same files give the
+  same SBOM. See docs/plugins.md, "SBOM".
+
 - **GitHub releases, package URLs and plugin capabilities.** `pkg add game
   github:someone/gay-trail@v1.2` installs the `.gay` file attached to a GitHub
   release (no `@tag`: the newest), one https download with no git; with a

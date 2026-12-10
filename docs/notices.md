@@ -35,7 +35,8 @@ pull in are listed with the rest; so does the browser module (`scripts/build-web
   and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
 - `gay-engine bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
-  in every bundle, desktop or web.
+  in every bundle, desktop or web, and `sbom.cdx.json`, the same crates as a CycloneDX SBOM with
+  the game's plugins (`gay-engine sbom`, [plugins.md](plugins.md#sbom)).
 - A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
   `run`, bundles and the browser (see [fs](prelude/fs.md#the-engines-own-files-engine)).
   The [credits package](plugins/credits.md) shows it as a credits screen in one call,

@@ -28,6 +28,7 @@ browser, and what happens when a game fails. The game API itself is in [game-api
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [doc-comments.md](doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline-ysc.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [performance.md](performance.md#regression-check). |
 | `gay-engine bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
+| `gay-engine sbom <game-dir>\|--engine [--web] [--out FILE]` | A CycloneDX SBOM of a game (its plugins, with purls and hashes, and the engine's parts) or of the engine alone. Bundles carry the game's as `sbom.cdx.json`. See [SBOM](plugins.md#sbom). |
 | `gay-engine licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](notices.md#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.

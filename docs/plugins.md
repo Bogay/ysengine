@@ -352,6 +352,26 @@ what fetches. The type says where from:
 `engine://packages.yaml` and `engine://notices.yaml`. `gay` is not a
 registered purl type yet.
 
+### SBOM
+
+`gay-engine sbom <game>` prints a [CycloneDX](https://cyclonedx.org/) 1.6
+JSON software bill of materials (`--out FILE` writes it): every plugin the
+game loads, its own and the built-in and native ones it requires, each with
+its version, licence, purl, kind (`gay:kind`), where it came from
+(`gay:from`: `local`, `package`, `built-in` or `native`) and the SHA-256 of
+its files (for a package, the lock's `hash` in hex); a plugin's `.wasm`
+module and a source plugin's program files with their own SHA-256; and GAY
+Engine with the third-party crates and files it is built from
+(notices.yaml; `--web`: the browser module's). `dependencies` says who
+requires what, starting from the game. The same files give the same SBOM:
+there is no timestamp, and the serial number comes from the content.
+
+`gay-engine bundle` puts the game's SBOM in every bundle as `sbom.cdx.json`,
+and `gay-engine sbom --engine` (`--web`) describes the engine alone; each
+release has both as `gay-engine-<version>.cdx.json` and
+`gay-engine-<version>-web.cdx.json`. Matching an SBOM against vulnerability
+databases (OSV) is for later.
+
 Rules worth knowing:
 
 - **Installing runs nothing from the package.** There are no install or build
