@@ -252,6 +252,9 @@ impl Renderer {
     #[wasm_bindgen(js_name = addFile)]
     pub fn add_file(&mut self, file: &str, bytes: Vec<u8>) {
         self.files.0.borrow_mut().have.insert(file.to_string(), Some(bytes));
+        // A canvas drawn while it was on its way (a font, an image) left it
+        // out, and one whose commands don't change isn't drawn again.
+        self.gpu.redraw_canvases();
     }
 
     #[wasm_bindgen(js_name = addMissing)]

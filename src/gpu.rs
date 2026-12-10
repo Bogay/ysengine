@@ -2300,6 +2300,14 @@ impl Gpu {
         self.net_images.insert(name.to_string(), (Arc::new(img), self.image_version));
     }
 
+    /// Draw every canvas again the next time it is drawn: a file it may
+    /// have been drawn without (still loading in a browser) has arrived.
+    pub fn redraw_canvases(&mut self) {
+        for c in self.canvases.values_mut() {
+            c.key = 0;
+        }
+    }
+
     /// The size of the canvas `name` as this frame drew it, if it did.
     pub fn canvas_size(&self, name: &str) -> Option<(u32, u32)> {
         self.canvases.get(name).map(|c| c.size)
