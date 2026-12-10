@@ -1,0 +1,71 @@
+- name: token
+  request: {path: /token}
+  answers:
+  - ask: {fetch: {url: https://api.example.com/hex}}
+    answer: {ok: true, status: 200, body: abcd}
+  - ask: {fetch: {url: https://api.example.com/hash/t_abcd}}
+    answer: {ok: true, status: 200, body: HASH}
+  - answer: {ok: true, status: 200, body: null}
+  reply: {status: 201, json: {token: t_abcd, h: HASH}}
+- name: early return
+  request: {path: /early}
+  answers:
+  - answer: {ok: true, status: 200, body: []}
+  reply: {status: 404}
+- name: no early return
+  request: {path: /early}
+  answers:
+  - answer: {ok: true, status: 200, body: [{a: 1}]}
+  - ask: {sleep: 5}
+    answer: null
+  reply: {status: 200, json: {rows: [{a: 1}]}}
+- name: each stops at a reply
+  request: {path: /each}
+  answers:
+  - ask: {sleep: 1}
+    answer: null
+  - ask: {sleep: 2}
+    answer: null
+  reply: {status: 200, json: {stopped: 2}}
+- name: map
+  request: {path: /map}
+  answers:
+  - answer: null
+  - answer: null
+  - answer: null
+  reply: {status: 200, json: {xs: [10, 20, 30]}}
+- name: all
+  request: {path: /all}
+  answers:
+  - answer: [null, null]
+  reply: {status: 200, json: {n: 2}}
+- name: plain
+  request: {path: /plain}
+  reply: {status: 200, json: {b: 2}}
+- name: nested
+  request: {path: /nested}
+  answers:
+  - answer: {ok: true, status: 200, body: [{x: 7}]}
+  reply: {status: 200, json: {row: {x: 7}}}
+- name: big plain loops
+  request: {path: /big}
+  reply: {status: 200, json: {n: 20000}}
+- name: branch with asks
+  request: {path: /branch}
+  answers:
+  - answer: null
+  - ask: {sleep: 3}
+    answer: 9
+  reply: {status: 200, json: {b: 9}}
+- name: an ask in a when and in an if
+  request: {path: /when?wait=1}
+  answers:
+  - ask: {sleep: 4}
+    answer: null
+  - ask: {sleep: 1}
+    answer: 7
+  reply: {status: 200, json: {r: 7}}
+
+- name: an answer with an end field is a value
+  request: {path: /blob}
+  reply: {status: 200, json: {end: 4, size: 9}}
