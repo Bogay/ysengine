@@ -1018,10 +1018,13 @@ export class Game {
     }
     if (!this.error) {
       const need = cfg.data?.requires ?? null;
-      const why = await this.missingCapabilities(need);
+      // The capabilities the loaded plugins' manifests require, [[cap, plugin]].
+      const ms = (this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }));
+      const needs = JSON.parse(rules.pluginCapabilities(JSON.stringify(ms), JSON.stringify(this.plugins ?? [])));
+      const why = await this.missingCapabilities([...(Array.isArray(need) ? need : []), ...needs.map(([c]) => c)]);
       // The built-in plugins loaded and the game's own plugins (one stands
       // in for the built-in of its name), as on the desktop.
-      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why), JSON.stringify(this.plugins ?? []));
+      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why), JSON.stringify(this.plugins ?? []), JSON.stringify(needs));
       if (req) this.error = `config(): ${req}`;
     }
     if (!cfg.error) {

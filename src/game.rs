@@ -855,6 +855,13 @@ impl Game {
                 {
                     self.error = Some(format!("config(): {e}"));
                 }
+                // And what the plugins it loads require.
+                let needs = crate::plugin_manifest::capabilities_of(&manifests, &self.plugins, crate::capabilities::ALL);
+                if self.error.is_none()
+                    && let Err(e) = crate::capabilities::check_plugin_needs(&needs)
+                {
+                    self.error = Some(format!("config(): {e}"));
+                }
                 // Each warning once a game, not on every hot reload.
                 for w in warn {
                     if self.config_warned.insert(w.clone()) {
