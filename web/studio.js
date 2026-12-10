@@ -780,7 +780,10 @@ function resolve(ref) {
     if (!/^https?:$/.test(url.protocol)) return null;
     if (!url.pathname.endsWith('/')) url.pathname += '/';
     const title = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? url.host);
-    return { id: `url:${url.href}`, url, title, name: title.replace(/[^\w-]/g, '') || 'game', about: `From ${url.href}` };
+    // Saves and secrets are kept by the Game's name: a folder from a URL gets
+    // one of its own (its whole address), never a listed game's or a copy's.
+    const name = `url-${`${url.host}${url.pathname}`.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '')}`;
+    return { id: `url:${url.href}`, url, title, name, about: `From ${url.href}` };
   }
   const g = games.find((x) => x.name === ref);
   return g && { id: g.name, url: new URL(`games/${g.name}/`, ROOT), title: g.title ?? g.name, about: g.about ?? '', name: g.name };

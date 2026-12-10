@@ -324,6 +324,7 @@ try {
   await page.waitForFunction((u) => window.studio.project?.name === `url:${u}` && window.game?.hasState, folder, { timeout: 120000 });
   check('a folder opens by URL', await page.evaluate(() => !window.game.error && window.studio.project.paths().includes('main.ys')));
   check('and the address names it', await page.evaluate((u) => decodeURIComponent(location.hash) === `#url:${u}` && !location.search.includes('open='), folder));
+  check('its saves are its own, not the listed game\'s', await page.evaluate(() => window.game.name.startsWith('url-') && window.game.name !== 'pong'));
 
   check('no uncaught page errors', !errors.length, JSON.stringify(errors));
 } finally {
