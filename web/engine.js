@@ -493,7 +493,7 @@ export class Game {
 
   /**
    * The game's src/*.ys and plugins/<name>/*.ys files (src/game.rs
-   * `sources`), which load before main.ys in this order. sources.json lists them: serve.py,
+   * `sources`), which load before main.ys (in load order: orderSources). sources.json lists them: serve.py,
    * build-artifact.sh and `bundle --web` write it; no file means none.
    */
   /**
@@ -548,7 +548,9 @@ export class Game {
         const r = await fetch(new URL('plugins.lock', this.gameUrl), { cache: 'no-cache' });
         text = r.ok ? await r.text() : '';
       }
-      this.packs = await net.packsId(text);
+      // Over the plugins it loads: sources.json lists only those.
+      const loaded = [...new Set([...this.sources, ...this.pluginManifests].map((f) => /^plugins\/([^/]+)\//.exec(f.name)?.[1]).filter(Boolean))];
+      this.packs = await net.packsId(text, loaded);
     } catch { this.packs = null; }
   }
 
@@ -852,7 +854,7 @@ export class Game {
   async loadNow(text, { keepState = true } = {}) {
     await loadRules();
     this.sourceText = text;
-    const files = [...(this.sources ?? []), { name: 'main.ys', text }];
+    const files = [...orderSources(this.sources ?? [], this.pluginManifests ?? [], text), { name: 'main.ys', text }];
     const t0 = performance.now();
 
     const oldInit = JSON.stringify(this.initShape ?? null);
@@ -3282,9 +3284,9 @@ const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);
 
 /**
  * The source file names of a game that sources.json lists plus the ones a
- * hosted game gives in memory (src/*.ys, plugins/<name>/*.ys and plugin.yaml),
- * in load order: code by file name, src/ first on a tie (src/game.rs `sources`),
- * then the manifests.
+ * hosted game gives in memory (src/*.ys, plugins/<name>/*.ys and plugin.yaml):
+ * code by file name, src/ first on a tie, then the manifests. loadNow puts
+ * the code in load order once the manifests are in (orderSources).
  */
 export function mergeSourceNames(listed, memory) {
   const own = memory.filter((n) => /^(src|plugins\/[^/]+)\/[^/]+\.ys$/.test(n) || /^plugins\/[^/]+\/plugin\.yaml$/.test(n));
@@ -3306,6 +3308,18 @@ export function typesWith(e, optionTypes = OPTION_TYPES) {
   if (e.metaKey) return false;
   if (e.getModifierState?.('AltGraph')) return true;
   return e.ctrlKey === e.altKey || (e.altKey && optionTypes);
+}
+
+/** The game's code files ({name, text}) in load order: each plugin after
+ *  the plugins it requires, then src/ (src/plugin_manifest.rs
+ *  in_load_order, through web/engine/src/rules.rs), given the plugins'
+ *  manifests and main.ys's text. */
+function orderSources(sources, manifests, main) {
+  if (!rules?.sourceOrder || !sources.length) return sources;
+  const ms = manifests.map(({ name, text }) => ({ name: name.split('/')[1], text }));
+  const order = JSON.parse(rules.sourceOrder(JSON.stringify(sources.map((f) => f.name)), JSON.stringify(ms), main));
+  const byName = new Map(sources.map((f) => [f.name, f]));
+  return order.map((n) => byName.get(n)).filter(Boolean);
 }
 
 /** The game's plugins from its source files and manifests ({name, text}),

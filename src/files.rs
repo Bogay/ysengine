@@ -432,6 +432,14 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     if lint && r.get("unused-plugins").is_none() && root.join("main.ys").is_file() {
         r["unused-plugins"] = crate::game::unused_plugins(&crate::platform::Native, root).into();
     }
+    // The order the game loads its plugins in (src/game.rs `sources`).
+    #[cfg(not(target_arch = "wasm32"))]
+    if r.get("plugin-order").is_none()
+        && root.join("main.ys").is_file()
+        && let Some(order) = crate::game::plugin_load_order(&crate::platform::Native, root)
+    {
+        r["plugin-order"] = order.into();
+    }
     // The keys config() may return, for the unknown-config-key rule.
     if lint && r.get("config-keys").is_none() {
         r["config-keys"] = crate::config_keys::KEYS.iter().map(|k| k.name).collect();

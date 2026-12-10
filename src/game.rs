@@ -703,6 +703,10 @@ impl Game {
             }
         }
         self.packages = packages;
+        if let Some(e) = plugin_problem(&*self.platform, &self.dir) {
+            self.error = Some(e);
+            return Ok(());
+        }
         // Data files are read with the source, so editing one and then
         // restarting (or hot reloading before init) picks up the change.
         match save::read_data(&*self.platform, &self.dir) {
@@ -2688,9 +2692,79 @@ pub fn wanted_plugins(disk: &dyn Disk, dir: &Path) -> (Vec<String>, Vec<String>)
     wanted_with(disk, dir, PACKAGES)
 }
 
+/// [`wanted_plugins`], with who asked for each (src/plugin_manifest.rs
+/// `resolve`): `pkg list` and the tools show it.
+pub fn resolved_plugins(disk: &dyn Disk, dir: &Path) -> crate::plugin_manifest::Resolved {
+    let main = disk.read_to_string(&dir.join("main.ys")).unwrap_or_default();
+    crate::plugin_manifest::resolve(&main, &own_plugins(disk, dir), PACKAGES)
+}
+
 fn wanted_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> (Vec<String>, Vec<String>) {
     let main = disk.read_to_string(&dir.join("main.ys")).unwrap_or_default();
     crate::plugin_manifest::wanted(&main, &own_plugins(disk, dir), all)
+}
+
+/// What stops the game in `dir` before its plugins load, if anything
+/// (docs/plugins.md, "Turning plugins on"): a plugins/ folder named like a
+/// capability or a native plugin, so `requires:` would mean two things; a
+/// `kind: source` or `kind: wasm` plugin, or a native plugin, that only
+/// another plugin requires, since a dependency can't start a program or
+/// load native code the game didn't ask for; and a plugin `pkg` fetched
+/// that has a built-in plugin's name, unless its plugin.yaml says
+/// `override: true`. Cycles and versions are `plugin_setup`'s.
+pub fn plugin_problem(disk: &dyn Disk, dir: &Path) -> Option<String> {
+    use crate::plugin_manifest as pm;
+    let main = disk.read_to_string(&dir.join("main.ys")).unwrap_or_default();
+    let own = own_plugins(disk, dir);
+    let natives = ysc_host::plugins::names();
+    for (n, _) in &own {
+        let what = if crate::capabilities::ALL.contains(&n.as_str()) {
+            "capability"
+        } else if natives.contains(&n.as_str()) {
+            "native plugin"
+        } else {
+            continue;
+        };
+        return Some(format!("plugins/{n}/ has the name of the {what} {n}, so requires: [{n}] would mean two things: rename the folder"));
+    }
+    let r = pm::resolve(&main, &own, PACKAGES);
+    let named = pm::requires_in_source(&main);
+    let all_local = named.iter().any(|n| n == pm::ALL_LOCAL);
+    let askers = |n: &str| r.by.iter().find(|(p, _)| p == n).map(|(_, b)| b.join(", ")).unwrap_or_default();
+    let manifest = |n: &str| -> Option<serde_json::Value> {
+        let text = match own.iter().find(|(o, _)| o == n) {
+            Some((_, t)) => t.clone()?,
+            None => PACKAGES.iter().find(|(p, f, _)| *p == n && *f == pm::FILE).map(|(_, _, t)| t.to_string())?,
+        };
+        pm::parse(n, &text).ok()
+    };
+    for n in r.local.iter().chain(&r.builtin) {
+        let m = manifest(n);
+        let kind = m.as_ref().and_then(|m| m.get("kind")).and_then(serde_json::Value::as_str).unwrap_or("ys");
+        if (kind == pm::SOURCE || kind == pm::WASM) && !named.contains(n) && !(all_local && r.local.contains(n)) {
+            return Some(format!(
+                "plugins/{n}/ is kind: {kind}, which loads only when the game asks for it, but only {} requires it: add {n} to config's requires: in main.ys",
+                askers(n)
+            ));
+        }
+        let reqs = m.as_ref().and_then(|m| pm::requires_of(n, m.get("requires")).ok()).unwrap_or_default();
+        for (d, _) in reqs {
+            if natives.contains(&d.as_str()) && !named.contains(&d) && !PACKAGES.iter().any(|(p, _, _)| *p == d) {
+                return Some(format!("plugin {n} requires the native plugin {d}, which loads only when the game asks for it: add {d} to config's requires: in main.ys"));
+            }
+        }
+    }
+    let lock = disk.read_to_string(&dir.join("plugins.lock")).ok().and_then(|t| crate::load::load::<crate::load::Yaml>(&t).ok()).map(|y| y.0);
+    for n in &r.local {
+        let fetched = lock.as_ref().is_some_and(|l| l["packages"].get(n).is_some());
+        let overrides = manifest(n).is_some_and(|m| m.get("override") == Some(&serde_json::Value::Bool(true)));
+        if fetched && !overrides && PACKAGES.iter().any(|(p, _, _)| p == n) {
+            return Some(format!(
+                "plugins/{n}/ came from `gay-engine pkg` and has the name of the built-in plugin {n}: a fetched plugin replaces a built-in one only when its plugin.yaml says override: true"
+            ));
+        }
+    }
+    None
 }
 
 /// The game's plugin folders that config `requires:` doesn't turn on.
@@ -2699,13 +2773,44 @@ pub fn unused_plugins(disk: &dyn Disk, dir: &Path) -> Vec<String> {
     own_plugins(disk, dir).into_iter().map(|(n, _)| n).filter(|n| !local.contains(n)).collect()
 }
 
-/// The game's source files in load order, then main.ys: `src/*.ys` and the
-/// `plugins/<name>/*.ys` of the plugins it requires, together by file name
-/// (a file in src/ first, then plugins by name, when two have the same file
-/// name). So a plugin numbers its files the way the game's own are: a
-/// library loads before the game files that use it (`05-trail.ys` before
-/// `10-game.ys`), and an editor tool after the editor's helpers
-/// (`60-paths.ys`). The prelude comes before them all and the driver after.
+/// The plugins the game in `dir` loads (its own and the built-in ones in
+/// `all`) in load order (src/plugin_manifest.rs `plugin_order`; by name
+/// when they require each other, which `plugin_setup` reports), and
+/// whether its sources load by file name instead (the editor).
+fn load_order(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> (Vec<String>, bool) {
+    let main = disk.read_to_string(&dir.join("main.ys")).unwrap_or_default();
+    let own = own_plugins(disk, dir);
+    let (local, builtin) = crate::plugin_manifest::wanted(&main, &own, all);
+    let mut manifests: Vec<(String, String)> = own.into_iter().filter(|(n, _)| local.contains(n)).filter_map(|(n, t)| Some((n, t?))).collect();
+    manifests.extend(
+        all.iter().filter(|(p, f, _)| *f == crate::plugin_manifest::FILE && builtin.iter().any(|b| b == p) && !local.iter().any(|l| l == p)).map(|(p, _, t)| (p.to_string(), t.to_string())),
+    );
+    let names: Vec<String> = local.into_iter().chain(builtin).collect();
+    let deps = crate::plugin_manifest::deps_of(&manifests);
+    let order = crate::plugin_manifest::plugin_order(&names, &deps).unwrap_or_else(|_| {
+        let mut n = names.clone();
+        n.sort();
+        n
+    });
+    (order, crate::plugin_manifest::by_file_name(&main))
+}
+
+/// The plugins the game in `dir` loads, in load order, for the code
+/// analysis (`plugin-order` in a `code` request, crates/ysc-host/src/code.rs
+/// `load_order_in`); None for the editor, which loads by file name.
+pub fn plugin_load_order(disk: &dyn Disk, dir: &Path) -> Option<Vec<String>> {
+    let (order, by_name) = load_order(disk, dir, PACKAGES);
+    (!by_name).then_some(order)
+}
+
+/// The game's source files in load order, then main.ys: the
+/// `plugins/<name>/*.ys` of the plugins it requires, each plugin after the
+/// ones it requires and its files by file name, then `src/*.ys` by file
+/// name (docs/plugins.md, "Load order"). The editor, whose `requires:`
+/// names `plugins/*`, loads them all by file name instead, src/ first on a
+/// tie, so a tool (`60-ruler.ys`) loads after the helpers it uses
+/// (`src/40-view.ys`). The prelude comes before them all and the driver
+/// after.
 pub fn sources(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
     let ys_in = |d: &Path| -> Vec<PathBuf> {
         let mut v: Vec<PathBuf> = disk.list(d).unwrap_or_default();
@@ -2717,8 +2822,9 @@ pub fn sources(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
     for p in &plugins {
         files.extend(ys_in(&dir.join("plugins").join(p)));
     }
-    let plugin_dir = dir.join("plugins");
-    files.sort_by_key(|p| (p.file_name().map(|n| n.to_os_string()), p.starts_with(&plugin_dir), p.clone()));
+    let (order, by_name) = load_order(disk, dir, PACKAGES);
+    let rel = |p: &Path| p.strip_prefix(dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+    files.sort_by_key(|p| crate::plugin_manifest::source_key(&rel(p), &order, by_name));
     files.push(dir.join("main.ys"));
     files
 }
@@ -2738,10 +2844,10 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 /// stand-in YS files, for code analysis (the Code tool,
 /// `gay-engine lsp`, `gay-engine lint`).
 pub fn add_builtin_texts(dir: &Path, files: &mut Vec<(String, String)>) {
-    crate::plugin_manifest::add_builtin_texts(files, PACKAGES);
+    let own: Vec<(String, String)> = own_plugins(&crate::platform::Native, dir).into_iter().filter_map(|(n, t)| Some((n, t?))).collect();
+    crate::plugin_manifest::add_builtin_texts(files, &own, PACKAGES);
     let (local, _) = wanted_plugins(&crate::platform::Native, dir);
-    let manifests: Vec<(String, String)> =
-        own_plugins(&crate::platform::Native, dir).into_iter().filter(|(n, _)| local.contains(n)).filter_map(|(n, t)| Some((n, t?))).collect();
+    let manifests: Vec<(String, String)> = own.into_iter().filter(|(n, _)| local.contains(n)).collect();
     files.extend(crate::plugin_manifest::wasm_stubs(&manifests));
 }
 
@@ -2775,8 +2881,8 @@ pub fn builtin_names() -> Vec<&'static str> {
 
 /// The game's source files with their text, in load order (see [`sources`]),
 /// with the built-in plugins it asks for ([`PACKAGES`], as
-/// `plugins/<name>/<file>.ys`) sorted in among them by file name like a
-/// plugin's, and those packages' names. main.ys stays last.
+/// `plugins/<name>/<file>.ys`) in their place like a plugin of its own,
+/// and those plugins' names. main.ys stays last.
 pub fn game_texts(disk: &dyn Disk, dir: &Path) -> Result<(Vec<(String, String)>, Vec<String>)> {
     game_texts_with(disk, dir, PACKAGES)
 }
@@ -2798,8 +2904,8 @@ fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> R
             texts.push((format!("plugins/{p}/{f}"), t.to_string()));
         }
     }
-    let file = |n: &str| n.rsplit('/').next().unwrap_or(n).to_string();
-    texts.sort_by_key(|(n, _)| (file(n), !n.starts_with("src/"), n.clone()));
+    let (order, by_name) = load_order(disk, dir, all);
+    texts.sort_by_key(|(n, _)| crate::plugin_manifest::source_key(n, &order, by_name));
     texts.extend(main);
     Ok((texts, packages))
 }
@@ -2809,7 +2915,9 @@ fn game_texts_with(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> R
 /// is a folder with .ys files or a manifest. A bad manifest is the error.
 pub fn plugin_setup<'a>(disk: &dyn Disk, dir: &Path, sources: impl IntoIterator<Item = &'a str>, packages: &[String]) -> Result<PluginSetup, String> {
     let sources: Vec<String> = sources.into_iter().map(str::to_string).collect();
-    crate::plugin_manifest::setup(&sources, &package_manifests(disk, dir, packages)?)
+    let natives = ysc_host::plugins::names();
+    let others: Vec<&str> = crate::capabilities::ALL.iter().copied().chain(natives.iter().copied()).collect();
+    crate::plugin_manifest::setup(&sources, &package_manifests(disk, dir, packages)?, &others)
 }
 
 /// The `exports:` of each package that has one, from its manifest text
@@ -3163,9 +3271,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A game's plugins/<name>/*.ys files load with its src/*.ys, together by
-    /// file name; plugins() names them; errors name the plugin's file; adding
-    /// a plugin hot-reloads the game.
+    /// A game's plugins/<name>/*.ys files load before its src/*.ys, each
+    /// plugin after the ones it requires whatever the file names; plugins()
+    /// names them; errors name the plugin's file; adding a plugin
+    /// hot-reloads the game.
     #[test]
     fn plugins_load_with_the_game_files() {
         let dir = std::env::temp_dir().join(format!("gay-plugins-{}", std::process::id()));
@@ -3173,15 +3282,16 @@ mod tests {
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/twice")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/later")).unwrap();
-        // A library the game's src file uses, and a plugin file that uses
-        // the game's helper (it sorts after it).
-        std::fs::write(dir.join("plugins/twice/05-twice.ys"), "!ys-0\ndefn twice(x): x * 2\n").unwrap();
+        // A library, a plugin that requires it (its file sorts first by
+        // name, but it loads after), and the game's src file using both.
+        std::fs::write(dir.join("plugins/twice/50-twice.ys"), "!ys-0\ndefn twice(x): x * 2\n").unwrap();
         std::fs::write(dir.join("plugins/twice/README.md"), "not code").unwrap();
-        std::fs::write(dir.join("src/10-base.ys"), "!ys-0\ndefn plug-base(): twice(20)\n").unwrap();
-        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\ndefn plug-more(): plug-base() + 2\n").unwrap();
+        std::fs::write(dir.join("plugins/later/01-later.ys"), "!ys-0\ndefn plug-more(): twice(20) + 2\n").unwrap();
+        std::fs::write(dir.join("plugins/later/plugin.yaml"), "requires: [twice]\n").unwrap();
+        std::fs::write(dir.join("src/00-base.ys"), "!ys-0\ndefn plug-base(): plug-more()\n").unwrap();
         std::fs::write(
             dir.join("main.ys"),
-            "!ys-0\ndefn config():: {requires: [twice, later]}\ndefn init(env):: {n: 0}\ndefn update(s in): merge(s {\"n\" plug-more() \"plugins\" plugins() \"has\" plugin?(\"twice\") \"not\" plugin?(\"nope\")})\ndefn view(s): vector()\n",
+            "!ys-0\ndefn config():: {requires: [later]}\ndefn init(env):: {n: 0}\ndefn update(s in): merge(s {\"n\" plug-base() \"plugins\" plugins() \"has\" plugin?(\"twice\") \"not\" plugin?(\"nope\")})\ndefn view(s): vector()\n",
         )
         .unwrap();
         // A folder config doesn't require doesn't load.
@@ -3189,7 +3299,7 @@ mod tests {
         std::fs::write(dir.join("plugins/idle/01-idle.ys"), "!ys-0\ndefn twice(x): x * 3\n").unwrap();
         let rel: Vec<String> =
             sources(&crate::platform::Native, &dir).iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/")).collect();
-        assert_eq!(rel, ["plugins/twice/05-twice.ys", "src/10-base.ys", "plugins/later/20-later.ys", "main.ys"]);
+        assert_eq!(rel, ["plugins/twice/50-twice.ys", "plugins/later/01-later.ys", "src/00-base.ys", "main.ys"]);
         assert_eq!(unused_plugins(&crate::platform::Native, &dir), ["idle"]);
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
@@ -3201,24 +3311,60 @@ mod tests {
         assert_eq!(s["not"], false);
 
         // An error in a plugin names its file and line.
-        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\n\ndefn plug-more(): plug-base( + 2\n").unwrap();
+        std::fs::write(dir.join("plugins/later/01-later.ys"), "!ys-0\n\ndefn plug-more(): twice(20 + 2\n").unwrap();
         assert!(game.poll_reload());
         let e = game.error.clone().unwrap_or_default();
-        assert!(
-            e.starts_with("plugins/later/20-later.ys: ") || e.starts_with("plugins/later/20-later.ys:3:"),
-            "{e}"
-        );
+        assert!(e.starts_with("plugins/later/01-later.ys: ") || e.starts_with("plugins/later/01-later.ys:3:"), "{e}");
 
         // A new plugin, once config requires it, is a reload, and the state is kept.
-        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\ndefn plug-more(): plug-base() + 2\n").unwrap();
+        std::fs::write(dir.join("plugins/later/01-later.ys"), "!ys-0\ndefn plug-more(): twice(20) + 2\n").unwrap();
         std::fs::create_dir_all(dir.join("plugins/extra")).unwrap();
         std::fs::write(dir.join("plugins/extra/x.ys"), "!ys-0\ndefn plug-extra(): 1\n").unwrap();
-        let main = std::fs::read_to_string(dir.join("main.ys")).unwrap().replace("[twice, later]", "[twice, later, extra]");
+        let main = std::fs::read_to_string(dir.join("main.ys")).unwrap().replace("[later]", "[later, extra]");
         std::fs::write(dir.join("main.ys"), main).unwrap();
         assert!(game.poll_reload());
         assert!(game.error.is_none(), "{:?}", game.error);
         game.update(&json!({"dt": 0.0}));
         assert_eq!(game.state()["plugins"], json!(["extra", "later", "twice"]));
+
+        // Plugins that require each other stop the game, naming the cycle.
+        std::fs::write(dir.join("plugins/twice/plugin.yaml"), "requires: [later]\n").unwrap();
+        assert!(game.poll_reload());
+        let e = game.error.clone().unwrap_or_default();
+        assert!(e.contains("later -> twice -> later") && e.contains("require each other"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What stops a game before its plugins load: a folder named like a
+    /// capability, a source plugin only a dependency asks for, a fetched
+    /// plugin with a built-in's name.
+    #[test]
+    fn plugin_problems_stop_the_game() {
+        let dir = std::env::temp_dir().join(format!("gay-plugin-problems-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let w = |p: &str, t: &str| {
+            let f = dir.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, t).unwrap();
+        };
+        let problem = || plugin_problem(&crate::platform::Native, &dir).unwrap_or_default();
+        w("main.ys", "!ys-0\ndefn config():: {requires: [trail]}\n");
+        w("plugins/trail/plugin.yaml", "requires: [tool]\n");
+        w("plugins/tool/plugin.yaml", "kind: source\nrun: [tool]\n");
+        assert!(problem().contains("plugins/tool/ is kind: source") && problem().contains("only trail requires it"), "{}", problem());
+        w("main.ys", "!ys-0\ndefn config():: {requires: [trail, tool]}\n");
+        assert_eq!(problem(), "");
+        w("plugins/physics/a.ys", "!ys-0\n");
+        assert!(problem().contains("the name of the capability physics"), "{}", problem());
+        std::fs::remove_dir_all(dir.join("plugins/physics")).unwrap();
+        // A copy of hex you edit may stand in for the built-in; one pkg fetched may not, unless it says so.
+        w("main.ys", "!ys-0\ndefn config():: {requires: [hex]}\n");
+        w("plugins/hex/plugin.yaml", "version: \"9.0\"\n");
+        assert_eq!(problem(), "");
+        w("plugins.lock", "format: 1\npackages:\n  hex: {source: \"path:x\", resolved: x, hash: h}\n");
+        assert!(problem().contains("built-in plugin hex") && problem().contains("override: true"), "{}", problem());
+        w("plugins/hex/plugin.yaml", "version: \"9.0\"\noverride: true\n");
+        assert_eq!(problem(), "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

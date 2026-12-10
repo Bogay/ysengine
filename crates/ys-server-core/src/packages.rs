@@ -58,11 +58,19 @@ pub const PACKAGES: &[Package] = &[
 ];
 
 /// The packages `names` ask for and the ones they require, each once:
-/// their files in load order (by file name, as a game loads them).
+/// their files in load order, as a game loads them (docs/plugins.md, "Load
+/// order"): each plugin after the ones it requires, its files by file name.
 pub fn files_for(names: &[String]) -> Result<Vec<(&'static str, &'static str)>, String> {
     let seen = resolve(PACKAGES, names)?;
-    let mut files: Vec<(&str, &str)> = seen.iter().flat_map(|p| p.files.iter().copied()).collect();
-    files.sort_by_key(|f| f.0);
+    let deps: Vec<(String, Vec<String>)> = seen.iter().map(|p| (p.name.to_string(), p.requires.iter().map(|r| r.to_string()).collect())).collect();
+    let order = crate::plugin_manifest::plugin_order(&deps.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(), &deps)?;
+    let mut files = Vec::new();
+    for name in &order {
+        let Some(p) = seen.iter().find(|p| p.name == name) else { continue };
+        let mut f: Vec<(&str, &str)> = p.files.to_vec();
+        f.sort_by_key(|f| f.0);
+        files.extend(f);
+    }
     Ok(files)
 }
 

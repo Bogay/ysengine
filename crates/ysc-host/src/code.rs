@@ -1580,7 +1580,9 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
         }
     }
     let paths: Vec<String> = texts.keys().cloned().collect();
-    let sources: Vec<(String, String)> = load_order(&paths).into_iter().map(|p| {
+    // The host's plugin load order, when it gives one (src/game.rs `plugin_load_order`).
+    let order: Option<Vec<String>> = req.get("plugin-order").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).map(str::to_string).collect());
+    let sources: Vec<(String, String)> = load_order_in(&paths, order.as_deref()).into_iter().map(|p| {
         let t = texts.remove(&p).unwrap_or_default();
         (p, t)
     }).collect();
@@ -1597,13 +1599,26 @@ pub fn unchecked_files(req: &Json) -> Vec<String> {
     g.keys().filter(|p| !used.contains(p)).cloned().collect()
 }
 
-/// The game's source files among paths (relative to the game folder), in
-/// the order the engine loads them (src/game.rs `sources`): src/*.ys and
-/// plugins/<name>/*.ys (and the built-in plugins/<name>/*.ys it requires)
-/// together by file name (src/ first on a tie), then main.ys.
+/// The game's source files among paths (relative to the game folder):
+/// src/*.ys and plugins/<name>/*.ys (and the built-in plugins/<name>/*.ys
+/// it requires) together by file name (src/ first on a tie), then main.ys,
+/// the order the editor loads its files in.
 pub fn load_order(paths: &[String]) -> Vec<String> {
+    load_order_in(paths, None)
+}
+
+/// [`load_order`], or with the plugins' load order (`order`, names), the
+/// order a game loads them in (src/game.rs `sources`): each plugin's files
+/// by file name, the plugins in `order` (one not in it after them), then
+/// src/*.ys by file name, then main.ys.
+pub fn load_order_in(paths: &[String], order: Option<&[String]>) -> Vec<String> {
     let mut main = Vec::new();
-    let mut rest: Vec<(String, u8, String)> = Vec::new();
+    let mut rest: Vec<(usize, String, u8, String)> = Vec::new();
+    let rank = |plugin: Option<&str>| match (order, plugin) {
+        (None, _) => 0,
+        (Some(o), Some(p)) => o.iter().position(|n| n == p).unwrap_or(o.len()),
+        (Some(o), None) => o.len() + 1,
+    };
     for p in paths {
         if p == "main.ys" {
             main.push(p.clone());
@@ -1611,13 +1626,13 @@ pub fn load_order(paths: &[String]) -> Vec<String> {
         }
         let parts: Vec<&str> = p.split('/').collect();
         match parts.as_slice() {
-            ["src", f] if f.ends_with(".ys") => rest.push((f.to_string(), 0, p.clone())),
-            ["plugins" | "packages", _, f] if f.ends_with(".ys") => rest.push((f.to_string(), 1, p.clone())),
+            ["src", f] if f.ends_with(".ys") => rest.push((rank(None), f.to_string(), 0, p.clone())),
+            ["plugins" | "packages", n, f] if f.ends_with(".ys") => rest.push((rank(Some(n)), f.to_string(), 1, p.clone())),
             _ => {}
         }
     }
     rest.sort();
-    rest.into_iter().map(|(_, _, p)| p).chain(main).collect()
+    rest.into_iter().map(|(_, _, _, p)| p).chain(main).collect()
 }
 
 #[cfg(test)]
@@ -2006,6 +2021,8 @@ mod tests {
     fn load_order_puts_files_by_name_then_main() {
         let ps: Vec<String> = ["src/20-b.ys", "plugins/p/10-a.ys", "main.ys", "src/10-a.ys", "src/notes.txt", "plugins/hex/05-hex.ys"].iter().map(|s| s.to_string()).collect();
         assert_eq!(load_order(&ps), ["plugins/hex/05-hex.ys", "src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys", "main.ys"]);
+        let order = ["p".to_string(), "hex".to_string()];
+        assert_eq!(load_order_in(&ps, Some(&order)), ["plugins/p/10-a.ys", "plugins/hex/05-hex.ys", "src/10-a.ys", "src/20-b.ys", "main.ys"]);
     }
 
     /// A name defined twice resolves to the file that loads last (it

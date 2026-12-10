@@ -1229,7 +1229,7 @@ impl App {
                 "seed": self.game.seed,
                 "saves": self.game.saves.slots,
                 "scenes": self.game.scenes.hash(),
-                "packs": package::game_packs(&self.game.dir),
+                "packs": package::game_packs(&self.game.dir, &game::wanted_plugins(&platform::Native, &self.game.dir).0),
                 "locales": game::player_locales(),
             });
             if !self.game.net.is_null() {
@@ -2338,7 +2338,7 @@ impl Recording {
     /// differently.
     pub fn check_packs(&self, game: &Game) {
         if let Some(rec) = &self.packs
-            && *rec != package::game_packs(&game.dir) {
+            && *rec != package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0) {
             eprintln!("warning: the game's packages (plugins.lock) changed since this was recorded, so the replay may differ");
         }
     }
@@ -2982,7 +2982,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         game.config.rollback = r;
     }
     // Online, the relay keeps players with other package files apart.
-    net::set_packs(package::game_packs(&game.dir));
+    net::set_packs(package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0));
     net::set_seats(game.config.open_seats);
     let mut net_play = None;
     if let Some(url) = &args.net {
@@ -3056,7 +3056,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
                 "seed": seed,
                 "saves": start_saves,
                 "scenes": game.scenes.hash(),
-                "packs": package::game_packs(&game.dir),
+                "packs": package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0),
                 "locales": game::player_locales(),
             });
             if !game.net.is_null() {

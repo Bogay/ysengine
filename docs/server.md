@@ -196,11 +196,53 @@ defn weather(req):
   place of `"body"`, form fields (`application/x-www-form-urlencoded`, which OAuth token
   endpoints want). It is the engine's `http` effect client, so games can send forms too.
 - `sleep(ms)`: answers nil after a while.
-- `ask-all([a b] k)`: does them all at once; `k` gets a list of answers.
+- `ask-all([a b] k)`: does them all at once; `k` gets a list of answers (Promise.all; in an
+  `asks:` block, `xs =: ask-all([a b])`).
 - Storage and crypto: see below.
 
 An ask's function can return another ask, as many as `limits.asks` per request. While a
 request waits for an answer, its isolate goes on with other requests.
+
+### Asks blocks: steps in order
+
+Several asks in a row nest a function each. An `asks:` block writes them as lines
+instead: `ask(effect)` with no function is the answer, and the block waits for it
+before the next line.
+
+```yaml
+defn issue-token(req account):
+  asks:
+    hex =: ask(random-hex(24))
+    token =: str('cs_' hex)
+    h =: ask(sha256(token))
+    r =: ask(sql('INSERT INTO tokens (hash, account) VALUES (?, ?)' h account))
+    if r.ok:
+      json(201 hash-map('token' token))
+      json(500 hash-map('error' 'no token'))
+```
+
+As the block runs, each line's value is looked at:
+
+- an ask (`ask(..)`, `ask-all([..])`, or a call of a function that asks, such as one with
+  its own `asks:` block) is done, and its answer is the value;
+- a reply (`json`, `text`, `reply`, ..) ends the block with that reply, so
+  `when bad: json(400 ..)` on a line of its own returns early;
+- anything else is a plain value.
+
+`when`, `when-not`, `if` and `do` inside a block are blocks too. An ask must be a line's
+whole value: `str('cs_' ask(..))` can't wait for the answer, and is an error when the
+block compiles. A plain value that is a map with a `"reply"` or `"ask"` key counts as a
+reply or an ask, so keep such data inside another map.
+
+Lists, one item at a time (each item's asks finish before the next starts; for asks at
+once use `ask-all`):
+
+- `for-asks [g games]: ..` runs the body, an asks block, for each item; the first reply
+  ends it.
+- `each-ask(items f)`: the same with a function; nil at the end.
+- `map-asks(items f)`: the values f gives, in order.
+
+Items that don't ask don't nest, so a long list is fine.
 
 ### Storage: SQL and key-values
 

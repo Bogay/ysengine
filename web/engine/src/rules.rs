@@ -114,8 +114,20 @@ fn manifest_pairs(manifests: &Value) -> Vec<(String, String)> {
 pub fn plugin_setup(files_json: &str, manifests_json: &str) -> Result<String, JsError> {
     let files: Vec<String> = serde_json::from_value(parse("sources", files_json)?).map_err(|e| JsError::new(&format!("sources: {e}")))?;
     let manifests = manifest_pairs(&parse("plugin manifests", manifests_json)?);
-    let s = plugin_manifest::setup(&files, &manifests).map_err(|e| JsError::new(&e))?;
+    let natives = ysc_host::plugins::names();
+    let others: Vec<&str> = capabilities::ALL.iter().copied().chain(natives.iter().copied()).collect();
+    let s = plugin_manifest::setup(&files, &manifests, &others).map_err(|e| JsError::new(&e))?;
     Ok(json!({ "line": s.line, "names": s.names, "warnings": s.warnings }).to_string())
+}
+
+/// The game's source files (`files_json`, a JSON list of paths relative to
+/// the game folder) in load order (src/plugin_manifest.rs `in_load_order`),
+/// given its plugins' manifests ([{name, text}]) and its main.ys text.
+#[wasm_bindgen(js_name = sourceOrder)]
+pub fn source_order(files_json: &str, manifests_json: &str, main: &str) -> Result<String, JsError> {
+    let files: Vec<String> = serde_json::from_value(parse("sources", files_json)?).map_err(|e| JsError::new(&format!("sources: {e}")))?;
+    let manifests = manifest_pairs(&parse("plugin manifests", manifests_json)?);
+    Ok(json!(plugin_manifest::in_load_order(&files, &manifests, main)).to_string())
 }
 
 /// The warnings for config `plugins:` (the config as JSON) when the game

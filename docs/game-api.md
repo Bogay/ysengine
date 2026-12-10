@@ -31,9 +31,9 @@ from a `sources.json` list that `web/serve.py`, `web/build-artifact.sh` and
 
 Folders in a game's `plugins/` are plugins, and config `requires:` turns them
 on: a folder nothing requires doesn't load ([Turning plugins
-on](plugins.md#turning-plugins-on)). A required plugin's `*.ys` files load with
-`src/*.ys`, by file name, so a library plugin numbered `05-` is there for
-`src/10-world.ys`. `plugins()` and `plugin?(name)` say which a game loads. An
+on](plugins.md#turning-plugins-on)). A required plugin's `*.ys` files load
+before `src/*.ys`, each plugin after the plugins it requires ([Load
+order](plugins.md#load-order)). `plugins()` and `plugin?(name)` say which a game loads. An
 optional `plugins/<name>/plugin.yaml` manifest gives its version, the engine
 and other plugins it needs (`plugin-info(name)` reads it), and config's
 `plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's

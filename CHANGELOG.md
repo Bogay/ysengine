@@ -13,6 +13,27 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   it talks to, reads their addresses from `env.servers`, and `--server hall=https://...`
   (desktop) or `?server.hall=https://...` (browser) points one at a deployed copy with no code
   change. Their hosts join the `http` allow-list. See docs/prelude/http.md, "Servers".
+- **Asks blocks in gay-server apps**: `asks:` writes several asks as lines in order
+  (`r =: ask(sql(..))`) instead of nesting a function per ask; a reply on a line of its own
+  returns early, and `for-asks`, `each-ask` and `map-asks` go through lists one item at a
+  time. `ask(effect)` and `ask-all(effects)` without a function answer inside a block.
+  backend/cloud-saves uses them. See docs/server.md, "Asks blocks".
+- **Breaking: plugins load in dependency order.** A game's plugins load
+  before its `src/*.ys`, each after the plugins its `plugin.yaml` requires
+  (ties by name), instead of every file merging by file name; the editor
+  (`requires: [plugins/*]`) keeps file-name order. Plugins that require each
+  other are an error naming the circle, and a version too old for any plugin
+  that asks names all of them. A manifest's `requires:` may name
+  capabilities and native plugins. A `kind: source` or `kind: wasm` plugin,
+  or a native plugin, loads only when the game's own `requires:` names it; a
+  `plugins/` folder named like a capability or native plugin is an error;
+  a plugin `pkg` fetched replaces a built-in one only with `override: true`.
+  `pkg add` and `pkg update` fetch what a plugin requires from beside it in
+  the same source (or the game's registry), `pkg list` shows who requires
+  each plugin, and the online `packs` id covers only the plugins the game
+  loads. Lint, the LSP and the Code tool read files in the same order. See
+  docs/plugins.md, "Load order" and "Dependencies".
+
 - **Breaking: one word, "plugin", and `requires:` turns every plugin on.** Built-in packages
   are now built-in plugins, and the repo's `packages/` folder is `plugins/` (docs:
   `docs/plugins/`). A folder in a game's `plugins/` loads only when config `requires:` names
