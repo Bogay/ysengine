@@ -13,7 +13,7 @@
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
-use ysc_host::ysc::{map::Map as YscMap, value::Value as YscValue};
+use gay_ys_host::gay_ys::{map::Map as YscMap, value::Value as YscValue};
 
 /// A stick past this far in one direction holds `pad-lstick-left` and friends.
 const STICK_KEY_AT: f32 = 0.5;
@@ -27,7 +27,7 @@ pub const CLICK_SLOP: f32 = 4.0;
 /// Gamepad axes, in the order of `Pad::axes`.
 pub const AXES: [&str; 6] = ["lx", "ly", "rx", "ry", "lt", "rt"];
 
-/// Pre-interned `ysc::Value::Str` keys so per-tick input construction and
+/// Pre-interned `gay_ys::Value::Str` keys so per-tick input construction and
 /// JSON conversion reuse `Rc<str>` handles instead of allocating every tick.
 pub struct YscKeyCache {
     pub dt: YscValue,
@@ -173,7 +173,7 @@ pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
 }
 
 /// The key-value pairs of an ordered map (`{ORDERED [k v ...]}`), as
-/// ysc::value::from_json reads it too.
+/// gay_ys::value::from_json reads it too.
 fn ordered_pairs(o: &Map<String, Value>) -> Option<&[Value]> {
     if o.len() != 1 {
         return None;
@@ -1105,7 +1105,7 @@ mod tests {
         i.music = Some(MusicState { name: "waltz".into(), pos: 3.5, playing: true });
         assert_eq!(i.to_json(0.0, 0)["music"], json!({"name": "waltz", "pos": 3.5, "playing": true}));
         let ysc = i.to_ysc(0.0, 0, &mut YscKeyCache::default());
-        let j = ysc_host::ysc::value::to_json(&YscValue::map(ysc));
+        let j = gay_ys_host::gay_ys::value::to_json(&YscValue::map(ysc));
         assert_eq!(j["music"], i.to_json(0.0, 0)["music"]);
     }
 
@@ -1148,7 +1148,7 @@ mod tests {
         let default_inp = Input::default();
         assert_eq!(
             YscValue::map(default_inp.to_ysc(1.0 / 60.0, 0, &mut cache)),
-            ysc_host::ysc::value::from_json(&default_inp.to_json(1.0 / 60.0, 0)),
+            gay_ys_host::gay_ys::value::from_json(&default_inp.to_json(1.0 / 60.0, 0)),
         );
 
         let mut inp = Input::default();
@@ -1177,12 +1177,12 @@ mod tests {
         let tick = 42;
         assert_eq!(
             YscValue::map(inp.to_ysc(dt, tick, &mut cache)),
-            ysc_host::ysc::value::from_json(&inp.to_json(dt, tick)),
+            gay_ys_host::gay_ys::value::from_json(&inp.to_json(dt, tick)),
         );
         // Second call exercises cached keys in YscKeyCache.
         assert_eq!(
             YscValue::map(inp.to_ysc(dt, tick + 1, &mut cache)),
-            ysc_host::ysc::value::from_json(&inp.to_json(dt, tick + 1)),
+            gay_ys_host::gay_ys::value::from_json(&inp.to_json(dt, tick + 1)),
         );
     }
 
@@ -1195,7 +1195,7 @@ mod tests {
         }
         assert_eq!(
             YscValue::map(inp.to_ysc(1.0 / 60.0, 0, &mut cache)),
-            ysc_host::ysc::value::from_json(&inp.to_json(1.0 / 60.0, 0)),
+            gay_ys_host::gay_ys::value::from_json(&inp.to_json(1.0 / 60.0, 0)),
         );
     }
 

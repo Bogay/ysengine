@@ -1,0 +1,160 @@
+//! Every clojure.core function ysc defines in Rust, called with too few, too
+//! many and wrongly typed arguments: it may return an error, never panic
+//! (games, the REPL and the editor's Code tool call them with anything).
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use gay_ys::{Runtime, value::Value};
+
+const SAMPLES: &[&str] = &[
+    "nil", "true", "0", "2", "-1", "1.5", "\"ab\"", ":k", "'s", "[1 2]", "{:a 1}", "#{1}", "'(1 2)",
+    "inc", "#\"a\"", "(map inc [1])", "[]",
+];
+// No atom among them: swap! and reset! would put the shared sample atom
+// inside itself, and printing that never ends (natives_take_atoms has one
+// fresh atom per call).
+
+// Too slow or endless with some arguments: (iterate inc 0) is fine lazily,
+// but `doall` / `count` on it would never end. None of the samples is endless.
+const SKIP: &[&str] = &[];
+
+thread_local! {
+    static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// `YSC_PROBE=1 cargo test -p gay-ys --test natives probe -- --nocapture`: the
+/// fewest arguments each native takes without an index panic (for the
+/// table in core.rs).
+#[test]
+fn probe() {
+    if std::env::var("YSC_PROBE").is_err() {
+        return;
+    }
+    let mut rt = Runtime::new();
+    let samples: Vec<Value> = SAMPLES.iter().map(|s| rt.load(s).unwrap()).collect();
+    std::panic::set_hook(Box::new(|info| LAST.with(|l| *l.borrow_mut() = info.to_string())));
+    let from = std::env::var("YSC_PROBE").unwrap_or_default();
+    for name in rt.core_names() {
+        if name.as_str() < from.as_str() {
+            continue;
+        }
+        eprintln!("probing {name}");
+        let Ok(f) = rt.load(&name) else { continue };
+        if !matches!(&f, Value::Fn(_)) {
+            continue;
+        }
+        let mut need = 0;
+        let mut other = Vec::new();
+        for n in 0..=3usize {
+            // every combo of n samples
+            let total = samples.len().pow(n as u32);
+            for k in 0..total {
+                let mut args = Vec::new();
+                let mut x = k;
+                for _ in 0..n {
+                    args.push(samples[x % samples.len()].clone());
+                    x /= samples.len();
+                }
+                if catch_unwind(AssertUnwindSafe(|| rt.with_env(|| gay_ys::eval::call(&f, &args)))).is_err() {
+                    let msg = LAST.with(|l| l.borrow().clone());
+                    if msg.contains("out of bounds") || msg.contains("range end index") || msg.contains("range start index") || msg.contains("slice index") {
+                        need = need.max(n + 1);
+                    } else if other.len() < 3 {
+                        let shown: Vec<String> = args.iter().map(gay_ys::value::pr_str).collect();
+                        other.push(format!("({name} {}) => {msg}", shown.join(" ")));
+                    }
+                }
+            }
+        }
+        println!("ARITY {name} {need}");
+        for o in other {
+            println!("OTHER {o}");
+        }
+    }
+}
+
+#[test]
+fn natives_never_panic() {
+    let mut rt = Runtime::new();
+    let samples: Vec<Value> = SAMPLES.iter().map(|s| rt.load(s).unwrap()).collect();
+    let names: Vec<String> = rt.core_names();
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut bad = Vec::new();
+    let mut calls = 0;
+    for name in &names {
+        if SKIP.contains(&name.as_str()) {
+            continue;
+        }
+        let Ok(f) = rt.load(&format!("(var {name})")).or_else(|_| rt.load(name)) else { continue };
+        if !matches!(&f, Value::Fn(_) | Value::Var(_)) {
+            continue;
+        }
+        let mut combos: Vec<Vec<Value>> = vec![vec![]];
+        for n in 1..=3 {
+            let mut next = Vec::new();
+            for c in combos.iter().filter(|c| c.len() == n - 1) {
+                for s in &samples {
+                    let mut c = c.clone();
+                    c.push(s.clone());
+                    next.push(c);
+                }
+            }
+            combos.extend(next);
+        }
+        // A few longer calls.
+        for n in 4..=6 {
+            combos.push(vec![samples[3].clone(); n]);
+            combos.push(vec![samples[0].clone(); n]);
+        }
+        for args in combos {
+            calls += 1;
+            let r = catch_unwind(AssertUnwindSafe(|| rt.with_env(|| gay_ys::eval::call(&f, &args))));
+            if r.is_err() {
+                let shown: Vec<String> = args.iter().map(gay_ys::value::pr_str).collect();
+                bad.push(format!("({name} {})", shown.join(" ")));
+                break;
+            }
+        }
+    }
+    std::panic::set_hook(prev);
+    assert!(calls > 200 * 18 * 18 * 18, "only {calls} calls");
+    assert!(bad.is_empty(), "{} natives panic:\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn natives_take_atoms() {
+    let mut rt = Runtime::new();
+    for src in [
+        "(swap! (atom 1))",
+        "(swap! (atom 1) inc 2 3)",
+        "(reset! (atom 1))",
+        "(deref)",
+        "(let [a (atom 1)] (reset! a a) (pr-str a))",
+        "(let [a (atom 1)] (reset! a [a {:k a}]) (str a))",
+    ] {
+        let _ = rt.load(src);
+    }
+    assert_eq!(
+        rt.load("(let [a (atom 1)] (reset! a a) (pr-str a))").unwrap(),
+        Value::str("#atom[#atom[...]]")
+    );
+}
+
+/// The edge cases the fuzz fixes touch, with libys's answers.
+#[test]
+fn fuzz_fixes_match_libys() {
+    let mut rt = Runtime::new();
+    for (src, want) in [
+        ("(vec (partition -1 [1 2 3]))", "[]"),
+        ("(bit-shift-right -8 65)", "-4"),
+        ("(unsigned-bit-shift-right -1 -1)", "1"),
+        ("(mul+ \"ab\" -2)", "\"\""),
+        ("(assoc-in {} [] 1)", "{nil 1}"),
+        ("(update-in {} [] str)", "{nil \"\"}"),
+        ("(into)", "[]"),
+    ] {
+        let got = rt.load(src).unwrap();
+        let want = rt.load(want).unwrap();
+        assert_eq!(got, want, "{src}");
+    }
+}

@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 gay-plugin = { path = "../gay-plugin" }
-ysc = { path = "../ysc", default-features = false }
+gay-ys = { path = "../gay-ys", default-features = false }
 # ratatui 0.30's split crates, without std, a terminal crate or the layout
 # cache (a global): only the layout solver, the buffer and the widgets.
 ratatui-core = { version = "0.1.2", default-features = false }

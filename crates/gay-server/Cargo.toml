@@ -17,9 +17,9 @@ path = "src/main.rs"
 anyhow = "1"
 # json-order: JSON objects keep the order YS built them in (as in a browser).
 # Built alone (one package per cargo call), so the engine never sees it.
-ysc = { path = "../ysc", default-features = false, features = ["json-order"] }
-ysc-host = { path = "../ysc-host" }
-ys-server-core = { path = "../ys-server-core" }
+gay-ys = { path = "../gay-ys", default-features = false, features = ["json-order"] }
+gay-ys-host = { path = "../gay-ys-host" }
+gay-server-core = { path = "../gay-server-core" }
 # float_roundtrip, as the engine and ysc: a float reads back as the double it was printed from.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
@@ -32,7 +32,7 @@ http-body-util = "0.1"
 bytes = "1"
 # The sql and kv asks: one SQLite file per app, built in (no system library).
 rusqlite = { version = "0.43", features = ["bundled"] }
-# The random ask (crypto there is in ys-server-core).
+# The random ask (crypto there is in gay-server-core).
 getrandom = "0.3"
 # Naming the folder a one-file build unpacks into.
 sha2 = "0.10"

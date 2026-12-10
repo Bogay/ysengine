@@ -6,7 +6,7 @@
 use crate::node::Node;
 use serde_json::Value;
 use std::borrow::Cow;
-use ysc_host::ysc::value::{print, to_json as ysc_to_json, Value as YscValue};
+use gay_ys_host::gay_ys::value::{print, to_json as ysc_to_json, Value as YscValue};
 
 /// The commands of a view.
 #[derive(Clone, Debug)]
@@ -185,7 +185,7 @@ impl<'a> Node<'a> for ViewNode<'a> {
     }
 }
 
-/// A ysc value read as the JSON `ysc::value::to_json` would make of it:
+/// A ysc value read as the JSON `gay_ys::value::to_json` would make of it:
 /// strings, keywords and symbols are strings; vectors, lists and sets are
 /// lists; non-finite floats, functions, atoms and unrealized seqs are null.
 #[derive(Clone, Copy, Debug)]
@@ -206,9 +206,9 @@ fn key_str(k: &YscValue) -> Cow<'_, str> {
 #[derive(Clone)]
 pub enum YscItems<'a> {
     /// A vector and the index of its next item.
-    Vec(&'a ysc_host::ysc::Vector, usize),
+    Vec(&'a gay_ys_host::gay_ys::Vector, usize),
     Slice(std::slice::Iter<'a, YscValue>),
-    Set(ysc_host::ysc::value::SetIter<'a>),
+    Set(gay_ys_host::gay_ys::value::SetIter<'a>),
 }
 
 impl<'a> Iterator for YscItems<'a> {
@@ -227,7 +227,7 @@ impl<'a> Iterator for YscItems<'a> {
 }
 
 pub type YscEntries<'a> = std::iter::Map<
-    ysc_host::ysc::map::Iter<'a>,
+    gay_ys_host::gay_ys::map::Iter<'a>,
     fn((&'a YscValue, &'a YscValue)) -> (Cow<'a, str>, YscNode<'a>),
 >;
 
@@ -373,7 +373,7 @@ mod tests {
         same(YscNode(&v), &j);
         // The browser's packed view (src/packed.rs) reads the same.
         let mut bytes = Vec::new();
-        ysc_host::pack::pack(&v, &mut bytes);
+        gay_ys_host::pack::pack(&v, &mut bytes);
         same(crate::packed::Packed::new(&bytes), &j);
         let cmds: Vec<Value> = crate::packed::commands(&bytes).map(Node::to_json).collect();
         assert_eq!(cmds, *j.as_array().unwrap());
@@ -383,7 +383,7 @@ mod tests {
         for v in [YscValue::Float(f64::NAN), YscValue::Float(f64::INFINITY), YscValue::Float(1.5), YscValue::Nil, YscValue::str("x")] {
             same(YscNode(&v), &ysc_to_json(&v));
             let mut bytes = Vec::new();
-            ysc_host::pack::pack(&v, &mut bytes);
+            gay_ys_host::pack::pack(&v, &mut bytes);
             same(crate::packed::Packed::new(&bytes), &ysc_to_json(&v));
             let cmds: Vec<Value> = crate::packed::commands(&bytes).map(Node::to_json).collect();
             assert_eq!(cmds, View::Ysc(v.clone()).to_json());
@@ -401,7 +401,7 @@ mod tests {
         assert_eq!(want, j);
         // Cut short, it reads as null rather than panicking.
         let mut bytes = Vec::new();
-        ysc_host::pack::pack(&v, &mut bytes);
+        gay_ys_host::pack::pack(&v, &mut bytes);
         for n in 0..bytes.len() {
             let _ = crate::packed::Packed::new(&bytes[..n]).to_json();
         }

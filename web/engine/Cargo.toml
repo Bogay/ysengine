@@ -2,7 +2,7 @@
 name = "gay-engine-web"
 version = "0.3.0"
 edition = "2024"
-description = "GAY Engine in the browser: the YS runtime (ys-front + ysc) and the wgpu renderer (src/gpu.rs, src/draw.rs), as one wasm module"
+description = "GAY Engine in the browser: the YS runtime (gay-ys-front + ysc) and the wgpu renderer (src/gpu.rs, src/draw.rs), as one wasm module"
 license = "MIT"
 publish = false
 
@@ -19,7 +19,7 @@ serde_yaml_ng = "0.10"
 
 [features]
 # `echo`, a source for tests (#490): cargo build --features echo-source.
-echo-source = ["ysc-host/echo"]
+echo-source = ["gay-ys-host/echo"]
 
 [dependencies]
 ab_glyph = "0.2"
@@ -42,12 +42,12 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }
 js-sys = "0.3"
 gay-particles = { path = "../../crates/gay-particles" }
-ysc-host = { path = "../../crates/ysc-host" }
+gay-ys-host = { path = "../../crates/gay-ys-host" }
 # Without ysc's json-order (serde_json's preserve_order), as on the desktop:
 # Cargo would turn it on for the whole module, and the renderer, its
 # particles and the YAML writer would then see maps in another order than
 # the desktop's (web/packed.test.mjs catches it).
-ysc = { path = "../../crates/ysc", default-features = false }
+gay-ys = { path = "../../crates/gay-ys", default-features = false }
 # Archives the studio opens (src/load_archive.rs), with the desktop's features.
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 tar = { version = "0.4", default-features = false }

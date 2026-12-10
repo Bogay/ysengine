@@ -17,12 +17,12 @@ path = "src/lib.rs"
 # `front`: the module compiles YS itself (ys_load takes main.ys). Without it
 # the Worker ships the Clojure that build.sh compiled, and the module is smaller.
 default = ["front"]
-front = ["dep:ys-front"]
+front = ["dep:gay-ys-front"]
 
 [dependencies]
 serde_json = "1"
-ysc = { path = "../../../crates/ysc", default-features = false, features = ["json-order"] }
-ys-front = { path = "../../../crates/ys-front", optional = true }
+gay-ys = { path = "../../../crates/gay-ys", default-features = false, features = ["json-order"] }
+gay-ys-front = { path = "../../../crates/gay-ys-front", optional = true }
 
 [profile.release]
 opt-level = "s"

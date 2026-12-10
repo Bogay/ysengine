@@ -11,7 +11,7 @@
 //! call frees.
 
 use std::cell::RefCell;
-use ysc::{Runtime, value};
+use gay_ys::{Runtime, value};
 
 thread_local! {
     static RT: RefCell<Option<Runtime>> = const { RefCell::new(None) };
@@ -62,7 +62,7 @@ pub extern "C" fn ys_load(name: *mut u8, name_len: usize, src: *mut u8, src_len:
         let rt = rt.get_or_insert_with(Runtime::new);
         #[cfg(feature = "front")]
         let clj = if name.ends_with(".ys") {
-            ys_front::compile(&src).map_err(|e| format!("{name}: {e}"))?
+            gay_ys_front::compile(&src).map_err(|e| format!("{name}: {e}"))?
         } else {
             src
         };

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 // As gay-server's main.rs: counts allocations for limits.memory-mb.
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 fn app(name: &str, main: &str, yaml: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gay-server-test-{name}-{}", std::process::id()));
@@ -115,11 +115,11 @@ fn memory_limit() {
     assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
     // The same isolate goes on, and what it built was freed.
     assert_eq!(get(&s, "/ok"), (200, "100000".into()));
-    let before = ysc::mem::live();
+    let before = gay_ys::mem::live();
     for _ in 0..3 {
         assert_eq!(get(&s, "/grow").0, 500);
     }
-    assert!(ysc::mem::live() < before + (8 << 20), "{} MB more", (ysc::mem::live() - before) >> 20);
+    assert!(gay_ys::mem::live() < before + (8 << 20), "{} MB more", (gay_ys::mem::live() - before) >> 20);
 }
 
 #[test]
@@ -325,7 +325,7 @@ fn request_cookies() {
 fn passwords() {
     use gay_server::load::{load, PasswordAlg, PasswordHash};
     use serde_json::json;
-    use ys_server_core::password::{self, pbkdf2, Own, TEST_COST};
+    use gay_server_core::password::{self, pbkdf2, Own, TEST_COST};
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
     // RFC 7914 section 11's PBKDF2-HMAC-SHA256 vectors.
     assert_eq!(hex(&pbkdf2(b"passwd", b"salt", 1)), "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc");
@@ -366,7 +366,7 @@ fn passwords() {
 
 #[test]
 fn package_migrations_come_first() {
-    use ys_server_core::packages::{migrations_in, Package};
+    use gay_server_core::packages::{migrations_in, Package};
     let table = [
         Package { name: "auth", requires: &["session"], files: &[], migrations: &[("001-accounts.sql", "CREATE TABLE accounts (id INTEGER);")] },
         Package { name: "session", requires: &[], files: &[], migrations: &[("001.sql", "SELECT 1;")] },
@@ -390,7 +390,7 @@ fn package_migrations_come_first() {
 #[test]
 fn id_tokens() {
     use serde_json::{json, Value};
-    use ys_server_core::auth::{issue, Key};
+    use gay_server_core::auth::{issue, Key};
     let key = Key::parse("hs256:0123456789abcdef0123456789abcdef").unwrap();
     let now = 1_800_000_000u64;
     let good = json!({"iss": "https://id.example", "sub": "u1", "aud": "cid", "iat": now, "exp": now + 300, "nonce": "n1"});
@@ -402,7 +402,7 @@ fn id_tokens() {
         issue(&key, &c).unwrap()
     };
     let ask = |token: &str| {
-        let a = ys_server_core::crypto::perform(&json!({"id-token": {"token": token, "issuer": "https://id.example", "audience": "cid", "nonce": "n1", "now": now}}), 0).unwrap();
+        let a = gay_server_core::crypto::perform(&json!({"id-token": {"token": token, "issuer": "https://id.example", "audience": "cid", "nonce": "n1", "now": now}}), 0).unwrap();
         a["error"].as_str().map(str::to_string).unwrap_or_else(|| format!("ok {}", a["claims"]["sub"]))
     };
     assert_eq!(ask(&with(json!({}))), "ok \"u1\"");
@@ -438,7 +438,7 @@ fn id_token_signatures() {
     let f: Value = serde_json::from_str(include_str!("oidc/tokens.json")).unwrap();
     let ask = |name: &str, jwks: &Value| {
         let token = f["tokens"][name].as_str().unwrap();
-        let a = ys_server_core::crypto::perform(
+        let a = gay_server_core::crypto::perform(
             &json!({"id-token": {"token": token, "issuer": "https://id.example", "audience": "cid", "nonce": "n1", "now": 1_800_000_100u64, "jwks": jwks}}),
             0,
         )

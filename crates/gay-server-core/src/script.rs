@@ -1,0 +1,168 @@
+//! A command-line script (`gay-engine script FILE ARGS`): the server
+//! prelude, the script prelude and the file, and `main(& args)` run as a
+//! handler is, through asks. Like [`crate::isolate`] this does no I/O: the
+//! host (src/script.rs in the engine) does each ask and hands its answer
+//! back with [`Script::resume`].
+
+use crate::isolate::base_instance;
+use serde_json::Value as Json;
+use std::collections::BTreeMap;
+use gay_ys::value::{from_json, to_json, Value};
+use gay_ys_host::Instance;
+
+pub use crate::script_test::{check_tests, ScriptTest, TestAnswer};
+
+/// The script prelude: exit, files, the standard input, and how a step is
+/// read (crates/gay-server-core/src/script-prelude.ys).
+pub const SCRIPT_PRELUDE: &str = include_str!("script-prelude.ys");
+
+/// What a script asks for beyond a server's asks.
+pub const SCRIPT_KINDS: &[&str] = &["file", "stdin", "run", "spawn", "proc"];
+
+/// Where a script is after a step.
+pub enum Step {
+    /// An effect (or a list of them, when `all`) for the host to do; then
+    /// `k` gets the answer (a list of answers, when `all`).
+    Ask { effect: Json, all: bool, k: Value },
+    /// The script is over: its exit status, and a message for stderr.
+    Exit { code: i32, message: Option<String> },
+}
+
+/// What the script was started with.
+pub struct Start<'a> {
+    /// The script's name in errors (its path, as typed).
+    pub name: &'a str,
+    pub src: &'a str,
+    pub args: &'a [String],
+    pub env: &'a BTreeMap<String, String>,
+    pub cwd: &'a str,
+}
+
+pub struct Script {
+    inst: Instance,
+}
+
+fn strings(v: impl IntoIterator<Item = String>) -> Value {
+    Value::vec(v.into_iter().map(|s| Value::str(&s)).collect())
+}
+
+/// ARGS as upstream YS has them: a number-looking argument is a number.
+fn args_value(args: &[String]) -> Value {
+    Value::vec(
+        args.iter()
+            .map(|a| match (a.parse::<i64>(), a.parse::<f64>()) {
+                (Ok(n), _) => Value::Int(n),
+                (_, Ok(f)) if f.is_finite() && a.chars().any(|c| c.is_ascii_digit()) => Value::Float(f),
+                _ => Value::str(a),
+            })
+            .collect(),
+    )
+}
+
+impl Script {
+    /// Load the preludes, ARGV/ARGS/ENV/CWD and the script, and run it: as
+    /// in upstream YS, a file that defines `main` calls `main(ARGS..)` at
+    /// its end. `natives` adds the host's own functions (the engine's
+    /// yaml/dump, printing) first. Gives the script and its first step.
+    pub fn start(start: &Start, natives: impl FnOnce(&mut Instance)) -> Result<(Script, Step), String> {
+        let mut inst = base_instance(&BTreeMap::new())?;
+        inst.eval_file("script-prelude.ys", SCRIPT_PRELUDE).map_err(|e| format!("the script prelude: {e}"))?;
+        inst.define("clojure.core/ARGV", strings(start.args.iter().cloned()));
+        inst.define("clojure.core/ARGS", args_value(start.args));
+        let env = start.env.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
+        inst.define("clojure.core/ENV", Value::map(gay_ys::map::Map::from_distinct(env)));
+        inst.define("clojure.core/CWD", Value::str(start.cwd));
+        inst.set_call_limit(f64::INFINITY);
+        natives(&mut inst);
+        let r = inst.eval_file_value_within(start.name, start.src, f64::INFINITY).map_err(|e| e.to_string())?;
+        let mut script = Script { inst };
+        let step = script.split(r)?;
+        Ok((script, step))
+    }
+
+    /// Hand an ask's answer to its continuation.
+    pub fn resume(&mut self, k: Value, answer: &Json) -> Result<Step, String> {
+        let r = self.inst.call_values("call", &[k, from_json(answer)]).map_err(|e| e.to_string())?;
+        self.split(r)
+    }
+
+    fn split(&mut self, r: Value) -> Result<Step, String> {
+        let parts = self.inst.call_values("script-impl-split", &[r]).map_err(|e| e.to_string())?;
+        let parts = crate::isolate::items(&parts).unwrap_or_default();
+        match parts.first() {
+            Some(Value::Str(k)) if &**k == "ask" => {
+                let k_fn = parts[2].clone();
+                Ok(Step::Ask { effect: to_json(&parts[1]), all: parts[3].truthy(), k: k_fn })
+            }
+            Some(Value::Str(k)) if &**k == "exit" => {
+                let code = match &parts[1] {
+                    Value::Int(n) => i32::try_from(*n).map_err(|_| format!("exit status {n} is out of range"))?,
+                    other => return Err(format!("exit wants a whole number, not {}", to_json(other))),
+                };
+                let message = match &parts[2] {
+                    Value::Nil => None,
+                    Value::Str(s) => Some(s.to_string()),
+                    other => Some(to_json(other).to_string()),
+                };
+                Ok(Step::Exit { code, message })
+            }
+            _ => Ok(Step::Exit { code: 0, message: None }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start(src: &str, args: &[&str]) -> Result<(Script, Step), String> {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let env = BTreeMap::from([("HOME".to_string(), "/home/ann".to_string())]);
+        Script::start(&Start { name: "t.ys", src, args: &args, env: &env, cwd: "/work" }, |_| {})
+    }
+
+    #[test]
+    fn main_gets_the_arguments_and_asks_in_order() {
+        let src = "!ys-0\ndefn main(a b):\n  asks:\n    t =: ask(read-file(a))\n    ask: write-file(b str(t ENV.HOME CWD count(ARGV)))\n    exit: 3 'bye'\n";
+        let (mut s, step) = start(src, &["in.txt", "out.txt"]).unwrap();
+        let Step::Ask { effect, all: false, k } = step else { panic!("no ask") };
+        assert_eq!(effect, serde_json::json!({"file": {"op": "read", "path": "in.txt"}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &serde_json::json!("hi ")).unwrap() else { panic!("no write") };
+        assert_eq!(effect["file"]["text"], "hi /home/ann/work2");
+        let Step::Exit { code, message } = s.resume(k, &Json::Null).unwrap() else { panic!("no exit") };
+        assert_eq!((code, message.as_deref()), (3, Some("bye")));
+    }
+
+    #[test]
+    fn a_plain_main_and_no_main_exit_0() {
+        assert!(matches!(start("!ys-0\ndefn main(): 42\n", &[]).unwrap().1, Step::Exit { code: 0, message: None }));
+        assert!(matches!(start("!ys-0\nx =: 1\n", &[]).unwrap().1, Step::Exit { code: 0, .. }));
+    }
+
+    #[test]
+    fn args_are_numbers_where_they_look_like_numbers() {
+        let src = "!ys-0\ndefn main(n x s): exit((n + 1) str((x * 2) s ARGV.0))\n";
+        let Step::Exit { code, message } = start(src, &["4", "1.5", "a"]).unwrap().1 else { panic!() };
+        assert_eq!((code, message.as_deref()), (5, Some("3.0a4")));
+    }
+
+    #[test]
+    fn programs_are_asks() {
+        let src = "!ys-0\ndefn main():\n  asks:\n    ask: run('ls')\n    ask: sh('ls | wc' {'cwd' 'd' 'capture' true})\n    p =: ask(spawn([1 'b'] {'out' 'log'}))\n    ask: wait-for(p)\n";
+        let (mut s, step) = start(src, &[]).unwrap();
+        let Step::Ask { effect, k, .. } = step else { panic!() };
+        assert_eq!(effect, serde_json::json!({"run": {"argv": ["ls"]}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &Json::Null).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"run": {"argv": ["sh", "-c", "ls | wc"], "cwd": "d", "capture": true}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &Json::Null).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"spawn": {"argv": ["1", "b"], "out": "log"}}));
+        let Step::Ask { effect, .. } = s.resume(k, &serde_json::json!({"id": 4, "pid": 99})).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"proc": {"op": "wait", "id": 4}}));
+    }
+
+    #[test]
+    fn an_error_says_where() {
+        let e = start("!ys-0\ndefn main(): die('no')\n", &[]).err().unwrap();
+        assert!(e.contains("no"), "{e}");
+    }
+}

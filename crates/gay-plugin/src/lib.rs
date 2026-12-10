@@ -2,7 +2,7 @@
 //!
 //! A native plugin is a crate that implements [`NativePlugin`]. It is
 //! compiled into the engine (one in this workspace behind a cargo feature
-//! of `ysc-host`, which keeps the list in `ysc_host::plugins`; an app's own
+//! of `gay-ys-host`, which keeps the list in `gay_ys_host::plugins`; an app's own
 //! through the `gay-extra` crate, #489), so the
 //! desktop engine and the browser's module (web/engine) both have it,
 //! with no JavaScript adapter and no hop out of the page's Web Worker.
@@ -28,9 +28,9 @@ pub mod source;
 
 use std::collections::HashMap;
 use std::rc::Rc;
-pub use ysc;
-use ysc::eval::{Function, NativeFn};
-use ysc::value::Value;
+pub use gay_ys;
+use gay_ys::eval::{Function, NativeFn};
+use gay_ys::value::Value;
 
 /// One function a native plugin gives YS.
 pub struct NativeFunction {
@@ -113,7 +113,7 @@ pub trait NativePlugin: Sync {
     /// own natives (clojure.core), not the game's names: a game that
     /// defines a function of the same name replaces it for itself, and a
     /// hot reload, which forgets the game's names, keeps them.
-    fn install(&self, rt: &mut ysc::Runtime) {
+    fn install(&self, rt: &mut gay_ys::Runtime) {
         for f in self.functions() {
             define(rt, f);
         }
@@ -121,7 +121,7 @@ pub trait NativePlugin: Sync {
 }
 
 /// Define one native function in `rt`'s core names.
-pub fn define(rt: &mut ysc::Runtime, f: &NativeFunction) {
+pub fn define(rt: &mut gay_ys::Runtime, f: &NativeFunction) {
     let v = Value::Fn(Rc::new(Function::Native(f.name, f.f, f.min_args)));
     rt.define(&format!("clojure.core/{}", f.name), v);
 }

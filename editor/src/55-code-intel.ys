@@ -4,7 +4,7 @@
 # completion popup, the signature of the call at the cursor, and going to
 # a definition. The engine works them out from the game's YS without
 # running it, with the same front end that loads it: an fs "code" request
-# (docs/prelude/fs.md, crates/ysc-host/src/code.rs), on the desktop and in
+# (docs/prelude/fs.md, crates/gay-ys-host/src/code.rs), on the desktop and in
 # the browser alike. The unsaved text of the shown file goes with each.
 #
 # - Problems: unknown names, calls with a wrong number of arguments,
@@ -223,7 +223,7 @@ defn ed-ci-problem-edits(st ui):
     (get(p "file") == get(st "file")): vector(assoc(ed-code-go(st hash-map("line" get(p "line") "col" get(p "col") "len" max(1 ((get(p "end") - get(p "col")) + 1)))) "focus-code" true) [])
     else: ed-ci-goto-file(st get(p "file") get(p "line"))
 
-# ---- fixes: the rewrites the lint offers (crates/ysc-host/src/style.rs)
+# ---- fixes: the rewrites the lint offers (crates/gay-ys-host/src/style.rs)
 
 # The problems' fixes fit the text they were worked out for: this text.
 defn ed-ci-fresh?(st):

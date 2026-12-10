@@ -52,7 +52,7 @@ be the cheapest; a cost below 0 is an error.
 the same hexes as `hex-path`. Ties break the same way, and the sums are the same numbers
 (whole numbers stay whole until a diagonal step joins in, as in YS), so every machine and the
 browser find the same paths tick for tick, and lockstep and rollback peers agree.
-`crates/ysc-host/tests/nav.rs` checks this on random grids.
+`crates/gay-ys-host/tests/nav.rs` checks this on random grids.
 
 **Make the grid once, keep it in the state.** `nav-grid` looks at every tile (and calls
 `passable` and `"cost"` for each), so make it in `init` or when the level changes, and change

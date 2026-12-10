@@ -150,7 +150,7 @@ does is skipped. A `"files"` path that would not be checked (not `main.ys`, `src
 on both: the earlier file's problem says the later one wins, the later one's says it replaces the
 earlier (`"only"` keeps either).
 
-The desktop and the browser give the same answers (crates/ysc-host/src/code.rs).
+The desktop and the browser give the same answers (crates/gay-ys-host/src/code.rs).
 
 ## Watching files
 

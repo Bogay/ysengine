@@ -872,7 +872,7 @@ pub type PackageLint<'a> = (String, Option<&'a str>, Vec<(String, &'a str)>);
 /// ((name, file, text) with file `lint.yaml` or `lint/<rule>.ys`, as
 /// build/prelude.rs writes `packages_lint.rs`): for each package that has
 /// any, its lint.yaml text and its rule files as (`<name>/lint/<rule>.ys`,
-/// text), the shape crates/ysc-host/src/code.rs reads as `packages`.
+/// text), the shape crates/gay-ys-host/src/code.rs reads as `packages`.
 /// Only the browser's Code tool (web/engine/src/runtime.rs) uses it: the
 /// desktop reads plugins/<name>/ from disk (src/files.rs `with_lint_config`).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
@@ -980,7 +980,7 @@ mod tests {
 
     /// The plugins that ship with the engine are kept at its release line:
     /// an `engine:` behind it makes every game that uses one print a warning.
-    // Reads the engine's files: not where ys-server-core includes this file.
+    // Reads the engine's files: not where gay-server-core includes this file.
     #[cfg(not(server_core))]
     #[test]
     fn built_in_plugins_name_this_engine() {

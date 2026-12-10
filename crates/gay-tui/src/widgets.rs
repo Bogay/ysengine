@@ -24,8 +24,8 @@ use ratatui_widgets::sparkline::{RenderDirection, Sparkline, SparklineBar};
 use ratatui_widgets::table::{Cell, Row, Table, TableState};
 use ratatui_widgets::tabs::Tabs;
 use unicode_segmentation::UnicodeSegmentation;
-use ysc::eval::{R, err};
-use ysc::value::Value;
+use gay_ys::eval::{R, err};
+use gay_ys::value::Value;
 
 /// Each widget's fields, besides its kind and `id`, `area` and `block`.
 pub fn fields(kind: &str) -> &'static [&'static str] {
@@ -418,7 +418,7 @@ fn bar(path: &str, v: &Value) -> R<Bar<'static>> {
             if let Some(t) = f.get("text") {
                 b = b.text_value(match t {
                     Value::Str(s) => s.to_string(),
-                    other => ysc::value::pr_str(other),
+                    other => gay_ys::value::pr_str(other),
                 });
             }
             Ok(b)

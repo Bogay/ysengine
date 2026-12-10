@@ -74,10 +74,10 @@ cargo +nightly fuzz tmin particles regressions/particles/crash-<hash>  # make it
 ```
 
 Fix the bug and commit the file: `cargo test -p gay-fuzz-cases` keeps it
-fixed on stable. For a bug in ys-front or ysc, also add the input as a test
+fixed on stable. For a bug in gay-ys-front or ysc, also add the input as a test
 beside the code it broke (the `no_panic` tests in
-`crates/ys-front/tests/front.rs`, `crates/ysc/tests/runtime.rs` and
-`crates/ysc-host/tests/`).
+`crates/gay-ys-front/tests/front.rs`, `crates/gay-ys/tests/runtime.rs` and
+`crates/gay-ys-host/tests/`).
 
 A panic inside a third-party decoder (symphonia, behind rodio) is caught by
 wrapping the call in `load::catching`, which makes it a load error and keeps
@@ -116,14 +116,14 @@ The fuzzer tries many inputs; a few small pieces are checked for all of them:
 - **Kani** (`scripts/kani.sh`, `just kani`, in `scripts/check.sh --full`, about a
   minute): proofs beside the code, in `#[cfg(kani)] mod proofs`. A proof tries
   every input up to a size: ysc's reader on any `\u` escape in any bytes
-  (`crates/ysc/src/reader.rs`; the first try found a panic the fuzzer had
+  (`crates/gay-ys/src/reader.rs`; the first try found a panic the fuzzer had
   missed). Keep a proof to a few bytes of input and a pure function that
-  doesn't allocate: CBMC ran out of memory on ys-front's radix numbers even
+  doesn't allocate: CBMC ran out of memory on gay-ys-front's radix numbers even
   at two digits (a test tries every value below 40 000 in every radix
   instead), and code that reaches ysc's `Value` comparisons hits a Kani
   compiler bug (an intrinsic it doesn't support yet), so ysc's map has a
   model test instead.
-- **Model test** (`crates/ysc/tests/map_model.rs`, proptest, in the normal
+- **Model test** (`crates/gay-ys/tests/map_model.rs`, proptest, in the normal
   tests): any run of inserts and removes on ysc's map, across the switch from
   the small form to the big one (#252), gives what a vector of pairs gives.
 - **Sandbox properties** (`src/sandbox_tests.rs`, proptest, in the normal
@@ -138,7 +138,7 @@ The fuzzer tries many inputs; a few small pieces are checked for all of them:
   interleaving loom tries. The rest of the relay's shared state is one
   `Mutex` around the rooms; no code holds it and the slot count's at once.
 - **Miri** (`scripts/miri.sh`, `just miri`, in `--full`, about a minute): the
-  only `unsafe` we own is ysc's counting allocator; `crates/ysc/tests/miri.rs`
+  only `unsafe` we own is ysc's counting allocator; `crates/gay-ys/tests/miri.rs`
   runs it and a small program in Miri, which stops on undefined behaviour.
 
 ## Coverage

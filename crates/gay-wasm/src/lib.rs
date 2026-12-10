@@ -33,11 +33,11 @@ use wasmi::{
     Config, Func, Linker, Memory, Module, ResumableCall, Store, StoreLimits, StoreLimitsBuilder, TypedFunc,
     TypedResumableCall, Val as WVal, ValType,
 };
-use ysc::eval::{R, err};
+use gay_ys::eval::{R, err};
 
 /// The wasmi engine modules are compiled for ([`engine`]).
 pub use wasmi::Engine;
-use ysc::value::Value;
+use gay_ys::value::Value;
 
 /// wasm instructions (about) between looks at ysc's time and memory limits.
 pub const FUEL_PER_SLICE: u64 = 1 << 20;
@@ -144,8 +144,8 @@ fn read(st: &State, packed: i64) -> Option<&[u8]> {
 
 /// Look at ysc's limits; refill the fuel for one more slice.
 fn next_slice(store: &mut Store<StoreLimits>) -> R<()> {
-    ysc::eval::look_now();
-    ysc::eval::spend()?;
+    gay_ys::eval::look_now();
+    gay_ys::eval::spend()?;
     store.set_fuel(FUEL_PER_SLICE).expect("fuel is on");
     Ok(())
 }
@@ -248,7 +248,7 @@ impl Guest for WasmGuest {
 /// Load `wasm` as plugin `plugin` and define `<plugin>-<f>` in `rt` for
 /// each of `fns`; `replace` is the slot of the module it reloads. Gives the
 /// slot (see `gay_guest::install`).
-pub fn install(rt: &mut ysc::Runtime, engine: &Engine, plugin: &str, wasm: &[u8], fns: &[&str], replace: Option<usize>) -> Result<usize, String> {
+pub fn install(rt: &mut gay_ys::Runtime, engine: &Engine, plugin: &str, wasm: &[u8], fns: &[&str], replace: Option<usize>) -> Result<usize, String> {
     let g = load(engine, plugin, wasm, fns)?;
     let ex: Vec<Export> = fns.iter().map(|f| Export { name: format!("{plugin}-{f}"), ..Export::default() }).collect();
     Ok(gay_guest::install(rt, &ex, Rc::new(g), replace))

@@ -40,4 +40,4 @@ thiserror = "2"
 ttf-parser = "0.25"
 url = "2"
 gay-particles = { path = "../gay-particles" }
-ysc-host = { path = "../ysc-host" }
+gay-ys-host = { path = "../gay-ys-host" }

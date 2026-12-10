@@ -3,8 +3,8 @@
 
 use crate::read::{self, Fields, num};
 use ratatui_core::style::Color;
-use ysc::eval::{R, err};
-use ysc::value::Value;
+use gay_ys::eval::{R, err};
+use gay_ys::value::Value;
 
 /// The most columns or rows, and cells, a grid may have.
 pub const MAX_SIDE: u16 = 1000;
@@ -187,7 +187,7 @@ impl Opts {
 mod tests {
     use super::*;
     use crate::t::Check;
-    use ysc::value::from_json;
+    use gay_ys::value::from_json;
 
     fn opts(j: serde_json::Value) -> R<Opts> {
         Opts::read("tui-buffer", &from_json(&j))

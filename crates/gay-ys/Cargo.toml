@@ -1,0 +1,48 @@
+[package]
+name = "gay-ys"
+version = "0.3.0"
+edition = "2024"
+description = "GAY Engine's runtime for YS: compiler and evaluator for the Clojure YS compiles to (desktop and wasm)"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "gay-ys"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+# None by default: ysc is in the engine's workspace, and `cli` turns on
+# json-order, which Cargo would unify onto the engine's serde_json in
+# workspace-wide commands. Build the `gay-ys` binary with `--features cli`.
+default = []
+cli = ["dep:mimalloc", "json-order"]
+# JSON objects keep their key order (as JavaScript's do). The engine leaves
+# it off: its own serde_json sorts keys, and turning this on would change
+# that for the whole engine (Cargo unifies features).
+json-order = ["serde_json/preserve_order"]
+
+[dependencies]
+thiserror = "2"
+indexmap = "2"
+imbl = "5"
+# float_roundtrip: every float parses to the double it was printed from (the
+# default is off by one bit for some), so desktop and browser states agree.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# unicode-case, unicode-gencat and unicode-script: `(?i)`, `\p{L}` and
+# `\p{Greek}` work as they do in libys (Go RE2); servers need them for headers
+# and text checks. The script tables add about 7 KB (gzipped) to the browser's
+# wasm.
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat", "unicode-script"] }
+sha2 = "0.10"
+smallvec = "1"
+libm = "0.2"
+mimalloc = { version = "0.1", default-features = false, optional = true }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

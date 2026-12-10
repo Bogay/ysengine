@@ -29,9 +29,9 @@ pub mod text;
 use gay_plugin::{NativeFunction, NativePlugin};
 
 use std::fmt;
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::{Value, from_json};
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::{Value, from_json};
 
 /// A problem in a script: the file, the line (1-based) and what is wrong.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,7 +97,7 @@ pub fn report(errors: &[Error]) -> String {
     s.join("\n")
 }
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Yarn;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -197,7 +197,7 @@ pub fn display(v: &Value) -> String {
         Value::Int(i) => i.to_string(),
         Value::Float(f) => text::num(*f),
         Value::Str(s) => s.to_string(),
-        other => ysc::value::pr_str(other),
+        other => gay_ys::value::pr_str(other),
     }
 }
 

@@ -290,20 +290,20 @@ export async function gameSources(folder) {
   };
   const top = await names([]);
   if (top.some((e) => e.name === 'main.ys' && !e.dir)) await read(['main.ys']);
-  // The lint's rule levels (crates/ysc-host/src/rules.rs); web/engine reads it.
+  // The lint's rule levels (crates/gay-ys-host/src/rules.rs); web/engine reads it.
   if (top.some((e) => e.name === 'lint.yaml' && !e.dir)) await read(['lint.yaml']);
   for (const e of await names(['src'])) if (!e.dir && e.name.endsWith('.ys')) await read(['src', e.name]);
   for (const p of await names(['plugins'])) {
     if (!p.dir) continue;
     const files = await names(['plugins', p.name]);
     for (const e of files) if (!e.dir && e.name.endsWith('.ys')) await read(['plugins', p.name, e.name]);
-    // A plugin's lint rules (crates/ysc-host/src/rules.rs `add_package`).
+    // A plugin's lint rules (crates/gay-ys-host/src/rules.rs `add_package`).
     if (files.some((e) => e.name === 'lint.yaml' && !e.dir)) await read(['plugins', p.name, 'lint.yaml']);
     // Its manifest: a kind: wasm plugin's functions are names the code knows.
     if (files.some((e) => e.name === 'plugin.yaml' && !e.dir)) await read(['plugins', p.name, 'plugin.yaml']);
     for (const e of await names(['plugins', p.name, 'lint'])) if (!e.dir && e.name.endsWith('.ys')) await read(['plugins', p.name, 'lint', e.name]);
   }
-  // The game's rule functions (crates/ysc-host/src/rulefns.rs).
+  // The game's rule functions (crates/gay-ys-host/src/rulefns.rs).
   for (const e of await names(['lint'])) if (!e.dir && e.name.endsWith('.ys')) await read(['lint', e.name]);
   return out;
 }

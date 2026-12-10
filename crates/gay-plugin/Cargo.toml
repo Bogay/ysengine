@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 # default-features off, as everywhere ysc is shared with the browser
 # (web/engine): its json-order would change map order for the whole module.
-ysc = { path = "../ysc", default-features = false }
+gay-ys = { path = "../gay-ys", default-features = false }
 # Sources (#490): their values cross threads as JSON.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 

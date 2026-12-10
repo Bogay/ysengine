@@ -96,7 +96,7 @@ defn ed-code-save(st):
 
 defn ed-code-text-id(st): str("code:" get(st "file"))
 
-# Ask for the shown file formatted (crates/ysc-host/src/format.rs, the
+# Ask for the shown file formatted (crates/gay-ys-host/src/format.rs, the
 # code request's format op). typed: the characters the keys typed (the
 # cursor moved past them, but they were dropped). Returns [st fx].
 defn ed-code-fmt-ask(st ui typed):

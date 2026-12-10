@@ -1,4 +1,4 @@
-//! Doing what an app asks, natively: ys-server-core's asks module sorts an
+//! Doing what an app asks, natively: gay-server-core's asks module sorts an
 //! ask, and this does the ones that need I/O on tokio (fetch through
 //! src/http.rs, sleep, the database through [`crate::storage`], random
 //! through the OS, channels through [`crate::channels`]).
@@ -8,11 +8,11 @@ use crate::channels::Me;
 use crate::config::AppConfig;
 use crate::storage::Slot;
 use crate::{crypto, http};
-use ys_server_core::password::{self, Own};
+use gay_server_core::password::{self, Own};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-pub use ys_server_core::asks::{failed, reword, sort, Sorted, KINDS};
+pub use gay_server_core::asks::{failed, reword, sort, Sorted, KINDS};
 
 /// What asks need from the server: the app's settings and database (and
 /// the server's metrics, which count them).
@@ -57,7 +57,7 @@ pub fn local(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms
         return Some(random(body));
     }
     if let Some(body) = effect.get("blob") {
-        return Some(match ys_server_core::blobs::parse(body) {
+        return Some(match gay_server_core::blobs::parse(body) {
             Ok(a) => db.blob(a, up, cap, now_ms),
             Err(e) => failed(e),
         });

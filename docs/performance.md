@@ -195,7 +195,7 @@ compiles the prelude in well under a second, so 0.3.0 removed the cache with lib
 
 ## On ysc, the engine's own runtime
 
-ysc (see [crates/ysc](../crates/ysc/README.md)) runs YS in the engine's
+ysc (see [crates/gay-ys](../crates/gay-ys/README.md)) runs YS in the engine's
 process, so none of the costs above apply in the same way:
 
 - **No compile per tick.** Ticks call the driver's `engine-tick` (or `engine-tick-keep`
@@ -216,7 +216,7 @@ process, so none of the costs above apply in the same way:
   (web/render) were two wasm modules then (one since, web/engine), and the view used to cross four times: JSON text
   out of ysc, `JSON.parse`, `JSON.stringify`, and serde_json in the renderer. Now
   `callView` hands it over as packed bytes (src/packed.rs, written by
-  crates/ysc-host/src/pack.rs) that the renderer reads in place through the same
+  crates/gay-ys-host/src/pack.rs) that the renderer reads in place through the same
   `Node` trait. With the swarm probe (1000 entities, a `{rect color}` map each,
   headless Chromium on WebGL2, median ms) a step went from 3.1-3.3 to 2.0-2.1 and a
   draw from 1.5-1.6 to 1.4-1.5. Editors that show hosted games still take JSON,
@@ -253,7 +253,7 @@ ysc compiles a two-argument call of core's own `+ - * /` (`add+`, `sub+`, `mul+`
 `div+`, `add` ...), comparisons (`<`, `lt` ...) and `get+` with a field name (`p.x`) to
 one node that answers two numbers (or a small map and a field name) where it stands,
 reading locals and constants without copying them, and calls the native for anything
-else, so the answers, errors included, are the native's (`crates/ysc/tests/prims.rs`
+else, so the answers, errors included, are the native's (`crates/gay-ys/tests/prims.rs`
 checks every operator against its native on a grid of values). A game that defines its
 own `+` gets its own. Each value is also 24 bytes (it was 64 while a big vector's tree sat
 inside it), so frames, map entries and vectors copy a third of the bytes.
@@ -327,7 +327,7 @@ before the page's ~1 MB native stack runs out, and that the memory limit stops a
 `scripts/vm-parity.sh` checks it against the tree evaluator: ysc's tests and every game
 test suite on the tree evaluator (the usual runs cover the VM), then each game run headless on both, comparing the final picture,
 state, exit code and output byte for byte (`scripts/vm-parity.sh --ticks 600 DIR:INPUT.jsonl`
-for other games). `crates/ysc/tests/vm.rs` compares values and errors program by program.
+for other games). `crates/gay-ys/tests/vm.rs` compares values and errors program by program.
 Before the VM became the default, the run was clean on all 76 games (the repo's and the
 example games, 600 ticks, the stress replays for Nightglow, Bramblekeep and Tidecairn), and
 `gay-engine bench` on the VM was no slower than on the tree evaluator on any game: ticks
@@ -339,7 +339,7 @@ A vector of up to 32 items is one shared slice in ysc (copied whole by a change)
 ones are imbl trees of 64-item chunks. Before the small form, `[1 2 3]` cost a whole chunk,
 about 4 KB (#429), so a state with many small vectors (positions, velocities, `[cx cz]`
 keys, per-chunk lists) was large and its time-travel history filled fast. Measured with
-`cargo run --release -p ysc --example vecbench` (the allocator's count, 10,000 vectors):
+`cargo run --release -p gay-ys --example vecbench` (the allocator's count, 10,000 vectors):
 
 | 10,000 of | before | after |
 |---|---:|---:|
@@ -413,7 +413,7 @@ snake 0.19, sparks 0.28, outliner 1.2 ms), and keeping or loading a frame costs 
 
 A ysc map of up to 32 keys is a vector of pairs: a read scans it and an `assoc` of a shared map
 copies it. Past 32 keys it is a hash index plus an ordered tree, built for big maps keyed by id,
-and an `assoc` there costs about three times as much (`cargo run --release -p ysc --example mapbench`
+and an `assoc` there costs about three times as much (`cargo run --release -p gay-ys --example mapbench`
 times both sides; per-entity maps of 10 to 25 keys, common in games, used to fall on the slow
 side at 9). The vector form is also the smaller one: a 32-key map holds about 1.5 KB and an `assoc`
 copies those 1.5 KB, where the big form holds 25 to 140 KB for 9 to 32 keys and an `assoc` copies
@@ -743,7 +743,7 @@ The baseline in the repository was written in a cloud container (Linux x86_64) w
 `--runs 5`. The floor is tiny (about 0.02 ms), so `x_floor` ratios are large and the
 floor's own noise shows in them. (On libys, before 0.3.0, the floor was about 3 ms and
 `perf/baseline.json` held its numbers.)
-A change to the runtime itself (crates/ysc) is what moves these numbers.
+A change to the runtime itself (crates/gay-ys) is what moves these numbers.
 
 ## Memory over a long run (soak test)
 
@@ -810,7 +810,7 @@ The editor's rise was not a leak but time travel filling up: the editor runs
 with the same 600-state history as `run`, and the 64 MB cap on it measured kept
 states 4 to 25 times too small. ysc's big vectors and big maps are imbl trees that
 allocate whole chunks (a vector chunk is 64 values, about 4 KB; vectors of up to 32 items have a small form now, see "Small vectors" below), and the estimate counted only the items. It now counts chunks and nodes, each
-shared one once (`crates/ysc/tests/retained.rs` checks it against the allocator
+shared one once (`crates/gay-ys/tests/retained.rs` checks it against the allocator
 to within 1.6x). Time travel measures each kept state as what it adds on top of
 the one before it (#202), and that growth estimate is checked against the
 allocator the same way. Driving the editor on `maze` with clicks

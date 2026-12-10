@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 gay-plugin = { path = "../gay-plugin" }
-ysc = { path = "../ysc", default-features = false }
+gay-ys = { path = "../gay-ys", default-features = false }
 # avgc's VM, copied from github.com/Bogay/avgc (crates/avg-vm/UPSTREAM;
 # scripts/sync-avgc.sh refreshes it).
 avg-vm = { path = "../avg-vm" }

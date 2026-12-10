@@ -16,8 +16,8 @@ path = "src/lib.rs"
 
 [dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }
-ys-server-core = { path = "../../../ys-server-core" }
-ysc = { path = "../../../ysc", default-features = false, features = ["json-order"] }
+gay-server-core = { path = "../../../gay-server-core" }
+gay-ys = { path = "../../../gay-ys", default-features = false, features = ["json-order"] }
 # RSA and P-256 (id-token's signature checks) pull in getrandom 0.2, which
 # has no source on plain wasm32: it gets the Worker's, through gs_random.
 getrandom = { version = "0.2", features = ["custom"] }

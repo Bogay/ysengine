@@ -32,10 +32,10 @@ use avg_vm::state::State;
 use avg_vm::vm::{Suspend, Vm, domain};
 use gay_plugin::{NativeFunction, NativePlugin};
 use serde_json::{Value as Json, json};
-use ysc::eval::{R, err};
-use ysc::value::{Value, from_json, to_json};
+use gay_ys::eval::{R, err};
+use gay_ys::value::{Value, from_json, to_json};
 
-/// The plugin, as `ysc_host::plugins` lists it.
+/// The plugin, as `gay_ys_host::plugins` lists it.
 pub struct Avg;
 
 static FUNCTIONS: &[NativeFunction] = &[
@@ -236,7 +236,7 @@ pub enum Answer {
 }
 
 fn answer(f: &str, v: Option<&Value>) -> R<Answer> {
-    let bad = |v: &Value| err(format!("{f}: want an answer of nil, \"advance\", \"idle\", {{\"choose\" i}}, {{\"provide\" value}} or {{\"go\" event}}, got {}", ysc::value::pr_str(v)));
+    let bad = |v: &Value| err(format!("{f}: want an answer of nil, \"advance\", \"idle\", {{\"choose\" i}}, {{\"provide\" value}} or {{\"go\" event}}, got {}", gay_ys::value::pr_str(v)));
     let Some(v) = v else { return Ok(Answer::Resume) };
     match v {
         Value::Nil => Ok(Answer::Resume),

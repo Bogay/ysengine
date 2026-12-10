@@ -1,0 +1,345 @@
+//! YS traps: code that compiles without a word but does not do what it
+//! says. Each is a `correctness` rule (crates/gay-ys-host/src/rules.rs) found
+//! in the Clojure the front end makes, since that is where the surprise
+//! shows: `x =: 1 + 2 * 3` becomes the vector `[1 + 2 * 3]`, and
+//! `clojure.string/join(...)` becomes `(string/join clojure ...)`.
+//!
+//! [`find`] returns each trap's rule id, message and the byte offset in the
+//! Clojure of the list it is in (the caller maps it to a YS line).
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use gay_ys::value::Value;
+
+/// Operators that YS reads as infix only between two operands.
+const OPS: &[&str] = &["+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "==", "!=", "&&", "||"];
+
+/// Calls that read their whole argument (and so never end on `iterate`).
+const REALIZE: &[&str] = &[
+    "vec", "count", "last", "butlast", "doall", "dorun", "into", "set", "sort", "sort-by", "reverse", "mapv", "filterv", "reduce", "frequencies",
+    "group-by", "apply", "run!", "str", "pr-str", "println", "say", "join", "sum", "max", "min",
+];
+
+/// Forms whose value a `\(...)` body would call when another form follows
+/// it: `\(if(a b c) d)` is `((if a b c) d)`.
+const NOT_FNS: &[&str] = &["if", "if-not", "when", "when-not", "do", "let", "cond", "case", "println", "say", "prn", "print", "swap!", "reset!", "def"];
+
+/// Namespaces written with a dot (`clojure.string/join`), which YS reads as
+/// a call on the name before the dot.
+const DOTTED_ROOTS: &[&str] = &["clojure", "java", "cljs"];
+
+pub struct Trap {
+    /// Byte offset of the enclosing list in the Clojure.
+    pub off: usize,
+    pub rule: &'static str,
+    pub msg: String,
+    /// Operators to look for in the YS from the list's line on, since a
+    /// vector has no place of its own (`y =: 1 + 2 * 3`).
+    pub ops: Option<(String, String)>,
+}
+
+fn is_op(v: &Value) -> bool {
+    v.as_sym().is_some_and(|s| OPS.contains(&s))
+}
+
+fn head(v: &Value) -> Option<&str> {
+    match v {
+        Value::List(l) => l.as_slice().first().and_then(Value::as_sym),
+        _ => None,
+    }
+}
+
+/// `(fn [& [_1 _2]] ...)`, what `\(...)` compiles to.
+fn is_fn_literal(items: &[Value]) -> bool {
+    if items.len() != 3 || items[0].as_sym() != Some("fn") {
+        return false;
+    }
+    let Value::Vec(ps) = &items[1] else { return false };
+    let ps: Vec<&Value> = ps.iter().collect();
+    ps.len() == 2
+        && ps[0].as_sym() == Some("&")
+        && matches!(ps[1], Value::Vec(xs) if xs.iter().all(|x| x.as_sym().is_some_and(|s| s.starts_with('_'))))
+}
+
+/// The `_1 _2` a `\\(...)` takes.
+fn fn_params(items: &[Value]) -> Vec<String> {
+    match &items[1] {
+        Value::Vec(ps) => match ps.iter().nth(1) {
+            Some(Value::Vec(xs)) => xs.iter().filter_map(Value::as_sym).map(str::to_string).collect(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// Whether v names one of names outside any `\\(...)` in it.
+fn refers_outside(v: &Value, names: &[String]) -> bool {
+    match v {
+        Value::Sym(s) => names.iter().any(|n| **n == **s),
+        Value::List(l) => !is_fn_literal(l.as_slice()) && l.as_slice().iter().any(|x| refers_outside(x, names)),
+        Value::Vec(xs) => xs.iter().any(|x| refers_outside(x, names)),
+        Value::Map(m) => m.iter().any(|(k, x)| refers_outside(k, names) || refers_outside(x, names)),
+        Value::Set(xs) => xs.iter().any(|x| refers_outside(x, names)),
+        _ => false,
+    }
+}
+
+struct Finder<'a> {
+    at: &'a HashMap<usize, usize>,
+    out: Vec<Trap>,
+    /// How many `\(...)` the walk is inside.
+    in_fn_literal: usize,
+}
+
+impl Finder<'_> {
+    fn push(&mut self, off: usize, rule: &'static str, msg: String) {
+        // One trap of a kind per list.
+        if !self.out.iter().any(|t| t.off == off && t.rule == rule) {
+            self.out.push(Trap { off, rule, msg, ops: None });
+        }
+    }
+
+    /// The offset of the first `\\(...)` in v.
+    fn first_fn_literal(&self, v: &Value) -> Option<usize> {
+        match v {
+            Value::List(l) if is_fn_literal(l.as_slice()) => self.at.get(&(Rc::as_ptr(&l.items) as usize)).copied(),
+            Value::List(l) => l.as_slice().iter().find_map(|x| self.first_fn_literal(x)),
+            Value::Vec(xs) => xs.iter().find_map(|x| self.first_fn_literal(x)),
+            Value::Map(m) => m.iter().find_map(|(k, x)| self.first_fn_literal(k).or_else(|| self.first_fn_literal(x))),
+            _ => None,
+        }
+    }
+
+    /// `x op y op z` among items: YS made a sequence of them, not arithmetic.
+    fn mixed_operators(&mut self, items: &[Value], off: usize) -> bool {
+        for i in 1..items.len().saturating_sub(3) {
+            if is_op(&items[i]) && is_op(&items[i + 2]) && !is_op(&items[i - 1]) && !is_op(&items[i + 1]) && !is_op(&items[i + 3]) {
+                let (a, b) = (items[i].as_sym().unwrap_or(""), items[i + 2].as_sym().unwrap_or(""));
+                self.push(
+                    off,
+                    "mixed-operators",
+                    format!(
+                        "`x {a} y {b} z` is not arithmetic in YS: an expression mixes no operators without parentheses, so these \
+                         became separate values (`{a}` and `{b}` among them); write `(x {a} y) {b} z` or `x {a} (y {b} z)`"
+                    ),
+                );
+                if let Some(t) = self.out.last_mut()
+                    && t.rule == "mixed-operators"
+                    && t.off == off
+                {
+                    t.ops = Some((a.to_string(), b.to_string()));
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    fn walk(&mut self, v: &Value, off: usize) {
+        match v {
+            Value::List(l) => {
+                let off = self.at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(off);
+                self.list(l.as_slice(), off);
+            }
+            Value::Vec(xs) => {
+                let items: Vec<Value> = xs.iter().cloned().collect();
+                // `[...]` written as a vector of names and operators is data;
+                // the trap is YS turning `1 + 2 * 3` into one.
+                self.mixed_operators(&[&[Value::Nil][..], &items].concat(), off);
+                for x in &items {
+                    self.walk(x, off);
+                }
+            }
+            Value::Map(m) => {
+                for (k, x) in m.iter() {
+                    self.walk(k, off);
+                    self.walk(x, off);
+                }
+            }
+            Value::Set(s) => {
+                for x in s.iter() {
+                    self.walk(x, off);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn list(&mut self, items: &[Value], off: usize) {
+        let h = items.first().and_then(Value::as_sym).unwrap_or("");
+        if matches!(h, "quote" | "case" | "condp" | "comment") {
+            return;
+        }
+        if !self.mixed_operators(items, off) {
+            self.operator_in_body(h, items, off);
+        }
+        if is_fn_literal(items) {
+            // `\(filterv(\(get(_ "t") == _1) us))`: the inner `_1` is its
+            // own, so the outer's arguments are used nowhere but inside it.
+            if self.in_fn_literal == 0
+                && let ps = fn_params(items)
+                && !ps.is_empty()
+                && !refers_outside(&items[2], &ps)
+                && let Some(inner) = self.first_fn_literal(&items[2])
+            {
+                self.push(
+                    inner,
+                    "nested-fn-literal",
+                    "a `\\(...)` inside another `\\(...)` whose `_` names are used only in the inner one: there they are the inner one's \
+                     own arguments, not the outer's; write one of them as `fn([x] ...)` or a named `defn`"
+                        .to_string(),
+                );
+            }
+            if let Value::List(body) = &items[2] {
+                let b = body.as_slice();
+                if let Some(hh) = b.first().and_then(head)
+                    && NOT_FNS.contains(&hh)
+                {
+                    self.push(
+                        off,
+                        "fn-literal-many-forms",
+                        format!(
+                            "`\\({hh}(...) ...)` holds two forms, and YS calls the value of the first with the rest (`(({hh} ...) ...)`), \
+                             which fails when it runs; write `fn([x] ...)` with a block body, or one form"
+                        ),
+                    );
+                }
+            }
+            self.in_fn_literal += 1;
+            self.walk(&items[2], off);
+            self.in_fn_literal -= 1;
+            return;
+        }
+        if self.in_fn_literal > 0 {
+            let percent = items.iter().skip(1).any(|x| x.as_sym().is_some_and(|s| s == "%" || s.starts_with('%') && s[1..].chars().all(|c| c.is_ascii_digit() || c == '&')));
+            let rem_of_op = h == "rem" && items.get(1).is_some_and(is_op);
+            if percent || rem_of_op {
+                self.push(
+                    off,
+                    "percent-in-fn-literal",
+                    "`%` is not the argument in a YS `\\(...)`: it is the remainder operator (`\\(+ % 2)` is `rem(+ 2)`); write `_` (or `_1`, `_2`)"
+                        .to_string(),
+                );
+            }
+        }
+        if let Some((ns, f)) = h.split_once('/')
+            && !ns.is_empty()
+            && !f.is_empty()
+            && let Some(root) = items.get(1).and_then(Value::as_sym)
+            && DOTTED_ROOTS.contains(&root)
+        {
+            self.push(
+                off,
+                "namespace-slash",
+                format!("`{root}.{ns}/{f}(...)` is read as `{ns}/{f}({root} ...)`, a call on `{root}`; write `{root}::{ns}/{f}(...)`, or `{ns}/{f}(...)` where that alias exists"),
+            );
+        }
+        let realizes = REALIZE.contains(&h.trim_start_matches('+'));
+        for x in items.iter().skip(1) {
+            if realizes && head(x) == Some("iterate") {
+                let x_off = match x {
+                    Value::List(l) => self.at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(off),
+                    _ => off,
+                };
+                self.push(
+                    x_off,
+                    "unbounded-iterate",
+                    format!("`{h}` reads all of `iterate(...)`, which never ends; take what you need first: `take(n iterate(...))` or `take-while(...)`"),
+                );
+            }
+        }
+        for x in items {
+            self.walk(x, off);
+        }
+    }
+
+    /// `(fn [c] a && b)`: a bare operator among a body's forms.
+    fn operator_in_body(&mut self, h: &str, items: &[Value], off: usize) {
+        let body_from = match h {
+            "fn" | "fn*" => items.iter().position(|x| matches!(x, Value::Vec(_))).map(|i| i + 1),
+            "defn" | "defn-" | "defmacro" => items.iter().skip(2).position(|x| matches!(x, Value::Vec(_))).map(|i| i + 3),
+            "let" | "let*" | "loop" | "when" | "when-not" | "when-let" | "binding" => Some(2),
+            "do" => Some(1),
+            _ => None,
+        };
+        let Some(from) = body_from else { return };
+        let body = items.get(from..).unwrap_or(&[]);
+        if body.len() > 1
+            && let Some(op) = body.iter().find(|x| is_op(x)).and_then(Value::as_sym)
+        {
+            self.push(
+                off,
+                "operator-in-body",
+                format!(
+                    "`{op}` stands alone in a body, so it is a value thrown away and not an operator: YS reads infix only for a whole \
+                     argument; wrap the expression in parentheses, like `fn([c] (a {op} b))`"
+                ),
+            );
+        }
+    }
+}
+
+/// The traps in clj (YS compiled by the front end).
+pub fn find(clj: &str) -> Vec<Trap> {
+    let Ok((forms, lists)) = gay_ys::reader::read_all_with_offsets(clj) else { return Vec::new() };
+    let at: HashMap<usize, usize> = lists.into_iter().collect();
+    let mut f = Finder { at: &at, out: Vec::new(), in_fn_literal: 0 };
+    for form in &forms {
+        f.walk(form, 0);
+    }
+    f.out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(ys: &str) -> Vec<&'static str> {
+        let clj = gay_ys_front::compile(&format!("!ys-0\n{ys}\n")).unwrap();
+        find(&clj).into_iter().map(|t| t.rule).collect()
+    }
+
+    #[test]
+    fn each_trap_from_its_issue() {
+        // docs/yamlscript.md: no precedence, so a vector.
+        assert_eq!(rules("x =: 1 + 2 * 3"), ["mixed-operators"]);
+        assert_eq!(rules("x =: vector(a + b * c)"), ["mixed-operators"]);
+        assert_eq!(rules("defn f(a b c): a + b * c"), ["mixed-operators"]);
+        // #357: an operator alone in a fn body.
+        assert_eq!(rules("x =: filter(fn([c] a && b) xs)"), ["operator-in-body"]);
+        // #423: nested \( and two forms in one.
+        assert_eq!(rules("x =: \\(filterv(\\(get(_ \"t\") == _1) us))"), ["nested-fn-literal"]);
+        assert_eq!(rules("x =: \\(filterv(\\(get(_1 \"t\") == _2) us))"), ["nested-fn-literal"]);
+        assert_eq!(rules("x =: map(\\(if(a b c) d) xs)"), ["fn-literal-many-forms"]);
+        assert_eq!(rules("x =: clojure.string/join(\", \" xs)"), ["namespace-slash"]);
+        // docs/yamlscript.md: % in \(.
+        assert_eq!(rules("x =: map(\\(+ % 2) xs)"), ["percent-in-fn-literal"]);
+        assert_eq!(rules("x =: map(\\(inc(%)) xs)"), ["percent-in-fn-literal"]);
+        assert_eq!(rules("x =: count(iterate(inc 0))"), ["unbounded-iterate"]);
+    }
+
+    #[test]
+    fn the_right_spellings_pass() {
+        for ok in [
+            "x =: a + b + c",
+            "x =: (a + b) * c",
+            "x =: 1 + (2 * 3)",
+            "x =: filter(fn([c] (a && b)) xs)",
+            "x =: reduce(+ 0 xs)",
+            "x =: update(m :a + 1)",
+            "x =: map(\\(_ % 2) xs)",
+            "x =: map(\\(rand-int(5)) xs)",
+            "x =: clojure::string/join(\", \" xs)",
+            "x =: str/join(\", \" xs)",
+            "x =: take(5 iterate(inc 0))",
+            "x =: iterate(inc 0).take(5)",
+            "x =: if((i < j) -0.4 0.4)",
+            "x =: cond(a b c d)",
+            "x =: map(fn([y] map(\\(_ + y) xs)) ys)",
+            "x =: mapcat(\\(map(\\(get(_ \"t\" 0)) get(_ \"keys\" []))) tracks)",
+            "x =: map(\\(ui-number(_ {\"min\" 0})) xs)",
+        ] {
+            assert_eq!(rules(ok), Vec::<&str>::new(), "{ok}");
+        }
+    }
+}

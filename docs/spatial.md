@@ -75,7 +75,7 @@ The same functions in YS are in
 [`crates/gay-spatial/reference.ys`](../crates/gay-spatial/reference.ys): copy it into the
 game's `plugins/spatial/` (and leave `spatial` out of `requires:`) to read or change them;
 they run more slowly. It is the reference the plugin is tested against: both build the same grid and
-give the same lists (`crates/ysc-host/tests/spatial.rs`).
+give the same lists (`crates/gay-ys-host/tests/spatial.rs`).
 
 ## Speed
 

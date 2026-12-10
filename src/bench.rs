@@ -211,7 +211,7 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     let mut ticks = Vec::new();
     // As Game::update calls it: on ysc with the input as a ysc value, and
     // the view kept as one (the renderer reads it in place, src/view.rs).
-    let ysc_input = ysc_host::ysc::value::from_json(&input);
+    let ysc_input = gay_ys_host::gay_ys::value::from_json(&input);
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();
         drop(ys.ysc().call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary: {e}"))?);
@@ -258,7 +258,7 @@ fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     let mut input = json!({});
     crate::fill_input(&mut input, 1.0 / 60.0, 0);
-    let ysc_input = ysc_host::ysc::value::from_json(&input);
+    let ysc_input = gay_ys_host::gay_ys::value::from_json(&input);
     let mut ticks = Vec::new();
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();

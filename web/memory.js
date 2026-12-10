@@ -2,7 +2,7 @@
 // desktop: while the profiler is on, a sample of the state's size and the
 // page's wasm memory once a game second, a growth warning when the state
 // keeps growing, and the report's `memory` section with the state's largest
-// parts (ysc_host::Instance::state_memory). docs/performance.md, "Memory".
+// parts (gay_ys_host::Instance::state_memory). docs/performance.md, "Memory".
 //
 // The browser keeps no time-travel history, so history-bytes is 0. Every
 // runtime on a page shares one wasm memory: heap-bytes is the page's.

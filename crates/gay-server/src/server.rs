@@ -17,7 +17,7 @@
 
 use crate::asks::{has_channel, perform, perform_all, Ctx};
 use crate::blobs::Uploads;
-use ys_server_core::blobs::reply_head;
+use gay_server_core::blobs::reply_head;
 use crate::channels::{Hub, Me, Subscription};
 use crate::metrics::Metrics;
 use crate::storage::Slot;
@@ -239,7 +239,7 @@ impl Pool {
 /// A request waiting for an ask's answer (or, streaming, for its next part
 /// to be pulled).
 struct Pending {
-    k: ysc::value::Value,
+    k: gay_ys::value::Value,
     out: Out,
     asks: usize,
     deadline: Instant,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The register VM (crates/ysc/src/vm.rs, the default) against the tree
+# The register VM (crates/gay-ys/src/vm.rs, the default) against the tree
 # evaluator (GAY_YSC_VM=0, kept for one release): the same results, errors,
 # pictures and states.
 #
@@ -36,7 +36,7 @@ cargo build --release --quiet || exit 1
 
 if [ $tests = 1 ]; then
   echo "== ysc tests on the tree evaluator"
-  if ! GAY_YSC_VM=0 cargo test --release --quiet -p ysc --features cli >"$out/ysc-tests.log" 2>&1; then
+  if ! GAY_YSC_VM=0 cargo test --release --quiet -p gay-ys --features cli >"$out/ysc-tests.log" 2>&1; then
     echo "FAIL ysc tests (see $out/ysc-tests.log)"; rc=1
   fi
   echo "== game, editor and plugin tests on the tree evaluator"

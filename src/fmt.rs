@@ -1,5 +1,5 @@
 //! `gay-engine fmt <game-dir|file.ys>... [--check]`: lay out YS files without
-//! changing what they mean (crates/ysc-host/src/format.rs): trailing
+//! changing what they mean (crates/gay-ys-host/src/format.rs): trailing
 //! whitespace, CRLF line ends and the end of the file. Each result is checked
 //! to compile to the same code, or the file is left alone.
 
@@ -76,7 +76,7 @@ fn ys_files(t: &Path) -> Result<Vec<PathBuf>> {
 /// Format one file; true when it changed (or would, with check).
 fn format_file(path: &Path, check: bool) -> Result<bool> {
     let text = std::fs::read_to_string(path)?;
-    let out = ysc_host::format::format(&text)?;
+    let out = gay_ys_host::format::format(&text)?;
     if out == text {
         return Ok(false);
     }

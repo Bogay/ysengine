@@ -4,8 +4,8 @@ How the engine runs a game's YS, and the YAMLScript traps worth knowing before y
 
 ## How the engine runs YS
 
-The engine has its own YS runtime, ysc: `crates/ys-front` compiles YS to Clojure (a Rust
-port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it, in the engine's process on
+The engine has its own YS runtime, ysc: `crates/gay-ys-front` compiles YS to Clojure (a Rust
+port of YAMLScript 0.3.7's compiler) and `crates/gay-ys` runs it, in the engine's process on
 the desktop and, built to wasm, on the page in the browser. The engine loads
 `prelude + main.ys + driver` once (and again on hot reload). The state never leaves the
 runtime: `src/driver.ys` keeps it in an atom, `engine-current`. Each tick the engine calls
@@ -20,7 +20,7 @@ instance, so a game an editor hosts can't see the editor's names. A pong tick ta
 has the measurements. Runtime errors name the function they happened in and the line of
 its `defn`. Where ysc differs from stock YAMLScript (maps keep insertion order at every
 size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 5 s) is in
-[crates/ysc/README.md](../crates/ysc/README.md). One addition to the language: a
+[crates/gay-ys/README.md](../crates/gay-ys/README.md). One addition to the language: a
 definition's name may take a `prefix/`, `defn trail/push(t p): ...`, which plugins use for
 their names ([plugins.md](plugins.md#names)); stock YAMLScript takes only plain names there.
 
@@ -30,7 +30,7 @@ Until 0.3.0 the engine could also run games on libys, the stock YAMLScript share
 (`--runtime libys`, `GAY_ENGINE_RUNTIME=libys`, `?runtime=libys` with ys.wasm in the browser,
 `bundle --libys` and `bundle --web --wasm`). 0.2.0 was the last release with it. Those flags now
 stop with a message that says so (`?runtime=libys` only logs a warning). What ysc does
-differently from libys, and what to change, is in [crates/ysc/README.md](../crates/ysc/README.md)
+differently from libys, and what to change, is in [crates/gay-ys/README.md](../crates/gay-ys/README.md)
 ("Semantics, and where they differ from libys"). The tools that compared ysc with libys (`scripts/parity.sh`, `get-libys.sh`) are gone too.
 
 ## YAMLScript tips (things that bit me while writing the samples)

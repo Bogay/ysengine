@@ -10,7 +10,7 @@
 //! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
 //! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
 //! - `code` `op` lint|complete|def-of|prelude (`files` {path text}: unsaved
-//!   edits) → what crates/ysc-host/src/code.rs answers: the game's YS
+//!   edits) → what crates/gay-ys-host/src/code.rs answers: the game's YS
 //!   checked, completed and searched without running it (the editor's Code
 //!   tool)
 //! - `watch` `paths` [p ...] → `{"ok" true}`; from then on, when a file in
@@ -353,7 +353,7 @@ impl Files {
 impl Files {
     /// A `code` request (the editor's Code tool): the game's YS files here,
     /// with the request's `files` ({path text}: unsaved edits) over them,
-    /// analyzed with the prelude (crates/ysc-host/src/code.rs).
+    /// analyzed with the prelude (crates/gay-ys-host/src/code.rs).
     fn code(&self, r: &Value) -> Result<Value, String> {
         let req = fs_check::check(r, &self.rules())?;
         // req.at is the folder to check: the game's own, or "root" (checked
@@ -364,14 +364,14 @@ impl Files {
             return Err(format!("code: root {:?} is not a folder", req.shown));
         }
         // A gay-server app (app.yaml here): its one program, with the server
-        // prelude and the packages app.yaml requires (ys-server-core code.rs).
-        // Desktop only: the browser's game core has no ys-server-core.
+        // prelude and the packages app.yaml requires (gay-server-core code.rs).
+        // Desktop only: the browser's game core has no gay-server-core.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(config) = server_app(&dir) {
             let at = Target { user: req.at.user, parts: req.at.parts.iter().cloned().chain(config.main.split('/').map(str::to_string)).collect() };
             let main = self.place(&config.main, &at).ok().and_then(|p| std::fs::read_to_string(p).ok());
             let r = with_lint_config(r, &dir);
-            return crate::ysc_backend::on_big_stack(|| ys_server_core::code::answer(&r, &config, main.as_deref()));
+            return crate::ysc_backend::on_big_stack(|| gay_server_core::code::answer(&r, &config, main.as_deref()));
         }
         let mut disk: Vec<(String, String)> = code_paths(&dir)
             .into_iter()
@@ -384,7 +384,7 @@ impl Files {
         crate::game::add_builtin_texts(&dir, &mut disk);
         let r = with_lint_config(r, &self.root);
         let r = with_addresses(&r, &dir, &disk);
-        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
+        crate::ysc_backend::on_big_stack(|| gay_ys_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
 }
 
@@ -392,24 +392,24 @@ impl Files {
 /// one; an app.yaml that doesn't parse reads as the default settings, so
 /// the code is still checked as the app's.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn server_app(dir: &Path) -> Option<ys_server_core::config::AppConfig> {
+pub fn server_app(dir: &Path) -> Option<gay_server_core::config::AppConfig> {
     let text = std::fs::read_to_string(dir.join("app.yaml")).ok()?;
-    Some(ys_server_core::isolate::config_from_text(&text).unwrap_or_default())
+    Some(gay_server_core::isolate::config_from_text(&text).unwrap_or_default())
 }
 
 /// A lint request with the game's lint.yaml in it (`config`), when root has
-/// one and the request doesn't bring its own (crates/ysc-host/src/rules.rs).
+/// one and the request doesn't bring its own (crates/gay-ys-host/src/rules.rs).
 pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     let mut r = r.clone();
     let lint = r.get("op").and_then(Value::as_str).unwrap_or("lint") == "lint";
     if lint
         && r.get("config").is_none()
-        && let Ok(text) = std::fs::read_to_string(root.join(ysc_host::code::LINT_FILE))
+        && let Ok(text) = std::fs::read_to_string(root.join(gay_ys_host::code::LINT_FILE))
     {
         r["config"] = crate::load::lint_config(&text);
     }
     // The game's rule functions (lint/*.ys), and its packages' lint.yaml and
-    // rule files (crates/ysc-host/src/rulefns.rs, rules.rs `add_package`).
+    // rule files (crates/gay-ys-host/src/rulefns.rs, rules.rs `add_package`).
     if lint && r.get("lint-files").is_none() {
         r["lint-files"] = rule_files(&root.join("lint"), "lint");
     }
@@ -419,7 +419,7 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     if lint && r.get("packages").is_none() {
         let mut pk = serde_json::Map::new();
         for (name, dir) in crate::packs::all(&crate::platform::Native, root) {
-            let config = std::fs::read_to_string(dir.join(ysc_host::code::LINT_FILE)).ok().map(|t| crate::load::lint_config(&t));
+            let config = std::fs::read_to_string(dir.join(gay_ys_host::code::LINT_FILE)).ok().map(|t| crate::load::lint_config(&t));
             let files = rule_files(&dir.join("lint"), &format!("{name}/lint"));
             if config.is_some() || files.as_array().is_some_and(|a| !a.is_empty()) {
                 pk.insert(name, serde_json::json!({"config": config, "files": files}));
@@ -461,7 +461,7 @@ fn rule_files(dir: &Path, shown: &str) -> Value {
     names.into_iter().filter_map(|n| Some(serde_json::json!([format!("{shown}/{n}"), std::fs::read_to_string(dir.join(&n)).ok()?]))).collect()
 }
 
-/// Answer a `code` request (crates/ysc-host/src/code.rs) about the game in
+/// Answer a `code` request (crates/gay-ys-host/src/code.rs) about the game in
 /// root from its files on disk, for `gay-engine lint`.
 pub fn code_answer(root: &Path, r: &Value) -> Result<Value, String> {
     Files::new(root, Access::Read).code(r)
@@ -685,7 +685,7 @@ mod tests {
     #[test]
     fn code_finds_no_errors_in_the_prelude_games_or_editor() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let pre = ysc_host::code::request(&json!({"op": "lint", "only": ["prelude.ys"]}), &[], crate::game::PRELUDE).unwrap();
+        let pre = gay_ys_host::code::request(&json!({"op": "lint", "only": ["prelude.ys"]}), &[], crate::game::PRELUDE).unwrap();
         let errors = |a: &Value| -> Vec<String> {
             a["problems"].as_array().unwrap().iter().filter(|p| p["severity"] == "error").map(|p| p.to_string()).collect()
         };

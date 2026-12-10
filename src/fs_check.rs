@@ -34,14 +34,14 @@ pub fn engine_notices() -> &'static str {
 
 /// The native plugins compiled into this build, as the notices list them:
 /// `{name, version, license, description, notice, purl}`, each key there
-/// when the plugin gives it (`ysc_host::plugins::info`). The purl is a
+/// when the plugin gives it (`gay_ys_host::plugins::info`). The purl is a
 /// built-in plugin's, `pkg:gay/<name>@<version>?engine=<engine version>`
 /// (docs/plugins.md, "Package URLs").
 pub fn plugin_notices() -> Vec<Value> {
-    ysc_host::plugins::all()
+    gay_ys_host::plugins::all()
         .iter()
         .map(|p| {
-            let mut v = ysc_host::plugins::info(*p);
+            let mut v = gay_ys_host::plugins::info(*p);
             if let Some(m) = v.as_object_mut() {
                 m.remove("kind");
                 m.remove("functions");
@@ -326,7 +326,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
     };
     let root = || Target { user: false, parts: Vec::new() };
     if op == "code" {
-        let bad = ysc_host::code::unchecked_files(r);
+        let bad = gay_ys_host::code::unchecked_files(r);
         if !bad.is_empty() {
             return Err(format!("code: files {bad:?} are not checked; only main.ys, src/*.ys and plugins/<name>/*.ys (under \"root\") are"));
         }
@@ -499,7 +499,7 @@ pub fn list_answer(mut entries: Vec<(String, bool, u64)>) -> Value {
 
 /// A `read` answer from the file's bytes: text, data or a PNG's size
 /// (src/load.rs `FsRead`, the fuzzed parser). `ordered`: maps keep the
-/// file's key order, as `ysc::value::ORDERED` maps.
+/// file's key order, as `gay_ys::value::ORDERED` maps.
 pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool) -> Result<Value, String> {
     crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered }).map(|d| d.0).map_err(|e| e.0)
 }

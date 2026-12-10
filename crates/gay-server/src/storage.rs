@@ -382,7 +382,7 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
 /// The migrations of the packages `requires` names (`<package>/<file>`),
 /// then the app's own in `dir/migrations/*.sql`, by name.
 pub fn migrations(dir: &Path, requires: &[String]) -> Result<Vec<(String, String)>, String> {
-    let mut out = ys_server_core::packages::migrations_for(requires)?;
+    let mut out = gay_server_core::packages::migrations_for(requires)?;
     out.extend(app_migrations(dir)?);
     Ok(out)
 }
@@ -439,7 +439,7 @@ impl Slot {
 
     /// Do a blob ask, with the request's uploads (none for `later` work
     /// and scheduled runs).
-    pub fn blob(&self, ask: ys_server_core::blobs::Ask, up: Option<&crate::blobs::Uploads>, cap: usize, now_ms: u64) -> Value {
+    pub fn blob(&self, ask: gay_server_core::blobs::Ask, up: Option<&crate::blobs::Uploads>, cap: usize, now_ms: u64) -> Value {
         match self.get() {
             Ok(s) => self.blobs.perform(ask, s, up, cap, now_ms),
             Err(e) => failed(e),

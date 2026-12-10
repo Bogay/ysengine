@@ -58,7 +58,7 @@ pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str, 
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     let why = |name: &str| missing.get(name).and_then(Value::as_str).map(str::to_string);
-    let native = ysc_host::plugins::names();
+    let native = gay_ys_host::plugins::names();
     if let Err(e) = capabilities::check_requires_with(Some(&need), why, "browser", &packages, &[], &native) {
         return Ok(Some(e.to_string()));
     }
@@ -76,10 +76,10 @@ pub fn plugin_capabilities(manifests_json: &str, loaded_json: &str) -> Result<St
     Ok(serde_json::to_string(&plugin_manifest::capabilities_of(&ms, &loaded, capabilities::ALL)).unwrap_or_default())
 }
 
-/// The native plugins in this module (`ysc_host::plugins`), by name.
+/// The native plugins in this module (`gay_ys_host::plugins`), by name.
 #[wasm_bindgen(js_name = nativePlugins)]
 pub fn native_plugins() -> Vec<String> {
-    ysc_host::plugins::names().into_iter().map(str::to_string).collect()
+    gay_ys_host::plugins::names().into_iter().map(str::to_string).collect()
 }
 
 /// The slot a `save` or `_save` effect (as JSON) writes, `{"key", "slot"}`
@@ -131,7 +131,7 @@ fn manifest_pairs(manifests: &Value) -> Vec<(String, String)> {
 pub fn plugin_setup(files_json: &str, manifests_json: &str) -> Result<String, JsError> {
     let files: Vec<String> = serde_json::from_value(parse("sources", files_json)?).map_err(|e| JsError::new(&format!("sources: {e}")))?;
     let manifests = manifest_pairs(&parse("plugin manifests", manifests_json)?);
-    let natives = ysc_host::plugins::names();
+    let natives = gay_ys_host::plugins::names();
     let others: Vec<&str> = capabilities::ALL.iter().copied().chain(natives.iter().copied()).collect();
     let s = plugin_manifest::setup(&files, &manifests, &others).map_err(|e| JsError::new(&e))?;
     Ok(json!({ "line": s.line, "names": s.names, "warnings": s.warnings }).to_string())

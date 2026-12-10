@@ -1066,7 +1066,7 @@ mod tests {
         out.into_inner()
     }
 
-    // ys-server-core includes this file too; the server decodes no pictures.
+    // gay-server-core includes this file too; the server decodes no pictures.
     #[cfg(not(server_core))]
     #[test]
     fn image_requests_are_checked_and_decoded() {

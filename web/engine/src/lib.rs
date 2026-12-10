@@ -1,6 +1,6 @@
 //! GAY Engine in the browser, as one wasm module (web/wasm.js loads it):
 //!
-//! - [`runtime`]: the YS runtime (ys-front + ysc through crates/ysc-host), one
+//! - [`runtime`]: the YS runtime (gay-ys-front + ysc through crates/gay-ys-host), one
 //!   `YsInstance` per game;
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
 //!   compiled unchanged, with the helpers the page needs from src/ (font

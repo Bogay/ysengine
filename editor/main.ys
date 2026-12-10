@@ -95,7 +95,7 @@ defn init(env):
 # A gay-server app (an app.yaml in the folder, docs/server.md): no game to
 # host or play and no scenes, so the editor opens its program in the Code
 # tool, whose problems, completion and definitions come from the server
-# prelude (ys-server-core code.rs). `gay-server dev` runs it.
+# prelude (gay-server-core code.rs). `gay-server dev` runs it.
 defn ed-server-app-init(s main prefs):
   code =: ed-code-open({"files" [main] "listed" true} main)
   s =: merge(s {"server-app" main "tool" "code" "msg" str("gay-server app - " main " in the Code tool; run it with gay-server dev")})

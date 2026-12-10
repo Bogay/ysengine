@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 fn app(name: &str, main: &str, yaml: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gay-server-uploads-{name}-{}", std::process::id()));

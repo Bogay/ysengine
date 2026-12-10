@@ -23,13 +23,13 @@ thread_local! {
 /// answers the engine would give pick effects `picks` against `view`, as a
 /// run without a GPU gives them, with mesh picks read from the game's
 /// `assets/`. An error outside `gay-engine test`.
-fn test_picks(a: &[ysc_host::ysc::value::Value]) -> ysc_host::ysc::eval::R<ysc_host::ysc::value::Value> {
-    use ysc_host::ysc::value::{from_json, to_json};
+fn test_picks(a: &[gay_ys_host::gay_ys::value::Value]) -> gay_ys_host::gay_ys::eval::R<gay_ys_host::gay_ys::value::Value> {
+    use gay_ys_host::gay_ys::value::{from_json, to_json};
     let Some((dir, logical)) = TESTING.with(|t| t.borrow().clone()) else {
-        return ysc_host::ysc::eval::err("engine-test-picks works only in gay-engine test");
+        return gay_ys_host::gay_ys::eval::err("engine-test-picks works only in gay-engine test");
     };
     let view = to_json(&a[0]);
-    let picks: Vec<Value> = match to_json(a.get(1).unwrap_or(&ysc_host::ysc::value::Value::Nil)) {
+    let picks: Vec<Value> = match to_json(a.get(1).unwrap_or(&gay_ys_host::gay_ys::value::Value::Nil)) {
         Value::Array(p) => p,
         Value::Null => Vec::new(),
         other => vec![other],
@@ -72,10 +72,10 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {
-            ysc_host::wasm_check_twice(self.0);
+            gay_ys_host::wasm_check_twice(self.0);
         }
     }
-    let _restore = Restore(ysc_host::wasm_check_twice(true));
+    let _restore = Restore(gay_ys_host::wasm_check_twice(true));
     let name = file.strip_prefix(dir).unwrap_or(file).display().to_string();
     let body = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let fail = |msg: String| Ok(FileResult { name: name.clone(), failures: vec![msg] });
@@ -432,7 +432,7 @@ mod wasm_tests {
         assert_eq!(state.failures.len(), 1);
         assert!(state.failures[0].contains("tally-next gave 1 and then 2"), "{:?}", state.failures);
         // Only while a test runs.
-        assert!(!ysc_host::wasm_check_twice(false));
+        assert!(!gay_ys_host::wasm_check_twice(false));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

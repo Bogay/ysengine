@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 #[global_allocator]
-static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 const MAIN: &str = r#"routes =::
 - [PUT, /files/*, put-file, {upload: true}]
@@ -192,7 +192,7 @@ fn keep_and_send_files() {
 #[test]
 fn keys() {
     use gay_server::isolate::Reply;
-    use ys_server_core::blobs::check_key;
+    use gay_server_core::blobs::check_key;
     for ok in ["a", "pics/cat.png", "日本/語", "a b/c"] {
         assert!(check_key(ok).is_ok(), "{ok}");
     }

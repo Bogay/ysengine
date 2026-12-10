@@ -3,10 +3,10 @@
 # that passes holds for all of them, not just the ones a test or the fuzzer
 # picked. The proofs live beside the code, in `#[cfg(kani)] mod proofs`:
 #
-#   crates/ysc/src/reader.rs     a \u escape never panics and reads hex right
+#   crates/gay-ys/src/reader.rs     a \u escape never panics and reads hex right
 #
 #   scripts/kani.sh                 # every proof (scripts/check.sh --full)
-#   scripts/kani.sh ysc unicode     # one crate's proofs matching a name
+#   scripts/kani.sh gay-ys unicode  # one crate's proofs matching a name
 #
 # Needs Kani (installed when missing, about 2 minutes):
 #   cargo install --locked kani-verifier && cargo kani setup
@@ -20,7 +20,7 @@ if ! cargo kani --version >/dev/null 2>&1; then
     cargo kani setup
 fi
 
-crates=(ysc)
+crates=(gay-ys)
 filter=()
 if [ $# -gt 0 ]; then
     crates=("$1")

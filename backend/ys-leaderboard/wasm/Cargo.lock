@@ -80,6 +80,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "gay-ys"
+version = "0.3.0"
+dependencies = [
+ "imbl",
+ "indexmap",
+ "libm",
+ "regex",
+ "serde_json",
+ "sha2",
+ "smallvec",
+ "thiserror",
+]
+
+[[package]]
+name = "gay-ys-front"
+version = "0.3.0"
+dependencies = [
+ "regex",
+ "thiserror",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -325,34 +347,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "ys-front"
-version = "0.3.0"
-dependencies = [
- "regex",
- "thiserror",
-]
-
-[[package]]
 name = "ys-worker"
 version = "0.3.0"
 dependencies = [
+ "gay-ys",
+ "gay-ys-front",
  "serde_json",
- "ys-front",
- "ysc",
-]
-
-[[package]]
-name = "ysc"
-version = "0.3.0"
-dependencies = [
- "imbl",
- "indexmap",
- "libm",
- "regex",
- "serde_json",
- "sha2",
- "smallvec",
- "thiserror",
 ]
 
 [[package]]

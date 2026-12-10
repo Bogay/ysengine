@@ -19,8 +19,8 @@ use ratatui_widgets::borders::{BorderType, Borders};
 use ratatui_widgets::clear::Clear;
 use ratatui_widgets::list::{List, ListDirection, ListItem, ListState};
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
-use ysc::eval::{R, err};
-use ysc::value::Value;
+use gay_ys::eval::{R, err};
+use gay_ys::value::Value;
 
 /// How deep nodes may nest.
 const MAX_DEPTH: usize = 64;
@@ -415,7 +415,7 @@ pub(crate) fn block_inner(fields: &Fields, slot: Rect) -> R<Rect> {
 fn without_area(v: &Value) -> Value {
     let Value::Map(m) = v else { return v.clone() };
     let pairs = m.iter().filter(|(k, _)| read::key_name(k) != Some("area")).map(|(k, v)| (k.clone(), v.clone())).collect();
-    Value::map(ysc::map::Map::from_distinct(pairs))
+    Value::map(gay_ys::map::Map::from_distinct(pairs))
 }
 
 /// `[col row w h]`, cut to the grid.

@@ -28,7 +28,7 @@ pub fn json() -> bool {
 }
 
 fn now() -> String {
-    ys_server_core::config::utc_time(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0))
+    gay_server_core::config::utc_time(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0))
 }
 
 fn put(fields: Map<String, Json>) {

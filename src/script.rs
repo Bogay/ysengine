@@ -1,5 +1,5 @@
 //! `gay-engine script FILE [ARGS..]`: run a YS file as a command-line tool
-//! (docs/scripts.md). ys-server-core's [`Script`] runs the code; this does
+//! (docs/scripts.md). gay-server-core's [`Script`] runs the code; this does
 //! its asks: files, the standard input, other programs, fetch, sleep, random
 //! and crypto, one at a time, or at once for `ask-all`. `--test` gives the
 //! asks a test file's answers instead, and `--record` writes one.
@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use ys_server_core::script::{Script, Start, Step};
-use ysc_host::ysc;
-use ysc::eval::R;
-use ysc::value::Value as YsValue;
+use gay_server_core::script::{Script, Start, Step};
+use gay_ys_host::gay_ys;
+use gay_ys::eval::R;
+use gay_ys::value::Value as YsValue;
 
 pub const USAGE: &str = "usage: gay-engine script FILE.ys [ARGS..]
        gay-engine script --test FILE.ys [NAME]      run FILE.test.yaml's tests
@@ -116,7 +116,7 @@ fn test_file(file: &str, src: &str, filter: Option<&str>) -> Result<i32, String>
     let p = path.display().to_string();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("script --test: {p}: {e}"))?;
     let crate::load::Yaml(v) = crate::load::load::<crate::load::Yaml>(&text).map_err(|e| format!("{p}: {}", e.0))?;
-    let tests = ys_server_core::script::check_tests(&p, &v)?;
+    let tests = gay_server_core::script::check_tests(&p, &v)?;
     let (mut passed, mut failed) = (0, 0);
     for t in tests.iter().filter(|t| filter.is_none_or(|f| t.name.contains(f))) {
         match run_test(file, src, t) {
@@ -141,7 +141,7 @@ fn tests_path(file: &str) -> std::path::PathBuf {
 
 /// Run one test: each ask takes the next answer, and the run must end as
 /// the test says.
-fn run_test(file: &str, src: &str, t: &ys_server_core::script::ScriptTest) -> Result<(), String> {
+fn run_test(file: &str, src: &str, t: &gay_server_core::script::ScriptTest) -> Result<(), String> {
     SINK.with(|s| *s.borrow_mut() = Sink::Capture(String::new(), String::new()));
     let start = Start { name: file, src, args: &t.args, env: &t.env, cwd: &t.cwd };
     let mut answers = t.answers.iter();
@@ -155,7 +155,7 @@ fn run_test(file: &str, src: &str, t: &ys_server_core::script::ScriptTest) -> Re
                 return Err("(no answer)".to_string());
             };
             if let Some(w) = &a.ask
-                && !ys_server_core::config::partial(w, effect)
+                && !gay_server_core::config::partial(w, effect)
             {
                 wrong = Some(format!("ask {n} is {effect}\n  the test wants {w}"));
                 return Err("(a different ask)".to_string());
@@ -253,14 +253,14 @@ fn perform(effect: &Value) -> Result<Value, String> {
             }
             None => failed("sleep wants milliseconds"),
         },
-        "random" => ys_server_core::crypto::random(body, |b| getrandom::fill(b).map_err(|e| e.to_string())),
+        "random" => gay_server_core::crypto::random(body, |b| getrandom::fill(b).map_err(|e| e.to_string())),
         "sql" | "sql-batch" | "kv" | "blob" | "channel" | "password-hash" | "password-check" => {
             failed(format!("{kind} is for gay-server apps, not scripts"))
         }
-        k => match ys_server_core::crypto::perform(effect, now_ms()) {
+        k => match gay_server_core::crypto::perform(effect, now_ms()) {
             Some(a) => a,
             None => {
-                let mut kinds: Vec<&str> = ys_server_core::script::SCRIPT_KINDS.to_vec();
+                let mut kinds: Vec<&str> = gay_server_core::script::SCRIPT_KINDS.to_vec();
                 kinds.extend(["fetch", "sleep", "random", "hash", "hmac", "same", "jwt", "sign-jwt"]);
                 failed(format!("unknown ask {k:?} (asks in scripts: {})", kinds.join(", ")))
             }
@@ -279,8 +279,8 @@ fn fetch(body: &Value) -> Value {
     let host = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_string));
     let allow: Vec<String> = host.into_iter().collect();
     match crate::http::check(&e, &allow) {
-        Ok(req) => ys_server_core::asks::reword(crate::http::send(&req).value),
-        Err(a) => ys_server_core::asks::reword(a),
+        Ok(req) => gay_server_core::asks::reword(crate::http::send(&req).value),
+        Err(a) => gay_server_core::asks::reword(a),
     }
 }
 
@@ -556,7 +556,7 @@ fn text_of(a: &[YsValue], sep: &str) -> String {
         if i > 0 {
             s.push_str(sep);
         }
-        ysc::value::print(x, false, &mut s);
+        gay_ys::value::print(x, false, &mut s);
     }
     s
 }
@@ -582,7 +582,7 @@ fn warn(a: &[YsValue]) -> R<YsValue> {
 }
 
 /// The engine's yaml/load and yaml/dump, and printing that goes out at once.
-fn install(inst: &mut ysc_host::Instance) {
+fn install(inst: &mut gay_ys_host::Instance) {
     crate::yaml_fns::install(inst);
     inst.define_native("clojure.core/say", say, 0);
     inst.define_native("clojure.core/println", println_fn, 0);
@@ -665,12 +665,12 @@ defn main():
 
     #[test]
     fn a_test_file_passes_and_a_wrong_one_says_why() {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/ys-server-core/tests/scripts/count.ys");
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/gay-server-core/tests/scripts/count.ys");
         let src = std::fs::read_to_string(file).unwrap();
         assert_eq!(test_file(file, &src, None), Ok(0));
         let t = |answers: serde_json::Value, exit: i32| {
             let v = json!([{"name": "x", "args": ["d"], "answers": answers, "exit": exit}]);
-            let mut ts = ys_server_core::script::check_tests("t", &v).unwrap();
+            let mut ts = gay_server_core::script::check_tests("t", &v).unwrap();
             run_test(file, &src, &ts.remove(0))
         };
         assert_eq!(t(json!([{"answer": []}]), 1), Ok(()));

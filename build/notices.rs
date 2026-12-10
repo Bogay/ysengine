@@ -21,7 +21,7 @@
 //! section again here from the lockfile it is building with, the app's
 //! crates included ([`write_yaml`]). The native plugins themselves (name,
 //! version, licence, notice) are added when the engine runs, from
-//! `ysc_host::plugins` (src/fs_check.rs `engine_notices`).
+//! `gay_ys_host::plugins` (src/fs_check.rs `engine_notices`).
 
 use serde_json::{json, Value};
 use std::{

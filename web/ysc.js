@@ -1,4 +1,4 @@
-// The engine's own YS runtime in the browser: ys-front + ysc compiled to wasm
+// The engine's own YS runtime in the browser: gay-ys-front + ysc compiled to wasm
 // (in the engine's module, web/wasm.js), opened by web/ys.js. eval(source)
 // and call(name, ...args) resolve to {data} or {error}.
 //
@@ -11,7 +11,7 @@ import { loadEngine as loadModule, WASM_URL } from './wasm.js';
 
 /** The editor's Code tool: answer a {"fs" "code" ...} request for a game
  *  whose YS files are `files` ({path: text}) with this prelude
- *  (crates/ysc-host/src/code.rs). Loads the engine's module if nothing did. */
+ *  (crates/gay-ys-host/src/code.rs). Loads the engine's module if nothing did. */
 export async function codeRequest(req, files, prelude, wasmUrl = WASM_URL) {
   const m = await loadModule(wasmUrl);
   const r = JSON.parse(m.code_request(JSON.stringify(req), JSON.stringify(files), prelude));
@@ -99,7 +99,7 @@ export class Ysc {
     return this.run((i) => { i.set_call_limit(ms); return '{"ok":null}'; });
   }
 
-  /** The profiler (ysc_host::Instance::profile): on/off, and the rows
+  /** The profiler (gay_ys_host::Instance::profile): on/off, and the rows
    *  counted since it was turned on or last taken. */
   profile(on) {
     return this.run((i) => { i.profile(on); return '{"ok":null}'; });
@@ -109,7 +109,7 @@ export class Ysc {
     return this.run((i) => `{"ok":${i.profile_take()}}`);
   }
 
-  /** The rows, the call tree and the timeline (ysc_host::Instance::profile_take_all). */
+  /** The rows, the call tree and the timeline (gay_ys_host::Instance::profile_take_all). */
   profileTakeAll() {
     return this.run((i) => `{"ok":${i.profile_take_all()}}`);
   }
@@ -131,7 +131,7 @@ export class Ysc {
   }
 
   /** The state's size, counts and largest parts
-   *  (ysc_host::Instance::state_memory). */
+   *  (gay_ys_host::Instance::state_memory). */
   stateMemory(top, depth) {
     return this.run((i) => `{"ok":${i.state_memory(top, depth)}}`);
   }
@@ -146,7 +146,7 @@ export class Ysc {
     });
   }
 
-  /** The debugger (crates/ysc-host/src/debug.rs): each answers its state. */
+  /** The debugger (crates/gay-ys-host/src/debug.rs): each answers its state. */
   debug(cfg) {
     return this.run((i) => `{"ok":${i.debug(JSON.stringify(cfg))}}`);
   }
@@ -172,7 +172,7 @@ export class Ysc {
   /** Set the memory limit for game code, in MB (none: the default, 1024):
    *  past it a call stops with an error instead of the tab running out of
    *  memory. Every runtime on the page shares the one wasm memory, so the
-   *  limit is the page's (see crates/ysc/src/mem.rs). */
+   *  limit is the page's (see crates/gay-ys/src/mem.rs). */
   setMemoryLimit(mb) {
     return this.ready.then(() => {
       this.mod.set_memory_limit(Number.isInteger(mb) && mb > 0 ? Math.min(mb, 4095) : 0);

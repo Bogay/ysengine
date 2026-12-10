@@ -1,4 +1,4 @@
-//! The `blob` ask natively (ys-server-core's blobs module checks it): files
+//! The `blob` ask natively (gay-server-core's blobs module checks it): files
 //! in a folder (app.yaml `blobs:`, `.data/blobs/` by default) and their
 //! key, size, type and hash in the app's SQLite file (table `_blobs`).
 //!
@@ -15,9 +15,9 @@ use serde_json::{json, Value};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use ys_server_core::asks::failed;
-use ys_server_core::blobs::{missing, read_answer, read_span, upload, Ask, Meta, Source};
-use ys_server_core::request::Upload;
+use gay_server_core::asks::failed;
+use gay_server_core::blobs::{missing, read_answer, read_span, upload, Ask, Meta, Source};
+use gay_server_core::request::Upload;
 
 /// A request's uploads: its body and where each upload is in it. Kept while
 /// the request lasts, for `blob put` and `read-upload`.
@@ -97,7 +97,7 @@ impl Folder {
                         if t.len() > cap {
                             return Ok(failed(format!("blob put: the text is more than {} KB (limits.body-kb)", cap >> 10)));
                         }
-                        (t.as_bytes(), ys_server_core::crypto::sha256_hex(t.as_bytes()), content_type.unwrap_or_else(|| TEXT_TYPE.into()))
+                        (t.as_bytes(), gay_server_core::crypto::sha256_hex(t.as_bytes()), content_type.unwrap_or_else(|| TEXT_TYPE.into()))
                     }
                 };
                 let _held = self.lock.lock().unwrap();
@@ -184,7 +184,7 @@ impl Folder {
             Ask::Package { handle, did } => {
                 let Some(up) = up else { return Ok(failed(format!("no upload {handle:?}: only a request's own asks can check its uploads"))) };
                 match upload(&up.list, &handle) {
-                    Ok(u) => ys_server_core::gaypkg::check(&up.body[u.start..u.end], did.as_ref()),
+                    Ok(u) => gay_server_core::gaypkg::check(&up.body[u.start..u.end], did.as_ref()),
                     Err(a) => a,
                 }
             }

@@ -1,5 +1,5 @@
 // node web/packed.test.mjs: the engine's module (web/engine/pkg) unpacks a
-// view packed by crates/ysc-host/src/pack.rs (src/testdata/packed/view.bin,
+// view packed by crates/gay-ys-host/src/pack.rs (src/testdata/packed/view.bin,
 // written and checked by `cargo test ysc_nodes_read_as_their_json`) into
 // the same values as the view's JSON (view.json), for the page's code that
 // reads a view. Skipped when web/engine/pkg is not built (scripts/build-web.sh).

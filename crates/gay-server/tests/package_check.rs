@@ -2,7 +2,7 @@
 //! The flows over HTTP are in backend/registry/e2e.mjs.
 
 use serde_json::json;
-use ys_server_core::gaypkg::check;
+use gay_server_core::gaypkg::check;
 
 const TRAIL: &[u8] = include_bytes!("../../../backend/registry/test/trail-1.0.0.gay");
 

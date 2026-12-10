@@ -495,9 +495,9 @@ version = "0.3.0"
 dependencies = [
  "avg-vm",
  "gay-plugin",
+ "gay-ys",
  "serde",
  "serde_json",
- "ysc",
 ]
 
 [[package]]
@@ -520,7 +520,7 @@ name = "gay-guest"
 version = "0.3.0"
 dependencies = [
  "gay-guest-abi",
- "ysc",
+ "gay-ys",
 ]
 
 [[package]]
@@ -532,9 +532,9 @@ name = "gay-markdown"
 version = "0.3.0"
 dependencies = [
  "gay-plugin",
+ "gay-ys",
  "pulldown-cmark",
  "serde_json",
- "ysc",
 ]
 
 [[package]]
@@ -542,15 +542,42 @@ name = "gay-nav"
 version = "0.3.0"
 dependencies = [
  "gay-plugin",
- "ysc",
+ "gay-ys",
 ]
 
 [[package]]
 name = "gay-plugin"
 version = "0.3.0"
 dependencies = [
+ "gay-ys",
  "serde_json",
- "ysc",
+]
+
+[[package]]
+name = "gay-server-core"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "flate2",
+ "gay-ys",
+ "gay-ys-host",
+ "hmac",
+ "p256",
+ "rsa",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2",
+ "tar",
+ "thiserror",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "zip",
 ]
 
 [[package]]
@@ -558,10 +585,10 @@ name = "gay-server-worker"
 version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
+ "gay-server-core",
+ "gay-ys",
  "getrandom 0.2.17",
  "serde_json",
- "ys-server-core",
- "ysc",
 ]
 
 [[package]]
@@ -569,7 +596,7 @@ name = "gay-spatial"
 version = "0.3.0"
 dependencies = [
  "gay-plugin",
- "ysc",
+ "gay-ys",
 ]
 
 [[package]]
@@ -577,8 +604,8 @@ name = "gay-synth"
 version = "0.3.0"
 dependencies = [
  "gay-plugin",
+ "gay-ys",
  "libm",
- "ysc",
 ]
 
 [[package]]
@@ -587,7 +614,7 @@ version = "0.3.0"
 dependencies = [
  "csv",
  "gay-plugin",
- "ysc",
+ "gay-ys",
 ]
 
 [[package]]
@@ -595,11 +622,11 @@ name = "gay-tui"
 version = "0.3.0"
 dependencies = [
  "gay-plugin",
+ "gay-ys",
  "ratatui-core",
  "ratatui-widgets",
  "unicode-segmentation",
  "unicode-width",
- "ysc",
 ]
 
 [[package]]
@@ -608,8 +635,8 @@ version = "0.3.0"
 dependencies = [
  "gay-guest",
  "gay-guest-abi",
+ "gay-ys",
  "wasmi",
- "ysc",
 ]
 
 [[package]]
@@ -617,8 +644,53 @@ name = "gay-yarn"
 version = "0.3.0"
 dependencies = [
  "gay-plugin",
+ "gay-ys",
  "serde_json",
- "ysc",
+]
+
+[[package]]
+name = "gay-ys"
+version = "0.3.0"
+dependencies = [
+ "imbl",
+ "indexmap",
+ "libm",
+ "regex",
+ "serde_json",
+ "sha2",
+ "smallvec",
+ "thiserror",
+]
+
+[[package]]
+name = "gay-ys-front"
+version = "0.3.0"
+dependencies = [
+ "regex",
+ "thiserror",
+]
+
+[[package]]
+name = "gay-ys-host"
+version = "0.3.0"
+dependencies = [
+ "gay-avg",
+ "gay-blender",
+ "gay-extra",
+ "gay-guest",
+ "gay-markdown",
+ "gay-nav",
+ "gay-plugin",
+ "gay-spatial",
+ "gay-synth",
+ "gay-table",
+ "gay-tui",
+ "gay-wasm",
+ "gay-yarn",
+ "gay-ys",
+ "gay-ys-front",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -2053,78 +2125,6 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "synstructure",
-]
-
-[[package]]
-name = "ys-front"
-version = "0.3.0"
-dependencies = [
- "regex",
- "thiserror",
-]
-
-[[package]]
-name = "ys-server-core"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "argon2",
- "base64 0.22.1",
- "ed25519-dalek",
- "flate2",
- "hmac",
- "p256",
- "rsa",
- "rustls-native-certs",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2",
- "tar",
- "thiserror",
- "unicode-normalization",
- "ureq",
- "url",
- "ysc",
- "ysc-host",
- "zip",
-]
-
-[[package]]
-name = "ysc"
-version = "0.3.0"
-dependencies = [
- "imbl",
- "indexmap",
- "libm",
- "regex",
- "serde_json",
- "sha2",
- "smallvec",
- "thiserror",
-]
-
-[[package]]
-name = "ysc-host"
-version = "0.3.0"
-dependencies = [
- "gay-avg",
- "gay-blender",
- "gay-extra",
- "gay-guest",
- "gay-markdown",
- "gay-nav",
- "gay-plugin",
- "gay-spatial",
- "gay-synth",
- "gay-table",
- "gay-tui",
- "gay-wasm",
- "gay-yarn",
- "serde_json",
- "thiserror",
- "ys-front",
- "ysc",
 ]
 
 [[package]]
