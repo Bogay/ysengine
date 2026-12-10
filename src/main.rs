@@ -208,6 +208,14 @@ fn apply_effects(
             if let Some(w) = window {
                 w.set_title(t);
             }
+        } else if e.get("window-drag").is_some() {
+            // Only while a mouse button is held: the window then follows
+            // the mouse until it is let go (a window with no title bar).
+            if let (Some(w), true) = (window, live)
+                && let Err(err) = w.drag_window()
+            {
+                eprintln!("window-drag: {err}");
+            }
         } else if let Some(f) = e.get("fullscreen") {
             if let Some(w) = window {
                 let on = match f {
@@ -765,6 +773,8 @@ struct Win {
     surface: wgpu::Surface<'static>,
     surface_config: wgpu::SurfaceConfiguration,
     gpu: gpu::Gpu,
+    /// How the window looks now (config `decorations` and the rest).
+    looks: windowfx::Looks,
 }
 
 struct App {
@@ -1719,6 +1729,10 @@ impl App {
         if let Some(p) = w.gpu.set_hdr(self.game.config.hdr) {
             eprintln!("{p}");
         }
+        if self.game.config.looks != w.looks {
+            self.game.config.looks.apply(&w.looks, &w.window);
+            w.looks = windowfx::Looks { transparent: w.looks.transparent, ..self.game.config.looks };
+        }
         w.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -1799,9 +1813,15 @@ impl App {
             .with_title(&cfg.title)
             .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * zoom, cfg.height as f64 * zoom))
             .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
-            .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
+            .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)))
+            .with_transparent(cfg.looks.transparent)
+            .with_decorations(cfg.looks.decorations)
+            .with_window_level(cfg.looks.level());
         self.cfg_fullscreen = cfg.fullscreen;
+        let looks = cfg.looks;
         let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
+        // The rest of the looks are set; clicks are the one left.
+        looks.apply(&windowfx::Looks { click_through: false, ..looks }, &window);
         let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
         let (mut gpu, adapter) =
             pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
@@ -1811,13 +1831,22 @@ impl App {
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .context("the graphics adapter can't draw to this window; updating the graphics drivers may help")?;
         surface_config.format = gpu.format;
+        if looks.transparent {
+            match gpu::see_through_mode(&surface.get_capabilities(&adapter).alpha_modes) {
+                Some(m) => {
+                    surface_config.alpha_mode = m;
+                    gpu.transparent = true;
+                }
+                None => eprintln!("transparent: this graphics driver only draws opaque windows, so the window is opaque"),
+            }
+        }
         surface.configure(&gpu.device, &surface_config);
         self.last = Instant::now();
         // init's meshes exist before the first frame draws the view that names them.
         for e in self.game.take_init_meshes() {
             gpu.mesh_effect(&e);
         }
-        self.win = Some(Win { window, surface, surface_config, gpu });
+        self.win = Some(Win { window, surface, surface_config, gpu, looks });
         self.update_screen();
         Ok(())
     }
@@ -2920,9 +2949,10 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     } else {
         hosts.game_dir = Some(game.dir.clone());
     }
+    let instance = gpu::instance_for(game.config.looks.transparent);
     let mut app = App {
         game,
-        instance: gpu::instance(),
+        instance,
         win: None,
         input: Input::default(),
         gamepads: gamepad::Gamepads::open(),
@@ -3125,7 +3155,13 @@ impl Headless {
         let game = &self.game;
         let px = |n: u32| ((n as f64 * scale).round() as u32).max(1);
         let out = (px(self.size.0), px(self.size.1));
-        self.gpu.render_to_image_at(self.size, out, game.config.background, game.view.nodes(), game.error.as_deref())
+        // A see-through game's shot keeps its alpha (as straight alpha, as PNGs have it).
+        self.gpu.transparent = game.config.looks.transparent;
+        let mut img = self.gpu.render_to_image_at(self.size, out, game.config.background, game.view.nodes(), game.error.as_deref())?;
+        if self.gpu.transparent {
+            gpu::unpremultiply(&mut img);
+        }
+        Ok(img)
     }
 
     /// `--profile`'s table, after the run.

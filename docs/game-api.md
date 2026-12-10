@@ -77,6 +77,10 @@ defn config()::
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this; auto: the biggest whole zoom that fits the screen
   icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
+  transparent: false # true: the window is see-through where the frame is clear (see Window looks)
+  decorations: true  # false: no title bar or border (drag the window with the window-drag effect)
+  always-on-top: false # true: the window stays above other windows
+  click-through: false # true: clicks go through the window to the desktop or app under it
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
   rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
@@ -96,7 +100,7 @@ defn config()::
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the
 game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
-otherwise ignored, so a game made for a newer engine still runs. `zoom`, `relay`, `netcode`, `rollback-window`, `seats` and `max-players` are read
+otherwise ignored, so a game made for a newer engine still runs. `zoom`, `transparent`, `relay`, `netcode`, `rollback-window`, `seats` and `max-players` are read
 when the game starts: changing them during a hot reload warns that a restart is needed.
 
 `engine` makes a game fail with a clear error on an engine older than it needs
@@ -161,6 +165,35 @@ at the biggest whole zoom that fits the screen with room for the window's frame 
 1920 x 1080 screen, 2 on a 1440 x 900 laptop), so it looks the same size on any display.
 
 F11 or Alt+Enter toggles fullscreen in any game; the game does not see those keys.
+
+### Window looks
+
+`transparent: true` makes the window see-through where the frame is clear: give `background`
+an alpha below 1 (`'#00000000'` for none) and the desktop shows through it and through the
+letterbox, while what the view draws keeps its own alpha. It is read when the window opens.
+`decorations: false` takes the title bar and border off; such a window can be moved with the
+`window-drag` effect from a mouse press (`fx(s {"window-drag" true})` while a button is held).
+`always-on-top: true` keeps the window above others, and `click-through: true` passes every
+click through it to what is under it (a game that sets it gets no mouse buttons, so it suits an
+overlay that only shows things). Together they make desktop pets and overlays:
+
+```yaml
+defn config()::
+  title: Pebble
+  width: 160
+  height: 160
+  background: '#00000000'
+  transparent: true
+  decorations: false
+  always-on-top: true
+```
+
+On the desktop transparency needs a compositor: macOS and Windows have one, and on Linux
+Wayland does, as do X11 desktops that run one. On Windows the engine presents through
+DirectComposition on DX12 for it; a driver that can only draw opaque windows gives a one-line
+warning and an opaque window. In the browser the canvas is see-through on WebGPU, so the page
+shows behind it; WebGL2 canvases are opaque (a one-line note in the log). `shot` of a transparent game saves a PNG with alpha. `games/pebble` is a desktop pet
+built this way.
 
 ## `init(env)`
 
@@ -364,6 +397,7 @@ show its own "leave site?" prompt instead.
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
+| `{"window-drag" true}` | on the desktop, while a mouse button is held: the window follows the mouse until it is let go (for a window with `decorations: false`). The browser ignores it |
 | `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](physics.md#physics) |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it. Slots that start with `_` are kept for the engine and the prelude (`_save` writes those) |
 | `{"load" "world"}` | read a save slot back while running: the next update's `input.load` is `{"world" data}` (`nil` when empty). Off in online games. See [save](prelude/save.md#loading-while-the-game-runs) |

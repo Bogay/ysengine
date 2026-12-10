@@ -17,6 +17,8 @@
   [juice](prelude/juice.md) prelude module, fired as [effect files](vfx.md) (`vfx/*.yaml`):
   sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
   and a trail that follows the ball. Its HUD pops and slides with [tweens](prelude/tween.md).
+- **`games/pebble`**: a desktop pet in a see-through window with no title bar that stays on top
+  ([window looks](game-api.md#window-looks)): drag it around the desktop, click it to make it hop.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/kiln`**: [render recipes](drawing.md#render-recipes): embers brighter than white
   (`hdr`) that alone glow (drawn `into` an image with bloom), heat haze drawn as shapes and

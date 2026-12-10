@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Window looks**: config `transparent: true` makes the window see-through where the frame
+  is clear (give `background` an alpha below 1; on Windows it presents through
+  DirectComposition), `decorations: false` takes the title bar off, `always-on-top: true`
+  keeps it above other windows and `click-through: true` passes clicks to what is under it.
+  The `window-drag` effect moves a window with no title bar from a mouse press. `shot` of a
+  transparent game keeps its alpha. `games/pebble` is a desktop pet made this way. See
+  docs/game-api.md, "Window looks".
 - **Vertex shaders on meshes**: `defshader-vertex name(pos):` moves a mesh shader's vertices
   before they are drawn (swaying grass, waves, curved space); it shares the `defshader`'s
   params, and its draws are never culled. See docs/drawing.md.

@@ -1,0 +1,53 @@
+!ys-0
+
+# PEBBLE: a desktop pet in a see-through window with no title bar
+# (docs/game-api.md, "Window looks"). Only the pebble is drawn: the desktop
+# shows around it, and the window stays above the others.
+#   Drag      move it (the window-drag effect)
+#   Click     it hops
+#   Escape    quit
+
+W =: 160
+H =: 160
+
+defn config()::
+  title: Pebble
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#00000000'
+  transparent: true
+  decorations: false
+  always-on-top: true
+
+defn init(env)::
+  t: 0
+  hop: 0
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt) "hop" max(0 (s.hop - in.dt)))
+  cond:
+    get(in.pressed "escape"): fx(s {"quit" true})
+    in.mouse.pressed: fx(assoc(s "hop" 0.4) {"window-drag" true})
+    else: s
+
+defn lift(s): 40 * det-sin((s.hop / 0.4) * 3.14159)
+defn body-y(s): 104 - lift(s)
+defn eye-h(s): if(((s.t % 3.2) > 3.05) 1.5 7)
+
+defn view(s)::
+# A soft shadow on the "ground", half see-through.
+- circle:: vector(80 147 (13 - (lift(s) / 8)))
+  color: [0, 0, 0, 0.25]
+- circle:: vector(80 body-y(s) 44)
+  color: '#8d97a6'
+- circle:: vector(70 (body-y(s) - 14) 16)
+  color: [1, 1, 1, 0.18]
+- rect:: vector(62 (body-y(s) - 4) 6 eye-h(s))
+  color: '#1c1f26'
+- rect:: vector(92 (body-y(s) - 4) 6 eye-h(s))
+  color: '#1c1f26'
+- circle:: vector(56 (body-y(s) + 10) 6)
+  color: [1, 0.55, 0.6, 0.5]
+- circle:: vector(104 (body-y(s) + 10) 6)
+  color: [1, 0.55, 0.6, 0.5]
