@@ -1,0 +1,88 @@
+# gay-server test plugins/session/test-app --db (signing in and the CSRF
+# token's path need cookies from one request to the next: tests/packages.rs).
+- name: no cookie, no account
+  request: {path: /}
+  reply: {status: 200, json: {account: null}}
+
+- name: a cookie that names no session is no account
+  request: {path: /, headers: {cookie: "sid=0000000000000000000000000000000000000000000000000000000000000000"}}
+  reply: {status: 200, json: {account: null}}
+
+- name: a page that needs an account sends to sign-in, keeping where it was
+  request: {path: "/private?tab=a b&x=1"}
+  reply: {status: 303, headers: {location: "/sign-in?next=%2Fprivate%3Ftab%3Da%2Bb%26x%3D1"}}
+
+- name: a cross-site post with the session cookie is refused
+  request:
+    method: POST
+    path: /note
+    headers: {cookie: "sid=0000000000000000000000000000000000000000000000000000000000000000", sec-fetch-site: cross-site}
+  reply: {status: 403, json: {error: "refused (a request from another site)"}}
+
+- name: Origin counts when Sec-Fetch-Site is missing
+  request:
+    method: POST
+    path: /note
+    headers: {cookie: "__Host-sid=0000000000000000000000000000000000000000000000000000000000000000", origin: "https://evil.example"}
+  env: {PUBLIC_URL: "https://good.example/app"}
+  reply: {status: 403}
+
+- name: a post without the cookie (a game's bearer token) passes
+  request: {method: POST, path: /api/note, headers: {authorization: Bearer t, sec-fetch-site: cross-site}}
+  reply: {status: 200, json: {saved: true, by: null}}
+
+- name: sign-in sets the session cookie
+  request: {method: POST, path: /sign-in, body: {name: ann}}
+  reply: {status: 303, headers: {location: /}}
+
+- name: sign-in 2
+  request: {method: POST, path: /sign-in, body: {name: ann}}
+  reply: {status: 303}
+
+- name: sign-in 3
+  request: {method: POST, path: /sign-in, body: {name: ann}}
+  reply: {status: 303}
+
+- name: sign-in 4
+  request: {method: POST, path: /sign-in, body: {name: ann}}
+  reply: {status: 303}
+
+- name: sign-in 5
+  request: {method: POST, path: /sign-in, body: {name: ann}}
+  reply: {status: 303}
+
+- name: the 6th sign-in this minute from one address is a 429
+  request: {method: POST, path: /sign-in, body: {name: ann}}
+  reply: {status: 429, headers: {retry-after: "60"}}
+
+- name: a limit by name, in a handler
+  request: {method: POST, path: /named, body: {name: bo}}
+  reply: {text: ok}
+
+- name: named 2
+  request: {method: POST, path: /named, body: {name: bo}}
+  reply: {text: ok}
+
+- name: named 3 is over, another name isn't
+  request: {method: POST, path: /named, body: {name: bo}}
+  reply: {status: 429}
+
+- name: another name has its own count
+  request: {method: POST, path: /named, body: {name: cy}}
+  reply: {text: ok}
+
+- name: next stays on this site
+  request: {path: "/next?next=/levels/3?x=1"}
+  reply: {text: /levels/3?x=1}
+
+- name: next to another site is home
+  request: {path: "/next?next=//evil.example/"}
+  reply: {text: /}
+
+- name: next with a backslash is home
+  request: {path: "/next?next=/%5Cevil.example"}
+  reply: {text: /}
+
+- name: next to a full URL is home
+  request: {path: "/next?next=https://evil.example/"}
+  reply: {text: /}

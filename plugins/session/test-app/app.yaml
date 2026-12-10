@@ -1,0 +1,5 @@
+# The session and rate-limit packages' test app: gay-server test
+# plugins/session/test-app --db, and crates/gay-server/tests/packages.rs.
+requires: [session, rate-limit]
+env: [PUBLIC_URL]
+db: .data/session-test.sqlite

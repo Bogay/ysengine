@@ -1,0 +1,7 @@
+# An optional package (docs/plugins/sdf.md): a game turns it on with
+# `requires: [sdf]`, or copies this folder into its plugins/.
+name: sdf
+version: "0.1.0"
+engine: "0.3"
+kind: ys
+description: 2D signed distance fields as data - circles, boxes, lines and triangles, moved, turned and smoothly joined - drawn by a generated shader and measured on the CPU for hit tests.

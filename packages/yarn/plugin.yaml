@@ -1,7 +1,0 @@
-# A built-in package (docs/packages/yarn.md): the YS half of the yarn native
-# plugin (crates/gay-yarn), which compiles .yarn scripts.
-name: yarn
-version: "1.0"
-engine: "0.3"
-kind: ys
-description: Yarn-compatible dialogue - plays dialogue/*.yarn scripts with lines, options, variables, jumps, detours, commands and node and line groups, keeping all its state in the game's state.

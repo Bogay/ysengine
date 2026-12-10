@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Breaking: one word, "plugin", and `requires:` turns every plugin on.** Built-in packages
+  are now built-in plugins, and the repo's `packages/` folder is `plugins/` (docs:
+  `docs/plugins/`). A folder in a game's `plugins/` loads only when config `requires:` names
+  it, as built-ins and native plugins already did; a folder no one names gets a warning and
+  the new `unused-plugin` lint. `gay-engine pkg add` writes the name into `requires:`. The
+  editor's own plugins load with `plugins/*` in its `requires:`. "Package" now means only a
+  `.gay` archive and the `pkg` command. See docs/plugins.md, "Turning plugins on".
+
 - **Windows in a browser**: the `window` effect opens a popup there, or a frame on the page
   when the browser blocks popups (or with `?windows=desk`), showing its canvas, with the
   same `input.windows`, `monitors`, `window-closed` and `mouse.window` as the desktop.
@@ -17,7 +25,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **windows package** (`requires: [windows]`): helpers for games with several windows:
   each window's box on the desktop, the mouse on the desktop, points between the desktop
   and a window, overlaps, shrinking, pushing and following windows, and the `window`
-  effects. See docs/packages/windows.md.
+  effects. See docs/plugins/windows.md.
 - **Several windows**: the `window` effect opens another window that shows one of the view's
   canvases, and moves, sizes or retitles it (`id: main` places the main window);
   `window-close` closes it. Games that use windows read `input.windows` (each window's
@@ -178,7 +186,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   issuer URL (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`), and `auth-oidc(issuer prefix)` adds
   more: endpoints from discovery, a nonce, `client_secret_post` or `_basic`, and the user from the ID token,
   whose claims and signature (RS256, ES256 or EdDSA against the provider's JWKS) the new `id-token` ask
-  checks. New `base64-encode` helper (docs/packages/auth.md).
+  checks. New `base64-encode` helper (docs/plugins/auth.md).
 - **`static-headers:` in gay-server's app.yaml.** More headers on every static file, such as
   `access-control-allow-origin: "*"` so a browser game on another origin can load the folder's
   pictures with `http-image` (static files are sent before the routes, so `cors` middleware never
@@ -201,7 +209,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   values (several `set-cookie`), `later(answer effect)` for work after the reply, `fetch` form bodies,
   `--fetch-also`, `password-hash`/`password-check` (argon2id natively, PBKDF2 on Workers), sha256 as
   base64url, and migrations shipped by packages. `backend/level-hub` is the example, and
-  `packages/auth/fake-github` stands in for GitHub in tests (docs/packages/auth.md).
+  `packages/auth/fake-github` stands in for GitHub in tests (docs/plugins/auth.md).
 - **Attach things to bones.** A `mesh` command takes `attach: {node: [commands]}`: the commands draw
   where that node of the posed glTF file is, so a sword or a hat follows the hand or head through
   every clip and blend (scene mesh looks pass it through too). `{"pick" "mesh"}` now answers the

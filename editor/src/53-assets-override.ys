@@ -97,7 +97,7 @@ defn ed-ov-text(lines): clojure::string/join("\n" lines)
 
 # The selected package file Override would copy: {"addr" "target" "files"
 # [[from to] ...]}, or nil. Only a plugins/ package's files can be copied
-# (a built-in package's are not in the game's folder).
+# (a built-in plugin's are not in the game's folder).
 defn ed-assets-override-plan(st):
   p =: get(st "source")
   sel =: get(st "sel" [])

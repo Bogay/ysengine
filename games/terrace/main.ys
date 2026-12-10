@@ -28,6 +28,7 @@ defn config()::
   width:: W
   height:: H
   tick-rate: 30
+  requires: [terra]
   background: '#0b1d33'
   engine: '0.3'
 

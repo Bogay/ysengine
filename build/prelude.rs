@@ -2,7 +2,7 @@
 //! as one `prelude.ys` in OUT_DIR, which src/game.rs embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay-engine doc`.
-//! It also lists the built-in packages (`packages/<name>/`) as `packages.rs`,
+//! It also lists the built-in plugins (`plugins/<name>/`) as `packages.rs`,
 //! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
 //! Each package's lint.yaml and lint/*.ys go in `packages_lint.rs`.
 //! `prelude_modules.rs` lists each module's file name and line count.
@@ -61,12 +61,12 @@ pub fn modules(root: &Path) {
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("prelude_modules.rs"), out).unwrap();
 }
 
-/// The built-in packages (`packages/<name>/`): each one's top-level `.ys`
+/// The built-in plugins (`plugins/<name>/`): each one's top-level `.ys`
 /// files and `plugin.yaml`, as `packages.rs`: `&[("hex", "05-hex.ys",
 /// include_str!(...)), ...]`, by package then file name. A game loads one
 /// when its config's `requires:` names it (src/game.rs).
 pub fn packages(root: &Path) {
-    let dir = root.join("packages");
+    let dir = root.join("plugins");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut out = String::from("&[\n");
     let mut names: Vec<_> = fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
@@ -92,10 +92,10 @@ pub fn packages(root: &Path) {
     packs_index(root);
 }
 
-/// Each built-in package's lint rules, as `packages_lint.rs`: `&[("hex",
+/// Each built-in plugin's lint rules, as `packages_lint.rs`: `&[("hex",
 /// "lint.yaml", include_str!(...)), ("hex", "lint/odd.ys", ...)]`, by
 /// package then file. The browser's Code tool reads them from there, as
-/// the desktop reads packages/<name>/lint.yaml and lint/*.ys
+/// the desktop reads plugins/<name>/lint.yaml and lint/*.ys
 /// (src/plugin_manifest.rs `builtin_lint`).
 fn packages_lint(dir: &Path) {
     let mut names: Vec<_> = fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
@@ -121,13 +121,13 @@ fn packages_lint(dir: &Path) {
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("packages_lint.rs"), out).unwrap();
 }
 
-/// What the editor's Assets tool shows of each built-in package
+/// What the editor's Assets tool shows of each built-in plugin
 /// (`engine://packages.yaml`, src/fs_check.rs): `builtin_packs.rs`,
 /// `&[(name, plugin.yaml text, &[(path under assets/, size, atlas text)])]`,
 /// by package then path. Only the asset kinds the engine reads are listed;
 /// an `.atlas.json`'s text is included (the editor shows its regions).
 pub fn packs_index(root: &Path) {
-    let dir = root.join("packages");
+    let dir = root.join("plugins");
     println!("cargo:rerun-if-changed={}", dir.display());
     const KINDS: &[&str] = &["png", "json", "glb", "gltf", "obj", "ttf", "otf", "wav", "ogg", "mp3", "flac"];
     fn walk(base: &Path, d: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {

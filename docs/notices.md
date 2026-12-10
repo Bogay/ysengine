@@ -37,7 +37,7 @@ pull in are listed with the rest; so does the browser module (`scripts/build-web
   in every bundle, desktop or web.
 - A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
   `run`, bundles and the browser (see [fs](prelude/fs.md#the-engines-own-files-engine)).
-  The [credits package](packages/credits.md) shows it as a credits screen in one call,
+  The [credits package](plugins/credits.md) shows it as a credits screen in one call,
   and the editor's Aa menu has the same view (**Third-party notices**).
 
 A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games

@@ -1347,6 +1347,20 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     problems.push(p.json());
                 }
             }
+            // The game's plugin folders that config requires: doesn't turn
+            // on, which the host passes in (src/game.rs unused_plugins).
+            let main_checked = only.as_ref().is_none_or(|o| o.contains(&"main.ys"));
+            for name in req.get("unused-plugins").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|_| main_checked) {
+                let level = config.level("main.ys", "unused-plugin");
+                if level == crate::rules::Level::Off {
+                    continue;
+                }
+                let main = sources.iter().find(|(f, _)| f == "main.ys").map_or("", |(_, t)| t.as_str());
+                let line = main.lines().position(|l| l.contains("requires")).map_or(1, |i| i as u32 + 1);
+                let msg = format!("plugins/{name}/ doesn't load: add {name} to config's requires: to turn it on, or remove the folder");
+                let p = Problem { file: "main.ys".to_string(), line, col: 1, end: 1, severity: level.name(), kind: "engine", msg, rule: "unused-plugin" };
+                problems.push(p.json());
+            }
             let mut defs = Vec::new();
             for (path, info) in &p.files {
                 if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
@@ -1585,7 +1599,7 @@ pub fn unchecked_files(req: &Json) -> Vec<String> {
 
 /// The game's source files among paths (relative to the game folder), in
 /// the order the engine loads them (src/game.rs `sources`): src/*.ys and
-/// plugins/<name>/*.ys (and the built-in packages/<name>/*.ys it requires)
+/// plugins/<name>/*.ys (and the built-in plugins/<name>/*.ys it requires)
 /// together by file name (src/ first on a tie), then main.ys.
 pub fn load_order(paths: &[String]) -> Vec<String> {
     let mut main = Vec::new();
@@ -1990,8 +2004,8 @@ mod tests {
 
     #[test]
     fn load_order_puts_files_by_name_then_main() {
-        let ps: Vec<String> = ["src/20-b.ys", "plugins/p/10-a.ys", "main.ys", "src/10-a.ys", "src/notes.txt", "packages/hex/05-hex.ys"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(load_order(&ps), ["packages/hex/05-hex.ys", "src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys", "main.ys"]);
+        let ps: Vec<String> = ["src/20-b.ys", "plugins/p/10-a.ys", "main.ys", "src/10-a.ys", "src/notes.txt", "plugins/hex/05-hex.ys"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(load_order(&ps), ["plugins/hex/05-hex.ys", "src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys", "main.ys"]);
     }
 
     /// A name defined twice resolves to the file that loads last (it

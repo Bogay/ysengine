@@ -95,7 +95,7 @@ blue =: ed-entity(pdrop.scene ed-doc(pdrop) "blue")
 refreshed =: ed-assets-edits(q3 with-events(q3 [{"id" "as-refresh" "type" "click"}]) {} lay)
 gone =: test-step(q3 {"fs" {"as-packs" {"entries" [{"name" "fx" "dir" true "size" 0}]}}})
 
-# Built-in packages (engine://packages.yaml): the game requires sdf; ui is
+# Built-in plugins (engine://packages.yaml): the game requires sdf; ui is
 # also a plugin, which hides the built-in one; hex isn't required.
 builtins =:: {fs: {as-builtins: {data: {packages: [{name: hex, version: 0.1.0, files: [{name: h.png, size: 9}], atlases: {}}, {name: sdf, version: 1.0.0, license: MIT, files: [{name: blobs/a.atlas.json, size: 9}, {name: blobs/a.png, size: 9}], atlases: {blobs/a: {regions: {r1: [0, 0, 8, 8]}}}}, {name: ui, files: [], atlases: {}}]}}}}
 b1 =: test-step(p2 assoc(builtins "games" hash-map(GAME {"status" "paused" "config" {"requires" ["sdf" "physics"]}})))
@@ -162,9 +162,9 @@ b3 =: test-step(assoc(picked-hex.0 "ui" b1.ui) {})
   expect("a dropped package file uses its address" get(blue "look") {"sprite" "pack://ui/buttons/blue" "pivot" [0.5 0.5]})
   expect("refresh lists the package again" [get(ed-tool-state(refreshed.0) "source") map(\(get(_ "path")) fs-of(refreshed.1 "list"))] ["ui" ["assets" "plugins" "plugins/ui/assets"]])
   expect("a package that went away is unpicked" get(ed-tool-state(gone) "source") nil)
-  expect("it reads the built-in packages once" map(\(get(_ "path")) fs-of(asked "read")) ["engine://packages.yaml"])
+  expect("it reads the built-in plugins once" map(\(get(_ "path")) fs-of(asked "read")) ["engine://packages.yaml"])
   expect("the picker lists plugins, then required built-ins, then the rest" ed-assets-sources(b1 ed-tool-state(b1)) ["fx" "ui" "sdf" "hex"])
-  expect("a built-in package's files need no listing" fs-of(picked-sdf.1 "list") [])
+  expect("a built-in plugin's files need no listing" fs-of(picked-sdf.1 "list") [])
   expect("its files and atlas regions show, by address" mapv(\(get(_ "id")) ed-assets-items(bst)) ["image:pack://sdf/blobs/a" "region:pack://sdf/blobs/a:r1"])
   expect("thumbnails come through the game" get(ed-assets-item(bst "image:pack://sdf/blobs/a") "image") host-asset(GAME "pack://sdf/blobs/a"))
   expect("its label says built-in" ed-assets-pack-line(bst "sdf") "sdf 1.0.0 (built-in) - MIT - read-only")

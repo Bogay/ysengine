@@ -3,8 +3,12 @@ web/build-artifact.sh (src/game.rs `sources` and `game_texts` on the desktop).""
 import os
 import re
 
-# The built-in packages (packages/<name>/), next to web/.
-PACKAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'packages')
+# The built-in plugins (plugins/<name>/ in the repository), next to web/.
+PACKAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'plugins')
+
+# In config `requires:`, every folder in the game's plugins/ (the editor;
+# src/plugin_manifest.rs ALL_LOCAL).
+ALL_LOCAL = 'plugins/*'
 
 
 def requires_in_source(text):
@@ -18,73 +22,94 @@ def requires_in_source(text):
 
 
 def builtin_files(name):
-    """A built-in package's .ys files and plugin.yaml, sorted."""
+    """A built-in plugin's .ys files and plugin.yaml, sorted."""
     d = os.path.join(PACKAGES, name)
     return sorted(f for f in os.listdir(d)
                   if os.path.isfile(os.path.join(d, f)) and (f.endswith('.ys') or f == 'plugin.yaml'))
 
 
-def wanted_packages(texts, own):
-    """The built-in packages a game loads (src/plugin_manifest.rs
-    wanted_packages): those its `requires:` name, and theirs, without the
-    ones it has its own plugins/<name>/ of."""
-    builtin = set(os.listdir(PACKAGES)) if os.path.isdir(PACKAGES) else set()
-    todo = [n for t in texts for n in requires_in_source(t) if n in builtin]
+def manifest_requires(path):
+    """The names a plugin.yaml's requires: lists: [a, b] or a block list
+    under it (- a, - name: b)."""
     out = []
+    if not os.path.isfile(path):
+        return out
+    block = False
+    for line in open(path, encoding='utf-8'):
+        if line.startswith('requires'):
+            out += [r for r in re.findall(r'[\w.-]+', line.split(':', 1)[1]) if r not in ('name', 'version')]
+            block = True
+        elif block and line[:1] in ' \t-#\n':
+            out += [r for r in re.findall(r'[\w.-]+', line.split('#', 1)[0]) if r not in ('name', 'version')]
+        else:
+            block = False
+    return out
+
+
+def own_plugins(game_dir):
+    """The game's plugins/<name>/ folders, sorted."""
+    p = os.path.join(game_dir, 'plugins')
+    return [n for n in (sorted(os.listdir(p)) if os.path.isdir(p) else []) if os.path.isdir(os.path.join(p, n))]
+
+
+def wanted_plugins(game_dir):
+    """The plugins a game loads, (its own folders, built-in), each sorted
+    (src/plugin_manifest.rs wanted): those config `requires:` in its main.ys
+    names, and what they require in their plugin.yaml. A folder of the
+    game's own stands in for the built-in of its name; one nothing
+    requires isn't loaded."""
+    builtin = set(os.listdir(PACKAGES)) if os.path.isdir(PACKAGES) else set()
+    own = own_plugins(game_dir)
+    main = os.path.join(game_dir, 'main.ys')
+    todo = requires_in_source(open(main, encoding='utf-8').read()) if os.path.isfile(main) else []
+    if ALL_LOCAL in todo:
+        todo += own
+    local, out = [], []
     while todo:
         n = todo.pop()
-        if n in out or n in own:
+        if n in local or n in out:
             continue
-        m = os.path.join(PACKAGES, n, 'plugin.yaml')
-        if os.path.isfile(m):
-            # requires: [a, b] or a block list under it (- a, - name: b).
-            block = False
-            for line in open(m, encoding='utf-8'):
-                if line.startswith('requires'):
-                    todo += [r for r in re.findall(r'[\w.-]+', line.split(':', 1)[1]) if r in builtin]
-                    block = True
-                elif block and line[:1] in ' \t-#\n':
-                    todo += [r for r in re.findall(r'[\w.-]+', line.split('#', 1)[0]) if r in builtin]
-                else:
-                    block = False
-        out.append(n)
-    return sorted(out)
+        if n in own:
+            local.append(n)
+            todo += manifest_requires(os.path.join(game_dir, 'plugins', n, 'plugin.yaml'))
+        elif n in builtin:
+            out.append(n)
+            todo += manifest_requires(os.path.join(PACKAGES, n, 'plugin.yaml'))
+    return sorted(local), sorted(out)
 
 
 def game_sources(game_dir):
-    """The game's src/*.ys and plugins/<name>/*.ys files in load order
-    (src/game.rs `sources`: by file name, src/ first on a tie, then plugins
-    by name), as paths relative to the game folder, then the plugins'
-    plugin.yaml manifests; main.ys loads after the code. Built-in packages
-    the game requires come in as packages/<name>/<file>, which serve.py and
-    build-artifact.sh serve from the repository's packages/."""
+    """The game's src/*.ys and the plugins/<name>/*.ys files of the plugins
+    it requires, in load order (src/game.rs `sources`: by file name, src/
+    first on a tie, then plugins by name), as paths relative to the game
+    folder, then the plugins' plugin.yaml manifests; main.ys loads after the
+    code. Built-in plugins come in as plugins/<name>/<file> too, which
+    serve.py and build-artifact.sh serve from the repository's plugins/."""
     def ys_in(rel):
         d = os.path.join(game_dir, rel)
         names = os.listdir(d) if os.path.isdir(d) else []
         return [f'{rel}/{f}' for f in names if f.endswith('.ys') and os.path.isfile(os.path.join(d, f))]
     files = ys_in('src')
-    p = os.path.join(game_dir, 'plugins')
-    own = [n for n in (sorted(os.listdir(p)) if os.path.isdir(p) else []) if os.path.isdir(os.path.join(p, n))]
+    own, packages = wanted_plugins(game_dir)
     for name in own:
         files += ys_in(f'plugins/{name}')
-    texts = [open(os.path.join(game_dir, f), encoding='utf-8').read() for f in files + ['main.ys']
-             if os.path.isfile(os.path.join(game_dir, f))]
-    packages = wanted_packages(texts, own)
-    files += [f'packages/{n}/{f}' for n in packages for f in builtin_files(n) if f.endswith('.ys')]
+    files += [f'plugins/{n}/{f}' for n in packages for f in builtin_files(n) if f.endswith('.ys')]
     files = sorted(files, key=lambda f: (f.rsplit('/', 1)[1], not f.startswith('src/'), f))
     # Then each plugin's manifest (src/game.rs plugin_manifests); the page
     # reads them apart from the code (web/engine.js loadSources).
     for name in own:
-        if os.path.isfile(os.path.join(p, name, 'plugin.yaml')):
+        if os.path.isfile(os.path.join(game_dir, 'plugins', name, 'plugin.yaml')):
             files.append(f'plugins/{name}/plugin.yaml')
-    files += [f'packages/{n}/plugin.yaml' for n in packages if 'plugin.yaml' in builtin_files(n)]
+    files += [f'plugins/{n}/plugin.yaml' for n in packages if 'plugin.yaml' in builtin_files(n)]
     return files
 
 
 def source_path(game_dir, name):
-    """Where a name game_sources gave is on disk."""
-    if name.startswith('packages/'):
-        return os.path.join(PACKAGES, name[len('packages/'):])
+    """Where a name game_sources gave is on disk: the game's own file, or a
+    built-in plugin's when the game has no folder of that plugin."""
+    parts = name.split('/')
+    if len(parts) > 2 and parts[0] == 'plugins' and not os.path.isdir(os.path.join(game_dir, 'plugins', parts[1])):
+        return os.path.join(PACKAGES, *parts[1:])
     return os.path.join(game_dir, name)
 
 
@@ -93,15 +118,13 @@ SCENE_KINDS = ('scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'
 
 
 def game_packs(game_dir):
-    """The game's packages, for pack:// addresses (src/packs.rs all): each
-    plugins/<name>/ folder, then the built-in packages it requires, as
-    (name, folder, path relative to the game folder as the page asks for it)."""
-    p = os.path.join(game_dir, 'plugins')
-    own = sorted(n for n in (os.listdir(p) if os.path.isdir(p) else []) if os.path.isdir(os.path.join(p, n)))
-    out = [(n, os.path.join(p, n), f'plugins/{n}') for n in own]
-    files = [f for f in game_sources(game_dir) if f.startswith('packages/')]
-    for n in sorted({f.split('/')[1] for f in files}):
-        out.append((n, os.path.join(PACKAGES, n), f'packages/{n}'))
+    """The game's plugins, for pack:// addresses (src/packs.rs all): each
+    plugins/<name>/ folder it requires, then the built-in plugins it
+    requires, as (name, folder, path relative to the game folder as the page
+    asks for it)."""
+    own, packages = wanted_plugins(game_dir)
+    out = [(n, os.path.join(game_dir, 'plugins', n), f'plugins/{n}') for n in own]
+    out += [(n, os.path.join(PACKAGES, n), f'plugins/{n}') for n in packages]
     return out
 
 

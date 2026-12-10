@@ -10,7 +10,7 @@
 //!   `file`, from the registry's top, or a full URL);
 //! - `search?q=`: `{"packages" [{"name" "version" "description"}]}` (a
 //!   folder is searched by reading its index files);
-//! - `PUT packages/<name>`: publish a `.gay`, with `Authorization: Bearer
+//! - `PUT plugins/<name>`: publish a `.gay`, with `Authorization: Bearer
 //!   <token>` and the version and tree hash in `x-gay-version` and
 //!   `x-gay-hash`; answers `{"ok" true ..}` or `{"error" ..}`.
 //!

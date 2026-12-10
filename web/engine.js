@@ -493,7 +493,7 @@ export class Game {
   /**
    * The URL of assets/<file>, or for a `pack://<pack>/<path>` address
    * (src/packs.rs) the file under that package's assets/: the game's
-   * plugins/<pack>/ or the built-in packages/<pack>/ it requires, whichever
+   * plugins/<pack>/ or the built-in plugins/<pack>/ it requires, whichever
    * sources.json lists. Null for a package the game doesn't have.
    */
   assetUrl(file) {
@@ -997,8 +997,8 @@ export class Game {
       // Package files the game replaces (src/pack_override.rs): assetUrl and
       // the data in env follow the map.
       const names = [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name);
-      const packs = [...new Set(names.map((n) => n.match(/^(?:plugins|packages)\/([^/]+)\//)?.[1]).filter(Boolean))];
-      // Each package's manifest, for its renamed: (plugins/<p>/plugin.yaml or packages/<p>/plugin.yaml).
+      const packs = [...new Set(names.map((n) => n.match(/^plugins\/([^/]+)\//)?.[1]).filter(Boolean))];
+      // Each plugin's manifest (plugins/<p>/plugin.yaml), for its renamed:.
       const manifests = (this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }));
       const o = JSON.parse(rules.packOverrides(JSON.stringify(cfg.data ?? null), JSON.stringify(packs), JSON.stringify(manifests)));
       this.packOverrides = o.map;
@@ -1011,7 +1011,7 @@ export class Game {
     if (!this.error) {
       const need = cfg.data?.requires ?? null;
       const why = await this.missingCapabilities(need);
-      // The built-in packages loaded and the game's own plugins (one stands
+      // The built-in plugins loaded and the game's own plugins (one stands
       // in for the built-in of its name), as on the desktop.
       const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why), JSON.stringify(this.plugins ?? []));
       if (req) this.error = `config(): ${req}`;
@@ -3206,15 +3206,15 @@ export class Game {
 
 /**
  * For a `pack://<pack>/<path>` file name, its path under the game folder
- * (`plugins/<pack>/assets/<path>`, or `packages/...` for a built-in
- * package), given the names sources.json listed; null when the game has no
+ * (`plugins/<pack>/assets/<path>`, the game's own or a built-in plugin's),
+ * given the names sources.json listed; null when the game has no
  * such package or the address is bad; undefined for a plain name.
  */
 export function packDir(file, names) {
   if (!file.startsWith('pack://')) return undefined;
   const m = /^pack:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/(.+)$/.exec(file);
   if (!m || /[\\:%?#]/.test(m[2]) || m[2].split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
-  const dir = ['plugins', 'packages'].map((d) => `${d}/${m[1]}/`).find((d) => names.some((n) => n.startsWith(d)));
+  const dir = [`plugins/${m[1]}/`].find((d) => names.some((n) => n.startsWith(d)));
   return dir ? `${dir}assets/${m[2]}` : null;
 }
 
@@ -3259,7 +3259,7 @@ export function overrideData(map, renamed, files) {
   return files;
 }
 
-const isManifest = (name) => /^(plugins|packages)\/[^/]+\/plugin\.yaml$/.test(name);
+const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);
 
 /**
  * The source file names of a game that sources.json lists plus the ones a

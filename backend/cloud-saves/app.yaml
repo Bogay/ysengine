@@ -1,4 +1,4 @@
-# Cloud saves for GAY Engine games (docs/packages/cloud-save.md).
+# Cloud saves for GAY Engine games (docs/plugins/cloud-save.md).
 port: 8788
 env: [ALLOW_ORIGIN, SIGNUP_KEY, PER_MINUTE, SLOTS, SLOT_KB]
 db: .data/cloud-saves.sqlite

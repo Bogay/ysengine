@@ -1,6 +1,6 @@
 // node backend/level-hub/e2e.mjs: level-hub in a real browser (Playwright
 // Chromium), signing in with a password and with the fake GitHub
-// (packages/auth/fake-github), on gay-server and as a Cloudflare Worker
+// (plugins/auth/fake-github), on gay-server and as a Cloudflare Worker
 // under `wrangler dev`. The fake always runs on gay-server; --fetch-also
 // (GAY_FETCH_ALSO on the Worker) lets the app reach it.
 //
@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../..');
-const fakeDir = join(root, 'packages/auth/fake-github');
+const fakeDir = join(root, 'plugins/auth/fake-github');
 const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
 if (!existsSync(gayServer)) {
   console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);

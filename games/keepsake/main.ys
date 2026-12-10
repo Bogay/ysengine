@@ -1,7 +1,7 @@
 !ys-0
 
 # KEEPSAKE: a small garden whose save follows you, with the cloud-save
-# package (docs/packages/cloud-save.md) and its server, backend/cloud-saves.
+# package (docs/plugins/cloud-save.md) and its server, backend/cloud-saves.
 # Click a bed to plant, click again to water it, and pick it once it flowers.
 # The garden is saved here at once and sent to the server once it has stayed
 # the same for two seconds.

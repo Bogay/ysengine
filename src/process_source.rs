@@ -75,7 +75,7 @@ pub fn specs(game: &std::path::Path, plugins: &[String], manifests: &[(String, S
         }
         let dir = game.join("plugins").join(name);
         if !dir.join(crate::plugin_manifest::FILE).is_file() {
-            continue; // a built-in package's manifest
+            continue; // a built-in plugin's manifest
         }
         let Ok(Value::Object(m)) = crate::plugin_manifest::parse(name, text) else { continue };
         if m.get("kind").and_then(Value::as_str) != Some(crate::plugin_manifest::SOURCE) {

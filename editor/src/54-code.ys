@@ -37,7 +37,7 @@ defn ed-code-yarn?(e): clojure::string/ends-with?(get(e "name" "") ".yarn") && n
 defn ed-code-files(entries):
   vec: cons("main.ys" sort(map(\(str("src/" get(_ "name"))) filter(ed-code-src? (entries || [])))))
 
-# dialogue/*.yarn: Yarn scripts (docs/packages/yarn.md), after the code.
+# dialogue/*.yarn: Yarn scripts (docs/plugins/yarn.md), after the code.
 defn ed-code-dialogue(entries):
   vec: sort(map(\(str("dialogue/" get(_ "name"))) filter(ed-code-yarn? (entries || []))))
 

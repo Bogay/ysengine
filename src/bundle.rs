@@ -176,11 +176,11 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
     sink.file(&exe_name, &engine.bytes, true)?;
 
     copy_tree(&o.game, "game", sink, &ships, Some((ignore, Path::new(""))))?;
-    // The built-in packages it requires: their code is in the binary, their
+    // The built-in plugins it requires: their code is in the binary, their
     // assets and data files go beside the game (src/packs.rs looks there).
     for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
         if !dir.starts_with(&o.game) {
-            copy_tree(&dir, &format!("game/packages/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;
+            copy_tree(&dir, &format!("game/builtin-plugins/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;
         }
     }
     // Bundles keep saves under this name in the player's data folder.
@@ -301,7 +301,7 @@ impl Engine {
         if let Some(why) = &self.unchecked {
             notes.push(format!(
                 "  engine: {} is a {} program that does not run here ({why}), so its version was not checked: \
-                 it must be gay-engine {}, as the game's prelude and built-in packages come from this one",
+                 it must be gay-engine {}, as the game's prelude and built-in plugins come from this one",
                 self.file_name, self.os.label(), env!("CARGO_PKG_VERSION")
             ));
         }
@@ -328,7 +328,7 @@ fn check_version(answer: &str, path: &Path) -> Result<()> {
         Some(v) if v == mine => Ok(()),
         Some(v) => bail!(
             "--engine: {} is gay-engine {v}, this is {mine}: bundle with that version's own binary (the game's prelude \
-             and built-in packages come from the binary that bundles)",
+             and built-in plugins come from the binary that bundles)",
             path.display()
         ),
         None => bail!("--engine: {} is not gay-engine (its --version says {:?})", path.display(), answer.trim()),
@@ -447,8 +447,8 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
     // can't list a folder, so sources.json says which, in load order, and
     // then the plugins' manifests (plugins/<name>/plugin.yaml).
-    // The built-in packages it requires (src/game.rs game_texts) come in
-    // among them as packages/<name>/<file>, their manifests after the
+    // The built-in plugins it requires (src/game.rs game_texts) come in
+    // among them as plugins/<name>/<file>, their manifests after the
     // plugins'.
     let mut names = Vec::new();
     let (texts, packages) = crate::game::game_texts(&crate::platform::Native, game)?;
@@ -464,7 +464,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     }
     for (p, f, t) in crate::game::PACKAGES {
         if *f == crate::plugin_manifest::FILE && packages.iter().any(|w| w == p) {
-            let name = format!("packages/{p}/{f}");
+            let name = format!("plugins/{p}/{f}");
             sink.file(&format!("game/{name}"), t.as_bytes(), false)?;
             names.push(name);
         }
@@ -476,7 +476,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     // Each package's assets/, where the page looks for pack://<name>/<path>
     // (web/engine.js assetUrl); their data files are in scenes.json.
     for (name, dir) in crate::packs::all(&crate::platform::Native, game) {
-        let rel = if dir.starts_with(game.join("plugins")) { format!("plugins/{name}") } else { format!("packages/{name}") };
+        let rel = format!("plugins/{name}");
         if dir.join("assets").is_dir() {
             copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true, None)?;
         }

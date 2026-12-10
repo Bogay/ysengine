@@ -31,10 +31,10 @@
   `defshader` with helper functions, loops and an array parameter. Up and Down change how many
   blobs there are; the mouse moves the light.
 - **`games/keepsake`**: a small garden whose save follows you, with the
-  [cloud-save](packages/cloud-save.md) package and `backend/cloud-saves` (run with
+  [cloud-save](plugins/cloud-save.md) package and `backend/cloud-saves` (run with
   `gay-server dev backend/cloud-saves`): sign up, link a second machine with a code, and pick
   which garden to keep when both changed.
-- **`games/putty`**: 2D shapes as data from the [sdf](packages/sdf.md) package: a ball you
+- **`games/putty`**: 2D shapes as data from the [sdf](plugins/sdf.md) package: a ball you
   drag, a turning box and a triangle melt together, and a nut has a hole cut out. The shapes are
   drawn by generated shaders and measured on the CPU, so hovering and dragging match the pixels.
   Up and Down change how much they melt.
@@ -50,13 +50,13 @@
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
   language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
-- **`games/dialogue`**: a conversation in a [Yarn-compatible](packages/yarn.md) script
+- **`games/dialogue`**: a conversation in a [Yarn-compatible](plugins/yarn.md) script
   (`dialogue/intro.yarn`): options that need enough coins, variables, a `<<once>>` option and
   a `<<shake>>` command, drawn with [rich text](prelude/rich.md): colours, bold and
   italic, inline icons, the bound key, wave and shake and a typewriter, in English and
   Spanish (L switches).
 - **`games/avg-tutorial`**: avgc's tutorial "The Workshop", a story written in Typst and
-  verified by [avgc](packages/avg.md), played from `story/tutorial.ir.json`: lessons
+  verified by [avgc](plugins/avg.md), played from `story/tutorial.ir.json`: lessons
   on a hub menu, rich text with bold, italic, shaky and quiet words, a quiz, three endings
   and a dice roll that is the game's own mode.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
@@ -116,7 +116,7 @@
   L the lamps.
 - **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
-- **`games/hexes`**: the optional [hex package](packages/hex.md) on a small walled map:
+- **`games/hexes`**: the optional [hex package](plugins/hex.md) on a small walled map:
   point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
 - **`games/swarm`**: the [spatial hash](spatial.md) native plugin (`requires: [spatial]`):
   a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse

@@ -249,12 +249,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("plugins/fuzz")).unwrap();
         std::fs::write(dir.join("plugins/fuzz/plugin.yaml"), "kind: wasm\nfunctions:\n  fbm: {args: x y octaves, doc: Noise}\n  hull: {}\n").unwrap();
-        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): fuzz-fbm(1 2 3)\ndefn view(s): fuzz-hull(s s s s)\ndefn update(s i): fuzz-fbm(1 2)\n").unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():: {requires: [fuzz]}\ndefn init(env): fuzz-fbm(1 2 3)\ndefn view(s): fuzz-hull(s s s s)\ndefn update(s i): fuzz-fbm(1 2)\n").unwrap();
         let none = serde_json::Map::new();
         let ps = check(&dir, false, None, &none).unwrap();
         let got: Vec<String> = ps.iter().map(|p| line(std::path::Path::new("g"), p)).collect();
         assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].starts_with("g/main.ys:4:") && got[0].contains("wrong-arity"), "{got:?}");
+        assert!(got[0].starts_with("g/main.ys:5:") && got[0].contains("wrong-arity"), "{got:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A plugin folder config requires: doesn't name is unused-plugin.
+    #[test]
+    fn unused_plugin_folders_are_found() {
+        let dir = std::env::temp_dir().join(format!("gay-lint-unused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("plugins/used")).unwrap();
+        std::fs::create_dir_all(dir.join("plugins/idle")).unwrap();
+        std::fs::write(dir.join("plugins/used/05-used.ys"), "!ys-0\ndefn used-a(): 1\n").unwrap();
+        std::fs::write(dir.join("plugins/idle/05-idle.ys"), "!ys-0\ndefn idle-a(): 1\n").unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():: {requires: [used]}\ndefn init(env): used-a()\ndefn update(s i): s\ndefn view(s): vector()\n").unwrap();
+        let ps = check(&dir, false, None, &serde_json::Map::new()).unwrap();
+        let got: Vec<String> = ps.iter().map(|p| format!("{}:{}:{}", p["file"].as_str().unwrap(), p["line"], p["rule"].as_str().unwrap())).collect();
+        assert_eq!(got, ["main.ys:2:unused-plugin"], "{ps:?}");
+        assert!(ps[0]["msg"].as_str().unwrap().contains("plugins/idle/"), "{ps:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -298,7 +315,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gay-lint-fns-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("lint")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/fx")).unwrap();
-        std::fs::write(dir.join("main.ys"), "defmacro defsys [sig & body]: nil\ndefsys tick(s):\n  nosuch(s)\ndefn init(env): vector(1 2 3 4 5 6)\ndefn update(s in): fx-burst(s)\n").unwrap();
+        std::fs::write(dir.join("main.ys"), "defmacro defsys [sig & body]: nil\ndefsys tick(s):\n  nosuch(s)\ndefn init(env): vector(1 2 3 4 5 6)\ndefn update(s in): fx-burst(s)\ndefn config():: {requires: [fx]}\n").unwrap();
         std::fs::write(dir.join("plugins/fx/05-fx.ys"), "defn fx-burst(s): s\n").unwrap();
         std::fs::write(dir.join("plugins/fx/lint.yaml"), "custom:\n  - id: no-burst-in-update\n    pattern: fx-burst($$$)\n    inside: defn update\n    message: burst from draw\n").unwrap();
         std::fs::write(dir.join("lint/rules.ys"), "defn lint-long(form ctx): count(form) > 5\n").unwrap();

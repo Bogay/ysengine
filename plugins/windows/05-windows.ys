@@ -1,0 +1,140 @@
+!ys-0
+
+# ---- windows: helpers for games with several windows ----
+# An optional package (docs/plugins/windows.md). The engine gives a game
+# that uses windows input.windows, input.monitors, input.window-moves and
+# input.mouse.window (docs/game-api.md, "Windows"); these functions read
+# them and make the window effects. A box is [x y w h] in desktop pixels.
+#   window-box(in "pond")                    [x y w h], or nil
+#   window-mouse(in)                         the mouse on the desktop
+#   window-to(in "pond" p)                   a desktop point in pond's canvas
+#   window-overlap(a b)                      the box two boxes share, or nil
+#   window-shrink(box 2 [120 90])            2 px smaller on every side
+#   window-open("pond" "pond" {"xy" [9 9]})  the effect that opens one
+# It assumes each canvas is the size of its window (one canvas pixel per
+# desktop pixel), as a game that sizes its canvases from input.windows has.
+# Everything is plain arithmetic, so results are the same on every machine.
+
+# ---- reading windows
+
+# Windows can be placed and read here (not on Wayland, in a browser or in shot).
+defn window-moves?(in): get(in "window-moves") == true
+
+# Window id's box on the desktop, [x y w h], or nil while it is unknown.
+defn window-box(in id):
+  w =: get-in(in ["windows" id])
+  =>: when((w && get(w "xy")) vec(concat(get(w "xy") get(w "size"))))
+
+# Every window with a known place, id to box.
+defn window-boxes(in):
+  ids =: keys(get(in "windows" {}))
+  =>: into({} remove(\(nil?(second(_))) map(\(vector(_ window-box(in _))) ids)))
+
+# The ids of the windows the player closed since the last update.
+defn window-closed(in): get(in "window-closed" [])
+
+# Whether the player closed window id since the last update.
+defn window-closed?(in id): boolean(some(\(_ == id) window-closed(in)))
+
+# The window the mouse is over, or "main".
+defn window-under-mouse(in): get-in(in ["mouse" "window"]) || "main"
+
+# The mouse on the desktop, [x y], or nil while its window's place is unknown.
+defn window-mouse(in):
+  b =: window-box(in window-under-mouse(in))
+  =>: when(b vector((b.0 + get-in(in ["mouse" "x"] 0)) (b.1 + get-in(in ["mouse" "y"] 0))))
+
+# The primary monitor's box (the first one if none says so), or nil.
+defn window-monitor(in):
+  ms =: get(in "monitors" [])
+  m =: first(filter(\(get(_ "primary")) ms)) || first(ms)
+  =>: when(m vec(concat(get(m "xy") get(m "size"))))
+
+# ---- points and boxes
+
+# Desktop point p as a point in window id's canvas, or nil.
+defn window-to(in id p):
+  b =: window-box(in id)
+  =>: when(b vector((p.0 - b.0) (p.1 - b.1)))
+
+# Point p in window id's canvas as a desktop point, or nil.
+defn window-from(in id p):
+  b =: window-box(in id)
+  =>: when(b vector((p.0 + b.0) (p.1 + b.1)))
+
+# Whether box b holds point p.
+defn window-contains?(b p):
+  =>: (p.0 >= b.0) && (p.1 >= b.1) && (p.0 < (b.0 + b.2)) && (p.1 < (b.1 + b.3))
+
+# The box boxes a and b share, or nil when they don't touch.
+defn window-overlap(a b):
+  x0 =: max(a.0 b.0)
+  y0 =: max(a.1 b.1)
+  x1 =: min((a.0 + a.2) (b.0 + b.2))
+  y1 =: min((a.1 + a.3) (b.1 + b.3))
+  =>: when(((x1 > x0) && (y1 > y0)) vector(x0 y0 (x1 - x0) (y1 - y0)))
+
+# The smallest box around all the boxes, or nil for none.
+defn window-bounds(boxes):
+  bs =: vec(boxes)
+  =>: when(seq(bs) window-impl-bounds(bs))
+
+defn window-impl-bounds(bs):
+  x0 =: apply(min map(\(_.0) bs))
+  y0 =: apply(min map(\(_.1) bs))
+  x1 =: apply(max map(\(_.0 + _.2) bs))
+  y1 =: apply(max map(\(_.1 + _.3) bs))
+  =>: vector(x0 y0 (x1 - x0) (y1 - y0))
+
+# A box's centre, [x y].
+defn window-center(b): vector((b.0 + (b.2 / 2)) (b.1 + (b.3 / 2)))
+
+# Box b moved so its centre is at c.
+defn window-centered(b c): vector((c.0 - (b.2 / 2)) (c.1 - (b.3 / 2)) b.2 b.3)
+
+# Box b shrunk by d on every side (grown, for a negative d), keeping its
+# centre, and never below the size least [w h].
+defn window-shrink(b d least):
+  w =: max(least.0 (b.2 - (2 * d)))
+  h =: max(least.1 (b.3 - (2 * d)))
+  =>: window-centered(vector(b.0 b.1 w h) window-center(b))
+
+# Box b with one side ("left", "right", "top" or "bottom") pushed out by d
+# (pulled in, for a negative d).
+defn window-push(b side d):
+  case side:
+    "left": vector((b.0 - d) b.1 (b.2 + d) b.3)
+    "right": vector(b.0 b.1 (b.2 + d) b.3)
+    "top": vector(b.0 (b.1 - d) b.2 (b.3 + d))
+    "bottom": vector(b.0 b.1 b.2 (b.3 + d))
+    else: b
+
+# Box b moved at most step towards having its centre at c.
+defn window-follow(b c step):
+  m =: window-center(b)
+  dx =: c.0 - m.0
+  dy =: c.1 - m.1
+  d =: clojure::math/sqrt((dx * dx) + (dy * dy))
+  k =: if((d > step) (step / d) 1)
+  =>: vector((b.0 + (dx * k)) (b.1 + (dy * k)) b.2 b.3)
+
+# Box b moved inside area (as far as it fits).
+defn window-clamp(b area):
+  x =: max(area.0 min(b.0 ((area.0 + area.2) - b.2)))
+  y =: max(area.1 min(b.1 ((area.1 + area.3) - b.3)))
+  =>: vector(x y b.2 b.3)
+
+# ---- effects
+
+# The effect that opens window id showing canvas, with more of the window
+# effect's fields in opts ({"xy" "size" "title" "transparent" ...}).
+defn window-open(id canvas opts): hash-map("window" merge(opts hash-map("id" id "canvas" canvas)))
+
+# The effect that changes window id: opts as for window-open.
+defn window-set(id opts): hash-map("window" merge(opts hash-map("id" id)))
+
+# The effect that puts window id at box b.
+defn window-place(id b): window-set(id hash-map("xy" vector(b.0 b.1) "size" vector(b.2 b.3)))
+
+# The effect that closes window id.
+defn window-shut(id): hash-map("window-close" id)

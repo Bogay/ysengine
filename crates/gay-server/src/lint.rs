@@ -1,7 +1,7 @@
 //! `gay-server lint <app>...`: the engine's lint (crates/ysc-host/src/code.rs,
 //! the same rules and lint.yaml as `gay-engine lint`) for a server app. It
 //! knows what an isolate loads before the app (ys-server-core code.rs):
-//! the server prelude, and the built-in packages app.yaml `requires:`, in
+//! the server prelude, and the built-in plugins app.yaml `requires:`, in
 //! place of the game prelude, so `html`, `redirect` or `content-file` are
 //! not "unknown". Only the app's own program is reported on.
 

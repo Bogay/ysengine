@@ -488,8 +488,8 @@ pub fn no_code_in_assets(sources: &[String], info: &Value) -> Result<(), String>
 }
 
 /// The plugin folders among a game's files (paths relative to the game
-/// folder: `plugins/<name>/<file>`, or `packages/<name>/<file>` for a
-/// built-in package), sorted, each once.
+/// folder: `plugins/<name>/<file>`, or `plugins/<name>/<file>` for a
+/// built-in plugin), sorted, each once.
 pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = files
         .into_iter()
@@ -505,7 +505,7 @@ pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 
 /// The names a game's source lists in a `requires:` list written on one
 /// line (`requires: [physics, hex]`, or `"requires" ["hex"]`), which is how
-/// the engine sees which built-in packages to load before running any of
+/// the engine sees which built-in plugins to load before running any of
 /// the game's code. Names are as written; the caller keeps the packages.
 pub fn requires_in_source(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -528,46 +528,83 @@ pub fn requires_in_source(text: &str) -> Vec<String> {
     out
 }
 
-/// The built-in packages (`packages`: (name, file, text), as build.rs
-/// embeds them) a game loads: the ones its sources' `requires:` name
-/// ([`requires_in_source`]), and the built-ins those require in their
-/// plugin.yaml, leaving out any the game has its own `plugins/<name>/` of
-/// (`own`). Sorted.
-pub fn wanted_packages<'a>(
-    sources: impl IntoIterator<Item = &'a str>,
-    packages: &[(&str, &str, &str)],
-    own: &[String],
-) -> Vec<String> {
-    let is_builtin = |n: &str| packages.iter().any(|(p, _, _)| *p == n);
-    let mut todo: Vec<String> = sources.into_iter().flat_map(requires_in_source).filter(|n| is_builtin(n)).collect();
-    let mut out: Vec<String> = Vec::new();
+/// In config `requires:`, every folder in the game's plugins/: the editor
+/// lists it, so its tools and the user's editor plugins load without being
+/// named one by one.
+pub const ALL_LOCAL: &str = "plugins/*";
+
+/// The plugins a game loads (docs/plugins.md, "Turning plugins on"): the
+/// ones config `requires:` in its main.ys (`main`) names, and what those
+/// require in their plugin.yaml, in turn. `own` are the game's
+/// plugins/<name>/ folders with their plugin.yaml text, if any;
+/// `packages` the built-in plugins ((name, file, text), as build.rs embeds
+/// them). A folder of the game's own stands in for the built-in plugin of
+/// that name. Other names (capabilities, native plugins) are left to
+/// src/capabilities.rs. Returns (the game's own, built-in), each sorted.
+pub fn wanted(main: &str, own: &[(String, Option<String>)], packages: &[(&str, &str, &str)]) -> (Vec<String>, Vec<String>) {
+    let mut todo = requires_in_source(main);
+    if todo.iter().any(|n| n == ALL_LOCAL) {
+        todo.extend(own.iter().map(|(n, _)| n.clone()));
+    }
+    let (mut local, mut builtin): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
     while let Some(n) = todo.pop() {
-        if out.contains(&n) || own.contains(&n) {
+        if local.contains(&n) || builtin.contains(&n) {
             continue;
         }
-        if let Some((_, _, text)) = packages.iter().find(|(p, f, _)| *p == n && *f == FILE)
-            && let Ok(v) = parse(&n, text)
+        let manifest = if let Some((_, text)) = own.iter().find(|(o, _)| *o == n) {
+            local.push(n.clone());
+            text.clone()
+        } else if packages.iter().any(|(p, _, _)| *p == n) {
+            builtin.push(n.clone());
+            packages.iter().find(|(p, f, _)| *p == n && *f == FILE).map(|(_, _, t)| t.to_string())
+        } else {
+            continue;
+        };
+        if let Some(text) = manifest
+            && let Ok(v) = parse(&n, &text)
             && let Ok(reqs) = requires_of(&shown(&n), v.get("requires"))
         {
-            todo.extend(reqs.into_iter().map(|(r, _)| r).filter(|r| is_builtin(r)));
+            todo.extend(reqs.into_iter().map(|(r, _)| r));
         }
-        out.push(n);
     }
-    out.sort();
+    local.sort();
+    builtin.sort();
+    (local, builtin)
+}
+
+/// The game's own plugin folders among `files` (paths relative to the game
+/// folder), with their plugin.yaml text when `files` has it.
+fn own_in(files: &[(String, String)]) -> Vec<(String, Option<String>)> {
+    let mut out: Vec<(String, Option<String>)> = Vec::new();
+    for (n, t) in files {
+        let Some(rest) = n.strip_prefix("plugins/") else { continue };
+        let Some((name, file)) = rest.split_once('/') else { continue };
+        if !out.iter().any(|(o, _)| o == name) {
+            out.push((name.to_string(), None));
+        }
+        if file == FILE
+            && let Some(e) = out.iter_mut().find(|(o, _)| o == name)
+        {
+            e.1 = Some(t.clone());
+        }
+    }
     out
 }
 
-/// Add the code of the built-in packages (`packages`: (name, file, text),
-/// as src/game.rs `PACKAGES`) that `files` (a game's YS files, by path
-/// relative to the game folder) ask for, as packages/<name>/<file>, for code
-/// analysis (the Code tool, `gay-engine lsp`). Returns those packages'
-/// names. A plugins/<name>/ folder of the game's own replaces a built-in one.
+/// Add the code of the built-in plugins (`packages`: (name, file, text),
+/// as src/game.rs `PACKAGES`) that `files` (a game's files, by path
+/// relative to the game folder) ask for, as plugins/<name>/<file>, for code
+/// analysis (the Code tool, `gay-engine lsp`), and drop the files of its
+/// own plugins that config `requires:` doesn't turn on. Returns the
+/// built-in plugins' names. A plugins/<name>/ folder of the game's own
+/// replaces a built-in one.
 pub fn add_builtin_texts(files: &mut Vec<(String, String)>, packages: &[(&str, &str, &str)]) -> Vec<String> {
-    let own: Vec<String> = files.iter().filter_map(|(n, _)| Some(n.strip_prefix("plugins/")?.split('/').next()?.to_string())).collect();
-    let wanted = wanted_packages(files.iter().map(|(_, t)| t.as_str()), packages, &own);
+    let main = files.iter().find(|(n, _)| n == "main.ys").map(|(_, t)| t.clone()).unwrap_or_default();
+    let (local, wanted) = wanted(&main, &own_in(files), packages);
+    files.retain(|(n, _)| n.strip_prefix("plugins/").and_then(|r| r.split_once('/')).is_none_or(|(p, _)| local.iter().any(|l| l == p)));
     for (p, f, t) in packages {
         if f.ends_with(".ys") && wanted.iter().any(|w| w == p) {
-            files.push((format!("packages/{p}/{f}"), t.to_string()));
+            files.push((format!("plugins/{p}/{f}"), t.to_string()));
         }
     }
     wanted
@@ -576,13 +613,13 @@ pub fn add_builtin_texts(files: &mut Vec<(String, String)>, packages: &[(&str, &
 /// A package's lint.yaml text and rule files (shown path, text).
 pub type PackageLint<'a> = (String, Option<&'a str>, Vec<(String, &'a str)>);
 
-/// The lint files of the built-in packages named in `wanted`, from `lint`
+/// The lint files of the built-in plugins named in `wanted`, from `lint`
 /// ((name, file, text) with file `lint.yaml` or `lint/<rule>.ys`, as
 /// build/prelude.rs writes `packages_lint.rs`): for each package that has
 /// any, its lint.yaml text and its rule files as (`<name>/lint/<rule>.ys`,
 /// text), the shape crates/ysc-host/src/code.rs reads as `packages`.
 /// Only the browser's Code tool (web/engine/src/runtime.rs) uses it: the
-/// desktop reads packages/<name>/ from disk (src/files.rs `with_lint_config`).
+/// desktop reads plugins/<name>/ from disk (src/files.rs `with_lint_config`).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn builtin_lint<'a>(wanted: &[String], lint: &[(&'a str, &'a str, &'a str)]) -> Vec<PackageLint<'a>> {
     let mut out: Vec<PackageLint> = Vec::new();
@@ -678,7 +715,7 @@ mod tests {
     fn built_in_plugins_name_this_engine() {
         let root = env!("CARGO_MANIFEST_DIR");
         let mut seen = 0;
-        for dir in ["packages", "editor/plugins"] {
+        for dir in ["plugins", "editor/plugins"] {
             for entry in std::fs::read_dir(format!("{root}/{dir}")).unwrap() {
                 let path = entry.unwrap().path();
                 let Ok(text) = std::fs::read_to_string(path.join(FILE)) else { continue };
@@ -806,9 +843,17 @@ mod tests {
         assert!(requires_in_source("requires:\n  - hex\n").is_empty());
         assert!(requires_in_source("# requires something").is_empty());
         let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", ""), ("hex", "plugin.yaml", "requires: [grid]"), ("grid", "a.ys", "")];
-        assert_eq!(wanted_packages(["requires: [hex, physics]"], pk, &[]), ["grid", "hex"]);
-        assert_eq!(wanted_packages(["requires: [hex]"], pk, &["grid".to_string()]), ["hex"]);
-        assert!(wanted_packages(["requires: [physics]"], pk, &[]).is_empty());
+        let none: Vec<String> = Vec::new();
+        assert_eq!(wanted("requires: [hex, physics]", &[], pk), (none.clone(), vec!["grid".to_string(), "hex".to_string()]));
+        // The game's own grid stands in for the built-in one.
+        let own = [("grid".to_string(), None)];
+        assert_eq!(wanted("requires: [hex]", &own, pk), (vec!["grid".to_string()], vec!["hex".to_string()]));
+        assert_eq!(wanted("requires: [physics]", &own, pk), (none.clone(), none.clone()));
+        // A folder nothing requires doesn't load; its own requires bring theirs.
+        let own = [("trail".to_string(), Some("requires: [math, hex]".to_string())), ("math".to_string(), None), ("idle".to_string(), None)];
+        assert_eq!(wanted("requires: [trail]", &own, pk), (vec!["math".to_string(), "trail".to_string()], vec!["grid".to_string(), "hex".to_string()]));
+        // plugins/* turns on every folder (the editor).
+        assert_eq!(wanted("requires: [plugins/*]", &own, &[]).0, ["idle", "math", "trail"]);
     }
 
     #[test]
@@ -816,15 +861,20 @@ mod tests {
         let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", "defn hex-a(): 1"), ("hex", FILE, "name: hex"), ("yarn", "10-yarn.ys", "y")];
         let mut files = vec![("main.ys".to_string(), "defn config():: {requires: [hex]}".to_string())];
         assert_eq!(add_builtin_texts(&mut files, pk), ["hex"]);
-        assert_eq!(files[1], ("packages/hex/05-hex.ys".to_string(), "defn hex-a(): 1".to_string()));
+        assert_eq!(files[1], ("plugins/hex/05-hex.ys".to_string(), "defn hex-a(): 1".to_string()));
         assert_eq!(files.len(), 2);
         // The game's own plugins/hex wins.
         let mut own = vec![("main.ys".to_string(), "requires: [hex]".to_string()), ("plugins/hex/a.ys".to_string(), String::new())];
         assert!(add_builtin_texts(&mut own, pk).is_empty());
+        assert_eq!(own.len(), 2);
+        // A plugin folder config doesn't require is left out.
+        let mut idle = vec![("main.ys".to_string(), "requires: []".to_string()), ("plugins/idle/a.ys".to_string(), String::new())];
+        add_builtin_texts(&mut idle, pk);
+        assert_eq!(idle.len(), 1);
         let lint: &[(&str, &str, &str)] = &[("hex", "lint.yaml", "rules: {}"), ("hex", "lint/odd.ys", "defn odd(m): nil"), ("yarn", "lint.yaml", "x")];
         let got = builtin_lint(&["hex".to_string()], lint);
         assert_eq!(got, [("hex".to_string(), Some("rules: {}"), vec![("hex/lint/odd.ys".to_string(), "defn odd(m): nil")])]);
-        assert_eq!(names(["packages/hex/a.ys", "plugins/b/x.ys"]), ["b", "hex"]);
+        assert_eq!(names(["plugins/hex/a.ys", "plugins/b/x.ys"]), ["b", "hex"]);
     }
 
     #[test]

@@ -61,7 +61,7 @@ fn plain_path(p: &str) -> bool {
 impl Overrides {
     /// The override map in `config` (config()'s map), and warnings for the
     /// entries left out. `packs` are the packages the game has (plugins and
-    /// the built-in packages it requires): an address naming another one is
+    /// the built-in plugins it requires): an address naming another one is
     /// kept but warned about, since nothing will ask for it.
     pub fn read(config: &Value, packs: &[String]) -> (Overrides, Vec<String>) {
         let mut out = Vec::new();
