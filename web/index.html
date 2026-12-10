@@ -14,6 +14,7 @@
   <label title="Changes reach the running game as you type; off: only on Ctrl+S"><input type="checkbox" id="auto" checked> live</label>
   <button id="restart" type="button">Restart</button>
   <button id="pause" type="button">Pause</button>
+  <button id="download-zip" type="button" title="Download the game's files, with your edits, as a zip">Download .zip</button>
   <span class="modes" role="tablist" aria-label="Game pane">
     <button id="mode-play" type="button" role="tab" aria-selected="true" title="Run the game (F5)">Play</button>
     <button id="mode-scene" type="button" role="tab" aria-selected="false" title="The scene editor on this game's files, with your edits (F6)">Scene</button>
@@ -88,6 +89,17 @@
     <input id="game-filter" placeholder="Find a game" spellcheck="false" autocomplete="off" aria-label="Find a game">
     <button id="close-games" type="button">Close</button>
   </div>
+  <form id="copy-form" class="dialog-row">
+    <label for="copy-title">Copy this game</label>
+    <input id="copy-title" placeholder="My platformer" spellcheck="false" autocomplete="off">
+    <button type="submit" title="A copy of the open game, with its edits so far, whose edits are its own: start a new game from it">Make a copy</button>
+  </form>
+  <form id="open-url-form" class="dialog-row">
+    <label for="open-url">Open a folder</label>
+    <input id="open-url" placeholder="https://…/games/pong/" spellcheck="false" autocomplete="off">
+    <button type="submit" title="A game folder served with files.json (web/serve.py, web/build-artifact.sh) or sources.json (gay-engine bundle --web)">Open</button>
+  </form>
+  <div id="copy-list"></div>
   <div id="game-list"></div>
 </dialog>
 <script type="module" src="studio.js"></script>

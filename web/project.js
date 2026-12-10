@@ -124,8 +124,15 @@ export class Project {
     try {
       const r = await this.fetchFn(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
       if (r.ok) listed = await r.json();
-    } catch { /* a folder without files.json: only main.ys */ }
-    for (const [path, size] of listed) {
+      else {
+        // A folder without files.json (a `gay-engine bundle --web` one): its
+        // code as sources.json lists it.
+        const s = await this.fetchFn(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
+        if (s.ok) listed = (await s.json()).map((path) => [path, 0]);
+      }
+    } catch { /* neither: only main.ys */ }
+    if (!Array.isArray(listed)) listed = [];
+    for (const [path, size] of listed.filter(Array.isArray)) {
       if (typeof path === 'string' && !path.split('/').some((p) => p === '' || p === '.' || p === '..')) this.base.set(path, Number(size) || 0);
     }
     if (!this.base.has('main.ys')) this.base.set('main.ys', 0);
@@ -199,4 +206,32 @@ export function pathTree(paths) {
     node.files.push(p);
   }
   return root;
+}
+
+/** The studio's own copies of games ({id, title, from, made}), kept in
+ *  localStorage under KEY: a copy runs on its game's folder with edits of
+ *  its own (its project is "copy/<id>"). */
+export class Copies {
+  static KEY = 'gay-engine-studio-copies';
+  constructor(storage = globalThis.localStorage) { this.storage = storage; }
+  all() {
+    try {
+      const got = JSON.parse(this.storage?.getItem(Copies.KEY) ?? '[]');
+      return Array.isArray(got) ? got.filter((c) => typeof c?.id === 'string' && typeof c?.from === 'string') : [];
+    } catch { return []; }
+  }
+  get(id) { return this.all().find((c) => c.id === id) ?? null; }
+  keep(list) { try { this.storage?.setItem(Copies.KEY, JSON.stringify(list)); } catch { /* full or refused */ } }
+  /** A new copy of game `from` titled `title`: its id is the title made
+   *  into a name, unique among the copies. */
+  add(from, title, now = Date.now()) {
+    const list = this.all();
+    const base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'copy';
+    let id = base;
+    for (let i = 2; list.some((c) => c.id === id); i++) id = `${base}-${i}`;
+    const c = { id, title: title.trim() || id, from, made: now };
+    this.keep([...list, c]);
+    return c;
+  }
+  remove(id) { this.keep(this.all().filter((c) => c.id !== id)); }
 }
