@@ -6,7 +6,9 @@
 # into its /repl/ (web/build-artifact.sh --site, in place of the note the export
 # copies there from public/repl/), builds the example games and apps of
 # Bogay/gay-engine-examples into /examples/ and /apps/ (its tools/gallery.py, with
-# the engine built here) and runs `wrangler deploy`
+# the engine built here), deploys the multiplayer relay (relay/cloudflare, its own
+# Worker) and writes its wss:// address into the site's /servers.json, where the
+# galleries find it for games with `online: relay`, and runs `wrangler deploy`
 # with backend/website/wrangler.toml, which puts that folder on Cloudflare as static
 # assets, with no Worker script.
 #
@@ -41,6 +43,10 @@ on:
         description: "The gay-engine-examples branch, tag or commit to build"
         type: string
         default: main
+      relay:
+        description: "Deploy the multiplayer relay Worker (relay/cloudflare) and point the galleries' online games at it"
+        type: boolean
+        default: true
       dry_run:
         description: "Build and export only; check the upload with wrangler deploy --dry-run"
         type: boolean
@@ -166,12 +172,43 @@ jobs:
         with:
           node-version: 22
 
+      # The relay is a Worker of its own (gay-relay, a Durable Object per room); the
+      # site only learns its address. Dry runs build it without deploying.
+      - name: Relay - wrangler deploy --dry-run
+        if: inputs.relay && inputs.dry_run
+        working-directory: relay/cloudflare
+        run: |
+          rustup target add wasm32-unknown-unknown
+          npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/relay"
+
+      - name: Relay - wrangler deploy
+        if: inputs.relay && !inputs.dry_run
+        working-directory: relay/cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
+            exit 1
+          fi
+          rustup target add wasm32-unknown-unknown
+          set -o pipefail
+          npx --yes wrangler@4 deploy 2>&1 | tee "$RUNNER_TEMP/relay.log"
+          host=$(grep -oE 'https://[^ ]+\.workers\.dev' "$RUNNER_TEMP/relay.log" | head -1 | sed 's|^https://||')
+          if [ -z "$host" ]; then
+            echo "::warning::The relay deployed, but its workers.dev address wasn't in wrangler's output, so /servers.json has no relay."
+            exit 0
+          fi
+          printf '{"relay": "wss://%s"}\n' "$host" > ../../backend/website/dist/site/servers.json
+          echo "Relay: wss://$host" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: wrangler deploy --dry-run
         if: inputs.dry_run
         working-directory: backend/website
         run: npx --yes wrangler@4 deploy --dry-run
 
-      # The only step that sees the Cloudflare secrets.
+      # With the relay's deploy, the only steps that see the Cloudflare secrets.
       - name: wrangler deploy
         if: ${{ !inputs.dry_run }}
         working-directory: backend/website
