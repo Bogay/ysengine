@@ -293,17 +293,18 @@ impl Instance {
     /// Compile and run a single named YS file in the existing runtime, keeping
     /// its source for per-file error snippets.
     pub fn eval_file(&mut self, file: &str, src: &str) -> Result<Json, Error> {
+        self.eval_file_value_within(file, src, EVAL_LIMIT_MS).map(|v| to_json(&v))
+    }
+
+    /// `eval_file` with a time limit of `ms`, giving the file's last value
+    /// as a ysc value (a closure in it stays callable).
+    pub fn eval_file_value_within(&mut self, file: &str, src: &str, ms: f64) -> Result<ysc::value::Value, Error> {
         let (clj, spans) = compile_spanned(src, file)?;
         self.file_srcs.insert(file.to_string(), src.to_string());
-        let r = ysc::eval::with_time_limit(EVAL_LIMIT_MS, || {
-            self.rt.load_spanned(file, &clj, &spans)
-        });
+        let r = ysc::eval::with_time_limit(ms, || self.rt.load_spanned(file, &clj, &spans));
         self.debug_after_call();
         self.debug_reloaded();
-        match r {
-            Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(self.ysc_error(e)),
-        }
+        r.map_err(|e| self.ysc_error(e))
     }
 
     /// Find bound globals in `main` (outside `names`) that reference any var in `names`.

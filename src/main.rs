@@ -15,7 +15,7 @@
 //!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
 //!   gay-engine fmt <game-dir|file.ys>... [--check]   (src/fmt.rs)
-//!   gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/lint.rs)
+//!   gay-engine lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/lint.rs)
 //!   gay-engine lsp [--stdio]   (a language server for editors; src/lsp.rs)
 //!   gay-engine licenses [--self | --web] [--yaml]   (src/licenses.rs)
 //!   gay-engine host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
@@ -94,6 +94,7 @@ mod sources;
 mod sandbox_tests;
 mod scenes;
 mod screen_keyboard;
+mod script;
 mod testrun;
 mod version;
 mod vfxstrip;
@@ -2431,7 +2432,7 @@ struct Args {
 }
 
 /// `gay-engine --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine dump <game-dir> [--seed N]";
+const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine script FILE.ys [ARGS..]\n  gay-engine dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -2624,6 +2625,10 @@ fn cli_args() -> std::vec::IntoIter<String> {
 }
 
 fn main() -> Result<()> {
+    // A script's arguments are its own: nothing here reads them.
+    if std::env::args().nth(1).as_deref() == Some("script") {
+        script::run(std::env::args().skip(2).collect());
+    }
     take_runtime_flag()?;
     // Game code stops past this (a game's config can change it); the tests
     // run many games in one process, so they leave it off.

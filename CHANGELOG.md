@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Scripts**: `gay-engine script FILE.ys [ARGS..]` runs a YS file as a command-line tool:
+  `main` gets the arguments (`ARGV`, `ARGS`, `ENV`, `CWD` too), and files, stdin, fetch and
+  the server's other asks go through `asks:` blocks; `say`/`out`/`warn` print, `exit(code)`
+  sets the status. `gay-engine lint` takes a script file, and the LSP checks a file whose
+  first line runs `gay-engine script`. See docs/scripts.md.
+- **Lint looks inside asks blocks**: names in `asks:` and `for-asks` bodies are checked in
+  gay-server apps too.
 - **Asks blocks in gay-server apps**: `asks:` writes several asks as lines in order
   (`r =: ask(sql(..))`) instead of nesting a function per ask; a reply on a line of its own
   returns early, and `for-asks`, `each-ask` and `map-asks` go through lists one item at a

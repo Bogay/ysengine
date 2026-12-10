@@ -1,0 +1,39 @@
+!ys-0
+
+# ---- gay-engine script: command-line tools in YS (docs/scripts.md) ----
+#
+# A script's main(& args) gives back a value, or an ask as a server's
+# handler does (asks: blocks work the same). Besides the server's asks
+# (fetch, sleep, random, hash, ..) a script asks for files, the standard
+# input and other programs. ARGV, ENV and CWD hold the command line, the
+# environment and the working folder.
+
+# Stop with this exit status (and a message on stderr).
+defn exit:
+  (code): hash-map("reply" hash-map("exit" code))
+  (code msg): hash-map("reply" hash-map("exit" code "message" str(msg)))
+
+# Files, by path from the working folder. A failed file ask stops the script
+# with exit status 1 and says why.
+defn read-file(path): hash-map("file" hash-map("op" "read" "path" path))
+defn write-file(path text): hash-map("file" hash-map("op" "write" "path" path "text" str(text)))
+defn append-file(path text): hash-map("file" hash-map("op" "append" "path" path "text" str(text)))
+defn file-exists?(path): hash-map("file" hash-map("op" "exists" "path" path))
+defn list-dir(path): hash-map("file" hash-map("op" "list" "path" path))
+defn make-dir(path): hash-map("file" hash-map("op" "mkdir" "path" path))
+defn copy-file(from to): hash-map("file" hash-map("op" "copy" "path" from "to" to))
+defn move-file(from to): hash-map("file" hash-map("op" "move" "path" from "to" to))
+defn remove-file(path): hash-map("file" hash-map("op" "remove" "path" path))
+defn remove-tree(path): hash-map("file" hash-map("op" "remove-tree" "path" path))
+defn temp-dir(): hash-map("file" hash-map("op" "temp-dir"))
+
+# All of the standard input, as text.
+defn read-stdin(): hash-map("stdin" "text")
+
+# [kind ..]: ["ask" effect k all?], ["exit" code message] or ["done" value].
+defn script-impl-split(r):
+  reply =: when(server-impl-reply?(r) get(r "reply"))
+  cond:
+    server-impl-ask?(r): vector('ask' get(r "ask") get(r "then") boolean(get(r "all")))
+    map?(reply) && contains?(reply "exit"): vector('exit' get(reply "exit") get(reply "message"))
+    else: vector('done' r)

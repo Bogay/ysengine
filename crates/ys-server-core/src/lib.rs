@@ -77,4 +77,5 @@ pub mod gaypkg;
 pub mod password;
 pub mod request;
 pub mod router;
+pub mod script;
 pub mod sql;

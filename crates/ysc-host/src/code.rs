@@ -742,7 +742,10 @@ fn find_ops(lines: &[Vec<char>], line: u32, a: &str, b: &str) -> Option<(u32, u3
 }
 
 fn analyze_file(path: &str, text: &str) -> FileInfo {
-    let headed = text.trim_start_matches('\u{feff}').starts_with("!ys");
+    // A script's `#!/usr/bin/env -S gay-engine script` line comes first.
+    let t = text.trim_start_matches('\u{feff}');
+    let after_shebang = if t.starts_with("#!") { t.split_once('\n').map_or("", |(_, rest)| rest) } else { t };
+    let headed = after_shebang.starts_with("!ys");
     let src: std::borrow::Cow<str> = if headed { text.into() } else { format!("!ys-0\n{text}").into() };
     let shift = if headed { 0 } else { 1 };
     let mut info = FileInfo::default();
