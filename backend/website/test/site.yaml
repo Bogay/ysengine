@@ -44,3 +44,11 @@
 - name: /repl/ is there (a note locally; the Website workflow puts the REPL in its place)
   request: {path: /repl/}
   reply: {status: 200}
+
+- name: /examples/ and /apps/ are there (notes locally; the workflow puts the galleries in their place)
+  request: {path: /examples/}
+  reply: {status: 200}
+
+- name: the apps
+  request: {path: /apps/}
+  reply: {status: 200}
