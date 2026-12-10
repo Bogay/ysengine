@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use ysc_host::rules;
 
-const USAGE: &str = "usage: gay-engine lint <game-dir>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json] [--fix]
+const USAGE: &str = "usage: gay-engine lint <game-dir|script.ys>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json] [--fix]
        gay-engine lint --rules | --explain RULE
   Check each game's main.ys, src/*.ys and plugins/<name>/*.ys without running them,
   with the rule levels in the game's lint.yaml.
@@ -94,7 +94,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             println!("{}", json!({"dir": dir.display().to_string(), "problems": problems}));
         } else {
             for p in &problems {
-                println!("{}", line(dir, p));
+                println!("{}", line(root_of(dir), p));
             }
         }
     }
@@ -110,13 +110,29 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 
 /// The problems in the game in dir.
 fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: &serde_json::Map<String, Value>) -> Result<Vec<Value>> {
+    // A script (`gay-engine script FILE`): the file, against the server
+    // prelude and the script prelude (ys-server-core code.rs).
+    if dir.is_file() {
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let text = std::fs::read_to_string(dir)?;
+        let mut req = json!({"fs": "code", "op": "lint", "only": [name], "layout": layout});
+        if let Some(n) = max_line {
+            req["max-line"] = json!(n);
+        }
+        if !overrides.is_empty() {
+            req["overrides"] = Value::Object(overrides.clone());
+        }
+        let req = crate::files::with_lint_config(&req, root_of(dir));
+        let a = crate::ysc_backend::on_big_stack(|| ys_server_core::code::script_answer(&req, &name, Some(&text))).map_err(anyhow::Error::msg)?;
+        return Ok(a["problems"].as_array().cloned().unwrap_or_default());
+    }
     // A gay-server app (app.yaml here) is checked as `gay-server lint` does:
     // its program, against the server prelude (src/files.rs `code`).
     let only = match crate::files::server_app(dir) {
         Some(app) if dir.join(&app.main).is_file() => vec![app.main],
         Some(app) => bail!("{}: no {} here, the program app.yaml names", dir.display(), app.main),
         None if dir.join("main.ys").is_file() => crate::files::code_paths(dir),
-        None => bail!("{}: no main.ys here, so it is not a game folder", dir.display()),
+        None => bail!("{}: no main.ys here, so it is not a game folder (or a script file)", dir.display()),
     };
     let mut req = json!({"fs": "code", "op": "lint", "only": only, "layout": layout});
     if let Some(n) = max_line {
@@ -127,6 +143,12 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
     }
     let a = crate::files::code_answer(dir, &req).map_err(anyhow::Error::msg)?;
     Ok(a["problems"].as_array().cloned().unwrap_or_default())
+}
+
+/// The folder a lint argument's files are named from: the argument, or the
+/// folder a script file is in.
+fn root_of(p: &std::path::Path) -> &std::path::Path {
+    if p.is_file() { p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")) } else { p }
 }
 
 /// `--fix`: make the fixes the lint offers, file by file, until none are
@@ -149,7 +171,7 @@ fn fix_game(dir: &std::path::Path, layout: bool, max_line: Option<u64>, override
         }
         let mut round = 0;
         for (file, fixes) in by_file {
-            let path = dir.join(&file);
+            let path = root_of(dir).join(&file);
             let old = std::fs::read_to_string(&path)?;
             let new = ysc_host::style::apply(&old, &fixes);
             if new != old && ysc_host::style::same_meaning(&old, &new) {

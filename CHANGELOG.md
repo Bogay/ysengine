@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Scripts**: `gay-engine script FILE.ys [ARGS..]` runs a YS file as a command-line tool:
+  `main` gets the arguments (`ARGV`, `ARGS`, `ENV`, `CWD` too), and files, stdin, fetch and
+  the server's other asks go through `asks:` blocks; `say`/`out`/`warn` print, `exit(code)`
+  sets the status. `gay-engine lint` takes a script file, and the LSP checks a file whose
+  first line runs `gay-engine script`. See docs/scripts.md.
+- **Lint looks inside asks blocks**: names in `asks:` and `for-asks` bodies are checked in
+  gay-server apps too.
 - **Plugin names: slash names, `prefix:`, and clashes stop the game.** A
   definition's name may take a `prefix/` (`defn trail/push(t p): ...`,
   `trail/max =: 64`; the one addition to the YS language, in ys-front), and
