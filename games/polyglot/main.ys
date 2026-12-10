@@ -16,6 +16,7 @@ font =:: {"font": "outfit", "size": 20}
 
 defn config()::
   title: Polyglot
+  about: 'String tables in lang/: click a language to switch, space adds a coin and the plural forms follow the count.'
   width:: W
   height:: H
   tick-rate: 60

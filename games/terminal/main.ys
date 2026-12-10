@@ -25,6 +25,7 @@ JOBS =:: [build, test, lint, fuzz, docs, bundle, deploy, bench, audit, release, 
 
 defn config()::
   title: Terminal
+  about: 'A terminal-style dashboard drawn with ratatui widgets by the tui native plugin. Up/down pick a job, enter opens its details.'
   width:: W
   height:: H
   tick-rate: 30

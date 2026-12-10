@@ -25,6 +25,7 @@ MAX-FLAGS =: 40
 
 defn config()::
   title: Terrace
+  about: 'Land from fractal noise and the ground your flags hold, worked out by a WebAssembly plugin written in Rust.'
   width:: W
   height:: H
   tick-rate: 30

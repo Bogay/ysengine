@@ -14,6 +14,7 @@ STORY =: |-
 
 defn config()::
   title: Typeset
+  about: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.'
   width:: W
   height:: H
   tick-rate: 60

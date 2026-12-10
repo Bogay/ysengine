@@ -23,6 +23,7 @@ skin =::
 
 defn config()::
   title: Skyline
+  about: 'Parallax, nine-slice and repeating sprites: image layers scrolling at their own speeds and a ui panel drawn from one sliced sheet. Left/right change the speed, space pauses.'
   width:: W
   height:: H
   tick-rate: 60

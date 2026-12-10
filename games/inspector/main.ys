@@ -21,6 +21,7 @@ shapes =:: [box, ball, triangle]
 
 defn config()::
   title: Inspector
+  about: 'The ui fields module on an entity inspector: drag or type numbers, pick from dropdowns, edit colours.'
   width:: W
   height:: H
   tick-rate: 60

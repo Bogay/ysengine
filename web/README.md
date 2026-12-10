@@ -1,7 +1,7 @@
-# The browser engine and REPL
+# The browser engine and studio
 
-Run GAY Engine games in a browser tab, edit `main.ys` with hot reload, and poke at
-the running game from a REPL. The same engine plays exported games (`gay-engine bundle
+Run GAY Engine games in a browser tab, edit any of their files with the game running
+beside them, and poke at the running game from a REPL. The same engine plays exported games (`gay-engine bundle
 --web`) and runs the [scene editor](../docs/editor.md) in the browser.
 
 ```bash
@@ -25,9 +25,25 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
 
 ## What you get
 
-- **Editor.** Every edit reloads `main.ys` after a short pause, and the state is
-  kept, just like `gay-engine run`. Ctrl+S reloads right away. A YS error shows as
-  an overlay until you fix it.
+- **Studio** (`index.html`, `web/studio.js`). The game's files in a tree, open in tabs
+  in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and
+  the REPL below. **Games** lists every game in `games/`, from `games.json`: each game's
+  `title` and `about` from its `config()` (`web/sources.py` games_list; `serve.py` serves
+  it, `build-artifact.sh` writes it). Edits reach the running game as you type (or on
+  Ctrl+S with **live** off), by what the file is (`web/project.js` fileKind):
+  - code (`main.ys`, `src/*.ys`, `plugins/<name>/*.ys` and `plugin.yaml`) reloads,
+    keeping the state, as `gay-engine run` does;
+  - scene files (`scenes/`, `prefabs/`, `animations/`, `tilesets/`, `particles/`, `vfx/`,
+    `input.yaml`, `dialogue/`, `story/`) reach the game as `input.scene-edit`; one that
+    doesn't parse leaves the game's scenes as they were;
+  - data (`data/`, `lang/`) is read at start, so the game starts again.
+
+  Other files open read-only: the game reads them from the site. **+ File** makes a new
+  code, scene or data file. Edits stay in the browser (IndexedDB, per game) until
+  **Revert** (the open file) or **Revert all** puts the site's files back; the page
+  hands them to the game as `Game.overlay` (`web/engine.js`), over the files it fetches.
+  A YS error shows as an overlay until you fix it. **Scene editor** opens `edit.html`
+  over the page for games with `scenes/` (on the site's files, not the studio's edits).
 - **REPL.** It runs in the same YS runtime as the game, so `main.ys` and prelude
   functions are in scope. `S` is the current state. A `defn` you type there takes
   effect on the next frame, so `defn view(s):: ...` patches a running game.
@@ -46,7 +62,7 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   engine's module (`web/engine/src/net.rs`); `web/net.js` only holds the sockets and localStorage,
   so browser and desktop players can share a room. See `docs/multiplayer.md`.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
-  examples. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
+  examples. The studio opens `#name` or `?game=name`. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
   `sparks` shows particles, `maze` tilemaps, flow fields and A*, `widgets` the UI widgets, `inspector` the UI fields and `cubes` real 3D.
   The canvas scales to the pane, following the game's `scale` and `resizable` config.
 
@@ -57,7 +73,7 @@ There is no ahead-of-time step. The page runs the engine's own YS compiler and r
 natively.
 
 ```
-page (app.js, engine.js)
+page (studio.js, engine.js)
   update loop, input, audio, net
   wasm.js loads web/engine, one wasm module:
     ysc.js ── ysc: compile YS, keep the state, run init / update / view

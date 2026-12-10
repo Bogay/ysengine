@@ -6,6 +6,9 @@ GAY Engine is released under the [MIT License](../LICENSE). The four Rust crates
 Third-party code keeps its own license:
 
 - `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
+- `web/vendor/codemirror.mjs`, the studio page's code editor (CodeMirror 6, bundled by
+  `scripts/vendor-codemirror.sh`), is MIT (see `web/vendor/codemirror.LICENSE`). Only the
+  studio loads it: exported games don't ship it.
 - Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
   except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
   file-level copyleft: it does not affect this crate's license, but a shipped binary must say

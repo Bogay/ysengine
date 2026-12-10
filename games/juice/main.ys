@@ -21,6 +21,7 @@ HELP =:: 'space: hit   z: slow-mo   q/e: zoom'
 
 defn config()::
   title: Juice
+  about: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.'
   width:: W
   height:: H
   tick-rate: 60

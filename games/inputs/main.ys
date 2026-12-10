@@ -40,6 +40,7 @@ REBIND-ACTIONS =:: [left, right, up, down, grow, shrink, drop, controls]
 
 defn config()::
   title: Inputs
+  about: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.'
   width:: W
   height:: H
   tick-rate: 60

@@ -16,6 +16,7 @@ COLORS =:: ['#ff9f43', '#7cc4ff', '#a3e635', '#f472b6', '#facc15', '#c084fc', '#
 
 defn config()::
   title: Campfire
+  about: 'Open seats online: every player is a spark by the fire, moved with the arrow keys. Players join and leave while it runs.'
   width:: W
   height:: H
   tick-rate: 60

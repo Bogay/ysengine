@@ -18,6 +18,7 @@ FIRE-Y =: 250
 
 defn config()::
   title: Kiln
+  about: 'Render recipes: embers brighter than white that alone glow, heat haze drawn as shapes, and a tone map (B, H, T switch them).'
   width:: W
   height:: H
   tick-rate: 60

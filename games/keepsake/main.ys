@@ -26,6 +26,7 @@ SERVER =: 'http://localhost:8788'
 
 defn config()::
   title: Keepsake
+  about: 'A small garden whose save follows you to another device with the cloud-save package. Click a bed to plant, water and pick.'
   width:: W
   height:: H
   background: '#1d2420'

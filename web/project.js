@@ -1,0 +1,202 @@
+// The studio's projects (web/studio.js): a game's files as the site has
+// them (its files.json, which web/serve.py and web/build-artifact.sh write),
+// with the edits made in the page kept in the browser (IndexedDB), so they
+// are still there after a reload. Nothing here runs the game: the studio
+// hands the edits to it as Game.overlay (web/engine.js).
+
+/** Endings of files the studio shows as bytes, not text. */
+const BINARY = /\.(png|jpe?g|gif|webp|bmp|ico|ttf|otf|woff2?|ogg|wav|mp3|flac|glb|gltf\.bin|bin|wasm|zip|gz|aseprite|ase|psd|blend)$/i;
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
+/** Text bigger than this opens read-only (a long file is slow to edit). */
+export const MAX_EDIT_BYTES = 1 << 20;
+
+/**
+ * What a file is to the studio, from its path:
+ * - code: main.ys, src/*.ys, plugins/<name>/*.ys and plugin.yaml: a hot
+ *   reload keeps the state;
+ * - scene: scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ YAML,
+ *   input.yaml, dialogue/*.yarn, story/*.ir.json: sent to the running game
+ *   as input.scene-edit;
+ * - data: data/*.json and *.yaml, lang/*.yaml: read at start, so the game
+ *   starts again;
+ * - text: any other text file (the game reads it from the site, so edits
+ *   here don't reach it yet): read-only;
+ * - binary: images, sounds, fonts and the like.
+ */
+export function fileKind(path) {
+  if (BINARY.test(path)) return 'binary';
+  if (path === 'main.ys' || /^src\/[^/]+\.ys$/.test(path)) return 'code';
+  if (/^plugins\/[^/]+\/([^/]+\.ys|plugin\.yaml)$/.test(path)) return 'code';
+  if (path === 'input.yaml' || path === 'input.yml') return 'scene';
+  const m = /^([a-z]+)\/([^/]+)$/.exec(path);
+  if (m) {
+    const [, dir, file] = m;
+    if (SCENE_KINDS.includes(dir) && /\.ya?ml$/.test(file)) return 'scene';
+    if (dir === 'dialogue' && /.\.yarn$/.test(file)) return 'scene';
+    if (dir === 'story' && /.\.ir\.json$/.test(file)) return 'scene';
+    if (dir === 'data' && /\.(json|ya?ml)$/.test(file)) return 'data';
+    if (dir === 'lang' && /\.ya?ml$/.test(file)) return 'data';
+  }
+  return 'text';
+}
+
+/** Can the studio change this file (and the game see the change)? */
+export const editable = (path) => ['code', 'scene', 'data'].includes(fileKind(path));
+
+/** What a new file starts with, by its kind. */
+export function starterText(path) {
+  if (path.endsWith('.ys')) return '!ys-0\n\n';
+  if (path.endsWith('.json')) return '{}\n';
+  return '';
+}
+
+/** Why a path can't be a new file in the project, or null when it can. */
+export function newFileProblem(path, project) {
+  if (!path) return 'give the file a name, such as src/enemies.ys or scenes/level-2.yaml';
+  if (path.split('/').some((p) => p === '' || p === '.' || p === '..')) return `${path}: a path inside the game's folder, with no empty parts or ..`;
+  if (!/^[\w./ -]+$/.test(path)) return `${path}: letters, digits, _ - . / and spaces only`;
+  if (project.has(path)) return `${path} is already there`;
+  if (!editable(path)) return `${path}: the studio makes code (main.ys, src/*.ys, plugins/<name>/*.ys), scene files (scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ *.yaml, dialogue/*.yarn) and data (data/*.json or *.yaml, lang/*.yaml)`;
+  return null;
+}
+
+/** Edits kept in the page's IndexedDB: one record per edited file,
+ *  {project, path, text}. */
+export class IdbStore {
+  constructor(name = 'gay-engine-studio') { this.name = name; this.db = null; }
+
+  open() {
+    this.db ??= new Promise((ok, fail) => {
+      const r = indexedDB.open(this.name, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('edits', { keyPath: ['project', 'path'] });
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => fail(r.error);
+    });
+    return this.db;
+  }
+
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((ok, fail) => {
+      const t = db.transaction('edits', mode);
+      const req = fn(t.objectStore('edits'));
+      t.oncomplete = () => ok(req?.result);
+      t.onerror = () => fail(t.error);
+      t.onabort = () => fail(t.error);
+    });
+  }
+
+  /** {path: text} of a project's edits. */
+  async all(project) {
+    const rows = await this.tx('readonly', (s) => s.getAll(IDBKeyRange.bound([project, ''], [project, '￿'])));
+    return Object.fromEntries((rows ?? []).map((r) => [r.path, r.text]));
+  }
+
+  put(project, path, text) { return this.tx('readwrite', (s) => s.put({ project, path, text })); }
+  remove(project, path) { return this.tx('readwrite', (s) => s.delete([project, path])); }
+}
+
+/** The same in memory (tests, and pages where IndexedDB is refused). */
+export class MemoryStore {
+  constructor() { this.rows = new Map(); }   // "project\0path" -> text
+  async all(project) {
+    const pre = `${project}\0`;
+    return Object.fromEntries([...this.rows].filter(([k]) => k.startsWith(pre)).map(([k, v]) => [k.slice(pre.length), v]));
+  }
+  async put(project, path, text) { this.rows.set(`${project}\0${path}`, text); }
+  async remove(project, path) { this.rows.delete(`${project}\0${path}`); }
+}
+
+/** One game's files: the site's, with the page's edits over them. */
+export class Project {
+  /** name: the game's folder name; gameUrl: where its files are served;
+   *  store: an IdbStore or MemoryStore; fetchFn: fetch (tests pass one). */
+  constructor(name, gameUrl, store, fetchFn = globalThis.fetch?.bind(globalThis)) {
+    Object.assign(this, { name, gameUrl, store, fetchFn });
+    this.base = new Map();       // path -> size, the site's files
+    this.edits = new Map();      // path -> text, changed or new here
+    this.originals = new Map();  // path -> text, the site's, once read
+  }
+
+  /** Read the file list and the kept edits. */
+  async open() {
+    let listed = [];
+    try {
+      const r = await this.fetchFn(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
+      if (r.ok) listed = await r.json();
+    } catch { /* a folder without files.json: only main.ys */ }
+    for (const [path, size] of listed) {
+      if (typeof path === 'string' && !path.split('/').some((p) => p === '' || p === '.' || p === '..')) this.base.set(path, Number(size) || 0);
+    }
+    if (!this.base.has('main.ys')) this.base.set('main.ys', 0);
+    try {
+      for (const [path, text] of Object.entries(await this.store.all(this.name))) this.edits.set(path, text);
+    } catch (e) {
+      this.storeProblem = e.message ?? String(e);
+    }
+    return this;
+  }
+
+  /** Every path, the site's and the new ones, sorted. */
+  paths() { return [...new Set([...this.base.keys(), ...this.edits.keys()])].sort(); }
+  has(path) { return this.base.has(path) || this.edits.has(path); }
+  isEdited(path) { return this.edits.has(path); }
+  isNew(path) { return this.edits.has(path) && !this.base.has(path); }
+  size(path) { return this.edits.has(path) ? new TextEncoder().encode(this.edits.get(path)).length : this.base.get(path) ?? 0; }
+  url(path) { return new URL(path.split('/').map(encodeURIComponent).join('/'), this.gameUrl); }
+
+  /** The site's text of a file ('' for a new one). */
+  async original(path) {
+    if (!this.base.has(path)) return '';
+    if (!this.originals.has(path)) {
+      const r = await this.fetchFn(this.url(path), { cache: 'no-cache' });
+      if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+      this.originals.set(path, await r.text());
+    }
+    return this.originals.get(path);
+  }
+
+  /** A file's text as the studio has it now. */
+  async read(path) { return this.edits.has(path) ? this.edits.get(path) : this.original(path); }
+
+  /** Keep text as the file's: an edit, or none when it is the site's text again. */
+  async write(path, text) {
+    if (this.base.has(path) && text === await this.original(path)) return this.revert(path);
+    this.edits.set(path, text);
+    await this.keep(() => this.store.put(this.name, path, text));
+  }
+
+  /** Back to the site's text; a new file goes. */
+  async revert(path) {
+    this.edits.delete(path);
+    await this.keep(() => this.store.remove(this.name, path));
+  }
+
+  /** Every edit undone. */
+  async revertAll() { for (const p of [...this.edits.keys()]) await this.revert(p); }
+
+  async keep(fn) {
+    try {
+      await fn();
+      this.storeProblem = null;
+    } catch (e) {
+      // The edit still works for this visit; the page says it won't last.
+      this.storeProblem = e.message ?? String(e);
+    }
+  }
+
+  /** {path: text} of the edits, for Game.overlay. */
+  overlay() { return Object.fromEntries(this.edits); }
+}
+
+/** The project's paths as a tree: {dirs: {name: tree}, files: [path]}. */
+export function pathTree(paths) {
+  const root = { dirs: {}, files: [] };
+  for (const p of paths) {
+    const parts = p.split('/');
+    let node = root;
+    for (const d of parts.slice(0, -1)) node = node.dirs[d] ??= { dirs: {}, files: [] };
+    node.files.push(p);
+  }
+  return root;
+}

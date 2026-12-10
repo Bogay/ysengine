@@ -9,6 +9,7 @@
 
 defn config()::
   title: Putty
+  about: 'Shapes as data from the sdf package: drag the ball into the box and triangle, up/down make them melt together. Hover shows the distance the CPU measures.'
   width: 480
   height: 320
   tick-rate: 60

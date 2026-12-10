@@ -17,6 +17,7 @@ SHAPES =: vector("cube" "sphere" "cylinder" "plane")
 
 defn config()::
   title: Clipping
+  about: 'Group clip: a scrolling list cut to its panel and four 3D thumbnails, each with its own camera. Wheel or arrows scroll; hover to pick.'
   width:: W
   height:: H
   tick-rate: 30

@@ -18,6 +18,7 @@ H =: 540
 
 defn config()::
   title: The Workshop
+  about: 'A story built and verified by avgc, played by the avg plugin: space or click goes on, up/down and space pick, the dice lesson rolls with space. R restarts at the end.'
   width:: W
   height:: H
   tick-rate: 60

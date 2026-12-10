@@ -10,6 +10,7 @@ H =: 360
 
 defn config()::
   title: Lines
+  about: 'Concave polygons and thick polylines with joints, caps and a color per point. Hover a shape: picking follows the shape, not its hull.'
   width:: W
   height:: H
   tick-rate: 30

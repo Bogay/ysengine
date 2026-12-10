@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bundle the browser REPL into out/artifact/ as one folder: the page, its
+# Bundle the browser studio (the REPL page) into out/artifact/ as one folder: the page, its
 # scripts, the engine's wasm module (web/engine/pkg: ysc, the YS runtime; the
 # wgpu renderer), the physics (web/physics/pkg),
 # src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
@@ -25,7 +25,8 @@ out=out/artifact
 [ "$site" = 0 ] || out=out/site-repl
 rm -rf "$out" && mkdir -p "$out/src"
 cp web/*.js web/style.css "$out/"
-mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
+# The vendored modules and their licences (not codemirror-src/, which only builds codemirror.mjs).
+mkdir -p "$out/vendor" && cp web/vendor/*.mjs web/vendor/*.LICENSE "$out/vendor/"
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 # Same as build.rs: the prelude modules joined in file-name order.
@@ -65,6 +66,9 @@ print(json.dumps(game_files(sys.argv[1])))' "$g" > "$out/$g/files.json"
     [ -e "$out/$g/$f" ] || { mkdir -p "$(dirname "$out/$g/$f")" && cp "$g/$f" "$out/$g/$f"; }
   done
 done
+# The studio's game list: each game's title and about from its config (web/sources.py games_list).
+python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import games_list
+print(json.dumps(games_list("games")))' > "$out/games.json"
 python3 - "$out/index.html" "$site" <<'PY'
 import re, sys
 html = open('web/index.html').read()

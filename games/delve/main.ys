@@ -70,6 +70,7 @@ KINDS =::
 
 defn config()::
   title: Delve (YAMLScript)
+  about: 'A turn-based dungeon crawl: arrow keys move and attack, space waits, R restarts.'
   width:: COLS * T
   height:: (ROWS * T) + HUD
   tick-rate: 0

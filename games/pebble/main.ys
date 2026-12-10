@@ -12,6 +12,7 @@ H =: 160
 
 defn config()::
   title: Pebble
+  about: 'A desktop pet in a see-through window with no title bar: drag it around, click and it hops.'
   width:: W
   height:: H
   tick-rate: 60

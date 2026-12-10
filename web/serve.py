@@ -13,7 +13,7 @@ file (?list lists a folder, ?stat says whether it exists), PUT writes one,
 and POST {"op": "rename", "to": "/fs/<path>"} / {"op": "delete"} / {"op":
 "mkdir"} do the rest. The server only listens on 127.0.0.1.
 """
-from sources import game_scenes, game_sources
+from sources import game_files, game_scenes, game_sources, games_list
 import http.server, json, os, re, sys, urllib.parse
 
 FS_ROOT = 'games'
@@ -189,10 +189,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        m = re.fullmatch(r'/(games(?:/[\w-]+)+|editor)/(data|scenes|sources)\.json', self.path.split('?')[0])
+        # The studio's game list (web/studio.js): each game's title and about from its config.
+        if self.path.split('?')[0] == '/games.json':
+            body = json.dumps(games_list('games')).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        m = re.fullmatch(r'/(games(?:/[\w-]+)+|editor)/(data|scenes|sources|files)\.json', self.path.split('?')[0])
         if m and os.path.isdir(m.group(1)):
             try:
-                read = {'data': game_data, 'scenes': game_scenes, 'sources': game_sources}[m.group(2)]
+                read = {'data': game_data, 'scenes': game_scenes, 'sources': game_sources, 'files': game_files}[m.group(2)]
                 body = json.dumps(read(m.group(1))).encode()
             except (OSError, ValueError) as e:
                 # A bad data file is an error, as it is in the native engine.
