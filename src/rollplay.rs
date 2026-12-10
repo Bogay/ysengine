@@ -1,5 +1,4 @@
-//! Rollback in a desktop online game (plan R3,
-//! /mnt/project-files/rollback/plan.md): what `App::net_step` keeps beside
+//! Rollback in a desktop online game (docs/multiplayer.md, "Rollback"): what `App::net_step` keeps beside
 //! `net::Rollback` when the game says `netcode: rollback`. `net::Rollback`
 //! knows which inputs are real and which ticks ran on guesses; this keeps
 //! what those ticks left behind until they settle (the merged input for
