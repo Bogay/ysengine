@@ -337,6 +337,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "script-test"
+path = "fuzz_targets/script-test.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "server-request"
 path = "fuzz_targets/server-request.rs"
 test = false

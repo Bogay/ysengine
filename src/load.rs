@@ -190,6 +190,11 @@ input_kinds! {
     TlsPem = "tls-pem",
     /// An app appended to a gay-server binary (`gay-server build`): its files.
     ServerBundle = "server-bundle",
+
+    // ---- gay-engine script (docs/scripts.md)
+    /// A script's `<name>.test.yaml`: command lines, scripted answers, how
+    /// each run ends.
+    ScriptTest = "script-test",
 }
 
 /// The data-file folders, in the order they appear in env and in edits
@@ -294,6 +299,7 @@ impl Fuzzable for Yaml {
         InputKind::Fs,
         InputKind::ServerConfig,
         InputKind::ServerTest,
+        InputKind::ScriptTest,
     ];
     type Input<'a> = &'a str;
     fn parse(text: &str) -> Result<Yaml, LoadError> {
