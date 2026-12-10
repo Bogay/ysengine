@@ -57,7 +57,10 @@ export class ProjectFolder extends Folder {
   async readBytes(parts) {
     const path = parts.join('/');
     if (!this.project.has(path)) throw new NotFound();
-    if (fileKind(path) !== 'binary' || this.project.isEdited(path)) return new TextEncoder().encode(await this.project.read(path));
+    if (fileKind(path) !== 'binary' || this.project.isEdited(path)) {
+      const v = await this.project.read(path);
+      return typeof v === 'string' ? new TextEncoder().encode(v) : v;   // bytes: a zip's file
+    }
     if (!this.bytes.has(path)) {
       const r = await this.project.fetchFn(this.project.url(path));
       if (!r.ok) throw new Error(`HTTP ${r.status}`);

@@ -99,6 +99,10 @@
     <input id="open-url" placeholder="https://…/games/pong/" spellcheck="false" autocomplete="off">
     <button type="submit" title="A game folder served with files.json (web/serve.py, web/build-artifact.sh) or sources.json (gay-engine bundle --web)">Open</button>
   </form>
+  <div class="dialog-row">
+    <label for="open-zip">Open a .zip</label>
+    <input id="open-zip" type="file" accept=".zip,.gay,.tgz,.tar.gz,application/zip" title="A game's folder as a .zip (or .gay, .tgz): its files are kept in this browser">
+  </div>
   <div id="copy-list"></div>
   <div id="game-list"></div>
 </dialog>

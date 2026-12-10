@@ -105,7 +105,10 @@ const game = new Game({
 });
 window.game = game;
 // The game it hosts runs with the studio's edits (web/host.js).
-if (project) game.hostOverlay = (url) => (url.href === editedUrl.href ? project.overlay() : null);
+if (project) {
+  game.hostOverlay = (url) => (url.href === editedUrl.href ? project.overlay() : null);
+  game.hostFileUrls = (url) => (url.href === editedUrl.href ? project.fileUrls() : null);
+}
 
 // The editor is resizable: it fills the page above the status line.
 function fit() {

@@ -17,11 +17,14 @@
 //     show the state's size and the tick times, and an error in the Log
 //     links its place;
 //   - a copy of a game keeps its own edits, Download .zip has every file
-//     with the edits, and a game folder opens by URL.
+//     with the edits, and a game folder opens by URL;
+//   - a .zip opens through the engine's archive reader as a game whose
+//     files (its images too) are all its own.
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync, readFileSync } from 'node:fs';
+import { zipFiles } from './zip.js';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -325,6 +328,27 @@ try {
   check('a folder opens by URL', await page.evaluate(() => !window.game.error && window.studio.project.paths().includes('main.ys')));
   check('and the address names it', await page.evaluate((u) => decodeURIComponent(location.hash) === `#url:${u}` && !location.search.includes('open='), folder));
   check('its saves are its own, not the listed game\'s', await page.evaluate(() => window.game.name.startsWith('url-') && window.game.name !== 'pong'));
+
+  // Open a .zip: the engine's archive reader, every file the project's own.
+  const walk = (dir, pre = '') => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? walk(`${dir}/${e.name}`, `${pre}${e.name}/`) : [[`sprites/${pre}${e.name}`, readFileSync(`${dir}/${e.name}`)]]));
+  const zipped = zipFiles(walk(`${root}games/sprites`).map(([p, b]) => [p, new Uint8Array(b)]));
+  await page.click('#open-games');
+  await page.setInputFiles('#open-zip', { name: 'sprites.zip', mimeType: 'application/zip', buffer: Buffer.from(zipped) });
+  await page.waitForFunction(() => window.studio.project?.name?.startsWith('copy/sprites') && (window.game?.hasState || window.game?.error), null, { timeout: 120000 });
+  await page.waitForTimeout(1500);
+  const z = await page.evaluate(() => ({
+    error: window.game.error, paths: window.studio.project.paths(), own: [...(window.game.fileUrls?.keys() ?? [])],
+    title: document.getElementById('game-name').textContent, log: document.getElementById('log').textContent,
+  }));
+  check('a zip opens as a game of its own', !z.error && z.paths.includes('main.ys') && z.paths.includes('assets/sheet.png'), JSON.stringify(z).slice(0, 300));
+  check('its images reach the game from the zip', z.own.includes('assets/sheet.png') && !/sheet\.png[^\n]*(404|HTTP)/.test(z.log), JSON.stringify(z.own));
+  check('it takes its title from its config', z.title !== 'sprites' && z.title.length > 0, z.title);
+  check('the game list shows it', await page.evaluate(() => JSON.parse(localStorage.getItem('gay-engine-studio-copies')).some((c) => c.zip === 'sprites.zip')));
+  await page.click('#open-games');
+  await page.setInputFiles('#open-zip', { name: 'nothing.zip', mimeType: 'application/zip', buffer: Buffer.from(zipFiles([['a.txt', 'x']])) });
+  check('a zip with no game says so', await page.waitForFunction(() => /nothing\.zip: no main\.ys/.test(document.getElementById('log').textContent), null, { timeout: 10000 }).then(() => true, () => false));
+  await page.evaluate(async () => { for (const c of JSON.parse(localStorage.getItem('gay-engine-studio-copies'))) await window.studio.removeCopy(c.id); });
 
   check('no uncaught page errors', !errors.length, JSON.stringify(errors));
 } finally {

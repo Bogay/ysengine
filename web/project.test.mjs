@@ -1,7 +1,7 @@
 // node web/project.test.mjs: the studio's projects (web/project.js) and how
 // its edits reach a game (web/engine.js overlayYaml, sceneDiff,
 // mergeSceneEdit).
-import { Copies, MemoryStore, Project, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
+import { Copies, MemoryStore, Project, gameFromArchive, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
 import { mergeSceneEdit, overlayYaml, sceneDiff } from './engine.js';
 import { ProjectFolder } from './project-folder.js';
 
@@ -77,6 +77,18 @@ check('pathTree', pathTree(['main.ys', 'src/a.ys', 'src/b.ys', 'assets/x/y.png']
   check('remove', [c.get('my-pong'), c.get('my-pong-2')?.from], [null, 'pong']);
   mem.set(Copies.KEY, 'not json');
   check('a broken list is no copies', c.all(), []);
+}
+
+// A zip's files as a game's.
+{
+  const enc = (t) => new TextEncoder().encode(t);
+  const g = gameFromArchive([['pong/main.ys', enc('!ys-0\n')], ['pong/assets/a.png', new Uint8Array([137, 80])], ['pong/.git/HEAD', enc('x')], ['pong/data/x.json', new Uint8Array([0xff, 0xfe])]]);
+  check('the one folder comes off, text is text, bytes stay bytes', [...g.files].map(([p, v]) => [p, typeof v]), [['main.ys', 'string'], ['assets/a.png', 'object'], ['data/x.json', 'object']]);
+  check('no main.ys: refused', (() => { try { gameFromArchive([['a/b.ys', enc('x')]]); return 'ok'; } catch (e) { return /no main\.ys/.test(e.message); } })(), true);
+  const p = await new Project('z', 'http://x/z/', new MemoryStore(), async () => { throw new Error('no fetching'); }, { siteless: true }).open();
+  check('a siteless project has no site\'s files', p.paths(), []);
+  for (const [path, v] of g.files) await p.write(path, v);
+  check('its bytes count as bytes, and stay out of the overlay', [p.size('assets/a.png'), Object.keys(p.overlay())], [2, ['main.ys']]);
 }
 
 // The project as the scene editor's folder (web/project-folder.js).

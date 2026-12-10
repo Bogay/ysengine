@@ -111,8 +111,11 @@ export class MemoryStore {
 export class Project {
   /** name: the game's folder name; gameUrl: where its files are served;
    *  store: an IdbStore or MemoryStore; fetchFn: fetch (tests pass one). */
-  constructor(name, gameUrl, store, fetchFn = globalThis.fetch?.bind(globalThis)) {
-    Object.assign(this, { name, gameUrl, store, fetchFn });
+  /** siteless: no site's files at all (a zip the studio opened): every
+   *  file is the project's own, text or bytes (a Uint8Array). */
+  constructor(name, gameUrl, store, fetchFn = globalThis.fetch?.bind(globalThis), { siteless = false } = {}) {
+    Object.assign(this, { name, gameUrl, store, fetchFn, siteless });
+    this.blobs = new Map();      // path -> [bytes, blob: URL], for the project's own binary files
     this.base = new Map();       // path -> size, the site's files
     this.edits = new Map();      // path -> text, changed or new here
     this.originals = new Map();  // path -> text, the site's, once read
@@ -121,7 +124,7 @@ export class Project {
   /** Read the file list and the kept edits. */
   async open() {
     let listed = [];
-    try {
+    if (!this.siteless) try {
       const r = await this.fetchFn(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
       if (r.ok) listed = await r.json();
       else {
@@ -135,7 +138,7 @@ export class Project {
     for (const [path, size] of listed.filter(Array.isArray)) {
       if (typeof path === 'string' && !path.split('/').some((p) => p === '' || p === '.' || p === '..')) this.base.set(path, Number(size) || 0);
     }
-    if (!this.base.has('main.ys')) this.base.set('main.ys', 0);
+    if (!this.siteless && !this.base.has('main.ys')) this.base.set('main.ys', 0);
     try {
       for (const [path, text] of Object.entries(await this.store.all(this.name))) this.edits.set(path, text);
     } catch (e) {
@@ -149,7 +152,11 @@ export class Project {
   has(path) { return this.base.has(path) || this.edits.has(path); }
   isEdited(path) { return this.edits.has(path); }
   isNew(path) { return this.edits.has(path) && !this.base.has(path); }
-  size(path) { return this.edits.has(path) ? new TextEncoder().encode(this.edits.get(path)).length : this.base.get(path) ?? 0; }
+  size(path) {
+    if (!this.edits.has(path)) return this.base.get(path) ?? 0;
+    const v = this.edits.get(path);
+    return typeof v === 'string' ? new TextEncoder().encode(v).length : v.length;
+  }
   url(path) { return new URL(path.split('/').map(encodeURIComponent).join('/'), this.gameUrl); }
 
   /** The site's text of a file ('' for a new one). */
@@ -192,8 +199,28 @@ export class Project {
     }
   }
 
-  /** {path: text} of the edits, for Game.overlay. */
-  overlay() { return Object.fromEntries(this.edits); }
+  /** {path: text} of the edits, for Game.overlay (text files only). */
+  overlay() { return Object.fromEntries([...this.edits].filter(([, v]) => typeof v === 'string')); }
+
+  /** A blob: URL for one of the project's own binary files, else null. */
+  blobUrl(path) {
+    const v = this.edits.get(path);
+    if (!(v instanceof Uint8Array)) return null;
+    const had = this.blobs.get(path);
+    if (had?.[0] === v) return had[1];
+    if (had) URL.revokeObjectURL(had[1]);
+    const url = URL.createObjectURL(new Blob([v]));
+    this.blobs.set(path, [v, url]);
+    return url;
+  }
+
+  /** path -> blob: URL of every binary file the project has of its own
+   *  (Game.fileUrls: the game's assets from a zip). */
+  fileUrls() {
+    const out = new Map();
+    for (const [p, v] of this.edits) if (v instanceof Uint8Array) out.set(p, this.blobUrl(p));
+    return out;
+  }
 }
 
 /** The project's paths as a tree: {dirs: {name: tree}, files: [path]}. */
@@ -210,7 +237,8 @@ export function pathTree(paths) {
 
 /** The studio's own copies of games ({id, title, from, made}), kept in
  *  localStorage under KEY: a copy runs on its game's folder with edits of
- *  its own (its project is "copy/<id>"). */
+ *  its own (its project is "copy/<id>"). One with `zip` (the file's name,
+ *  from '') is a zip the studio opened: all its files are its own. */
 export class Copies {
   static KEY = 'gay-engine-studio-copies';
   constructor(storage = globalThis.localStorage) { this.storage = storage; }
@@ -224,14 +252,36 @@ export class Copies {
   keep(list) { try { this.storage?.setItem(Copies.KEY, JSON.stringify(list)); } catch { /* full or refused */ } }
   /** A new copy of game `from` titled `title`: its id is the title made
    *  into a name, unique among the copies. */
-  add(from, title, now = Date.now()) {
+  add(from, title, now = Date.now(), extra = {}) {
     const list = this.all();
     const base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'copy';
     let id = base;
     for (let i = 2; list.some((c) => c.id === id); i++) id = `${base}-${i}`;
-    const c = { id, title: title.trim() || id, from, made: now };
+    const c = { id, title: title.trim() || id, from, made: now, ...extra };
     this.keep([...list, c]);
     return c;
   }
   remove(id) { this.keep(this.all().filter((c) => c.id !== id)); }
+}
+
+/** A zip's files ([[path, Uint8Array]], as the engine's unpackArchive gives
+ *  them) as a game's: the one folder they are all in is taken off, text
+ *  files become text. Throws when there is no main.ys. */
+export function gameFromArchive(files) {
+  const dirs = new Set(files.map(([p]) => (p.includes('/') ? p.split('/')[0] : '')));
+  const strip = dirs.size === 1 && !dirs.has('') && !files.some(([p]) => p === 'main.ys') ? `${[...dirs][0]}/` : '';
+  const out = new Map();
+  const dec = new TextDecoder('utf-8', { fatal: true });
+  for (const [p, bytes] of files) {
+    const path = p.slice(strip.length);
+    if (!path || path.split('/').some((x) => x.startsWith('.'))) continue;   // .git, .DS_Store
+    let v = bytes;
+    if (fileKind(path) !== 'binary') {
+      try { v = dec.decode(bytes); } catch { /* not UTF-8: keep the bytes */ }
+    }
+    out.set(path, v);
+  }
+  if (!out.has('main.ys')) throw new Error(`no main.ys in it${strip ? ` (in ${strip})` : ''}: a game's folder has one`);
+  if (typeof out.get('main.ys') !== 'string') throw new Error('main.ys is not UTF-8 text');
+  return { files: out, folder: strip.slice(0, -1) || null };
 }

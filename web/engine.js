@@ -416,6 +416,10 @@ export class Game {
     // The studio's Scene mode (web/edit.js?studio): url -> {path: text} of
     // the edits a game hosted from that folder sees, or null.
     this.hostOverlay = null;
+    // The studio's binary files of its own: path -> blob: URL (assetUrl),
+    // and the same for a game hosted from a folder (hostFileUrls(url)).
+    this.fileUrls = null;
+    this.hostFileUrls = null;
     this.particles = {};            // particle-registry: the systems the renderer draws
     this.particlesFrom = null;      // what it was made from (JSON)
     this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
@@ -531,7 +535,8 @@ export class Game {
     } else moved = over;
     file = moved;
     const dir = packDir(file, [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name));
-    if (dir === undefined) return new URL(`assets/${file}`, this.gameUrl);
+    // A file the studio has as bytes of its own (a zip it opened): its blob: URL.
+    if (dir === undefined) return new URL(this.fileUrls?.get(`assets/${file}`) ?? `assets/${file}`, this.gameUrl);
     return dir && new URL(dir, this.gameUrl);
   }
 
@@ -683,13 +688,22 @@ export class Game {
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
       if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
-      const got = r.ok ? await r.json() : none;
+      let got = r.ok ? await r.json() : none;
       if (got.yaml && this.overlay) got.yaml = overlayYaml(got.yaml, this.overlay);
       this.sceneTexts = got.yaml ?? null;   // for the in-memory folder (see fs.js)
+      // A bundle's scenes.json (or none), already parsed (and checked) by the
+      // engine. The studio's edited scene files go over it, parsed below.
+      let parsed = null;
       if (!got.yaml) {
-        // A bundle's scenes.json, already parsed (and checked) by the engine.
-        this.scenes = { ...none, ...got };
-        return;
+        const edited = overlayYaml({}, this.overlay ?? {});
+        // A bundle's data.json has its data/*.yaml in it already.
+        if (r.ok) delete edited.data;
+        if (!Object.keys(edited).length) {
+          this.scenes = { ...none, ...got };
+          return;
+        }
+        parsed = { ...none, ...got };
+        got = { yaml: edited };
       }
       // dialogue/*.yarn and story/*.ir.json stay text: their plugins read them (src/scenes.rs).
       const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: { ...got.yaml.dialogue }, story: { ...got.yaml.story } };
@@ -752,6 +766,10 @@ export class Game {
             throw e;
           }
         }
+      }
+      if (parsed) {
+        this.sceneTexts = got.yaml;
+        for (const k of Object.keys(none)) out[k] = k === 'input' ? ('input' in got.yaml ? out.input : parsed.input) : { ...parsed[k], ...out[k] };
       }
       this.scenes = out;
       this.scenesProblem = null;
