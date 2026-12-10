@@ -408,14 +408,14 @@ export class Game {
     // The studio's edited files (web/studio.js), path -> text, over the
     // game's own as the page fetches them: code, scene files and data.
     this.overlay = null;
-    this.sceneEditPending = null;
+    this.sceneEditPending = null;   // input.scene-edit for the next update (filesEdited)
     // Editor commands from the page (command(), as `gay-engine edit --cmd`
     // sends them): one at a time in input.cmd, answered by a cmd-reply effect.
     this.cmds = [];
     this.cmdSent = false;
     // The studio's Scene mode (web/edit.js?studio): url -> {path: text} of
     // the edits a game hosted from that folder sees, or null.
-    this.hostOverlay = null;   // input.scene-edit for the next update (filesEdited)
+    this.hostOverlay = null;
     this.particles = {};            // particle-registry: the systems the renderer draws
     this.particlesFrom = null;      // what it was made from (JSON)
     this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
