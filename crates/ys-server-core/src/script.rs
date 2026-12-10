@@ -10,12 +10,14 @@ use std::collections::BTreeMap;
 use ysc::value::{from_json, to_json, Value};
 use ysc_host::Instance;
 
+pub use crate::script_test::{check_tests, ScriptTest, TestAnswer};
+
 /// The script prelude: exit, files, the standard input, and how a step is
 /// read (crates/ys-server-core/src/script-prelude.ys).
 pub const SCRIPT_PRELUDE: &str = include_str!("script-prelude.ys");
 
 /// What a script asks for beyond a server's asks.
-pub const SCRIPT_KINDS: &[&str] = &["file", "stdin"];
+pub const SCRIPT_KINDS: &[&str] = &["file", "stdin", "run", "spawn", "proc"];
 
 /// Where a script is after a step.
 pub enum Step {
@@ -142,6 +144,20 @@ mod tests {
         let src = "!ys-0\ndefn main(n x s): exit((n + 1) str((x * 2) s ARGV.0))\n";
         let Step::Exit { code, message } = start(src, &["4", "1.5", "a"]).unwrap().1 else { panic!() };
         assert_eq!((code, message.as_deref()), (5, Some("3.0a4")));
+    }
+
+    #[test]
+    fn programs_are_asks() {
+        let src = "!ys-0\ndefn main():\n  asks:\n    ask: run('ls')\n    ask: sh('ls | wc' {'cwd' 'd' 'capture' true})\n    p =: ask(spawn([1 'b'] {'out' 'log'}))\n    ask: wait-for(p)\n";
+        let (mut s, step) = start(src, &[]).unwrap();
+        let Step::Ask { effect, k, .. } = step else { panic!() };
+        assert_eq!(effect, serde_json::json!({"run": {"argv": ["ls"]}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &Json::Null).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"run": {"argv": ["sh", "-c", "ls | wc"], "cwd": "d", "capture": true}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &Json::Null).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"spawn": {"argv": ["1", "b"], "out": "log"}}));
+        let Step::Ask { effect, .. } = s.resume(k, &serde_json::json!({"id": 4, "pid": 99})).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"proc": {"op": "wait", "id": 4}}));
     }
 
     #[test]

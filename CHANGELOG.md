@@ -28,6 +28,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the server's other asks go through `asks:` blocks; `say`/`out`/`warn` print, `exit(code)`
   sets the status. `gay-engine lint` takes a script file, and the LSP checks a file whose
   first line runs `gay-engine script`. See docs/scripts.md.
+- **Scripts run programs and have tests**: `run(argv opts)` and `sh(line opts)` run a
+  program to its end (output printed, or `capture`d into the answer; a failing status stops
+  the script unless `check` is false), `spawn`, `wait-for` and `kill` start one and go on.
+  `gay-engine script --test FILE.ys` runs `FILE.test.yaml`: each test's asks get its
+  answers in order, and its exit status, stdout and stderr are checked;
+  `--record FILE.ys ARGS..` runs the script for real and adds the run to that file.
 - **Lint looks inside asks blocks**: names in `asks:` and `for-asks` bodies are checked in
   gay-server apps too.
 - **Plugin names: slash names, `prefix:`, and clashes stop the game.** A

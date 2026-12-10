@@ -30,6 +30,39 @@ defn temp-dir(): hash-map("file" hash-map("op" "temp-dir"))
 # All of the standard input, as text.
 defn read-stdin(): hash-map("stdin" "text")
 
+# Other programs. argv is a list: the program, then its arguments (a string
+# is a program with none). opts (a map): "cwd", "env" (names added to this
+# environment), "stdin" (text to send), "capture" (true: the answer has the
+# "out" and "err" text instead of printing them), "check" (false: a failing
+# status is answered, not a stop). The answer: {"ok" "status" ..}.
+defn run:
+  (argv): run(argv {})
+  (argv opts): hash-map("run" merge(script-impl-opts(opts) hash-map("argv" script-impl-argv(argv))))
+
+# A line for the shell: sh("ls | wc -l") is run(["sh" "-c" "ls | wc -l"]).
+defn sh:
+  (cmd): sh(cmd {})
+  (cmd opts): run(vector("sh" "-c" cmd) opts)
+
+# Start a program and go on: the answer {"id" "pid"} is for wait-for and
+# kill. opts as for run, without capture and check, plus "out" and "err":
+# files its output goes to. A program still running when the script ends is
+# stopped.
+defn spawn:
+  (argv): spawn(argv {})
+  (argv opts): hash-map("spawn" merge(script-impl-opts(opts) hash-map("argv" script-impl-argv(argv))))
+
+# Wait for a spawned program to end: {"ok" "status"}.
+defn wait-for(proc): hash-map("proc" hash-map("op" "wait" "id" get(proc "id")))
+# Stop a spawned program: nil.
+defn kill(proc): hash-map("proc" hash-map("op" "kill" "id" get(proc "id")))
+
+defn script-impl-argv(argv):
+  if string?(argv): vector(argv) vec(map(str argv))
+
+defn script-impl-opts(opts):
+  into {}: map(\(vector(name(first(_)) second(_))) opts)
+
 # [kind ..]: ["ask" effect k all?], ["exit" code message] or ["done" value].
 defn script-impl-split(r):
   reply =: when(server-impl-reply?(r) get(r "reply"))
