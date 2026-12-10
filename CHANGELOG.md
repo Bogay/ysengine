@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Servers** (`config` `servers: {hall: "http://localhost:8787"}`): a game names the servers
+  it talks to, reads their addresses from `env.servers`, and `--server hall=https://...`
+  (desktop) or `?server.hall=https://...` (browser) points one at a deployed copy with no code
+  change. Their hosts join the `http` allow-list. See docs/prelude/http.md, "Servers".
 - **Breaking: one word, "plugin", and `requires:` turns every plugin on.** Built-in packages
   are now built-in plugins, and the repo's `packages/` folder is `plugins/` (docs:
   `docs/plugins/`). A folder in a game's `plugins/` loads only when config `requires:` names

@@ -31,6 +31,12 @@ export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.sou
 let rules = null;
 const loadRules = async () => (rules ??= await loadEngine());
 
+/** The page's `?server.NAME=URL` parameters, as `[[name url] ..]`: config
+ *  servers pointed elsewhere (the desktop's --server NAME=URL). */
+export const serverOverrides = (search) => [...new URLSearchParams(search ?? '')]
+  .filter(([k, v]) => k.startsWith('server.') && k.length > 7 && v)
+  .map(([k, v]) => [k.slice(7), v]);
+
 /** A data file's `format` (missing is 1), or throws naming `what` when it is
  *  newer than this engine reads or not a whole number (src/version.rs). */
 const checkFormat = (what, data) => rules.checkFormat(what, JSON.stringify(data?.format ?? null));
@@ -1023,6 +1029,16 @@ export class Game {
       if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
       // A tick-rate effect outlasts a reload, as on the desktop.
       if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
+      // config servers with ?server.NAME= in place (src/http.rs servers):
+      // env.servers, and their hosts join the http allow-list.
+      const sv = JSON.parse(rules.httpServers(JSON.stringify(this.config.servers ?? null),
+        JSON.stringify(serverOverrides(globalThis.location?.search))));
+      for (const w of sv.warnings) {
+        if (!this.overrideWarned?.has(w)) this.log(`warning: ${w}`);
+        (this.overrideWarned ??= new Set()).add(w);
+      }
+      this.servers = sv.servers;
+      this.serverHosts = sv.hosts;
     }
     const sh = await this.ys.eval('=>: deref(engine-shaders)');
     this.shaders = sh.data ?? {};
@@ -1080,6 +1096,8 @@ export class Game {
       vfx: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
+    // config servers, only when the game lists some (src/game.rs env).
+    if (Object.keys(this.servers ?? {}).length) env.servers = this.servers;
     // dialogue/*.yarn as text, only when there are some (src/game.rs env).
     if (Object.keys(this.scenes.dialogue ?? {}).length) env.dialogue = this.scenes.dialogue;
     // story/*.ir.json the same way, for the avg package.
@@ -1238,7 +1256,8 @@ export class Game {
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
-    this.http.request(fx, this.config.http, (m) => this.log(m), () => this.secrets().all());
+    const allow = this.serverHosts?.length ? [...[].concat(this.config.http ?? []), ...this.serverHosts] : this.config.http;
+    this.http.request(fx, allow, (m) => this.log(m), () => this.secrets().all());
   }
 
   /** Run a `source` effect (#490, src/plugin_sources.rs in the engine's

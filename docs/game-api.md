@@ -90,6 +90,7 @@ defn config()::
   seats: open        # optional: online rooms take players in and let them go while the game runs (docs/multiplayer.md#open-seats)
   max-players: 8     # optional, with seats: open: the most players a room takes (8)
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
+  servers: {hall: "http://localhost:8787"} # optional: the game's servers by name (env.servers); see "Servers" in docs/prelude/http.md
   secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
@@ -253,6 +254,9 @@ like `"0.1.0"`), plus:
   which recordings don't keep, can use recorded or sample data when it isn't `"run"`, so
   shots, tests and replays come out the same every time.
 
+- `servers`: config `servers`, with any `--server NAME=URL` (desktop) or `?server.NAME=URL`
+  (browser) in place: `{"hall" "https://hall.example.dev"}`. Only there when config lists
+  servers. See [Servers](prelude/http.md#servers).
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
   `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
