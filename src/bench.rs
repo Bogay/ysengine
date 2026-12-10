@@ -666,7 +666,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 //--------------------------------------------------------------- rollback
 
 /// Ticks rolled back in `bench --rollback`'s cycle: the default prediction
-/// window (/mnt/project-files/rollback/plan.md, D3).
+/// window (docs/multiplayer.md, "Rollback").
 const WINDOW: usize = 8;
 
 /// What rollback costs a game, in median milliseconds.

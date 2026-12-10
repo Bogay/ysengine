@@ -192,7 +192,7 @@ pub fn now_secs() -> u64 {
 
 /// What rollback does with an effect from a tick it may run more than once
 /// (a predicted tick, then again with the real inputs): see
-/// /mnt/project-files/rollback/plan.md, decisions D4 and D5.
+/// docs/multiplayer.md, "Rollback".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)] // the rollback wiring (plan R3) uses it
 pub enum FxClass {

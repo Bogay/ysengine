@@ -1,6 +1,5 @@
 //! gay-server: runs a YS app (a folder with main.ys) that answers HTTP.
-//! The design is /mnt/project-files/ys-server/design.md; the guide is
-//! docs/server.md.
+//! The guide is docs/server.md.
 //!
 //! The parts with no I/O are crates/ys-server-core (isolates, routes,
 //! app.yaml, crypto), shared with the Workers target. Here:
