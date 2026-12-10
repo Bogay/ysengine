@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Vertex shaders on meshes**: `defshader-vertex name(pos):` moves a mesh shader's vertices
+  before they are drawn (swaying grass, waves, curved space); it shares the `defshader`'s
+  params, and its draws are never culled. See docs/drawing.md.
 - **`xy` in mesh shaders is the pixel's own place**: it was worked out at the corners and
   blended across, which bent it on surfaces seen at a slant; now `sample(xy / size)` on a
   mesh lines a canvas up with the screen exactly (a portal or mirror view).

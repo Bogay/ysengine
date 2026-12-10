@@ -116,7 +116,7 @@ impl Finder<'_> {
     fn list(&mut self, items: &[Value], off: usize, seen: &mut Seen) {
         let h = items.first().and_then(Value::as_sym).unwrap_or("");
         match h {
-            "quote" | "comment" | "defshader" => {}
+            "quote" | "comment" | "defshader" | "defshader-vertex" => {}
             // A body of its own, one per arity.
             "fn" | "fn*" | "defn" | "defn-" | "defmacro" => self.frame(items, off, false),
             // `reduce(fn([ui x] ui-button(ui "id" ...)) ui xs)` draws a

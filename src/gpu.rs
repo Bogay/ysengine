@@ -414,6 +414,21 @@ const IMAGES: &str = "@group(3) @binding(2) var ys_img0: texture_2d<f32>;\n\
 /// parameters with their offsets and the struct's members, padded to
 /// `draw::MAX_PARAMS` floats (always that big: the binding is, and WebGL2
 /// needs uniform structs padded to a multiple of 16 bytes).
+/// Add the vertex part's parameters to the fragment part's: a name in
+/// both must have the same type and length.
+fn merge_params(list: &mut Vec<serde_json::Value>, more: &[serde_json::Value]) -> Result<(), String> {
+    let key = |p: &serde_json::Value| (p.get("type").and_then(|v| v.as_str()).unwrap_or("float").to_string(), p.get("len").and_then(|v| v.as_u64()).unwrap_or(0));
+    for p in more {
+        let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        match list.iter().find(|q| q.get("name").and_then(|v| v.as_str()) == Some(name)) {
+            Some(q) if key(q) != key(p) => return Err(format!("param {name} is declared differently in the vertex part")),
+            Some(_) => {}
+            None => list.push(p.clone()),
+        }
+    }
+    Ok(())
+}
+
 fn layout_params(list: &[serde_json::Value]) -> Result<(Vec<draw::ShaderParam>, String), String> {
     struct P<'a> {
         name: &'a str,
@@ -484,6 +499,10 @@ pub struct ShaderSource {
     pub reads_depth: bool,
     /// The images it reads by name, by slot (`image("glow" uv)`).
     pub images: Vec<String>,
+    /// It has a vertex part (`defshader-vertex`), which moves the vertices
+    /// of the meshes it draws, so their bounds say nothing about where
+    /// they show: its draws are never culled.
+    pub warps: bool,
 }
 
 /// Turn the `defshader` table into WGSL modules. Shaders that failed to
@@ -496,7 +515,18 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             problems.push(format!("shader {name}: {}", e.trim_end()));
             continue;
         }
-        let list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let mut list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let vertex = info.get("vertex");
+        if let Some(e) = vertex.and_then(|v| v.get("error")).and_then(|v| v.as_str()) {
+            problems.push(format!("shader {name}: vertex part: {}", e.trim_end()));
+            continue;
+        }
+        // The vertex part shares the shader's parameters: one list, by name.
+        if let Some(vlist) = vertex.and_then(|v| v.get("params")).and_then(|v| v.as_array())
+            && let Err(e) = merge_params(&mut list, vlist) {
+            problems.push(format!("shader {name}: {e}"));
+            continue;
+        }
         let (params, fields) = match layout_params(&list) {
             Ok(l) => l,
             Err(e) => {
@@ -504,17 +534,24 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
                 continue;
             }
         };
-        let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
+        // A vertex part alone draws the mesh's own colours and texture.
+        let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("  return in.color * textureSample(tex, samp, in.uv);\n");
+        let vbody = vertex.and_then(|v| v.get("wgsl")).and_then(|v| v.as_str());
         let wgsl = shader_module_source(body, &fields);
-        let wgsl3d = shader_module_source_3d(body, &fields);
-        let (two, three) = (validate_wgsl(&wgsl).map(|()| wgsl), validate_wgsl(&wgsl3d).map(|()| wgsl3d));
+        let wgsl3d = shader_module_source_3d(body, vbody, &fields);
+        let two = match vbody {
+            // Only meshes have vertices to move.
+            Some(_) => Err("it has a vertex part (defshader-vertex), which moves a mesh's vertices".to_string()),
+            None => validate_wgsl(&wgsl).map(|()| wgsl),
+        };
+        let three = validate_wgsl(&wgsl3d).map(|()| wgsl3d);
         match (two, three) {
             // Broken for both: the 2D message, as before meshes took shaders.
-            (Err(e), Err(_)) => problems.push(format!("shader {name}:\n{e}")),
+            (Err(e), Err(e3)) => problems.push(format!("shader {name}:\n{}", if vbody.is_some() { e3 } else { e })),
             (wgsl, wgsl3d) => {
                 let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
                 let images = info.get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, images })
+                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, images, warps: vbody.is_some() })
             }
         }
     }
@@ -630,6 +667,9 @@ pub struct Gpu {
     /// By shader id: why it can't draw 2D (None: it can), and its module
     /// for meshes or why it has none (see `ShaderSource`).
     shaders3d: HashMap<u32, (Option<String>, Result<String, String>)>,
+    /// Shader ids with a vertex part (`ShaderSource::warps`): their draws
+    /// are never culled.
+    warping: std::collections::HashSet<u32>,
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
     /// The game's particle systems (and its hosted games', scoped), for
@@ -1043,6 +1083,16 @@ struct U3 {
 
 struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32>, @location(4) world: vec3<f32>, @location(5) xy: vec2<f32>, @location(6) clip: vec4<f32> };
 
+// Where a clip position is on the canvas, in logical pixels (a shader's
+// `xy`).
+fn ys_xy(clip: vec4<f32>) -> vec2<f32> {
+    let ndc = clip.xy / clip.w;
+    return vec2<f32>((ndc.x * 0.5 + 0.5) * u.size.x, (0.5 - ndc.y * 0.5) * u.size.y);
+}
+"#;
+
+/// The 3D pass's vertex shader.
+const VS_3D: &str = r#"
 @vertex fn vs(
     @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>, @location(11) uv: vec2<f32>,
     @location(3) m0: vec4<f32>, @location(4) m1: vec4<f32>, @location(5) m2: vec4<f32>, @location(6) m3: vec4<f32>,
@@ -1067,12 +1117,33 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
     o.xy = ys_xy(o.pos);
     return o;
 }
+"#;
 
-fn ys_xy(clip: vec4<f32>) -> vec2<f32> {
-    let ndc = clip.xy / clip.w;
-    return vec2<f32>((ndc.x * 0.5 + 0.5) * u.size.x, (0.5 - ndc.y * 0.5) * u.size.y);
+/// The vertex shader of a `defshader` with a vertex part: as `VS_3D`, but
+/// the world position goes through the game's `ys_vertex` first.
+const VS_3D_WARP: &str = r#"
+@vertex fn vs(
+    @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>, @location(11) uv: vec2<f32>,
+    @location(3) m0: vec4<f32>, @location(4) m1: vec4<f32>, @location(5) m2: vec4<f32>, @location(6) m3: vec4<f32>,
+    @location(7) n0: vec4<f32>, @location(8) n1: vec4<f32>, @location(9) n2: vec4<f32>, @location(10) tint: vec4<f32>, @location(12) uv_rect: vec4<f32>,
+) -> VOut {
+    var o: VOut;
+    let w0 = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pos, 1.0);
+    o.world = ys_vertex(w0.xyz / w0.w);
+    o.pos = u.view_proj * vec4<f32>(o.world, 1.0);
+    o.normal = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
+    o.color = color * tint;
+    o.unlit = n0.w;
+    o.uv = uv_rect.xy + (uv + vec2<f32>(n1.w, n2.w)) * uv_rect.zw;
+    o.clip = o.pos;
+    o.xy = ys_xy(o.pos);
+    return o;
 }
 
+"#;
+
+/// Lighting, cut-out and fog, shared by the 3D fragment shaders.
+const FINISH_3D: &str = r#"
 // Light, cut out and fog the surface colour `c` (vertex colour times tint
 // times texture, or what a shader made of them).
 fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
@@ -1117,14 +1188,20 @@ const DEFAULT_FS_3D: &str = r#"
 "#;
 
 /// A `defshader` shader on meshes: its colour, then the scene's light and
-/// fog, as the built-in shader does with the texture's.
-fn shader_module_source_3d(body: &str, fields: &str) -> String {
+/// fog, as the built-in shader does with the texture's. With a vertex part
+/// (`vertex`, the body of `ys_vertex`), its vertex shader moves vertices.
+fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: &str) -> String {
     // `cam-pos` compiles to `u.cam_pos`, which only posts' `U` has; a mesh's
     // camera is `u.eye`.
     let body = body.replace("u.cam_pos", "u.eye");
+    let vs = match vertex {
+        Some(v) => format!("fn ys_vertex(ys_wpos: vec3<f32>) -> vec3<f32> {{\n{v}}}\n{VS_3D_WARP}"),
+        None => VS_3D.to_string(),
+    };
     format!(
         "{COMMON_3D}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
+         {vs}{FINISH_3D}\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
          @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {{\n    var j = i;\n    j.xy = ys_xy(i.clip);\n    return ys_finish3(i, ys_shader(j));\n}}\n"
     )
@@ -1339,11 +1416,12 @@ impl Gpu {
                 },
             ],
         });
+        // Vertex too: a mesh shader's vertex part reads its parameters.
         let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
@@ -1502,6 +1580,7 @@ impl Gpu {
             params_layout,
             shader_names: HashMap::new(),
             shaders3d: HashMap::new(),
+            warping: Default::default(),
             shader_source: serde_json::Value::Null,
             particles: gay_particles::Library::new(),
             vfx_quality: 1.0,
@@ -1618,6 +1697,7 @@ impl Gpu {
         self.shader_images.clear();
         let (ok, problems) = compile_shaders(shaders);
         self.shaders3d.clear();
+        self.warping.clear();
         if let Some(t) = &mut self.three {
             t.shaders.clear();
         }
@@ -1636,6 +1716,9 @@ impl Gpu {
             }
             if !sh.images.is_empty() && sh.wgsl.is_ok() {
                 self.shader_images.insert(id, sh.images);
+            }
+            if sh.warps {
+                self.warping.insert(id);
             }
             self.shaders3d.insert(id, (sh.wgsl.err(), sh.wgsl3d));
             self.shader_names.insert(sh.name, (id, sh.params));
@@ -3331,7 +3414,7 @@ impl Gpu {
             });
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("3d"),
-                source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{DEFAULT_FS_3D}").into()),
+                source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{VS_3D}{FINISH_3D}{DEFAULT_FS_3D}").into()),
             });
             let pipelines = pipelines_3d(device, &pl, &module, self.draw_format);
             let shader_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -3427,8 +3510,11 @@ impl Gpu {
         u[U3_FLOATS - 2] = self.time;
         // Opaque meshes near to far, then see-through ones, then billboards
         // far to near; what can't show is left out (`Scene3d::plan`).
+        // A shader with a vertex part moves the vertices anywhere: no bounds,
+        // so its draws are never culled.
+        let warps = |d: &draw::Draw3d| d.shader.as_ref().is_some_and(|s| self.warping.contains(&s.0));
         let plan = scene.plan(logical, |d| draw::DrawInfo {
-            bounds: self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some()).map(|m| m.bounds),
+            bounds: self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some() && !warps(d)).map(|m| m.bounds),
             see_through: self.see_through(d),
         });
         if plan.is_empty() {
@@ -4104,6 +4190,7 @@ impl Textures for Gpu {
 
     fn shader_works(&mut self, id: u32, three: bool) -> Result<(), String> {
         match (self.shaders3d.get(&id), three) {
+            (Some((Some(e), _)), false) if self.warping.contains(&id) => Err(format!("{e}, so it can't draw 2D")),
             (Some((Some(e), _)), false) => Err(format!("it reads inputs only meshes have (world-pos, world-normal or view-dir), so it can't draw 2D:\n{e}")),
             (Some((_, Err(e))), true) => Err(format!("it can't draw meshes:\n{e}")),
             _ => Ok(()),
@@ -6278,6 +6365,51 @@ mod tests {
         let mut b2 = crate::draw::Builder::new(&mut gpu);
         let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "height"})).unwrap_err();
         assert!(e.contains("only meshes have"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `defshader-vertex`: a mesh shader's vertex part moves vertices
+    /// before they are drawn, shares the shader's params, and its draws are
+    /// never culled (their bounds say nothing). Alone, it draws the mesh's
+    /// colours; a 2D shape can't use it; it can't read fragment inputs.
+    #[test]
+    fn defshader_vertex_part() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-vertex-shader-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader-vertex shift(p):\n  =>: p + vec3(dx 0 0)\n\
+                   defshader shift(uv color):\n  =>: vec4(r step(0 world-pos.x) 0 1)\n\
+                   defshader-vertex bare(p):\n  =>: p + vec3(dx 0 0)\n\
+                   defshader-vertex bad(p):\n  =>: p + vec3(uv.x 0 0)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let problems = gpu.set_shaders(&game.shaders);
+        assert!(problems.len() == 1 && problems[0].contains("shader bad: vertex part") && problems[0].contains("uv"), "{problems:?}");
+        let shot = |gpu: &mut Gpu, cmd: serde_json::Value| {
+            let view = vec![serde_json::json!({"camera3d": [0, 0, 3]}), cmd];
+            gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap()
+        };
+        // Drawn 40 units to the left, moved back by the vertex part: never
+        // culled, and world-pos is where the vertex part put it (x >= 0
+        // right of the middle).
+        let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "shader": "shift", "params": {"dx": 40, "r": 1}}));
+        assert_eq!((img.get_pixel(6, 8).0, img.get_pixel(10, 8).0), ([255, 0, 0, 255], [255, 255, 0, 255]));
+        // Params are shared by both parts and per draw.
+        let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "unlit": true, "shader": "shift", "params": {"dx": 40, "r": 0}}));
+        assert_eq!(img.get_pixel(8, 8).0, [0, 0, 0, 255], "moved out of sight");
+        // A vertex part alone: the mesh's own colour.
+        let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "color": [0, 0, 1, 1], "shader": "bare", "params": {"dx": 40}}));
+        assert_eq!(img.get_pixel(8, 8).0, [0, 0, 255, 255]);
+        let mut b2 = crate::draw::Builder::new(&mut gpu);
+        let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "bare", "params": {"dx": 1}})).unwrap_err();
+        assert!(e.contains("vertex part"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

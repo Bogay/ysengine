@@ -431,13 +431,48 @@ defn view(s)::
 so `sample(xy / size)` lays a canvas over the screen as it stands, which is how a window
 into another camera's view (a portal, a mirror) is drawn on a mesh. A shader that reads one of the three mesh
 inputs works only on 3D draws (a 2D shape with it is drawn with the built-in shader, and
-says so). It is a fragment shader: the mesh keeps its shape. A batch's items share one
+says so). It is a fragment shader: the mesh keeps its shape (a [vertex part](#moving-vertices-defshader-vertex) moves it). A batch's items share one
 `params`. Draws with a shader are drawn with the see-through meshes (after the opaque ones,
 in command order), since a shader may make any pixel see-through.
 
 Every shader's mesh pipelines are built the first frame the game draws in 3D (about 10 ms a
 shader on a software renderer), not when a draw first uses it, so a spell's first cast doesn't
 stall the frame it appears in.
+
+### Moving vertices: `defshader-vertex`
+
+`defshader-vertex name(pos):` adds a vertex part to the mesh shader of the same name. `pos` is
+where the vertex is in the world (after the command's `pos`, `rot`, `scale` or `matrix`, and
+its 3D groups), and the body gives a `vec3`: where to draw that vertex instead. Grass that
+sways, a flag that waves, a mesh that melts, or a whole world bent into curved space:
+
+```yaml
+defshader-vertex sway(pos):
+  bend =: sin((time * 2) + pos.x) * strength * max(pos.y 0)
+  =>: pos + vec3(bend 0 0)
+
+defshader sway(uv color):
+  =>: color
+
+defn view(s)::
+- meshes: [0, 0, 0,  1, 0, 0.5,  2, 0, -0.3]
+  mesh: blade
+  shader: sway
+  params: {strength: 0.2}
+```
+
+- It sees `time`, `size`, `cam-pos` and parameters, which it shares with the fragment part
+  (a name used in both is one parameter, declared the same way in both). It can't read the
+  fragment's inputs (`uv`, `color`, `xy`, `world-pos`, `world-normal`, `view-dir`) or images.
+- The fragment part's `world-pos` is where the vertex part put the pixel. `world-normal` is
+  the mesh's normal before the move, so a shader that bends a mesh a lot works out its own
+  light (`unlit: true`), or skips light.
+- Without a `defshader` of the same name, the mesh is drawn with its own colours and texture.
+- It works on `mesh`, `meshes`, `billboard`, `billboards` and `ribbon` (a billboard turns to
+  the camera before its vertices move). A 2D shape can't use it.
+- The engine can't tell where moved vertices end up, so draws with a vertex part are never
+  left out for being outside the camera's view, and picking (`id`) still sees the mesh where
+  it was before the move.
 
 ### Helper functions and loops
 
