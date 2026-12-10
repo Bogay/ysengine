@@ -66,3 +66,16 @@
 - name: a history restore gets the whole page
   request: {path: /todos, headers: {hx-request: "true", hx-history-restore-request: "true"}}
   reply: {status: 200, headers: {vary: HX-Request}}
+
+- name: a title has at most 200 characters
+  request: {method: POST, path: /todos, body: {title: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+  reply: {status: 422}
+
+- name: the nightly run does nothing without KEEP_DAYS
+  scheduled: {cron: '0 4 * * *', time: 1796202000000}
+  reply: {status: 204}
+
+- name: with KEEP_DAYS it empties the list
+  scheduled: {cron: '0 4 * * *', time: 1796202000000}
+  env: {KEEP_DAYS: "1"}
+  reply: {status: 200, json: true}

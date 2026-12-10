@@ -42,8 +42,9 @@ npx wrangler dev                       # http://localhost:8787, storage in .wran
 gay run games/leaderboard       # in another terminal
 ```
 
-`games/leaderboard` posts to `http://localhost:8787/boards/mash`, the address
-and board `wrangler dev` serves with the shipped `wrangler.toml`. Mash space,
+`games/leaderboard` posts to `http://localhost:8787/boards/mash` (its config
+`servers: {leaderboard: ...}` names the address), the address and board `wrangler dev`
+serves with the shipped `wrangler.toml`. Mash space,
 type a name and press enter, and the score shows on the board. Or by hand:
 
 ```bash
@@ -60,14 +61,14 @@ npx wrangler deploy
 ```
 
 It prints the Worker's address, such as `https://gay-leaderboard.<you>.workers.dev`.
-In the game, point the URL there and allow the host in `config()`:
+Point the game there without changing it: `gay run games/leaderboard --server
+leaderboard=https://gay-leaderboard.<you>.workers.dev`, or `?server.leaderboard=...` on its
+web page. To make it the default, put it in `config()`, which also allows requests to it:
 
 ```yaml
-BOARD =: 'https://gay-leaderboard.<you>.workers.dev/boards/mash'
-
 defn config()::
   title: Mash
-  http: [gay-leaderboard.<you>.workers.dev]
+  servers: {leaderboard: 'https://gay-leaderboard.<you>.workers.dev'}
 ```
 
 Rename the Worker by changing `name` in `wrangler.toml`. Keep `class_name` and the

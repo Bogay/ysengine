@@ -71,6 +71,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # The site's leaderboard takes one board, the one games/leaderboard posts to:
+  # five seconds of mashing, each name's best score, at most 1,000 rows.
+  BOARDS: '{"mash": {"max": 1000, "keep": "best", "rows": 1000}}'
 
 jobs:
   deploy:
@@ -252,8 +255,10 @@ jobs:
           printf '{"relay": "wss://%s"}\n' "$host" > ../../backend/website/dist/site/servers.json
           echo "Relay: wss://$host" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The example server apps: cloud-saves from this repo, the rest from
-      # gay-engine-examples when the galleries are built. Each is a Worker of its
+      # The example server apps: from this repo cloud-saves, the backend demos the
+      # site's /servers/ page lists (live-board, htmx-todo, the leaderboard that
+      # games/leaderboard in the REPL posts to), and from gay-engine-examples,
+      # when the galleries are built, the online examples' servers. Each is a Worker of its
       # own, with its D1 database (and R2 bucket) made on its first deploy, and
       # KEEP_DAYS=1 (a nightly clean-up). Their addresses join the relay's in
       # /servers.json. An app that fails is a warning: the site deploys without it.
@@ -261,11 +266,11 @@ jobs:
         if: inputs.servers && inputs.dry_run
         run: |
           rustup target add wasm32-unknown-unknown
-          apps="cloud-saves=backend/cloud-saves"
+          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard"
           for a in gloamwell-hall quillmoot-server fernreach-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
-          scripts/website-servers.sh --dry-run backend/website/dist/site/servers.json $apps
+          scripts/website-servers.sh --dry-run --var "leaderboard:BOARDS=$BOARDS" backend/website/dist/site/servers.json $apps
 
       - name: Server apps - wrangler deploy
         if: inputs.servers && !inputs.dry_run
@@ -278,11 +283,11 @@ jobs:
             exit 1
           fi
           rustup target add wasm32-unknown-unknown
-          apps="cloud-saves=backend/cloud-saves"
+          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard"
           for a in gloamwell-hall quillmoot-server fernreach-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
-          scripts/website-servers.sh backend/website/dist/site/servers.json $apps
+          scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" backend/website/dist/site/servers.json $apps
           echo "/servers.json: $(tr -d '\n' < backend/website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: wrangler deploy --dry-run

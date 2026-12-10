@@ -4,7 +4,7 @@
 # them to the games as ?server.NAME=URL. The Website workflow runs it
 # (.github/workflows/website.yml); it works the same by hand.
 #
-#   scripts/website-servers.sh [--dry-run] SERVERS_JSON NAME=APP_DIR...
+#   scripts/website-servers.sh [--dry-run] [--var NAME:KEY=VALUE]... SERVERS_JSON NAME=APP_DIR...
 #
 # Each app becomes the Worker gay-NAME (`gay-server build --target workers`).
 # Its D1 database (and R2 bucket, when the app keeps blobs) is named after the
@@ -12,6 +12,9 @@
 # makes a binding's missing resource), so there are no ids to keep. Every
 # Worker gets KEEP_DAYS=1 (apps that read it delete what no one touched for a
 # day, nightly) and Workers Logs, which show each request's CPU time.
+#
+# --var sets one more variable in app NAME's [vars] (repeatable), such as a
+# leaderboard's BOARDS.
 #
 # --dry-run builds every Worker and checks it with `wrangler deploy --dry-run`,
 # with no Cloudflare account. Otherwise CLOUDFLARE_API_TOKEN and
@@ -23,8 +26,15 @@
 set -euo pipefail
 
 dry=0
-if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
-[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
+vars=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dry-run) dry=1; shift ;;
+    --var) [ $# -ge 2 ] || { echo "--var needs NAME:KEY=VALUE" >&2; exit 2; }; vars+=("$2"); shift 2 ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] [--var NAME:KEY=VALUE]... SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
 json=$(realpath -m "$1"); shift
 gs=$(realpath "${GAY_SERVER:-target/release/gay-server}")
 out=$(realpath -m "${OUT:-target/website-servers}")
@@ -48,9 +58,15 @@ for pair in "$@"; do
   [ -n "$wasm" ] || { wasm=$out/gay-server.wasm; cp "$dir/gay-server.wasm" "$wasm"; }
 
   # The Worker's name, its database and bucket named after it, with no ids.
-  python3 - "$dir/wrangler.toml" "$worker" <<'EOF'
-import re, sys
-path, worker = sys.argv[1], sys.argv[2]
+  python3 - "$dir/wrangler.toml" "$worker" "$name" ${vars[@]+"${vars[@]}"} <<'EOF'
+import json, re, sys
+path, worker, name = sys.argv[1:4]
+extra = {}
+for v in sys.argv[4:]:
+    app, _, kv = v.partition(':')
+    key, eq, value = kv.partition('=')
+    if app == name and eq and re.fullmatch(r'[A-Z_][A-Z0-9_]*', key):
+        extra[key] = value
 t = open(path).read()
 t = re.sub(r'(?m)^name = ".*"$', f'name = "{worker}"', t, count=1)
 t = re.sub(r'(?m)^database_name = ".*"$', f'database_name = "{worker}"', t)
@@ -59,6 +75,9 @@ t = re.sub(r'(?m)^bucket_name = ".*"$', f'bucket_name = "{worker}-blobs"', t)
 # A public demo, cleaned nightly: KEEP_DAYS goes in the [vars] build wrote
 # for app.yaml env, or a new one.
 keep = 'KEEP_DAYS = "1"  # the website\'s copy (scripts/website-servers.sh)\n'
+for key, value in extra.items():
+    t = re.sub(rf'(?m)^# {key} = ""\n', '', t)
+    keep += f'{key} = {json.dumps(value)}\n'
 if re.search(r'(?m)^\[vars\]$', t):
     t = re.sub(r'(?m)^# KEEP_DAYS = ""\n', '', t)
     t = re.sub(r'(?m)^\[vars\]\n', lambda m: m.group(0) + keep, t, count=1)

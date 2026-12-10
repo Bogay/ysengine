@@ -52,3 +52,7 @@
 - name: the apps
   request: {path: /apps/}
   reply: {status: 200}
+
+- name: the servers page (it lists what /servers.json names)
+  request: {path: /servers/}
+  reply: {status: 200}

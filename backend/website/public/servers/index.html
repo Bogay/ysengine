@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servers · GAY Engine</title>
+<meta name="description" content="The gay-server example apps this site runs on Cloudflare Workers: a shared whiteboard, an htmx todo list, a leaderboard and the servers behind the online examples.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<header class="top">
+<a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28"> GAY Engine</a>
+<nav class="links">
+<a href="/docs/">Docs</a>
+<a href="/docs/game-api">Game API</a>
+<a href="/repl/">REPL</a>
+<a href="/examples/">Examples</a>
+<a href="https://github.com/Bogay/ysengine">GitHub</a>
+</nav>
+</header>
+<main class="doc">
+<h1>Servers</h1>
+<p>gay-server runs HTTP apps written in YS, on its own or as Cloudflare Workers
+(<a href="/docs/server">docs</a>). This site runs these examples as Workers. They are public
+demos: use any name, and don't leave anything you want to keep. The live board keeps
+nothing, the todo list and the online examples' servers are emptied every night, and
+the leaderboard keeps only the best 1,000 names.</p>
+<ul class="cards two" id="servers"></ul>
+<p id="none" hidden>This build of the site runs no servers: the Website workflow deploys them
+and lists them in <a href="/servers.json">/servers.json</a>.</p>
+</main>
+<script>
+// /servers.json (written by the Website workflow) names each running server;
+// a server it doesn't name isn't shown.
+const SERVERS = [
+  ['live-board', 'Live board', 'A shared whiteboard over channels: open it in two windows and draw.', (u) => [['Open', u + '/']]],
+  ['htmx-todo', 'htmx todo', 'A todo list whose pages are HTML from the html package, updated in place by htmx.', (u) => [['Open', u + '/']]],
+  ['leaderboard', 'Leaderboard', 'The leaderboard template (backend/server-leaderboard). The Leaderboard game in the REPL posts to it.',
+    (u) => [['Play Leaderboard', '/repl/?server.leaderboard=' + encodeURIComponent(u) + '#leaderboard'], ['Top scores', u + '/boards/mash?limit=10']]],
+  ['gloamwell-hall', "Gloamwell's hall", 'The finished runs of Gloamwell, the co-op dungeon crawler.', () => [['Play Gloamwell', '/examples/']]],
+  ['quillmoot-server', "Quillmoot's boards", 'Shared boards for Quillmoot, the whiteboard app: everyone on a board sees the same drawing.', () => [['Open Quillmoot', '/apps/']]],
+  ['fernreach-post', "Fernreach's post", 'Accounts and matches played by turns for Fernreach, the hex tactics game.', () => [['Play Fernreach', '/examples/']]],
+  ['cloud-saves', 'Cloud saves', 'Save slots that follow a player to another device (the cloud-save package). Fernreach keeps its record there.', () => [['Play Fernreach', '/examples/']]],
+  ['relay', 'Relay', 'The multiplayer relay: the lobby and live rooms of the online examples.', () => [['Play online', '/examples/']]],
+];
+// Built with the DOM, not HTML text, which also keeps the export's link check
+// from reading the links as pages.
+const el = (tag, text) => Object.assign(document.createElement(tag), text ? { textContent: text } : {});
+fetch('/servers.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((servers) => {
+  const list = document.getElementById('servers');
+  const shown = SERVERS.filter(([name]) => typeof servers?.[name] === 'string');
+  for (const [name, title, about, links] of shown) {
+    const li = el('li'), p = el('p');
+    li.append(el('b', title), el('p', about), p);
+    links(servers[name]).forEach(([text, url], i) => {
+      if (i) p.append(' · ');
+      p.append(Object.assign(el('a', text), { href: url }));
+    });
+    list.append(li);
+  }
+  document.getElementById('none').hidden = shown.length > 0;
+});
+</script>
+</html>

@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Website backend demos**: the Website workflow also deploys backend/live-board, backend/htmx-todo
+  and backend/server-leaderboard as Workers, and the site's new /servers/ page lists every server it
+  runs. games/leaderboard names its server in `servers:` (so `--server leaderboard=URL` points it
+  elsewhere), backend/htmx-todo caps titles at 200 characters and empties its list nightly with
+  `KEEP_DAYS`, and scripts/website-servers.sh takes `--var NAME:KEY=VALUE`.
 - **The command is `gay` now.** **Breaking:** the binary that was
   `gay-engine` is `gay` (`gay run games/pong`, `gay test`, `gay pkg`, ...);
   the package, crate and `--version` text stay `gay-engine`, and release
